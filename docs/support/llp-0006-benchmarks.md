@@ -54,6 +54,25 @@ The normalized result improved in all six runs on all four workloads.
 Kitchen-sink parsing still trailed the control by 11.23%. Dashboard and
 small-operation measurements were within 0.2 percentage points of it.
 
+## LLP 0009 block string scan
+
+The direct delimiter search was tested as `54e55e2` against `686d435`
+with the same built ESM entry points, Apple M3 Ultra, Node 22.23.5,
+Vitest 4.1.12 and graphql.web 1.3.4. Twelve runs covered each ordering
+twice, with 400 ms warmup and 850 ms measurement per case.
+
+| Workload | Base median ops/s | Candidate median ops/s | graphql.web median ops/s | Paired change vs. control, median / mean |
+|---|---:|---:|---:|---:|
+| Kitchen sink | 240,844 | 246,422 | 267,859 | +4.94 / +4.10 pp |
+| Introspection | 172,599 | 178,015 | 175,217 | +0.31 / +0.38 pp |
+| Order dashboard | 74,476 | 73,996 | 72,746 | −0.46 / −0.21 pp |
+| Many small operations | 106,256 | 107,246 | 105,095 | −1.46 / +0.02 pp |
+
+Kitchen-sink throughput improved in 11 of 12 runs. Its median share of
+the control rose from 90.52% to 95.53%. The other workloads moved in both
+directions across runs. The many-small-operations paired median dipped
+while its paired mean was flat.
+
 ## Initial comparison
 
 | Phase | Workload | Implementation | Ops/s | Median µs | p75 µs | p99 µs | Samples | GC ms | Sampled MiB |
