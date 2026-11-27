@@ -51,7 +51,11 @@ function record(session, output) {
   const temp = mkdtempSync(join(tmpdir(), 'gqqql-bench-'));
   try {
     const report = join(temp, 'throughput.json');
-    execFileSync('pnpm', ['run', 'bench', '--outputJson', report], { cwd: bench, stdio: 'inherit' });
+    const config = join(bench, 'vitest.record.config.ts');
+    execFileSync('pnpm', ['run', 'bench', '--config', config, '--outputJson', report], {
+      cwd: bench,
+      stdio: 'inherit',
+    });
     const gc = JSON.parse(command(process.execPath, ['--expose-gc', join(bench, 'gc.mjs')]));
     const { rows, ...settings } = gc;
     const gcByCase = new Map(rows.map(row => [benchmarkKey(row), row]));

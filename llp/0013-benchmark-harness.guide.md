@@ -48,9 +48,10 @@ competition for CPU between parse and print.
 
 ## Recording LLP 0006 results
 
-Build the workspace packages first. Vitest times source entry points, and
-the standalone Node runner uses the built entry points. Run the same build
-procedure before each recording.
+Build the workspace packages first. The smoke test runs against source.
+Recording uses the built package entry points in both Vitest and the
+standalone Node runner, so gqqql and the baselines run without source
+transforms. Run the same build procedure before each recording.
 
 ```sh
 pnpm run build
