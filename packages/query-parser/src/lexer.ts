@@ -11,6 +11,7 @@ const numberToken = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const quotedText = /[^"\\\r\n]+/y;
 const fixedHex = /[0-9a-fA-F]{4}/y;
 const bracedHex = /[0-9a-fA-F]+/y;
+const indentation = / +/y;
 
 export function start(input: string): void {
   // A code-unit scan lets engines reject this range immediately on Latin-1 input.
@@ -60,13 +61,21 @@ function afterIgnored(cursor: number, code: number): number {
   for (;;) {
     switch (code) {
       case 9:
-      case 10:
-      case 13:
       case 32:
       case 44:
       case 0xfeff:
         cursor++;
         break;
+      case 10:
+      case 13:
+        code = source.charCodeAt(++cursor) | 0;
+        if (code === 32) {
+          indentation.lastIndex = cursor;
+          indentation.test(source);
+          cursor = indentation.lastIndex;
+          code = source.charCodeAt(cursor) | 0;
+        }
+        continue;
       case 35:
         do {
           cursor++;
