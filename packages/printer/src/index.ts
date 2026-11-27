@@ -1,1 +1,188 @@
-export {};
+import { Kind } from '@gqqql/ast';
+import type { Directive, Node, StringValue } from '@gqqql/ast';
+
+/** Print an executable node, type-system node, or schema coordinate. */
+export function print(node: Node): string {
+  return render(node, '');
+}
+
+function join(nodes: readonly Node[], separator: string, indent: string): string {
+  let text = '';
+  for (let i = 0; i < nodes.length; i++) {
+    if (i) text += separator;
+    text += render(nodes[i], indent);
+  }
+  return text;
+}
+
+function parens(nodes: readonly Node[], indent: string): string {
+  return nodes.length ? '(' + join(nodes, ', ', indent) + ')' : '';
+}
+
+function braces(nodes: readonly Node[], indent: string): string {
+  if (!nodes.length) return '{}';
+  const inner = indent + '  ';
+  return '{\n' + inner + join(nodes, '\n' + inner, inner) + '\n' + indent + '}';
+}
+
+function body(nodes: readonly Node[], indent: string): string {
+  return nodes.length ? ' ' + braces(nodes, indent) : '';
+}
+
+function directives(nodes: readonly Directive[], indent: string): string {
+  return nodes.length ? ' ' + join(nodes, ' ', indent) : '';
+}
+
+function description(node: StringValue | null, indent: string): string {
+  return node ? printString(node, indent) + '\n' + indent : '';
+}
+
+function defaultValue(node: Node | null, indent: string): string {
+  return node ? ' = ' + render(node, indent) : '';
+}
+
+const blockDelimiter = '"""';
+const nonblank = /[^ \t]/;
+const unindented = /^[^ \t]/;
+
+function printString(node: StringValue, indent: string): string {
+  const value = node.value;
+  if (!node.block || value.includes('\r')) return JSON.stringify(value);
+  if (!value) return blockDelimiter + blockDelimiter;
+
+  // Spec §2.10.4 excludes the first physical line when measuring common indent.
+  const lines = value.split('\n');
+  const first = lines[0];
+  const last = lines[lines.length - 1];
+  if (!nonblank.test(first) || !nonblank.test(last)) return JSON.stringify(value);
+
+  const escaped = value.replace(/"""/g, '\\"""');
+  if (lines.length === 1) {
+    const end = /["\\]$/.test(value) ? '\n' + indent : '';
+    return blockDelimiter + escaped + end + blockDelimiter;
+  }
+
+  const laterLineSetsIndent = lines.slice(1).some(line => unindented.test(line));
+  if (!laterLineSetsIndent && !unindented.test(first)) return JSON.stringify(value);
+  const newline = '\n' + indent;
+  const start = laterLineSetsIndent ? '' : newline;
+  return blockDelimiter + start + escaped.replaceAll('\n', newline) + newline + blockDelimiter;
+}
+
+function render(node: Node, indent: string): string {
+  switch (node.kind) {
+    case Kind.Document:
+    case Kind.SchemaDocument:
+      return join(node.definitions, '\n\n', indent);
+    case Kind.Operation: {
+      if (node.operation === 'query' && node.name === null && node.description === null &&
+          !node.variables.length && !node.directives.length) {
+        return render(node.selectionSet, indent);
+      }
+      return description(node.description, indent) + node.operation +
+        (node.name === null ? '' : ' ' + node.name) + parens(node.variables, indent) +
+        directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+    }
+    case Kind.Fragment:
+      return description(node.description, indent) + 'fragment ' + node.name +
+        parens(node.variables, indent) + ' on ' + node.typeCondition +
+        directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+    case Kind.VariableDefinition:
+      return description(node.description, indent) + '$' + node.name + ': ' +
+        render(node.type, indent) + defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
+    case Kind.SelectionSet:
+      return braces(node.selections, indent);
+    case Kind.Field:
+      return (node.alias === null ? '' : node.alias + ': ') + node.name +
+        parens(node.arguments, indent) + directives(node.directives, indent) +
+        (node.selectionSet === null ? '' : ' ' + render(node.selectionSet, indent));
+    case Kind.FragmentSpread:
+      return '...' + node.name + parens(node.arguments, indent) + directives(node.directives, indent);
+    case Kind.InlineFragment:
+      return '...' + (node.typeCondition === null ? '' : ' on ' + node.typeCondition) +
+        directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+    case Kind.Argument:
+    case Kind.ObjectField:
+      return node.name + ': ' + render(node.value, indent);
+    case Kind.Directive:
+      return '@' + node.name + parens(node.arguments, indent);
+    case Kind.Variable:
+      return '$' + node.name;
+    case Kind.Int:
+    case Kind.Float:
+    case Kind.Enum:
+      return node.value;
+    case Kind.String:
+      return printString(node, indent);
+    case Kind.Boolean:
+      return String(node.value);
+    case Kind.Null:
+      return 'null';
+    case Kind.List:
+      return '[' + join(node.items, ', ', indent) + ']';
+    case Kind.Object:
+      return '{' + join(node.fields, ', ', indent) + '}';
+    case Kind.NamedType:
+    case Kind.TypeCoordinate:
+      return node.name;
+    case Kind.ListType:
+      return '[' + render(node.type, indent) + ']';
+    case Kind.NonNullType:
+      return render(node.type, indent) + '!';
+    case Kind.MemberCoordinate:
+      return node.type + '.' + node.member;
+    case Kind.ArgumentCoordinate:
+      return node.type + '.' + node.member + '(' + node.argument + ':)';
+    case Kind.DirectiveCoordinate:
+      return '@' + node.name;
+    case Kind.DirectiveArgumentCoordinate:
+      return '@' + node.name + '(' + node.argument + ':)';
+    case Kind.Schema:
+      return description(node.description, indent) + (node.extension ? 'extend ' : '') + 'schema' +
+        directives(node.directives, indent) +
+        (node.extension ? body(node.operations, indent) : ' ' + braces(node.operations, indent));
+    case Kind.RootOperation:
+      return node.operation + ': ' + node.type;
+    case Kind.ScalarType:
+    case Kind.ObjectType:
+    case Kind.InterfaceType:
+    case Kind.UnionType:
+    case Kind.EnumType:
+    case Kind.InputObjectType: {
+      const prefix = description(node.description, indent) + (node.extension ? 'extend ' : '');
+      const suffix = directives(node.directives, indent);
+      switch (node.kind) {
+        case Kind.ScalarType:
+          return prefix + 'scalar ' + node.name + suffix;
+        case Kind.ObjectType:
+        case Kind.InterfaceType:
+          return prefix + (node.kind === Kind.ObjectType ? 'type ' : 'interface ') + node.name +
+            (node.interfaces.length ? ' implements ' + node.interfaces.join(' & ') : '') +
+            suffix + body(node.fields, indent);
+        case Kind.UnionType:
+          return prefix + 'union ' + node.name + suffix +
+            (node.members.length ? ' = ' + node.members.join(' | ') : '');
+        case Kind.EnumType:
+          return prefix + 'enum ' + node.name + suffix + body(node.values, indent);
+        case Kind.InputObjectType:
+          return prefix + 'input ' + node.name + suffix + body(node.fields, indent);
+      }
+      break;
+    }
+    case Kind.FieldDefinition:
+      return description(node.description, indent) + node.name + parens(node.arguments, indent) +
+        ': ' + render(node.type, indent) + directives(node.directives, indent);
+    case Kind.InputValueDefinition:
+      return description(node.description, indent) + node.name + ': ' + render(node.type, indent) +
+        defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
+    case Kind.EnumValueDefinition:
+      return description(node.description, indent) + node.name + directives(node.directives, indent);
+    case Kind.DirectiveDefinition: {
+      const name = 'directive @' + node.name;
+      if (node.extension) return 'extend ' + name + directives(node.directives, indent);
+      return description(node.description, indent) + name + parens(node.arguments, indent) +
+        directives(node.directives, indent) + (node.repeatable ? ' repeatable' : '') +
+        ' on ' + node.locations.join(' | ');
+    }
+  }
+}
