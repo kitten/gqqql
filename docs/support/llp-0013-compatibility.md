@@ -12,6 +12,8 @@ compatibility with the 17.1 API and the shim's private `0.0.0` package.
 | Published consumer probe | graphql 17.1.0 | Packed shim |
 |---|---|---|
 | Yoga Fetch GET and POST | Pass | Pass |
+| Yoga default-engine introspection, client schema rebuild, and printed SDL | Pass | Pass |
+| GraphQL Tools document compaction contract | Pass | Pass |
 | Envelop `useEngine`, `useMaskedErrors`, and `usePayloadFormatter` | Pass | Pass |
 | Apollo `executeOperation` | Pass | Pass |
 
@@ -41,7 +43,7 @@ Jest config run against the override.
 
 ```sh
 # Yoga source checkout
-GRAPHQL_VERSION=0 pnpm exec jest --selectProjects graphql-0 --runInBand --forceExit
+GRAPHQL_VERSION=0 pnpm exec jest --selectProjects graphql-0 --runInBand --waitForUnhandledRejections --forceExit
 
 # Apollo Server source checkout
 pnpm exec node scripts/precompile.mjs
@@ -51,15 +53,17 @@ pnpm exec jest --config packages/server/jest.config.js --runInBand --forceExit
 ```
 
 The full consumer suite criterion remains open. The packed shim at
-`3afdd9f` produced these results:
+`fe97beb` produced these results:
 
 | Pinned suite | Suites passed | Suites failed | Tests passed | Tests failed |
 |---|---:|---:|---:|---:|
-| Yoga and Envelop | 80 | 35 | 1,189 | 156 |
-| Apollo Server | 21 | 10 | 181 | 22 |
+| Yoga and Envelop | 82 | 33 | 1,201 | 144 |
+| Apollo Server | 22 | 9 | 190 | 13 |
 
 Apollo's source build completed. Yoga's per-subscription-event context
-suite passed. The full runs still report these issues:
+suite passed. Compared with the `3afdd9f` run, there are 12 fewer failing
+Yoga and Envelop tests and nine fewer failing Apollo tests. The full
+runs still report these issues:
 
 - Apollo's document store tests require an AST `loc` and inline trace tests
   require field error locations. The shim's AST and native error views
