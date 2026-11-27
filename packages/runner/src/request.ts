@@ -11,8 +11,26 @@ export class HTTPRequestError extends Error {
   }
 }
 
-const jsonContentType = /^application\/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?\s*$/i;
+const mediaParameter = /\s*;\s*([!#$%&'*+.^_`|~0-9a-z-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.^_`|~0-9a-z-]+))/iy;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+function acceptsJSON(header: string): boolean {
+  const contentType = header.trim();
+  const parameters = contentType.indexOf(';');
+  const type = parameters < 0 ? contentType : contentType.slice(0, parameters).trimEnd();
+  if (type.toLowerCase() !== 'application/json') return false;
+  if (parameters < 0) return true;
+
+  mediaParameter.lastIndex = parameters;
+  while (mediaParameter.lastIndex < contentType.length) {
+    const match = mediaParameter.exec(contentType);
+    if (!match) return false;
+    const [, key, quoted, token] = match;
+    if (key.toLowerCase() === 'charset' &&
+        (token ?? quoted.replace(/\\(.)/g, '$1')).toLowerCase() !== 'utf-8') return false;
+  }
+  return true;
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -57,7 +75,7 @@ export async function readParameters(request: Request): Promise<RequestParameter
   }
 
   const encoding = request.headers.get('Content-Encoding');
-  if (!jsonContentType.test(request.headers.get('Content-Type') ?? '') ||
+  if (!acceptsJSON(request.headers.get('Content-Type') ?? '') ||
       (encoding !== null && encoding.toLowerCase() !== 'identity')) {
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
   }

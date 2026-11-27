@@ -147,3 +147,101 @@ test('rejects incremental directives with the option disabled even when a stream
   expect(response.headers.get('Content-Type')?.split(';')[0].trim()).toBe(json);
   expect(await response.json()).toEqual({ errors: [expect.objectContaining({ message: expect.stringContaining('@defer') })] });
 });
+
+test('a subscription validation error uses next and complete in an accepted SSE connection', async () => {
+  const subscribe = vi.fn(greetingEvents);
+  const run = createRunner({ schema, subscribeResolvers: { 'Subscription.greeting': subscribe } });
+  const response = await run(post('subscription { unknown }', `${json}, ${sse}`));
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Content-Type')).toContain(sse);
+  const [next, complete] = (await response.text()).split('\n\n');
+  expect(next).toContain('event: next');
+  expect(next).toContain('"errors"');
+  expect(complete).toBe('event: complete\ndata:');
+  expect(subscribe).not.toHaveBeenCalled();
+});
+
+test('cancelling a Fetch subscription forwards return during a blocked source read', async () => {
+  let start!: () => void;
+  const reading = new Promise<void>(resolve => { start = resolve; });
+  const returned = vi.fn(async () => ({ done: true, value: undefined }));
+  const run = createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.greeting': () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next() { start(); return new Promise(() => {}); },
+          return: returned,
+        };
+      },
+    }) },
+  });
+  const response = await run(post(subscription, sse));
+  const reader = response.body!.getReader();
+  const pending = reader.read();
+  await reading;
+  await reader.cancel();
+  expect((await pending).done).toBe(true);
+  expect(returned).toHaveBeenCalledTimes(1);
+});
+
+test('JSON delivery inlines an async list without losing elements', async () => {
+  const streamSchema = schemaFromSDL(parseSchema('type Query { numbers: [Int!]! }'));
+  const run = createRunner({
+    schema: streamSchema,
+    incremental: true,
+    resolvers: { 'Query.numbers': async function* () { yield 1; yield 2; } },
+  });
+  const response = await run(post('{ numbers @stream(initialCount: 1) }', json));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: { numbers: [1, 2] } });
+});
+
+test('incremental status is selected from the initial result', async () => {
+  const partialSchema = schemaFromSDL(parseSchema('type Query { before: String, after: String }'));
+  for (const failing of ['before', 'after']) {
+    const run = createRunner({
+      schema: partialSchema, root: { before: 'first', after: 'next' }, incremental: true,
+      resolvers: { ['Query.' + failing]: () => { throw new Error('failed field'); } },
+    });
+    const response = await run(post('{ before ... @defer { after } }', multipart));
+    expect(response.status).toBe(failing === 'before' ? 294 : 200);
+    expect(await response.text()).toContain('"message":"failed field"');
+  }
+});
+
+test('an unserialisable initial incremental result fails before committing streaming headers', async () => {
+  const scalarSchema = schemaFromSDL(parseSchema('scalar Custom type Query { initial: Custom, later: String }'));
+  const later = vi.fn(() => 'next');
+  const run = createRunner({
+    schema: scalarSchema, root: { initial: 1n }, incremental: true,
+    scalars: new Map([['Custom', { coerceResult: value => value }]]),
+    resolvers: { 'Query.later': later },
+  });
+  const response = await run(post('{ initial ... @defer { later } }', multipart));
+  expect(response.status).toBe(500);
+  expect(response.headers.get('Content-Type')).toContain('text/plain');
+  expect(later).not.toHaveBeenCalled();
+});
+
+test('urql reconstructs a streamed list from multipart item patches and completion', async () => {
+  const streamSchema = schemaFromSDL(parseSchema('type Query { numbers: [Int!]! }'));
+  const run = createRunner({
+    schema: streamSchema,
+    incremental: true,
+    resolvers: { 'Query.numbers': async function* () { yield 1; yield 2; yield 3; } },
+  });
+  const query = '{ numbers @stream(initialCount: 1) }';
+  const { results } = fetchResults(run, 'query', query, multipart);
+  const snapshots = [];
+  for await (const { data, hasNext, error } of results) {
+    expect(error).toBeUndefined();
+    snapshots.push({ data, hasNext });
+  }
+  expect(snapshots).toEqual([
+    { data: { numbers: [1] }, hasNext: true },
+    { data: { numbers: [1, 2] }, hasNext: true },
+    { data: { numbers: [1, 2, 3] }, hasNext: true },
+    { data: { numbers: [1, 2, 3] }, hasNext: false },
+  ]);
+});

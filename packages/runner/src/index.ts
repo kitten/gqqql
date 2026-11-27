@@ -15,13 +15,16 @@ import { prepend, streamBody, subscriptionEvents } from './stream';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
+export type ValidationCache = WeakMap<Schema, WeakMap<Document, ValidationProfiles>>;
+
+type ValidationProfiles = Partial<Record<'standard' | 'incremental', readonly ErrorRecord[]>>;
 
 export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
   readonly context?: (request: Request) => PromiseOrValue<Context>;
   readonly incremental?: boolean;
   readonly parseCache?: Map<string, Document> | false;
-  readonly validationCache?: WeakMap<Schema, WeakMap<Document, readonly ErrorRecord[]>> | false;
+  readonly validationCache?: ValidationCache | false;
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
 }
 
@@ -58,14 +61,15 @@ function errorResult(message: string): GraphQLResult {
 
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler {
   const { schema, context, onPhase } = options;
+  const incremental = options.incremental === true;
   const errors = validateSchema(schema);
   if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
 
-  const incrementalSchema = options.incremental ? withIncrementalDirectives(schema) : schema;
+  const incrementalSchema = incremental ? withIncrementalDirectives(schema) : schema;
   const parseCache = options.parseCache ?? new Map<string, Document>();
   const ownParseCache = options.parseCache === undefined;
-  const validationCache = options.validationCache ?? new WeakMap<Schema, WeakMap<Document, readonly ErrorRecord[]>>();
-  const offers: readonly MediaOffer<Representation>[] = options.incremental ? incrementalOffers : ordinaryOffers;
+  const validationCache = options.validationCache ?? new WeakMap<Schema, WeakMap<Document, ValidationProfiles>>();
+  const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
 
   function measured<T>(phase: RunnerPhase, call: () => T): T {
     if (!onPhase) return call();
@@ -87,14 +91,17 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return document;
   }
 
-  function validateDocument(document: Document, activeSchema: Schema): readonly ErrorRecord[] {
-    const incremental = activeSchema !== schema;
+  function validateDocument(document: Document, activeSchema: Schema, incremental: boolean): readonly ErrorRecord[] {
     if (!validationCache) return validate(activeSchema, document, { incremental });
     let documents = validationCache.get(activeSchema);
     if (!documents) validationCache.set(activeSchema, documents = new WeakMap());
-    let result = documents.get(document);
-    if (!result) documents.set(document, result = validate(activeSchema, document, { incremental }));
-    return result;
+    const profiles = documents.get(document);
+    const profile = incremental ? 'incremental' : 'standard';
+    const result = profiles?.[profile];
+    if (result) return result;
+    const issues = validate(activeSchema, document, { incremental });
+    documents.set(document, { ...profiles, [profile]: issues });
+    return issues;
   }
 
   async function handle(request: Request): Promise<Response> {
@@ -142,8 +149,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         }
         selected = sse;
       }
-      const activeSchema = subscription ? schema : incrementalSchema;
-      const issues = measured('validate', () => validateDocument(document, activeSchema));
+      const useIncremental = incremental && !subscription;
+      const activeSchema = useIncremental ? incrementalSchema : schema;
+      const issues = measured('validate', () => validateDocument(document, activeSchema, useIncremental));
       const events = (source: AsyncIterator<GraphQLResult>) => measured('serialise', () =>
         new Response(streamBody(subscriptionEvents(source), signal), {
           headers: headers(sse + '; charset=utf-8'),
@@ -177,7 +185,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;
-      const result = options.incremental ? await executeIncrementally(execution, { inline: !stream }) : await execute(execution);
+      const result = useIncremental ? await executeIncrementally(execution, { inline: !stream }) : await execute(execution);
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) return single(result);
       const initial = await result.next();
@@ -187,12 +195,22 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const payload = initial.value as InitialIncrementalPayload;
       const payloads = prepend<IncrementalPayload>(payload, result);
-      return measured('serialise', () => new Response(streamBody(
-        stream === multipart ? encodeMultipart(payloads, boundary) : encodeEventStream(payloads), signal,
-      ), {
+      const chunks = stream === multipart ? encodeMultipart(payloads, boundary) : encodeEventStream(payloads);
+      const serialiseStart = onPhase ? performance.now() : 0;
+      let first: IteratorResult<Uint8Array<ArrayBuffer>>;
+      try {
+        first = await chunks.next();
+      } catch (error) {
+        await chunks.return?.();
+        throw error;
+      }
+      if (first.done) return plain(500, 'Unable to produce a GraphQL response.');
+      const response = new Response(streamBody(prepend(first.value, chunks), signal), {
         status: httpStatus(payload),
         headers: headers(stream === multipart ? multipart + '; boundary="' + boundary + '"' : sse + '; charset=utf-8'),
-      }));
+      });
+      onPhase?.('serialise', performance.now() - serialiseStart);
+      return response;
     } catch (cause) {
       if (cause instanceof HTTPRequestError) return single(errorResult(cause.message), cause.status);
       if (isSyntaxError(cause)) return single({ errors: [formatError(cause)] }, 400);

@@ -1,8 +1,8 @@
 // @ref LLP 0016#verification-and-completion
-import { schemaFromSDL } from '@gqqql/schema';
+import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test, vi } from 'vitest';
-import { createRunner } from '../src';
+import { createRunner, type ValidationCache } from '../src';
 
 const endpoint = 'https://example.test/graphql';
 const modern = 'application/graphql-response+json';
@@ -227,4 +227,77 @@ test('reuses the document with fresh request context and scalar values', async (
     expect(Number.isFinite(durationMs)).toBe(true);
     expect(durationMs).toBeGreaterThanOrEqual(0);
   }
+});
+
+test('HEAD describes a GET response without a body and cannot execute a mutation', async () => {
+  const change = vi.fn(() => 'changed');
+  const run = createRunner({ schema, root: { greeting: 'Hi' }, resolvers: { 'Mutation.change': change } });
+  const read = await run(new Request(get({ query: '{ greeting }' }), { method: 'HEAD' }));
+  expect(read.status).toBe(200);
+  expectContentType(read, modern);
+  expect(read.body).toBeNull();
+  const write = await run(new Request(get({ query: 'mutation { change }' }), { method: 'HEAD' }));
+  expect(write.status).toBe(405);
+  expect(write.headers.get('Allow')).toBe('POST');
+  expect(write.body).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+});
+
+test('GET treats the literal operationName=null as an operation name', async () => {
+  const response = await createRunner({ schema, root: { greeting: 'Hi' } })(get({
+    query: 'query A { a: greeting } query null { b: greeting }', operationName: 'null',
+  }));
+  expect(await response.json()).toEqual({ data: { b: 'Hi' } });
+});
+
+test('separates malformed UTF-8 from an unsupported declared encoding', async () => {
+  const run = createRunner({ schema });
+  const unsupported = new Request(endpoint, {
+    method: 'POST', body: '{"query":"{ greeting }"}', headers: { 'Content-Type': 'application/json; charset=ISO-8859-1' },
+  });
+  const malformed = new Request(endpoint, {
+    method: 'POST', body: Uint8Array.of(0xc3, 0x28), headers: { 'Content-Type': 'application/json; charset="UTF-8"' },
+  });
+  expect((await run(unsupported)).status).toBe(415);
+  expect((await run(malformed)).status).toBe(400);
+});
+
+test('assumes UTF-8 when other content-type parameters are present (HTTP §3.1)', async () => {
+  const run = createRunner({ schema, root: { greeting: 'Zoë' } });
+  const response = await run(new Request(endpoint, {
+    method: 'POST',
+    body: '{"query":"{ greeting }"}',
+    headers: { 'Content-Type': 'application/json; profile="a;b"' },
+  }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: { greeting: 'Zoë' } });
+});
+
+test('applies more specific Accept weights even when a wildcard would accept the same type', async () => {
+  const run = createRunner({ schema, root: { greeting: 'Hi' } });
+  const response = await run(post({ query: '{ greeting }' }, `${modern}; charset="UTF-8"; q=0, application/*;q=1`));
+  expectContentType(response, legacy);
+  expect(response.headers.get('Vary')).toBe('Accept');
+});
+
+test('returns a non-GraphQL 500 when no well-formed response can be produced (HTTP §5.4)', async () => {
+  const run = createRunner({ schema, context: () => { throw new Error('broken context'); } });
+  const response = await run(post({ query: '{ greeting }' }, modern));
+  expect(response.status).toBe(500);
+  expectContentType(response, 'text/plain');
+  expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+});
+
+test('shares validation caches across runners without crossing validation profiles', async () => {
+  const augmented = withIncrementalDirectives(schema);
+  const parseCache = new Map();
+  const validationCache: ValidationCache = new WeakMap();
+  const options = { schema: augmented, root: { greeting: 'Hi' }, parseCache, validationCache };
+  const query = '{ greeting @stream }';
+  expect((await createRunner(options)(post({ query }))).status).toBe(200);
+  const incremental = createRunner({ ...options, incremental: true });
+  const rejected = await incremental(post({ query }));
+  expect(rejected.status).toBe(422);
+  expect(await rejected.text()).toContain('@stream requires a list field');
+  expect(parseCache.size).toBe(1);
 });
