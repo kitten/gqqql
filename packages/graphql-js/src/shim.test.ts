@@ -106,3 +106,11 @@ test('wraps SDL syntax errors and retains their source', () => {
     locations: [{ line: 2, column: 3 }],
   }));
 });
+
+test('keeps extensions mutable and local to a GraphQLError', () => {
+  const first = new GraphQLError('first');
+  const second = new GraphQLError('second');
+  first.extensions.code = 'BAD_REQUEST';
+  expect(first.toJSON().extensions).toEqual({ code: 'BAD_REQUEST' });
+  expect(second.toJSON().extensions).toBeUndefined();
+});

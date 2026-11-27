@@ -22,8 +22,6 @@ export interface GraphQLErrorOptions {
   readonly extensions?: GraphQLErrorExtensions | null;
 }
 
-const noExtensions: GraphQLErrorExtensions = Object.freeze(Object.create(null));
-
 function extensionsOf(cause: unknown): GraphQLErrorExtensions | undefined {
   if (typeof cause !== 'object' || cause === null || !('extensions' in cause)) return undefined;
   const result = cause.extensions;
@@ -45,7 +43,7 @@ export class GraphQLError extends Error {
     const nodes = options.nodes == null ? undefined : [options.nodes].flat();
     const source = options.source ?? nodes?.find(node => node.loc)?.loc?.source;
     const positions = options.positions ?? nodes?.flatMap(node => node.loc ? [node.loc.start] : []);
-    const extensions = options.extensions ?? extensionsOf(cause) ?? noExtensions;
+    const extensions = options.extensions ?? extensionsOf(cause) ?? Object.create(null);
     let locations: readonly SourceLocation[] | undefined;
     Object.defineProperties(this, {
       name: { value: 'GraphQLError', configurable: true, writable: true },
@@ -140,7 +138,8 @@ export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLErr
 }
 
 export function fromResponseError(error: ResponseError, cause = responseErrorCause(error)): GraphQLError {
-  const result = new GraphQLError(error.message, { path: error.path, extensions: error.extensions, cause });
+  const extensions = error.extensions && Object.assign(Object.create(null), error.extensions);
+  const result = new GraphQLError(error.message, { path: error.path, extensions, cause });
   if (error.locations) {
     Object.defineProperty(result, 'locations', { value: error.locations, enumerable: true });
   }

@@ -70,7 +70,8 @@ Conversion cost is benchmarked on its own (LLP 0013).
 
 The built shim uses a shared CommonJS implementation behind the CommonJS
 and ESM entries, including deep imports. This preserves class and rule
-identity when a consumer process uses both loading modes.
+identity when a consumer process uses both loading modes. The declarations
+share their class definitions across both formats and entry points as well.
 
 ## Verification and completion
 
