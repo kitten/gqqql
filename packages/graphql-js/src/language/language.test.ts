@@ -1,0 +1,150 @@
+import { Kind as NativeKind } from '@gqqql/ast';
+import { parseDocument } from '@gqqql/schema-parser';
+import { describe, expect, it } from 'vitest';
+import {
+  BREAK, fromNativeDocument, fromNativeNode, getOperationAST, Kind, Lexer, parse, parseConstValue,
+  parseSchemaCoordinate, parseType, parseValue, print, Source, toNativeDocument, toNativeNode,
+  TokenKind, visit, visitInParallel,
+} from './index';
+import { Parser } from './parser';
+import type { FragmentDefinitionNode } from './ast';
+
+describe('AST compatibility', () => {
+  it('exposes stable location-free views and converts an edited tree', () => {
+    const document = parse('query Q($x: Int!) { alias: field(x: $x) }');
+    expect(Object.getOwnPropertyDescriptor(document, 'definitions')?.get).toBeTypeOf('function');
+    expect(Object.getOwnPropertyDescriptor(document.definitions, '0')?.get).toBeTypeOf('function');
+    const native = toNativeDocument(document);
+    const definition = getOperationAST(document);
+    expect(definition).toBe(document.definitions[0]);
+    expect(definition?.name).toBe(definition?.name);
+    expect(document).not.toHaveProperty('loc');
+    expect(definition).not.toHaveProperty('loc');
+    expect(toNativeDocument(document)).toBe(native);
+
+    const edited = visit(document, {
+      [Kind.FIELD]: field => ({ ...field, name: { kind: Kind.NAME, value: 'other' } }),
+    });
+    expect(print(edited)).toContain('alias: other(x: $x)');
+    expect(print(document)).toContain('alias: field(x: $x)');
+    expect(toNativeDocument(edited)).not.toBe(native);
+    expect(getOperationAST(parse('query A {} query B {}'))).toBeNull();
+    expect(getOperationAST(parse('query A {} query B {}'), 'B')?.name?.value).toBe('B');
+  });
+
+  it('round-trips mixed documents, including SDL definition and extension variants', () => {
+    const native = parseDocument(`
+      "description" schema @tag { query: Query }
+      extend schema @tag
+      scalar S
+      extend scalar S @tag
+      interface I { f: S }
+      extend interface I @tag
+      type Query implements I { f(arg: Input = {x: [1]}): S }
+      extend type Query @tag
+      union U = Query
+      extend union U @tag
+      enum E { X }
+      extend enum E { Y }
+      input Input { x: [Int!]! }
+      extend input Input @tag
+      directive @tag @tag repeatable on SCHEMA | OBJECT
+      extend directive @tag @tag
+      type Bodyless
+      query { f }
+      "fragment" fragment Part on Query { f }
+    `);
+    const eager = fromNativeDocument(native);
+    expect(Object.getOwnPropertyDescriptor(eager, 'definitions')?.get).toBeUndefined();
+    expect(toNativeDocument(eager)).toEqual(native);
+    const printed = print(eager);
+    expect(printed).toContain('type Bodyless\n\nquery {');
+    expect(toNativeDocument(parse(printed))).toEqual(native);
+  });
+
+  it('converts standalone literals, type references, identifiers and coordinates', () => {
+    const value = parseValue('{a: [$v, 10, 1e-20, null, true, ENUM, """block"""]}');
+    expect(toNativeNode(value).kind).toBe(NativeKind.Object);
+    expect(fromNativeNode(toNativeNode(value))).toEqual(value);
+    expect(print(parseConstValue('[true, false, null]'))).toBe('[true, false, null]');
+    expect(print(parseType('[Foo!]!'))).toBe('[Foo!]!');
+    expect(fromNativeNode(toNativeNode({ kind: Kind.NAME, value: 'Foo' }))).toEqual({ kind: Kind.NAME, value: 'Foo' });
+    for (const coordinate of ['Foo', 'Foo.field', 'Foo.field(arg:)', '@foo', '@foo(arg:)']) {
+      const node = parseSchemaCoordinate(coordinate);
+      expect(print(node)).toBe(coordinate);
+      expect(fromNativeNode(toNativeNode(node))).toEqual(node);
+    }
+  });
+});
+
+describe('token-based compatibility', () => {
+  it('links comment tokens and tracks the lines of block strings', () => {
+    const lexer = new Lexer(new Source('# lead\r\n"""a\n  b"""\r\nnext'));
+    const string = lexer.lookahead();
+    expect(lexer.token.kind).toBe(TokenKind.SOF);
+    expect(string.kind).toBe(TokenKind.BLOCK_STRING);
+    expect(string.prev?.value).toBe(' lead');
+    expect(string.line).toBe(2);
+    expect(lexer.advance()).toBe(string);
+    expect(lexer.advance()).toMatchObject({ value: 'next', line: 4, column: 1 });
+    expect(lexer.lastToken).toBe(string);
+    expect(lexer.advance().kind).toBe(TokenKind.EOF);
+  });
+
+  it('dispatches through fragment overrides and supports experimental fragments in mixed input', () => {
+    class TrackingParser extends Parser {
+      override parseFragmentDefinition(): FragmentDefinitionNode {
+        const fragment = super.parseFragmentDefinition();
+        return { ...fragment, name: { ...fragment.name, value: 'Overridden' } };
+      }
+    }
+    const input = '{ ...F(x: 1) } fragment F($x: Int) on Query { field(x: $x) } type Query { field(x: Int): Int }';
+    const parsed = parse(input, { experimentalFragmentArguments: true });
+    const type = parsed.definitions[2];
+    expect(print(type)).toBe('type Query {\n  field(x: Int): Int\n}');
+    expect(print(parsed)).toContain('...F(x: 1)');
+    expect(parsed.definitions[1]).toMatchObject({ variableDefinitions: [{ variable: { name: { value: 'x' } } }] });
+    const subclass = new TrackingParser(input, { experimentalFragmentArguments: true });
+    expect(subclass.parseDocument().definitions[1]).toMatchObject({ name: { value: 'Overridden' } });
+    expect(subclass.tokenCount).toBeGreaterThan(0);
+  });
+
+  it('applies parser limits and attributes syntax errors to the original Source', () => {
+    const source = new Source('{\n  field(\n}', 'fixture.graphql');
+    expect(() => parse(source)).toThrow(expect.objectContaining({ source, positions: [11] }));
+    expect(() => parse('{ field }', { maxLexicalTokens: 2 })).toThrow(/too many tokens/);
+    expect(() => parse('# a\n# b\n{}', { maxComments: 1 })).toThrow(/too many comments/);
+    expect(() => parse('{ field }', { maxSourceLength: 4 })).toThrow(/maximum source length/);
+  });
+});
+
+describe('visitors', () => {
+  it('reports parent, path and ancestors and removes edited array entries', () => {
+    const document = parse('{ a b }');
+    const result = visit(document, {
+      Field(node, key, parent, path, ancestors) {
+        expect(path).toEqual(['definitions', 0, 'selectionSet', 'selections', key]);
+        expect(Array.isArray(parent)).toBe(true);
+        expect(ancestors.at(-1)).toMatchObject({ kind: Kind.SELECTION_SET });
+        if (node.name.value === 'a') return null;
+      },
+    });
+    expect(print(result)).toBe('{\n  b\n}');
+  });
+
+  it('isolates skip and break signals between parallel visitors', () => {
+    const names: string[] = [];
+    const fields: string[] = [];
+    const document = parse('{ a { child } b c }');
+    const result = visit(document, visitInParallel([
+      {
+        Field: node => node.name.value === 'a' ? false : node.name.value === 'b' ? BREAK : undefined,
+        Name: node => { names.push(node.value); },
+      },
+      { Field: node => { fields.push(node.name.value); } },
+    ]));
+    expect(result).toBe(document);
+    expect(names).toEqual([]);
+    expect(fields).toEqual(['a', 'child', 'b', 'c']);
+  });
+});
