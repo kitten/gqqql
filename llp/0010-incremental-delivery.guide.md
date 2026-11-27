@@ -1,15 +1,16 @@
 # LLP 0010: Incremental delivery
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** Execution, Response, Transport\
 **Related:** LLP 0004, LLP 0009, LLP 0012
 
 ## Intent and status
 
-Draft. Add `@defer` and `@stream` per RFC #1110 behind a flag, and response
-encoders for the wire formats clients consume. They are a large addition, so
-they stay flagged even though gqqql tracks the working draft (LLP 0000).
+The `executeIncrementally` entry point opts into RFC #1110 for a single
+request. Validation enables the definitions and extra rules with
+`{ incremental: true }`. The response package encodes the wire formats
+clients consume. Incremental delivery stays opt-in under LLP 0000.
 Neither the draft nor the September 2026 edition defines these directives
 (Spec §3.13), so with the flag off gqqql behaves exactly per the draft. Evidence:
 [incremental delivery notes](../docs/support/references/incremental-delivery.md),
@@ -50,10 +51,40 @@ even while the next payload is pending. `encodeEventStream` emits UTF-8
 Hosts set the content type and use the same boundary as the multipart
 encoder (default `-`).
 
+## Execution and validation decisions
+
+The immutable incremental schema view contains the canonical definitions.
+The ordinary schema and introspection are unchanged. The incremental entry
+point validates by default and accepts explicit `validate: false` for a
+prevalidated request.
+
+Operation validation follows the RFC at its July 2026 head. Root mutation
+and subscription selections disallow both directives. Nested subscription
+directives must be disableable, including via `if: false` or a variable. The
+validation draft's explanatory text and formal condition disagree on the
+`false` case. gqqql follows the explanatory text. See the
+[draft reading](../docs/support/references/incremental-delivery.md#july-2026-draft-reading).
+
+The executor runs each deferred group or stream item through the ordinary
+breadth scheduler in a separate stage. Each consumer read admits one stage.
+It rotates a stream to the back of the pending queue after each item. Group
+overlaps inline at that response position to preserve merged field semantics.
+Nested mutation work inlines to preserve serial root completion. Tie-breaker
+for these choices is correctness.
+
+An error contained within a patch travels with that patch. A failure that
+crosses a published boundary travels on `completed`, closes abandoned
+iterators, and prunes pending work below the failed position. Previously
+emitted data stays intact. Stream patches include the item index in
+`subPath` so clients can place each patch in the announced list.
+
 ## Verification and completion
 
-graphql-tla's `@defer` and `@stream` properties hold for gqqql (through the kit
-where it reaches, otherwise as gqqql models reusing their property
-statements); gqqql models extend to nested and multiple deferred fragments and
-streams under nulled parents (LLP 0012); urql's client parses gqqql's encoder
-output in an [integration test](../packages/response/test/urql-fetch-source.test.ts).
+- `pnpm run verify:specs` checks the mixed-delivery model and isolated
+  mutants for nested and multiple deferred fragments and streams under
+  nulled parents. See the [model bounds](../packages/execution/tla/README.md).
+- `pnpm exec node packages/execution/tla/check-incremental.mjs` checks the
+  pinned graphql-tla defer and stream properties directly. The pinned kit
+  has no incremental operation protocol.
+- `pnpm run test` checks runtime demand, payloads, errors and cancellation,
+  and that [urql parses both encoders](../packages/response/test/urql-fetch-source.test.ts).

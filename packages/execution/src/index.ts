@@ -1,13 +1,14 @@
 import { Kind, type Field, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import type { ExecutionResult, GraphQLResult, RequestError } from '@gqqql/response';
-import type { Enum, Field as SchemaField, Schema } from '@gqqql/schema';
+import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from '@gqqql/response';
+import { withIncrementalDirectives, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
   compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap, type VariableCoercionPlan,
 } from '@gqqql/values';
 import { Engine, type Coercion } from './engine';
+import { IncrementalDelivery } from './incremental';
 import { collectFields, isRequestProblem, plan, requestProblem, type FieldPlan, type OperationPlan } from './plan';
 import {
   defaultField, lookup, message, pending, type FieldResolver, type PromiseOrValue,
@@ -99,6 +100,29 @@ export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrV
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
     return new Engine(operation, request, variables, coercion).run(request.root);
+  } catch (error) {
+    if (!isRequestProblem(error)) throw error;
+    return requestError([error]);
+  }
+}
+
+export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
+
+export function executeIncrementally<Context>(
+  request: ExecutionRequest<Context>,
+): PromiseOrValue<IncrementalExecutionResult> {
+  const schema = withIncrementalDirectives(request.schema);
+  const validation = typeof request.validate === 'object' ? request.validate : undefined;
+  try {
+    const prepared = prepare({
+      ...request,
+      schema,
+      validate: request.validate === false ? false : { ...validation, incremental: true },
+    });
+    if ('errors' in prepared) return prepared;
+    const { operation, variables, coercion } = prepared;
+    if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
+    return new IncrementalDelivery(operation, request, variables, coercion).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);

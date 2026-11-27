@@ -82,3 +82,21 @@ properties (`dataIsNeverRetracted`, `fieldsArriveOnce`, `completedWereAnnounced`
 - Cancellation: client disconnect must call `return()` on source iterators and
   abort pending resolvers (graphql-tla `abandonedIteratorIsClosed`; graphql-js#5003
   shows the failure mode).
+
+## July 2026 draft reading
+
+[RFC #1110's head](https://github.com/robrichard/graphql-spec/tree/045e19363c2b55f127960bd3b5e8072a15b29aec/spec)
+uses non-null `if` and `initialCount` arguments with defaults of `true` and
+`0`. It requires labels to be string literals unique within the document.
+The validation text for subscriptions describes allowing a nested directive
+that can be disabled. Its formal step says the supplied condition must not
+be false, which conflicts with the explanation. gqqql accepts literal false
+and variable conditions and rejects unconditional nested directives.
+
+The RFC describes placing stream items by appending to the announced list.
+For the pinned urql merger an update without an explicit numeric suffix
+would start merging at index zero. gqqql includes the item index in the
+draft payload's `subPath` so separate updates merge at the correct offset.
+The pinned graphql-tla kit's `deferred-items` capability controls resolver
+settlement for ordinary list items. Incremental delivery is modeled by the
+oracle's separate `Defer` and `Stream` specifications.

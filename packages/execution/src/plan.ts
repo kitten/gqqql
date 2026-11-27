@@ -42,6 +42,7 @@ export interface FieldPlan {
   readonly nullable: boolean;
   readonly node: Field;
   readonly children: SelectionScope | undefined;
+  readonly streamSuppressed?: boolean;
 }
 
 interface ScopeBranch {
@@ -161,12 +162,19 @@ function allows(directives: readonly Directive[], variables: Readonly<Record<str
   return true;
 }
 
-export function collectFields(
+export interface DeferredSelection {
+  readonly scope: SelectionScope;
+  readonly label: string | undefined;
+}
+
+function collect(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
   requireKnownFields = false,
-): readonly FieldPlan[] {
+  deferred?: DeferredSelection[],
+): Map<string, FieldPlan[]> {
   const groups = new Map<string, FieldPlan[]>();
   const visited = new Set<string>();
+  const visitedDefers = deferred && new Set<Directive>();
   const pending = scope.sets.map(set => ({ selected: selections(operation, scope, type, set), index: 0 })).reverse();
   while (pending.length) {
     const current = pending[pending.length - 1];
@@ -182,17 +190,68 @@ export function collectFields(
     } else {
       const { set, condition, fragment } = item.branch;
       if (fragment !== undefined && visited.has(fragment)) continue;
-      if (fragment !== undefined) visited.add(fragment);
       if (condition !== null && condition !== type.name &&
           !operation.schema.possibleTypes.get(condition)?.includes(type)) continue;
+      const defer = deferred && item.directives.find(directive => directive.name === 'defer');
+      if (defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, variables) !== false) {
+        if (visitedDefers!.has(defer)) continue;
+        visitedDefers!.add(defer);
+        const label = defer.arguments.find(arg => arg.name === 'label')?.value;
+        deferred!.push({
+          scope: scopeFor(operation.scopes, [set]),
+          label: label?.kind === Kind.String ? label.value : undefined,
+        });
+        continue;
+      }
+      if (fragment !== undefined) visited.add(fragment);
       pending.push({ selected: selections(operation, scope, type, set), index: 0 });
     }
   }
 
+  return groups;
+}
+
+function mergeGroups(
+  operation: OperationPlan, groups: Map<string, FieldPlan[]>, incremental = false,
+): readonly FieldPlan[] {
   return Array.from(groups.values(), fields => {
     const first = fields[0];
-    if (fields.length === 1 || first.children === undefined) return first;
+    if (fields.length === 1 || (!incremental && first.children === undefined)) return first;
     const children = fields.flatMap(field => field.node.selectionSet ? [field.node.selectionSet] : []);
-    return { ...first, children: scopeFor(operation.scopes, children) };
+    return {
+      ...first,
+      children: first.children ? scopeFor(operation.scopes, children) : undefined,
+      ...(incremental && { streamSuppressed: true }),
+    };
   });
+}
+
+export function collectFields(
+  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
+  requireKnownFields = false,
+): readonly FieldPlan[] {
+  return mergeGroups(operation, collect(operation, scope, type, variables, requireKnownFields));
+}
+
+export function collectIncrementalFields(
+  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
+): { readonly fields: readonly FieldPlan[]; readonly deferred: readonly DeferredSelection[] } {
+  const deferred: DeferredSelection[] = [];
+  const groups = collect(operation, scope, type, variables, false, deferred);
+  const keys = new Set(groups.keys());
+  const remaining: DeferredSelection[] = [];
+  for (const selection of deferred) {
+    const group = collect(operation, selection.scope, type, variables);
+    if (!group.size) continue;
+    for (const key of group.keys()) {
+      if (keys.has(key)) {
+        // Inline overlapping groups so each merged field resolves once, including
+        // any sub-selections supplied only by a deferred fragment.
+        return { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
+      }
+      keys.add(key);
+    }
+    remaining.push(selection);
+  }
+  return { fields: mergeGroups(operation, groups, true), deferred: remaining };
 }

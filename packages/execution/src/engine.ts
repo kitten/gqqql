@@ -4,10 +4,11 @@ import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from '@gqqql/response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
 import type { CoercionResult } from '@gqqql/values';
-import { collectFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import type { IncrementalDelivery } from './incremental';
 import {
   defaultField, fieldFailure, isFieldFailure, isLazy, lookup, message, pending,
-  type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions,
+  type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 type Data = Record<string, unknown>;
@@ -100,6 +101,9 @@ export class Engine<Context> {
     private readonly options: ResolverOptions<Context>,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
+    private readonly delivery?: IncrementalDelivery<Context>,
+    private readonly basePath?: ResponsePath,
+    private readonly baseBoundary?: ResponsePath,
   ) {
     this.context = options.context as Context;
     this.rootPosition = createPosition(undefined, 'data', false, value => { this.data = value as Data | null; });
@@ -112,6 +116,24 @@ export class Engine<Context> {
     } else {
       this.enqueue(this.plan.root, this.plan.rootType, root);
     }
+    return this.start();
+  }
+
+  runScope(source: unknown, scope: SelectionScope, type: ObjectType): PromiseOrValue<ExecutionResult> {
+    this.enqueue(scope, type, { position: this.rootPosition, source, data: this.data! });
+    return this.start();
+  }
+
+  runItem(field: FieldPlan, type: TypeRef, index: number, source: unknown): PromiseOrValue<ExecutionResult> {
+    const data = this.data!;
+    const item = createPosition(this.rootPosition, index, type.kind === Kind.NonNullType, value => { data.item = value; });
+    const args = this.coercion.arguments(field);
+    if (args.ok) this.complete(type, item, source, field, this.resolverField(field, args.value, [item], []), false);
+    else this.fail(item, field, args.error);
+    return this.start();
+  }
+
+  private start(): PromiseOrValue<ExecutionResult> {
     const signal = this.options.signal;
     if (signal?.aborted) this.abort();
     const result = this.drain();
@@ -192,7 +214,30 @@ export class Engine<Context> {
   }
 
   private resolveRecord(work: Work): void {
+    if (this.delivery?.partition) {
+      const { fields, deferred } = collectIncrementalFields(this.plan, work.scope, work.type, this.variables);
+      for (const selection of deferred) {
+        for (const record of work.records) {
+          if (!isAlive(record.position)) continue;
+          this.delivery.defer(selection, work.type, record.source, () => isAlive(record.position),
+            this.responsePath(record.position), this.boundaryPath(record.position));
+        }
+      }
+      for (const field of fields) this.resolveField(field, work.records);
+      return;
+    }
     for (const field of this.fieldsFor(work.scope, work.type)) this.resolveField(field, work.records);
+  }
+
+  private responsePath(position: Position): ResponsePath {
+    const tail = path(position);
+    return this.basePath ? [...this.basePath, ...tail] : tail;
+  }
+
+  private boundaryPath(position: Position): ResponsePath {
+    let boundary = position;
+    while (boundary.required && boundary.parent) boundary = boundary.parent;
+    return (!boundary.parent && this.baseBoundary) || this.responsePath(boundary);
   }
 
   private signalFor(positions: readonly Position[], owned: SignalScope[]): AbortSignal {
@@ -204,7 +249,7 @@ export class Engine<Context> {
     } else {
       controller.abort();
     }
-    return controller.signal;
+    return this.delivery ? AbortSignal.any([controller.signal, this.delivery.signal]) : controller.signal;
   }
 
   private releaseSignals(owned: readonly SignalScope[]): void {
@@ -221,7 +266,7 @@ export class Engine<Context> {
       path: (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
-        return path(position);
+        return this.responsePath(position);
       },
       signalAt: index => {
         if (index === -1) return batch ??= this.signalFor(positions, owned);
@@ -317,7 +362,9 @@ export class Engine<Context> {
     return isIntrospection(source) ? source.read(field.name, args.includeDeprecated === true) : undefined;
   }
 
-  private complete(type: TypeRef, position: Position, value: unknown, field: FieldPlan, access: ResolverField): void {
+  private complete(
+    type: TypeRef, position: Position, value: unknown, field: FieldPlan, access: ResolverField, fieldValue = true,
+  ): void {
     if (!isAlive(position)) return;
     try {
       if (isFieldFailure(value)) {
@@ -327,11 +374,11 @@ export class Engine<Context> {
       if (isLazy<Context>(value)) {
         let list = this.lazyQueue.get(value.loader);
         if (!list) this.lazyQueue.set(value.loader, list = []);
-        list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, access) });
+        list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, access, fieldValue) });
         return;
       }
       if (pending(value)) {
-        this.settle(value, [position], value => this.complete(type, position, value, field, access),
+        this.settle(value, [position], value => this.complete(type, position, value, field, access, fieldValue),
           cause => this.fail(position, field, cause));
         return;
       }
@@ -342,6 +389,7 @@ export class Engine<Context> {
       }
       if (type.kind === Kind.NonNullType) type = type.type;
       if (type.kind === Kind.ListType) {
+        if (this.delivery && this.completeIncrementalList(type.type, position, value, field, access, fieldValue)) return;
         if (!isIterable(value)) throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
         const result: unknown[] = [];
@@ -351,7 +399,7 @@ export class Engine<Context> {
           const index = result.length;
           result.push(null);
           const child = createPosition(position, index, itemType.kind === Kind.NonNullType, value => { result[index] = value; });
-          this.complete(itemType, child, entry, field, access);
+          this.complete(itemType, child, entry, field, access, false);
         }
         return;
       }
@@ -385,6 +433,49 @@ export class Engine<Context> {
     } catch (cause) {
       this.fail(position, field, cause);
     }
+  }
+
+  private completeIncrementalList(
+    type: TypeRef, position: Position, value: unknown, field: FieldPlan, access: ResolverField, fieldValue: boolean,
+  ): boolean {
+    const delivery = this.delivery!;
+    const stream = fieldValue ? delivery.streamOptions(field) : undefined;
+    const cursor = delivery.source(value, () => isAlive(position), stream !== undefined);
+    if (!cursor) return false;
+    const result: unknown[] = [];
+    position.set(result);
+    const limit = stream?.initialCount ?? Infinity;
+
+    const add = (item: IteratorResult<unknown>) => {
+      if (item.done || !isAlive(position)) return;
+      const index = result.length;
+      result.push(null);
+      const child = createPosition(position, index, type.kind === Kind.NonNullType, value => { result[index] = value; });
+      this.complete(type, child, item.value, field, access, false);
+    };
+    const read = (): PromiseOrValue<void> => {
+      while (isAlive(position) && result.length < limit && !cursor.done) {
+        const item = cursor.read();
+        if (pending(item)) return Promise.resolve(item).then(value => { add(value); return read(); });
+        add(item);
+      }
+    };
+    const fail = (cause: unknown) => {
+      delivery.release(cursor);
+      this.fail(position, field, cause);
+    };
+    try {
+      this.settle(read(), [position], () => {
+        if (stream && isAlive(position) && cursor.hasRemainder()) {
+          delivery.stream(field, type, cursor, result.length, stream.label, this.responsePath(position), this.boundaryPath(position));
+        } else {
+          delivery.release(cursor);
+        }
+      }, fail);
+    } catch (cause) {
+      fail(cause);
+    }
+    return true;
   }
 
   private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
@@ -425,7 +516,7 @@ export class Engine<Context> {
     const extensions = cause !== null && typeof cause === 'object' && 'extensions' in cause &&
       typeof cause.extensions === 'object' && cause.extensions !== null && !Array.isArray(cause.extensions)
       ? cause.extensions as Readonly<Record<string, unknown>> : undefined;
-    this.errors.push({ message: message(cause), path: path(position), coordinate: field.coordinate, cause, extensions });
+    this.errors.push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
     let nullable = position;
     while (nullable.required && nullable.parent) nullable = nullable.parent;
     nullable.dead = true;
@@ -434,6 +525,7 @@ export class Engine<Context> {
   }
 
   private cancelDeadWork(): void {
+    this.delivery?.discardDeadSources();
     for (const ticket of this.active) {
       if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
     }

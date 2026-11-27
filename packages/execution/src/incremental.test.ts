@@ -1,0 +1,264 @@
+import { parse } from '@gqqql/query-parser';
+import { httpStatus, type IncrementalPayload, type SubsequentIncrementalPayload } from '@gqqql/response';
+import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { validate } from '@gqqql/validation';
+import { expect, it, vi } from 'vitest';
+import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from './index';
+
+const schema = schemaFromSDL(parseSchema(`
+  type Query { viewer: Person, loose: [Int], strict: [Int!], health: String }
+  type Person { name: String, bio: String, years: Int, required: Int!, friends: [Person!] }
+  type Mutation { update: Person, audit: String }
+  type Subscription { changes: Person }
+`));
+
+function stream(result: IncrementalExecutionResult): AsyncIterableIterator<IncrementalPayload> {
+  if (!('next' in result)) throw new Error('Expected more than one payload: ' + JSON.stringify(result));
+  return result;
+}
+
+async function payloads(result: IncrementalExecutionResult): Promise<IncrementalPayload[]> {
+  const values: IncrementalPayload[] = [];
+  for await (const value of stream(result)) values.push(value);
+  return values;
+}
+
+it('gates directive definitions and validates labels, positions and operation restrictions', () => {
+  const check = (source: string) => validate(schema, parse(source), { incremental: true }).map(error => error.message);
+  const document = parse('{ viewer { ... @defer(label: "Bio") { bio } friends @stream(initialCount: 1) { name } } }');
+  expect(validate(schema, document).map(error => error.message)).toEqual(['Unknown directive @defer.', 'Unknown directive @stream.']);
+  expect(validate(schema, document, { incremental: true })).toHaveLength(0);
+  expect(schema.directives.has('stream')).toBe(false);
+  expect(withIncrementalDirectives(schema).directives.get('stream')?.argumentMap.has('initialCount')).toBe(true);
+  expect(check('query($label: String) { viewer { ... @defer(label: $label) { bio } } }'))
+    .toContain('An incremental directive label must be a string literal.');
+  expect(check('{ loose @stream(label: "x") ... @defer(label: "x") { health } }'))
+    .toContain('Incremental directive labels must be unique.');
+  expect(check('{ health @stream }')).toContain('Directive @stream requires a list field.');
+  expect(check('mutation { ...Root @defer } fragment Root on Mutation { update { name } }'))
+    .toContain('Directive @defer cannot be used on a mutation or subscription root selection.');
+  expect(check('subscription { changes { ... @defer { bio } } }'))
+    .toContain('Directive @defer must be disabled in a subscription.');
+  expect(check('subscription { changes { ... @defer(if: false) { bio } } }')).toEqual([]);
+});
+
+it('publishes nested groups and separate stream items on demand with absolute patch paths', async () => {
+  const events: string[] = [];
+  const friends = function* () {
+    for (const name of ['first', 'next', 'last']) {
+      events.push('read ' + name);
+      yield { name, bio: name + ' bio' };
+    }
+    events.push('end');
+  };
+  const bio = vi.fn((person: unknown) => (person as { bio: string }).bio);
+  const document = parse(`
+    {
+      viewer {
+        name
+        ... @defer(label: "Bio") { bio ... @defer(label: "Years") { years } }
+        friends @stream(initialCount: 1, label: "Friends") {
+          name ... @defer(label: "FriendBio") { bio }
+        }
+      }
+    }
+  `);
+  const output = stream(await executeIncrementally({
+    schema, document,
+    root: { viewer: { name: 'Ada', bio: 'Root bio', years: 12, friends: { [Symbol.iterator]: friends } } },
+    resolvers: { 'Person.bio': bio },
+  }));
+  expect(bio).not.toHaveBeenCalled();
+  const first = (await output.next()).value;
+  expect(first).toMatchObject({
+    data: { viewer: { name: 'Ada', friends: [{ name: 'first' }] } },
+    pending: [
+      { id: '0', label: 'Bio', path: ['viewer'] },
+      { id: '1', label: 'Friends', path: ['viewer', 'friends'] },
+      { id: '2', label: 'FriendBio', path: ['viewer', 'friends', 0] },
+    ],
+    hasNext: true,
+  });
+  expect(httpStatus(first)).toBe(200);
+  expect(events).toEqual(['read first']);
+  expect(bio).not.toHaveBeenCalled();
+  const rest = (await payloads(output)).map(value => value as SubsequentIncrementalPayload);
+  expect(rest.flatMap(value => value.pending ?? [])).toEqual([
+    { id: '3', label: 'Years', path: ['viewer'] },
+    { id: '4', label: 'FriendBio', path: ['viewer', 'friends', 1] },
+    { id: '5', label: 'FriendBio', path: ['viewer', 'friends', 2] },
+  ]);
+  expect(rest.flatMap(value => value.incremental ?? [])).toEqual([
+    { id: '0', data: { bio: 'Root bio' } },
+    { id: '1', subPath: [1], items: [{ name: 'next' }] },
+    { id: '2', data: { bio: 'first bio' } },
+    { id: '3', data: { years: 12 } },
+    { id: '4', data: { bio: 'next bio' } },
+    { id: '1', subPath: [2], items: [{ name: 'last' }] },
+    { id: '5', data: { bio: 'last bio' } },
+  ]);
+  expect(rest.at(-1)?.hasNext).toBe(false);
+  expect(rest.flatMap(value => (value.completed ?? []).map(entry => entry.id)).sort()).toEqual(['0', '1', '2', '3', '4', '5']);
+  expect(events).toEqual(['read first', 'read next', 'read last', 'end']);
+  expect(first.data.viewer.friends).toEqual([{ name: 'first' }]);
+});
+
+it('resolves overlapping groups once and honors include, skip and if', async () => {
+  const root = { viewer: { name: 'Ada', bio: 'A' }, loose: [1, 2], health: 'healthy' };
+  const resolve = vi.fn(() => root.viewer);
+  const result = await executeIncrementally({
+    schema, root, variables: { enabled: false }, resolvers: { 'Query.viewer': resolve },
+    document: parse(`
+      query($enabled: Boolean!) {
+        ... @defer { viewer { bio } }
+        viewer { name }
+        ... @defer @skip(if: true) { health }
+        loose @stream(if: $enabled)
+      }
+    `),
+  });
+  expect(result).toEqual({ data: { viewer: { bio: 'A', name: 'Ada' }, loose: [1, 2] } });
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect(execute({
+    schema, root, validate: true, document: parse('{ loose @stream }'),
+  })).toEqual({ errors: [{ message: 'Unknown directive @stream.' }] });
+  expect(await executeIncrementally({
+    schema, root, document: parse('{ loose @stream(initialCount: 2) }'),
+  })).toEqual({ data: { loose: [1, 2] } });
+});
+
+it('puts nullable item errors on patches and non-null failures on completion', async () => {
+  const request = {
+    schema, document: parse('{ loose @stream(initialCount: 1) strict @stream(initialCount: 1) }'),
+    root: { loose: [1, fieldFailure('bad loose'), 3], strict: [4, fieldFailure('bad strict'), 6] },
+  };
+  const values = await payloads(await executeIncrementally(request));
+  expect(values[0]).toEqual({
+    data: { loose: [1], strict: [4] },
+    pending: [{ id: '0', path: ['loose'] }, { id: '1', path: ['strict'] }],
+    hasNext: true,
+  });
+  expect(values.slice(1)).toEqual([
+    { incremental: [{ id: '0', subPath: [1], items: [null], errors: [
+      { message: 'bad loose', path: ['loose', 1], extensions: { coordinate: 'Query.loose' } },
+    ] }], hasNext: true },
+    { completed: [{ id: '1', errors: [
+      { message: 'bad strict', path: ['strict', 1], extensions: { coordinate: 'Query.strict' } },
+    ] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [2], items: [3] }], hasNext: true },
+    { completed: [{ id: '0' }], hasNext: false },
+  ]);
+});
+
+it('discards deferred groups and closes a stream under a nulled object', async () => {
+  const cursor = vi.fn(async () => ({ done: true, value: undefined }));
+  const bio = vi.fn();
+  const result = await executeIncrementally({
+    schema,
+    document: parse('{ viewer { friends @stream { name } ... @defer { bio } required } health }'),
+    root: { viewer: { required: null, friends: { [Symbol.asyncIterator]: () => ({ next: vi.fn(), return: cursor }) } }, health: 'ok' },
+    resolvers: { 'Person.bio': bio },
+  });
+  expect(result).toMatchObject({
+    data: { viewer: null, health: 'ok' },
+    errors: [{ path: ['viewer', 'required'] }],
+  });
+  expect(cursor).toHaveBeenCalledTimes(1);
+  expect(bio).not.toHaveBeenCalled();
+});
+
+it('can return while an asynchronous source pull is blocked', async () => {
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  let release!: (value: IteratorResult<number>) => void;
+  const blocked = new Promise<IteratorResult<number>>(resolve => { release = resolve; });
+  const close = vi.fn(async () => ({ done: true, value: undefined }));
+  let signal: AbortSignal | undefined;
+  const next = vi.fn(() => { start(); return blocked; });
+  const output = stream(await executeIncrementally({
+    schema, document: parse('{ strict @stream }'),
+    resolvers: { 'Query.strict': (_parent, _args, _ctx, field) => {
+      signal = field.signal;
+      return { [Symbol.asyncIterator]: () => ({ next, return: close }) };
+    } },
+  }));
+  expect(next).not.toHaveBeenCalled();
+  expect((await output.next()).value).toMatchObject({ data: { strict: [] }, hasNext: true });
+  expect(next).not.toHaveBeenCalled();
+  const payload = output.next();
+  await started;
+  expect(await output.return!()).toEqual({ done: true, value: undefined });
+  expect(await payload).toEqual({ done: true, value: undefined });
+  expect(signal?.aborted).toBe(true);
+  expect(close).toHaveBeenCalledTimes(1);
+  release({ done: false, value: 1 });
+  expect(await output.next()).toEqual({ done: true, value: undefined });
+});
+
+it('reports failures before the initial list boundary as ordinary field errors', async () => {
+  const close = vi.fn(async () => ({ done: true, value: undefined }));
+  const source = { [Symbol.asyncIterator]: () => ({
+    next: async () => { throw new Error('cannot read feed'); }, return: close,
+  }) };
+  expect(await executeIncrementally({
+    schema, document: parse('{ loose @stream(initialCount: 1) }'), root: { loose: source },
+  })).toEqual({ data: { loose: null }, errors: [
+    { message: 'cannot read feed', path: ['loose'], extensions: { coordinate: 'Query.loose' } },
+  ] });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(await executeIncrementally({
+    schema, document: parse('query($count: Int!) { strict @stream(initialCount: $count) }'),
+    variables: { count: -1 }, root: { strict: [1] },
+  })).toEqual({ data: { strict: null }, errors: [
+    { message: 'The @stream initialCount must be non-negative.', path: ['strict'], extensions: { coordinate: 'Query.strict' } },
+  ] });
+});
+
+it('completes a failed deferred group and prunes announced work at its null boundary', async () => {
+  const next = vi.fn();
+  const close = vi.fn(async () => ({ done: true, value: undefined }));
+  const result = await executeIncrementally({
+    schema, document: parse('{ viewer { friends @stream { name } ... @defer { required } } }'),
+    root: { viewer: { required: null, friends: { [Symbol.asyncIterator]: () => ({ next, return: close }) } } },
+  });
+  const values = await payloads(result);
+  expect(values).toEqual([
+    { data: { viewer: { friends: [] } }, hasNext: true, pending: [
+      { id: '0', path: ['viewer'] }, { id: '1', path: ['viewer', 'friends'] },
+    ] },
+    { completed: [
+      { id: '0', errors: [{
+        message: 'Cannot return null for non-nullable field Person.required.',
+        path: ['viewer', 'required'],
+        extensions: { coordinate: 'Person.required' },
+      }] },
+      { id: '1' },
+    ], hasNext: false },
+  ]);
+  expect(next).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('classifies a later iterator failure as a terminal error without retracting streamed data', async () => {
+  const returned = vi.fn(() => ({ done: true, value: undefined }));
+  let pulls = 0;
+  const source = { [Symbol.iterator]: () => ({
+    next() {
+      if (pulls++ === 0) return { done: false, value: 1 };
+      throw new Error('source failed after initial item');
+    },
+    return: returned,
+  }) };
+  const output = stream(await executeIncrementally({
+    schema, document: parse('{ loose @stream(initialCount: 1) }'), root: { loose: source },
+  }));
+  const initial = (await output.next()).value;
+  expect(initial).toEqual({ data: { loose: [1] }, pending: [{ id: '0', path: ['loose'] }], hasNext: true });
+  expect(pulls).toBe(1);
+  expect((await output.next()).value).toEqual({ completed: [{ id: '0', errors: [
+    { message: 'source failed after initial item', path: ['loose'], extensions: { coordinate: 'Query.loose' } },
+  ] }], hasNext: false });
+  expect(returned).toHaveBeenCalledTimes(1);
+  expect(initial.data).toEqual({ loose: [1] });
+});
