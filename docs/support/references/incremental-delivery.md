@@ -6,6 +6,11 @@ and [packages/core/src/utils/result.ts](https://github.com/urql-graphql/urql/blo
 RFC links in [../rfcs.md](../rfcs.md). Role for gqqql: the response formats the
 server side must produce so that clients like urql consume them.
 
+The response integration test pins `@urql/core@6.0.3`. Its [build provenance](https://registry.npmjs.org/-/npm/v1/attestations/@urql%2fcore@6.0.3)
+identifies commit `d510a9a110a39ac2c25cbaf6639c2278ced2f6de`.
+`fetchSource.ts` and `result.ts` are byte-identical between that build's
+source commit and `70626db`.
+
 ## What the client accepts (fetchSource.ts)
 
 Content-type dispatch in `fetchOperation`:

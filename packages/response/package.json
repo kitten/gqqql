@@ -33,5 +33,9 @@
   },
   "dependencies": {
     "@gqqql/errors": "workspace:*"
+  },
+  "devDependencies": {
+    "@urql/core": "6.0.3",
+    "wonka": "6.3.6"
   }
 }

@@ -40,10 +40,20 @@ draft as `HTTP §N.N`.
 - Cancellation: stopping the stream calls `return()` on source iterators and
   aborts pending work.
 
+The response API exports a flat `IncrementalPayload` union. Its initial
+payload combines a `GraphQLResult` with `pending` and `hasNext: true`.
+Subsequent payloads carry `hasNext` and optional `pending`, `incremental`,
+`completed`, and `extensions` fields. `encodeMultipart` includes the next
+boundary delimiter in each emitted part so clients can decode it immediately,
+even while the next payload is pending. `encodeEventStream` emits UTF-8
+`data:` events and also accepts streams of ordinary GraphQL results.
+Hosts set the content type and use the same boundary as the multipart
+encoder (default `-`).
+
 ## Verification and completion
 
 graphql-tla's `@defer` and `@stream` properties hold for gqqql (through the kit
 where it reaches, otherwise as gqqql models reusing their property
 statements); gqqql models extend to nested and multiple deferred fragments and
 streams under nulled parents (LLP 0012); urql's client parses gqqql's encoder
-output in an integration test.
+output in an [integration test](../packages/response/test/urql-fetch-source.test.ts).

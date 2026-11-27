@@ -1,6 +1,13 @@
 // @ref LLP 0009#scope
 import type { ResponseError } from '@gqqql/errors';
 
+export {
+  encodeEventStream, encodeMultipart,
+  type CompletedResult, type DeferredResult, type IncrementalPatch, type IncrementalPath, type IncrementalPayload,
+  type InitialIncrementalPayload, type PendingResult, type StreamedResult,
+  type SubsequentIncrementalPayload,
+} from './incremental';
+
 export type ResponseData = Readonly<Record<string, unknown>>;
 
 export type ExecutionResult = {
