@@ -23,7 +23,7 @@ Scope `@gqqql/` is a placeholder; final names are a later-phase decision
 | `@gqqql/values` | Input coercion, variable and argument coercion, leaf result coercion, AST value conversion. | §3.5, §3.9–§3.12, §6.1.2, §6.4.1, §6.4.3 |
 | `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling; incremental delivery behind an option. | §6, RFC #1110 |
 | `@gqqql/response` | Response shape, ordered serialisation, `application/graphql-response+json` encoding and HTTP status mapping, incremental payload framing, experimental multipart and SSE encoders. | §7; HTTP §3.1, §5.1, §5.4 |
-| `@gqqql/runner` | Deferred (LLP 0016). gqqql's own GraphQL runner and middleware: Fetch API core, thin Node `http` adapters, GraphQL over HTTP, parse/validation/plan caches, incremental delivery behind its flag, phase-level instrumentation, SSE subscriptions first, WebSocket later. No plugin system. Prioritised over the shim. | HTTP §3–§5 |
+| `@gqqql/runner` | gqqql's Fetch API runner, with a Node HTTP adapter, parse and validation caches, phase timings, opt-in incremental delivery, and SSE subscriptions (LLP 0016). | HTTP §3–§5 |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
 | `@gqqql/jit` | Optional compiled execution; deferred. | §6 |
 
@@ -64,6 +64,10 @@ graph BT
   runner --> execution
   runner --> response
   runner --> query-parser
+  runner --> schema
+  runner --> validation
+  runner --> ast
+  runner --> errors
   graphql-js --> execution
   graphql-js --> printer
   jit --> execution

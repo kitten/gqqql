@@ -18,6 +18,6 @@ The LLP corpus is the specification:
 - [0013: Benchmark harness](../llp/0013-benchmark-harness.guide.md) (draft)
 - [0014: Optional JIT](../llp/0014-optional-jit.guide.md) (deferred)
 - [0015: Trusted documents and document identity](../llp/0015-trusted-documents.guide.md) (deferred, later goal)
-- [0016: gqqql runner](../llp/0016-runner.guide.md) (deferred; starts after LLP 0009, before the shim)
+- [0016: gqqql runner](../llp/0016-runner.guide.md)
 
 Supporting material: [docs/support](../docs/support/README.md).

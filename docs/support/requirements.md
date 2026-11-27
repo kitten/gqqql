@@ -504,7 +504,7 @@ A future, optional slot. Nothing in R1–R10 depends on it.
   `@gqqql/trusted-documents` package is added only if hosts need shared
   registration logic.
 
-### R12. gqqql runner (LLP 0016, deferred)
+### R12. gqqql runner (LLP 0016)
 
 - R12.1 `@gqqql/runner` (placeholder name) is gqqql's own GraphQL runner and
   middleware, using gqqql's packages directly for maximum performance. It

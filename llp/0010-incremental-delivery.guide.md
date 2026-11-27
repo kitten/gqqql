@@ -56,7 +56,9 @@ encoder (default `-`).
 The immutable incremental schema view contains the canonical definitions.
 The ordinary schema and introspection are unchanged. The incremental entry
 point validates by default and accepts explicit `validate: false` for a
-prevalidated request.
+prevalidated request. Hosts pass `{ inline: true }` as the second argument
+when serving clients that accept a single JSON result. Inline execution
+retains async list support.
 
 Operation validation follows the RFC at its July 2026 head. Root mutation
 and subscription selections disallow both directives. Nested subscription

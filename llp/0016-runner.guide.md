@@ -1,14 +1,13 @@
 # LLP 0016: gqqql runner
 
 **Type:** Guide\
-**Status:** Deferred\
+**Status:** Active\
 **Systems:** Runner, HTTP, Subscriptions, Caching\
 **Related:** LLP 0003, LLP 0005, LLP 0009, LLP 0010, LLP 0011, LLP 0015
 
 ## Intent and status
 
-Deferred until `@gqqql/execution` and the `@gqqql/response` helpers work
-(LLP 0009). `@gqqql/runner` (placeholder name) is gqqql's own counterpart to
+`@gqqql/runner` (placeholder name) is gqqql's own counterpart to
 graphql-yoga: a GraphQL runner and middleware that uses gqqql's packages
 directly, without the shim or graphql-js shapes, for the highest
 performance. It is prioritised over the shim. When both are pending, the
@@ -45,6 +44,29 @@ libraries (LLP 0011).
 - Later: WebSocket with graphql-ws's `graphql-transport-ws` sub-protocol. The
   upgrade happens in the adapter layer. It is deferred, not dropped.
 
+## Decisions
+
+- The Fetch handler defaults to `application/graphql-response+json` when
+  `Accept` is absent. It returns 406 when no offered representation is
+  acceptable, uses the legacy JSON fallback in HTTP §5.1, and sends a
+  bodyless HEAD response with the corresponding GET status and headers.
+  Mutation requests via GET or HEAD stop before execution.
+- SSE subscriptions and incremental transports require an explicit positive
+  media range. For a query with no pending work the handler uses an accepted
+  JSON representation when available. A JSON-only request to an
+  incremental-enabled runner executes inline, including async lists.
+  Subscription request errors on an accepted SSE connection travel as
+  `next` followed by `complete`. These choices preserve client and HTTP
+  semantics. Tie-breaker: correctness.
+- The default parse cache keeps the most recent 256 insertions and indexes by
+  source text. The runner caches validation by immutable schema and document,
+  and uses the executor's plan cache. Hosts can replace or disable the parse
+  and validation caches independently. Tie-breaker: performance.
+- The Node adapter bridges streams and disconnect signals via the
+  `@gqqql/runner/node` subpath. Hosts own endpoint routing, transport limits
+  and request-level authorization. The runner never stores response data
+  across requests.
+
 ## Not in scope
 
 A plugin system, routing beyond the GraphQL endpoint, federation, and
@@ -62,5 +84,6 @@ the shim.
   `text/event-stream` subscription event (distinct connections mode) the
   runner sends, and that the results urql assembles equal the runner's
   results.
-- LLP 0013 end-to-end benchmarks compare the runner with yoga + graphql-js
-  and with yoga + the shim.
+- LLP 0013 end-to-end benchmarks compare the runner with Yoga + graphql-js.
+  The Yoga + shim run uses the same workloads after LLP 0011 supplies its
+  compatibility layer, in the agreed runner-before-shim order.
