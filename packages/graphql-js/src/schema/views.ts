@@ -1,5 +1,5 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
-import type { Directive, Field, IntrospectionObject, Schema } from '@gqqql/schema';
+import { schemaFromConfig, type Directive, type Field, type IntrospectionObject, type Schema } from '@gqqql/schema';
 import { fromNativeNode, type ConstValueNode, type DirectiveDefinitionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
 import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema } from './schema';
@@ -22,7 +22,9 @@ function nodeView<T>(node: Parameters<typeof fromNativeNode>[0]): T {
   return fromNativeNode(node) as T;
 }
 
-export function createViews(schema: Schema, previous?: GraphQLSchema) {
+let sharedIntrospectionType: ((name: string) => GraphQLNamedType | undefined) | undefined;
+
+export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntrospection = true) {
   const types = new Map<string, GraphQLNamedType>();
   const directives = new Map<string, GraphQLDirective>();
   let directiveList: readonly GraphQLDirective[] | undefined;
@@ -129,6 +131,11 @@ export function createViews(schema: Schema, previous?: GraphQLSchema) {
     if (existing) return existing;
     const node = schema.types.get(name);
     if (!node) return undefined;
+    if (shareIntrospection && name.startsWith('__')) {
+      sharedIntrospectionType ??= createViews(schemaFromConfig({ types: [] }), undefined, false).type;
+      const builtin = sharedIntrospectionType(name);
+      if (builtin) return builtin;
+    }
     const old = previous?.getType(name);
     const common = { name, description: node.description?.value, extensions: old?.extensions };
     const hasSource = !name.startsWith('__');

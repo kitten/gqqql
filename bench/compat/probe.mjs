@@ -90,6 +90,14 @@ await probe('Yoga Fetch introspection with its default engine', async () => {
     __schema: { queryType: { name: 'Query' } },
     __type: { fields: [{ name: 'greeting' }] },
   } });
+  const introspection = await yoga.fetch('http://yoga/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query: graphql.getIntrospectionQuery() }),
+  });
+  const result = await introspection.json();
+  assert.equal(result.errors, undefined);
+  assert.equal(graphql.buildClientSchema(result.data).getQueryType().name, 'Query');
 });
 await probe('Envelop useEngine and useMaskedErrors', async () => {
   const { createDefaultMaskError, envelop, useEngine, useMaskedErrors, usePayloadFormatter } = await import('@envelop/core');

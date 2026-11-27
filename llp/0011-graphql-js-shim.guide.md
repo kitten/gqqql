@@ -43,6 +43,9 @@ consumer does not look, there is no view.
   schema. Resolver wrapping by consumers (envelop's `on-resolve`,
   `graphql-middleware`) happens on these graphql-js objects and is adapted
   onto execution; gqqql's own schema and `execute` stay free of middleware.
+  The shim shares its built-in introspection type views across schemas.
+  Yoga's default executor compares those views by identity when matching
+  introspection fragments.
 - Errors: `GraphQLError` views over error records. `locations` is set only
   for parser errors (from the recorded offset, computed when read) and is
   `undefined` otherwise, which `GraphQLError` already allows; yoga's and
