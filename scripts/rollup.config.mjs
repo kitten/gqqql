@@ -16,7 +16,9 @@ const dependencies = Object.keys({
   ...manifest.optionalDependencies,
   ...manifest.peerDependencies,
 });
-const external = id => dependencies.some(name => id === name || id.startsWith(name + '/'));
+const externalFor = input => id =>
+  (manifest.name === '@gqqql/runner' && input === './src/node.ts' && id.startsWith('node:')) ||
+  dependencies.some(name => id === name || id.startsWith(name + '/'));
 const onwarn = (warning, warn) => {
   if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
   warn(warning);
@@ -25,7 +27,7 @@ const onwarn = (warning, warn) => {
 export default entries.flatMap(({ input, esm, cjs, esmTypes, cjsTypes }) => [
   {
     input,
-    external,
+    external: externalFor(input),
     onwarn,
     plugins: [typescript({ noEmit: false, declaration: false, sourceMap: true })],
     output: [
@@ -35,7 +37,7 @@ export default entries.flatMap(({ input, esm, cjs, esmTypes, cjsTypes }) => [
   },
   {
     input,
-    external,
+    external: externalFor(input),
     onwarn,
     plugins: [dts({ respectExternal: true })],
     output: [
