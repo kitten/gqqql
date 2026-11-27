@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@gqqql/*": ["./packages/*/src/index.ts"]
+    }
+  },
+  "include": ["packages/*/src", "packages/*/tla", "bench", "vitest.config.ts"]
+}

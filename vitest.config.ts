@@ -1,0 +1,28 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+
+const directories = readdirSync(new URL('./packages/', import.meta.url), { withFileTypes: true });
+const packages = directories.filter(entry => entry.isDirectory()).map(entry => entry.name);
+const alias = Object.fromEntries(packages.map(name => [
+  `@gqqql/${name}`,
+  fileURLToPath(new URL(`./packages/${name}/src/index.ts`, import.meta.url)),
+]));
+
+export default defineConfig({
+  resolve: { alias },
+  test: {
+    projects: [...packages.map(name => `packages/${name}`), 'bench'].map(directory => ({
+      extends: true,
+      test: {
+        name: directory.split('/').at(-1),
+        include: [`${directory}/**/*.test.ts`],
+        typecheck: {
+          enabled: true,
+          include: [`${directory}/**/*.test-d.ts`],
+        },
+        benchmark: { include: [`${directory}/**/*.bench.ts`] },
+      },
+    })),
+  },
+});

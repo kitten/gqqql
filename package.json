@@ -1,0 +1,31 @@
+{
+  "name": "gqqql",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "tsc",
+    "test": "vitest run --passWithNoTests",
+    "test:types": "vitest run --typecheck.only --passWithNoTests",
+    "bench": "pnpm --filter ./bench run bench",
+    "build": "pnpm -r --filter './packages/*' run build",
+    "check:llp": "node scripts/check-llp-refs.mjs",
+    "check:graph": "node scripts/check-graph.mjs",
+    "verify:specs": "pnpm --filter ./verification run specs",
+    "verify:kit": "pnpm --filter ./verification run kit"
+  },
+  "devDependencies": {
+    "@0no-co/graphql-tla": "0.1.0",
+    "@rollup/plugin-typescript": "12.3.1",
+    "@types/node": "^22.0.0",
+    "rollup": "4.59.0",
+    "rollup-plugin-cjs-check": "1.0.3",
+    "rollup-plugin-dts": "6.5.1",
+    "tslib": "^2.8.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

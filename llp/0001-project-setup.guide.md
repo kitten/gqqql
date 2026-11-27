@@ -30,6 +30,17 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
   for now, including for code copied from graphql.web.
 - LLP statuses `Active`, `Draft` and `Deferred` (LLP 0002).
 - Package names stay `@gqqql/*` placeholders until the later phase.
+- The 14 library placeholders are private and start without internal
+  dependencies. Add lower-layer dependencies when the implementation first
+  imports them. The package graph check validates declared dependencies.
+- Use pnpm 12, TypeScript 5.9 and Vitest 4 for the initial workspace. The
+  shared build emits distinct ESM and CJS declarations so TypeScript resolves
+  the correct module kind for each export condition.
+- The root and verification package pin the same graphql-tla release. The root
+  pin exposes its executable for the documented handshake command with the
+  isolated linker. An empty adapter handshake exits with status 3 in the kit,
+  which the workspace verification script treats as success only before
+  there are any claimed areas.
 
 ## Tooling rules
 
