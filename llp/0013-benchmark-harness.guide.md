@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Draft\
 **Systems:** Bench\
-**Related:** LLP 0001, LLP 0005
+**Related:** LLP 0001, LLP 0005, LLP 0009
 
 ## Intent and status
 
@@ -79,6 +79,65 @@ configuration, dependency declarations, fixture digest, GC settings and case
 set. It reports deltas for every case, including regressions.
 The [LLP 0006 snapshot](../docs/support/llp-0006-benchmarks.md) records the
 first comparison across all four implementations.
+
+## LLP 0009 execution, coercion and subscriptions
+
+[The execution fixtures](../bench/execution-workloads.ts) adapt the published
+[breadth](../docs/support/references/graphql-breadth.md) and
+[JIT](../docs/support/references/graphql-jit.md) workload shapes.
+
+| Shape | Cases |
+|---|---|
+| Flat list | 1, 10, 100, 1,000 and 10,000 objects |
+| Tree in a list | Chain depths 1, 6 and 18 crossed with list widths 10 and 100 |
+| Lazy list | 1,000 keys through one loader invocation |
+| Deep narrow | Every depth from 1 to 18 |
+| Introspection | Root type and article field metadata, including nested type wrappers, plus a feed with an explicit resolver |
+| Few and many resolvers | The same article and feed query with two explicit resolvers or explicit resolvers on every selected field |
+| Nested arrays | 25 articles with keyword lists and 25 badge objects per article |
+
+Each shape has synchronous and asynchronous gqqql per-object and batch
+cases. The asynchronous cases use immediately fulfilled promises. For the
+lazy workload, the loader supplies the sync or async behavior. The
+introspection fields use the executor's built-in resolution and the feed's
+ID resolver supplies the four resolver variants. The graphql-js 16 and 17
+and graphql-jit baselines run the per-object workloads with ordinary
+resolvers. Lazy loading uses gqqql's native API. The published
+`graphql-breadth@0.1.0` package declares `dist/index.js` as its entry point
+and omits that file, so the matrix has no runnable published breadth baseline.
+
+Every case checks two responses against independently authored expected data
+and checks whether the response settles synchronously. Native preflight also
+checks ordered serialization and verifies that the lazy loader receives all
+keys once in their original order. Preflight and schema, document and resolver
+setup run outside timed callbacks. Execution measures warm operations and
+awaits asynchronous results, with validation and serialization outside the
+measured phase. The JIT compilation runs during setup.
+
+[Variable coercion](../bench/coerce.bench.ts) measures a compiled plan and
+compile-plus-coerce using nested objects, lists, singleton list coercion,
+defaults and OneOf inputs. [Subscriptions](../bench/subscription.bench.ts)
+opens and drains a fresh stream of 128 in-memory events per iteration. The
+preflight checks the complete event sequence and payloads. Multiply iteration
+throughput by 128 for events per second including stream setup.
+
+Run these from the repository root after a frozen pnpm install.
+
+```sh
+pnpm run bench execution.bench.ts coerce.bench.ts subscription.bench.ts
+pnpm run build
+pnpm run bench execution.bench.ts coerce.bench.ts subscription.bench.ts --config bench/vitest.record.config.ts
+```
+
+The first command uses source and the last uses built exports. Both smoke
+runs passed all 34 execution shapes and the coercion and subscription cases.
+The smoke matrix uses a 1 ms warmup and 5 ms measurement window with minimum
+counts of one warmup and three measured iterations. Set `GQQQL_BENCH_FULL=1`
+for 250 ms warmup, 500 ms measurement and minimum counts of 16 warmup and 100
+measured iterations. Use `-t` to measure selected case names and
+`--outputJson` for the Vitest results. The LLP 0006 recorder and GC runner
+cover parse and print. Use smoke runs to verify behavior and follow LLP 0005
+for throughput comparisons.
 
 ## Steps
 
