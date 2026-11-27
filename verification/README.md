@@ -1,50 +1,22 @@
-# LLP 0006 kit integration
+# graphql-tla verification
 
-`pnpm run verify:kit` runs the enabled stages in [parser-binding.mjs](parser-binding.mjs).
-The executable and coordinate syntax stages are enabled. The workspace command
-builds the parser and its dependencies before invoking the kit.
+Run pnpm run verify:kit to build the packages the adapter uses, run the
+pinned kit in strict mode and publish reports after every enabled stage
+passes.
 
-- `executable` takes `{ parse, documentKind, operationKind, fragmentKind }`.
-  Pass the parser's default executable `parse(source)` and the numeric tags
-  exported by the AST implementation. The document has a nonempty
-  `definitions` array. The adapter projects its definitions to the ordered
-  labels `operation` and `fragment` and answers with the boolean verdict required
-  by the kit. The kit has no AST, standalone value, standalone type or
-  syntax-error offset comparisons. `parseValue`, `parseConstValue` and
-  `parseType` therefore need no kit binding.
-- `coordinate` takes `{ parse: parseSchemaCoordinate, project }`. The input to
-  `project` is the position-free coordinate node with a numeric `kind` tag.
-  Map that tag and the node's name fields to `{ kind, path }`, where `path`
-  is an ordered array of names from the AST. The projection has these forms.
+- parse and parse-sdl cover executable, type system, extension and combined
+  documents. The adapter checks the native AST and returns its syntax verdict.
+- schema and schema-extensions exercise building immutable schemas and running
+  the default validation rules. Vectors the kit marks unspecified are excluded.
+- coordinate resolves coordinates against built schemas. The coordinate-parse
+  report also checks production kind and names directly against every syntax
+  vector.
+- introspect and custom-directives require the September 2026 profile. The
+  adapter projects the package's introspection views through the requested
+  selections. LLP 0009 supplies the general executor.
 
-  | `kind` | `path` |
-  | --- | --- |
-  | `type` | `[type]` |
-  | `member` | `[type, member]` |
-  | `argument` | `[type, member, argument]` |
-  | `directive` | `[directive]` |
-  | `directiveArgument` | `[directive, argument]` |
+Syntax rejections and missing coordinate containers are normal results.
+Unexpected exceptions and malformed responses fail the run. The kit report
+gate requires coverage of all graded vectors in each claimed area.
 
-  Omit punctuation from the names. The syntax gate checks every coordinate
-  vector shipped with the pinned kit, using its acceptance verdict and
-  production name. It formats successful projections back to the exact
-  vector text to verify every name. The official `coordinate` capability
-  also requires resolution against SDL and belongs with LLP 0007, as does
-  `parse-sdl`.
-
-Both parser functions take the original source string and throw a plain
-record with a string `message` and an integer `offset` from 0 through
-`source.length`, in UTF-16 code units, for syntax errors. Keep that check in
-[parser-adapter.mjs](parser-adapter.mjs) aligned with the parser's error
-contract. Unexpected exceptions and projection errors fail verification.
-
-After enabling the bindings, run `pnpm run verify:kit`. A successful run
-publishes `reports/parse.json` from the strict kit CLI and
-`reports/coordinate-parse.json` from the local syntax gate, for the stages
-that ran. A failed stage leaves prior reports in place. Commit reports only
-after a real run against the parser implementation. The separate coordinate
-syntax report records vector outcomes without claiming schema resolution or
-an upstream checker self-test.
-
-Run the adapter and gate regression tests with
-`pnpm run test --project verification`.
+Run adapter tests with pnpm run test --project verification.

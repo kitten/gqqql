@@ -20,7 +20,7 @@ it('passes source through verbatim and separates syntax records from crashes', (
   })).toEqual({ type: 'error', id: 1, message: 'Parser crashed' });
 });
 
-it('requires an executable document projection and declines SDL requests', () => {
+it('requires an executable document projection and declines unknown grammars', () => {
   const binding = {
     documentKind: 0,
     operationKind: 1,
@@ -30,7 +30,7 @@ it('requires an executable document projection and declines SDL requests', () =>
   expect(answer(parseRequest, binding)).toEqual({ type: 'result', id: 1, ok: true });
   expect(answer(parseRequest, { ...binding, parse: () => ({ kind: 0, definitions: [{ kind: 3 }] }) }).type)
     .toBe('error');
-  expect(answer({ ...parseRequest, grammar: 'typeSystem' }, binding).type).toBe('error');
+  expect(answer({ ...parseRequest, grammar: 'unknown' }, binding).type).toBe('error');
 });
 
 it('fails an accepted coordinate when its projected kind or names differ', () => {
@@ -81,4 +81,39 @@ it('limits strict report waivers to the two execution location checks', () => {
   })).toBe(false);
   expect(acceptsKitReport('execution', 1, { ...report, cases: { ...report.cases, crashed: 1 } }))
     .toBe(false);
+});
+
+it('projects the §4 User lookup through schema introspection metadata', () => {
+  const { response } = answer({
+    type: 'introspect',
+    id: 2,
+    sdl: 'scalar Date type Query { user: User } type User { id: String name: String birthday: Date }',
+    query: '{ __type(name: "User") { name fields { name type { name } } } }',
+  });
+  expect(response).toEqual({ data: { __type: { name: 'User', fields: [
+    { name: 'id', type: { name: 'String' } },
+    { name: 'name', type: { name: 'String' } },
+    { name: 'birthday', type: { name: 'Date' } },
+  ] } } });
+});
+
+it('requires extension coverage and the current introspection profile', () => {
+  const report = {
+    format: 2, area: 'schema', implementation: 'gqqql', capabilities: ['schema', 'schema-extensions'],
+    provenance: { strict: true, vectors: 2, graded: 1, skipped: { unspecified: 1 } },
+    checkerSelfTest: 'passed (2 negative controls)',
+    cases: { submitted: 1, malformed: 0 }, adapterProblems: 0,
+    checks: [{ id: 'example', status: 'pass' }], findings: [], ok: true,
+  };
+  expect(acceptsKitReport('schema', 0, report)).toBe(true);
+  expect(acceptsKitReport('schema', 0, { ...report, capabilities: ['schema'] })).toBe(false);
+  const introspection = {
+    ...report,
+    area: 'introspect',
+    capabilities: ['introspect', 'custom-directives'],
+    provenance: { strict: true, vectors: 1 },
+    profile: 'September2026',
+  };
+  expect(acceptsKitReport('introspect', 0, introspection)).toBe(true);
+  expect(acceptsKitReport('introspect', 0, { ...introspection, profile: 'September2025' })).toBe(false);
 });

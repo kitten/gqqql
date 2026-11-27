@@ -1,6 +1,15 @@
 const allowedFailures = new Set(['errorLocationsPresent', 'errorLocationsAccurate']);
 const checkStatuses = new Set(['pass', 'fail', 'untested', 'subsumed', 'inconclusive']);
 
+function coversVectors(report, skipReason) {
+  const { vectors, graded = vectors, skipped = {} } = report.provenance;
+  const entries = Object.entries(skipped);
+  const skippedCount = skipReason === undefined ? 0 : (skipped[skipReason] ?? 0);
+  return Number.isSafeInteger(vectors) && Number.isSafeInteger(skippedCount) && skippedCount >= 0 &&
+    entries.every(([reason]) => reason === skipReason) && graded === report.cases.submitted &&
+    vectors === graded + skippedCount;
+}
+
 export function acceptsKitReport(area, status, report) {
   if (report?.format !== 2 || report.area !== area || report.implementation !== 'gqqql' ||
       !Array.isArray(report.capabilities) || !report.capabilities.includes(area) ||
@@ -17,16 +26,13 @@ export function acceptsKitReport(area, status, report) {
   }
 
   if (area === 'parse') {
-    const { vectors, graded = vectors, skipped = {} } = report.provenance;
-    const skippedEntries = Object.entries(skipped);
-    const skippedSdl = skipped['needs capability parse-sdl'] ?? 0;
-    if (!Number.isSafeInteger(vectors) || !Number.isSafeInteger(skippedSdl) || skippedSdl < 0 ||
-        skippedEntries.some(([reason]) => reason !== 'needs capability parse-sdl') ||
-        graded !== report.cases.submitted || vectors !== graded + skippedSdl ||
-        !report.checks.some(check => check.status === 'pass')) {
-      return false;
-    }
+    const skipReason = report.capabilities.includes('parse-sdl') ? undefined : 'needs capability parse-sdl';
+    if (!coversVectors(report, skipReason) || !report.checks.some(check => check.status === 'pass')) return false;
   }
+  if (area === 'schema' && (!report.capabilities.includes('schema-extensions') || !coversVectors(report, 'unspecified'))) return false;
+  if (area === 'coordinate' && !coversVectors(report)) return false;
+  if (area === 'introspect' && (!report.capabilities.includes('custom-directives') || !coversVectors(report) ||
+      report.profile !== 'September2026' || report.missingFields?.length > 0)) return false;
 
   const failures = report.checks.filter(check => check.status === 'fail');
   if (status === 0) return report.ok === true && failures.length === 0;

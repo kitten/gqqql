@@ -3,32 +3,34 @@
   "area": "parse",
   "implementation": "gqqql",
   "capabilities": [
-    "parse"
+    "coordinate",
+    "custom-directives",
+    "introspect",
+    "parse",
+    "parse-sdl",
+    "schema",
+    "schema-extensions"
   ],
   "provenance": {
     "kit": "v0.1.0",
     "date": "2026-11-27",
     "strict": true,
-    "vectors": 2847,
-    "graded": 2134,
-    "skipped": {
-      "needs capability parse-sdl": 713
-    }
+    "vectors": 2847
   },
   "checkerSelfTest": "passed (10 negative controls)",
   "cases": {
-    "submitted": 2134,
-    "distinct": 2134,
+    "submitted": 2847,
+    "distinct": 2819,
     "malformed": 0
   },
   "adapterProblems": 0,
   "since": {
     "September2025": {
-      "vectors": 129,
+      "vectors": 130,
       "failing": 0
     },
     "September2026": {
-      "vectors": 8,
+      "vectors": 31,
       "failing": 0
     }
   },
@@ -110,7 +112,7 @@
       ],
       "basis": "Comma :: ,; commas \"are used to improve the legibility of source text and separate lexical tokens but are otherwise syntactically and semantically insignificant within GraphQL documents.\"",
       "status": "pass",
-      "cases": 11,
+      "cases": 14,
       "failing": 0
     },
     {
@@ -142,7 +144,7 @@
       ],
       "basis": "Ignored :: UnicodeBOM | Whitespace | LineTerminator | Comment | Comma; \"Any amount of {Ignored} may appear before and after every lexical token.\"",
       "status": "pass",
-      "cases": 433,
+      "cases": 434,
       "failing": 0
     },
     {
@@ -190,7 +192,7 @@
       ],
       "basis": "Description : StringValue; OperationDefinition : Description? OperationType Name? VariablesDefinition? Directives? SelectionSet | SelectionSet; FragmentDefinition : Description? fragment …; VariableDefinition : Description? Variable : …",
       "status": "pass",
-      "cases": 121,
+      "cases": 122,
       "failing": 0
     },
     {
@@ -206,7 +208,7 @@
       ],
       "basis": "Document : Definition+; Definition : ExecutableDefinition | TypeSystemDefinitionOrExtension; ExecutableDocument : ExecutableDefinition+; ExecutableDefinition : OperationDefinition | FragmentDefinition",
       "status": "pass",
-      "cases": 110,
+      "cases": 127,
       "failing": 0
     },
     {
@@ -222,7 +224,7 @@
       ],
       "basis": "OperationDefinition : Description? OperationType Name? VariablesDefinition? Directives? SelectionSet | SelectionSet; OperationType : one of `query` `mutation` `subscription`",
       "status": "pass",
-      "cases": 102,
+      "cases": 114,
       "failing": 0
     },
     {
@@ -238,7 +240,7 @@
       ],
       "basis": "SelectionSet : { Selection* }; Selection : Field | FragmentSpread | InlineFragment",
       "status": "pass",
-      "cases": 97,
+      "cases": 109,
       "failing": 0
     },
     {
@@ -270,7 +272,7 @@
       ],
       "basis": "Arguments[Const] : ( Argument[?Const]+ ); Argument[Const] : Name : Value[?Const]",
       "status": "pass",
-      "cases": 111,
+      "cases": 123,
       "failing": 0
     },
     {
@@ -302,7 +304,7 @@
       ],
       "basis": "FragmentSpread : ... FragmentName Directives?; FragmentDefinition : Description? fragment FragmentName TypeCondition Directives? SelectionSet; FragmentName : Name but not `on`",
       "status": "pass",
-      "cases": 117,
+      "cases": 129,
       "failing": 0
     },
     {
@@ -318,7 +320,7 @@
       ],
       "basis": "TypeCondition : on NamedType",
       "status": "pass",
-      "cases": 112,
+      "cases": 123,
       "failing": 0
     },
     {
@@ -350,7 +352,7 @@
       ],
       "basis": "Value[Const] : [~Const] Variable | IntValue | FloatValue | StringValue | BooleanValue | NullValue | EnumValue | ListValue[?Const] | ObjectValue[?Const]",
       "status": "pass",
-      "cases": 122,
+      "cases": 144,
       "failing": 0
     },
     {
@@ -446,7 +448,7 @@
       ],
       "basis": "EnumValue : Name but not `true`, `false` or `null`",
       "status": "pass",
-      "cases": 16,
+      "cases": 39,
       "failing": 0
     },
     {
@@ -462,7 +464,7 @@
       ],
       "basis": "ListValue[Const] : [ ] | [ Value[?Const]+ ]",
       "status": "pass",
-      "cases": 104,
+      "cases": 115,
       "failing": 0
     },
     {
@@ -478,7 +480,7 @@
       ],
       "basis": "ObjectValue[Const] : { } | { ObjectField[?Const]+ }; ObjectField[Const] : Name : Value[?Const]",
       "status": "pass",
-      "cases": 109,
+      "cases": 120,
       "failing": 0
     },
     {
@@ -510,7 +512,7 @@
       ],
       "basis": "Type : NamedType | ListType | NonNullType; NamedType : Name; ListType : [ Type ]; NonNullType : NamedType ! | ListType !",
       "status": "pass",
-      "cases": 115,
+      "cases": 128,
       "failing": 0
     },
     {
@@ -526,7 +528,7 @@
       ],
       "basis": "Directives[Const] : Directive[?Const]+; Directive[Const] : @ Name Arguments[?Const]?",
       "status": "pass",
-      "cases": 112,
+      "cases": 150,
       "failing": 0
     },
     {
@@ -541,8 +543,8 @@
         }
       ],
       "basis": "TypeSystemDocument : TypeSystemDefinition+ (§3); TypeSystemExtensionDocument : TypeSystemDefinitionOrExtension+; TypeSystemDefinitionOrExtension : TypeSystemDefinition | TypeSystemExtension (§3.1)",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 33,
       "failing": 0
     },
     {
@@ -557,8 +559,8 @@
         }
       ],
       "basis": "Description : StringValue, where a production allows one: every type system definition, FieldDefinition, InputValueDefinition and EnumValueDefinition starts with Description?, and no extension does",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 25,
       "failing": 0
     },
     {
@@ -573,8 +575,8 @@
         }
       ],
       "basis": "SchemaDefinition : Description? schema Directives[Const]? { RootOperationTypeDefinition+ }; RootOperationTypeDefinition : OperationType : NamedType",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 23,
       "failing": 0
     },
     {
@@ -589,8 +591,8 @@
         }
       ],
       "basis": "SchemaExtension : extend schema Directives[Const]? { RootOperationTypeDefinition+ } | extend schema Directives[Const] [lookahead != `{`]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 26,
       "failing": 0
     },
     {
@@ -605,8 +607,8 @@
         }
       ],
       "basis": "TypeExtension : ScalarTypeExtension | ObjectTypeExtension | InterfaceTypeExtension | UnionTypeExtension | EnumTypeExtension | InputObjectTypeExtension",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 15,
       "failing": 0
     },
     {
@@ -621,8 +623,8 @@
         }
       ],
       "basis": "ScalarTypeDefinition : Description? scalar Name Directives[Const]?",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 17,
       "failing": 0
     },
     {
@@ -637,8 +639,8 @@
         }
       ],
       "basis": "ScalarTypeExtension : extend scalar Name Directives[Const]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 15,
       "failing": 0
     },
     {
@@ -653,8 +655,8 @@
         }
       ],
       "basis": "ObjectTypeDefinition : Description? type Name ImplementsInterfaces? Directives[Const]? FieldsDefinition | Description? type Name ImplementsInterfaces? Directives[Const]? [lookahead != `{`]; ImplementsInterfaces : ImplementsInterfaces & NamedType | implements `&`? NamedType; FieldsDefinition : { FieldDefinition+ }; FieldDefinition : Description? Name ArgumentsDefinition? : Type Directives[Const]?",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 55,
       "failing": 0
     },
     {
@@ -669,8 +671,8 @@
         }
       ],
       "basis": "ArgumentsDefinition : ( InputValueDefinition+ ); InputValueDefinition : Description? Name : Type DefaultValue? Directives[Const]?",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 16,
       "failing": 0
     },
     {
@@ -685,8 +687,8 @@
         }
       ],
       "basis": "ObjectTypeExtension : extend type Name ImplementsInterfaces? Directives[Const]? FieldsDefinition | extend type Name ImplementsInterfaces? Directives[Const] [lookahead != `{`] | extend type Name ImplementsInterfaces [lookahead != `{`]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 32,
       "failing": 0
     },
     {
@@ -701,8 +703,8 @@
         }
       ],
       "basis": "InterfaceTypeDefinition : Description? interface Name ImplementsInterfaces? Directives[Const]? FieldsDefinition | Description? interface Name ImplementsInterfaces? Directives[Const]? [lookahead != `{`]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 16,
       "failing": 0
     },
     {
@@ -717,8 +719,8 @@
         }
       ],
       "basis": "InterfaceTypeExtension : extend interface Name ImplementsInterfaces? Directives[Const]? FieldsDefinition | extend interface Name ImplementsInterfaces? Directives[Const] [lookahead != `{`] | extend interface Name ImplementsInterfaces [lookahead != `{`]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 17,
       "failing": 0
     },
     {
@@ -733,8 +735,8 @@
         }
       ],
       "basis": "UnionTypeDefinition : Description? union Name Directives[Const]? UnionMemberTypes?; UnionMemberTypes : UnionMemberTypes | NamedType | = `|`? NamedType",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 44,
       "failing": 0
     },
     {
@@ -749,8 +751,8 @@
         }
       ],
       "basis": "UnionTypeExtension : extend union Name Directives[Const]? UnionMemberTypes | extend union Name Directives[Const]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 30,
       "failing": 0
     },
     {
@@ -765,8 +767,8 @@
         }
       ],
       "basis": "EnumTypeDefinition : Description? enum Name Directives[Const]? EnumValuesDefinition | Description? enum Name Directives[Const]? [lookahead != `{`]; EnumValuesDefinition : { EnumValueDefinition+ }; EnumValueDefinition : Description? EnumValue Directives[Const]?",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 34,
       "failing": 0
     },
     {
@@ -781,8 +783,8 @@
         }
       ],
       "basis": "EnumTypeExtension : extend enum Name Directives[Const]? EnumValuesDefinition | extend enum Name Directives[Const] [lookahead != `{`]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 15,
       "failing": 0
     },
     {
@@ -797,8 +799,8 @@
         }
       ],
       "basis": "InputObjectTypeDefinition : Description? input Name Directives[Const]? InputFieldsDefinition | Description? input Name Directives[Const]? [lookahead != `{`]; InputFieldsDefinition : { InputValueDefinition+ }",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 20,
       "failing": 0
     },
     {
@@ -813,8 +815,8 @@
         }
       ],
       "basis": "InputObjectTypeExtension : extend input Name Directives[Const]? InputFieldsDefinition | extend input Name Directives[Const] [lookahead != `{`]",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 15,
       "failing": 0
     },
     {
@@ -829,8 +831,8 @@
         }
       ],
       "basis": "DirectiveDefinition : Description? directive @ Name ArgumentsDefinition? Directives[Const]? `repeatable`? on DirectiveLocations; DirectiveLocations : DirectiveLocations | DirectiveLocation | `|`? DirectiveLocation; DirectiveLocation : ExecutableDirectiveLocation | TypeSystemDirectiveLocation, each one of a list of names",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 72,
       "failing": 0
     },
     {
@@ -846,8 +848,8 @@
       ],
       "basis": "DirectiveExtension : extend directive @ Name Directives[Const]",
       "since": "September2026",
-      "status": "untested",
-      "cases": 0,
+      "status": "pass",
+      "cases": 37,
       "failing": 0
     }
   ],

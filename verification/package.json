@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "kit": "pnpm --filter '@gqqql/query-parser...' run build && node kit.mjs",
+    "kit": "pnpm --filter '@gqqql/schema...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
     "specs": "node specs.mjs"
   },
   "devDependencies": {
@@ -11,6 +11,9 @@
     "tla-ts": "0.0.10",
     "@gqqql/ast": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "@gqqql/errors": "workspace:*",
+    "@gqqql/schema": "workspace:*",
+    "@gqqql/schema-parser": "workspace:*"
   }
 }

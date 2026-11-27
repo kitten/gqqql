@@ -4,18 +4,25 @@ import { fileURLToPath } from 'node:url';
 import { stringifyLine } from '@0no-co/graphql-tla/ndjson';
 import { executable } from './parser-binding.mjs';
 import { errorMessage, parseExecutable } from './parser-adapter.mjs';
+import { coordinateAnswer, introspectionAnswer, parseSDL, schemaAnswer } from './schema-adapter.mjs';
 
-export const capabilities = Object.freeze(executable === null ? [] : ['parse']);
+export const capabilities = Object.freeze(['parse', 'parse-sdl', 'coordinate', 'schema', 'schema-extensions', 'introspect', 'custom-directives']);
 
 export function answer(request, binding = executable) {
   const { id, type, source, grammar } = request;
   try {
-    if (type !== 'parse' || binding === null || typeof source !== 'string' ||
-        (grammar !== undefined && grammar !== 'executable')) {
-      throw new TypeError('Expected an executable parse request for an enabled parser.');
+    switch (type) {
+      case 'parse': {
+        if (typeof source !== 'string') throw new TypeError('Expected a source string.');
+        const ok = grammar === undefined || grammar === 'executable' ?
+          parseExecutable(binding, source).ok : parseSDL(grammar, source);
+        return { type: 'result', id, ok };
+      }
+      case 'schema': return { type: 'result', id, ...schemaAnswer(request) };
+      case 'coordinate': return { type: 'result', id, ...coordinateAnswer(request) };
+      case 'introspect': return { type: 'result', id, response: introspectionAnswer(request) };
+      default: throw new TypeError('Unexpected kit request.');
     }
-    const { ok } = parseExecutable(binding, source);
-    return { type: 'result', id, ok };
   } catch (error) {
     return { type: 'error', id, message: errorMessage(error) };
   }
