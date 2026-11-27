@@ -33,6 +33,8 @@ export function acceptsKitReport(area, status, report) {
   if (area === 'coordinate' && !coversVectors(report)) return false;
   if (area === 'introspect' && (!report.capabilities.includes('custom-directives') || !coversVectors(report) ||
       report.profile !== 'September2026' || report.missingFields?.length > 0)) return false;
+  if (area === 'validate' && (!report.capabilities.includes('custom-directives') ||
+      !report.capabilities.includes('custom-scalar-literals') || !coversVectors(report, 'unspecified'))) return false;
 
   const failures = report.checks.filter(check => check.status === 'fail');
   if (status === 0) return report.ok === true && failures.length === 0;

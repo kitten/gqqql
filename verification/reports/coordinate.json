@@ -5,11 +5,13 @@
   "capabilities": [
     "coordinate",
     "custom-directives",
+    "custom-scalar-literals",
     "introspect",
     "parse",
     "parse-sdl",
     "schema",
-    "schema-extensions"
+    "schema-extensions",
+    "validate"
   ],
   "provenance": {
     "kit": "v0.1.0",

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "kit": "pnpm --filter '@gqqql/schema...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
+    "kit": "pnpm --filter '@gqqql/validation...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
     "specs": "node specs.mjs"
   },
   "devDependencies": {
@@ -14,6 +14,7 @@
     "vitest": "4.1.12",
     "@gqqql/errors": "workspace:*",
     "@gqqql/schema": "workspace:*",
-    "@gqqql/schema-parser": "workspace:*"
+    "@gqqql/schema-parser": "workspace:*",
+    "@gqqql/validation": "workspace:*"
   }
 }

@@ -14,6 +14,9 @@ passes.
 - introspect and custom-directives require the September 2026 profile. The
   adapter projects the package's introspection views through the requested
   selections. LLP 0009 supplies the general executor.
+- validate runs all default document validation rules against the kit's SDL
+  schemas and combined documents. The report records the kit's unspecified
+  readings, documented in LLP 0008.
 
 Syntax rejections and missing coordinate containers are normal results.
 Unexpected exceptions and malformed responses fail the run. The kit report
