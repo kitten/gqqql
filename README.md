@@ -9,8 +9,9 @@ does not aim to be the GraphQL Foundation's official implementation.
 License: MIT.
 
 The proof of concept includes executable and SDL parsing, AST printing and
-visitors, schema and document validation, introspection and coordinate
-resolution. The planning corpus governs the implementation:
+visitors, schema and document validation, introspection, coordinate
+resolution, value coercion, and non-incremental query, mutation and
+subscription execution. The planning corpus governs the implementation:
 
 - `llp/`: the specification of the project (LLP map in `packages/README.md`).
 - `docs/support/`: requirements, reference notes and open questions.

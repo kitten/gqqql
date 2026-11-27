@@ -1,14 +1,14 @@
 # LLP 0009: Values and execution
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** Values, Execution, Response\
 **Related:** LLP 0003, LLP 0004, LLP 0005, LLP 0010, LLP 0012
 
 ## Intent and status
 
-Draft. Deliver `@gqqql/values`, `@gqqql/execution` and `@gqqql/response`
-(non-incremental part). Decided: the executor algorithm is graphql-breadth-js's
+Implemented in `@gqqql/values`, `@gqqql/execution` and `@gqqql/response`
+(non-incremental part). The executor algorithm follows graphql-breadth-js
 ([breadth notes](../docs/support/references/graphql-breadth.md)). Other inputs: optional ideas
 from graphql-jit that need no code generation
 ([graphql-jit notes](../docs/support/references/graphql-jit.md)).
@@ -32,17 +32,21 @@ from graphql-jit that need no code generation
 
 ## Field plans
 
-Planning runs once per (schema, document, operation) and is cached. A plan
-holds, per selection per concrete type: response key, schema field, coerced
-constant arguments and variable references, include/skip conditions,
-child plans, and the nullable boundary used for error propagation.
-Abstract selections are planned lazily per resolved concrete type.
-Variable coercion compiles to a reusable coercion plan (data, not code).
+Planning is cached by schema, document and operation identity. Field plans
+are instantiated lazily per concrete type. They hold response keys, schema
+definitions, child scopes and nullability. Request field collection evaluates
+include/skip conditions and combines groups in first-seen response order.
+Variable, argument and leaf coercion plans are cached per operation and scalar
+registry. Argument plans prepare constants and resolve variable values at
+execution. Treat scalar registries as immutable while reusing a plan.
 
 ## Executor
 
-- Breadth-first: one execution record per selection per level holding all
-  objects at that level; resolvers run once per record.
+- Breadth-first: dispatch the shallowest ready depth, grouping ready objects
+  by selection and concrete type. A pending resolver can overlap with deeper
+  ready work. Depth counts list indices and field keys. This retains batch
+  opportunities among ready objects without waiting on an unrelated resolver.
+  Tie-breaker: performance.
 - Decided: native resolvers are batch resolvers per field plan,
   `(field, parents, context) => results[]`. A gqqql per-object form
   `(parent, args, context, field)` receives the field plan, not a graphql-js
@@ -67,10 +71,24 @@ Variable coercion compiles to a reusable coercion plan (data, not code).
   performance; graphql-tla accepts both behaviours.
 - Abort: an `AbortSignal` per execution reaches resolvers; abandoned work under
   nulled positions is cancelled, not only discarded.
+- Subscriptions pull the source serially. Concurrent consumer reads can
+  overlap event execution, with responses delivered in source order.
+  Unsubscribe aborts in-flight events and closes an unexhausted iterator.
+  Tie-breaker for source order: correctness.
 
 ## Verification and completion
 
-Kit `coerce` and `execution --strict` with zero failures; a gqqql model of the
-breadth schedule refines graphql-tla's `GraphQLResponse.tla` over its fixtures
-(LLP 0012); subscription overlap and unsubscribe model; benchmarks for every
-LLP 0013 execution workload, including deep narrow trees.
+Run `pnpm run verify:kit` for native coercion and strict execution. Require
+zero failures after the two location-check waivers in LLP 0004. The kit's
+propagation-off fixture requires an experimental capability that the
+non-incremental executor leaves off.
+
+Run `pnpm run verify:specs` and
+`pnpm exec node packages/execution/tla/check-breadth.mjs`. The breadth
+schedule refines graphql-tla's `GraphQLResponse.tla` over its fixtures.
+The [execution models](../packages/execution/tla/README.md) also cover
+cancellation, subscription overlap and unsubscribe.
+
+Run the LLP 0013 execution benchmark matrix, including deep narrow trees.
+See the [execution package](../packages/execution/README.md) for the native
+resolver and request contracts.
