@@ -89,13 +89,14 @@ export class IncrementalDelivery<Context> {
     private readonly options: ResolverOptions<Context>,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
+    private readonly inline: boolean,
   ) {
     if (options.signal?.aborted) this.close();
     else options.signal?.addEventListener('abort', this.close, { once: true });
   }
 
   get signal(): AbortSignal { return this.controller.signal; }
-  get partition(): boolean { return this.plan.operation.operation === 'query'; }
+  get partition(): boolean { return !this.inline && this.plan.operation.operation === 'query'; }
 
   private engine(basePath?: ResponsePath, boundary?: ResponsePath): Engine<Context> {
     return new Engine(this.plan, { ...this.options, signal: this.signal }, this.variables, this.coercion, this, basePath, boundary);

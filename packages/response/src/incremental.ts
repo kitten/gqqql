@@ -60,7 +60,7 @@ function interruptibleChunks<T>(
   source: AsyncIterable<T>,
   encode: (values: AsyncIterable<T>) => AsyncIterableIterator<Chunk>,
 ): AsyncIterableIterator<Chunk> {
-  let input: AsyncIterator<T> | undefined;
+  const input = source[Symbol.asyncIterator]();
   let closed = false;
   let stopped = false;
   let cancelRead: (() => void) | undefined;
@@ -69,20 +69,19 @@ function interruptibleChunks<T>(
     if (!closed) {
       closed = true;
       cancelRead?.();
-      await input?.return?.();
+      await input.return?.();
     }
     return done;
   }
 
   const output = encode({
     [Symbol.asyncIterator]() {
-      input = source[Symbol.asyncIterator]();
       return {
         next() {
           if (closed) return Promise.resolve(done);
           return new Promise<IteratorResult<T>>((resolve, reject) => {
             cancelRead = () => resolve(done);
-            Promise.resolve().then(() => closed ? done : input!.next()).then(result => {
+            Promise.resolve().then(() => closed ? done : input.next()).then(result => {
               cancelRead = undefined;
               if (result.done) closed = true;
               resolve(result);
@@ -114,14 +113,14 @@ function interruptibleChunks<T>(
 }
 
 export function encodeMultipart(
-  payloads: AsyncIterable<IncrementalPayload>,
+  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
   boundary = '-',
 ): AsyncIterableIterator<Chunk> {
   return interruptibleChunks(payloads, source => multipart(source, boundary));
 }
 
 async function* multipart(
-  payloads: AsyncIterable<IncrementalPayload>, boundary: string,
+  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary: string,
 ): AsyncIterableIterator<Chunk> {
   if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) ||
     boundary.endsWith(' ')) {
@@ -132,7 +131,7 @@ async function* multipart(
   const headers = '\r\nContent-Type: application/json; charset=utf-8\r\n\r\n';
   let first = true;
   for await (const payload of payloads) {
-    const last = !payload.hasNext;
+    const last = !('hasNext' in payload) || !payload.hasNext;
     // Include the following delimiter so the current part can be parsed immediately.
     yield encoder.encode(
       `${first ? delimiter : ''}${headers}${JSON.stringify(payload)}\r\n${delimiter}${last ? '--\r\n' : ''}`,

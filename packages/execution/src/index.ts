@@ -110,6 +110,7 @@ export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<I
 
 export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
+  options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
   const schema = withIncrementalDirectives(request.schema);
   const validation = typeof request.validate === 'object' ? request.validate : undefined;
@@ -122,7 +123,7 @@ export function executeIncrementally<Context>(
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-    return new IncrementalDelivery(operation, request, variables, coercion).run(request.root);
+    return new IncrementalDelivery(operation, request, variables, coercion, options?.inline === true).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
