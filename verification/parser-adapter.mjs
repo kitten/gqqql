@@ -19,6 +19,10 @@ function parseWith(source, parse, project) {
 export function parseExecutable(binding, source) {
   return parseWith(source, binding.parse, document => {
     const { documentKind, operationKind, fragmentKind } = binding;
+    if (![documentKind, operationKind, fragmentKind].every(Number.isSafeInteger) ||
+        new Set([documentKind, operationKind, fragmentKind]).size !== 3) {
+      throw new TypeError('Expected distinct numeric tags for executable AST nodes.');
+    }
     if (document?.kind !== documentKind || !Array.isArray(document?.definitions) ||
         document.definitions.length === 0) {
       throw new TypeError('Expected an executable document AST.');
