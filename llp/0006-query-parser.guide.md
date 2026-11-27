@@ -1,13 +1,13 @@
 # LLP 0006: Query parser
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** QueryParser, AST, Printer, Visitor\
 **Related:** LLP 0003, LLP 0004, LLP 0005, LLP 0012
 
 ## Intent and status
 
-Draft. Deliver `@gqqql/ast`, `@gqqql/errors`, `@gqqql/query-parser`,
+This plan governs `@gqqql/ast`, `@gqqql/errors`, `@gqqql/query-parser`,
 `@gqqql/printer` and `@gqqql/visitor` for executable documents, conforming to
 Spec §2 and Appendix C, tracking the working draft (LLP 0000). Inputs are
 graphql.web's parser, printer and visitor techniques
@@ -52,6 +52,15 @@ needed for now; the source commit is recorded in the graphql.web notes.
   builds a new tree; the visitor never takes replacement nodes.
 - Printer prints executable and type system nodes; block strings per
   Spec §2.10.4.
+- The executable parser accepts only executable documents. The SDL parser
+  and schema coordinate resolution belong to LLP 0007. Numeric literals
+  retain their spelling and are coerced by the values layer, not the parser.
+- An absent optional subtree uses `null`; an explicit empty selection set is
+  a node with the shared empty selection array. This preserves the grammar
+  distinction while keeping node shapes uniform.
+- The parser throws a plain syntax record with a zero-based UTF-16 source
+  offset. Error formatting computes one-based line and Unicode-scalar
+  column numbers. It treats CRLF as a single line terminator.
 
 ## Steps
 
@@ -67,3 +76,10 @@ Kit `parse` and `coordinate` (parse half) with zero failures, compared through
 the verification adapter, which reads gqqql's AST directly; spec examples
 and counter-examples of §2 pass; parse benchmarks recorded against graphql.web
 and graphql-js on one machine, when needed (LLP 0005).
+
+The kit checks executable syntax verdicts, while the coordinate syntax gate
+also checks the parsed form and names against the pinned coordinate vectors.
+The language, parser and coordinate TLA+ references come from graphql-tla
+(LLP 0012). The schema grammar and coordinate resolution capabilities remain
+unclaimed until LLP 0007. The block-string readability counter-example in
+Spec §2.10.4 is syntactically valid and is tested as a standalone value.

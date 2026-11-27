@@ -350,7 +350,7 @@ the note before the corresponding plan LLP.
   state, and line and column (Spec §2.1) are computed only when the error is
   reported. The AST carries no positions (Q38).
 - R3.3 Entry points for executable documents, values, types and schema
-  coordinates (Spec §2.14), and an option to skip positions. They return
+  coordinates (Spec §2.14). They return
   gqqql's AST ([graphql-query-rs principles](#graphql-query-rs-principles-not-graphql-js-shapes)),
   not graphql-js `DocumentNode`s. The parser keeps graphql.web's techniques
   but builds gqqql's node shapes.

@@ -155,10 +155,10 @@ Signatures are indicative; each plan LLP owns its package's final API.
 
 ```ts
 // @gqqql/query-parser
-parse(source: string, options?: { positions?: boolean; experimental?: { fragmentArguments?: boolean } }): Document;   // gqqql AST, not graphql-js DocumentNode
-parseValue(source: string, options?): Value;
-parseConstValue(source: string, options?): ConstValue;
-parseType(source: string, options?): TypeRef;
+parse(source: string, options?: { experimental?: { fragmentArguments?: boolean } }): Document;
+parseValue(source: string): Value;
+parseConstValue(source: string): ConstValue;
+parseType(source: string): TypeRef;
 parseSchemaCoordinate(source: string): SchemaCoordinate;
 
 // @gqqql/schema-parser
