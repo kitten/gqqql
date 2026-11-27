@@ -8,8 +8,8 @@ performance. "Reference implementation" means the correctness goal; gqqql
 does not aim to be the GraphQL Foundation's official implementation.
 License: MIT.
 
-This repository currently contains the planning corpus for a proof of
-concept:
+The proof of concept includes executable parsing, schema coordinate parsing,
+AST printing and visitors. The planning corpus governs the implementation:
 
 - `llp/`: the specification of the project (LLP map in `packages/README.md`).
 - `docs/support/`: requirements, reference notes and open questions.

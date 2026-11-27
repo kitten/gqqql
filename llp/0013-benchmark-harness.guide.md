@@ -77,6 +77,8 @@ allocations. Reported throughput comes from the unprofiled Vitest run.
 [The comparison script](../bench/results.mjs) checks the session, machine
 configuration, dependency declarations, fixture digest, GC settings and case
 set. It reports deltas for every case, including regressions.
+The [LLP 0006 snapshot](../docs/support/llp-0006-benchmarks.md) records the
+first comparison across all four implementations.
 
 ## Steps
 
