@@ -170,11 +170,6 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
     if (!extension.extension) continue;
     if (extension.kind === Kind.Schema) {
       hasSchemaExtension = true;
-      const rootKinds = new Set(mergedSchema.operations.map(root => root.operation));
-      for (const root of extension.operations) {
-        if (rootKinds.has(root.operation)) report('rootOperationUnique', 'The schema already has a ' + root.operation + ' root.');
-        rootKinds.add(root.operation);
-      }
       duplicateDirectives(mergedSchema, extension, 'extensionDirectivesNotReapplied');
       mergedSchema = {
         ...mergeDirectives(mergedSchema, extension),
@@ -194,6 +189,8 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
       const definitions = directiveDefinitions.has(extension.name) ? directiveDefinitions : implicitDirectives;
       definitions.set(extension.name, mergeDirectives(target, extension));
     } else {
+      const added = itemNames(extension);
+      if (new Set(added).size !== added.length) report('extensionItemsUnique', 'Extension members must be unique.', extension.name);
       const target = typeDefinitions.get(extension.name) ?? implicitScalars.get(extension.name);
       if (!target) {
         report('extensionTargetDefined', 'Unknown type extension target.', extension.name);
@@ -204,8 +201,6 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
         continue;
       }
       const previous = new Set(itemNames(target));
-      const added = itemNames(extension);
-      if (new Set(added).size !== added.length) report('extensionItemsUnique', 'Extension members must be unique.', extension.name);
       if (added.some(name => previous.has(name))) report('extensionItemsNew', 'The extension redeclares a member.', extension.name);
       if (target.kind === Kind.ObjectType && extension.kind === Kind.ObjectType &&
           extension.interfaces.some(name => target.interfaces.includes(name))) {

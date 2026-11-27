@@ -1,0 +1,152 @@
+import { Kind } from '@gqqql/ast';
+import { parseSchemaCoordinate } from '@gqqql/query-parser';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { expect, it } from 'vitest';
+import {
+  createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
+  rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
+  type IntrospectionObject, type IntrospectionValue,
+} from './index';
+
+function object(value: IntrospectionValue | undefined): IntrospectionObject {
+  if (value && typeof value === 'object' && 'read' in value) return value;
+  throw new TypeError('Expected an introspection object.');
+}
+
+function items(value: IntrospectionValue | undefined): readonly IntrospectionObject[] {
+  if (!Array.isArray(value)) throw new TypeError('Expected an introspection list.');
+  return value.map(object);
+}
+
+function names(list: IntrospectionValue | undefined): IntrospectionValue[] {
+  return items(list).map(value => value.read('name') ?? null);
+}
+
+it('§3.1 resolves forward references and extends types in document order', () => {
+  const source = parseSchemaExtension(
+    'extend type Query { b: Other } type Query { a: Other } type Other { back: Query } extend type Query { c: Int }',
+  );
+  const schema = schemaFromSDL(source);
+  const root = rootType(schema, 'query');
+  expect(root?.fields.map(field => field.name)).toEqual(['a', 'b', 'c']);
+  expect(root?.fieldMap.get('b')?.type).toEqual(typeRef('Other'));
+  expect(schema.types.get('Other')?.kind).toBe(Kind.ObjectType);
+  expect(Object.isFrozen(root?.fields)).toBe(true);
+  expect(root?.fieldMap).not.toHaveProperty('set');
+
+  const extended = extendSchema(schema, parseSchemaExtension('extend type Other { id: ID! }'));
+  const other = extended.types.get('Other');
+  expect(other?.kind === Kind.ObjectType && other.fields.map(field => field.name)).toEqual(['back', 'id']);
+  expect(printSchema(schema)).not.toContain('id: ID!');
+  expect(printSchema(extended)).toContain('id: ID!');
+});
+
+it('§3.3.1 preserves an intentional omission when a default-named root is an ordinary object', () => {
+  const schema = schemaFromSDL(parseSchema('schema { query: Query } type Query { old: Mutation } type Mutation { x: Int }'));
+  expect(rootType(schema, 'query')?.name).toBe('Query');
+  expect(rootType(schema, 'mutation')).toBeUndefined();
+  expect(printSchema(schema)).toContain('schema');
+  expect(schemaFromSDL(parseSchema(printSchema(schema))).roots).toEqual({ query: 'Query' });
+  const implicit = schemaFromSDL(parseSchema('schema { query: Query } type Query { value: Int }'));
+  expect(printSchema(implicit)).not.toContain('schema');
+});
+
+it('builds programmatic configuration without retaining caller-owned arrays', () => {
+  const fields = [
+    { kind: Kind.FieldDefinition, name: 'id', description: null, type: typeRef('ID!'), arguments: [], directives: [] },
+  ] as const;
+  const types = [
+    { kind: Kind.ObjectType, name: 'Root', description: null, extension: false, interfaces: [], fields, directives: [] },
+  ] as const;
+  const schema = schemaFromConfig({ types, roots: { query: 'Root' }, description: 'Schema docs' });
+  expect(schema.description).toBe('Schema docs');
+  expect(rootType(schema, 'query')?.fields).not.toBe(fields);
+  expect(rootType(schema, 'query')?.fieldMap.get('id')?.type).toEqual(typeRef('ID!'));
+});
+
+it('§3.7 indexes possible types and balances the schema pointer on an unknown field', () => {
+  const schema = schemaFromSDL(parseSchema(
+    'type Query { animal: Animal } interface Animal { name: String } ' +
+    'type Dog implements Animal { name: String } type Cat implements Animal { name: String } union Pets = Dog | Cat',
+  ));
+  const animal = schema.types.get('Animal');
+  const pets = schema.types.get('Pets');
+  expect(schema.possibleTypes.get('Animal')?.map(type => type.name)).toEqual(['Dog', 'Cat']);
+  expect(animal?.kind === Kind.InterfaceType && pets?.kind === Kind.UnionType && typesOverlap(schema, animal, pets)).toBe(true);
+  const pointer = createSchemaPointer(schema, 'query');
+  expect(pointer.selectField('animal')?.name).toBe('animal');
+  expect(pointer.current?.name).toBe('Animal');
+  expect(pointer.selectField('missing')).toBeUndefined();
+  expect(pointer.current).toBeUndefined();
+  expect(pointer.leave()?.name).toBe('Animal');
+  expect(pointer.selectCondition('Dog')?.name).toBe('Dog');
+  expect(pointer.selectField('__typename')?.name).toBe('__typename');
+  expect(pointer.leave()?.name).toBe('Dog');
+  expect(pointer.leave()?.name).toBe('Animal');
+  expect(pointer.leave()?.name).toBe('Query');
+});
+
+it('§2.14 resolves schema elements and distinguishes missing leaves from missing containers', () => {
+  const schema = schemaFromSDL(parseSchema(
+    'directive @tag(label: String) on FIELD_DEFINITION ' +
+    'type Query { find(filter: Filter): SearchResult } input Filter { text: String } enum SearchResult { MATCH }',
+  ));
+  const resolve = (source: string) => resolveCoordinate(schema, parseSchemaCoordinate(source));
+  expect(resolve('Query.find(filter:)')).toMatchObject({ kind: 'argument', path: ['Query', 'find', 'filter'] });
+  expect(resolve('@tag(label:)')).toMatchObject({ kind: 'directiveArgument', path: ['tag', 'label'] });
+  expect(resolve('SearchResult.MATCH')).toMatchObject({ kind: 'enumValue' });
+  expect(resolve('Filter.text')).toMatchObject({ kind: 'inputField' });
+  expect(resolve('Query.missing')).toBeNull();
+  expect(resolve('Query.__typename')).toBeNull();
+  expect(() => resolve('Query.missing(arg:)')).toThrow();
+  expect(() => resolve('@missing(arg:)')).toThrow();
+});
+
+it('§4 keeps introspection order, filters deprecation, and distinguishes wrapped and named types', () => {
+  const schema = schemaFromSDL(parseSchema(
+    '"Schema docs" schema { query: Root } ' +
+    'type Root { first: [Node!]! old: String @deprecated last: Int } ' +
+    'type Node { text: String } directive @label on FIELD_DEFINITION',
+  ));
+  const root = introspectType(schema, 'Root')!;
+  expect(names(root.read('fields'))).toEqual(['first', 'last']);
+  expect(names(root.read('fields', true))).toEqual(['first', 'old', 'last']);
+  const [first, old] = items(root.read('fields', true));
+  expect(old.read('deprecationReason')).toBe('No longer supported');
+  const nonNull = object(first.read('type'));
+  expect(nonNull.read('kind')).toBe('NON_NULL');
+  expect(nonNull.read('name')).toBeNull();
+  expect(nonNull.read('fields')).toBeNull();
+  expect(object(nonNull.read('ofType')).read('kind')).toBe('LIST');
+  expect(introspectType(schema, 'Float')).toBeNull();
+  const meta = introspectSchema(schema);
+  expect(meta.read('description')).toBe('Schema docs');
+  expect(names(meta.read('types'))).toContain('__Schema');
+  expect(names(meta.read('directives'))).toContain('label');
+});
+
+it('reconstructs schema metadata from introspection results and distinguishes null defaults', () => {
+  const schema = schemaFromIntrospection({
+    __schema: {
+      queryType: { name: 'Query' },
+      types: [
+        { name: 'String', kind: 'SCALAR' },
+        { name: '__Schema', kind: 'OBJECT' },
+        { name: 'Date', kind: 'SCALAR', specifiedByURL: 'https://example.org/date' },
+        { name: 'Query', kind: 'OBJECT', fields: [
+          { name: 'f', type: { kind: 'NON_NULL', ofType: { kind: 'SCALAR', name: 'Date' } }, args: [
+            { name: 'a', defaultValue: 'null', type: { kind: 'SCALAR', name: 'String' } },
+            { name: 'b', type: { kind: 'SCALAR', name: 'String' }, isDeprecated: true, deprecationReason: 'legacy' },
+          ] },
+        ] },
+      ],
+      directives: [{ name: 'tag', isRepeatable: true, locations: ['FIELD_DEFINITION'] }],
+    },
+  });
+  const field = rootType(schema, 'query')?.fieldMap.get('f');
+  expect(field?.type).toEqual(typeRef('Date!'));
+  expect(field?.argumentMap.get('a')?.defaultValue?.kind).toBe(Kind.Null);
+  expect(field?.argumentMap.get('b')?.defaultValue).toBeNull();
+  expect(introspectType(schema, 'Date')?.read('specifiedByURL')).toBe('https://example.org/date');
+  expect(schema.directives.get('tag')?.repeatable).toBe(true);
+});

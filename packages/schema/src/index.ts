@@ -12,3 +12,4 @@ export {
   schemaFromIntrospection, type IntrospectionDirective, type IntrospectionField, type IntrospectionInput,
   type IntrospectionNamedType, type IntrospectionResult, type IntrospectionTypeRef,
 } from './from-introspection';
+export { schemaValidationRules, validateSchema, type SchemaValidationRule } from './validate';

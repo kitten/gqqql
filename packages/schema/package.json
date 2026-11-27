@@ -36,5 +36,9 @@
     "@gqqql/errors": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
     "@gqqql/printer": "workspace:*"
+  },
+  "devDependencies": {
+    "@gqqql/schema-parser": "workspace:*",
+    "vitest": "4.1.12"
   }
 }
