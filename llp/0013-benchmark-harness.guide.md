@@ -202,20 +202,23 @@ peer, runs Envelop and Apollo smoke probes, then runs the original Yoga
 GET and POST workloads with the recording config. Compare baseline and shim
 results only after both pass the same preflight. The fixture reports peer
 mismatches without failing installation so the probes can exercise Apollo
-v4 with the shared GraphQL package. `pnpm --dir "$fixture" peers check`
+Server 5.5.2 with the shared GraphQL package. `pnpm --dir "$fixture" peers check`
 reports the peer contract independently of runtime results.
 
 [The compatibility snapshot](../docs/support/llp-0013-compatibility.md)
-records scaffold failures and the missing exports from the published
-consumer pins. Full consumer suites use the source commits in the
-[compatibility surface](../docs/support/compat-surface.md). Use disposable
-local checkouts and the packed artifacts for those runs.
+records smoke probes and results from the pinned source suites.
 
-AST round trips, schema wrapping, GraphQLError and resolver info remain
-separate workloads. Measure the first conversion with a fresh native input
-per operation and the warm path with an already converted input. Verify the
-result shapes before timing. These cases require built shim entry points
-for those conversions and are pending on the scaffold.
+The shim benchmark covers AST round trips, schema wrapping, GraphQLError
+construction and formatting, and resolver info. The cases check shapes
+before timing and distinguish initial conversion from cached access.
+
+```sh
+GQQQL_BENCH_FULL=1 pnpm run bench runner.bench.ts shim.bench.ts --config bench/vitest.record.config.ts
+GQQQL_BENCH_FULL=1 pnpm --filter ./bench run compat shim
+```
+
+[Built entry point measurements](../docs/support/llp-0011-benchmarks.md)
+record both Fetch workloads and the boundary cases.
 
 ## Steps
 

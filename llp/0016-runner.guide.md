@@ -84,6 +84,5 @@ the shim.
   `text/event-stream` subscription event (distinct connections mode) the
   runner sends, and that the results urql assembles equal the runner's
   results.
-- LLP 0013 end-to-end benchmarks compare the runner with Yoga + graphql-js.
-  The Yoga + shim run uses the same workloads after LLP 0011 supplies its
-  compatibility layer, in the agreed runner-before-shim order.
+- LLP 0013 compares the runner, Yoga + graphql-js, and Yoga + shim on the same
+  GET and POST workloads. See [built entry point measurements](../docs/support/llp-0011-benchmarks.md).
