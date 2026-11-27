@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Draft\
 **Systems:** Bench\
-**Related:** LLP 0001, LLP 0005, LLP 0009
+**Related:** LLP 0001, LLP 0005, LLP 0009, LLP 0011, LLP 0016
 
 ## Intent and status
 
@@ -138,6 +138,58 @@ measured iterations. Use `-t` to measure selected case names and
 `--outputJson` for the Vitest results. The LLP 0006 recorder and GC runner
 cover parse and print. Use smoke runs to verify behavior and follow LLP 0005
 for throughput comparisons.
+
+## LLP 0016 Fetch runner
+
+[The Fetch benchmark](../bench/runner.bench.ts) compares `createRunner` with
+Yoga 6.1.1 using graphql-js 17.1.0. A small GET query calls a synchronous
+resolver. A JSON POST selects a named operation with variables and an
+asynchronous list resolver. Both handlers use the same SDL, resolver
+functions, and Node Fetch and stream constructors. Yoga logging is disabled.
+Each handler must return status 200, the negotiated
+`application/graphql-response+json` media type, and the authored JSON result
+twice before timing.
+
+Handlers and schemas are created once. Warm measurements include construction
+of a fresh request with prepared input, request parsing, GraphQL handling with
+each implementation's default caches, response serialization, and fully
+reading the response body as bytes. Setup, client-side JSON decoding, and
+network I/O are outside the timed phase. Run the source smoke test, then build
+and rerun with built package exports.
+
+```sh
+pnpm run bench runner.bench.ts
+pnpm run build
+pnpm run bench runner.bench.ts --config bench/vitest.record.config.ts
+```
+
+Set `GQQQL_BENCH_FULL=1` for the longer measurement window and use
+`--outputJson` to save results.
+
+### Dependency boundary and separate Yoga mode
+
+Only [bench devDependencies](../bench/package.json) provide `graphql-yoga`,
+its `graphql` 17.1.0 peer, and the workspace dependency on `@gqqql/runner`.
+Yoga constructs its schema through its own GraphQL dependency graph. The
+runner receives a native schema from `@gqqql/schema-parser` and
+`@gqqql/schema`. The runner and its dependencies have no Yoga or graphql-js
+dependency for this benchmark. The ordinary comparison uses real graphql-js.
+
+To record Yoga by itself with the ordinary install, run:
+
+```sh
+GQQQL_BENCH_YOGA_ONLY=1 pnpm run bench runner.bench.ts --config bench/vitest.record.config.ts
+```
+
+LLP 0011 defers the shim until after the runner. Once the shim supports Yoga,
+rerun that exact command in an isolated checkout with a workspace-root pnpm
+`overrides` entry for `graphql` pointing to the packed shim, for example
+`graphql: "file:./gqqql-graphql-js.tgz"` using a locally packed tarball.
+Install there with `pnpm install --no-frozen-lockfile` and verify that Yoga
+and its GraphQL consumers resolve the same shim instance. Keep the ordinary
+install and its lockfile for the real graphql-js baseline. The Yoga-only mode
+uses the same workloads and preflight in both installs. Record which engine
+each install used alongside the output.
 
 ## Steps
 
