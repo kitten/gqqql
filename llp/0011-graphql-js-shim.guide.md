@@ -69,6 +69,8 @@ consumer does not look, there is no view.
   `TypeInfo`, `valueFromAST` and others) are implemented here on top of
   gqqql, not in lower packages. GraphQL Tools' HTTP executor uses the shim's
   `stripIgnoredCharacters` to compact request documents before forwarding them.
+  Apollo uses `separateOperations` for operation reporting and
+  `isTypeDefinitionNode` to identify SDL type definitions.
 
 Conversion cost is benchmarked on its own (LLP 0013).
 

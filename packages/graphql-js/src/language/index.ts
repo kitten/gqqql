@@ -6,6 +6,7 @@ import { Kind } from './kinds';
 import { isPunctuatorTokenKind, Lexer } from './lexer';
 import { Source } from './source';
 import { TokenKind } from './tokenKind';
+import { visit } from './visitor';
 
 export * from './ast';
 export { fromNativeDocument, fromNativeNode, isNode, QueryDocumentKeys, toNativeDocument, toNativeNode } from './conversion';
@@ -59,5 +60,32 @@ export function getOperationAST(
     }
   }
   return operation;
+}
+
+export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
+  const fragmentSpreads = new Map<string, readonly string[]>();
+  const operations = new Map<OperationDefinitionNode, readonly string[]>();
+  for (const node of document.definitions) {
+    if (node.kind !== Kind.FRAGMENT_DEFINITION && node.kind !== Kind.OPERATION_DEFINITION) continue;
+    const spreads: string[] = [];
+    visit(node, { FragmentSpread: spread => { spreads.push(spread.name.value); } });
+    if (node.kind === Kind.FRAGMENT_DEFINITION) fragmentSpreads.set(node.name.value, spreads);
+    else operations.set(node, spreads);
+  }
+
+  const separated: Record<string, DocumentNode> = Object.create(null);
+  for (const [operation, spreads] of operations) {
+    const fragments = new Set(spreads);
+    for (const name of fragments) {
+      for (const nested of fragmentSpreads.get(name) ?? []) fragments.add(nested);
+    }
+    separated[operation.name?.value ?? ''] = {
+      kind: Kind.DOCUMENT,
+      definitions: document.definitions.filter(node =>
+        node === operation || (node.kind === Kind.FRAGMENT_DEFINITION && fragments.has(node.name.value)),
+      ),
+    };
+  }
+  return separated;
 }
 export * from './predicates';

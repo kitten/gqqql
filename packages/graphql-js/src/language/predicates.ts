@@ -1,4 +1,4 @@
-import type { ASTNode, DefinitionNode, DocumentNode, ExecutableDefinitionNode, TypeSystemDefinitionNode, TypeSystemExtensionNode } from './ast';
+import type { ASTNode, DefinitionNode, DocumentNode, ExecutableDefinitionNode, TypeDefinitionNode, TypeSystemDefinitionNode, TypeSystemExtensionNode } from './ast';
 
 export function isExecutableDefinitionNode(node: ASTNode): node is ExecutableDefinitionNode {
   return node.kind === 'OperationDefinition' || node.kind === 'FragmentDefinition';
@@ -16,6 +16,10 @@ const typeSystemExtensions = new Set<ASTNode['kind']>([
 
 export function isTypeSystemDefinitionNode(node: ASTNode): node is TypeSystemDefinitionNode {
   return typeSystemDefinitions.has(node.kind);
+}
+
+export function isTypeDefinitionNode(node: ASTNode): node is TypeDefinitionNode {
+  return isTypeSystemDefinitionNode(node) && node.kind !== 'SchemaDefinition' && node.kind !== 'DirectiveDefinition';
 }
 
 export function isTypeSystemExtensionNode(node: ASTNode): node is TypeSystemExtensionNode {

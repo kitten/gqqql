@@ -2,9 +2,9 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { parseDocument } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  BREAK, fromNativeDocument, fromNativeNode, getOperationAST, Kind, Lexer, parse, parseConstValue,
+  BREAK, fromNativeDocument, fromNativeNode, getOperationAST, isTypeDefinitionNode, Kind, Lexer, parse, parseConstValue,
   parseSchemaCoordinate, parseType, parseValue, print, Source, toNativeDocument, toNativeNode,
-  stripIgnoredCharacters, TokenKind, visit, visitInParallel,
+  separateOperations, stripIgnoredCharacters, TokenKind, visit, visitInParallel,
 } from './index';
 import { Parser } from './parser';
 import type { FragmentDefinitionNode } from './ast';
@@ -19,6 +19,21 @@ it('compacts ignored tokens without merging lexical tokens or altering string va
   expect(stripIgnoredCharacters(compact)).toBe(compact);
   expect(() => stripIgnoredCharacters(new Source('1...F'))).toThrow('Invalid character after a numeric literal');
   expect(stripIgnoredCharacters('1 ...F')).toBe('1 ...F');
+});
+
+it('separates each operation with its reachable fragments in source order', () => {
+  const document = parse('type Query { value: Int } fragment A on Query { ...B } ' +
+    'query __proto__ { ...A } fragment B on Query { ...A value } query Other { value }');
+  const separated = separateOperations(document);
+  expect(Object.keys(separated)).toEqual(['__proto__', 'Other']);
+  expect(separated.__proto__.definitions).toEqual([
+    document.definitions[1], document.definitions[2], document.definitions[3],
+  ]);
+  expect(separated.Other.definitions).toEqual([document.definitions[4]]);
+  expect(separateOperations(parse('{ value }'))[''].definitions).toHaveLength(1);
+  expect(isTypeDefinitionNode(document.definitions[0])).toBe(true);
+  expect(isTypeDefinitionNode(document.definitions[1])).toBe(false);
+  expect(isTypeDefinitionNode(parse('extend type Query { extra: Int }').definitions[0])).toBe(false);
 });
 
 describe('AST compatibility', () => {
