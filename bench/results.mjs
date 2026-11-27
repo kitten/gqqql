@@ -45,7 +45,6 @@ function record(session, output) {
     commit: command('git', ['rev-parse', 'HEAD']),
     dirty: command('git', ['status', '--porcelain']) !== '',
     machine: machineMetadata(),
-    baselineOnly: process.env.GQQQL_BENCH_BASELINES_ONLY === '1',
     dependencies: readJson(join(bench, 'package.json')).devDependencies,
   };
 
@@ -76,7 +75,7 @@ function record(session, output) {
 function compare(before, after) {
   assert.equal(before.schemaVersion, schemaVersion, 'Unsupported baseline report version.');
   assert.equal(after.schemaVersion, schemaVersion, 'Unsupported comparison report version.');
-  for (const key of ['session', 'machine', 'dependencies', 'baselineOnly']) {
+  for (const key of ['session', 'machine', 'dependencies']) {
     assert.deepStrictEqual(before.metadata[key], after.metadata[key], `Reports differ in ${key}.`);
   }
   assert.deepStrictEqual(before.settings, after.settings, 'Reports use different fixtures or GC settings.');

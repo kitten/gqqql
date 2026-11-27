@@ -53,7 +53,7 @@ session.connect();
 const rows = [];
 try {
   for (const phase of ['parse', 'print']) {
-    for (const { workload, cases } of await benchmarkCases(phase)) {
+    for (const { workload, cases } of benchmarkCases(phase)) {
       for (const { name, run } of cases) {
         repeat(run, warmupIterations);
         const gc = await measureGc(run);

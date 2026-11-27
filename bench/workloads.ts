@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { parse as parseWeb, print as printWeb } from '@0no-co/graphql.web';
+import { print } from '@gqqql/printer';
+import { parse } from '@gqqql/query-parser';
 import { parse as parse17, print as print17 } from 'graphql';
 import { parse as parse16, print as print16 } from 'graphql16';
 
@@ -268,36 +270,19 @@ function implementation<Document>(
   };
 }
 
-async function nativeImplementation() {
-  const [parser, printer] = await Promise.all([
-    import('@gqqql/query-parser'),
-    import('@gqqql/printer'),
-  ]);
-  if (!('parse' in parser) || typeof parser.parse !== 'function' ||
-      !('print' in printer) || typeof printer.print !== 'function') {
-    throw new Error('The parse/print suite requires the LLP 0006 parser and printer exports.');
-  }
-  const { parse } = parser;
-  const { print } = printer;
-  return implementation('gqqql', parse as (source: string) => unknown, print as (doc: unknown) => string,
-    (document, printed, workload) => {
-      const ast = document as { definitions: readonly { name: string }[] };
-      assert.deepStrictEqual(ast.definitions.map(node => node.name), workload.definitions, workload.name);
-      const reparsed = parse(printed);
-      assert.deepStrictEqual(reparsed, document, `${workload.name}: print changed the AST`);
-    });
-}
+const native = implementation('gqqql', parse, print, (document, printed, workload) => {
+  assert.deepStrictEqual(document.definitions.map(node => node.name), workload.definitions, workload.name);
+  assert.deepStrictEqual(parse(printed), document, `${workload.name}: print changed the AST`);
+});
 
-export async function benchmarkCases(phase: Phase) {
+export function benchmarkCases(phase: Phase) {
   const noLocation = { noLocation: true };
   const implementations = [
+    native,
     implementation('graphql.web', source => parseWeb(source, noLocation), printWeb),
     implementation('graphql 16', source => parse16(source, noLocation), print16),
     implementation('graphql 17', source => parse17(source, noLocation), print17),
   ];
-  if (process.env.GQQQL_BENCH_BASELINES_ONLY !== '1') {
-    implementations.unshift(await nativeImplementation());
-  }
   return workloads.map(workload => ({
     workload: workload.name,
     cases: implementations.map(({ name, prepare }) => ({ name, run: prepare(phase, workload) })),

@@ -44,9 +44,7 @@ itself. For gqqql they also check the independently listed definition names
 and verify that printing and reparsing preserves its AST.
 
 Run `pnpm run bench` for a warm smoke test. The files run serially to avoid
-competition for CPU between parse and print. Use
-`GQQQL_BENCH_BASELINES_ONLY=1 pnpm run bench` to smoke-test the baselines on
-a checkout before the native parser and printer are present.
+competition for CPU between parse and print.
 
 ## Recording LLP 0006 results
 
