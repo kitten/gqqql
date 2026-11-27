@@ -165,7 +165,10 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
   const signal = request.signal ?? quietSignal;
   const sourceField: ResolverField = {
     ...field, args: args.value, variables, signal,
-    path: () => [field.responseKey],
+    path: (_, visit) => {
+      visit?.(field.responseKey, field.parentType.name);
+      return [field.responseKey];
+    },
     signalAt: () => signal,
   };
   const finish = (source: unknown) => {

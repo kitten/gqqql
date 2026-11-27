@@ -1,9 +1,40 @@
 import { expect, test, vi } from 'vitest';
 import {
-  GraphQLError, GraphQLObjectType, Kind, Source, TypeInfo, buildSchema, execute, executeSync,
+  GraphQLError, GraphQLObjectType, Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
 } from './index';
+
+test('retains concrete ancestor types through streamed items and nested deferred fields', async () => {
+  const schema = buildSchema(`
+    interface Node { value: Int }
+    type Person implements Node { value: Int }
+    type Query { nodes: [Node!]! }
+  `);
+  const person = schema.getType('Person') as GraphQLObjectType;
+  const paths: GraphQLResolveInfo['path'][] = [];
+  person.getFields().value.resolve = (value, _args, _context, info) => {
+    paths.push(info.path);
+    expect(info.path).toBe(paths.at(-1));
+    return value.value;
+  };
+  const result = await experimentalExecuteIncrementally({
+    schema,
+    document: parse('{ alias: nodes @stream(initialCount: 1) { ... @defer { renamed: value } } }'),
+    rootValue: { nodes: [{ __typename: 'Person', value: 1 }, { __typename: 'Person', value: 2 }] },
+  });
+  if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+  for await (const payload of result.subsequentResults) {
+    expect(payload.errors).toBeUndefined();
+  }
+  expect(paths).toHaveLength(2);
+  for (const index of [0, 1]) {
+    expect(paths).toContainEqual({
+      key: 'renamed', typename: 'Person',
+      prev: { key: index, typename: undefined, prev: { key: 'alias', typename: 'Query', prev: undefined } },
+    });
+  }
+});
 
 test('resolves through wrappers with lazy field info and original request context', () => {
   const schema = buildSchema('type Query { label(id: ID!): String! }');
@@ -111,13 +142,14 @@ test('maps subscription source results and returns the underlying iterator', asy
   const root = schema.getSubscriptionType();
   expect(root).toBeInstanceOf(GraphQLObjectType);
   const closed = vi.fn();
-  root!.getFields().value.subscribe = async function* () {
+  root!.getFields().value.subscribe = async function* (_source, _args, _context, info) {
+    expect(info.path).toEqual({ key: 'alias', typename: 'Subscription', prev: undefined });
     try { yield { value: 7 }; yield { value: 9 }; }
     finally { closed(); }
   };
-  const result = await subscribe({ schema, document: parse('subscription { value }') });
+  const result = await subscribe({ schema, document: parse('subscription { alias: value }') });
   if (!('next' in result)) throw new Error('Expected a response stream');
-  expect(await result.next()).toEqual({ done: false, value: { data: { value: 7 } } });
+  expect(await result.next()).toEqual({ done: false, value: { data: { alias: 7 } } });
   await result.return();
   expect(closed).toHaveBeenCalledTimes(1);
 });

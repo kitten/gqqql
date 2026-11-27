@@ -58,7 +58,9 @@ execution. Treat scalar registries as immutable while reusing a plan.
   continue without a microtask hop.
 - Depth-first fast path when a level holds one object, if measurement shows
   it wins (LLP 0005).
-- Paths built only when an error or a resolver asks for them.
+- Paths built only when an error or a resolver asks for them. The resolver
+  path accessor can visit each key with its concrete parent type name.
+  Numeric list positions have no type name.
 - No `info` object in the native path; the field plan carries what a resolver
   needs. The shim builds `info` lazily from it.
 - Mutation root fields run serially and stop as the spec allows.

@@ -102,14 +102,6 @@ export function responsePathAsArray(path: ResponsePath | undefined): (string | n
   return keys.reverse();
 }
 
-function buildPath(keys: readonly (string | number)[], typename: string): ResponsePath {
-  let result: ResponsePath | undefined;
-  for (let i = 0; i < keys.length; i++) {
-    result = { prev: result, key: keys[i], typename: i === keys.length - 1 ? typename : undefined };
-  }
-  return result!;
-}
-
 function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {
   return (typeof value === 'object' && value !== null || typeof value === 'function') &&
     typeof (value as PromiseLike<T>).then === 'function';
@@ -228,7 +220,10 @@ function adapt(args: ExecutionArgs): Adapted {
       },
       returnType: type,
       parentType: parent,
-      get path() { return path ??= buildPath(field.path(), parent.name); },
+      get path() {
+        if (!path) field.path(0, (key, typename) => { path = { prev: path, key, typename }; });
+        return path!;
+      },
       schema,
       rootValue,
       get fragments() { return fragments ??= fragmentsOf(document); },

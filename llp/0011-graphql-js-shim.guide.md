@@ -63,7 +63,9 @@ consumer does not look, there is no view.
   carry an ordinary `Error` as `originalError` so Envelop can mask them.
 - Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
-  form, with `info` built lazily from the field plan. The shim can open the
+  form, with `info` built lazily from the field plan. Reading `info.path`
+  preserves each ancestor field's concrete parent type, including across
+  deferred work and streamed list items. The shim can open the
   subscription source separately or execute one selected event. Envelop uses
   those operations to provide a distinct context for each event.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
