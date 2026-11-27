@@ -1,0 +1,138 @@
+import { Kind, type ConstValue, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
+import { inputType, unwrapType, type InputObject, type Schema } from './model';
+
+type WithDirectives = { readonly directives: readonly { readonly name: string }[] };
+
+export function hasDirective(node: WithDirectives, name: string): boolean {
+  return node.directives.some(directive => directive.name === name);
+}
+
+export function isRequired(field: InputValueDefinition): boolean {
+  return field.type.kind === Kind.NonNullType && field.defaultValue === null;
+}
+
+export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue): boolean {
+  if (type.kind === Kind.NonNullType) {
+    return value.kind !== Kind.Null && acceptsConstant(schema, type.type, value);
+  }
+  if (value.kind === Kind.Null) return true;
+  if (type.kind === Kind.ListType) {
+    return value.kind === Kind.List
+      ? value.items.every(item => acceptsConstant(schema, type.type, item))
+      : acceptsConstant(schema, type.type, value);
+  }
+  const named = inputType(schema, type);
+  if (!named) return false;
+  if (named.kind === Kind.EnumType) {
+    return value.kind === Kind.Enum && named.valueMap.has(value.value);
+  }
+  if (named.kind === Kind.InputObjectType) {
+    if (value.kind !== Kind.Object) return false;
+    if (hasDirective(named, 'oneOf') &&
+        (value.fields.length !== 1 || value.fields[0].value.kind === Kind.Null)) return false;
+    const seen = new Set<string>();
+    for (const entry of value.fields) {
+      const field = named.fieldMap.get(entry.name);
+      if (!field || seen.has(entry.name) || !acceptsConstant(schema, field.type, entry.value)) return false;
+      seen.add(entry.name);
+    }
+    return named.fields.every(field => seen.has(field.name) || !isRequired(field));
+  }
+  switch (named.name) {
+    case 'Int':
+      return value.kind === Kind.Int && +value.value >= -2147483648 && +value.value <= 2147483647;
+    case 'Float':
+      return (value.kind === Kind.Int || value.kind === Kind.Float) && Number.isFinite(+value.value);
+    case 'String':
+      return value.kind === Kind.String;
+    case 'Boolean':
+      return value.kind === Kind.Boolean;
+    case 'ID':
+      return value.kind === Kind.String || value.kind === Kind.Int;
+    default:
+      // SDL supplies no coercion implementation for custom scalars.
+      return true;
+  }
+}
+
+export function* uninhabitableInputs(schema: Schema): Iterable<InputObject> {
+  const pending = new Map<InputObject, number>();
+  const dependents = new Map<InputObject, InputObject[]>();
+  const ready: InputObject[] = [];
+  for (const type of schema.types.values()) {
+    if (type.kind !== Kind.InputObjectType) continue;
+    const oneOf = hasDirective(type, 'oneOf');
+    let dependencies = 0;
+    let hasLeaf = false;
+    for (const field of type.fields) {
+      if (!oneOf && field.type.kind !== Kind.NonNullType) continue;
+      const nullable = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
+      const target = nullable.kind === Kind.NamedType ? schema.types.get(nullable.name) : undefined;
+      if (target?.kind === Kind.InputObjectType) {
+        dependencies++;
+        const users = dependents.get(target);
+        if (users) users.push(type);
+        else dependents.set(target, [type]);
+      } else {
+        hasLeaf = true;
+      }
+    }
+    // An ordinary input needs every required singular child; OneOf needs any choice.
+    const remaining = oneOf ? Number(!hasLeaf) : dependencies;
+    pending.set(type, remaining);
+    if (remaining === 0) ready.push(type);
+  }
+  for (let i = 0; i < ready.length; i++) {
+    for (const type of dependents.get(ready[i]) ?? []) {
+      const remaining = pending.get(type)! - 1;
+      pending.set(type, remaining);
+      if (remaining === 0) ready.push(type);
+    }
+  }
+  for (const [type, remaining] of pending) if (remaining > 0 && type.fields.length) yield type;
+}
+
+function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue): Iterable<InputValueDefinition> {
+  if (value.kind === Kind.List) {
+    for (const item of value.items) yield* omittedDefaults(schema, type, item);
+  } else if (value.kind === Kind.Object) {
+    const supplied = new Map(value.fields.map(field => [field.name, field.value]));
+    for (const field of type.fields) {
+      const target = schema.types.get(unwrapType(field.type));
+      if (target?.kind !== Kind.InputObjectType) continue;
+      const explicit = supplied.get(field.name);
+      if (explicit) yield* omittedDefaults(schema, target, explicit);
+      else if (field.defaultValue !== null) yield field;
+    }
+  }
+}
+
+export function* cyclicDefaults(schema: Schema): Iterable<string> {
+  const checked = new Map<InputValueDefinition, boolean>();
+  const active = new Set<InputValueDefinition>();
+  function hasCycle(field: InputValueDefinition): boolean {
+    if (active.has(field)) return true;
+    const cached = checked.get(field);
+    if (cached !== undefined) return cached;
+    const target = schema.types.get(unwrapType(field.type));
+    if (target?.kind !== Kind.InputObjectType || field.defaultValue === null) return false;
+    active.add(field);
+    let cyclic = false;
+    for (const omitted of omittedDefaults(schema, target, field.defaultValue)) {
+      if (hasCycle(omitted)) {
+        cyclic = true;
+        break;
+      }
+    }
+    active.delete(field);
+    checked.set(field, cyclic);
+    return cyclic;
+  }
+
+  for (const type of schema.types.values()) {
+    if (type.kind !== Kind.InputObjectType) continue;
+    for (const field of type.fields) {
+      if (hasCycle(field)) yield type.name + '.' + field.name;
+    }
+  }
+}

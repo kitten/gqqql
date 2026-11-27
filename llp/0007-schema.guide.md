@@ -83,3 +83,29 @@ that can have a braced body. A following brace begins that body, even if
 its contents are invalid. Scalars, unions and directives have no braced
 body and can precede query shorthand in a combined document. The printer
 keeps an explicit query keyword where a shorthand would begin an SDL body.
+
+## Schema validation
+
+`validateSchema(schema)` returns a frozen array of coordinate-based
+`SchemaError` records. A weak cache keyed by immutable schema identity holds
+the default result, including failures. An optional list of rule names limits
+the checks. `schemaValidationRules` lists the accepted names. Filtered runs
+consume matching build errors, execute the selected checks independently,
+and leave the default cache untouched.
+
+Correctness decided that extension application owns checks against the
+previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,
+§3.10.2, §3.13.6). Validation also reads the source document for directive
+application sites and the merged schema for final type relationships.
+Directive definition cycles and directive extension cycles have separate
+checks (Spec §3.13 and §3.13.6). A default `Query` object counts as an implicit
+schema definition for §3.3.2.
+
+An input type admits a finite value when all of its required singular input
+object fields do, or, for OneOf, when any choice does (Spec §3.10).
+A worklist lets finite choices settle recursive OneOf graphs without
+enumerating paths. Default expansion follows only omitted field defaults
+and treats explicit null and empty lists as terminating values. Constant
+checks apply Spec §3.5 and §3.9–§3.12 to defaults. SDL defines no coercion
+implementation for a custom scalar, so validation accepts its literal and
+leaves scalar-specific coercion to the implementation.
