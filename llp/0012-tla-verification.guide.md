@@ -66,7 +66,7 @@ No project-specific models duplicate the upstream language references.
 
 LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
 [composition model](../packages/validation/tla/README.md) checks independent
-rule control during a shared traversal. It does not restate validation rules.
+rule control during a shared traversal.
 
 ## Verification and completion
 

@@ -68,7 +68,7 @@ readings separately from its graded verdicts.
 | Vectors | Reading |
 |---|---|
 | `FieldSelectionMerging-valid-11` | Compare the string literal values, so quoted and block strings with identical values merge. |
-| `FieldSelectionMerging-107` through `-110` | Compare literal kinds and values without coercion. Omitted arguments, singleton list coercion, numeric kind changes and default expansion do not make different arguments identical. |
+| `FieldSelectionMerging-107` through `-110` | Compare literal kinds and values before coercion. An omitted argument differs from an explicit value. List structure and numeric kind are significant. |
 | `FragmentSpreadIsPossible-19` through `-23`, and `-36` | Apply the formal possible-object intersection. An interface with no concrete implementations cannot overlap another condition or its own scope. |
 | `AllVariableUsagesAreAllowed-valid-30` and `-64` | Apply the formal non-null position algorithm. A nullable variable with a non-null default may appear in the OneOf field position. |
 

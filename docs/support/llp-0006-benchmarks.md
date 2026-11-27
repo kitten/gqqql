@@ -51,8 +51,8 @@ as a share of the graphql.web control from each run.
 | Many small operations | 88.89% | 99.84% | +10.94 percentage points |
 
 The normalized result improved in all six runs on all four workloads.
-Kitchen-sink parsing still trailed the control by 11.23%. The nearly even
-dashboard and small-operation results do not establish a throughput lead.
+Kitchen-sink parsing still trailed the control by 11.23%. Dashboard and
+small-operation measurements were within 0.2 percentage points of it.
 
 ## Initial comparison
 
