@@ -38,6 +38,9 @@ needed for now; the source commit is recorded in the graphql.web notes.
 - Performance decided to reuse the character that terminates a name when
   scanning ignored tokens and update the cursor once. Coordinate names use
   the same name scanner with ignored-token skipping disabled.
+- Performance decided to search block strings for triple quotes with
+  `indexOf`, then check each match for an escape. Executable and SDL
+  strings share this scan and the same indentation normalization.
 - Do not keep graphql.web's graphql-js-compatible node shapes. The parser
   builds gqqql's AST (LLP 0003, AST shape: numeric kinds, string names,
   always-present lists, no positions). graphql-js shapes come only from the shim's

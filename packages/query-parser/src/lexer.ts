@@ -222,21 +222,19 @@ function blockStringValue(raw: string): string {
 function blockString(): string {
   let value = '';
   let start = offset;
-  while (!atEnd()) {
-    if (source.startsWith('"""', offset)) {
-      value += source.slice(start, offset);
-      offset += 3;
-      return blockStringValue(value);
+  for (;;) {
+    const delimiter = source.indexOf('"""', start);
+    if (delimiter === -1) {
+      offset = source.length;
+      return fail('the closing delimiter of a block string');
     }
-    if (source.charCodeAt(offset) === 92 && source.startsWith('"""', offset + 1)) {
-      value += source.slice(start, offset) + '"""';
-      offset += 4;
-      start = offset;
-    } else {
-      offset++;
+    if (delimiter === start || source.charCodeAt(delimiter - 1) !== 92) {
+      offset = delimiter + 3;
+      return blockStringValue(value + source.slice(start, delimiter));
     }
+    value += source.slice(start, delimiter - 1) + '"""';
+    start = delimiter + 3;
   }
-  return fail('the closing delimiter of a block string');
 }
 
 export function stringValue(): StringValue {
