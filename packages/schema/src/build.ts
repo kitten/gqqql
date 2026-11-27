@@ -3,7 +3,7 @@ import {
   EMPTY, Kind, type DirectiveDefinition, type OperationKind, type FieldDefinition,
   type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
 } from '@gqqql/ast';
-import { builtinDirectives, builtinScalars, introspectionTypes, string } from './builtins';
+import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, string } from './builtins';
 import {
   nameIndex, readonlyIndex, type Directive, type Field, type Interface, type NamedType,
   type Object as ObjectType, type Schema, type SchemaConfig, type SchemaError, type TypeDefinition,
@@ -281,6 +281,23 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
     document,
     buildErrors: Object.freeze(buildErrors),
   });
+}
+
+const incrementalSchemas = new WeakMap<Schema, Schema>();
+
+// @ref LLP 0010#scope
+export function withIncrementalDirectives(schema: Schema): Schema {
+  let variant = incrementalSchemas.get(schema);
+  if (!variant) {
+    const directives = new Map(schema.directives);
+    for (const definition of incrementalDirectiveDefinitions) {
+      directives.set(definition.name, finalizeDirective(immutableCopy(definition), true));
+    }
+    variant = Object.freeze({ ...schema, directives: readonlyIndex(directives) });
+    incrementalSchemas.set(schema, variant);
+    incrementalSchemas.set(variant, variant);
+  }
+  return variant;
 }
 
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {

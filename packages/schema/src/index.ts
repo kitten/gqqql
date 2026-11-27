@@ -4,7 +4,7 @@ export type {
 } from './model';
 export { inputType, isCompositeType, isInputType, isOutputType, outputType, possibleTypes, rootType, typesOverlap, unwrapType } from './model';
 export { typeRef } from './builtins';
-export { extendSchema, schemaFromConfig, schemaFromSDL } from './build';
+export { extendSchema, schemaFromConfig, schemaFromSDL, withIncrementalDirectives } from './build';
 export { createSchemaPointer, getField, resolveCoordinate, type ResolvedCoordinate, type SchemaPointer } from './reference';
 export { printSchema } from './print';
 export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';

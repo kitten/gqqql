@@ -57,6 +57,12 @@ export const builtinDirectives: readonly DirectiveDefinition[] = [
   directive('oneOf', ['INPUT_OBJECT']),
 ];
 
+const incrementalArguments = [argument('if', 'Boolean!', { kind: Kind.Boolean, value: true }), argument('label', 'String')];
+export const incrementalDirectiveDefinitions = [
+  directive('defer', ['FRAGMENT_SPREAD', 'INLINE_FRAGMENT'], incrementalArguments),
+  directive('stream', ['FIELD'], [...incrementalArguments, argument('initialCount', 'Int!', { kind: Kind.Int, value: '0' })]),
+];
+
 export const builtinScalars: readonly ScalarType[] = scalarNames.map(name => ({
   kind: Kind.ScalarType, name, description: null, extension: false, directives: EMPTY,
 }));

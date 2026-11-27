@@ -1,9 +1,10 @@
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, type Document, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import type { Schema } from '@gqqql/schema';
+import { withIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { Next, compose, visit } from '@gqqql/visitor';
 import { createContext, type ValidationRule } from './context';
+import { incrementalDelivery } from './incremental';
 import { checkFieldMerging } from './merge';
 import {
   allVariableUsagesAreAllowed, allVariableUsesDefined, allVariablesUsed, fragmentNameUniqueness,
@@ -26,6 +27,7 @@ export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefin
 export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
+  readonly incremental?: boolean;
 }
 
 const fieldSelectionMerging: ValidationRule = context => ({
@@ -69,18 +71,20 @@ export const specifiedRules = Object.freeze({
 });
 
 const defaultRules = Object.values(specifiedRules);
+const incrementalRules = [...defaultRules, incrementalDelivery];
 
 export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
   }
-  const rules = options?.rules ?? defaultRules;
+  const rules = options?.rules ?? (options?.incremental ? incrementalRules : defaultRules);
   if (!maxErrors || !rules.length) return EMPTY;
 
   const errors: ErrorRecord[] = [];
   const limit = {};
-  const { context, enter, leave } = createContext(schema, document, (message, coordinate) => {
+  const activeSchema = options?.incremental ? withIncrementalDirectives(schema) : schema;
+  const { context, enter, leave } = createContext(activeSchema, document, (message, coordinate) => {
     errors.push(Object.freeze({ message, ...(coordinate === undefined ? {} : { coordinate }) }));
     if (errors.length >= maxErrors) throw limit;
   });
