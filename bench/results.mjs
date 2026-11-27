@@ -52,7 +52,7 @@ function record(session, output) {
   try {
     const report = join(temp, 'throughput.json');
     const config = join(bench, 'vitest.record.config.ts');
-    execFileSync('pnpm', ['run', 'bench', '--config', config, '--outputJson', report], {
+    execFileSync('pnpm', ['run', 'bench', 'parse.bench.ts', 'print.bench.ts', '--config', config, '--outputJson', report], {
       cwd: bench,
       stdio: 'inherit',
     });
