@@ -13,6 +13,29 @@ graphql.web and the two graphql-js baselines in all four workloads.
 The fixtures and recording procedure are documented in
 [LLP 0013](../../llp/0013-benchmark-harness.guide.md#recording-llp-0006-results).
 
+## Parser hot path follow-up
+
+The name and ignored-token scanner and field lookahead changes were measured
+on the same machine and Node version in one recording session. The baseline
+was `7a05539` and the measured optimization branch was `e6ac8c5`. Both ran
+`pnpm run build` and `bench:record` using built entry points.
+
+| Workload | gqqql ops/s before | gqqql ops/s after | graphql.web ops/s before | graphql.web ops/s after | gqqql share before → after |
+|---|---:|---:|---:|---:|---:|
+| Kitchen sink | 161,522 | 197,869 | 242,708 | 264,083 | 66.5% → 74.9% |
+| Introspection | 117,923 | 144,648 | 164,245 | 187,080 | 71.8% → 77.3% |
+| Order dashboard | 46,178 | 57,756 | 69,052 | 77,463 | 66.9% → 74.6% |
+| Many small operations | 72,016 | 77,134 | 95,593 | 101,194 | 75.3% → 76.2% |
+
+The unchanged graphql.web control moved by 5.9–13.9% between recordings.
+The first three workloads show a gain relative to the control. The change
+on many small operations was under one percentage point. graphql.web remains
+ahead on all four workloads. Median, p75, and p99 improved on all four.
+GC time on many small operations rose from 2.42 to 2.72 ms, and sampled
+allocation on introspection rose from 116.49 to 117.16 MiB.
+
+## Initial comparison
+
 | Phase | Workload | Implementation | Ops/s | Median µs | p75 µs | p99 µs | Samples | GC ms | Sampled MiB |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
 | parse | kitchen-sink | gqqql | 178900 | 5.50 | 5.54 | 7.62 | 89451 | 0.92 | 95.6 |
