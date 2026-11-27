@@ -1,41 +1,66 @@
-# LLP 0013 compatibility snapshot
+# LLP 0011 consumer compatibility
 
-Base `9d5be57`, Node 22.23.5, pnpm 12.14.0. The standalone fixture uses
-graphql-yoga 6.1.1, @envelop/core 6.0.1 and @apollo/server 4.13.0. These are
-published smoke pins. The Yoga/Envelop source pin `d450b6e` and Apollo source
-pin `89486b2` from the [compatibility surface](compat-surface.md) were absent
-from local checkouts. Their full suites remain unverified. The published
-packages omit the suites.
+The [packed compatibility harness](../../bench/compat/run.mjs) runs Yoga
+6.1.1, Envelop Core 6.0.1, and Apollo Server 5.5.2 in a standalone pnpm
+installation. Baseline mode uses graphql 17.1.0. Shim mode overrides
+`graphql` to the built local tarball and overrides its workspace dependencies
+to their tarballs. ESM and CommonJS resolve the same shim classes, including
+the deep lexer import. The published Apollo package declares a graphql
+`^16.11.0` peer. The harness allows peer warnings to exercise runtime
+compatibility with the 17.1 API and the shim's private `0.0.0` package.
 
-| Probe | graphql 17.1.0 | Packed @gqqql/graphql-js 0.0.0 |
+| Published consumer probe | graphql 17.1.0 | Packed shim |
 |---|---|---|
-| ESM and CommonJS GraphQL resolution | Each consumer graph resolves the shared installed graphql package within each loading mode | Each consumer graph resolves the shared installed shim within each loading mode |
-| Yoga GET and POST runner cases | Both pass preflight and run | ESM linkage stops at missing `parse` in @graphql-tools/utils 13.2.3, `esm/helpers.js` |
-| Envelop useEngine and useMaskedErrors | Passes, including class identity on the input to the masking plugin | Envelop loads. The workload requires `buildSchema`, `execute`, `GraphQLError`, `parse` and `validate` |
-| Apollo executeOperation | Passes | ESM linkage stops at missing `parse` in @graphql-tools/utils 9.2.1, `esm/helpers.js` |
+| Yoga Fetch GET and POST | Pass | Pass |
+| Envelop `useEngine`, `useMaskedErrors`, and `usePayloadFormatter` | Pass | Pass |
+| Apollo `executeOperation` | Pass | Pass |
 
-The shim exports no names at this base. Static inspection of named ESM
-imports in the installed JavaScript gives these exact direct root imports.
-The first linkage failure in a graph can hide later failures.
+```sh
+pnpm run build
+pnpm --filter ./bench run compat baseline
+pnpm --filter ./bench run compat shim
+```
 
-| Published package | Missing direct named imports from `graphql` |
-|---|---|
-| graphql-yoga 6.1.1 | `GraphQLError`, `getOperationAST`, `parse`, `specifiedRules`, `validate` |
-| @envelop/core 6.0.1 | No static named imports. `useEngine` reads `execute`, `parse`, `specifiedRules`, `subscribe` and `validate` from the supplied engine. |
-| @apollo/server 4.13.0 | `GraphQLError`, `GraphQLObjectType`, `Kind`, `assertValidSchema`, `buildSchema`, `defaultFieldResolver`, `execute`, `getNamedType`, `getOperationAST`, `isCompositeType`, `isInterfaceType`, `isNonNullType`, `isObjectType`, `isScalarType`, `parse`, `print`, `printSchema`, `responsePathAsArray`, `specifiedRules`, `subscribe`, `validate`, `validateSchema` |
+The shim workload installs the engine through Envelop's `useEngine`.
+[Built Fetch and conversion measurements](llp-0011-benchmarks.md) use the
+same override.
 
-Apollo v4's peer range is a separate install blocker. With real graphql
-17.1.0, a fresh fixture install using
-`pnpm install --strict-peer-dependencies --no-frozen-lockfile` reports
-`ERR_PNPM_PEER_DEP_ISSUES`. The same mismatch is visible after a permissive
-install with `pnpm peers check`. The fixture resolved these incompatible peers:
+## Pinned source suites
 
-| Packages | Required graphql |
-|---|---|
-| @apollo/server 4.13.0 | `^16.6.0` |
-| @apollo/server-gateway-interface 1.1.1, @apollo/utils.usagereporting 2.1.0, and Apollo AST helpers dropunuseddefinitions, printwithreducedwhitespace, removealiases, sortast and stripsensitiveliterals at 2.0.1 | `14.x \|\| 15.x \|\| 16.x` |
+The [consumer source pins](compat-surface.md) are Yoga and Envelop
+`d450b6e` and Apollo Server `89486b2`. The source suites run separately
+from the published-package probes. Use disposable source checkouts and
+override each import of `graphql` with the packed shim. The source tests and
+snapshots stay intact. The isolated pnpm fixture may need declarations for
+dependencies that the original workspace resolves from its root. Yoga also
+needs the generated GraphiQL and landing page modules.
 
-Shim mode also reports the scaffold’s `0.0.0` version as outside the
-Yoga and GraphQL Tools peer ranges. The Apollo v4 ranges above already fail
-with the real 17.1.0 baseline. The Apollo source pin’s peer contract remains
-unverified.
+Yoga's Jest project selects the primary installed package by its manifest
+major, which is 0 for the private shim. Apollo's source build and server
+Jest config run against the override.
+
+```sh
+# Yoga source checkout
+GRAPHQL_VERSION=0 pnpm exec jest --selectProjects graphql-0 --runInBand --forceExit
+
+# Apollo Server source checkout
+pnpm exec node scripts/precompile.mjs
+pnpm exec tsc --build tsconfig.build.json
+pnpm exec node scripts/postcompile.mjs
+pnpm exec jest --config packages/server/jest.config.js --runInBand --forceExit
+```
+
+The full consumer suite criterion remains open. Examples from the runs:
+
+- Apollo's document store tests require an AST `loc` and inline trace tests
+  require field error locations. The shim's AST and native error views
+  follow Q37 and Q38.
+- Envelop's masking snapshots check exact validation wording, execution error
+  source excerpts, and extension objects that omit gqqql's schema
+  coordinates. The published masking and formatting probes pass with
+  gqqql's error shapes.
+- Some Envelop plugins assume editable output from `parse` or call resolver
+  wrappers on introspection fields. The shim's parsed views are
+  read-only and its introspection execution uses the native meta-fields.
+- The source suites also exercise Federation, third-party JIT, and an Apollo
+  Server 3 integration. Those paths remain unverified.

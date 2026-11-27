@@ -53,7 +53,9 @@ consumer does not look, there is no view.
   `usePayloadFormatter`) rely on.
 - Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
-  form, with `info` built lazily from the field plan.
+  form, with `info` built lazily from the field plan. The shim can open the
+  subscription source separately or execute one selected event. Envelop uses
+  those operations to provide a distinct context for each event.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
@@ -66,9 +68,17 @@ consumer does not look, there is no view.
 
 Conversion cost is benchmarked on its own (LLP 0013).
 
+The built shim uses a shared CommonJS implementation behind the CommonJS
+and ESM entries, including deep imports. This preserves class and rule
+identity when a consumer process uses both loading modes.
+
 ## Verification and completion
 
 Type tests show the shim's declarations accept code written against graphql's
 types for the exports in scope. yoga's and apollo-server's test suites pass
 with the override. Envelop's `useEngine` and its result-processing plugins
 work through the shim. Conversion benchmarks are recorded.
+
+[Consumer suite results](../docs/support/llp-0013-compatibility.md) track the
+remaining compatibility gaps. [The recorded Fetch and conversion
+measurements](../docs/support/llp-0011-benchmarks.md) cover the built shim.
