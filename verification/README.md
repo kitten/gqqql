@@ -1,10 +1,8 @@
 # LLP 0006 kit integration
 
 `pnpm run verify:kit` runs the enabled stages in [parser-binding.mjs](parser-binding.mjs).
-A stage is enabled by replacing its `null` export with a binding to the real
-query parser. Both are staged off while the parser is developed separately.
-An empty stage configuration still probes the NDJSON handshake with the pinned
-kit. Build the parser first if the binding imports its built entry point.
+The executable and coordinate syntax stages are enabled. The workspace command
+builds the parser and its dependencies before invoking the kit.
 
 - `executable` takes `{ parse, documentKind, operationKind, fragmentKind }`.
   Pass the parser's default executable `parse(source)` and the numeric tags
@@ -49,4 +47,4 @@ syntax report records vector outcomes without claiming schema resolution or
 an upstream checker self-test.
 
 Run the adapter and gate regression tests with
-`pnpm exec vitest run --config verification/vitest.config.mjs`.
+`pnpm run test --project verification`.

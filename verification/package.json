@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "kit": "node kit.mjs",
+    "kit": "pnpm --filter '@gqqql/query-parser...' run build && node kit.mjs",
     "specs": "node specs.mjs"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "0.1.0",
-    "tla-ts": "0.0.10"
+    "tla-ts": "0.0.10",
+    "@gqqql/ast": "workspace:*",
+    "@gqqql/query-parser": "workspace:*",
+    "vitest": "4.1.12"
   }
 }

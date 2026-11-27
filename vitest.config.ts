@@ -12,11 +12,11 @@ const alias = Object.fromEntries(packages.map(name => [
 export default defineConfig({
   resolve: { alias },
   test: {
-    projects: [...packages.map(name => `packages/${name}`), 'bench'].map(directory => ({
+    projects: [...packages.map(name => `packages/${name}`), 'bench', 'verification'].map(directory => ({
       extends: true,
       test: {
         name: directory.split('/').at(-1),
-        include: [`${directory}/**/*.test.ts`],
+        include: [`${directory}/**/*.test.${directory === 'verification' ? 'mjs' : 'ts'}`],
         typecheck: {
           enabled: true,
           include: [`${directory}/**/*.test-d.ts`],

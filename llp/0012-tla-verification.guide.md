@@ -59,6 +59,11 @@ artifacts against tla-ts output before model checking. Each mutant runs with
 only its named property enabled in a temporary copy of its model directory.
 A second run with the remaining properties enabled confirms they pass.
 
+LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The
+adapter claims `parse` in strict runs. The coordinate syntax stage reuses the
+pinned vectors and records a separate report until LLP 0007 adds resolution.
+No project-specific models duplicate the upstream language references.
+
 ## Verification and completion
 
 All specs pass with every property caught by a mutant; committed kit reports
