@@ -162,21 +162,26 @@ function readFragment(description: StringValue | null): Fragment {
   };
 }
 
+function readShorthandOperation(): Operation {
+  return {
+    kind: Kind.Operation,
+    operation: 'query',
+    name: null,
+    description: null,
+    variables: EMPTY,
+    directives: EMPTY,
+    selectionSet: readSelectionSet(),
+  };
+}
+
 function readDefinition(): ExecutableDefinition {
-  if (peek() === Punctuator.LeftBrace) {
-    return {
-      kind: Kind.Operation,
-      operation: 'query',
-      name: null,
-      description: null,
-      variables: EMPTY,
-      directives: EMPTY,
-      selectionSet: readSelectionSet(),
-    };
-  }
+  if (peek() === Punctuator.LeftBrace) return readShorthandOperation();
   const description = readDescription();
   const startKeyword = position();
-  const keyword = name();
+  return readExecutableDefinition(name(), description, startKeyword);
+}
+
+function readExecutableDefinition(keyword: string, description: StringValue | null, startKeyword: number): ExecutableDefinition {
   switch (keyword) {
     case 'query':
     case 'mutation':
@@ -307,3 +312,15 @@ export function parseType(source: string): TypeRef {
 export function parseSchemaCoordinate(source: string): SchemaCoordinate {
   return parseOne(source, readCoordinate, false);
 }
+
+// @ref LLP 0006#design-notes
+/** @internal Productions for schema-parser. Readers run inside a single parse session. */
+export const schemaGrammar = {
+  parse<T>(source: string, read: () => T): T {
+    fragmentArguments = false;
+    return parseOne(source, read);
+  },
+  atEnd, eat, expect, fail, name, peek, position,
+  readDescription, readConstValue, readDirectives, readType,
+  readExecutableDefinition, readShorthandOperation,
+};
