@@ -1,0 +1,16 @@
+{
+  "name": "@gqqql/bench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "vitest bench --run --root .."
+  },
+  "devDependencies": {
+    "@0no-co/graphql.web": "1.3.4",
+    "graphql": "17.1.0",
+    "graphql16": "npm:graphql@16.15.0",
+    "graphql-breadth": "0.1.0",
+    "graphql-jit": "0.10.1",
+    "vitest": "4.1.12"
+  }
+}
