@@ -9,7 +9,7 @@ override without publishing it.
 | Surface | Behaviour |
 |---|---|
 | Language | Parsed AST views read lazily and omit `loc`. The explicit `fromNativeDocument` and `toNativeDocument` converters bridge editable ASTs and gqqql documents. |
-| Deep imports | `graphql/index`, `graphql/type`, `graphql/language/parser`, `graphql/language/lexer`, `graphql/validation/validate`, `graphql/execution/values` and `graphql/jsutils/isObjectLike`. Each also accepts the `.js` spelling. |
+| Deep imports | `graphql/index`, `graphql/type`, `graphql/language/parser`, `graphql/language/lexer`, `graphql/validation/validate`, `graphql/execution/values` and `graphql/jsutils/isObjectLike`. Each also accepts the `.js` spelling. `graphql-tag` uses `graphql/language/ast`, and the Apollo Server 3 integration uses `graphql/execution`. |
 | Schema | Stable wrappers expose type classes and writable field resolvers. gqqql's underlying schema metadata remains immutable. |
 | Execution | Request arguments map to native execution. Resolvers receive the original context and lazily computed fields on `GraphQLResolveInfo`. |
 | Errors | Results carry `GraphQLError` instances. Parser errors compute locations on access. For native validation and execution errors gqqql supplies schema coordinates where available. |

@@ -20,6 +20,17 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./language/ast": {
+      "source": "./src/language/ast.ts",
+      "import": {
+        "types": "./dist/language/ast.d.ts",
+        "default": "./dist/language/ast.js"
+      },
+      "require": {
+        "types": "./dist/language/ast.d.cts",
+        "default": "./dist/language/ast.cjs"
+      }
+    },
     "./language/parser": {
       "source": "./src/language/parser.ts",
       "import": {
@@ -130,6 +141,17 @@
         "default": "./dist/type.cjs"
       }
     },
+    "./execution": {
+      "source": "./src/compat/execution.ts",
+      "import": {
+        "types": "./dist/execution/index.d.ts",
+        "default": "./dist/execution/index.js"
+      },
+      "require": {
+        "types": "./dist/execution/index.d.cts",
+        "default": "./dist/execution/index.cjs"
+      }
+    },
     "./execution/values": {
       "source": "./src/compat/values.ts",
       "import": {
@@ -210,6 +232,9 @@
       "index.js": [
         "dist/index.d.ts"
       ],
+      "language/ast": [
+        "dist/language/ast.d.ts"
+      ],
       "language/parser": [
         "dist/language/parser.d.ts"
       ],
@@ -233,6 +258,9 @@
       ],
       "type.js": [
         "dist/type.d.ts"
+      ],
+      "execution": [
+        "dist/execution/index.d.ts"
       ],
       "execution/values": [
         "dist/execution/values.d.ts"

@@ -55,6 +55,8 @@ if (expected === '@gqqql/graphql-js') {
   assert.equal(graphql.GraphQLSchema, commonJS.GraphQLSchema);
   assert.equal((await import('graphql/language/lexer.js')).Lexer, graphql.Lexer);
   assert.equal(require('graphql/language/lexer').Lexer, graphql.Lexer);
+  assert.equal((await import('graphql/execution')).execute, graphql.execute);
+  assert.equal(require('graphql/execution').defaultFieldResolver, graphql.defaultFieldResolver);
 }
 const required = ['buildSchema', 'execute', 'GraphQLError', 'parse', 'validate'];
 const missing = required.filter(name => !(name in graphql));

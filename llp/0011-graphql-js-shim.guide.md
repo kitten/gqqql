@@ -28,6 +28,9 @@ inside the shim is gqqql's, not graphql-js's.
   consumers use (envelop's fragment-arguments plugin imports
   `graphql/language/parser`). The export map follows graphql-web-lite's
   technique ([graphql-web-lite notes](../docs/support/references/graphql-web-lite.md)).
+  Apollo's `graphql-tag` dependency reads `DocumentNode` through
+  `graphql/language/ast`. The Envelop integration with Apollo Server 3 uses
+  `execute` and `defaultFieldResolver` through `graphql/execution`.
 - A differences table in the package README, kept current.
 - It is installed by override (`graphql: npm:@gqqql/graphql-js@…`), so one
   `graphql` exists per process and `instanceof` checks hold.
