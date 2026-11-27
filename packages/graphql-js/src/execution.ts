@@ -1,0 +1,405 @@
+// @ref LLP 0011#shapes-at-the-boundary-decided
+import { Kind, type Field as NativeField } from '@gqqql/ast';
+import {
+  execute as executeNative, executeIncrementally as executeNativeIncrementally, openSubscription, subscribe as subscribeNative,
+  type ExecutionRequest, type PromiseOrValue, type ResolverField,
+} from '@gqqql/execution';
+import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
+import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
+import {
+  getOperationAST, toNativeDocument, type DocumentNode,
+  type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
+} from './language/index';
+import { viewNativeNode } from './language/conversion';
+import {
+  GraphQLEnumType, GraphQLList, GraphQLNonNull, isInputType, GraphQLObjectType,
+  type GraphQLAbstractType, type GraphQLOutputType, type GraphQLSchema,
+} from './schema/index';
+import { scalarHooks, toNativeSchema } from './schema/index';
+import { getVariableValues, inputValue, typeFromAST, type VariableValues } from './value';
+
+export interface ResponsePath {
+  readonly prev: ResponsePath | undefined;
+  readonly key: string | number;
+  readonly typename: string | undefined;
+}
+
+export type GraphQLFieldResolver<TSource, TContext, TArgs = any, TResult = unknown> =
+  (source: TSource, args: TArgs, context: TContext, info: GraphQLResolveInfo) => TResult;
+export type GraphQLTypeResolver<TSource, TContext> =
+  (value: TSource, context: TContext, info: GraphQLResolveInfo, abstractType: GraphQLAbstractType) => PromiseOrValue<string | undefined>;
+export type GraphQLIsTypeOfFn<TValue, TContext> =
+  (value: TValue, context: TContext, info: GraphQLResolveInfo) => PromiseOrValue<boolean>;
+
+export interface GraphQLResolveInfoHelpers {
+  readonly promiseAll: <T>(values: readonly (T | PromiseLike<T>)[]) => Promise<Awaited<T>[]>;
+  readonly track: (promises: readonly unknown[]) => void;
+}
+
+export interface GraphQLResolveInfo {
+  readonly fieldName: string;
+  readonly fieldNodes: readonly FieldNode[];
+  readonly returnType: GraphQLOutputType;
+  readonly parentType: GraphQLObjectType;
+  readonly path: ResponsePath;
+  readonly schema: GraphQLSchema;
+  readonly fragments: Record<string, FragmentDefinitionNode>;
+  readonly rootValue: unknown;
+  readonly operation: OperationDefinitionNode;
+  readonly variableValues: VariableValues;
+  readonly getAbortSignal: () => AbortSignal | undefined;
+  readonly getAsyncHelpers: () => GraphQLResolveInfoHelpers;
+}
+
+export interface ExecutionArgs {
+  schema: GraphQLSchema;
+  document: DocumentNode;
+  rootValue?: unknown;
+  contextValue?: unknown;
+  variableValues?: Readonly<Record<string, unknown>> | null;
+  operationName?: string | null;
+  fieldResolver?: GraphQLFieldResolver<any, any> | null;
+  typeResolver?: GraphQLTypeResolver<any, any> | null;
+  subscribeFieldResolver?: GraphQLFieldResolver<any, any> | null;
+  hideSuggestions?: boolean | null;
+  abortSignal?: AbortSignal | null;
+  enableEarlyExecution?: boolean | null;
+  hooks?: ExecutionHooks | null;
+  options?: { readonly maxCoercionErrors?: number };
+}
+
+export interface ExecutionHooks {
+  readonly asyncWorkFinished?: (info: AsyncWorkFinishedInfo) => void;
+}
+export interface AsyncWorkFinishedInfo { readonly validatedExecutionArgs: ValidatedExecutionArgs }
+
+export interface ExecutionResult<TData = Record<string, unknown>, TExtensions = Record<string, unknown>> {
+  data?: TData | null;
+  errors?: readonly GraphQLError[];
+  extensions?: TExtensions;
+}
+
+export interface FormattedExecutionResult<TData = Record<string, unknown>, TExtensions = Record<string, unknown>> {
+  data?: TData | null;
+  errors?: readonly GraphQLFormattedError[];
+  extensions?: TExtensions;
+}
+
+export interface ValidatedExecutionArgs extends Omit<ExecutionArgs, 'variableValues'> {
+  readonly operation: OperationDefinitionNode;
+  readonly fragmentDefinitions: Record<string, FragmentDefinitionNode>;
+  readonly fragments: Record<string, { readonly definition: FragmentDefinitionNode }>;
+  readonly rawVariableValues: ExecutionArgs['variableValues'];
+  readonly variableValues: VariableValues;
+  readonly externalAbortSignal?: AbortSignal;
+}
+export type ValidatedSubscriptionArgs = ValidatedExecutionArgs;
+
+export function responsePathAsArray(path: ResponsePath | undefined): (string | number)[] {
+  const keys: (string | number)[] = [];
+  for (let part = path; part; part = part.prev) keys.push(part.key);
+  return keys.reverse();
+}
+
+function buildPath(keys: readonly (string | number)[], typename: string): ResponsePath {
+  let result: ResponsePath | undefined;
+  for (let i = 0; i < keys.length; i++) {
+    result = { prev: result, key: keys[i], typename: i === keys.length - 1 ? typename : undefined };
+  }
+  return result!;
+}
+
+function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {
+  return (typeof value === 'object' && value !== null || typeof value === 'function') &&
+    typeof (value as PromiseLike<T>).then === 'function';
+}
+
+function map<T, U>(value: PromiseOrValue<T>, convert: (value: T) => PromiseOrValue<U>): PromiseOrValue<U> {
+  return pending(value) ? Promise.resolve(value).then(convert) : convert(value);
+}
+
+function fragmentsOf(document: DocumentNode): Record<string, FragmentDefinitionNode> {
+  const fragments = Object.create(null) as Record<string, FragmentDefinitionNode>;
+  for (const node of document.definitions) if (node.kind === 'FragmentDefinition') fragments[node.name.value] = node;
+  return fragments;
+}
+
+export function defaultFieldResolver(
+  source: unknown, args: Record<string, unknown>, context: unknown, info: GraphQLResolveInfo,
+): unknown {
+  if (source !== null && (typeof source === 'object' || typeof source === 'function')) {
+    const value = (source as Record<string, unknown>)[info.fieldName];
+    return typeof value === 'function' ? value.call(source, args, context, info) : value;
+  }
+}
+
+export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (value, context, info, abstract) => {
+  if (typeof value === 'object' && value !== null && '__typename' in value && typeof value.__typename === 'string') {
+    return value.__typename;
+  }
+  const possible = info.schema.getPossibleTypes(abstract);
+  const checks = possible.map(type => type.isTypeOf?.(value, context, info) ?? false);
+  const find = (success: readonly boolean[]) => possible[success.indexOf(true)]?.name;
+  return checks.some(pending) ? Promise.all(checks).then(find) : find(checks as boolean[]);
+};
+
+function adaptedResult(type: GraphQLOutputType, value: unknown, context: unknown, info: () => GraphQLResolveInfo): unknown {
+  if (type instanceof GraphQLNonNull) return adaptedResult(type.ofType, value, context, info);
+  if (value == null) return value;
+  if (type instanceof GraphQLEnumType) return map(value, result => result == null ? result : type.serialize(result));
+  if (type instanceof GraphQLObjectType && type.isTypeOf) {
+    const check = type.isTypeOf;
+    return map(value, object => object == null ? object : map(check(object, context, info()), matches => {
+      if (!matches) throw new GraphQLError('Expected value to resolve to type "' + type.name + '".');
+      return object;
+    }));
+  }
+  if (type instanceof GraphQLList) {
+    let itemType = type.ofType;
+    while (itemType instanceof GraphQLList || itemType instanceof GraphQLNonNull) itemType = itemType.ofType;
+    if (!(itemType instanceof GraphQLEnumType) && !(itemType instanceof GraphQLObjectType && itemType.isTypeOf)) return value;
+    return map(value, entries => {
+      if (entries !== null && typeof entries === 'object' && Symbol.iterator in entries) {
+        return Array.from(entries as Iterable<unknown>, entry => adaptedResult(type.ofType, entry, context, info));
+      }
+      return entries;
+    });
+  }
+  return value;
+}
+
+interface Adapted {
+  readonly request: ExecutionRequest;
+  readonly finish: () => void;
+}
+
+function adapt(args: ExecutionArgs): Adapted {
+  const { schema, document, contextValue, rootValue, variableValues } = args;
+  const nativeSchema = toNativeSchema(schema);
+  const nativeDocument = toNativeDocument(document);
+  let operation: OperationDefinitionNode | null | undefined;
+  let fragments: Record<string, FragmentDefinitionNode> | undefined;
+  let variables: VariableValues | undefined;
+  const tracked = new Set<Promise<unknown>>();
+  const helpers: GraphQLResolveInfoHelpers = {
+    promiseAll(values) {
+      const result = Promise.all(values);
+      if (args.hooks?.asyncWorkFinished) helpers.track(values);
+      return result;
+    },
+    track(promises) {
+      for (const task of promises) {
+        if (!pending(task)) continue;
+        const work = Promise.resolve(task);
+        tracked.add(work);
+        void work.then(() => tracked.delete(work), () => tracked.delete(work));
+      }
+    },
+  };
+
+  function info(field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType): GraphQLResolveInfo {
+    let path: ResponsePath | undefined;
+    let nodes: readonly FieldNode[] | undefined;
+    return {
+      fieldName: field.name,
+      get fieldNodes() {
+        return nodes ??= (field.mergedNodes ?? [field.node]).map((node: NativeField) => viewNativeNode(node) as FieldNode);
+      },
+      returnType: type,
+      parentType: parent,
+      get path() { return path ??= buildPath(field.path(), parent.name); },
+      schema,
+      rootValue,
+      get fragments() { return fragments ??= fragmentsOf(document); },
+      get operation() { return (operation ??= getOperationAST(document, args.operationName))!; },
+      get variableValues() { return variables ??= variableMetadata(this.operation, variableValues, field.variables, schema); },
+      getAbortSignal: () => field.signal,
+      getAsyncHelpers: () => helpers,
+    };
+  }
+
+  function resolve(source: unknown, coerced: Readonly<Record<string, unknown>>, context: unknown, field: ResolverField, subscription: boolean): unknown {
+    const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
+    const definition = parent.getFields()[field.name];
+    const resolve = subscription ? definition?.subscribe ?? args.subscribeFieldResolver : definition?.resolve ?? args.fieldResolver;
+    const type = definition?.type;
+    const argsMap = Object.assign(Object.create(null), coerced) as Record<string, unknown>;
+    for (const argument of definition?.args ?? []) {
+      if (Object.hasOwn(argsMap, argument.name)) argsMap[argument.name] = inputValue(argument.type, argsMap[argument.name]);
+    }
+
+    let resolverInfo: GraphQLResolveInfo | undefined;
+    const readInfo = () => resolverInfo ??= info(field, parent, type);
+    let value: unknown;
+    if (resolve) value = resolve(source, argsMap, context, readInfo());
+    else if (source !== null && (typeof source === 'object' || typeof source === 'function')) {
+      const property = (source as Record<string, unknown>)[field.name];
+      value = typeof property === 'function' ? property.call(source, argsMap, context, readInfo()) : property;
+    }
+    return !subscription && type ? adaptedResult(type, value, context, readInfo) : value;
+  }
+
+  const abstractResolvers: Record<string, NonNullable<ExecutionRequest['abstractResolvers']>[string]> =
+    Object.create(null);
+  for (const native of nativeSchema.types.values()) {
+    if (native.kind !== Kind.InterfaceType && native.kind !== Kind.UnionType) continue;
+    abstractResolvers[native.name] = (value, context, field) => {
+      const type = schema.getType(native.name) as GraphQLAbstractType;
+      const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
+      return (type.resolveType ?? args.typeResolver ?? defaultTypeResolver)(
+        value, context, info(field, parent, parent.getFields()[field.name].type), type,
+      );
+    };
+  }
+
+  return {
+    finish() {
+      const callback = args.hooks?.asyncWorkFinished;
+      if (!callback) return;
+      const notify = () => {
+        const validated = validateExecutionArgs(args);
+        if ('operation' in validated) callback({ validatedExecutionArgs: validated });
+      };
+      if (tracked.size) void Promise.allSettled([...tracked]).then(notify);
+      else queueMicrotask(notify);
+    },
+    request: {
+      schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
+      root: rootValue, context: contextValue, variables: variableValues ?? undefined,
+      scalars: scalarHooks(schema), signal: args.abortSignal ?? undefined,
+      fallbackResolver: (source, args, context, field) => resolve(source, args, context, field, false),
+      fallbackSubscribeResolver: (source, args, context, field) => resolve(source, args, context, field, true),
+      abstractResolvers,
+    },
+  };
+}
+
+function resultView(result: GraphQLResult): ExecutionResult {
+  const { errors: records, ...data } = result;
+  return records ? {
+    ...data,
+    errors: records.map(record => fromResponseError(record)),
+  } : data;
+}
+
+export function execute(args: ExecutionArgs): PromiseOrValue<ExecutionResult> {
+  const adapted = adapt(args);
+  return map(executeNative(adapted.request), result => {
+    adapted.finish();
+    return resultView(result);
+  });
+}
+
+export function executeSync(args: ExecutionArgs): ExecutionResult {
+  const result = execute(args);
+  if (pending(result)) throw new Error('GraphQL execution did not complete synchronously.');
+  return result;
+}
+
+function mapStream<T, U>(source: AsyncIterableIterator<T>, convert: (value: T) => U): AsyncGenerator<U, void, void> {
+  const result = {
+    [Symbol.asyncIterator]() { return this; },
+    async next() {
+      const step = await source.next();
+      return step.done ? { done: true, value: undefined } as const : { done: false, value: convert(step.value) } as const;
+    },
+    async return() {
+      await source.return?.();
+      return { done: true, value: undefined } as const;
+    },
+    async throw(cause: unknown) {
+      await source.return?.();
+      throw cause;
+    },
+    async [Symbol.asyncDispose]() { await result.return(); },
+  };
+  return result as AsyncGenerator<U, void, void>;
+}
+
+export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<ExecutionResult, void, void> | ExecutionResult> {
+  const adapted = adapt(args);
+  return map(subscribeNative(adapted.request), result => 'next' in result
+    ? mapStream(result, event => {
+      adapted.finish();
+      return resultView(event);
+    })
+    : resultView(result));
+}
+
+function variableMetadata(operation: OperationDefinitionNode, raw: ExecutionArgs['variableValues'],
+  coerced: Readonly<Record<string, unknown>>, schema: GraphQLSchema): VariableValues {
+  const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
+  const values = Object.create(null) as Record<string, unknown>;
+  for (const node of operation.variableDefinitions ?? []) {
+    const name = node.variable.name.value;
+    const type = typeFromAST(schema, node.type);
+    if (!isInputType(type)) continue;
+    sources[name] = { signature: { name, type, default: node.defaultValue && { literal: node.defaultValue } },
+      ...(raw && Object.hasOwn(raw, name) && { value: raw[name] }) };
+    if (Object.hasOwn(coerced, name)) values[name] = inputValue(type, coerced[name]);
+  }
+  return { sources, coerced: values };
+}
+
+
+export function validateExecutionArgs(args: ExecutionArgs): readonly GraphQLError[] | ValidatedExecutionArgs {
+  const operation = getOperationAST(args.document, args.operationName);
+  if (!operation) return [new GraphQLError('The operation could not be determined.')];
+  const values = getVariableValues(args.schema, operation.variableDefinitions ?? [], args.variableValues ?? {});
+  if (values.errors) return values.errors;
+  const fragmentDefinitions = fragmentsOf(args.document);
+  const fragments = Object.fromEntries(Object.entries(fragmentDefinitions).map(([name, definition]) => [name, { definition }]));
+  return {
+    ...args, operation, fragmentDefinitions, fragments, variableValues: values.variableValues,
+    rawVariableValues: args.variableValues, externalAbortSignal: args.abortSignal ?? undefined,
+  };
+}
+
+export function validateSubscriptionArgs(args: ExecutionArgs): readonly GraphQLError[] | ValidatedSubscriptionArgs {
+  const result = validateExecutionArgs(args);
+  return 'operation' in result && result.operation.operation !== 'subscription'
+    ? [new GraphQLError('Expected a subscription operation.')] : result;
+}
+
+export function createSourceEventStream(args: ExecutionArgs | ValidatedSubscriptionArgs): PromiseOrValue<AsyncIterable<unknown> | ExecutionResult> {
+  const adapted = adapt('rawVariableValues' in args ? { ...args, variableValues: args.rawVariableValues } : args);
+  return map(openSubscription(adapted.request), result => Symbol.asyncIterator in result ? result : resultView(result));
+}
+
+type IncrementalWithErrors<T extends object> = Omit<T, 'errors'> & { readonly errors?: readonly GraphQLError[] };
+export type InitialIncrementalExecutionResult = IncrementalWithErrors<InitialIncrementalPayload>;
+export type SubsequentIncrementalExecutionResult = IncrementalWithErrors<SubsequentIncrementalPayload>;
+export interface ExperimentalIncrementalExecutionResults {
+  readonly initialResult: InitialIncrementalExecutionResult;
+  readonly subsequentResults: AsyncGenerator<SubsequentIncrementalExecutionResult, void, void>;
+}
+
+function incrementalView(payload: IncrementalPayload) {
+  const mapErrors = (records: NonNullable<GraphQLResult['errors']>) =>
+    records.map(record => fromResponseError(record));
+  return {
+    ...payload,
+    ...(payload.errors && { errors: mapErrors(payload.errors) }),
+    ...(payload.incremental && { incremental: payload.incremental.map(patch => ({
+      ...patch, ...(patch.errors && { errors: mapErrors(patch.errors) }),
+    })) }),
+    ...(payload.completed && { completed: payload.completed.map(entry => ({
+      ...entry, ...(entry.errors && { errors: mapErrors(entry.errors) }),
+    })) }),
+  };
+}
+
+export function experimentalExecuteIncrementally(args: ExecutionArgs): PromiseOrValue<ExecutionResult | ExperimentalIncrementalExecutionResults> {
+  const adapted = adapt(args);
+  const { request } = adapted;
+  return map(executeNativeIncrementally({ ...request, validate: false }), result => {
+    if (!('next' in result)) { adapted.finish(); return resultView(result); }
+    return result.next().then(initial => ({
+      initialResult: incrementalView(initial.value) as InitialIncrementalExecutionResult,
+      subsequentResults: mapStream(result, item => {
+        if (!item.hasNext) adapted.finish();
+        return incrementalView(item) as SubsequentIncrementalExecutionResult;
+      }),
+    }));
+  });
+}

@@ -26,6 +26,12 @@ export interface ResponseError {
   readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
+const causes = new WeakMap<ResponseError, unknown>();
+
+export function responseErrorCause(error: ResponseError): unknown {
+  return causes.get(error);
+}
+
 export function syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord {
   return { kind: 'syntax', source, offset, message };
 }
@@ -58,7 +64,7 @@ export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLoc
 
 export function formatError(error: ErrorRecord): ResponseError {
   const { message, path, coordinate, extensions } = error;
-  return {
+  const response: ResponseError = {
     message,
     ...(isSyntaxError(error) && { locations: [syntaxLocation(error)] }),
     ...(path !== undefined && { path }),
@@ -66,4 +72,6 @@ export function formatError(error: ErrorRecord): ResponseError {
       ? { extensions: { ...extensions, coordinate } }
       : extensions !== undefined && { extensions }),
   };
+  if (error.cause !== undefined) causes.set(response, error.cause);
+  return response;
 }

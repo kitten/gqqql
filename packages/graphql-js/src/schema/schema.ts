@@ -36,6 +36,7 @@ const operations = ['query', 'mutation', 'subscription'] as const;
 export type TypeMap = Record<string, GraphQLNamedType>;
 
 export class GraphQLSchema {
+  get [Symbol.toStringTag]() { return 'GraphQLSchema'; }
   extensions: Extensions;
   #possible = new Map<string, readonly GraphQLObjectType[]>();
   #implementations = new Map<string, { objects: readonly GraphQLObjectType[]; interfaces: readonly GraphQLInterfaceType[] }>();

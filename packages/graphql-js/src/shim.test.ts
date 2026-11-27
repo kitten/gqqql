@@ -1,0 +1,92 @@
+import { expect, test, vi } from 'vitest';
+import {
+  GraphQLError, GraphQLObjectType, Kind, Source, TypeInfo, buildSchema, execute, executeSync,
+  getOperationAST, parse, responsePathAsArray, subscribe, validate, visit, visitWithTypeInfo,
+  type GraphQLResolveInfo,
+} from './index';
+
+test('resolves through wrappers with lazy field info and original request context', () => {
+  const schema = buildSchema('type Query { label(id: ID!): String! }');
+  const query = schema.getQueryType()!;
+  const definition = query.getFields().label;
+  const root = { tag: 'root' };
+  const context = { tag: 'context' };
+  const document = parse('query Find($id: ID!) { alias: label(id: $id) alias: label(id: $id) }');
+  const resolve = vi.fn((value, args, ctx, info: GraphQLResolveInfo) => {
+    expect(value).toBe(root);
+    expect(ctx).toBe(context);
+    expect(args.id).toBe('123');
+    expect(info.schema).toBe(schema);
+    expect(info.parentType).toBe(query);
+    expect(info.rootValue).toBe(root);
+    expect(info.returnType).toBe(definition.type);
+    expect(info.operation).toBe(getOperationAST(document, 'Find'));
+    expect(info.fieldNodes).toHaveLength(2);
+    expect(info.fieldNodes[0]).toBe(info.operation.selectionSet.selections[0]);
+    expect(responsePathAsArray(info.path)).toEqual(['alias']);
+    expect(info.variableValues.coerced.id).toBe('123');
+    return 'ok';
+  });
+  definition.resolve = resolve;
+  expect(executeSync({ schema, document, rootValue: root, contextValue: context, variableValues: { id: 123 } }))
+    .toEqual({ data: { alias: 'ok' } });
+  expect(resolve).toHaveBeenCalledTimes(1);
+});
+
+test('wraps execution and syntax errors with native paths, causes and lazy source Locations', async () => {
+  const schema = buildSchema('type Query { greeting: String }');
+  const original = new Error('private message');
+  schema.getQueryType()!.getFields().greeting.resolve = async () => { throw original; };
+  const result = await execute({ schema, document: parse('{ greeting }') });
+  const error = result.errors?.[0];
+  expect(error).toBeInstanceOf(GraphQLError);
+  expect(error?.originalError).toBe(original);
+  expect(error?.locations).toBeUndefined();
+  expect(error?.toJSON()).toEqual({
+    message: 'private message', path: ['greeting'], extensions: { coordinate: 'Query.greeting' },
+  });
+
+  const source = new Source('query\n{ greeting', 'consumer.graphql');
+  expect.assertions(7);
+  try { parse(source); }
+  catch (syntax) {
+    expect(syntax).toBeInstanceOf(GraphQLError);
+    expect((syntax as GraphQLError).source).toBe(source);
+    expect((syntax as GraphQLError).locations).toEqual([{ line: 2, column: 11 }]);
+  }
+});
+
+test('applies custom compatibility validation alongside native constraints', () => {
+  const schema = buildSchema('type Query { user: User } type User { name: String }');
+  const document = parse('{ user { name } }');
+  const names: string[] = [];
+  const typeInfo = new TypeInfo(schema);
+  visit(document, visitWithTypeInfo(typeInfo, {
+    [Kind.FIELD](node) { names.push(node.name.value + ':' + typeInfo.getParentType()?.name); },
+  }));
+  expect(names).toEqual(['user:Query', 'name:User']);
+  const errors = validate(schema, document, [context => ({
+    Field(node) {
+      if (context.getParentType()?.name === 'User') context.reportError(new GraphQLError('Private field', { nodes: node }));
+    },
+  })]);
+  expect(errors).toHaveLength(1);
+  expect(errors[0].nodes?.[0].kind).toBe(Kind.FIELD);
+  expect(errors[0].message).toBe('Private field');
+});
+
+test('maps subscription source results and returns the underlying iterator', async () => {
+  const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
+  const root = schema.getSubscriptionType();
+  expect(root).toBeInstanceOf(GraphQLObjectType);
+  const closed = vi.fn();
+  root!.getFields().value.subscribe = async function* () {
+    try { yield { value: 7 }; yield { value: 9 }; }
+    finally { closed(); }
+  };
+  const result = await subscribe({ schema, document: parse('subscription { value }') });
+  if (!('next' in result)) throw new Error('Expected a response stream');
+  expect(await result.next()).toEqual({ done: false, value: { data: { value: 7 } } });
+  await result.return();
+  expect(closed).toHaveBeenCalledTimes(1);
+});

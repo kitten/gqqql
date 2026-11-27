@@ -1,0 +1,26 @@
+import { expectTypeOf } from 'vitest';
+import type { ExecutionArgs as UpstreamExecutionArgs, ExecutionResult as UpstreamExecutionResult } from 'graphql';
+import {
+  GraphQLError, GraphQLObjectType, GraphQLString, buildSchema, execute, parse, subscribe, validate,
+  type ExecutionArgs, type ExecutionResult, type GraphQLFieldResolver, type GraphQLResolveInfo,
+} from './index';
+
+type RequestParameters<T> = Pick<T, Extract<keyof T, 'operationName' | 'rootValue' | 'contextValue' | 'variableValues' | 'document'>>;
+expectTypeOf<RequestParameters<UpstreamExecutionArgs>>().toExtend<RequestParameters<ExecutionArgs>>();
+expectTypeOf<RequestParameters<ExecutionArgs>>().toExtend<RequestParameters<UpstreamExecutionArgs>>();
+expectTypeOf<Pick<ExecutionResult, 'data' | 'extensions'>>().toExtend<Pick<UpstreamExecutionResult, 'data' | 'extensions'>>();
+
+const userField: GraphQLFieldResolver<{ name: string }, { suffix: string }> = (source, _args, context, info) => {
+  expectTypeOf(info).toEqualTypeOf<GraphQLResolveInfo>();
+  return source.name + context.suffix;
+};
+const User = new GraphQLObjectType<{ name: string }, { suffix: string }>({
+  name: 'User',
+  fields: () => ({ name: { type: GraphQLString, resolve: userField } }),
+});
+expectTypeOf(User.getFields().name.resolve).toExtend<typeof userField | undefined>();
+
+const args = { schema: buildSchema('type Query { output: String }'), document: parse('{ output }') };
+expectTypeOf(validate(args.schema, args.document)).toEqualTypeOf<readonly GraphQLError[]>();
+expectTypeOf<Awaited<ReturnType<typeof execute>>>().toEqualTypeOf<ExecutionResult>();
+expectTypeOf<Awaited<ReturnType<typeof subscribe>>>().toExtend<ExecutionResult | AsyncIterable<ExecutionResult>>();

@@ -1,0 +1,354 @@
+// @ref LLP 0011#shapes-at-the-boundary-decided
+import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
+import { GraphQLError, fromErrorRecord } from './error';
+import {
+  getEnterLeaveForKind, visit, visitInParallel, toNativeDocument, type ASTNode, type ASTVisitor,
+  type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
+  type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
+} from './language/index';
+import {
+  GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLObjectType, GraphQLInterfaceType,
+  SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef, getNamedType, getNullableType,
+  isInputType, isOutputType, isCompositeType, toNativeSchema,
+  type GraphQLArgument, type GraphQLCompositeType, type GraphQLDirective, type GraphQLEnumValue,
+  type GraphQLField, type GraphQLInputType, type GraphQLOutputType, type GraphQLSchema, type GraphQLType,
+} from './schema/index';
+import { typeFromAST } from './value';
+
+export interface FragmentSignature {
+  readonly definition: FragmentDefinitionNode;
+  readonly variableDefinitions: Map<string, VariableDefinitionNode>;
+}
+
+interface Frame {
+  readonly output?: GraphQLOutputType;
+  readonly parent?: GraphQLCompositeType;
+  readonly input?: GraphQLInputType;
+  readonly parentInput?: GraphQLInputType;
+  readonly field?: GraphQLField<any, any>;
+  readonly directive?: GraphQLDirective;
+  readonly argument?: GraphQLArgument;
+  readonly enumValue?: GraphQLEnumValue;
+  readonly defaultValue?: unknown;
+  readonly fragment?: FragmentSignature;
+  readonly fragmentArgument?: VariableDefinitionNode;
+}
+
+export class TypeInfo {
+  private readonly frames: Frame[];
+  constructor(
+    private readonly schema: GraphQLSchema,
+    initialType?: GraphQLType | null,
+    private readonly fragments?: ((name: string) => FragmentSignature | null | undefined) | null,
+  ) {
+    this.frames = [{ output: isOutputType(initialType) ? initialType : undefined,
+      input: isInputType(initialType) ? initialType : undefined }];
+  }
+
+  private get current(): Frame { return this.frames[this.frames.length - 1]; }
+  get [Symbol.toStringTag]() { return 'TypeInfo'; }
+  getType() { return this.current.output; }
+  getParentType() { return this.current.parent; }
+  getInputType() { return this.current.input; }
+  getParentInputType() { return this.current.parentInput; }
+  getFieldDef() { return this.current.field; }
+  getDirective() { return this.current.directive; }
+  getArgument() { return this.current.argument; }
+  getDefaultValue() { return this.current.defaultValue; }
+  getEnumValue() { return this.current.enumValue; }
+  getFragmentSignature() { return this.current.fragment; }
+  getFragmentSignatureByName() { return this.fragments ?? (() => undefined); }
+  getFragmentArgument() { return this.current.fragmentArgument; }
+
+  enter(node: ASTNode): void {
+    let frame = this.current;
+    switch (node.kind) {
+      case 'OperationDefinition':
+        frame = { output: (node.operation === 'query' ? this.schema.getQueryType() :
+          node.operation === 'mutation' ? this.schema.getMutationType() : this.schema.getSubscriptionType()) ?? undefined };
+        break;
+      case 'SelectionSet': {
+        const output = getNamedType(frame.output);
+        frame = { ...frame, parent: isCompositeType(output) ? output : undefined };
+        break;
+      }
+      case 'FragmentDefinition':
+      case 'InlineFragment': {
+        const type = node.typeCondition ? typeFromAST(this.schema, node.typeCondition) : frame.output;
+        frame = { ...frame, output: isOutputType(type) ? type : undefined };
+        break;
+      }
+      case 'FragmentSpread':
+        frame = { ...frame, fragment: this.fragments?.(node.name.value) ?? undefined };
+        break;
+      case 'Field': {
+        const name = node.name.value;
+        const parent = frame.parent;
+        const root = parent != null && parent === this.schema.getQueryType();
+        let field: GraphQLField<any, any> | undefined;
+        if (parent && name === '__typename') field = TypeNameMetaFieldDef;
+        else if (root && name === '__schema') field = SchemaMetaFieldDef;
+        else if (root && name === '__type') field = TypeMetaFieldDef;
+        else if (parent instanceof GraphQLObjectType || parent instanceof GraphQLInterfaceType) field = parent.getFields()[name];
+        frame = { ...frame, field, output: field?.type };
+        break;
+      }
+      case 'Directive':
+        frame = { ...frame, directive: this.schema.getDirective(node.name.value) ?? undefined };
+        break;
+      case 'Argument': {
+        const args = (frame.directive ?? frame.field)?.args;
+        const argument = args?.find(arg => arg.name === node.name.value);
+        frame = { ...frame, argument, input: argument?.type, parentInput: frame.input, defaultValue: argument?.defaultValue };
+        break;
+      }
+      case 'FragmentArgument': {
+        const fragmentArgument = frame.fragment?.variableDefinitions.get(node.name.value);
+        const type = fragmentArgument ? typeFromAST(this.schema, fragmentArgument.type) : undefined;
+        frame = { ...frame, fragmentArgument, parentInput: frame.input, input: isInputType(type) ? type : undefined };
+        break;
+      }
+      case 'VariableDefinition': {
+        const type = typeFromAST(this.schema, node.type);
+        frame = { ...frame, input: isInputType(type) ? type : undefined };
+        break;
+      }
+      case 'ListValue': {
+        const list = getNullableType(frame.input);
+        const item = list instanceof GraphQLList ? list.ofType : list;
+        frame = { ...frame, input: isInputType(item) ? item : undefined, parentInput: frame.input, defaultValue: undefined };
+        break;
+      }
+      case 'ObjectField': {
+        const object = getNamedType(frame.input);
+        const field = object instanceof GraphQLInputObjectType ? object.getFields()[node.name.value] : undefined;
+        frame = { ...frame, input: field?.type, parentInput: frame.input, defaultValue: field?.defaultValue };
+        break;
+      }
+      case 'EnumValue': {
+        const type = getNamedType(frame.input);
+        frame = { ...frame, enumValue: type instanceof GraphQLEnumType ? type.getValue(node.value) : undefined };
+        break;
+      }
+    }
+    this.frames.push(frame);
+  }
+
+  leave(_node: ASTNode): void { if (this.frames.length > 1) this.frames.pop(); }
+}
+
+export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTVisitor {
+  return {
+    enter(node, key, parent, path, ancestors) {
+      typeInfo.enter(node);
+      const update = getEnterLeaveForKind(visitor, node.kind).enter?.call(visitor, node, key, parent, path, ancestors);
+      if (update !== undefined) {
+        typeInfo.leave(node);
+        if (update && typeof update === 'object' && 'kind' in update) typeInfo.enter(update as ASTNode);
+      }
+      return update;
+    },
+    leave(node, key, parent, path, ancestors) {
+      try {
+        return getEnterLeaveForKind(visitor, node.kind).leave?.call(visitor, node, key, parent, path, ancestors);
+      } finally { typeInfo.leave(node); }
+    },
+  };
+}
+
+export interface ValidationOptions {
+  readonly maxErrors?: number;
+  readonly hideSuggestions?: boolean | null;
+  readonly allowEmptySelectionSets?: boolean;
+}
+
+interface VariableUsage {
+  readonly node: VariableNode;
+  readonly type?: GraphQLInputType;
+  readonly parentType?: GraphQLInputType;
+  readonly defaultValue?: unknown;
+  readonly fragmentVariableDefinition?: VariableDefinitionNode;
+}
+
+type NodeWithSelectionSet = OperationDefinitionNode | FragmentDefinitionNode;
+
+export class ValidationContext {
+  private readonly signatures = new Map<string, FragmentSignature>();
+  private readonly variableUsages = new WeakMap<NodeWithSelectionSet, readonly VariableUsage[]>();
+  readonly hideSuggestions: boolean;
+  readonly allowEmptySelectionSets: boolean;
+
+  constructor(
+    private readonly schema: GraphQLSchema,
+    private readonly document: DocumentNode,
+    private readonly info: TypeInfo,
+    private readonly onError: (error: GraphQLError) => void,
+    options?: ValidationOptions | boolean | null,
+  ) {
+    this.hideSuggestions = typeof options === 'boolean' ? options : options?.hideSuggestions ?? true;
+    this.allowEmptySelectionSets = typeof options === 'object' && options?.allowEmptySelectionSets === true;
+    for (const node of document.definitions) {
+      if (node.kind !== 'FragmentDefinition' || this.signatures.has(node.name.value)) continue;
+      this.signatures.set(node.name.value, {
+        definition: node,
+        variableDefinitions: new Map((node.variableDefinitions ?? []).map(def => [def.variable.name.value, def])),
+      });
+    }
+  }
+
+  get [Symbol.toStringTag]() { return 'ValidationContext'; }
+  getSchema() { return this.schema; }
+  getDocument() { return this.document; }
+  reportError(error: GraphQLError): void { this.onError(error); }
+  getType() { return this.info.getType(); }
+  getParentType() { return this.info.getParentType(); }
+  getInputType() { return this.info.getInputType(); }
+  getParentInputType() { return this.info.getParentInputType(); }
+  getFieldDef() { return this.info.getFieldDef(); }
+  getDirective() { return this.info.getDirective(); }
+  getArgument() { return this.info.getArgument(); }
+  getEnumValue() { return this.info.getEnumValue(); }
+  getFragment(name: string) { return this.signatures.get(name)?.definition; }
+  getFragmentSignature() { return this.info.getFragmentSignature(); }
+  getFragmentSignatureByName() { return (name: string) => this.signatures.get(name); }
+
+  getFragmentSpreads(set: SelectionSetNode): readonly FragmentSpreadNode[] {
+    const spreads: FragmentSpreadNode[] = [];
+    visit(set, { FragmentSpread(node) { spreads.push(node as FragmentSpreadNode); } });
+    return spreads;
+  }
+
+  getRecursivelyReferencedFragments(operation: OperationDefinitionNode): readonly FragmentDefinitionNode[] {
+    return this.getRecursivelyReferencedFragmentsForOperations([operation]);
+  }
+
+  getRecursivelyReferencedFragmentsForOperations(operations: readonly OperationDefinitionNode[]): readonly FragmentDefinitionNode[] {
+    const seen = new Set<string>();
+    const found: FragmentDefinitionNode[] = [];
+    const queue: NodeWithSelectionSet[] = [...operations];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      for (const spread of this.getFragmentSpreads(queue[cursor].selectionSet)) {
+        const name = spread.name.value;
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const fragment = this.getFragment(name);
+        if (fragment) { found.push(fragment); queue.push(fragment); }
+      }
+    }
+    return found;
+  }
+
+  getVariableUsages(node: NodeWithSelectionSet): readonly VariableUsage[] {
+    const previous = this.variableUsages.get(node);
+    if (previous) return previous;
+    const usages: VariableUsage[] = [];
+    const info = new TypeInfo(this.schema, undefined, this.getFragmentSignatureByName());
+    visit(node, visitWithTypeInfo(info, {
+      VariableDefinition: () => false,
+      Variable(variable) {
+        usages.push({ node: variable as VariableNode, type: info.getInputType(),
+          parentType: info.getParentInputType(), defaultValue: info.getDefaultValue() });
+      },
+    }));
+    this.variableUsages.set(node, usages);
+    return usages;
+  }
+
+  getRecursiveVariableUsages(operation: OperationDefinitionNode): readonly VariableUsage[] {
+    return [operation, ...this.getRecursivelyReferencedFragments(operation)].flatMap(node => this.getVariableUsages(node));
+  }
+}
+
+export type ValidationRule = (context: ValidationContext) => ASTVisitor;
+
+const adapters = new Map<ValidationRule, NativeRule>();
+function rule(name: string, implementation: NativeRule): ValidationRule {
+  const wrapper: ValidationRule = context => ({
+    Document: {
+      leave() {
+        for (const issue of validateNative(toNativeSchema(context.getSchema()), toNativeDocument(context.getDocument()), {
+          rules: [implementation],
+        })) context.reportError(fromErrorRecord(issue));
+      },
+    },
+  });
+  Object.defineProperty(wrapper, 'name', { value: name });
+  adapters.set(wrapper, implementation);
+  return wrapper;
+}
+
+export const ExecutableDefinitionsRule = rule('ExecutableDefinitionsRule', nativeRules.executableDefinitions);
+export const KnownOperationTypesRule = rule('KnownOperationTypesRule', nativeRules.operationTypeExistence);
+export const UniqueOperationNamesRule = rule('UniqueOperationNamesRule', nativeRules.operationNameUniqueness);
+export const LoneAnonymousOperationRule = rule('LoneAnonymousOperationRule', nativeRules.loneAnonymousOperation);
+export const SingleFieldSubscriptionsRule = rule('SingleFieldSubscriptionsRule', nativeRules.singleRootField);
+export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', nativeRules.fieldSelections);
+export const OverlappingFieldsCanBeMergedRule = rule('OverlappingFieldsCanBeMergedRule', nativeRules.fieldSelectionMerging);
+export const ScalarLeafsRule = rule('ScalarLeafsRule', nativeRules.leafFieldSelections);
+export const KnownArgumentNamesRule = rule('KnownArgumentNamesRule', nativeRules.argumentNames);
+export const UniqueArgumentNamesRule = rule('UniqueArgumentNamesRule', nativeRules.argumentUniqueness);
+export const ProvidedRequiredArgumentsRule = rule('ProvidedRequiredArgumentsRule', nativeRules.requiredArguments);
+export const UniqueFragmentNamesRule = rule('UniqueFragmentNamesRule', nativeRules.fragmentNameUniqueness);
+export const KnownTypeNamesRule = rule('KnownTypeNamesRule', nativeRules.fragmentSpreadTypeExistence);
+export const FragmentsOnCompositeTypesRule = rule('FragmentsOnCompositeTypesRule', nativeRules.fragmentsOnCompositeTypes);
+export const NoUnusedFragmentsRule = rule('NoUnusedFragmentsRule', nativeRules.fragmentsMustBeUsed);
+export const KnownFragmentNamesRule = rule('KnownFragmentNamesRule', nativeRules.fragmentSpreadTargetDefined);
+export const NoFragmentCyclesRule = rule('NoFragmentCyclesRule', nativeRules.fragmentSpreadsMustNotFormCycles);
+export const PossibleFragmentSpreadsRule = rule('PossibleFragmentSpreadsRule', nativeRules.fragmentSpreadIsPossible);
+export const ValuesOfCorrectTypeRule = rule('ValuesOfCorrectTypeRule', nativeRules.valuesOfCorrectType);
+export const UniqueInputFieldNamesRule = rule('UniqueInputFieldNamesRule', nativeRules.inputObjectFieldUniqueness);
+export const KnownDirectivesRule = rule('KnownDirectivesRule', nativeRules.directivesAreDefined);
+export const UniqueDirectivesPerLocationRule = rule('UniqueDirectivesPerLocationRule', nativeRules.directivesAreUniquePerLocation);
+export const UniqueVariableNamesRule = rule('UniqueVariableNamesRule', nativeRules.variableUniqueness);
+export const VariablesAreInputTypesRule = rule('VariablesAreInputTypesRule', nativeRules.variablesAreInputTypes);
+export const NoUndefinedVariablesRule = rule('NoUndefinedVariablesRule', nativeRules.allVariableUsesDefined);
+export const NoUnusedVariablesRule = rule('NoUnusedVariablesRule', nativeRules.allVariablesUsed);
+export const VariablesInAllowedPositionRule = rule('VariablesInAllowedPositionRule', nativeRules.allVariableUsagesAreAllowed);
+
+const additional = [
+  nativeRules.directivesAreInValidLocations, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
+];
+export const specifiedRules: readonly ValidationRule[] = Object.freeze([
+  ...adapters.keys(), ...additional.map((implementation, i) => rule([
+    'DirectivesAreInValidLocationsRule', 'InputObjectFieldNamesRule', 'InputObjectRequiredFieldsRule',
+  ][i], implementation)),
+]);
+
+export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
+  Field(node) {
+    if (node.kind === 'Field' && (node.name.value === '__schema' || node.name.value === '__type')) {
+      context.reportError(new GraphQLError('GraphQL introspection is disabled.', { nodes: node }));
+    }
+  },
+});
+
+export function validate(
+  schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
+  options?: ValidationOptions,
+): readonly GraphQLError[] {
+  const native: NativeRule[] = [];
+  const custom: ValidationRule[] = [];
+  for (const view of rules) {
+    const implementation = adapters.get(view);
+    if (implementation) native.push(implementation);
+    else custom.push(view);
+  }
+  const max = options?.maxErrors ?? 100;
+  const issues: GraphQLError[] = validateNative(toNativeSchema(schema), toNativeDocument(documentAST), {
+    rules: native, maxErrors: max,
+  }).map(issue => fromErrorRecord(issue));
+  if (!custom.length || issues.length >= max) return issues;
+
+  const stop = {};
+  const typeInfo: TypeInfo = new TypeInfo(schema, undefined, name => context.getFragmentSignatureByName()(name));
+  const context: ValidationContext = new ValidationContext(schema, documentAST, typeInfo, error => {
+    issues.push(error);
+    if (issues.length >= max) throw stop;
+  }, options);
+  try {
+    visit(documentAST, visitWithTypeInfo(typeInfo, visitInParallel(custom.map(rule => rule(context)))));
+  } catch (cause) {
+    if (cause !== stop) throw cause;
+  }
+  return issues;
+}

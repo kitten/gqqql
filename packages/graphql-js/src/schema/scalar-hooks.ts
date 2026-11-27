@@ -6,7 +6,11 @@ import { toNativeSchema, type GraphQLSchema } from './schema';
 import { isScalarType } from './types';
 import { replaceVariables } from './values';
 
+const hooksBySchema = new WeakMap<GraphQLSchema, ReadonlyMap<string, ScalarHooks>>();
+
 export function scalarHooks(schema: GraphQLSchema): ReadonlyMap<string, ScalarHooks> {
+  const existing = hooksBySchema.get(schema);
+  if (existing) return existing;
   const result = new Map<string, ScalarHooks>();
   for (const record of toNativeSchema(schema).types.values()) {
     if (record.kind !== Kind.ScalarType || specifiedScalars.has(record.name)) continue;
@@ -23,5 +27,6 @@ export function scalarHooks(schema: GraphQLSchema): ReadonlyMap<string, ScalarHo
       },
     });
   }
+  hooksBySchema.set(schema, result);
   return result;
 }

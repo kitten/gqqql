@@ -19,6 +19,50 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./language/parser": {
+      "source": "./src/language/parser.ts",
+      "import": {
+        "types": "./dist/language/parser.d.ts",
+        "default": "./dist/language/parser.js"
+      },
+      "require": {
+        "types": "./dist/language/parser.d.cts",
+        "default": "./dist/language/parser.cjs"
+      }
+    },
+    "./language/parser.js": {
+      "source": "./src/language/parser.ts",
+      "import": {
+        "types": "./dist/language/parser.d.ts",
+        "default": "./dist/language/parser.js"
+      },
+      "require": {
+        "types": "./dist/language/parser.d.cts",
+        "default": "./dist/language/parser.cjs"
+      }
+    },
+    "./language/lexer": {
+      "source": "./src/language/lexer.ts",
+      "import": {
+        "types": "./dist/language/lexer.d.ts",
+        "default": "./dist/language/lexer.js"
+      },
+      "require": {
+        "types": "./dist/language/lexer.d.cts",
+        "default": "./dist/language/lexer.cjs"
+      }
+    },
+    "./language/lexer.js": {
+      "source": "./src/language/lexer.ts",
+      "import": {
+        "types": "./dist/language/lexer.d.ts",
+        "default": "./dist/language/lexer.js"
+      },
+      "require": {
+        "types": "./dist/language/lexer.d.cts",
+        "default": "./dist/language/lexer.cjs"
+      }
     }
   },
   "files": [
@@ -32,6 +76,20 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
   },
   "devDependencies": {
-    "graphql": "17.1.0"
+    "graphql": "17.1.0",
+    "vitest": "4.1.12"
+  },
+  "dependencies": {
+    "@gqqql/ast": "workspace:*",
+    "@gqqql/errors": "workspace:*",
+    "@gqqql/execution": "workspace:*",
+    "@gqqql/printer": "workspace:*",
+    "@gqqql/query-parser": "workspace:*",
+    "@gqqql/response": "workspace:*",
+    "@gqqql/schema": "workspace:*",
+    "@gqqql/schema-parser": "workspace:*",
+    "@gqqql/validation": "workspace:*",
+    "@gqqql/values": "workspace:*",
+    "@gqqql/visitor": "workspace:*"
   }
 }

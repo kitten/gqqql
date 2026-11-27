@@ -36,3 +36,4 @@ export function getOperationAST(
   }
   return operation;
 }
+export * from './predicates';
