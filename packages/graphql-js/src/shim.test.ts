@@ -90,3 +90,9 @@ test('maps subscription source results and returns the underlying iterator', asy
   await result.return();
   expect(closed).toHaveBeenCalledTimes(1);
 });
+
+test('executes a single already-selected subscription event through execute', () => {
+  const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
+  const document = parse('subscription { value }');
+  expect(executeSync({ schema, document, rootValue: { value: 4 } })).toEqual({ data: { value: 4 } });
+});

@@ -284,7 +284,7 @@ function resultView(result: GraphQLResult): ExecutionResult {
 
 export function execute(args: ExecutionArgs): PromiseOrValue<ExecutionResult> {
   const adapted = adapt(args);
-  return map(executeNative(adapted.request), result => {
+  return map(executeNative(adapted.request, { allowSubscriptionEvent: true }), result => {
     adapted.finish();
     return resultView(result);
   });

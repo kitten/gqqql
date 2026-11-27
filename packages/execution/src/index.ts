@@ -94,12 +94,16 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   return { operation, variables, coercion };
 }
 
-export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
+export function execute<Context>(
+  request: ExecutionRequest<Context>, options?: { readonly allowSubscriptionEvent?: boolean },
+): PromiseOrValue<GraphQLResult> {
   try {
     const prepared = prepare(request);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
-    if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
+    if (operation.operation.operation === 'subscription' && !options?.allowSubscriptionEvent) {
+      throw requestProblem('Subscriptions use subscribe().');
+    }
     return new Engine(operation, request, variables, coercion).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
