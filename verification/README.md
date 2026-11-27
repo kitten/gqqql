@@ -24,7 +24,11 @@ passes.
 - execution lets the kit settle real resolver promises and list items, then
   records the responses and subscription lifecycle. The strict report can
   fail only the error location checks waived by LLP 0000. The experimental
-  propagation-off fixture is reserved for LLP 0010.
+  propagation-off fixture is outside the claimed spec profile.
+
+The pinned kit has no `@defer` or `@stream` operation protocol.
+The incremental model bridge runs the upstream properties directly with
+`pnpm exec node packages/execution/tla/check-incremental.mjs`.
 
 Syntax rejections and missing coordinate containers are normal results.
 Unexpected exceptions and malformed responses fail the run. The kit report

@@ -68,6 +68,12 @@ LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
 [composition model](../packages/validation/tla/README.md) checks independent
 rule control during a shared traversal.
 
+LLP 0010 runs `Incremental.tla` and its mutants through the regular spec
+gate. The pinned kit has no incremental protocol. Run
+`pnpm exec node packages/execution/tla/check-incremental.mjs` to project
+the same scheduler into the pinned `Defer` and `Stream` property operators.
+See the [execution models](../packages/execution/tla/README.md#incremental-delivery).
+
 ## Verification and completion
 
 All specs pass with every property caught by a mutant; committed kit reports

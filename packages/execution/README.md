@@ -35,3 +35,13 @@ that receives `(keys, context, signal)` and returns one value per key.
 Use [@gqqql/values](../values/README.md) scalar hooks for custom input, literal
 and result coercion. Use `@gqqql/response` to serialize a result and negotiate
 the response media type.
+
+`executeIncrementally(request)` enables experimental `@defer` and
+`@stream` for the request and validates it by default. It returns an
+ordinary GraphQL result when all data fits in a single payload. Otherwise
+it returns an async iterator whose first payload contains `data` and
+`pending`. Later payloads contain patches and completion notices.
+Use the first payload for `httpStatus` and `@gqqql/response`'s
+`encodeMultipart` or `encodeEventStream` to frame the stream. Returning
+the iterator aborts outstanding work and closes unexhausted list iterators.
+See [LLP 0010](../../llp/0010-incremental-delivery.guide.md).
