@@ -1,1 +1,250 @@
-export {};
+// @ref LLP 0007#sdl-parsing
+import {
+  EMPTY, Kind,
+  type Document, type EnumValueDefinition, type ExecutableDefinition, type FieldDefinition,
+  type InputValueDefinition, type RootOperation, type SchemaDocument, type StringValue,
+  type TypeSystemDefinition,
+} from '@gqqql/ast';
+import { schemaGrammar } from '@gqqql/query-parser';
+
+const {
+  atEnd, eat, expect, fail, name, peek, position, readDescription, readConstValue,
+  readDirectives, readType, readExecutableDefinition, readShorthandOperation,
+} = schemaGrammar;
+
+const enum Punctuator {
+  Ampersand = 38,
+  LeftParen = 40,
+  RightParen = 41,
+  Colon = 58,
+  Equals = 61,
+  At = 64,
+  LeftBrace = 123,
+  Pipe = 124,
+  RightBrace = 125,
+}
+
+const directiveLocations = new Set([
+  'QUERY', 'MUTATION', 'SUBSCRIPTION', 'FIELD', 'FRAGMENT_DEFINITION', 'FRAGMENT_SPREAD',
+  'INLINE_FRAGMENT', 'VARIABLE_DEFINITION', 'SCHEMA', 'SCALAR', 'OBJECT', 'FIELD_DEFINITION',
+  'ARGUMENT_DEFINITION', 'INTERFACE', 'UNION', 'ENUM', 'ENUM_VALUE', 'INPUT_OBJECT',
+  'INPUT_FIELD_DEFINITION', 'DIRECTIVE_DEFINITION',
+]);
+const implementsKeyword = /implements(?![_0-9A-Za-z])/y;
+
+function readList<T>(open: Punctuator, close: Punctuator, read: () => T): readonly T[] {
+  if (!eat(open)) return EMPTY;
+  const items: T[] = [];
+  do {
+    items.push(read());
+  } while (!eat(close));
+  return items;
+}
+
+function readSeparated<T>(separator: Punctuator, read: () => T): readonly T[] {
+  eat(separator);
+  const items: T[] = [];
+  do {
+    items.push(read());
+  } while (eat(separator));
+  return items;
+}
+
+function readInputValueDefinition(): InputValueDefinition {
+  const description = readDescription();
+  const field = name();
+  expect(Punctuator.Colon);
+  const type = readType();
+  const defaultValue = eat(Punctuator.Equals) ? readConstValue() : null;
+  return {
+    kind: Kind.InputValueDefinition, name: field, description, type, defaultValue,
+    directives: readDirectives(true),
+  };
+}
+
+function readArgumentsDefinition(): readonly InputValueDefinition[] {
+  return readList(Punctuator.LeftParen, Punctuator.RightParen, readInputValueDefinition);
+}
+
+function readFieldDefinition(): FieldDefinition {
+  const description = readDescription();
+  const field = name();
+  const args = readArgumentsDefinition();
+  expect(Punctuator.Colon);
+  return {
+    kind: Kind.FieldDefinition, name: field, description, arguments: args,
+    type: readType(), directives: readDirectives(true),
+  };
+}
+
+function readEnumValueDefinition(): EnumValueDefinition {
+  const description = readDescription();
+  const offset = position();
+  const value = name();
+  if (value === 'true' || value === 'false' || value === 'null') {
+    fail('an enum value other than "true", "false" or "null"', offset);
+  }
+  return { kind: Kind.EnumValueDefinition, name: value, description, directives: readDirectives(true) };
+}
+
+function readRootOperation(): RootOperation {
+  const offset = position();
+  const operation = name();
+  if (operation !== 'query' && operation !== 'mutation' && operation !== 'subscription') {
+    return fail('a root operation type', offset);
+  }
+  expect(Punctuator.Colon);
+  return { kind: Kind.RootOperation, operation, type: name() };
+}
+
+function readInterfaces(source: string): readonly string[] {
+  implementsKeyword.lastIndex = position();
+  if (!implementsKeyword.test(source)) return EMPTY;
+  name();
+  return readSeparated(Punctuator.Ampersand, name);
+}
+
+function readDirectiveLocation(): string {
+  const offset = position();
+  const location = name();
+  if (!directiveLocations.has(location)) fail('a directive location', offset);
+  return location;
+}
+
+function readSchemaDefinition(
+  source: string,
+  keyword: string,
+  description: StringValue | null,
+  offset: number,
+  allowExtension: boolean,
+): TypeSystemDefinition {
+  const extension = keyword === 'extend';
+  if (extension) {
+    if (!allowExtension || description !== null) fail('a type system definition', offset);
+    offset = position();
+    keyword = name();
+  }
+
+  switch (keyword) {
+    case 'schema': {
+      const directives = readDirectives(true);
+      const operations = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readRootOperation);
+      if (!operations.length && (!extension || !directives.length)) {
+        fail(extension ? 'schema directives or root operation types' : 'root operation types');
+      }
+      return { kind: Kind.Schema, description, extension, directives, operations };
+    }
+    case 'scalar': {
+      const type = name();
+      const directives = readDirectives(true);
+      if (extension && !directives.length) fail('scalar directives');
+      return { kind: Kind.ScalarType, name: type, description, extension, directives };
+    }
+    case 'type':
+    case 'interface': {
+      const type = name();
+      const interfaces = readInterfaces(source);
+      const directives = readDirectives(true);
+      const fields = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readFieldDefinition);
+      if (extension && !interfaces.length && !directives.length && !fields.length) {
+        fail('implemented interfaces, directives or fields');
+      }
+      const kind = keyword === 'type' ? Kind.ObjectType : Kind.InterfaceType;
+      return { kind, name: type, description, extension, interfaces, directives, fields };
+    }
+    case 'union': {
+      const type = name();
+      const directives = readDirectives(true);
+      const members = eat(Punctuator.Equals) ? readSeparated(Punctuator.Pipe, name) : EMPTY;
+      if (extension && !directives.length && !members.length) fail('union directives or members');
+      return { kind: Kind.UnionType, name: type, description, extension, directives, members };
+    }
+    case 'enum': {
+      const type = name();
+      const directives = readDirectives(true);
+      const values = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readEnumValueDefinition);
+      if (extension && !directives.length && !values.length) fail('enum directives or values');
+      return { kind: Kind.EnumType, name: type, description, extension, directives, values };
+    }
+    case 'input': {
+      const type = name();
+      const directives = readDirectives(true);
+      const fields = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readInputValueDefinition);
+      if (extension && !directives.length && !fields.length) fail('input object directives or fields');
+      return { kind: Kind.InputObjectType, name: type, description, extension, directives, fields };
+    }
+    case 'directive': {
+      expect(Punctuator.At);
+      const directive = name();
+      const args = extension ? EMPTY : readArgumentsDefinition();
+      const directives = readDirectives(true);
+      if (extension) {
+        if (!directives.length) fail('directives on the directive extension');
+        return {
+          kind: Kind.DirectiveDefinition, name: directive, description, extension,
+          arguments: args, directives, repeatable: false, locations: EMPTY,
+        };
+      }
+
+      let onOffset = position();
+      let on = name();
+      const repeatable = on === 'repeatable';
+      if (repeatable) {
+        onOffset = position();
+        on = name();
+      }
+      if (on !== 'on') fail('"on"', onOffset);
+      const locations = readSeparated(Punctuator.Pipe, readDirectiveLocation);
+      return {
+        kind: Kind.DirectiveDefinition, name: directive, description, extension,
+        arguments: args, directives, repeatable, locations,
+      };
+    }
+    default:
+      return fail(extension ? 'a type system extension' : 'a type system definition', offset);
+  }
+}
+
+function readSchema(source: string, allowExtension: boolean): SchemaDocument {
+  const definitions: TypeSystemDefinition[] = [];
+  do {
+    const description = readDescription();
+    const offset = position();
+    definitions.push(readSchemaDefinition(source, name(), description, offset, allowExtension));
+  } while (!atEnd());
+  return { kind: Kind.SchemaDocument, definitions };
+}
+
+export function parseSchema(source: string): SchemaDocument {
+  return schemaGrammar.parse(source, () => readSchema(source, false));
+}
+
+export function parseSchemaExtension(source: string): SchemaDocument {
+  return schemaGrammar.parse(source, () => readSchema(source, true));
+}
+
+export function parseDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
+  return schemaGrammar.parse(source, () => {
+    const definitions: (ExecutableDefinition | TypeSystemDefinition)[] = [];
+    do {
+      if (peek() === Punctuator.LeftBrace) {
+        definitions.push(readShorthandOperation());
+      } else {
+        const description = readDescription();
+        const offset = position();
+        const keyword = name();
+        switch (keyword) {
+          case 'query':
+          case 'mutation':
+          case 'subscription':
+          case 'fragment':
+            definitions.push(readExecutableDefinition(keyword, description, offset));
+            break;
+          default:
+            definitions.push(readSchemaDefinition(source, keyword, description, offset, true));
+        }
+      }
+    } while (!atEnd());
+    return { kind: Kind.Document, definitions };
+  });
+}

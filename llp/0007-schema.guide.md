@@ -61,3 +61,25 @@ that every rule queries.
 Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
 failures; a gqqql spec for SDL-to-schema building (LLP 0012); spec examples of
 §3 and §4 pass.
+
+## SDL parsing
+
+`parseSchema(source)` reads a nonempty TypeSystemDocument (Spec §3).
+`parseSchemaExtension(source)` reads a nonempty TypeSystemExtensionDocument
+(Spec §3.1), including definitions alongside extensions. Both return the AST's
+`SchemaDocument`. `parseDocument(source)` reads the combined grammar
+(Spec §2.3, Appendix C.4) and returns a `Document` with executable and
+type-system definitions in source order. The kit's `typeSystem`,
+`typeSystemExtension` and `document` requests map to these three functions.
+
+The SDL parser uses the query parser's internal grammar productions in a
+single parse session. Correctness decided this reuse so descriptions,
+constant values and directives, type references, and syntax errors follow
+the same lexical rules in all three entry points. Schema validation happens
+after parsing.
+
+The brace lookahead in Spec §3.3.2 and §3.6–§3.10 belongs to productions
+that can have a braced body. A following brace begins that body, even if
+its contents are invalid. Scalars, unions and directives have no braced
+body and can precede query shorthand in a combined document. The printer
+keeps an explicit query keyword where a shorthand would begin an SDL body.
