@@ -1,0 +1,65 @@
+/*
+ * LLP 0009 and LLP 0012. Models abandoned resolver work (§6.3.3) and
+ * source iterator disposal (§6.2.3.3) for packages/execution/src/index.ts
+ * (planned executor entry point). See README.md for the bounds.
+ */
+
+type Stop = 'abandoned' | 'abort';
+type Iterator = 'open' | 'exhausted' | 'returning' | 'closed';
+
+let stopped: 'none' | Stop = 'none';
+let subtreeAborted = false;
+let siblingAborted = false;
+let iterator: Iterator = 'open';
+let pulling = false;
+let calls = 0;
+let values = 0;
+let valuesAtStop = 0;
+let returnNeeded = false;
+
+export const pull = () => {
+  if (stopped !== 'none' || iterator !== 'open' || pulling || values !== 0) return;
+  pulling = true;
+};
+
+export const yieldValue = () => {
+  if (!pulling) return;
+  pulling = false;
+  if (stopped === 'none') values += 1;
+};
+
+export const exhaust = () => {
+  if (!pulling || stopped !== 'none') return;
+  pulling = false;
+  iterator = 'exhausted';
+};
+
+export const stop = (reason: Stop) => {
+  if (stopped !== 'none') return;
+  const needsReturn = iterator === 'open';
+  stopped = reason;
+  subtreeAborted = true;
+  siblingAborted = reason === 'abort';
+  valuesAtStop = values;
+  returnNeeded = needsReturn;
+  if (needsReturn) {
+    calls += 1;
+    iterator = 'returning';
+  }
+};
+
+export const returnSettles = () => {
+  if (iterator !== 'returning') return;
+  iterator = 'closed';
+};
+
+/** @terminating */
+export const finished = () =>
+  stopped !== 'none' && !pulling && iterator !== 'returning';
+
+export const abortScope = () =>
+  subtreeAborted === (stopped !== 'none') && siblingAborted === (stopped === 'abort');
+
+export const returnExactlyOnce = () => calls === (returnNeeded ? 1 : 0);
+
+export const noLateValue = () => stopped === 'none' || values === valuesAtStop;
