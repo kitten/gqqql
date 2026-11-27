@@ -322,9 +322,16 @@ function adapt(args: ExecutionArgs): Adapted {
 
 function resultView(result: GraphQLResult): ExecutionResult {
   const { errors: records, ...data } = result;
+  const requestFailed = !('data' in result);
   return records ? {
     ...data,
-    errors: records.map(record => fromResponseError(record)),
+    errors: records.map(record => {
+      const error = fromResponseError(record);
+      if (requestFailed && Array.isArray(error.extensions.inputPath) && error.extensions.code == null) {
+        error.extensions.code = 'BAD_USER_INPUT';
+      }
+      return error;
+    }),
   } : data;
 }
 

@@ -74,7 +74,7 @@ async function json(response) {
   return response.json();
 }
 
-async function checkRequests(url, state, formatted = false) {
+async function checkRequests(url, state, { formatted = false, variableErrorCode } = {}) {
   const get = new URL(url);
   get.searchParams.set('query', '{ renamed: sample { label: name } total }');
   const response = await fetch(get, {
@@ -102,9 +102,13 @@ async function checkRequests(url, state, formatted = false) {
     ['{ unknownField }', undefined],
     ['mutation Add($value: Int!) { add(by: $value) }', { value: 'invalid' }],
   ]) {
-    const result = await json(await request(url, invalid, variables));
+    const reply = await request(url, invalid, variables);
+    if (variables === undefined || variableErrorCode) assert.ok(reply.status >= 400 && reply.status < 500);
+    else assert.ok(reply.status < 500);
+    const result = await json(reply);
     assert.equal(result.data, undefined);
     assert.equal(typeof result.errors?.[0]?.message, 'string');
+    if (variables && variableErrorCode) assert.equal(result.errors[0].extensions?.code, variableErrorCode);
   }
 
   const errors = await json(await request(url, '{ total denied secret }'));
@@ -237,7 +241,7 @@ export async function checkEnvelop() {
     usePayloadFormatter(result => ({ ...result, extensions: { ...result.extensions, formatted: true } })),
   ];
   await withYoga(plugins, async (url, state) => {
-    await checkRequests(url, state, true);
+    await checkRequests(url, state, { formatted: true });
     assert.equal(masked, true);
     await checkSubscription(url, state);
   }, false);
@@ -255,7 +259,7 @@ export async function checkApollo() {
   });
   try {
     const { url } = await startStandaloneServer(server, { listen: { port: 0, host: '127.0.0.1' } });
-    await checkRequests(url, state);
+    await checkRequests(url, state, { variableErrorCode: 'BAD_USER_INPUT' });
   } finally {
     await server.stop();
   }

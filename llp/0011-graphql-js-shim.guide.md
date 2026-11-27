@@ -61,6 +61,9 @@ consumer does not look, there is no view.
   envelop's result-processing plugins (`useMaskedErrors`,
   `usePayloadFormatter`) rely on. Field failures with primitive causes
   carry an ordinary `Error` as `originalError` so Envelop can mask them.
+  Request coercion errors identified by an input path carry
+  `BAD_USER_INPUT` when no error code is set. This lets Apollo classify
+  malformed input without source positions.
 - Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
   form, with `info` built from the field plan. The shim records concrete
