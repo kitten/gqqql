@@ -78,6 +78,15 @@ it('handles ignored tokens, zero-length selections and explicit lexical boundari
   }
 });
 
+it('keeps the next token and EOF after scanning names and comments', () => {
+  expect(parse('{ _aZ09#\u0000😀\rnext }#\u0000 at EOF')).toEqual(parse('{ _aZ09 next }'));
+  expect(parseValue('_aZ09')).toEqual({ kind: Kind.Enum, value: '_aZ09' });
+  expect(parseSchemaCoordinate('Query._aZ09')).toMatchObject({ member: '_aZ09' });
+  expect(() => parse('{ 9field }')).toThrow(expect.objectContaining({ offset: 2 }));
+  expect(() => parse('{ field # at EOF')).toThrow(expect.objectContaining({ offset: 16 }));
+  expect(() => parse('# 😀\ud800\n{}')).toThrow(expect.objectContaining({ offset: 4 }));
+});
+
 it('decodes raw, variable-width and surrogate-pair Unicode into the same value', () => {
   const expected = { kind: Kind.String, value: '🚀', block: false };
   expect(parseValue('"🚀"')).toEqual(expected);

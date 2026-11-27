@@ -5,15 +5,19 @@ import { syntaxError } from '@gqqql/errors';
 let source = '';
 let offset = 0;
 
-const surrogate = /[\uD800-\uDFFF]/u;
+const surrogateCodeUnit = /[\uD800-\uDFFF]/;
+const loneSurrogate = /[\uD800-\uDFFF]/u;
 const numberToken = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const quotedText = /[^"\\\r\n]+/y;
 const fixedHex = /[0-9a-fA-F]{4}/y;
 const bracedHex = /[0-9a-fA-F]+/y;
 
 export function start(input: string): void {
-  const invalid = input.search(surrogate);
-  if (invalid !== -1) throw syntaxError(input, invalid, 'Invalid Unicode source character.');
+  // A code-unit scan lets engines reject this range immediately on Latin-1 input.
+  if (surrogateCodeUnit.test(input)) {
+    const invalid = input.search(loneSurrogate);
+    if (invalid !== -1) throw syntaxError(input, invalid, 'Invalid Unicode source character.');
+  }
   source = input;
   offset = 0;
 }
@@ -40,7 +44,8 @@ export function peek(): number {
 }
 
 export function isNameStart(code: number): boolean {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+  const lower = code | 32;
+  return (lower >= 97 && lower <= 122) || code === 95;
 }
 
 function isDigit(code: number): boolean {
@@ -48,36 +53,41 @@ function isDigit(code: number): boolean {
 }
 
 export function skipIgnored(): void {
+  let cursor = offset;
   for (;;) {
-    switch (source.charCodeAt(offset)) {
+    switch (source.charCodeAt(cursor) | 0) {
       case 9:
       case 10:
       case 13:
       case 32:
       case 44:
       case 0xfeff:
-        offset++;
+        cursor++;
         break;
       case 35:
         do {
-          offset++;
-        } while (offset < source.length && peek() !== 10 && peek() !== 13);
+          cursor++;
+          const code = source.charCodeAt(cursor);
+          if (code === 10 || code === 13) break;
+        } while (cursor < source.length);
         break;
       default:
+        offset = cursor;
         return;
     }
   }
 }
 
 export function rawName(): string {
-  if (!isNameStart(peek())) fail('a name');
-  const start = offset++;
-  let code = peek();
+  const start = offset;
+  let cursor = start;
+  let code = source.charCodeAt(cursor) | 0;
+  if (!isNameStart(code)) fail('a name');
   while (isNameStart(code) || isDigit(code)) {
-    offset++;
-    code = peek();
+    code = source.charCodeAt(++cursor) | 0;
   }
-  return source.slice(start, offset);
+  offset = cursor;
+  return source.slice(start, cursor);
 }
 
 export function name(): string {
@@ -93,7 +103,8 @@ export function take(code: number): boolean {
 }
 
 export function eat(code: number): boolean {
-  if (!take(code)) return false;
+  if (source.charCodeAt(offset) !== code) return false;
+  offset++;
   skipIgnored();
   return true;
 }
