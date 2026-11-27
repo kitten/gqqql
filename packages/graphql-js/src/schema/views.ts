@@ -1,5 +1,5 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
-import type { Directive, Field, Schema } from '@gqqql/schema';
+import type { Directive, Field, IntrospectionObject, Schema } from '@gqqql/schema';
 import { fromNativeNode, type ConstValueNode, type DirectiveDefinitionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
 import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema } from './schema';
@@ -104,7 +104,9 @@ export function createViews(schema: Schema, previous?: GraphQLSchema) {
         type: ref(node.type) as GraphQLOutputType, description: node.description?.value,
         deprecationReason: deprecation(node), extensions: oldField?.extensions,
         args: Object.fromEntries(node.arguments.map(arg => [arg.name, input(arg, oldField?.args.find(old => old.name === arg.name), hasSource)])),
-        resolve: oldField?.resolve, subscribe: oldField?.subscribe,
+        resolve: oldField?.resolve ?? (hasSource ? undefined : (source: IntrospectionObject, args) =>
+          source.read(node.name, args.includeDeprecated === true)),
+        subscribe: oldField?.subscribe,
         get astNode() { return oldField?.astNode ?? (hasSource ? astNode ??= nodeView(node) : undefined); },
       }];
     }));

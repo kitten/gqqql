@@ -69,7 +69,23 @@ async function probe(name, run) {
   }
 }
 
-await probe('Yoga ESM import', () => import('graphql-yoga'));
+await probe('Yoga Fetch introspection with its default engine', async () => {
+  const { createYoga } = await import('graphql-yoga');
+  const yoga = createYoga({ schema: graphql.buildSchema('type Query { greeting: String }'), logging: false });
+  const response = await yoga.fetch('http://yoga/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: '{ __typename __schema { queryType { name } } __type(name: "Query") { fields { name } } }',
+    }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { data: {
+    __typename: 'Query',
+    __schema: { queryType: { name: 'Query' } },
+    __type: { fields: [{ name: 'greeting' }] },
+  } });
+});
 await probe('Envelop useEngine and useMaskedErrors', async () => {
   const { createDefaultMaskError, envelop, useEngine, useMaskedErrors, usePayloadFormatter } = await import('@envelop/core');
   assert.equal(missing.length, 0, 'Missing Envelop workload exports: ' + missing.join(', '));
