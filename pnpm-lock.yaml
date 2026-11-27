@@ -199,12 +199,27 @@ importers:
       '@0no-co/graphql.web':
         specifier: 1.3.4
         version: 1.3.4(graphql@17.1.0)
+      '@gqqql/execution':
+        specifier: workspace:*
+        version: link:../packages/execution
       '@gqqql/printer':
         specifier: workspace:*
         version: link:../packages/printer
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../packages/query-parser
+      '@gqqql/response':
+        specifier: workspace:*
+        version: link:../packages/response
+      '@gqqql/schema':
+        specifier: workspace:*
+        version: link:../packages/schema
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../packages/schema-parser
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../packages/values
       graphql:
         specifier: 17.1.0
         version: 17.1.0
