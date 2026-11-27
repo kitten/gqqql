@@ -225,7 +225,26 @@ importers:
 
   packages/errors: {}
 
-  packages/execution: {}
+  packages/execution:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@gqqql/response':
+        specifier: workspace:*
+        version: link:../response
+      '@gqqql/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@gqqql/validation':
+        specifier: workspace:*
+        version: link:../validation
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../values
 
   packages/graphql-js:
     devDependencies:
@@ -258,7 +277,11 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
-  packages/response: {}
+  packages/response:
+    dependencies:
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
 
   packages/runner: {}
 
@@ -322,7 +345,27 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
-  packages/values: {}
+  packages/values:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@gqqql/schema':
+        specifier: workspace:*
+        version: link:../schema
+    devDependencies:
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../schema-parser
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/visitor:
     dependencies:
