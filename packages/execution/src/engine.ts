@@ -1,0 +1,455 @@
+// @ref LLP 0009#executor
+import { Kind, type TypeRef } from '@gqqql/ast';
+import { formatError, type ErrorRecord } from '@gqqql/errors';
+import type { ExecutionResult } from '@gqqql/response';
+import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
+import type { CoercionResult } from '@gqqql/values';
+import { collectFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import {
+  defaultField, fieldFailure, isFieldFailure, isLazy, lookup, message, pending,
+  type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions,
+} from './resolvers';
+
+type Data = Record<string, unknown>;
+type Key = string | number;
+interface Position {
+  readonly parent: Position | undefined;
+  readonly key: Key;
+  readonly required: boolean;
+  readonly set: (value: unknown) => void;
+  dead: boolean;
+}
+
+interface Target {
+  readonly position: Position;
+  readonly source: unknown;
+  readonly data: Data;
+}
+
+interface Work {
+  readonly scope: SelectionScope;
+  readonly type: ObjectType;
+  readonly records: Target[];
+}
+
+interface Pending {
+  readonly positions: readonly Position[];
+}
+
+interface SignalScope {
+  readonly controller: AbortController;
+  readonly positions: readonly Position[];
+}
+
+interface Deferred<Context> {
+  readonly lazy: LazyValue<unknown, Context>;
+  readonly position: Position;
+  readonly complete: (value: unknown) => void;
+}
+
+export interface Coercion {
+  arguments(field: FieldPlan): CoercionResult<Arguments>;
+  leaf(type: Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>, value: unknown): unknown;
+}
+
+function isAlive(position: Position): boolean {
+  for (let current: Position | undefined = position; current; current = current.parent) {
+    if (current.dead) return false;
+  }
+  return true;
+}
+
+function path(position: Position): Key[] {
+  const keys: Key[] = [];
+  for (let current = position; current.parent; current = current.parent) keys.push(current.key);
+  return keys.reverse();
+}
+
+function createPosition(parent: Position | undefined, key: Key, required: boolean, set: Position['set']): Position {
+  return { parent, key, required, set, dead: false };
+}
+
+function isIterable(value: unknown): value is Iterable<unknown> {
+  return value !== null && typeof value === 'object' && Symbol.iterator in value &&
+    typeof value[Symbol.iterator] === 'function';
+}
+
+function isIntrospection(value: unknown): value is IntrospectionObject {
+  return value !== null && typeof value === 'object' && 'typeName' in value && 'read' in value && typeof value.read === 'function';
+}
+
+export class Engine<Context> {
+  private readonly queue = new Map<SelectionScope, Map<ObjectType, Work>>();
+  private readonly fields = new Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>();
+  private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
+  private readonly active = new Set<Pending>();
+  private readonly signals = new Set<SignalScope>();
+  private readonly lazyQueue = new Map<Loader<unknown, Context>, Deferred<Context>[]>();
+  private readonly errors: ErrorRecord[] = [];
+  private readonly context: Context;
+  private readonly rootPosition: Position;
+  private data: Data | null = Object.create(null) as Data;
+  private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
+  private completion: ((result: ExecutionResult) => void) | undefined;
+  private scheduled = false;
+  private finished = false;
+
+  constructor(
+    private readonly plan: OperationPlan,
+    private readonly options: ResolverOptions<Context>,
+    private readonly variables: Arguments,
+    private readonly coercion: Coercion,
+  ) {
+    this.context = options.context as Context;
+    this.rootPosition = createPosition(undefined, 'data', false, value => { this.data = value as Data | null; });
+  }
+
+  run(source: unknown): PromiseOrValue<ExecutionResult> {
+    const root = { position: this.rootPosition, source, data: this.data! };
+    if (this.plan.operation.operation === 'mutation') {
+      this.serial = { fields: this.fieldsFor(this.plan.root, this.plan.rootType), target: root, index: 0 };
+    } else {
+      this.enqueue(this.plan.root, this.plan.rootType, root);
+    }
+    const signal = this.options.signal;
+    if (signal?.aborted) this.abort();
+    const result = this.drain();
+    if (result) return result;
+    return new Promise(resolve => {
+      this.completion = resolve;
+      if (signal?.aborted) this.abort();
+      else signal?.addEventListener('abort', this.abort, { once: true });
+    });
+  }
+
+  private abort = () => {
+    if (this.finished) return;
+    if (isAlive(this.rootPosition)) {
+      this.errors.push({ message: 'Execution was aborted.', cause: this.options.signal?.reason });
+      this.rootPosition.dead = true;
+      this.rootPosition.set(null);
+      this.cancelDeadWork();
+    }
+    if (this.completion) this.requestDrain();
+  };
+
+  private requestDrain(): void {
+    if (this.scheduled || this.finished) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      const result = this.drain();
+      if (result) this.completion?.(result);
+    });
+  }
+
+  private drain(): ExecutionResult | undefined {
+    while (this.queue.size || this.lazyQueue.size || this.canAdvanceMutation()) {
+      const work = [...this.queue.values()];
+      this.queue.clear();
+      for (const types of work) for (const record of types.values()) this.resolveRecord(record);
+      if (this.lazyQueue.size) this.drainLoaders();
+      if (!this.queue.size && !this.lazyQueue.size && this.canAdvanceMutation()) {
+        const serial = this.serial!;
+        const next = serial.fields[serial.index++];
+        this.resolveField(next, [serial.target]);
+      }
+    }
+    if (this.active.size) return undefined;
+    this.finished = true;
+    this.options.signal?.removeEventListener('abort', this.abort);
+    this.signals.clear();
+    return this.errors.length ? { data: this.data, errors: this.errors.map(formatError) } : { data: this.data };
+  }
+
+  private canAdvanceMutation(): boolean {
+    return this.serial !== undefined && isAlive(this.rootPosition) && this.active.size === 0 &&
+      this.serial.index < this.serial.fields.length;
+  }
+
+  private enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
+    let concrete = this.queue.get(scope);
+    if (!concrete) this.queue.set(scope, concrete = new Map());
+    let entry = concrete.get(type);
+    if (!entry) concrete.set(type, entry = { scope, type, records: [] });
+    entry.records.push(target);
+  }
+
+  private fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
+    let concrete = this.fields.get(scope);
+    if (!concrete) this.fields.set(scope, concrete = new Map());
+    let fields = concrete.get(type);
+    if (!fields) concrete.set(type, fields = collectFields(this.plan, scope, type, this.variables));
+    return fields;
+  }
+
+  private resolveRecord(work: Work): void {
+    for (const field of this.fieldsFor(work.scope, work.type)) this.resolveField(field, work.records);
+  }
+
+  private signalFor(positions: readonly Position[], owned: SignalScope[]): AbortSignal {
+    const controller = new AbortController();
+    if (positions.some(isAlive)) {
+      const scope = { controller, positions };
+      this.signals.add(scope);
+      owned.push(scope);
+    } else {
+      controller.abort();
+    }
+    return controller.signal;
+  }
+
+  private releaseSignals(owned: readonly SignalScope[]): void {
+    for (const scope of owned) this.signals.delete(scope);
+  }
+
+  private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
+    let batch: AbortSignal | undefined;
+    const perPosition = new Map<number, AbortSignal>();
+    return {
+      ...plan,
+      args,
+      get signal() { return this.signalAt(positions.length === 1 ? 0 : -1); },
+      path: (index = 0) => {
+        const position = positions[index];
+        if (!position) throw new RangeError('Invalid resolver batch index.');
+        return path(position);
+      },
+      signalAt: index => {
+        if (index === -1) return batch ??= this.signalFor(positions, owned);
+        const position = positions[index];
+        if (!position) throw new RangeError('Invalid resolver batch index.');
+        let signal = perPosition.get(index);
+        if (!signal) perPosition.set(index, signal = this.signalFor([position], owned));
+        return signal;
+      },
+    };
+  }
+
+  private resolveField(field: FieldPlan, records: readonly Target[]): void {
+    const positions: Position[] = [];
+    const parents: unknown[] = [];
+    for (const record of records) {
+      if (!isAlive(record.position)) continue;
+      const key = field.responseKey;
+      record.data[key] = null;
+      positions.push(createPosition(record.position, key, !field.nullable, value => { record.data[key] = value; }));
+      parents.push(record.source);
+    }
+    if (!positions.length) return;
+
+    let args = this.argumentsCache.get(field);
+    if (!args) this.argumentsCache.set(field, args = this.coercion.arguments(field));
+    if (!args.ok) {
+      for (const position of positions) this.fail(position, field, args.error);
+      return;
+    }
+
+    const coordinates = field.coordinate;
+    const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
+    if (batch) {
+      const signals: SignalScope[] = [];
+      const access = this.resolverField(field, args.value, positions, signals);
+      try {
+        this.settle(batch(access, parents, this.context), positions, values => {
+          this.releaseSignals(signals);
+          if (!Array.isArray(values) || values.length !== positions.length) {
+            const cause = new TypeError('A batch resolver must return one result per parent.');
+            for (const position of positions) this.fail(position, field, cause);
+            return;
+          }
+          for (let i = 0; i < positions.length; i++) {
+            this.complete(field.definition.type, positions[i], values[i], field, access);
+          }
+        }, cause => {
+          this.releaseSignals(signals);
+          for (const position of positions) this.fail(position, field, cause);
+        });
+      } catch (cause) {
+        this.releaseSignals(signals);
+        for (const position of positions) this.fail(position, field, cause);
+      }
+      return;
+    }
+
+    const resolve = (coordinates && lookup(this.options.resolvers, coordinates)) || defaultField;
+    const valueArgs = args.value;
+    for (let i = 0; i < positions.length; i++) {
+      const position = positions[i];
+      if (!isAlive(position)) continue;
+      const signals: SignalScope[] = [];
+      const access = this.resolverField(field, valueArgs, [position], signals);
+      try {
+        const value = field.name.startsWith('__') || isIntrospection(parents[i]) ?
+          this.metaField(field, parents[i], valueArgs) : resolve(parents[i], valueArgs, this.context, access);
+        this.settle(value, [position], value => {
+          this.releaseSignals(signals);
+          this.complete(field.definition.type, position, value, field, access);
+        }, cause => {
+          this.releaseSignals(signals);
+          this.fail(position, field, cause);
+        });
+      } catch (cause) {
+        this.releaseSignals(signals);
+        this.fail(position, field, cause);
+      }
+    }
+  }
+
+  private metaField(field: FieldPlan, source: unknown, args: Arguments): unknown {
+    if (field.name === '__typename') return field.parentType.name;
+    if (field.name === '__schema') return introspectSchema(this.plan.schema);
+    if (field.name === '__type') return introspectType(this.plan.schema, args.name as string);
+    return isIntrospection(source) ? source.read(field.name, args.includeDeprecated === true) : undefined;
+  }
+
+  private complete(type: TypeRef, position: Position, value: unknown, field: FieldPlan, access: ResolverField): void {
+    if (!isAlive(position)) return;
+    try {
+      if (isFieldFailure(value)) {
+        this.fail(position, field, value.cause);
+        return;
+      }
+      if (isLazy<Context>(value)) {
+        let list = this.lazyQueue.get(value.loader);
+        if (!list) this.lazyQueue.set(value.loader, list = []);
+        list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, access) });
+        return;
+      }
+      if (pending(value)) {
+        this.settle(value, [position], value => this.complete(type, position, value, field, access),
+          cause => this.fail(position, field, cause));
+        return;
+      }
+      if (value == null) {
+        if (position.required) this.fail(position, field, 'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.');
+        else position.set(null);
+        return;
+      }
+      if (type.kind === Kind.NonNullType) type = type.type;
+      if (type.kind === Kind.ListType) {
+        if (!isIterable(value)) throw new TypeError('A list field must return an iterable.');
+        const itemType = type.type;
+        const result: unknown[] = [];
+        position.set(result);
+        for (const entry of value) {
+          if (!isAlive(position)) break;
+          const index = result.length;
+          result.push(null);
+          const child = createPosition(position, index, itemType.kind === Kind.NonNullType, value => { result[index] = value; });
+          this.complete(itemType, child, entry, field, access);
+        }
+        return;
+      }
+      const schemaType = this.plan.schema.types.get(type.name);
+      if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
+      if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
+        position.set(this.coercion.leaf(schemaType, value));
+      } else if (schemaType.kind === Kind.ObjectType) {
+        this.completeObject(position, value, schemaType, field.children);
+      } else if (schemaType.kind === Kind.InterfaceType || schemaType.kind === Kind.UnionType) {
+        const resolve = lookup(this.options.abstractResolvers, schemaType.name);
+        const abstractSignals: SignalScope[] = [];
+        const named = resolve ? resolve(value, this.context, this.resolverField(field, access.args, [position], abstractSignals)) :
+          typeof value === 'object' && value !== null && '__typename' in value ? value.__typename : undefined;
+        this.settle(named, [position], name => {
+          this.releaseSignals(abstractSignals);
+          if (!isAlive(position)) return;
+          const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
+          if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(schemaType.name)?.includes(object)) {
+            this.fail(position, field, 'Abstract type ' + schemaType.name + ' must resolve to one of its possible object types.');
+            return;
+          }
+          this.completeObject(position, value, object, field.children);
+        }, cause => {
+          this.releaseSignals(abstractSignals);
+          this.fail(position, field, cause);
+        });
+      } else {
+        throw new TypeError('A field cannot return an input object type.');
+      }
+    } catch (cause) {
+      this.fail(position, field, cause);
+    }
+  }
+
+  private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
+    const data = Object.create(null) as Data;
+    position.set(data);
+    if (scope) this.enqueue(scope, type, { position, source, data });
+  }
+
+  private settle<T>(
+    value: PromiseOrValue<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+  ): void {
+    if (!pending(value)) {
+      success(value);
+      return;
+    }
+    const ticket = { positions };
+    this.active.add(ticket);
+    Promise.resolve(value).then(
+      value => this.finishTicket(ticket, () => success(value)),
+      cause => this.finishTicket(ticket, () => failure(cause)),
+    );
+  }
+
+  private finishTicket(ticket: Pending, finish: () => void): void {
+    if (!this.active.delete(ticket)) return;
+    finish();
+    this.requestDrain();
+  }
+
+  private fail(position: Position, field: FieldPlan, cause: unknown): void {
+    if (!isAlive(position)) return;
+    const extensions = cause !== null && typeof cause === 'object' && 'extensions' in cause &&
+      typeof cause.extensions === 'object' && cause.extensions !== null && !Array.isArray(cause.extensions)
+      ? cause.extensions as Readonly<Record<string, unknown>> : undefined;
+    this.errors.push({ message: message(cause), path: path(position), coordinate: field.coordinate, cause, extensions });
+    let nullable = position;
+    while (nullable.required && nullable.parent) nullable = nullable.parent;
+    nullable.dead = true;
+    nullable.set(null);
+    this.cancelDeadWork();
+  }
+
+  private cancelDeadWork(): void {
+    for (const ticket of this.active) {
+      if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
+    }
+    for (const signal of this.signals) {
+      if (!signal.positions.some(isAlive)) {
+        this.signals.delete(signal);
+        signal.controller.abort();
+      }
+    }
+  }
+
+  private drainLoaders(): void {
+    const entries = [...this.lazyQueue.entries()];
+    this.lazyQueue.clear();
+    for (const [load, requests] of entries) {
+      const alive = requests.filter(entry => isAlive(entry.position));
+      if (!alive.length) continue;
+      const positions = alive.map(entry => entry.position);
+      const owned: SignalScope[] = [];
+      const fail = (cause: unknown) => {
+        this.releaseSignals(owned);
+        for (const entry of alive) entry.complete(fieldFailure(cause));
+      };
+      try {
+        const values = load(alive.map(entry => entry.lazy.key), this.context, this.signalFor(positions, owned));
+        this.settle(values, positions, result => {
+          this.releaseSignals(owned);
+          if (!Array.isArray(result) || result.length !== alive.length) {
+            fail(new TypeError('A loader must return one result per key.'));
+            return;
+          }
+          for (let i = 0; i < result.length; i++) alive[i].complete(result[i]);
+        }, fail);
+      } catch (cause) {
+        fail(cause);
+      }
+    }
+  }
+}

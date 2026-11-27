@@ -1,1 +1,155 @@
-export {};
+import { Kind, type Field, type ScalarType } from '@gqqql/ast';
+import { formatError, type ErrorRecord } from '@gqqql/errors';
+import type { ExecutionResult, GraphQLResult, RequestError } from '@gqqql/response';
+import type { Enum, Field as SchemaField, Schema } from '@gqqql/schema';
+import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
+import {
+  compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
+  type LeafResultCoercionPlan, type ScalarHooks, type ValueMap, type VariableCoercionPlan,
+} from '@gqqql/values';
+import { Engine, type Coercion } from './engine';
+import { collectFields, isRequestProblem, plan, requestProblem, type FieldPlan, type OperationPlan } from './plan';
+import {
+  defaultField, lookup, message, pending, type FieldResolver, type PromiseOrValue,
+  type ResolverField, type ResolverOptions, type ResolverRegistry,
+} from './resolvers';
+import { isSourceStream, responseStream } from './stream';
+
+export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
+export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
+  type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
+export type { ExecutionResult, GraphQLResult, RequestError } from '@gqqql/response';
+
+export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
+  readonly schema: Schema;
+  readonly document: ValidationDocument;
+  readonly operationName?: string | null;
+  readonly variables?: ValueMap;
+  readonly root?: unknown;
+  readonly scalars?: ReadonlyMap<string, ScalarHooks>;
+  readonly validate?: boolean | ValidationOptions;
+  readonly subscribeResolvers?: ResolverRegistry<FieldResolver<Context>>;
+}
+
+interface CoercionCache {
+  readonly variables: VariableCoercionPlan;
+  readonly fields: WeakMap<SchemaField, WeakMap<Field, ArgumentCoercionPlan>>;
+  readonly leaves: WeakMap<Enum | ScalarType, LeafResultCoercionPlan>;
+}
+
+const defaultScalars: ReadonlyMap<string, ScalarHooks> = new Map();
+const coercionPlans = new WeakMap<OperationPlan, WeakMap<ReadonlyMap<string, ScalarHooks>, CoercionCache>>();
+const quietSignal = new AbortController().signal;
+
+function requestError(errors: readonly ErrorRecord[]): RequestError {
+  return { errors: errors.map(formatError) };
+}
+
+function prepare<Context>(request: ExecutionRequest<Context>) {
+  if (request.document.definitions.some(definition => definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment)) {
+    throw requestProblem('A request document may contain only executable definitions.');
+  }
+  if (request.validate) {
+    const errors = validate(request.schema, request.document, request.validate === true ? undefined : request.validate);
+    if (errors.length) return requestError(errors);
+  }
+  const operation = plan(request.schema, request.document, request.operationName);
+  const scalars = request.scalars ?? defaultScalars;
+  let options = coercionPlans.get(operation);
+  if (!options) coercionPlans.set(operation, options = new WeakMap());
+  let compiled = options.get(scalars);
+  if (!compiled) {
+    compiled = {
+      variables: compileVariableCoercion(request.schema, operation.operation.variables, { scalars }),
+      fields: new WeakMap(), leaves: new WeakMap(),
+    };
+    options.set(scalars, compiled);
+  }
+
+  const coerced = compiled.variables.coerce(request.variables);
+  if (!coerced.ok) return requestError([coerced.error]);
+  const variables = coerced.value;
+  const { fields, leaves } = compiled;
+  const coercion: Coercion = {
+    arguments(field: FieldPlan) {
+      let nodes = fields.get(field.definition);
+      if (!nodes) fields.set(field.definition, nodes = new WeakMap());
+      let args = nodes.get(field.node);
+      if (!args) {
+        args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, { scalars });
+        nodes.set(field.node, args);
+      }
+      return args.coerce(variables);
+    },
+    leaf(type, value) {
+      let leaf = leaves.get(type);
+      if (!leaf) leaves.set(type, leaf = compileLeafResultCoercion(type, { scalars }));
+      const result = leaf.coerce(value);
+      if (!result.ok) throw result.error;
+      return result.value;
+    },
+  };
+  return { operation, variables, coercion };
+}
+
+export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
+  try {
+    const prepared = prepare(request);
+    if ('errors' in prepared) return prepared;
+    const { operation, variables, coercion } = prepared;
+    if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
+    return new Engine(operation, request, variables, coercion).run(request.root);
+  } catch (error) {
+    if (!isRequestProblem(error)) throw error;
+    return requestError([error]);
+  }
+}
+
+export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
+
+export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
+  const sourceFailure = (cause: unknown): RequestError => requestError([{ message: message(cause), cause }]);
+  let prepared: ReturnType<typeof prepare<Context>>;
+  let fields: readonly FieldPlan[];
+  try {
+    prepared = prepare(request);
+    if ('errors' in prepared) return prepared;
+    const { operation, variables } = prepared;
+    if (operation.operation.operation !== 'subscription') throw requestProblem('Expected a subscription operation.');
+    fields = collectFields(operation, operation.root, operation.rootType, variables, true);
+    if (fields.length !== 1 || fields[0].coordinate === undefined) {
+      throw requestProblem('A subscription must select exactly one non-meta root field.');
+    }
+  } catch (error) {
+    if (!isRequestProblem(error)) throw error;
+    return requestError([error]);
+  }
+  const { operation, variables, coercion } = prepared;
+  const field = fields[0];
+  const args = coercion.arguments(field);
+  if (!args.ok) return requestError([args.error]);
+
+  const signal = request.signal ?? quietSignal;
+  const sourceField: ResolverField = {
+    ...field, args: args.value, signal,
+    path: () => [field.responseKey],
+    signalAt: () => signal,
+  };
+  const finish = (source: unknown): SubscriptionResult => {
+    try {
+      if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
+      return responseStream(source, (event, signal) =>
+        new Engine(operation, { ...request, signal }, variables, coercion).run(event), signal);
+    } catch (cause) {
+      return sourceFailure(cause);
+    }
+  };
+  try {
+    if (signal.aborted) return sourceFailure('Subscription was aborted.');
+    const resolve = lookup(request.subscribeResolvers, field.coordinate!) ?? defaultField;
+    const source = resolve(request.root, args.value, request.context as Context, sourceField);
+    return pending(source) ? Promise.resolve(source).then(finish, sourceFailure) : finish(source);
+  } catch (cause) {
+    return sourceFailure(cause);
+  }
+}

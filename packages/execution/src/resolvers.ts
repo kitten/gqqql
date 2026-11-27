@@ -1,0 +1,80 @@
+import type { FieldPlan } from './plan';
+
+export type PromiseOrValue<T> = T | PromiseLike<T>;
+export type Arguments = Readonly<Record<string, unknown>>;
+export type ResponsePath = readonly (string | number)[];
+
+export interface ResolverField extends FieldPlan {
+  readonly args: Arguments;
+  readonly signal: AbortSignal;
+  path(index?: number): ResponsePath;
+  signalAt(index: number): AbortSignal;
+}
+
+export type FieldResolver<Context = unknown> =
+  (parent: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
+export type BatchResolver<Context = unknown> =
+  (field: ResolverField, parents: readonly unknown[], context: Context) => PromiseOrValue<readonly unknown[]>;
+export type ResolverRegistry<T> = Readonly<Record<string, T | undefined>>;
+export type AbstractResolver<Context = unknown> =
+  (value: unknown, context: Context, field: ResolverField) => PromiseOrValue<string | null | undefined>;
+
+export interface ResolverOptions<Context = unknown> {
+  readonly context?: Context;
+  readonly resolvers?: ResolverRegistry<FieldResolver<Context>>;
+  readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
+  readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
+  readonly signal?: AbortSignal;
+}
+
+const failureTag = Symbol('field failure');
+interface FieldFailure {
+  readonly [failureTag]: true;
+  readonly cause: unknown;
+}
+
+export function fieldFailure(cause: unknown): FieldFailure {
+  return { [failureTag]: true, cause };
+}
+
+export function isFieldFailure(value: unknown): value is FieldFailure {
+  return value !== null && typeof value === 'object' && failureTag in value;
+}
+
+const lazyTag = Symbol('lazy field value');
+export type Loader<Key, Context = unknown> =
+  (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly unknown[]>;
+
+export interface LazyValue<Key, Context = unknown> {
+  readonly [lazyTag]: true;
+  readonly loader: Loader<Key, Context>;
+  readonly key: Key;
+}
+
+export function lazy<Key, Context = unknown>(loader: Loader<Key, Context>, key: Key): LazyValue<Key, Context> {
+  return { [lazyTag]: true, loader, key };
+}
+
+export function isLazy<Context>(value: unknown): value is LazyValue<unknown, Context> {
+  return value !== null && typeof value === 'object' && lazyTag in value;
+}
+
+export function lookup<T>(registry: ResolverRegistry<T> | undefined, key: string): T | undefined {
+  return registry && Object.hasOwn(registry, key) ? registry[key] : undefined;
+}
+
+export function defaultField<Context>(parent: unknown, args: Arguments, context: Context, field: ResolverField): unknown {
+  if (parent === null || (typeof parent !== 'object' && typeof parent !== 'function')) return undefined;
+  const property = (parent as Record<string, unknown>)[field.name];
+  return typeof property === 'function' ? property.call(parent, args, context, field) : property;
+}
+
+export function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {
+  return value !== null && (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as PromiseLike<T>).then === 'function';
+}
+
+export function message(cause: unknown): string {
+  if (cause !== null && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string') return cause.message;
+  return typeof cause === 'string' ? cause : 'A resolver raised an execution error.';
+}
