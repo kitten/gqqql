@@ -262,7 +262,20 @@ importers:
 
   packages/runner: {}
 
-  packages/schema: {}
+  packages/schema:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@gqqql/printer':
+        specifier: workspace:*
+        version: link:../printer
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
 
   packages/schema-parser: {}
 
