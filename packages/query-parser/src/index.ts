@@ -1,7 +1,7 @@
 import {
   EMPTY, Kind,
   type Argument, type ConstValue, type Directive, type Document, type ExecutableDefinition,
-  type Field, type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
+  type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
   type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
 } from '@gqqql/ast';
 import {
@@ -194,21 +194,7 @@ function readExecutableDefinition(keyword: string, description: StringValue | nu
   }
 }
 
-function readField(): Field {
-  const first = name();
-  const aliased = eat(Punctuator.Colon);
-  return {
-    kind: Kind.Field,
-    name: aliased ? name() : first,
-    alias: aliased ? first : null,
-    arguments: readArguments(false),
-    directives: readDirectives(false),
-    selectionSet: peek() === Punctuator.LeftBrace ? readSelectionSet() : null,
-  };
-}
-
-function readSelection(): Selection {
-  if (peek() !== Punctuator.Dot) return readField();
+function readSpread(): Selection {
   spread();
   let typeCondition = null;
   if (isNameStart(peek())) {
@@ -233,10 +219,44 @@ function readSelection(): Selection {
 
 function readSelectionSet(): SelectionSet {
   expect(Punctuator.LeftBrace);
+  return readSelections();
+}
+
+function readSelections(): SelectionSet {
   if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: EMPTY };
   const selections: Selection[] = [];
   do {
-    selections.push(readSelection());
+    if (peek() === Punctuator.Dot) {
+      selections.push(readSpread());
+      continue;
+    }
+    let field = name();
+    let alias = null;
+    let code = peek();
+    if (code === Punctuator.Colon) {
+      expect(Punctuator.Colon);
+      alias = field;
+      field = name();
+      code = peek();
+    }
+    let args: readonly Argument[] = EMPTY;
+    if (code === Punctuator.LeftParen) {
+      args = readArguments(false);
+      code = peek();
+    }
+    let directives: readonly Directive[] = EMPTY;
+    if (code === Punctuator.At) {
+      directives = readDirectives(false);
+      code = peek();
+    }
+    selections.push({
+      kind: Kind.Field,
+      name: field,
+      alias,
+      arguments: args,
+      directives,
+      selectionSet: code === Punctuator.LeftBrace ? readSelectionSet() : null,
+    });
   } while (!eat(Punctuator.RightBrace));
   return { kind: Kind.SelectionSet, selections };
 }

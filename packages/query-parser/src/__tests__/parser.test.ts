@@ -30,6 +30,22 @@ it('recognizes query, fragment and variable descriptions while rejecting descrip
   expect(() => parse('"description" { f }')).toThrow();
 });
 
+it('reads aliased fields with arguments, directives and a nested selection before a spread', () => {
+  const { selectionSet } = parse('{ a:f(x:1)@d(y:true)@e{ child } ...F bare }').definitions[0];
+  expect(selectionSet.selections).toMatchObject([
+    {
+      kind: Kind.Field,
+      name: 'f',
+      alias: 'a',
+      arguments: [{ name: 'x', value: { kind: Kind.Int, value: '1' } }],
+      directives: [{ name: 'd', arguments: [{ name: 'y' }] }, { name: 'e', arguments: [] }],
+      selectionSet: { selections: [{ name: 'child' }] },
+    },
+    { kind: Kind.FragmentSpread, name: 'F' },
+    { kind: Kind.Field, name: 'bare', alias: null, arguments: [], directives: [], selectionSet: null },
+  ]);
+});
+
 it('keeps the RFC fragment argument grammar opt-in for each parse', () => {
   const source = 'query Q($v: Int) { ...F(a: $v) } fragment F($a: Int = 0) on T { f(a: $a) }';
   expect(() => parse(source)).toThrow();
