@@ -1,0 +1,69 @@
+# LLP 0006: Query parser
+
+**Type:** Guide\
+**Status:** Draft\
+**Systems:** QueryParser, AST, Printer, Visitor\
+**Related:** LLP 0003, LLP 0004, LLP 0005, LLP 0012
+
+## Intent and status
+
+Draft. Deliver `@gqqql/ast`, `@gqqql/errors`, `@gqqql/query-parser`,
+`@gqqql/printer` and `@gqqql/visitor` for executable documents, conforming to
+Spec §2 and Appendix C, tracking the working draft (LLP 0000). Inputs are
+graphql.web's parser, printer and visitor techniques
+([graphql.web notes](../docs/support/references/graphql-web.md)) and
+graphql-query-rs's visitor control flow
+([graphql-query notes](../docs/support/references/graphql-query.md)).
+
+Decided: copy graphql.web's techniques into gqqql rather than depending on
+`@0no-co/graphql.web`, and emit gqqql's AST. No third-party license notice is
+needed for now; the source commit is recorded in the graphql.web notes.
+
+## Scope
+
+- Source text, ignored tokens, names, punctuators (Spec §2.1); full Unicode
+  range, `\u{…}` escapes, no lone surrogates (Spec §2.1, §2.10.4).
+- Descriptions on executable definitions (Spec §2.2).
+- Documents, operations, selection sets including empty ones, fields,
+  arguments, aliases, fragments, values, variables, type references,
+  directives (Spec §2.3–§2.13).
+- Schema coordinates as a separate entry point (Spec §2.14, Appendix C.5).
+- Experimental, off by default: fragment arguments (RFC #1081).
+
+## Design notes
+
+- Keep graphql.web's techniques: module-level cursor, `charCodeAt` loops,
+  sticky regexes, recursive descent per production. No callbacks during a
+  parse, so module state cannot be re-entered.
+- Do not keep graphql.web's graphql-js-compatible node shapes. The parser
+  builds gqqql's AST (LLP 0003, AST shape: numeric kinds, string names,
+  always-present lists, no positions). graphql-js shapes come only from the shim's
+  converter.
+- Nodes carry no positions, and there is no option to add them (decided
+  2026-11-27, Q38). There are no `Location` objects.
+- A syntax error records the offset the parser's cursor already holds. The
+  parser does not count lines; line and column are computed from the source
+  only when the error is reported (LLP 0000, "Avoid unnecessary work").
+  Syntax errors are the one kind of gqqql error with `locations`
+  (Spec §7.1.6).
+- Visitor: enter/leave return `Next`, `Skip` or `Break` only (graphql-query-rs
+  `VisitFlow`). `compose()` runs visitors in one traversal with per-visitor
+  skip and break, after `ComposedVisitor`. Transforms use a `Folder` that
+  builds a new tree; the visitor never takes replacement nodes.
+- Printer prints executable and type system nodes; block strings per
+  Spec §2.10.4.
+
+## Steps
+
+1. Copy graphql.web's lexing and descent code; adapt it to the package
+   template and to gqqql's node shapes.
+2. Extend the grammar to the working draft; add coordinate parsing.
+3. Precise errors; visitor composition; printer for all node kinds.
+4. Claim the kit's `parse` area; add spec examples as tests; benchmarks.
+
+## Verification and completion
+
+Kit `parse` and `coordinate` (parse half) with zero failures, compared through
+the verification adapter, which reads gqqql's AST directly; spec examples
+and counter-examples of §2 pass; parse benchmarks recorded against graphql.web
+and graphql-js on one machine, when needed (LLP 0005).

@@ -1,0 +1,86 @@
+# gqqql rules
+
+The LLP corpus is the specification. Read the governing LLP before
+implementation. `packages/README.md` is the LLP map. These documents describe
+what a proof of concept builds towards.
+
+The final goal is a fully spec-compliant GraphQL implementation in TypeScript
+that can replace graphql-js. "Reference implementation" means the
+correctness goal only, not the GraphQL Foundation's official implementation.
+gqqql tracks the GraphQL working draft, with the September 2026 edition as
+the published-edition reference. Cite sections as `Spec §N.N`
+(`docs/support/spec-sections.md` resolves them and lists draft differences).
+License: MIT only.
+
+**Internals follow graphql-query-rs, not graphql-js.** It is vital that
+gqqql takes graphql-query-rs's principles to heart for performance, rather
+than graphql-js's abstractions. graphql-js is not an inspiration source for
+the implementation, only for the `graphql-js` shim. Do not replicate its
+utilities or object shapes outside the shim: `NameNode` wrappers,
+`Location`/`Token` objects, `TypeInfo`, `GraphQLError` and schema classes,
+`GraphQLResolveInfo`, `buildClientSchema`-style helpers. The shim exposes
+graphql-js shapes only where its consumers need them (LLP 0000, LLP 0003,
+LLP 0011).
+
+**Avoid unnecessary work.** Compute derived data lazily, when it is used. For
+example, a parser error's line and column are computed when it is reported.
+The AST carries no positions, and errors outside the parser use schema
+coordinates, not `locations` (Q38, a deliberate SHOULD-level departure). Drop redundant features entirely, such as "did you mean"
+suggestions (LLP 0000, LLP 0005).
+
+Repository references (every repo to use, pinned commit, role and note):
+`docs/support/requirements.md`, section "Repository references".
+
+The two top goals are correctness and high performance, in service of the
+final goal. They are the tie-breakers: correctness first, then performance,
+then everything else. Record which one decided a design in its LLP.
+
+graphql-tla is the shared conformance oracle. Keep gqqql's own TLA+ specs in
+per-package `tla/` directories and change spec and code together, in the
+same change. Reuse graphql-tla's kit and references where they cover
+something, and do not duplicate them. Record any gap or disagreement for
+upstreaming to graphql-tla; anything sent upstream waits for the
+maintainer's go-ahead (LLP 0004, LLP 0012).
+
+graphql-query-rs, originally authored by the maintainer, supplies the schema
+model, the schema pointer and the validation structure. Envelop inspired the
+package structure only; it is not a runtime concern (LLP 0003). The executor
+follows graphql-breadth-js (LLP 0009). gqqql's own runner (LLP 0016) comes
+before the shim.
+
+- Do not consult graphql-js for design, algorithms, tests or expected results.
+  Read it only to define the `graphql-js` shim's compatibility surface; the
+  shim exists only for libraries that expect graphql-js. Do not port its tests.
+- The spec text is the source of truth; graphql-tla encodes it as the
+  conformance oracle. Record readings in the governing LLP.
+- Use pnpm only. Never npm or npx; use `pnpm dlx` and `pnpm exec`.
+- Never set `nodeLinker`/`node-linker=hoisted`; keep the default isolated linker.
+  Declare every dependency a package imports.
+- Use vitest for unit tests, type tests (`expectTypeOf`, `*.test-d.ts`) and
+  benchmarks (`vitest bench`).
+- Root setup follows LLP 0001; per-package setup follows gql.tada as recorded
+  there. Build with Rollup (ESM + CJS). Add lint/format tooling only if
+  needed, then oxlint and oxfmt.
+- Node 22+ for development; no Node-only APIs in library code.
+- Packages depend only on lower layers in LLP 0003. Only the shim and `bench`
+  declare a dependency on `graphql`.
+- Small changes merged into the working draft are on by default. Large
+  additions (`@defer`/`@stream`) and proposals not in the draft are behind
+  flags (`docs/support/rfcs.md`).
+- Generated `.tla`/`.cfg` files are committed and never hand-edited. Every
+  property needs a mutant that only it catches.
+- During the proof of concept, record benchmark numbers when claiming a gain
+  or choosing between designs, not per commit (LLP 0005).
+- Code generation (`new Function`) appears only in the optional JIT package.
+- Read the governing LLP before changing a package. Update durable decisions
+  in its LLP in the same change; use sparse `@ref LLP NNNN#anchor` comments.
+- LLPs cite only files in this repository and other LLPs. Material that does
+  not fit an LLP (references, research, snapshots, open questions, spec-gap
+  readings) goes in `docs/support/`.
+- No credentials, tokens or machine-local paths in the repository. Do not
+  push or publish; publishing and repository process belong to the later
+  phase (`docs/support/requirements.md`, "Later phase").
+- Checks for every change: `pnpm run check`, `pnpm run test`,
+  `pnpm run check:llp`, `pnpm run check:graph`, `pnpm run verify:kit`,
+  `pnpm run build`; `pnpm run verify:specs` for changed specs; full model
+  checks on a schedule or on request.

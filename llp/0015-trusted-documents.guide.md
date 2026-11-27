@@ -1,0 +1,73 @@
+# LLP 0015: Trusted documents and document identity
+
+**Type:** Guide\
+**Status:** Deferred\
+**Systems:** Trusted documents, Document identity, Caching\
+**Related:** LLP 0003, LLP 0005, LLP 0006, LLP 0008, LLP 0009, LLP 0014, LLP 0016
+
+## Intent and status
+
+This is a later goal, not an immediate concern. Trusted documents (persisted
+or allowlisted operations) are part of gqqql's performance design. They are
+an opt-in, slottable feature, used on demand, like graphql-jit in
+envelop/yoga (LLP 0014): users choose it, and it is never mandatory.
+
+Work starts only after LLP 0006, 0008, 0009 and 0013 have results. No other
+LLP depends on this one. LLP 0001 through LLP 0014 must not wait on it,
+import it or assume a document identity.
+
+Evidence and status of the external work:
+[trusted documents notes](../docs/support/references/trusted-documents.md).
+Its former open questions (Q28–Q33) were decided on 2026-11-27 and are
+recorded under "Decisions" below.
+
+## What exists today
+
+- Persisted documents are standardised only as an open RFC appendix to
+  GraphQL over HTTP, not in the draft itself. That appendix's `sha256:`
+  identifier hashes the document's exact source text, so identity changes
+  with whitespace. HTTP §5.2 lets a server execute persisted operations
+  known to be valid.
+- No spec or RFC defines normalised (canonical) printing.
+- urql derives its document key by printing or sanitising the document and
+  then hashing the string. No reference input hashes the AST directly.
+
+## Decisions (2026-11-27)
+
+- Opt-in slot only. The default `parse`, `validate`, `execute` and `plan`
+  stay unchanged and never compute a document identity.
+- Trust (Q28): a document is trusted only by an identifier the client or
+  store supplies, for example the persisted-documents appendix's `sha256:`
+  over the source text. gqqql never derives trust from its own hash.
+- Internal cache keys (Q28): a hash derived directly from the AST, skipping
+  printing, is used only if LLP 0013 shows it beats print-then-hash. There is
+  no hash of a normalised print.
+- Default caches (Q29) key on the `Document` object (`WeakMap`) and never
+  compute an identity. A cache keyed on document identity exists only inside
+  this opt-in slot.
+- Normalised printing (Q30): none, until a spec or RFC defines one.
+- Where the slot lives (Q31): in gqqql's runner (LLP 0016) and in other
+  hosts. gqqql exposes pre-parsed, pre-validated entry points: a parsed
+  document plus a cached validation result and plan, which LLP 0003 already
+  provides. A `@gqqql/trusted-documents` package is added only if hosts need
+  shared registration logic. There is no engine package (LLP 0003).
+- Validation (Q32): a trusted document is parsed, validated and planned once
+  at registration against the current schema, and re-validated when the
+  schema changes. Per-request validation is then skipped (HTTP §5.2).
+  Skipping validation on trust alone, without registration-time validation,
+  is rejected.
+- AST hash width (Q33): the internal hash is at least 64 bits wide, with no
+  structural-equality check on a match. It is a cache key only and never a
+  trust decision (Q28). A collision would give a wrong cache hit, reusing
+  another registered document's cached validation result or plan. The
+  maintainer accepts that risk in exchange for skipping the comparison.
+  This is a deliberate exception to "correctness first" for this opt-in
+  slot. With 64 bits, a collision among n documents has probability of
+  roughly n²/2⁶⁵.
+
+## Verification and completion
+
+- Results are identical with and without the slot on the graphql-tla kit
+  (the accepted collision risk of Q33 aside).
+- Benchmarks under LLP 0013 record the gain on repeated operations, and the
+  cost of identity derivation (AST hash versus print-then-hash).

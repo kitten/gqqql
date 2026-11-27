@@ -1,0 +1,18 @@
+# gqqql
+
+Codename for a GraphQL implementation in TypeScript that can replace
+graphql-js. It aims at full conformance with the GraphQL specification. It
+tracks the working draft, with the September 2026 edition as the
+published-edition reference. Its two top goals are correctness and high
+performance. "Reference implementation" means the correctness goal; gqqql
+does not aim to be the GraphQL Foundation's official implementation.
+License: MIT.
+
+This repository currently contains the planning corpus for a proof of
+concept:
+
+- `llp/`: the specification of the project (LLP map in `packages/README.md`).
+- `docs/support/`: requirements, reference notes and open questions.
+- `AGENTS.md`: rules for whoever implements the plans.
+
+Start with `docs/support/requirements.md`, then LLP 0000 and LLP 0001.

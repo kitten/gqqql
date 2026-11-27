@@ -1,0 +1,74 @@
+# LLP 0011: graphql-js shim
+
+**Type:** Guide\
+**Status:** Draft\
+**Systems:** Shim, Compatibility\
+**Related:** LLP 0000, LLP 0003, LLP 0009, LLP 0016
+
+## Intent and status
+
+Draft, after gqqql's runner (LLP 0016) in priority. `@gqqql/graphql-js` is a
+compatibility layer. It exists only so that libraries using graphql-js today
+can run on gqqql: graphql-yoga, envelop plugins and apollo-server first,
+others as they are tried. It is the only package in which graphql-js is
+read, and only for its compatibility surface: export names, signatures,
+TypeScript types, class identity and observable object shapes
+([compat surface](../docs/support/compat-surface.md)). gqqql's behaviour
+inside the shim is gqqql's, not graphql-js's.
+
+## Scope (decided)
+
+- It need not be 1:1 with graphql-js. It provides the exports its target
+  consumers import. First come the exports yoga, envelop and apollo-server
+  use; another consumer's exports are added when that consumer is tried.
+- It targets the graphql 17.1 API.
+- Unimplemented exports are omitted, so an import of one fails at build
+  time. There are no throwing stubs and no re-exports from a real `graphql`.
+- graphql's directory layout is kept only for deep imports the target
+  consumers use (envelop's fragment-arguments plugin imports
+  `graphql/language/parser`). The export map follows graphql-web-lite's
+  technique ([graphql-web-lite notes](../docs/support/references/graphql-web-lite.md)).
+- A differences table in the package README, kept current.
+- It is installed by override (`graphql: npm:@gqqql/graphql-js@…`), so one
+  `graphql` exists per process and `instanceof` checks hold.
+
+## Shapes at the boundary (decided)
+
+Everything below the shim uses gqqql's graphql-query-rs-derived shapes
+(LLP 0000, LLP 0003). The shim exposes graphql-js shapes only where its
+consumers need them, as lazy look-alike views over gqqql data. Where a
+consumer does not look, there is no view.
+
+- Schema: `GraphQLSchema` and type classes as views over the immutable gqqql
+  schema. Resolver wrapping by consumers (envelop's `on-resolve`,
+  `graphql-middleware`) happens on these graphql-js objects and is adapted
+  onto execution; gqqql's own schema and `execute` stay free of middleware.
+- Errors: `GraphQLError` views over error records. `locations` is set only
+  for parser errors (from the recorded offset, computed when read) and is
+  `undefined` otherwise, which `GraphQLError` already allows; yoga's and
+  apollo-server's tracing plugins read it as `locations || []`. `nodes`,
+  `source` and `positions` follow the same rule (Q38). The shim's `execute` and
+  `subscribe` return results carrying `GraphQLError`s, which is the contract
+  envelop's result-processing plugins (`useMaskedErrors`,
+  `usePayloadFormatter`) rely on.
+- Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
+  through untouched. graphql-js resolvers are adapted onto gqqql's per-object
+  form, with `info` built lazily from the field plan.
+- AST: lazy look-alike views of gqqql documents only where a consumer reads
+  them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
+  separate, opt-in export for consumers that need real `DocumentNode`s.
+  gqqql's AST has no positions, so views and the converter omit `loc`
+  (graphql-js's `noLocation` shape). Re-parsing the source to fill `loc` is
+  added only when a tested consumer needs it (decided 2026-11-27, Q37).
+- Utilities in the consumers' surface (`buildClientSchema`, `getOperationAST`,
+  `TypeInfo`, `valueFromAST` and others) are implemented here on top of
+  gqqql, not in lower packages.
+
+Conversion cost is benchmarked on its own (LLP 0013).
+
+## Verification and completion
+
+Type tests show the shim's declarations accept code written against graphql's
+types for the exports in scope. yoga's and apollo-server's test suites pass
+with the override. Envelop's `useEngine` and its result-processing plugins
+work through the shim. Conversion benchmarks are recorded.
