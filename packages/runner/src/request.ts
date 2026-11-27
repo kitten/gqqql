@@ -1,0 +1,71 @@
+// @ref LLP 0016#scope
+export interface RequestParameters {
+  readonly query: string;
+  readonly operationName?: string;
+  readonly variables?: Readonly<Record<string, unknown>>;
+}
+
+export class HTTPRequestError extends Error {
+  constructor(readonly status: 400 | 415 | 422, message: string) {
+    super(message);
+  }
+}
+
+const jsonContentType = /^application\/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?\s*$/i;
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function assertParameters(value: unknown): RequestParameters {
+  if (!isObject(value) || typeof value.query !== 'string' ||
+      (value.operationName != null && typeof value.operationName !== 'string') ||
+      (value.variables != null && !isObject(value.variables)) ||
+      (value.extensions != null && !isObject(value.extensions))) {
+    throw new HTTPRequestError(422, 'Invalid GraphQL request parameters.');
+  }
+  return {
+    query: value.query,
+    operationName: value.operationName ?? undefined,
+    variables: value.variables ?? undefined,
+  };
+}
+
+function getObject(search: URLSearchParams, key: string): Record<string, unknown> | undefined {
+  const text = search.get(key);
+  if (!text) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new HTTPRequestError(422, 'Invalid JSON in the ' + key + ' parameter.');
+  }
+  if (!isObject(value)) throw new HTTPRequestError(422, 'The ' + key + ' parameter must be an object.');
+  return value;
+}
+
+export async function readParameters(request: Request): Promise<RequestParameters> {
+  if (request.method !== 'POST') {
+    const search = new URL(request.url).searchParams;
+    return assertParameters({
+      query: search.get('query'),
+      operationName: search.get('operationName') || undefined,
+      variables: getObject(search, 'variables'),
+      extensions: getObject(search, 'extensions'),
+    });
+  }
+
+  const encoding = request.headers.get('Content-Encoding');
+  if (!jsonContentType.test(request.headers.get('Content-Type') ?? '') ||
+      (encoding !== null && encoding.toLowerCase() !== 'identity')) {
+    throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(utf8.decode(await request.arrayBuffer()));
+  } catch {
+    throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
+  }
+  return assertParameters(value);
+}

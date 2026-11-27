@@ -315,7 +315,29 @@ importers:
         specifier: 6.3.6
         version: 6.3.6
 
-  packages/runner: {}
+  packages/runner:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@gqqql/execution':
+        specifier: workspace:*
+        version: link:../execution
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
+      '@gqqql/response':
+        specifier: workspace:*
+        version: link:../response
+      '@gqqql/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@gqqql/validation':
+        specifier: workspace:*
+        version: link:../validation
 
   packages/schema:
     dependencies:
