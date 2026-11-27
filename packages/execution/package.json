@@ -34,9 +34,14 @@
   "dependencies": {
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
+    "@gqqql/response": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/validation": "workspace:*",
-    "@gqqql/values": "workspace:*",
-    "@gqqql/response": "workspace:*"
+    "@gqqql/values": "workspace:*"
+  },
+  "devDependencies": {
+    "@gqqql/query-parser": "workspace:*",
+    "@gqqql/schema-parser": "workspace:*",
+    "vitest": "4.1.12"
   }
 }

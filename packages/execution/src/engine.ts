@@ -259,7 +259,13 @@ export class Engine<Context> {
             return;
           }
           for (let i = 0; i < positions.length; i++) {
-            this.complete(field.definition.type, positions[i], values[i], field, access);
+            const position = positions[i];
+            if (!isAlive(position)) continue;
+            try {
+              this.complete(field.definition.type, position, values[i], field, access);
+            } catch (cause) {
+              this.fail(position, field, cause);
+            }
           }
         }, cause => {
           this.releaseSignals(signals);
@@ -280,7 +286,7 @@ export class Engine<Context> {
       const signals: SignalScope[] = [];
       const access = this.resolverField(field, valueArgs, [position], signals);
       try {
-        const value = field.name.startsWith('__') || isIntrospection(parents[i]) ?
+        const value = field.name.startsWith('__') || field.parentType.name.startsWith('__') ?
           this.metaField(field, parents[i], valueArgs) : resolve(parents[i], valueArgs, this.context, access);
         this.settle(value, [position], value => {
           this.releaseSignals(signals);
@@ -389,7 +395,13 @@ export class Engine<Context> {
     const ticket = { positions };
     this.active.add(ticket);
     Promise.resolve(value).then(
-      value => this.finishTicket(ticket, () => success(value)),
+      value => this.finishTicket(ticket, () => {
+        try {
+          success(value);
+        } catch (cause) {
+          failure(cause);
+        }
+      }),
       cause => this.finishTicket(ticket, () => failure(cause)),
     );
   }
@@ -445,7 +457,15 @@ export class Engine<Context> {
             fail(new TypeError('A loader must return one result per key.'));
             return;
           }
-          for (let i = 0; i < result.length; i++) alive[i].complete(result[i]);
+          for (let i = 0; i < result.length; i++) {
+            const entry = alive[i];
+            if (!isAlive(entry.position)) continue;
+            try {
+              entry.complete(result[i]);
+            } catch (cause) {
+              entry.complete(fieldFailure(cause));
+            }
+          }
         }, fail);
       } catch (cause) {
         fail(cause);

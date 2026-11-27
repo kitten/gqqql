@@ -18,17 +18,34 @@ export function responseStream(
   const controller = new AbortController();
   let stopped = false;
   let sourceClosed = false;
+  let sourceFailed = false;
   let pulls: Promise<unknown> = Promise.resolve();
   let deliveries: Promise<unknown> = Promise.resolve();
-  let release!: (value: typeof done) => void;
-  const cancelled = new Promise<typeof done>(resolve => { release = resolve; });
+  const waiting = new Set<() => void>();
+
+  function untilClosed<T>(promise: Promise<T>): Promise<T | typeof done> {
+    return new Promise((resolve, reject) => {
+      const cancel = () => resolve(done);
+      waiting.add(cancel);
+      promise.then(value => {
+        waiting.delete(cancel);
+        resolve(value);
+      }, error => {
+        waiting.delete(cancel);
+        reject(error);
+      });
+    });
+  }
 
   async function close(cancelPending = true): Promise<typeof done> {
     if (stopped) return done;
     stopped = true;
     signal?.removeEventListener('abort', abort);
     controller.abort(signal?.reason);
-    if (cancelPending) release(done);
+    if (cancelPending) {
+      for (const cancel of waiting) cancel();
+      waiting.clear();
+    }
     if (!sourceClosed) {
       sourceClosed = true;
       await iterator.return?.();
@@ -48,13 +65,13 @@ export function responseStream(
     next() {
       if (stopped) return Promise.resolve(done);
       const pull = pulls.then(async () => {
-        if (stopped || sourceClosed) return done;
+        if (stopped || sourceClosed || sourceFailed) return done;
         try {
-          const result = await Promise.race([iterator.next(), cancelled]);
+          const result = await untilClosed(Promise.resolve(iterator.next()));
           if (result.done) sourceClosed = true;
           return result;
         } catch (cause) {
-          sourceClosed = true;
+          sourceFailed = true;
           throw cause;
         }
       });
@@ -78,7 +95,7 @@ export function responseStream(
         return result.value;
       });
       deliveries = ordered.catch(() => undefined);
-      return Promise.race([ordered, cancelled]);
+      return untilClosed(ordered);
     },
     return: () => close(),
     async throw(cause) {

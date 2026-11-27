@@ -245,6 +245,16 @@ importers:
       '@gqqql/values':
         specifier: workspace:*
         version: link:../values
+    devDependencies:
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../schema-parser
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/graphql-js:
     devDependencies:

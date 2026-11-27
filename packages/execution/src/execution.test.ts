@@ -1,0 +1,196 @@
+import { parse } from '@gqqql/query-parser';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { expect, it, vi } from 'vitest';
+import { execute, fieldFailure, lazy, plan, subscribe } from './index';
+
+const schema = schemaFromSDL(parseSchema(`
+  type Query { items: [Item], item: Item }
+  type Mutation { first: Item, second: Boolean! }
+  type Subscription { item: Item }
+  type Item { id: ID!, required: Boolean!, label(prefix: String = "!"): String, waiting: String }
+`));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+it('reuses plans while collecting conditional fields with request variables', () => {
+  const document = parse(`
+    query Read($show: Boolean!) { items { id ...Labels @include(if: $show) } }
+    fragment Labels on Item { label }
+  `);
+  const field = vi.fn((parent: unknown, args: Readonly<Record<string, unknown>>) =>
+    `${args.prefix}${(parent as { id: number }).id}`);
+  const request = { schema, document, root: { items: [{ id: 1 }, { id: 2 }] }, resolvers: { 'Item.label': field } };
+  expect(plan(schema, document)).toBe(plan(schema, document, 'Read'));
+  expect(execute({ ...request, variables: { show: false } })).toEqual({ data: { items: [{ id: '1' }, { id: '2' }] } });
+  expect(field).not.toHaveBeenCalled();
+  expect(execute({ ...request, variables: { show: true } })).toEqual({
+    data: { items: [{ id: '1', label: '!1' }, { id: '2', label: '!2' }] },
+  });
+});
+
+it('batches synchronous lazy values and treats application objects as ordinary fields', () => {
+  const load = vi.fn((ids: readonly unknown[]) => ids.map(id => 'Item ' + id));
+  const result = execute({
+    schema, document: parse('{ items { id label } }'),
+    root: { items: [{ id: '1' }, { id: '2', typeName: '__Type', read: () => 'wrong' }] },
+    batchResolvers: {
+      'Item.label': (field, parents) => {
+        expect(field.path(1)).toEqual(['items', 1, 'label']);
+        return parents.map(parent => lazy(load, (parent as { id: string }).id));
+      },
+    },
+  });
+  expect(result).toEqual({ data: { items: [{ id: '1', label: 'Item 1' }, { id: '2', label: 'Item 2' }] } });
+  expect(load).toHaveBeenCalledExactlyOnceWith(['1', '2'], undefined, expect.any(AbortSignal));
+});
+
+it('cancels pending work under a nulled item and keeps errors on live siblings', async () => {
+  const failing = deferred<unknown>();
+  const abandoned = deferred<unknown>();
+  const started = deferred<AbortSignal>();
+  const result = execute({
+    schema, document: parse('{ items { waiting required } }'),
+    root: { items: [{ id: 1 }, { id: 2 }] },
+    resolvers: {
+      'Item.waiting': (parent, _args, _context, field) => {
+        if ((parent as { id: number }).id === 2) return fieldFailure('sibling');
+        started.resolve(field.signal);
+        return abandoned.promise;
+      },
+    },
+    batchResolvers: { 'Item.required': () => [failing.promise, true] },
+  });
+  const signal = await started.promise;
+  failing.reject(new Error('required'));
+  expect(await result).toEqual({
+    data: { items: [null, { waiting: null, required: true }] },
+    errors: [
+      { message: 'sibling', path: ['items', 1, 'waiting'], extensions: { coordinate: 'Item.waiting' } },
+      { message: 'required', path: ['items', 0, 'required'], extensions: { coordinate: 'Item.required' } },
+    ],
+  });
+  expect(signal.aborted).toBe(true);
+  abandoned.reject(new Error('late'));
+});
+
+it('reports an unreadable asynchronous batch result at the affected position', async () => {
+  const values = ['ok', ''];
+  Object.defineProperty(values, 1, { get() { throw new Error('unreadable'); } });
+  expect(await execute({
+    schema, document: parse('{ items { label } }'), root: { items: [{}, {}] },
+    batchResolvers: { 'Item.label': async () => values },
+  })).toEqual({
+    data: { items: [{ label: 'ok' }, { label: null }] },
+    errors: [{ message: 'unreadable', path: ['items', 1, 'label'], extensions: { coordinate: 'Item.label' } }],
+  });
+});
+
+it('finishes a mutation subtree before starting the next root field', async () => {
+  const leaf = deferred<string>();
+  const started = deferred<void>();
+  const second = vi.fn(() => true);
+  const result = execute({
+    schema, document: parse('mutation { first { label } second }'), root: { first: {} },
+    resolvers: {
+      'Item.label': () => { started.resolve(); return leaf.promise; },
+      'Mutation.second': second,
+    },
+  });
+  await started.promise;
+  expect(second).not.toHaveBeenCalled();
+  leaf.resolve('first');
+  expect(await result).toEqual({ data: { first: { label: 'first' }, second: true } });
+  expect(second).toHaveBeenCalledTimes(1);
+});
+
+it('executes subscription events concurrently and delivers in source order', async () => {
+  const first = deferred<string>();
+  const secondStarted = deferred<void>();
+  const stream = await subscribe({
+    schema, document: parse('subscription { item { label } }'),
+    subscribeResolvers: { 'Subscription.item': async function* () { yield { item: { first: true } }; yield { item: {} }; } },
+    resolvers: {
+      'Item.label': parent => {
+        if ((parent as { first?: boolean }).first) return first.promise;
+        secondStarted.resolve();
+        return 'second';
+      },
+    },
+  });
+  if (!('next' in stream)) throw new Error('Expected a subscription stream');
+  const a = stream.next();
+  const b = stream.next();
+  await secondStarted.promise;
+  first.resolve('first');
+  expect(await a).toEqual({ done: false, value: { data: { item: { label: 'first' } } } });
+  expect(await b).toEqual({ done: false, value: { data: { item: { label: 'second' } } } });
+  expect(await stream.next()).toEqual({ done: true, value: undefined });
+});
+
+it('unsubscribes during a pending pull and aborts the event in flight', async () => {
+  const pulling = deferred<void>();
+  const event = deferred<AbortSignal>();
+  const next = deferred<IteratorResult<unknown>>();
+  const sourceReturn = vi.fn(async () => ({ done: true, value: undefined }));
+  let yielded = false;
+  const source: AsyncIterable<unknown> = {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => {
+          if (!yielded) {
+            yielded = true;
+            return Promise.resolve({ done: false, value: { item: {} } });
+          }
+          pulling.resolve();
+          return next.promise;
+        },
+        return: sourceReturn,
+      };
+    },
+  };
+  const stream = await subscribe({
+    schema, document: parse('subscription { item { label } }'),
+    subscribeResolvers: { 'Subscription.item': () => source },
+    resolvers: { 'Item.label': (_parent, _args, _context, field) => {
+      event.resolve(field.signal);
+      return deferred<string>().promise;
+    } },
+  });
+  if (!('next' in stream)) throw new Error('Expected a subscription stream');
+  const a = stream.next();
+  const b = stream.next();
+  await pulling.promise;
+  const signal = await event.promise;
+  await stream.return!();
+  await stream.return!();
+  expect(signal.aborted).toBe(true);
+  expect(sourceReturn).toHaveBeenCalledTimes(1);
+  next.resolve({ done: false, value: { item: {} } });
+  expect(await a).toEqual({ done: true, value: undefined });
+  expect(await b).toEqual({ done: true, value: undefined });
+});
+
+it('propagates a failed subscription pull without making another source request', async () => {
+  const failure = new Error('source failed');
+  const next = vi.fn(async () => { throw failure; });
+  const sourceReturn = vi.fn(async () => ({ done: true, value: undefined }));
+  const stream = await subscribe({
+    schema, document: parse('subscription { item { label } }'),
+    subscribeResolvers: { 'Subscription.item': () => ({
+      [Symbol.asyncIterator]: () => ({ next, return: sourceReturn }),
+    }) },
+  });
+  if (!('next' in stream)) throw new Error('Expected a subscription stream');
+  const a = stream.next();
+  const b = stream.next();
+  await expect(a).rejects.toBe(failure);
+  expect(await b).toEqual({ done: true, value: undefined });
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(sourceReturn).toHaveBeenCalledTimes(1);
+});
