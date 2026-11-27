@@ -4,7 +4,8 @@ import {
   schemaFromIntrospection, schemaFromSDL, validateSchema as validateNativeSchema,
   type IntrospectionObject, type IntrospectionResult, type IntrospectionValue,
 } from '@gqqql/schema';
-import { toNativeDocument, type DocumentNode } from '../language/index';
+import { Source, toNativeDocument, type DocumentNode } from '../language/index';
+import { rethrowSyntaxError } from '../language/syntax';
 import { fromErrorRecord, GraphQLError } from '../error';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { GraphQLSchema, selectDirectives, toNativeSchema, wrapExtendedSchema, wrapSchema } from './schema';
@@ -60,8 +61,16 @@ function assertBuild(schema: ReturnType<typeof toNativeSchema>, options?: BuildS
   }
 }
 
-export function buildSchema(source: string | { readonly body: string }, options?: BuildSchemaOptions): GraphQLSchema {
-  const schema = schemaFromSDL(parseSchemaExtension(typeof source === 'string' ? source : source.body));
+export function buildSchema(source: string | Source | { readonly body: string }, options?: BuildSchemaOptions): GraphQLSchema {
+  const input = typeof source === 'string' ? new Source(source) :
+    source instanceof Source ? source : new Source(source.body);
+  let document: SchemaDocument;
+  try {
+    document = parseSchemaExtension(input.body);
+  } catch (error) {
+    rethrowSyntaxError(error, input);
+  }
+  const schema = schemaFromSDL(document);
   assertBuild(schema, options);
   return wrapSchema(schema);
 }

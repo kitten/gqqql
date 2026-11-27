@@ -96,3 +96,13 @@ test('executes a single already-selected subscription event through execute', ()
   const document = parse('subscription { value }');
   expect(executeSync({ schema, document, rootValue: { value: 4 } })).toEqual({ data: { value: 4 } });
 });
+
+test('wraps SDL syntax errors and retains their source', () => {
+  const source = new Source('type Query {\n  : String\n}', 'schema.graphql');
+  expect(() => buildSchema(source)).toThrow(expect.objectContaining({
+    name: 'GraphQLError',
+    source,
+    positions: [15],
+    locations: [{ line: 2, column: 3 }],
+  }));
+});
