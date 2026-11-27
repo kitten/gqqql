@@ -28,6 +28,26 @@ with LLP 0006 and grows with each package.
   `GraphQLError` and `info` construction; cold (first conversion) and warm
   (cached). Reported separately, so the cost of graphql-js shapes is visible.
 
+## LLP 0006 parse and print
+
+[The fixtures](../bench/workloads.ts) are authored in-repo and shared across
+implementations. They cover executable grammar, a schema introspection query,
+a dashboard operation with nested data and fragments, and a document with 32
+small operations. This uses syntax common to the tested parsers. The draft
+grammar is covered by the parser's conformance checks.
+
+Compare gqqql with graphql.web and both installed graphql-js releases.
+Parsing takes the same source string with locations disabled for baselines.
+Printing takes the AST prepared by each implementation before timing.
+Preflight checks compare each implementation's repeated outputs against
+itself. For gqqql they also check the independently listed definition names
+and verify that printing and reparsing preserves its AST.
+
+Run `pnpm run bench` for a warm smoke test. The files run serially to avoid
+competition for CPU between parse and print. Use
+`GQQQL_BENCH_BASELINES_ONLY=1 pnpm run bench` to smoke-test the baselines on
+a checkout before the native parser and printer are present.
+
 ## Steps
 
 1. Baselines as devDependencies of `bench/` only.

@@ -3,14 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bench": "vitest bench --run --root .."
+    "bench": "vitest bench --run --root .. --no-file-parallelism"
   },
   "devDependencies": {
     "@0no-co/graphql.web": "1.3.4",
+    "@gqqql/printer": "workspace:*",
+    "@gqqql/query-parser": "workspace:*",
     "graphql": "17.1.0",
-    "graphql16": "npm:graphql@16.15.0",
     "graphql-breadth": "0.1.0",
     "graphql-jit": "0.10.1",
+    "graphql16": "npm:graphql@16.15.0",
     "vitest": "4.1.12"
   }
 }

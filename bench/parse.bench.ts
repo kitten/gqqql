@@ -1,30 +1,10 @@
-import { parse as parseWeb } from '@0no-co/graphql.web';
-import { parse as parseGraphQL } from 'graphql';
 import { bench, describe } from 'vitest';
+import { benchmarkCases } from './workloads.js';
 
-const source = `
-  query Catalog($limit: Int = 10, $withPrice: Boolean!) {
-    products(first: $limit) {
-      nodes {
-        ...ProductDetails
-        price @include(if: $withPrice) { amount currency }
-      }
-      pageInfo { hasNextPage endCursor }
-    }
-  }
-  fragment ProductDetails on Product {
-    id
-    name
-    tags
-  }
-`;
-
-describe('parse executable document', () => {
-  bench('graphql.web', () => {
-    parseWeb(source, { noLocation: true });
+for (const { workload, cases } of await benchmarkCases('parse')) {
+  describe('parse ' + workload, () => {
+    for (const { name, run } of cases) bench(name, () => {
+      run();
+    });
   });
-
-  bench('graphql 17', () => {
-    parseGraphQL(source, { noLocation: true });
-  });
-});
+}
