@@ -398,6 +398,9 @@ importers:
       '@gqqql/errors':
         specifier: workspace:*
         version: link:../packages/errors
+      '@gqqql/execution':
+        specifier: workspace:*
+        version: link:../packages/execution
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../packages/query-parser
