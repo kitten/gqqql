@@ -32,7 +32,8 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 - Package names stay `@gqqql/*` placeholders until the later phase.
 - The 14 library placeholders are private and start without internal
   dependencies. Add lower-layer dependencies when the implementation first
-  imports them. The package graph check validates declared dependencies.
+  imports them. The package graph check validates declared dependencies and
+  rejects undeclared workspace imports.
 - Use pnpm 12, TypeScript 5.9 and Vitest 4 for the initial workspace. The
   shared build emits distinct ESM and CJS declarations so TypeScript resolves
   the correct module kind for each export condition.
@@ -83,8 +84,8 @@ Root `package.json` scripts:
 |---|---|
 | `check` | `tsc` (root, no emit) |
 | `lint` | oxlint and oxfmt check, only once lint tooling is added |
-| `test` | `vitest run` |
-| `test:types` | `vitest run --typecheck.only` |
+| `test` | `vitest run --passWithNoTests` |
+| `test:types` | `vitest run --typecheck.only --passWithNoTests` |
 | `bench` | `pnpm --filter ./bench run bench` |
 | `build` | `pnpm -r --filter ./packages/* run build` |
 | `check:llp` | `node scripts/check-llp-refs.mjs` |

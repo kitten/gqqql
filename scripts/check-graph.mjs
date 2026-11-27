@@ -1,5 +1,8 @@
 // @ref LLP 0003#dependency-graph
 import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const layers = [
   ['ast'],
@@ -21,6 +24,35 @@ const directories = readdirSync(new URL('packages/', root), { withFileTypes: tru
   .map(entry => `packages/${entry.name}`);
 const errors = [];
 
+function checkImports(directory, files, manifest) {
+  const dependencies = {
+    ...manifest.dependencies,
+    ...manifest.optionalDependencies,
+    ...manifest.peerDependencies,
+  };
+  const source = fileURLToPath(new URL(`${directory}/src/`, root));
+  const owner = dirname(source);
+  for (const file of files) {
+    if (!file.isFile() || !/\.[cm]?[jt]sx?$/.test(file.name)) continue;
+    const path = resolve(file.parentPath, file.name);
+    const test = /\.(?:test|test-d|spec|bench)\.[cm]?[jt]sx?$/.test(file.name) ||
+      path.split(sep).includes('__tests__');
+    const declared = test ? { ...dependencies, ...manifest.devDependencies } : dependencies;
+    const { importedFiles } = ts.preProcessFile(readFileSync(path, 'utf8'), true, true);
+    for (const { fileName: specifier } of importedFiles) {
+      if (specifier.startsWith('.') && !resolve(dirname(path), specifier).startsWith(owner + sep)) {
+        errors.push(`${directory}/src: use a declared package dependency for ${specifier}`);
+      }
+      if (specifier.startsWith('@gqqql/')) {
+        const name = specifier.split('/').slice(0, 2).join('/');
+        if (name !== manifest.name && !Object.hasOwn(declared, name)) {
+          errors.push(`${directory}/src: undeclared workspace dependency ${name}`);
+        }
+      }
+    }
+  }
+}
+
 for (const directory of ['.', 'bench', 'verification', ...directories]) {
   const manifest = JSON.parse(readFileSync(new URL(`${directory}/package.json`, root), 'utf8'));
   const isLibrary = directory.startsWith('packages/');
@@ -30,6 +62,8 @@ for (const directory of ['.', 'bench', 'verification', ...directories]) {
     if (manifest.name !== expected || sourceLayer === undefined) {
       errors.push(`${directory}: expected ${expected} on a declared layer`);
     }
+    const files = readdirSync(new URL(`${directory}/src/`, root), { recursive: true, withFileTypes: true });
+    checkImports(directory, files, manifest);
   }
 
   for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {

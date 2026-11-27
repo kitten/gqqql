@@ -4,7 +4,7 @@ import cjsCheck from 'rollup-plugin-cjs-check';
 import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
-const entries = Object.entries(manifest.exports).map(([entry, conditions]) => ({
+const entries = Object.values(manifest.exports).map(conditions => ({
   input: conditions.source,
   esm: conditions.import.default,
   cjs: conditions.require.default,
@@ -17,11 +17,16 @@ const dependencies = Object.keys({
   ...manifest.peerDependencies,
 });
 const external = id => dependencies.some(name => id === name || id.startsWith(name + '/'));
+const onwarn = (warning, warn) => {
+  if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
+  warn(warning);
+};
 
 export default entries.flatMap(({ input, esm, cjs, esmTypes, cjsTypes }) => [
   {
     input,
     external,
+    onwarn,
     plugins: [typescript({ noEmit: false, declaration: false, sourceMap: true })],
     output: [
       { file: esm, format: 'es', sourcemap: true },
@@ -31,6 +36,7 @@ export default entries.flatMap(({ input, esm, cjs, esmTypes, cjsTypes }) => [
   {
     input,
     external,
+    onwarn,
     plugins: [dts({ respectExternal: true })],
     output: [
       { file: esmTypes, format: 'es' },
