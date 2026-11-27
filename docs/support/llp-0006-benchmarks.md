@@ -73,6 +73,26 @@ the control rose from 90.52% to 95.53%. The other workloads moved in both
 directions across runs. The many-small-operations paired median dipped
 while its paired mean was flat.
 
+## LLP 0010 indentation scan
+
+The indentation scanner was tested as `cc03371` against `1168795`.
+Six runs covered all orders of both built ESM parsers and graphql.web 1.3.4
+on the same Apple M3 Ultra with Node 22.23.5. Each used 400 ms warmup and
+850 ms measurement per case.
+
+| Workload | Base median ops/s | Candidate median ops/s | graphql.web median ops/s | Median paired change vs. control |
+|---|---:|---:|---:|---:|
+| Kitchen sink | 238,999 | 265,314 | 248,525 | +12.06 pp |
+| Introspection | 172,879 | 227,172 | 167,322 | +32.15 pp |
+| Order dashboard | 71,335 | 89,433 | 69,186 | +29.18 pp |
+| Many small operations | 100,913 | 101,658 | 98,283 | −0.58 pp |
+
+Kitchen-sink throughput improved across all six pairs. Its median share of
+the control rose from 96.35% to 109.34% in this session. The many-small-operations
+case improved in three pairs and had a mean paired change of +0.51 pp.
+The two built parsers matched across 9,317 differential AST and syntax error
+cases, and the pinned parse and coordinate syntax gates passed.
+
 ## Initial comparison
 
 | Phase | Workload | Implementation | Ops/s | Median µs | p75 µs | p99 µs | Samples | GC ms | Sampled MiB |
