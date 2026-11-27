@@ -44,8 +44,8 @@ export function peek(): number {
 }
 
 export function isNameStart(code: number): boolean {
-  const lower = code | 32;
-  return (lower >= 97 && lower <= 122) || code === 95;
+  // Fold ASCII case, then let the unsigned comparison reject codes below 'a' too.
+  return (((code | 32) - 97) >>> 0) < 26 || code === 95;
 }
 
 function isDigit(code: number): boolean {
@@ -53,9 +53,12 @@ function isDigit(code: number): boolean {
 }
 
 export function skipIgnored(): void {
-  let cursor = offset;
+  offset = afterIgnored(offset, source.charCodeAt(offset) | 0);
+}
+
+function afterIgnored(cursor: number, code: number): number {
   for (;;) {
-    switch (source.charCodeAt(cursor) | 0) {
+    switch (code) {
       case 9:
       case 10:
       case 13:
@@ -67,33 +70,35 @@ export function skipIgnored(): void {
       case 35:
         do {
           cursor++;
-          const code = source.charCodeAt(cursor);
-          if (code === 10 || code === 13) break;
+          const next = source.charCodeAt(cursor);
+          if (next === 10 || next === 13) break;
         } while (cursor < source.length);
         break;
       default:
-        offset = cursor;
-        return;
+        return cursor;
     }
+    code = source.charCodeAt(cursor) | 0;
   }
 }
 
-export function rawName(): string {
+function readName(ignored: boolean): string {
   const start = offset;
   let cursor = start;
   let code = source.charCodeAt(cursor) | 0;
   if (!isNameStart(code)) fail('a name');
-  while (isNameStart(code) || isDigit(code)) {
+  do {
     code = source.charCodeAt(++cursor) | 0;
-  }
-  offset = cursor;
+  } while (isNameStart(code) || isDigit(code));
+  offset = ignored ? afterIgnored(cursor, code) : cursor;
   return source.slice(start, cursor);
 }
 
+export function rawName(): string {
+  return readName(false);
+}
+
 export function name(): string {
-  const value = rawName();
-  skipIgnored();
-  return value;
+  return readName(true);
 }
 
 export function take(code: number): boolean {

@@ -35,6 +35,9 @@ needed for now; the source commit is recorded in the graphql.web notes.
 - Keep graphql.web's techniques: module-level cursor, `charCodeAt` loops,
   sticky regexes, recursive descent per production. No callbacks during a
   parse, so module state cannot be re-entered.
+- Performance decided to reuse the character that terminates a name when
+  scanning ignored tokens and update the cursor once. Coordinate names use
+  the same name scanner with ignored-token skipping disabled.
 - Do not keep graphql.web's graphql-js-compatible node shapes. The parser
   builds gqqql's AST (LLP 0003, AST shape: numeric kinds, string names,
   always-present lists, no positions). graphql-js shapes come only from the shim's
