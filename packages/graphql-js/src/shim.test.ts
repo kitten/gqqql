@@ -154,6 +154,35 @@ test('maps subscription source results and returns the underlying iterator', asy
   expect(closed).toHaveBeenCalledTimes(1);
 });
 
+test('keeps resolver paths distinct across subscription events with different concrete types', async () => {
+  const schema = buildSchema(`
+    interface Entry { detail: Detail! }
+    type First implements Entry { detail: Detail! }
+    type Second implements Entry { detail: Detail! }
+    type Detail { label: String! }
+    type Query { value: Int }
+    type Subscription { entry: Entry! }
+  `);
+  const seen: GraphQLResolveInfo[] = [];
+  (schema.getType('Detail') as GraphQLObjectType).getFields().label.resolve = (source, _args, _context, info) => {
+    seen.push(info);
+    return source.label;
+  };
+  schema.getSubscriptionType()!.getFields().entry.subscribe = async function* () {
+    yield { entry: { __typename: 'First', detail: { label: 'first' } } };
+    yield { entry: { __typename: 'Second', detail: { label: 'second' } } };
+  };
+  const result = await subscribe({ schema, document: parse('subscription { entry { detail { label } } }') });
+  if (!('next' in result)) throw new Error('Expected a response stream');
+  try {
+    await Promise.all([result.next(), result.next()]);
+    expect(seen.map(info => info.path.prev?.typename)).toEqual(['First', 'Second']);
+    expect(seen.map(info => info.path.prev?.prev?.typename)).toEqual(['Subscription', 'Subscription']);
+  } finally {
+    await result.return();
+  }
+});
+
 test('executes a single already-selected subscription event through execute', () => {
   const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
   const document = parse('subscription { value }');

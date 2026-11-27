@@ -3,13 +3,12 @@ import type { FieldPlan } from './plan';
 export type PromiseOrValue<T> = T | PromiseLike<T>;
 export type Arguments = Readonly<Record<string, unknown>>;
 export type ResponsePath = readonly (string | number)[];
-export type PathSegmentVisitor = (key: string | number, parentType: string | undefined) => void;
 
 export interface ResolverField extends FieldPlan {
   readonly args: Arguments;
   readonly signal: AbortSignal;
   readonly variables: Arguments;
-  path(index?: number, visit?: PathSegmentVisitor): ResponsePath;
+  path(index?: number): ResponsePath;
   signalAt(index: number): AbortSignal;
 }
 

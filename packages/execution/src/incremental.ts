@@ -6,7 +6,7 @@ import type {
 } from '@gqqql/response';
 import type { Object as ObjectType } from '@gqqql/schema';
 import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
-import { Engine, type Coercion, type ResponsePathPrefix } from './engine';
+import { Engine, type Coercion } from './engine';
 import type { DeferredSelection, FieldPlan, OperationPlan } from './plan';
 import {
   message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
@@ -98,7 +98,7 @@ export class IncrementalDelivery<Context> {
   get signal(): AbortSignal { return this.controller.signal; }
   get partition(): boolean { return !this.inline && this.plan.operation.operation === 'query'; }
 
-  private engine(basePath?: ResponsePathPrefix, boundary?: ResponsePath): Engine<Context> {
+  private engine(basePath?: ResponsePath, boundary?: ResponsePath): Engine<Context> {
     return new Engine(this.plan, { ...this.options, signal: this.signal }, this.variables, this.coercion, this, basePath, boundary);
   }
 
@@ -163,9 +163,9 @@ export class IncrementalDelivery<Context> {
   }
 
   defer(selection: DeferredSelection, type: ObjectType, value: unknown, alive: () => boolean,
-    prefix: ResponsePathPrefix, boundary: ResponsePath): void {
-    this.add(prefix.keys, selection.label, alive, async id => {
-      const result = await this.engine(prefix, boundary).runScope(value, selection.scope, type);
+    path: ResponsePath, boundary: ResponsePath): void {
+    this.add(path, selection.label, alive, async id => {
+      const result = await this.engine(path, boundary).runScope(value, selection.scope, type);
       const errors = result.errors;
       return result.data === null
         ? { complete: true, errors, invalidate: boundary }
@@ -174,8 +174,7 @@ export class IncrementalDelivery<Context> {
   }
 
   stream(field: FieldPlan, type: TypeRef, cursor: ListCursor, start: number, label: string | undefined,
-    prefix: ResponsePathPrefix, boundary: ResponsePath): void {
-    const path = prefix.keys;
+    path: ResponsePath, boundary: ResponsePath): void {
     let index = start;
     this.add(path, label, cursor.alive, async id => {
       let item: Read;
@@ -189,7 +188,7 @@ export class IncrementalDelivery<Context> {
         };
       }
       if (item.done || this.closed) return { complete: true };
-      const result = await this.engine(prefix, boundary).runItem(field, type, index, item.value);
+      const result = await this.engine(path, boundary).runItem(field, type, index, item.value);
       if (result.data === null) return { complete: true, errors: result.errors, invalidate: boundary };
       const { errors } = result;
       return {

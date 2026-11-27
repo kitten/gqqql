@@ -8,7 +8,7 @@ import { collectFields, collectIncrementalFields, type FieldPlan, type Operation
 import type { IncrementalDelivery } from './incremental';
 import {
   defaultField, fieldFailure, isFieldFailure, isLazy, lookup, message, pending,
-  type Arguments, type LazyValue, type Loader, type PathSegmentVisitor, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 type Data = Record<string, unknown>;
@@ -16,17 +16,10 @@ type Key = string | number;
 interface Position {
   readonly parent: Position | undefined;
   readonly key: Key;
-  readonly parentType: string | undefined;
   readonly depth: number;
   readonly required: boolean;
   readonly set: (value: unknown) => void;
   dead: boolean;
-}
-
-export interface ResponsePathPrefix {
-  readonly keys: ResponsePath;
-  readonly tail: Position;
-  readonly preceding: ResponsePathPrefix | undefined;
 }
 
 interface Target {
@@ -74,10 +67,8 @@ function path(position: Position): Key[] {
   return keys.reverse();
 }
 
-function createPosition(
-  parent: Position | undefined, key: Key, required: boolean, set: Position['set'], parentType?: string,
-): Position {
-  return { parent, key, parentType, depth: parent ? parent.depth + 1 : 0, required, set, dead: false };
+function createPosition(parent: Position | undefined, key: Key, required: boolean, set: Position['set']): Position {
+  return { parent, key, depth: parent ? parent.depth + 1 : 0, required, set, dead: false };
 }
 
 function isIterable(value: unknown): value is Iterable<unknown> {
@@ -111,7 +102,7 @@ export class Engine<Context> {
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private readonly delivery?: IncrementalDelivery<Context>,
-    private readonly basePath?: ResponsePathPrefix,
+    private readonly basePath?: ResponsePath,
     private readonly baseBoundary?: ResponsePath,
   ) {
     this.context = options.context as Context;
@@ -229,7 +220,7 @@ export class Engine<Context> {
         for (const record of work.records) {
           if (!isAlive(record.position)) continue;
           this.delivery.defer(selection, work.type, record.source, () => isAlive(record.position),
-            this.responsePrefix(record.position), this.boundaryPath(record.position));
+            this.responsePath(record.position), this.boundaryPath(record.position));
         }
       }
       for (const field of fields) this.resolveField(field, work.records);
@@ -240,26 +231,7 @@ export class Engine<Context> {
 
   private responsePath(position: Position): ResponsePath {
     const tail = path(position);
-    return this.basePath ? [...this.basePath.keys, ...tail] : tail;
-  }
-
-  private visitResponsePath(position: Position, visitor: PathSegmentVisitor): ResponsePath {
-    const segments: Position[] = [];
-    for (let current = position; current.parent; current = current.parent) segments.push(current);
-    for (let prefix = this.basePath; prefix; prefix = prefix.preceding) {
-      for (let current = prefix.tail; current.parent; current = current.parent) segments.push(current);
-    }
-    const keys: Key[] = [];
-    for (let index = segments.length - 1; index >= 0; index--) {
-      const { key, parentType } = segments[index];
-      keys.push(key);
-      visitor(key, parentType);
-    }
-    return keys;
-  }
-
-  private responsePrefix(position: Position): ResponsePathPrefix {
-    return { keys: this.responsePath(position), tail: position, preceding: this.basePath };
+    return this.basePath ? [...this.basePath, ...tail] : tail;
   }
 
   private boundaryPath(position: Position): ResponsePath {
@@ -292,10 +264,10 @@ export class Engine<Context> {
       args,
       variables: this.variables,
       get signal() { return this.signalAt(positions.length === 1 ? 0 : -1); },
-      path: (index = 0, visit) => {
+      path: (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
-        return visit ? this.visitResponsePath(position, visit) : this.responsePath(position);
+        return this.responsePath(position);
       },
       signalAt: index => {
         if (index === -1) return batch ??= this.signalFor(positions, owned);
@@ -315,7 +287,7 @@ export class Engine<Context> {
       if (!isAlive(record.position)) continue;
       const key = field.responseKey;
       record.data[key] = null;
-      positions.push(createPosition(record.position, key, !field.nullable, value => { record.data[key] = value; }, field.parentType.name));
+      positions.push(createPosition(record.position, key, !field.nullable, value => { record.data[key] = value; }));
       parents.push(record.source);
     }
     if (!positions.length) return;
@@ -498,7 +470,7 @@ export class Engine<Context> {
     try {
       this.settle(read(), [position], () => {
         if (stream && isAlive(position) && cursor.hasRemainder()) {
-          delivery.stream(field, type, cursor, result.length, stream.label, this.responsePrefix(position), this.boundaryPath(position));
+          delivery.stream(field, type, cursor, result.length, stream.label, this.responsePath(position), this.boundaryPath(position));
         } else {
           delivery.release(cursor);
         }

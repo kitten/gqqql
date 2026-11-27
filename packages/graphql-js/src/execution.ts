@@ -164,6 +164,7 @@ function adaptedResult(type: GraphQLOutputType, value: unknown, context: unknown
 interface Adapted {
   readonly request: ExecutionRequest;
   readonly finish: () => void;
+  readonly resetPaths: () => void;
 }
 
 const introspectionDocuments = new WeakMap<NativeDocument, boolean>();
@@ -193,6 +194,7 @@ function adapt(args: ExecutionArgs): Adapted {
   let operation: OperationDefinitionNode | null | undefined;
   let fragments: Record<string, FragmentDefinitionNode> | undefined;
   let variables: VariableValues | undefined;
+  const paths = new Map<string, ResponsePath>();
   const tracked = new Set<Promise<unknown>>();
   const helpers: GraphQLResolveInfoHelpers = {
     promiseAll(values) {
@@ -210,8 +212,30 @@ function adapt(args: ExecutionArgs): Adapted {
     },
   };
 
-  function info(field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType): GraphQLResolveInfo {
-    let path: ResponsePath | undefined;
+  function recordPath(field: ResolverField, parent: GraphQLObjectType): ResponsePath {
+    const keys = field.path();
+    const last = keys.length - 1;
+    let prev: ResponsePath | undefined;
+    for (let index = 0; index <= last; index++) {
+      const key = keys[index];
+      const identity = JSON.stringify(keys.slice(0, index + 1));
+      const existing = paths.get(identity);
+      if (existing) {
+        prev = existing;
+        continue;
+      }
+      const typename = typeof key === 'number' ? undefined
+        : index === last ? parent.name
+        : index === 0 ? schema.getQueryType()?.name : undefined;
+      prev = { prev, key, typename };
+      paths.set(identity, prev);
+    }
+    return prev!;
+  }
+
+  function info(
+    field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath,
+  ): GraphQLResolveInfo {
     let nodes: readonly FieldNode[] | undefined;
     return {
       fieldName: field.name,
@@ -220,10 +244,7 @@ function adapt(args: ExecutionArgs): Adapted {
       },
       returnType: type,
       parentType: parent,
-      get path() {
-        if (!path) field.path(0, (key, typename) => { path = { prev: path, key, typename }; });
-        return path!;
-      },
+      path,
       schema,
       rootValue,
       get fragments() { return fragments ??= fragmentsOf(document); },
@@ -236,6 +257,7 @@ function adapt(args: ExecutionArgs): Adapted {
 
   function resolve(source: unknown, coerced: Readonly<Record<string, unknown>>, context: unknown, field: ResolverField, subscription: boolean): unknown {
     const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
+    const path = recordPath(field, parent);
     const definition = parent.getFields()[field.name];
     const resolve = subscription ? definition?.subscribe ?? args.subscribeFieldResolver : definition?.resolve ?? args.fieldResolver;
     const type = definition?.type;
@@ -245,7 +267,7 @@ function adapt(args: ExecutionArgs): Adapted {
     }
 
     let resolverInfo: GraphQLResolveInfo | undefined;
-    const readInfo = () => resolverInfo ??= info(field, parent, type);
+    const readInfo = () => resolverInfo ??= info(field, parent, type, path);
     let value: unknown;
     if (resolve) value = resolve(source, argsMap, context, readInfo());
     else if (source !== null && (typeof source === 'object' || typeof source === 'function')) {
@@ -269,12 +291,13 @@ function adapt(args: ExecutionArgs): Adapted {
       const type = schema.getType(native.name) as GraphQLAbstractType;
       const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
       return (type.resolveType ?? args.typeResolver ?? defaultTypeResolver)(
-        value, context, info(field, parent, parent.getFields()[field.name].type), type,
+        value, context, info(field, parent, parent.getFields()[field.name].type, recordPath(field, parent)), type,
       );
     };
   }
 
   return {
+    resetPaths: () => paths.clear(),
     finish() {
       const callback = args.hooks?.asyncWorkFinished;
       if (!callback) return;
@@ -319,12 +342,21 @@ export function executeSync(args: ExecutionArgs): ExecutionResult {
   return result;
 }
 
-function mapStream<T, U>(source: AsyncIterableIterator<T>, convert: (value: T) => U): AsyncGenerator<U, void, void> {
+function mapStream<T, U>(
+  source: AsyncIterableIterator<T>, convert: (value: T) => U, serial = false,
+): AsyncGenerator<U, void, void> {
+  let previous: Promise<unknown> = Promise.resolve();
+  async function next() {
+    const step = await source.next();
+    return step.done ? { done: true, value: undefined } as const : { done: false, value: convert(step.value) } as const;
+  }
   const result = {
     [Symbol.asyncIterator]() { return this; },
-    async next() {
-      const step = await source.next();
-      return step.done ? { done: true, value: undefined } as const : { done: false, value: convert(step.value) } as const;
+    next() {
+      if (!serial) return next();
+      const step = previous.then(next);
+      previous = step.then(() => undefined, () => undefined);
+      return step;
     },
     async return() {
       await source.return?.();
@@ -344,8 +376,9 @@ export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<Ex
   return map(subscribeNative(adapted.request), result => 'next' in result
     ? mapStream(result, event => {
       adapted.finish();
+      adapted.resetPaths();
       return resultView(event);
-    })
+    }, true)
     : resultView(result));
 }
 
