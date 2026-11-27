@@ -53,10 +53,76 @@ export type SubsequentIncrementalPayload = {
 
 export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrementalPayload;
 
-export async function* encodeMultipart(
+type Chunk = Uint8Array<ArrayBuffer>;
+const done = { done: true, value: undefined } as const;
+
+function interruptibleChunks<T>(
+  source: AsyncIterable<T>,
+  encode: (values: AsyncIterable<T>) => AsyncIterableIterator<Chunk>,
+): AsyncIterableIterator<Chunk> {
+  let input: AsyncIterator<T> | undefined;
+  let closed = false;
+  let stopped = false;
+  let cancelRead: (() => void) | undefined;
+
+  async function closeSource(): Promise<typeof done> {
+    if (!closed) {
+      closed = true;
+      cancelRead?.();
+      await input?.return?.();
+    }
+    return done;
+  }
+
+  const output = encode({
+    [Symbol.asyncIterator]() {
+      input = source[Symbol.asyncIterator]();
+      return {
+        next() {
+          if (closed) return Promise.resolve(done);
+          return new Promise<IteratorResult<T>>((resolve, reject) => {
+            cancelRead = () => resolve(done);
+            Promise.resolve().then(() => closed ? done : input!.next()).then(result => {
+              cancelRead = undefined;
+              if (result.done) closed = true;
+              resolve(result);
+            }, error => {
+              cancelRead = undefined;
+              void closeSource().catch(() => undefined);
+              reject(error);
+            });
+          });
+        },
+        return: closeSource,
+      };
+    },
+  });
+
+  return {
+    [Symbol.asyncIterator]() { return this; },
+    async next() {
+      if (stopped) return done;
+      const result = await output.next();
+      return stopped ? done : result;
+    },
+    async return() {
+      stopped = true;
+      await Promise.all([closeSource(), output.return?.()]);
+      return done;
+    },
+  };
+}
+
+export function encodeMultipart(
   payloads: AsyncIterable<IncrementalPayload>,
   boundary = '-',
-): AsyncIterableIterator<Uint8Array<ArrayBuffer>> {
+): AsyncIterableIterator<Chunk> {
+  return interruptibleChunks(payloads, source => multipart(source, boundary));
+}
+
+async function* multipart(
+  payloads: AsyncIterable<IncrementalPayload>, boundary: string,
+): AsyncIterableIterator<Chunk> {
   if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) ||
     boundary.endsWith(' ')) {
     throw new TypeError('Invalid multipart boundary');
@@ -77,11 +143,13 @@ export async function* encodeMultipart(
   if (!first) yield encoder.encode('--\r\n');
 }
 
-export async function* encodeEventStream(
+export function encodeEventStream(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
-): AsyncIterableIterator<Uint8Array<ArrayBuffer>> {
-  const encoder = new TextEncoder();
-  for await (const payload of payloads) {
-    yield encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
-  }
+): AsyncIterableIterator<Chunk> {
+  return interruptibleChunks(payloads, async function* (source) {
+    const encoder = new TextEncoder();
+    for await (const payload of source) {
+      yield encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  });
 }

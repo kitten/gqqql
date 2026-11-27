@@ -103,3 +103,29 @@ test.each(transports)('cancelling $contentType returns its source iterator', asy
   await reader.cancel();
   expect(returned).toBe(true);
 });
+
+test.each(transports)('cancelling $contentType interrupts a blocked payload read', async ({ encode }) => {
+  let started!: () => void;
+  const reading = new Promise<void>(resolve => { started = resolve; });
+  let returned = 0;
+  const source: AsyncIterable<IncrementalPayload> = {
+    [Symbol.asyncIterator]() {
+      return {
+        next() {
+          started();
+          return new Promise(() => {});
+        },
+        async return() {
+          returned++;
+          return { done: true, value: undefined };
+        },
+      };
+    },
+  };
+  const output = encode(source);
+  const pending = output.next();
+  await reading;
+  expect(await output.return!()).toEqual({ done: true, value: undefined });
+  expect(await pending).toEqual({ done: true, value: undefined });
+  expect(returned).toBe(1);
+});
