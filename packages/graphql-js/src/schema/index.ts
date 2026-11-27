@@ -148,6 +148,22 @@ export function validateSchema(schema: GraphQLSchema) {
   return validateNativeSchema(toNativeSchema(schema)).map(error => fromErrorRecord(error));
 }
 
+export function validateSDL(document: DocumentNode, schema?: GraphQLSchema | null): readonly GraphQLError[] {
+  const source = schemaDocument(document);
+  const native = schema ? extendNativeSchema(toNativeSchema(schema), source) : schemaFromSDL(source);
+  return native.buildErrors.map(error => fromErrorRecord(error));
+}
+
+export function assertValidSDL(document: DocumentNode): void {
+  const errors = validateSDL(document);
+  if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));
+}
+
+export function assertValidSDLExtension(document: DocumentNode, schema: GraphQLSchema): void {
+  const errors = validateSDL(document, schema);
+  if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));
+}
+
 export function assertValidSchema(schema: GraphQLSchema): void {
   const errors = validateSchema(schema);
   if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));

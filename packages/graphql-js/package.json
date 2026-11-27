@@ -63,6 +63,116 @@
         "types": "./dist/language/lexer.d.cts",
         "default": "./dist/language/lexer.cjs"
       }
+    },
+    "./index": {
+      "source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./index.js": {
+      "source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./validation/validate": {
+      "source": "./src/compat/validation.ts",
+      "import": {
+        "types": "./dist/validation/validate.d.ts",
+        "default": "./dist/validation/validate.js"
+      },
+      "require": {
+        "types": "./dist/validation/validate.d.cts",
+        "default": "./dist/validation/validate.cjs"
+      }
+    },
+    "./validation/validate.js": {
+      "source": "./src/compat/validation.ts",
+      "import": {
+        "types": "./dist/validation/validate.d.ts",
+        "default": "./dist/validation/validate.js"
+      },
+      "require": {
+        "types": "./dist/validation/validate.d.cts",
+        "default": "./dist/validation/validate.cjs"
+      }
+    },
+    "./type": {
+      "source": "./src/compat/type.ts",
+      "import": {
+        "types": "./dist/type.d.ts",
+        "default": "./dist/type.js"
+      },
+      "require": {
+        "types": "./dist/type.d.cts",
+        "default": "./dist/type.cjs"
+      }
+    },
+    "./type.js": {
+      "source": "./src/compat/type.ts",
+      "import": {
+        "types": "./dist/type.d.ts",
+        "default": "./dist/type.js"
+      },
+      "require": {
+        "types": "./dist/type.d.cts",
+        "default": "./dist/type.cjs"
+      }
+    },
+    "./execution/values": {
+      "source": "./src/compat/values.ts",
+      "import": {
+        "types": "./dist/execution/values.d.ts",
+        "default": "./dist/execution/values.js"
+      },
+      "require": {
+        "types": "./dist/execution/values.d.cts",
+        "default": "./dist/execution/values.cjs"
+      }
+    },
+    "./execution/values.js": {
+      "source": "./src/compat/values.ts",
+      "import": {
+        "types": "./dist/execution/values.d.ts",
+        "default": "./dist/execution/values.js"
+      },
+      "require": {
+        "types": "./dist/execution/values.d.cts",
+        "default": "./dist/execution/values.cjs"
+      }
+    },
+    "./jsutils/isObjectLike": {
+      "source": "./src/compat/isObjectLike.ts",
+      "import": {
+        "types": "./dist/jsutils/isObjectLike.d.ts",
+        "default": "./dist/jsutils/isObjectLike.js"
+      },
+      "require": {
+        "types": "./dist/jsutils/isObjectLike.d.cts",
+        "default": "./dist/jsutils/isObjectLike.cjs"
+      }
+    },
+    "./jsutils/isObjectLike.js": {
+      "source": "./src/compat/isObjectLike.ts",
+      "import": {
+        "types": "./dist/jsutils/isObjectLike.d.ts",
+        "default": "./dist/jsutils/isObjectLike.js"
+      },
+      "require": {
+        "types": "./dist/jsutils/isObjectLike.d.cts",
+        "default": "./dist/jsutils/isObjectLike.cjs"
+      }
     }
   },
   "files": [
@@ -91,5 +201,51 @@
     "@gqqql/validation": "workspace:*",
     "@gqqql/values": "workspace:*",
     "@gqqql/visitor": "workspace:*"
+  },
+  "typesVersions": {
+    "*": {
+      "index": [
+        "dist/index.d.ts"
+      ],
+      "index.js": [
+        "dist/index.d.ts"
+      ],
+      "language/parser": [
+        "dist/language/parser.d.ts"
+      ],
+      "language/parser.js": [
+        "dist/language/parser.d.ts"
+      ],
+      "language/lexer": [
+        "dist/language/lexer.d.ts"
+      ],
+      "language/lexer.js": [
+        "dist/language/lexer.d.ts"
+      ],
+      "validation/validate": [
+        "dist/validation/validate.d.ts"
+      ],
+      "validation/validate.js": [
+        "dist/validation/validate.d.ts"
+      ],
+      "type": [
+        "dist/type.d.ts"
+      ],
+      "type.js": [
+        "dist/type.d.ts"
+      ],
+      "execution/values": [
+        "dist/execution/values.d.ts"
+      ],
+      "execution/values.js": [
+        "dist/execution/values.d.ts"
+      ],
+      "jsutils/isObjectLike": [
+        "dist/jsutils/isObjectLike.d.ts"
+      ],
+      "jsutils/isObjectLike.js": [
+        "dist/jsutils/isObjectLike.d.ts"
+      ]
+    }
   }
 }
