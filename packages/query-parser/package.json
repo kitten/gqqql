@@ -34,5 +34,8 @@
   "dependencies": {
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "4.1.12"
   }
 }

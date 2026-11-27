@@ -1,0 +1,118 @@
+import { EMPTY, Kind, type Field } from '@gqqql/ast';
+import { formatError, isSyntaxError } from '@gqqql/errors';
+import { expect, it } from 'vitest';
+import { parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue } from '../index';
+
+it('keeps names bare, lists present, and node shapes independent of source offsets', () => {
+  const document = parse('query Demo($a: [Int!]! = [1]) { alias: field(a: $a) {} none }');
+  const operation = document.definitions[0];
+  const [field, none] = operation.selectionSet.selections as readonly Field[];
+  expect(operation).toMatchObject({ kind: Kind.Operation, name: 'Demo', operation: 'query' });
+  expect(operation.directives).toBe(EMPTY);
+  expect(field).toEqual({
+    kind: Kind.Field,
+    name: 'field',
+    alias: 'alias',
+    arguments: [{ kind: Kind.Argument, name: 'a', value: { kind: Kind.Variable, name: 'a' } }],
+    directives: EMPTY,
+    selectionSet: { kind: Kind.SelectionSet, selections: EMPTY },
+  });
+  expect(none.selectionSet).toBeNull();
+  expect(none.arguments).toBe(EMPTY);
+  expect(document).not.toHaveProperty('loc');
+  expect(field).not.toHaveProperty('offset');
+});
+
+it('recognizes query, fragment and variable descriptions while rejecting descriptions on shorthand', () => {
+  const [query, fragment] = parse('"op" query Example("note" $v: Int) { f } "fragment" fragment F on T {}').definitions;
+  expect(query).toMatchObject({ description: { value: 'op' }, variables: [{ description: { value: 'note' } }] });
+  expect(fragment).toMatchObject({ description: { value: 'fragment' }, typeCondition: 'T' });
+  expect(() => parse('"description" { f }')).toThrow();
+});
+
+it('keeps the RFC fragment argument grammar opt-in for each parse', () => {
+  const source = 'query Q($v: Int) { ...F(a: $v) } fragment F($a: Int = 0) on T { f(a: $a) }';
+  expect(() => parse(source)).toThrow();
+  const [query, fragment] = parse(source, { experimental: { fragmentArguments: true } }).definitions;
+  expect(query.selectionSet.selections[0]).toMatchObject({
+    kind: Kind.FragmentSpread,
+    arguments: [{ name: 'a', value: { kind: Kind.Variable, name: 'v' } }],
+  });
+  expect(fragment.variables[0]).toMatchObject({ name: 'a', defaultValue: { kind: Kind.Int, value: '0' } });
+  expect(() => parse(source)).toThrow();
+});
+
+it('reads constants and nested type references without coercion or float rounding', () => {
+  expect(parseType('[[Foo!]!]!')).toEqual({
+    kind: Kind.NonNullType,
+    type: { kind: Kind.ListType, type: {
+      kind: Kind.NonNullType,
+      type: { kind: Kind.ListType, type: {
+        kind: Kind.NonNullType,
+        type: { kind: Kind.NamedType, name: 'Foo' },
+      } },
+    } },
+  });
+  expect(parseValue('1e400')).toEqual({ kind: Kind.Float, value: '1e400' });
+  expect(parseConstValue('{ flags: [true, null, VALUE] }')).toEqual({
+    kind: Kind.Object,
+    fields: [{ kind: Kind.ObjectField, name: 'flags', value: { kind: Kind.List, items: [
+      { kind: Kind.Boolean, value: true }, { kind: Kind.Null }, { kind: Kind.Enum, value: 'VALUE' },
+    ] } }],
+  });
+  expect(() => parseConstValue('{ flags: [$v] }')).toThrow();
+  expect(() => parse('query Q($x: Int @test(arg: $x)) {}')).toThrow();
+  expect(() => parseType('[[X]]!!')).toThrow();
+});
+
+it.each(['01', '-01', '1e+', '.5', '1.e1', '2.3.4', '0x10', '1_000', '+1'])(
+  'rejects the malformed numeric literal %s',
+  source => expect(() => parseValue(source)).toThrow(),
+);
+
+it('handles ignored tokens, zero-length selections and explicit lexical boundaries', () => {
+  expect(parse('\ufeff, #\u0000😀\r\n { first, # comment\r second ,}')).toEqual(parse('{ first second }'));
+  expect(parse('{}').definitions[0].selectionSet.selections).toBe(EMPTY);
+  for (const source of ['', '# just a comment', '{ 3f }', '{ f() }', 'fragment on on T {}', '{. . .F}']) {
+    expect(() => parse(source)).toThrow();
+  }
+});
+
+it('decodes raw, variable-width and surrogate-pair Unicode into the same value', () => {
+  const expected = { kind: Kind.String, value: '🚀', block: false };
+  expect(parseValue('"🚀"')).toEqual(expected);
+  expect(parseValue('"\\u{1f680}"')).toEqual(expected);
+  expect(parseValue('"\\ud83d\\ude80"')).toEqual(expected);
+  for (const source of ['"\\ud83d"', '"\\ude80"', '"\\ud83d\\u0000"', '"\\u{d800}"', '"\\u{110000}"', '"\\v"']) {
+    expect(() => parseValue(source)).toThrow();
+  }
+  expect(() => parse('# \ud800\n{ ok }')).toThrow();
+});
+
+it('normalizes block strings through the Spec §2.10.4 algorithm', () => {
+  const node = parseValue('"""\r\n\tfirst\r\n\t\tsecond\r\t\\"""\r\n\t"""');
+  expect(node).toEqual({ kind: Kind.String, value: 'first\n\tsecond\n"""', block: true });
+  expect(parseValue('"""first\n  second\n"""')).toMatchObject({ value: 'first\nsecond' });
+  expect(parseValue('"""\t \n"""')).toMatchObject({ value: '' });
+  expect(parseValue('"\u0000"')).toMatchObject({ value: '\u0000' });
+});
+
+it('formats syntax positions lazily with CRLF, CR, LF and supplementary characters', () => {
+  const source = '# comment\r\n{\rfirst\nsecond(arg: "😀") ? }';
+  try {
+    parse(source);
+    throw new Error('Expected a syntax error.');
+  } catch (error) {
+    expect(isSyntaxError(error)).toBe(true);
+    if (!isSyntaxError(error)) throw error;
+    expect(error.offset).toBe(source.indexOf('?'));
+    expect(error).not.toHaveProperty('locations');
+    expect(formatError(error).locations).toEqual([{ line: 4, column: 18 }]);
+  }
+  expect(parse('{ afterError }').definitions).toHaveLength(1);
+});
+
+it.each([' Query', 'Query.field ', 'Query.#x\nfield', 'Query .field', 'Query.field(x : )', '@test,'])(
+  'does not skip ignored tokens in coordinate %j',
+  source => expect(() => parseSchemaCoordinate(source)).toThrow(),
+);
