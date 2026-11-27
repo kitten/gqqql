@@ -9,7 +9,7 @@ does not aim to be the GraphQL Foundation's official implementation.
 License: MIT.
 
 The proof of concept includes executable and SDL parsing, AST printing and
-visitors, schema building and validation, introspection and coordinate
+visitors, schema and document validation, introspection and coordinate
 resolution. The planning corpus governs the implementation:
 
 - `llp/`: the specification of the project (LLP map in `packages/README.md`).

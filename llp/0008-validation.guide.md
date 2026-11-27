@@ -1,13 +1,13 @@
 # LLP 0008: Validation
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** Validation\
 **Related:** LLP 0003, LLP 0004, LLP 0007, LLP 0012
 
 ## Intent and status
 
-Draft. Deliver `@gqqql/validation` implementing every rule of Spec §5 in one
+This plan governs `@gqqql/validation` and the rules of Spec §5 in one
 traversal. Inputs: graphql-query-rs's rule structure (independent rule state,
 `ComposedVisitor`, `ValidationContext`) and its schema pointer
 ([graphql-query notes](../docs/support/references/graphql-query.md)).
@@ -42,9 +42,44 @@ implementations, off by default.
   comparisons per document; benchmark separately.
 - Results cached per (schema, document) by callers, not inside `validate`.
 
+## Validation API
+
+`validate(schema, document, { rules, maxErrors })` accepts a parsed document.
+The named factories in `specifiedRules` are the default. Callers may select
+factories individually or supply their own visitors. Each factory receives a
+fresh pass context with the schema pointer's field information and the
+expected input type. The shared walk records spreads and variable use for
+rules that need operation-wide checks. Input positions and fragment reachability
+are reused across those rules. Correctness determined the isolation contract.
+
+`strictVariableUsages` and `singletonListVariableUsages` can replace the
+default variable usage rule. Both are experimental and opt-in. SDL-only
+custom scalars accept literal shapes during validation because scalar
+coercion is supplied at execution time.
+
+The field-merge benchmark measures the rule in isolation and the full rule
+set on a document with reused fragments (LLP 0013).
+
+## Unspecified readings
+
+The pinned kit submits 13 unspecified vectors and records the validator's
+readings separately from its graded verdicts.
+
+| Vectors | Reading |
+|---|---|
+| `FieldSelectionMerging-valid-11` | Compare the string literal values, so quoted and block strings with identical values merge. |
+| `FieldSelectionMerging-107` through `-110` | Compare literal kinds and values without coercion. Omitted arguments, singleton list coercion, numeric kind changes and default expansion do not make different arguments identical. |
+| `FragmentSpreadIsPossible-19` through `-23`, and `-36` | Apply the formal possible-object intersection. An interface with no concrete implementations cannot overlap another condition or its own scope. |
+| `AllVariableUsagesAreAllowed-valid-30` and `-64` | Apply the formal non-null position algorithm. A nullable variable with a non-null default may appear in the OneOf field position. |
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each
 `unspecified` reading recorded here; a gqqql spec showing composed results
 equal independent per-rule results (LLP 0012); spec examples and
 counter-examples of §5 pass.
+
+The pinned kit passes all 3,357 graded validation vectors. The composition
+model covers independent Skip and Break behavior in a bounded shared walk.
+Repository tests check both chapter examples and isolated verdicts for
+examples the kit omits because they also break a second rule.

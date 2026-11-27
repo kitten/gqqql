@@ -64,6 +64,10 @@ adapter claims `parse` in strict runs. The coordinate syntax stage reuses the
 pinned vectors and records a separate report until LLP 0007 adds resolution.
 No project-specific models duplicate the upstream language references.
 
+LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
+[composition model](../packages/validation/tla/README.md) checks independent
+rule control during a shared traversal. It does not restate validation rules.
+
 ## Verification and completion
 
 All specs pass with every property caught by a mutant; committed kit reports

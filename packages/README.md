@@ -10,7 +10,7 @@ The LLP corpus is the specification:
 - [0005: Performance and benchmarks](../llp/0005-performance-and-benchmarks.explainer.md)
 - [0006: Query parser](../llp/0006-query-parser.guide.md)
 - [0007: Schema parser and schema](../llp/0007-schema.guide.md)
-- [0008: Validation](../llp/0008-validation.guide.md) (draft)
+- [0008: Validation](../llp/0008-validation.guide.md)
 - [0009: Values and execution](../llp/0009-execution.guide.md) (draft)
 - [0010: Incremental delivery](../llp/0010-incremental-delivery.guide.md) (draft)
 - [0011: graphql-js shim](../llp/0011-graphql-js-shim.guide.md) (draft)
