@@ -5,11 +5,13 @@ import { stringifyLine } from '@0no-co/graphql-tla/ndjson';
 import { formatError } from '@gqqql/errors';
 import { parseDocument } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
+import { coerceAnswer, coerceCapabilities } from './coerce-adapter.mjs';
+import { executionActor, executionCapabilities } from './execution-adapter.mjs';
 import { executable } from './parser-binding.mjs';
 import { errorMessage, parseExecutable } from './parser-adapter.mjs';
 import { coordinateAnswer, introspectionAnswer, parseSDL, schemaAnswer, schemaFor } from './schema-adapter.mjs';
 
-export const capabilities = Object.freeze(['parse', 'parse-sdl', 'coordinate', 'schema', 'schema-extensions', 'introspect', 'custom-directives', 'validate', 'custom-scalar-literals']);
+export const capabilities = Object.freeze(['parse', 'parse-sdl', 'coordinate', 'schema', 'schema-extensions', 'introspect', 'custom-directives', 'validate', 'custom-scalar-literals', ...coerceCapabilities, ...executionCapabilities]);
 
 export function answer(request, binding = executable) {
   const { id, type, source, grammar } = request;
@@ -27,6 +29,11 @@ export function answer(request, binding = executable) {
         const errors = validate(schemaFor(request.schema), parseDocument(request.document));
         return { type: 'result', id, valid: errors.length === 0, errors: errors.map(formatError) };
       }
+      case 'coerce':
+        return coerceAnswer(request).then(
+          fields => ({ type: 'result', id, ...fields }),
+          error => ({ type: 'error', id, message: errorMessage(error) }),
+        );
       case 'introspect': return { type: 'result', id, response: introspectionAnswer(request) };
       default: throw new TypeError('Unexpected kit request.');
     }
@@ -36,21 +43,31 @@ export function answer(request, binding = executable) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.stdout.write(stringifyLine({ type: 'hello', protocol: 1, name: 'gqqql', capabilities }));
+  const send = message => process.stdout.write(stringifyLine(message));
+  send({ type: 'hello', protocol: 1, name: 'gqqql', capabilities });
 
+  const act = executionActor(send);
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  input.on('line', line => {
-    try {
+  try {
+    for await (const line of input) {
       const request = JSON.parse(line);
       if (!Number.isSafeInteger(request?.id) || request.id < 1) {
         throw new TypeError('Expected a request with a positive integer id.');
       }
-      process.stdout.write(stringifyLine(answer(request)));
-    } catch (error) {
-      console.error(errorMessage(error));
-      input.close();
-      process.stdin.destroy();
-      process.exitCode = 1;
+      if (['execute', 'settle', 'source', 'cancel', 'end'].includes(request.type)) {
+        try {
+          await act(request);
+        } catch (error) {
+          send({ type: 'error', id: request.id, message: errorMessage(error) });
+        }
+      } else {
+        send(await answer(request));
+      }
     }
-  });
+  } catch (error) {
+    console.error(errorMessage(error));
+    input.close();
+    process.stdin.destroy();
+    process.exitCode = 1;
+  }
 }

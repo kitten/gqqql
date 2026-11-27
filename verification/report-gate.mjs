@@ -1,3 +1,6 @@
+import { coerceCapabilities } from './coerce-adapter.mjs';
+import { executionCapabilities } from './execution-adapter.mjs';
+
 const allowedFailures = new Set(['errorLocationsPresent', 'errorLocationsAccurate']);
 const checkStatuses = new Set(['pass', 'fail', 'untested', 'subsumed', 'inconclusive']);
 
@@ -8,6 +11,21 @@ function coversVectors(report, skipReason) {
   return Number.isSafeInteger(vectors) && Number.isSafeInteger(skippedCount) && skippedCount >= 0 &&
     entries.every(([reason]) => reason === skipReason) && graded === report.cases.submitted &&
     vectors === graded + skippedCount;
+}
+
+function coversExecution(report) {
+  const { provenance, fixtures } = report;
+  // The pinned kit has 27 fixture variants. Only the experimental mode is outside LLP 0009.
+  if (provenance.exhaustive !== true || !Number.isSafeInteger(provenance.random) ||
+      provenance.random < 1 || Object.keys(provenance.skipped ?? {}).length !== 0 ||
+      !Array.isArray(fixtures) || fixtures.length !== 27 ||
+      fixtures.some(fixture => typeof fixture?.id !== 'string' || !Number.isSafeInteger(fixture.cases)) ||
+      new Set(fixtures.map(fixture => fixture.id)).size !== fixtures.length ||
+      fixtures.reduce((total, fixture) => total + fixture.cases, 0) !== report.cases.submitted) return false;
+  const reserved = fixtures.find(fixture => fixture.id === 'noPropagation');
+  return reserved?.status === 'skipped' && reserved.cases === 0 && reserved.reason === 'needs error-propagation-off' &&
+    fixtures.every(fixture => fixture === reserved ||
+      (['pass', 'fail'].includes(fixture.status) && fixture.cases > provenance.random));
 }
 
 export function acceptsKitReport(area, status, report) {
@@ -35,6 +53,12 @@ export function acceptsKitReport(area, status, report) {
       report.profile !== 'September2026' || report.missingFields?.length > 0)) return false;
   if (area === 'validate' && (!report.capabilities.includes('custom-directives') ||
       !report.capabilities.includes('custom-scalar-literals') || !coversVectors(report, 'unspecified'))) return false;
+
+  if (area === 'coerce' && (!coerceCapabilities.every(capability => report.capabilities.includes(capability)) ||
+      report.provenance.skipped !== 0 || report.provenance.run !== report.provenance.vectors ||
+      report.provenance.run !== report.cases.submitted)) return false;
+  if (area === 'execution' && (!executionCapabilities.every(capability => report.capabilities.includes(capability)) ||
+      !coversExecution(report))) return false;
 
   const failures = report.checks.filter(check => check.status === 'fail');
   if (status === 0) return report.ok === true && failures.length === 0;

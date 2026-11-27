@@ -18,6 +18,14 @@ passes.
   schemas and combined documents. The report records the kit's unspecified
   readings, documented in LLP 0008.
 
+- coerce captures the arguments and paths passed to real resolvers, including
+  calls below the root and arguments received by subscription source resolvers.
+  It uses the unvalidated execution entry points and the standard JSON parser.
+- execution lets the kit settle real resolver promises and list items, then
+  records the responses and subscription lifecycle. The strict report can
+  fail only the error location checks waived by LLP 0000. The experimental
+  propagation-off fixture is reserved for LLP 0010.
+
 Syntax rejections and missing coordinate containers are normal results.
 Unexpected exceptions and malformed responses fail the run. The kit report
 gate requires coverage of all graded vectors in each claimed area.

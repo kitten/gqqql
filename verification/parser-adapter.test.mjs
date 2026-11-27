@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { answer } from './adapter.mjs';
+import { executionCapabilities } from './execution-adapter.mjs';
 import { checkCoordinateVector } from './coordinate-parse.mjs';
 import { acceptsKitReport } from './report-gate.mjs';
 
@@ -68,14 +69,22 @@ it('rejects a failed checker, crashes and skipped executable vectors even with a
 
 it('limits strict report waivers to the two execution location checks', () => {
   const report = {
-    format: 2, area: 'execution', implementation: 'gqqql', capabilities: ['execution'],
-    provenance: { strict: true },
+    format: 2, area: 'execution', implementation: 'gqqql', capabilities: executionCapabilities,
+    provenance: { strict: true, exhaustive: true, random: 1 },
+    fixtures: [
+      ...Array.from({ length: 26 }, (_, index) => ({ id: String(index), status: 'pass', cases: 3 })),
+      { id: 'noPropagation', status: 'skipped', cases: 0, reason: 'needs error-propagation-off' },
+    ],
     checkerSelfTest: 'passed (1 negative controls)',
-    cases: { submitted: 1, malformed: 0 }, adapterProblems: 0,
+    cases: { submitted: 78, malformed: 0 }, adapterProblems: 0,
     checks: [{ id: 'errorLocationsPresent', level: 'SHOULD', status: 'fail' }],
     findings: [], ok: false,
   };
   expect(acceptsKitReport('execution', 1, report)).toBe(true);
+  expect(acceptsKitReport('execution', 1, { ...report, fixtures: report.fixtures.slice(1) })).toBe(false);
+  expect(acceptsKitReport('execution', 1, {
+    ...report, provenance: { ...report.provenance, skipped: { 'withheld outcome': 1 } },
+  })).toBe(false);
   expect(acceptsKitReport('execution', 1, {
     ...report, checks: [...report.checks, { id: 'errorEntries', level: 'SHOULD', status: 'fail' }],
   })).toBe(false);

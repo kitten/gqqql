@@ -153,3 +153,12 @@ class ProjectionError extends Error {
     super('Cannot project introspection field ' + field + '.');
   }
 }
+
+export function fieldResolvers(schema, resolve) {
+  const resolvers = Object.create(null);
+  for (const type of schema.types.values()) {
+    if (type.kind !== Kind.ObjectType) continue;
+    for (const field of type.fields) resolvers[type.name + '.' + field.name] = resolve;
+  }
+  return resolvers;
+}
