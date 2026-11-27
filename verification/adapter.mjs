@@ -28,8 +28,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   input.on('line', line => {
     try {
       const request = JSON.parse(line);
-      if (!Number.isSafeInteger(request?.id) || request.id < 0) {
-        throw new TypeError('Expected a request with a nonnegative integer id.');
+      if (!Number.isSafeInteger(request?.id) || request.id < 1) {
+        throw new TypeError('Expected a request with a positive integer id.');
       }
       process.stdout.write(stringifyLine(answer(request)));
     } catch (error) {
