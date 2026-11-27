@@ -53,7 +53,8 @@ consumer does not look, there is no view.
   `source` and `positions` follow the same rule (Q38). The shim's `execute` and
   `subscribe` return results carrying `GraphQLError`s, which is the contract
   envelop's result-processing plugins (`useMaskedErrors`,
-  `usePayloadFormatter`) rely on.
+  `usePayloadFormatter`) rely on. Field failures with primitive causes
+  carry an ordinary `Error` as `originalError` so Envelop can mask them.
 - Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
   form, with `info` built lazily from the field plan. The shim can open the

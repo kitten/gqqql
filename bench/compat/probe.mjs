@@ -125,6 +125,13 @@ await probe('Envelop useEngine and useMaskedErrors', async () => {
   assert.equal(result.errors?.[0]?.message, 'Unexpected error.');
   assert.deepEqual(result.extensions, { formatted: true });
   assert.deepEqual(result.errors[0].toJSON(), { message: 'Unexpected error.', extensions: undefined });
+
+  const invalid = await engine.execute({
+    schema: graphql.buildSchema('type Query { required: String! }'),
+    document: engine.parse('{ required }'),
+    rootValue: { required: null },
+  });
+  assert.equal(invalid.errors?.[0]?.message, 'Unexpected error.');
 });
 await probe('Apollo executeOperation', async () => {
   const { ApolloServer } = await import('@apollo/server');
