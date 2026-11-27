@@ -39,7 +39,9 @@ needs the generated GraphiQL and landing page modules.
 
 Yoga's Jest project selects the primary installed package by its manifest
 major, which is 0 for the private shim. Apollo's source build and server
-Jest config run against the override.
+Jest config run against the override. To compare the same fixtures with
+stock GraphQL, set the workspace override to `graphql@17.1.0` and select
+Yoga's `graphql-17` project with `GRAPHQL_VERSION=17`.
 
 ```sh
 # Yoga source checkout
@@ -52,19 +54,27 @@ pnpm exec node scripts/postcompile.mjs
 pnpm exec jest --config packages/server/jest.config.js --runInBand --forceExit
 ```
 
+The stock comparison ran 1,347 Yoga and Envelop tests, with 13 failures
+across three suites. The same fixture showed errors from GraphQL Tools'
+HTTP executor and managed federation, plus generic-auth formatting
+snapshot differences. Apollo passed all 322 tests that ran. Its standalone
+integration suite failed before running because the fixture resolved two
+declarations of the Apollo Server class.
+
 The full consumer suite criterion remains open. The packed shim at
-`a86c5cb` produced these results:
+`f26889c` produced these results:
 
 | Pinned suite | Suites passed | Suites failed | Tests passed | Tests failed |
 |---|---:|---:|---:|---:|
-| Yoga and Envelop | 82 | 33 | 1,203 | 142 |
-| Apollo Server | 22 | 9 | 190 | 13 |
+| Yoga and Envelop | 84 | 31 | 1,206 | 141 |
+| Apollo Server | 22 | 9 | 275 | 45 |
 
-Apollo's source build completed. Envelop's `on-resolve` suite and the
-response-cache introspection cases passed, as did Yoga's
-per-subscription-event context suite. Compared with the `3afdd9f` run,
-there are 14 fewer failing Yoga and Envelop tests and nine fewer failing
-Apollo tests. The full runs still report these issues:
+Apollo's source build completed. The AST declarations used by
+`graphql-tag` let 117 additional Apollo tests run compared with
+`a86c5cb`. The default validation error limit case passed. Envelop's
+`on-resolve` suite and the response-cache introspection cases passed,
+as did Yoga's per-subscription-event context suite. The full runs still
+report these issues:
 
 - Apollo's document store tests require an AST `loc` and inline trace tests
   require field error locations. The shim's AST and native error views
@@ -75,6 +85,5 @@ Apollo tests. The full runs still report these issues:
   gqqql's error shapes.
 - Some Envelop plugins assume editable output from `parse`. The shim's
   parsed views are read-only.
-- The source suites also report unresolved deep imports in Federation and
-  Apollo Server 3, and failures in third-party JIT and incremental-delivery
-  plugins.
+- The source suites also report unresolved deep imports in Federation,
+  and failures in third-party JIT and incremental-delivery plugins.
