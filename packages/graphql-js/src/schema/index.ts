@@ -9,6 +9,7 @@ import { rethrowSyntaxError } from '../language/syntax';
 import { fromErrorRecord, GraphQLError } from '../error';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { GraphQLSchema, selectDirectives, toNativeSchema, wrapExtendedSchema, wrapSchema } from './schema';
+import { specifiedDirectives } from './builtins';
 
 export {
   GraphQLSchema, isSchema, toNativeSchema, wrapSchema, doTypesOverlap, type GraphQLSchemaConfig, type TypeMap,
@@ -95,7 +96,14 @@ export function extendSchema(schema: GraphQLSchema, document: DocumentNode, opti
 }
 
 export function printSchema(schema: GraphQLSchema): string {
-  return printNativeSchema(toNativeSchema(schema));
+  const native = toNativeSchema(schema);
+  const isPrintable = (node: TypeSystemDefinition): boolean => node.kind !== Kind.DirectiveDefinition ||
+    !specifiedDirectives.some(directive => directive.name === node.name);
+  return printNativeSchema({
+    ...native,
+    document: { ...native.document, definitions: native.document.definitions.filter(isPrintable) },
+    source: { ...native.source, definitions: native.source.definitions.filter(isPrintable) },
+  });
 }
 
 export type IntrospectionQuery = IntrospectionResult;

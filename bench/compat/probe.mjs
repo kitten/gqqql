@@ -76,7 +76,8 @@ await probe('GraphQL Tools document compaction contract', () => {
 
 await probe('Yoga Fetch introspection with its default engine', async () => {
   const { createYoga } = await import('graphql-yoga');
-  const yoga = createYoga({ schema: graphql.buildSchema('type Query { greeting: String }'), logging: false });
+  const schema = graphql.buildSchema('type Query { greeting: String }');
+  const yoga = createYoga({ schema, logging: false });
   const response = await yoga.fetch('http://yoga/graphql', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -97,7 +98,9 @@ await probe('Yoga Fetch introspection with its default engine', async () => {
   });
   const result = await introspection.json();
   assert.equal(result.errors, undefined);
-  assert.equal(graphql.buildClientSchema(result.data).getQueryType().name, 'Query');
+  const clientSchema = graphql.buildClientSchema(result.data);
+  assert.equal(clientSchema.getQueryType().name, 'Query');
+  assert.equal(graphql.printSchema(clientSchema), graphql.printSchema(schema));
 });
 await probe('Envelop useEngine and useMaskedErrors', async () => {
   const { createDefaultMaskError, envelop, useEngine, useMaskedErrors, usePayloadFormatter } = await import('@envelop/core');
