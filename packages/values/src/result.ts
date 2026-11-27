@@ -1,0 +1,37 @@
+import type { ErrorRecord } from '@gqqql/errors';
+
+export type { ErrorRecord } from '@gqqql/errors';
+
+export type ValueMap = Readonly<Record<string, unknown>>;
+export type CoercionFailure = { readonly ok: false; readonly error: ErrorRecord };
+export type CoercionResult<T = unknown> =
+  | { readonly ok: true; readonly value: T }
+  | CoercionFailure;
+
+export function success<T>(value: T): CoercionResult<T> {
+  return { ok: true, value };
+}
+
+export function failure(message: string): CoercionFailure {
+  return { ok: false, error: { message } };
+}
+
+// An input path describes the rejected input, independently of the response path.
+export function atInput(result: CoercionFailure, segment: string | number): CoercionFailure {
+  const { error } = result;
+  const path = error.extensions?.inputPath as readonly (string | number)[] | undefined;
+  return {
+    ok: false,
+    error: { ...error, extensions: { ...error.extensions, inputPath: [segment, ...(path ?? [])] } },
+  };
+}
+
+export function map(): Record<string, unknown> {
+  return Object.create(null);
+}
+
+export const EMPTY_VALUES: ValueMap = Object.freeze(map());
+
+export function own(record: ValueMap, key: string): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
