@@ -1,1 +1,69 @@
-export {};
+// @ref LLP 0003#error-records
+export interface ErrorRecord {
+  readonly message: string;
+  readonly path?: readonly (string | number)[];
+  readonly coordinate?: string;
+  readonly extensions?: Readonly<Record<string, unknown>>;
+  readonly cause?: unknown;
+}
+
+export interface SyntaxErrorRecord extends ErrorRecord {
+  readonly kind: 'syntax';
+  readonly source: string;
+  /** Zero-based UTF-16 offset in source. */
+  readonly offset: number;
+}
+
+export interface SourceLocation {
+  readonly line: number;
+  readonly column: number;
+}
+
+export interface ResponseError {
+  readonly message: string;
+  readonly locations?: readonly SourceLocation[];
+  readonly path?: readonly (string | number)[];
+  readonly extensions?: Readonly<Record<string, unknown>>;
+}
+
+export function syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord {
+  return { kind: 'syntax', source, offset, message };
+}
+
+export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
+  return error !== null && typeof error === 'object' &&
+    'kind' in error && error.kind === 'syntax' &&
+    'offset' in error && typeof error.offset === 'number' &&
+    'source' in error && typeof error.source === 'string' &&
+    'message' in error && typeof error.message === 'string';
+}
+
+export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
+  let line = 1;
+  let column = 1;
+  for (let index = 0; index < offset; index++) {
+    const character = source.charCodeAt(index);
+    if (character === 13 || character === 10) {
+      if (character === 13 && index + 1 < offset && source.charCodeAt(index + 1) === 10) index++;
+      line++;
+      column = 1;
+    } else {
+      const next = source.charCodeAt(index + 1);
+      if (character >= 0xd800 && character <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) index++;
+      column++;
+    }
+  }
+  return { line, column };
+}
+
+export function formatError(error: ErrorRecord): ResponseError {
+  const { message, path, coordinate, extensions } = error;
+  return {
+    message,
+    ...(isSyntaxError(error) && { locations: [syntaxLocation(error)] }),
+    ...(path !== undefined && { path }),
+    ...(coordinate !== undefined
+      ? { extensions: { ...extensions, coordinate } }
+      : extensions !== undefined && { extensions }),
+  };
+}

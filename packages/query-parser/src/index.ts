@@ -1,1 +1,309 @@
-export {};
+import {
+  EMPTY, Kind,
+  type Argument, type ConstValue, type Directive, type Document, type ExecutableDefinition,
+  type Field, type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
+  type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
+} from '@gqqql/ast';
+import {
+  atEnd, eat, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
+  rawName, skipIgnored, spread, start, stringValue, take,
+} from './lexer';
+
+export interface ParseOptions {
+  readonly experimental?: { readonly fragmentArguments?: boolean };
+}
+
+let fragmentArguments = false;
+
+const enum Punctuator {
+  Bang = 33,
+  Quote = 34,
+  Dollar = 36,
+  LeftParen = 40,
+  RightParen = 41,
+  Dot = 46,
+  Colon = 58,
+  Equals = 61,
+  At = 64,
+  LeftBracket = 91,
+  RightBracket = 93,
+  LeftBrace = 123,
+  RightBrace = 125,
+}
+
+function readDescription(): StringValue | null {
+  return peek() === Punctuator.Quote ? stringValue() : null;
+}
+
+function readValue(constant: true): ConstValue;
+function readValue(constant: boolean): Value;
+function readValue(constant: boolean): Value {
+  const code = peek();
+  switch (code) {
+    case Punctuator.Dollar:
+      if (constant) fail('a constant value');
+      expect(Punctuator.Dollar);
+      return { kind: Kind.Variable, name: name() };
+    case Punctuator.Quote:
+      return stringValue();
+    case Punctuator.LeftBracket: {
+      expect(Punctuator.LeftBracket);
+      if (eat(Punctuator.RightBracket)) return { kind: Kind.List, items: EMPTY };
+      const items: Value[] = [];
+      do {
+        items.push(readValue(constant));
+      } while (!eat(Punctuator.RightBracket));
+      return { kind: Kind.List, items };
+    }
+    case Punctuator.LeftBrace: {
+      expect(Punctuator.LeftBrace);
+      if (eat(Punctuator.RightBrace)) return { kind: Kind.Object, fields: EMPTY };
+      const fields = [];
+      do {
+        const field = name();
+        expect(Punctuator.Colon);
+        fields.push({ kind: Kind.ObjectField, name: field, value: readValue(constant) } as const);
+      } while (!eat(Punctuator.RightBrace));
+      return { kind: Kind.Object, fields };
+    }
+  }
+
+  if (code === 45 || (code >= 48 && code <= 57)) return numericValue();
+  if (!isNameStart(code)) fail('an input value');
+  const value = name();
+  switch (value) {
+    case 'true': return { kind: Kind.Boolean, value: true };
+    case 'false': return { kind: Kind.Boolean, value: false };
+    case 'null': return { kind: Kind.Null };
+    default: return { kind: Kind.Enum, value };
+  }
+}
+
+function readType(): TypeRef {
+  let lists = 0;
+  while (eat(Punctuator.LeftBracket)) lists++;
+  let type: TypeRef = { kind: Kind.NamedType, name: name() };
+  if (eat(Punctuator.Bang)) type = { kind: Kind.NonNullType, type };
+  while (lists-- > 0) {
+    expect(Punctuator.RightBracket);
+    type = { kind: Kind.ListType, type };
+    if (eat(Punctuator.Bang)) type = { kind: Kind.NonNullType, type };
+  }
+  return type;
+}
+
+function readArguments(constant: true): readonly Argument<ConstValue>[];
+function readArguments(constant: boolean): readonly Argument[];
+function readArguments(constant: boolean): readonly Argument[] {
+  if (!eat(Punctuator.LeftParen)) return EMPTY;
+  const args: Argument[] = [];
+  do {
+    const argument = name();
+    expect(Punctuator.Colon);
+    args.push({ kind: Kind.Argument, name: argument, value: readValue(constant) });
+  } while (!eat(Punctuator.RightParen));
+  return args;
+}
+
+function readDirectives(constant: true): readonly Directive<ConstValue>[];
+function readDirectives(constant: boolean): readonly Directive[];
+function readDirectives(constant: boolean): readonly Directive[] {
+  if (!eat(Punctuator.At)) return EMPTY;
+  const directives: Directive[] = [];
+  do {
+    directives.push({ kind: Kind.Directive, name: name(), arguments: readArguments(constant) });
+  } while (eat(Punctuator.At));
+  return directives;
+}
+
+function readVariables(): readonly VariableDefinition[] {
+  if (!eat(Punctuator.LeftParen)) return EMPTY;
+  const variables: VariableDefinition[] = [];
+  do {
+    const description = readDescription();
+    expect(Punctuator.Dollar);
+    const variable = name();
+    expect(Punctuator.Colon);
+    const type = readType();
+    const defaultValue = eat(Punctuator.Equals) ? readValue(true) : null;
+    const directives = readDirectives(true);
+    variables.push({ kind: Kind.VariableDefinition, name: variable, description, type, defaultValue, directives });
+  } while (!eat(Punctuator.RightParen));
+  return variables;
+}
+
+function readOperation(operation: OperationKind, description: StringValue | null): Operation {
+  return {
+    kind: Kind.Operation,
+    operation,
+    name: isNameStart(peek()) ? name() : null,
+    description,
+    variables: readVariables(),
+    directives: readDirectives(false),
+    selectionSet: readSelectionSet(),
+  };
+}
+
+function readFragment(description: StringValue | null): Fragment {
+  const startName = position();
+  const fragment = name();
+  if (fragment === 'on') fail('a fragment name other than "on"', startName);
+  const variables = fragmentArguments ? readVariables() : EMPTY;
+  const condition = position();
+  if (name() !== 'on') fail('"on"', condition);
+  return {
+    kind: Kind.Fragment,
+    name: fragment,
+    description,
+    variables,
+    typeCondition: name(),
+    directives: readDirectives(false),
+    selectionSet: readSelectionSet(),
+  };
+}
+
+function readDefinition(): ExecutableDefinition {
+  if (peek() === Punctuator.LeftBrace) {
+    return {
+      kind: Kind.Operation,
+      operation: 'query',
+      name: null,
+      description: null,
+      variables: EMPTY,
+      directives: EMPTY,
+      selectionSet: readSelectionSet(),
+    };
+  }
+  const description = readDescription();
+  const startKeyword = position();
+  const keyword = name();
+  switch (keyword) {
+    case 'query':
+    case 'mutation':
+    case 'subscription':
+      return readOperation(keyword, description);
+    case 'fragment':
+      return readFragment(description);
+    default:
+      return fail('an executable definition', startKeyword);
+  }
+}
+
+function readField(): Field {
+  const first = name();
+  const aliased = eat(Punctuator.Colon);
+  return {
+    kind: Kind.Field,
+    name: aliased ? name() : first,
+    alias: aliased ? first : null,
+    arguments: readArguments(false),
+    directives: readDirectives(false),
+    selectionSet: peek() === Punctuator.LeftBrace ? readSelectionSet() : null,
+  };
+}
+
+function readSelection(): Selection {
+  if (peek() !== Punctuator.Dot) return readField();
+  spread();
+  let typeCondition = null;
+  if (isNameStart(peek())) {
+    const target = name();
+    if (target !== 'on') {
+      return {
+        kind: Kind.FragmentSpread,
+        name: target,
+        arguments: fragmentArguments ? readArguments(false) : EMPTY,
+        directives: readDirectives(false),
+      };
+    }
+    typeCondition = name();
+  }
+  return {
+    kind: Kind.InlineFragment,
+    typeCondition,
+    directives: readDirectives(false),
+    selectionSet: readSelectionSet(),
+  };
+}
+
+function readSelectionSet(): SelectionSet {
+  expect(Punctuator.LeftBrace);
+  if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: EMPTY };
+  const selections: Selection[] = [];
+  do {
+    selections.push(readSelection());
+  } while (!eat(Punctuator.RightBrace));
+  return { kind: Kind.SelectionSet, selections };
+}
+
+function readCoordinateArgument(): string {
+  const argument = rawName();
+  expectRaw(Punctuator.Colon);
+  expectRaw(Punctuator.RightParen);
+  return argument;
+}
+
+function readCoordinate(): SchemaCoordinate {
+  if (take(Punctuator.At)) {
+    const directive = rawName();
+    return take(Punctuator.LeftParen)
+      ? { kind: Kind.DirectiveArgumentCoordinate, name: directive, argument: readCoordinateArgument() }
+      : { kind: Kind.DirectiveCoordinate, name: directive };
+  }
+
+  const type = rawName();
+  if (!take(Punctuator.Dot)) return { kind: Kind.TypeCoordinate, name: type };
+  const member = rawName();
+  return take(Punctuator.LeftParen)
+    ? { kind: Kind.ArgumentCoordinate, type, member, argument: readCoordinateArgument() }
+    : { kind: Kind.MemberCoordinate, type, member };
+}
+
+function parseOne<T>(source: string, read: () => T, ignored = true): T {
+  start(source);
+  try {
+    if (ignored) skipIgnored();
+    const value = read();
+    if (!atEnd()) fail('the end of input');
+    return value;
+  } finally {
+    finish();
+  }
+}
+
+function readDocument(): Document {
+  const definitions: ExecutableDefinition[] = [];
+  do {
+    definitions.push(readDefinition());
+  } while (!atEnd());
+  return { kind: Kind.Document, definitions };
+}
+
+function readInputValue(): Value {
+  return readValue(false);
+}
+
+function readConstValue(): ConstValue {
+  return readValue(true);
+}
+
+export function parse(source: string, options?: ParseOptions): Document {
+  fragmentArguments = options?.experimental?.fragmentArguments === true;
+  return parseOne(source, readDocument);
+}
+
+export function parseValue(source: string): Value {
+  return parseOne(source, readInputValue);
+}
+
+export function parseConstValue(source: string): ConstValue {
+  return parseOne(source, readConstValue);
+}
+
+export function parseType(source: string): TypeRef {
+  return parseOne(source, readType);
+}
+
+export function parseSchemaCoordinate(source: string): SchemaCoordinate {
+  return parseOne(source, readCoordinate, false);
+}

@@ -1,0 +1,232 @@
+// @ref LLP 0006#design-notes
+import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
+import { syntaxError } from '@gqqql/errors';
+
+let source = '';
+let offset = 0;
+
+const surrogate = /[\uD800-\uDFFF]/u;
+const numberToken = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+const quotedText = /[^"\\\r\n]+/y;
+const fixedHex = /[0-9a-fA-F]{4}/y;
+const bracedHex = /[0-9a-fA-F]+/y;
+
+export function start(input: string): void {
+  const invalid = input.search(surrogate);
+  if (invalid !== -1) throw syntaxError(input, invalid, 'Invalid Unicode source character.');
+  source = input;
+  offset = 0;
+}
+
+export function finish(): void {
+  source = '';
+  offset = 0;
+}
+
+export function position(): number {
+  return offset;
+}
+
+export function fail(expected: string, at = offset): never {
+  throw syntaxError(source, at, 'Expected ' + expected + '.');
+}
+
+export function atEnd(): boolean {
+  return offset === source.length;
+}
+
+export function peek(): number {
+  return source.charCodeAt(offset);
+}
+
+export function isNameStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+export function skipIgnored(): void {
+  for (;;) {
+    switch (source.charCodeAt(offset)) {
+      case 9:
+      case 10:
+      case 13:
+      case 32:
+      case 44:
+      case 0xfeff:
+        offset++;
+        break;
+      case 35:
+        do {
+          offset++;
+        } while (offset < source.length && peek() !== 10 && peek() !== 13);
+        break;
+      default:
+        return;
+    }
+  }
+}
+
+export function rawName(): string {
+  if (!isNameStart(peek())) fail('a name');
+  const start = offset++;
+  let code = peek();
+  while (isNameStart(code) || isDigit(code)) {
+    offset++;
+    code = peek();
+  }
+  return source.slice(start, offset);
+}
+
+export function name(): string {
+  const value = rawName();
+  skipIgnored();
+  return value;
+}
+
+export function take(code: number): boolean {
+  if (peek() !== code) return false;
+  offset++;
+  return true;
+}
+
+export function eat(code: number): boolean {
+  if (!take(code)) return false;
+  skipIgnored();
+  return true;
+}
+
+export function expect(code: number): void {
+  if (!eat(code)) fail(JSON.stringify(String.fromCharCode(code)));
+}
+
+export function expectRaw(code: number): void {
+  if (!take(code)) fail(JSON.stringify(String.fromCharCode(code)));
+}
+
+export function spread(): void {
+  if (!source.startsWith('...', offset)) fail('"..."');
+  offset += 3;
+  skipIgnored();
+}
+
+function match(pattern: RegExp): string | undefined {
+  pattern.lastIndex = offset;
+  if (!pattern.test(source)) return undefined;
+  return source.slice(offset, (offset = pattern.lastIndex));
+}
+
+export function numericValue(): LeafValue {
+  const start = offset;
+  const value = match(numberToken);
+  const next = peek();
+  if (value === undefined || next === 46 || isDigit(next) || isNameStart(next)) {
+    fail('a complete numeric literal', start);
+  }
+  skipIgnored();
+  return value.includes('.') || value.includes('e') || value.includes('E')
+    ? { kind: Kind.Float, value }
+    : { kind: Kind.Int, value };
+}
+
+function unicodeEscape(start: number): string {
+  if (take(123)) {
+    const hex = match(bracedHex);
+    if (hex === undefined || !take(125)) fail('a braced Unicode escape', start);
+    const code = Number.parseInt(hex, 16);
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+      fail('a Unicode scalar value', start);
+    }
+    return String.fromCodePoint(code);
+  }
+
+  const hex = match(fixedHex);
+  if (hex === undefined) fail('four hexadecimal digits', start);
+  const code = Number.parseInt(hex, 16);
+  if (code < 0xd800 || code > 0xdfff) return String.fromCharCode(code);
+  if (code >= 0xdc00 || !source.startsWith('\\u', offset)) fail('a Unicode scalar value', start);
+
+  offset += 2;
+  const trailing = match(fixedHex);
+  if (trailing === undefined) fail('an escaped low surrogate', start);
+  const low = Number.parseInt(trailing, 16);
+  if (low < 0xdc00 || low > 0xdfff) fail('an escaped low surrogate', start);
+  return String.fromCharCode(code, low);
+}
+
+function readEscape(): string {
+  const start = offset - 1;
+  const code = source.charCodeAt(offset++);
+  switch (code) {
+    case 34: return '"';
+    case 47: return '/';
+    case 92: return '\\';
+    case 98: return '\b';
+    case 102: return '\f';
+    case 110: return '\n';
+    case 114: return '\r';
+    case 116: return '\t';
+    case 117: return unicodeEscape(start);
+    default: return fail('a valid string escape', start);
+  }
+}
+
+function quotedString(): string {
+  let value = '';
+  for (;;) {
+    value += match(quotedText) ?? '';
+    if (take(34)) return value;
+    if (!take(92)) fail('the closing quote of a string');
+    value += readEscape();
+  }
+}
+
+function blockStringValue(raw: string): string {
+  const lines = raw.split(/\r\n|[\n\r]/);
+  let common = Infinity;
+  let first = lines.length;
+  let last = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let indent = 0;
+    while (line.charCodeAt(indent) === 32 || line.charCodeAt(indent) === 9) indent++;
+    if (indent === line.length) continue;
+    if (i !== 0 && indent < common) common = indent;
+    if (first === lines.length) first = i;
+    last = i;
+  }
+  if (common !== Infinity && common !== 0) {
+    for (let i = Math.max(1, first); i <= last; i++) lines[i] = lines[i].slice(common);
+  }
+  return lines.slice(first, last + 1).join('\n');
+}
+
+function blockString(): string {
+  let value = '';
+  let start = offset;
+  while (!atEnd()) {
+    if (source.startsWith('"""', offset)) {
+      value += source.slice(start, offset);
+      offset += 3;
+      return blockStringValue(value);
+    }
+    if (source.charCodeAt(offset) === 92 && source.startsWith('"""', offset + 1)) {
+      value += source.slice(start, offset) + '"""';
+      offset += 4;
+      start = offset;
+    } else {
+      offset++;
+    }
+  }
+  return fail('the closing delimiter of a block string');
+}
+
+export function stringValue(): StringValue {
+  const block = source.startsWith('"""', offset);
+  offset += block ? 3 : 1;
+  const value = block ? blockString() : quotedString();
+  skipIgnored();
+  return { kind: Kind.String, value, block };
+}

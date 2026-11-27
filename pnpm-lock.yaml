@@ -231,7 +231,14 @@ importers:
 
   packages/printer: {}
 
-  packages/query-parser: {}
+  packages/query-parser:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
 
   packages/response: {}
 
