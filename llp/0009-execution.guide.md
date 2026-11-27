@@ -64,6 +64,9 @@ execution. Treat scalar registries as immutable while reusing a plan.
 - Mutation root fields run serially and stop as the spec allows.
 - No `execute` middleware and no per-field instrumentation hook. Hosts and
   the runner wrap whole phases (LLP 0005).
+- An explicitly registered resolver for a field on an introspection type
+  takes precedence over that field's default introspection data resolver.
+  Root meta-fields keep their built-in resolution.
 - Abstract type resolution may be asynchronous.
 - Error propagation is a strategy in the plan (RFC #1163 room). Decided: errors
   under an already-nulled position are always dropped (RFC #1184). There is

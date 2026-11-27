@@ -45,7 +45,10 @@ consumer does not look, there is no view.
   onto execution; gqqql's own schema and `execute` stay free of middleware.
   The shim shares its built-in introspection type views across schemas.
   Yoga's default executor compares those views by identity when matching
-  introspection fragments.
+  introspection fragments. On the native execution path, the shim registers
+  resolvers for introspection fields when the document requests introspection.
+  This lets Envelop's wrappers observe those fields through the same resolver
+  interface as user-defined fields.
 - Errors: `GraphQLError` views over error records. `locations` is set only
   for parser errors (from the recorded offset, computed when read) and is
   `undefined` otherwise, which `GraphQLError` already allows; yoga's and

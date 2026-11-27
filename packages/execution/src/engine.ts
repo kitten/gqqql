@@ -332,7 +332,9 @@ export class Engine<Context> {
       return;
     }
 
-    const resolve = (coordinates && lookup(this.options.resolvers, coordinates)) || this.options.fallbackResolver || defaultField;
+    const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
+    const resolve = explicit ?? (coordinates && !field.parentType.name.startsWith('__')
+      ? this.options.fallbackResolver ?? defaultField : undefined);
     const valueArgs = args.value;
     for (let i = 0; i < positions.length; i++) {
       const position = positions[i];
@@ -340,8 +342,8 @@ export class Engine<Context> {
       const signals: SignalScope[] = [];
       const access = this.resolverField(field, valueArgs, [position], signals);
       try {
-        const value = field.name.startsWith('__') || field.parentType.name.startsWith('__') ?
-          this.metaField(field, parents[i], valueArgs) : resolve(parents[i], valueArgs, this.context, access);
+        const value = resolve ? resolve(parents[i], valueArgs, this.context, access)
+          : this.metaField(field, parents[i], valueArgs);
         this.settle(value, [position], value => {
           this.releaseSignals(signals);
           this.complete(field.definition.type, position, value, field, access);

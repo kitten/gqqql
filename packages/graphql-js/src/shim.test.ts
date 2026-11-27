@@ -33,6 +33,23 @@ test('resolves through wrappers with lazy field info and original request contex
   expect(resolve).toHaveBeenCalledTimes(1);
 });
 
+test('honors wrappers on introspection fields without intercepting meta-fields', () => {
+  const schema = buildSchema('type Query { value: String }');
+  const type = schema.getType('__Schema') as GraphQLObjectType;
+  const field = type.getFields().queryType;
+  const original = field.resolve!;
+  const wrapper = vi.fn((...args: Parameters<typeof original>) => original(...args));
+  field.resolve = wrapper;
+  try {
+    expect(executeSync({ schema, document: parse('{ __schema { root: queryType { name } } }') }))
+      .toEqual({ data: { __schema: { root: { name: 'Query' } } } });
+    expect(wrapper).toHaveBeenCalledTimes(1);
+    expect(responsePathAsArray(wrapper.mock.calls[0][3].path)).toEqual(['__schema', 'root']);
+  } finally {
+    field.resolve = original;
+  }
+});
+
 test('wraps execution and syntax errors with native paths, causes and lazy source Locations', async () => {
   const schema = buildSchema('type Query { greeting: String }');
   const original = new Error('private message');

@@ -2,12 +2,13 @@
 import { Kind, type Field as NativeField } from '@gqqql/ast';
 import {
   execute as executeNative, executeIncrementally as executeNativeIncrementally, openSubscription, subscribe as subscribeNative,
-  type ExecutionRequest, type PromiseOrValue, type ResolverField,
+  type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
+import { visit, VisitFlow } from '@gqqql/visitor';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
-  getOperationAST, toNativeDocument, type DocumentNode,
+  getOperationAST, toNativeDocument, type DocumentNode, type NativeDocument,
   type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
 } from './language/index';
 import { viewNativeNode } from './language/conversion';
@@ -173,6 +174,26 @@ interface Adapted {
   readonly finish: () => void;
 }
 
+const introspectionDocuments = new WeakMap<NativeDocument, boolean>();
+function usesIntrospection(document: NativeDocument): boolean {
+  const cached = introspectionDocuments.get(document);
+  if (cached !== undefined) return cached;
+  let found = false;
+  for (const definition of document.definitions) {
+    if (definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment) continue;
+    visit(definition.selectionSet, { enter(node) {
+      if (node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {
+        found = true;
+        return VisitFlow.Break;
+      }
+      return VisitFlow.Next;
+    } });
+    if (found) break;
+  }
+  introspectionDocuments.set(document, found);
+  return found;
+}
+
 function adapt(args: ExecutionArgs): Adapted {
   const { schema, document, contextValue, rootValue, variableValues } = args;
   const nativeSchema = toNativeSchema(schema);
@@ -241,7 +262,13 @@ function adapt(args: ExecutionArgs): Adapted {
 
   const abstractResolvers: Record<string, NonNullable<ExecutionRequest['abstractResolvers']>[string]> =
     Object.create(null);
+  const introspectionResolvers: Record<string, FieldResolver> | undefined =
+    usesIntrospection(nativeDocument) ? Object.create(null) : undefined;
+  const resolveField: FieldResolver = (source, args, context, field) => resolve(source, args, context, field, false);
   for (const native of nativeSchema.types.values()) {
+    if (introspectionResolvers && native.kind === Kind.ObjectType && native.name.startsWith('__')) {
+      for (const field of native.fields) introspectionResolvers[native.name + '.' + field.name] = resolveField;
+    }
     if (native.kind !== Kind.InterfaceType && native.kind !== Kind.UnionType) continue;
     abstractResolvers[native.name] = (value, context, field) => {
       const type = schema.getType(native.name) as GraphQLAbstractType;
@@ -267,7 +294,8 @@ function adapt(args: ExecutionArgs): Adapted {
       schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
       root: rootValue, context: contextValue, variables: variableValues ?? undefined,
       scalars: scalarHooks(schema), signal: args.abortSignal ?? undefined,
-      fallbackResolver: (source, args, context, field) => resolve(source, args, context, field, false),
+      resolvers: introspectionResolvers,
+      fallbackResolver: resolveField,
       fallbackSubscribeResolver: (source, args, context, field) => resolve(source, args, context, field, true),
       abstractResolvers,
     },
