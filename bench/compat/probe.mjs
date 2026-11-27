@@ -69,6 +69,11 @@ async function probe(name, run) {
   }
 }
 
+await probe('GraphQL Tools document compaction contract', () => {
+  const source = 'query Greeting { # ignored\n greeting, __typename }';
+  assert.equal(graphql.stripIgnoredCharacters(source), 'query Greeting{greeting __typename}');
+});
+
 await probe('Yoga Fetch introspection with its default engine', async () => {
   const { createYoga } = await import('graphql-yoga');
   const yoga = createYoga({ schema: graphql.buildSchema('type Query { greeting: String }'), logging: false });

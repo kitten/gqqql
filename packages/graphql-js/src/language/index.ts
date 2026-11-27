@@ -1,7 +1,11 @@
+import { Kind as NativeKind } from '@gqqql/ast';
 import { print as printNative } from '@gqqql/printer';
 import type { ASTNode, DocumentNode, OperationDefinitionNode } from './ast';
 import { toNativeNode } from './conversion';
 import { Kind } from './kinds';
+import { isPunctuatorTokenKind, Lexer } from './lexer';
+import { Source } from './source';
+import { TokenKind } from './tokenKind';
 
 export * from './ast';
 export { fromNativeDocument, fromNativeNode, isNode, QueryDocumentKeys, toNativeDocument, toNativeNode } from './conversion';
@@ -19,6 +23,26 @@ export * from './visitor';
 export function print(node: ASTNode): string {
   const native = toNativeNode(node);
   return typeof native === 'string' ? native : printNative(native);
+}
+
+export function stripIgnoredCharacters(source: string | Source): string {
+  const input = typeof source === 'string' ? new Source(source) : source;
+  const lexer = new Lexer(input);
+  let compact = '';
+  let previousIsValue = false;
+  for (let token = lexer.advance(); token.kind !== TokenKind.EOF; token = lexer.advance()) {
+    const isValue = !isPunctuatorTokenKind(token.kind);
+    if (previousIsValue && (isValue || token.kind === TokenKind.SPREAD)) compact += ' ';
+    const raw = input.body.slice(token.start, token.end);
+    if (token.kind === TokenKind.BLOCK_STRING) {
+      const block = printNative({ kind: NativeKind.String, value: token.value!, block: true });
+      compact += block.startsWith('"""') ? block : raw;
+    } else {
+      compact += raw;
+    }
+    previousIsValue = isValue;
+  }
+  return compact;
 }
 
 export function getOperationAST(

@@ -4,10 +4,22 @@ import { describe, expect, it } from 'vitest';
 import {
   BREAK, fromNativeDocument, fromNativeNode, getOperationAST, Kind, Lexer, parse, parseConstValue,
   parseSchemaCoordinate, parseType, parseValue, print, Source, toNativeDocument, toNativeNode,
-  TokenKind, visit, visitInParallel,
+  stripIgnoredCharacters, TokenKind, visit, visitInParallel,
 } from './index';
 import { Parser } from './parser';
 import type { FragmentDefinitionNode } from './ast';
+
+it('compacts ignored tokens without merging lexical tokens or altering string values', () => {
+  const source = new Source('\uFEFF query Q { # comment\n value(items: [1, 2, "a # , b", "c"])\n ...F }\n' +
+    'fragment F on Query { field(value: """\n  first\n  second\n""") }');
+  const compact = stripIgnoredCharacters(source);
+  expect(compact).toBe('query Q{value(items:[1 2 "a # , b" "c"])...F}' +
+    'fragment F on Query{field(value:"""first\nsecond\n""")}');
+  expect(toNativeDocument(parse(compact))).toEqual(toNativeDocument(parse(source)));
+  expect(stripIgnoredCharacters(compact)).toBe(compact);
+  expect(() => stripIgnoredCharacters(new Source('1...F'))).toThrow('Invalid character after a numeric literal');
+  expect(stripIgnoredCharacters('1 ...F')).toBe('1 ...F');
+});
 
 describe('AST compatibility', () => {
   it('exposes stable location-free views and converts an edited tree', () => {

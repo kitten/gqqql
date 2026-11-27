@@ -64,7 +64,8 @@ consumer does not look, there is no view.
   added only when a tested consumer needs it (decided 2026-11-27, Q37).
 - Utilities in the consumers' surface (`buildClientSchema`, `getOperationAST`,
   `TypeInfo`, `valueFromAST` and others) are implemented here on top of
-  gqqql, not in lower packages.
+  gqqql, not in lower packages. GraphQL Tools' HTTP executor uses the shim's
+  `stripIgnoredCharacters` to compact request documents before forwarding them.
 
 Conversion cost is benchmarked on its own (LLP 0013).
 
