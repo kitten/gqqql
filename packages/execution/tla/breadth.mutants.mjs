@@ -1,6 +1,6 @@
 export default [
   {
-    name: 'launch a ready child while a shallower resolver is running',
+    name: 'launch a ready child before dispatching a shallower ready job',
     file: 'BreadthSchedule.tla',
     module: 'Breadth.tla',
     property: 'WaveOrder',

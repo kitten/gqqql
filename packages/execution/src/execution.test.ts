@@ -8,7 +8,7 @@ const schema = schemaFromSDL(parseSchema(`
   type Query { items: [Item], item: Item }
   type Mutation { first: Item, second: Boolean! }
   type Subscription { item: Item }
-  type Item { id: ID!, required: Boolean!, label(prefix: String = "!"): String, waiting: String }
+  type Item { id: ID!, required: Boolean!, label(prefix: String = "!"): String, waiting: String, nested: Item }
 `));
 
 function deferred<T>() {
@@ -48,6 +48,25 @@ it('batches synchronous lazy values and treats application objects as ordinary f
   });
   expect(result).toEqual({ data: { items: [{ id: '1', label: 'Item 1' }, { id: '2', label: 'Item 2' }] } });
   expect(load).toHaveBeenCalledExactlyOnceWith(['1', '2'], undefined, expect.any(AbortSignal));
+});
+
+it('keeps a reused selection in separate batches at different response depths', () => {
+  const item = (label: string) => ({ nested: { label } });
+  const batches: string[][] = [];
+  const result = execute({
+    schema,
+    document: parse('{ items { ...Labels } item { ...Labels } } fragment Labels on Item { nested { label } }'),
+    root: { items: [item('first'), item('second')], item: item('shallow') },
+    batchResolvers: { 'Item.label': (_field, parents) => {
+      const labels = parents.map(parent => (parent as { label: string }).label);
+      batches.push(labels);
+      return labels;
+    } },
+  });
+  expect(batches).toEqual([['shallow'], ['first', 'second']]);
+  expect(result).toEqual({
+    data: { items: [item('first'), item('second')], item: item('shallow') },
+  });
 });
 
 it('cancels pending work under a nulled item and keeps errors on live siblings', async () => {

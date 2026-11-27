@@ -11,7 +11,7 @@ ScheduleVars == <<running, waveOK, batchOK>>
 Depth(job) == Len(job.path)
 Peers(ready, job) == {p \in ready : p.plan = job.plan}
 AtFrontier(ready, job) ==
-  \A p \in ready \cup running : Depth(job) <= Depth(p)
+  \A p \in ready : Depth(job) <= Depth(p)
 
 Dispatch(ready, job) ==
   LET batch == Peers(ready, job) IN

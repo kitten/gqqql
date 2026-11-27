@@ -15,6 +15,7 @@ type Key = string | number;
 interface Position {
   readonly parent: Position | undefined;
   readonly key: Key;
+  readonly depth: number;
   readonly required: boolean;
   readonly set: (value: unknown) => void;
   dead: boolean;
@@ -66,7 +67,7 @@ function path(position: Position): Key[] {
 }
 
 function createPosition(parent: Position | undefined, key: Key, required: boolean, set: Position['set']): Position {
-  return { parent, key, required, set, dead: false };
+  return { parent, key, depth: parent ? parent.depth + 1 : 0, required, set, dead: false };
 }
 
 function isIterable(value: unknown): value is Iterable<unknown> {
@@ -79,7 +80,7 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
 }
 
 export class Engine<Context> {
-  private readonly queue = new Map<SelectionScope, Map<ObjectType, Work>>();
+  private readonly queue = new Map<number, Map<SelectionScope, Map<ObjectType, Work>>>();
   private readonly fields = new Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
   private readonly active = new Set<Pending>();
@@ -145,9 +146,13 @@ export class Engine<Context> {
 
   private drain(): ExecutionResult | undefined {
     while (this.queue.size || this.lazyQueue.size || this.canAdvanceMutation()) {
-      const work = [...this.queue.values()];
-      this.queue.clear();
-      for (const types of work) for (const record of types.values()) this.resolveRecord(record);
+      if (this.queue.size) {
+        let depth = Infinity;
+        for (const readyDepth of this.queue.keys()) if (readyDepth < depth) depth = readyDepth;
+        const wave = this.queue.get(depth)!;
+        this.queue.delete(depth);
+        for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
+      }
       if (this.lazyQueue.size) this.drainLoaders();
       if (!this.queue.size && !this.lazyQueue.size && this.canAdvanceMutation()) {
         const serial = this.serial!;
@@ -168,8 +173,11 @@ export class Engine<Context> {
   }
 
   private enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
-    let concrete = this.queue.get(scope);
-    if (!concrete) this.queue.set(scope, concrete = new Map());
+    const depth = target.position.depth;
+    let wave = this.queue.get(depth);
+    if (!wave) this.queue.set(depth, wave = new Map());
+    let concrete = wave.get(scope);
+    if (!concrete) wave.set(scope, concrete = new Map());
     let entry = concrete.get(type);
     if (!entry) concrete.set(type, entry = { scope, type, records: [] });
     entry.records.push(target);

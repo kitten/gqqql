@@ -1,18 +1,18 @@
 # Execution models
 
 These bounded models cover [LLP 0009](../../../llp/0009-execution.guide.md) and
-[LLP 0012](../../../llp/0012-tla-verification.guide.md) for the planned executor
-entry point in [src/index.ts](../src/index.ts). Incremental delivery belongs to
-LLP 0010.
+[LLP 0012](../../../llp/0012-tla-verification.guide.md) for the dispatch
+logic in [src/engine.ts](../src/engine.ts) and the subscription stream in
+[src/stream.ts](../src/stream.ts). Incremental delivery belongs to LLP 0010.
 
 ## Breadth scheduling and refinement
 
 `BreadthSchedule.tla` is shared by the two breadth drivers. A dispatch
-takes every ready job for its field plan. No deeper batch dispatches while
-shallower work is ready or running. The checker interleaves dispatches at the
-same depth and individual job settlements. The local `Breadth.tla` driver
-has two parents, each with one child, to exercise both batching and the wave
-barrier.
+takes every ready job for its field plan at the shallowest ready depth.
+Deeper work can dispatch while a shallower resolver awaits a result. The
+checker interleaves dispatches and individual job settlements. The local
+`Breadth.tla` driver has two parents, each with one child, and an
+independent sibling to exercise both batching and depth priority.
 
 `BreadthConformance.tla` drives the same scheduler with all 27 execution
 fixtures from the installed graphql-tla 0.1.0 package, matching repository
@@ -49,7 +49,7 @@ temporary directory. Optional fixture names restrict baseline checks. The
 bridge always checks the two scheduler mutants on `lists` and an omitted
 response error on `leaves`. Each mutant must fail its individual property
 and pass with the other properties enabled. With tla-ts 0.0.10, the 27
-fixture runs visited 9,128 distinct states in total, with 1,670 for `lists`,
+fixture runs visited 13,225 distinct states in total, with 3,647 for `lists`,
 the largest run.
 
 ## Cancellation and iterator return

@@ -6,12 +6,13 @@ VARIABLE done
 Vars == <<ScheduleVars, done>>
 
 Parents == {[path |-> <<i>>, plan |-> "parent"] : i \in 1..2}
+Sibling == [path |-> <<3>>, plan |-> "sibling"]
 Children == {[path |-> Append(p.path, "leaf"), plan |-> "leaf"] : p \in Parents}
-Jobs == Parents \cup Children
+Jobs == Parents \cup Children \cup {Sibling}
 
 Ready ==
   {job \in Jobs \ (done \cup running) :
-    job \in Parents \/ \E p \in done : job.path = Append(p.path, "leaf")}
+    job \in Parents \cup {Sibling} \/ \E p \in done : job.path = Append(p.path, "leaf")}
 
 Init == ScheduleInit /\ done = {}
 Next ==
