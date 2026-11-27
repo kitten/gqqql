@@ -34,6 +34,26 @@ ahead on all four workloads. Median, p75, and p99 improved on all four.
 GC time on many small operations rose from 2.42 to 2.72 ms, and sampled
 allocation on introspection rose from 116.49 to 117.16 MiB.
 
+## LLP 0008 parser follow-up
+
+The name-scanner lookahead change was tested before integration as
+`804e99f` against `1a25c23` on the Apple M3 Ultra running Node 22.23.5.
+Six same-session Vitest 4.1.12 runs covered every ordering of the base,
+candidate, and graphql.web 1.3.4 built ESM entry points. Each case used
+400 ms warmup and 850 ms measurement. The table gives median throughput
+as a share of the graphql.web control from each run.
+
+| Workload | Base | Candidate | Change |
+|---|---:|---:|---:|
+| Kitchen sink | 84.61% | 88.77% | +4.16 percentage points |
+| Introspection | 97.66% | 104.47% | +6.81 percentage points |
+| Order dashboard | 92.38% | 99.92% | +7.53 percentage points |
+| Many small operations | 88.89% | 99.84% | +10.94 percentage points |
+
+The normalized result improved in all six runs on all four workloads.
+Kitchen-sink parsing still trailed the control by 11.23%. The nearly even
+dashboard and small-operation results do not establish a throughput lead.
+
 ## Initial comparison
 
 | Phase | Workload | Implementation | Ops/s | Median µs | p75 µs | p99 µs | Samples | GC ms | Sampled MiB |
