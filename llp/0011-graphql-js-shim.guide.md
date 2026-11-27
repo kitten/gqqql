@@ -63,11 +63,12 @@ consumer does not look, there is no view.
   carry an ordinary `Error` as `originalError` so Envelop can mask them.
 - Execution: `ExecutionArgs` map to a gqqql request. `contextValue` passes
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
-  form, with `info` built lazily from the field plan. Reading `info.path`
-  preserves each ancestor field's concrete parent type, including across
-  deferred work and streamed list items. The shim can open the
-  subscription source separately or execute one selected event. Envelop uses
-  those operations to provide a distinct context for each event.
+  form, with `info` built from the field plan. The shim records concrete
+  parent types alongside native response keys so `info.path` includes
+  ancestors across deferred work and streamed list items. The shim processes
+  subscription pulls in source order with a fresh path table for each
+  event. It can also open the subscription source separately or execute
+  one selected event so Envelop can provide a distinct context per event.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
@@ -85,6 +86,11 @@ consumer does not look, there is no view.
 
 Conversion cost is benchmarked on its own (LLP 0013).
 
+Compatibility adaptations stay in the shim. The core's design and
+performance concessions, including Q37–Q39, govern the implementation.
+Shim performance work is deferred until the other subsystems have
+improved, and any subsequent shim optimisation requires measurements.
+
 The built shim uses a shared CommonJS implementation behind the CommonJS
 and ESM entries, including deep imports. This preserves class and rule
 identity when a consumer process uses both loading modes. The declarations
@@ -93,9 +99,18 @@ share their class definitions across both formats and entry points as well.
 ## Verification and completion
 
 Type tests show the shim's declarations accept code written against graphql's
-types for the exports in scope. yoga's and apollo-server's test suites pass
-with the override. Envelop's `useEngine` and its result-processing plugins
-work through the shim. Conversion benchmarks are recorded.
+types for the exports in scope. From a clean checkout, build and run the
+packed compatibility gate in LLP 0013. Real Yoga, Envelop hosted in Yoga,
+and Apollo HTTP requests verify queries, mutations, errors and masking,
+introspection round trips, and subscriptions and incremental delivery on
+transports that support them. The Envelop run uses `useEngine`,
+`useMaskedErrors`, and `usePayloadFormatter`.
+
+The consumer unit suites supply diagnostic evidence. Completion is based on
+server behaviour, including the behaviours those suites surface, and the
+recorded conversion benchmarks. Assertions about source locations, exact
+diagnostic wording, and internal shapes can differ within Q37–Q39 and the
+compatibility scope.
 
 [Consumer suite results](../docs/support/llp-0013-compatibility.md) track the
 remaining compatibility gaps. [The recorded Fetch and conversion

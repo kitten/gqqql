@@ -78,7 +78,9 @@ mkdirSync(join(fixture, 'bench'));
 for (const file of ['runner.bench.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
   copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
 }
-copyFileSync(join(root, 'bench/compat/probe.mjs'), join(fixture, 'probe.mjs'));
+for (const file of ['probe.mjs', 'server-requests.mjs']) {
+  copyFileSync(join(root, 'bench/compat', file), join(fixture, file));
+}
 if (mode === 'shim') {
   copyFileSync(join(root, 'bench/compat/probe-types.mts.fixture'), join(fixture, 'probe-types.mts'));
 }

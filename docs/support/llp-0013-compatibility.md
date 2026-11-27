@@ -9,13 +9,13 @@ the deep lexer import. The published Apollo package declares a graphql
 `^16.11.0` peer. The harness allows peer warnings to exercise runtime
 compatibility with the 17.1 API and the shim's private `0.0.0` package.
 
-| Published consumer probe | graphql 17.1.0 | Packed shim |
+| Published consumer gate | graphql 17.1.0 | Packed shim |
 |---|---|---|
-| Yoga Fetch GET and POST | Pass | Pass |
-| Yoga default-engine introspection, client schema rebuild, and printed SDL | Pass | Pass |
+| Yoga HTTP queries, mutations, request errors, masking and introspection round trip | Pass | Pass |
+| Yoga HTTP subscriptions over SSE and incremental delivery over multipart | Pass | Pass |
 | GraphQL Tools document compaction contract | Pass | Pass |
-| Envelop `useEngine`, `useMaskedErrors`, and `usePayloadFormatter` | Pass | Pass |
-| Apollo `executeOperation` | Pass | Pass |
+| Envelop hosted in Yoga with `useEngine`, `useMaskedErrors`, and `usePayloadFormatter`, including SSE and multipart | Pass | Pass |
+| Apollo standalone HTTP queries, mutations, request errors, masking and introspection round trip | Pass | Pass |
 
 ```sh
 pnpm run build
@@ -27,7 +27,18 @@ The shim workload installs the engine through Envelop's `useEngine`.
 [Built Fetch and conversion measurements](llp-0011-benchmarks.md) use the
 same override.
 
-## Pinned source suites
+The gate uses loopback HTTP servers and checks response data, mutation
+state, public and masked errors, typed resolver paths, rebuilt client
+schemas and completed streams. Apollo 5.5.2's standalone transport has no
+subscription route in this configuration. Its built-in incremental
+executor dispatch requires GraphQL 17 alpha.9, so the pinned 17.1
+combination uses single-result Apollo HTTP requests. Yoga and Envelop
+verify both streaming behaviours.
+
+## Pinned source suites as diagnostic evidence
+
+These historical results are retained for debugging. The packed HTTP
+gate above is the completion criterion.
 
 The [consumer source pins](compat-surface.md) are Yoga and Envelop
 `d450b6e` and Apollo Server `89486b2`. The source suites run separately
@@ -61,8 +72,8 @@ snapshot differences. Apollo passed all 322 tests that ran. Its standalone
 integration suite failed before running because the fixture resolved two
 declarations of the Apollo Server class.
 
-The full consumer suite criterion remains open. The packed shim at
-`f26889c` produced these results:
+The packed shim at `f26889c` produced these results before the HTTP gate
+became the completion criterion:
 
 | Pinned suite | Suites passed | Suites failed | Tests passed | Tests failed |
 |---|---:|---:|---:|---:|

@@ -17,7 +17,7 @@ override without publishing it.
 | Incremental delivery | `experimentalExecuteIncrementally` adapts the current payload format. |
 | Export and module identity | Supported imports are explicit. ESM and CommonJS entries share the same implementation and class identities. |
 
-Run the local compatibility fixture from the repository root.
+Run the packed HTTP compatibility gate from a clean checkout.
 
 ```sh
 pnpm run build

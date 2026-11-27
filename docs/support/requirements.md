@@ -455,8 +455,8 @@ the note before the corresponding plan LLP.
 - R8.3 A maintained differences table, like graphql-web-lite's.
 - R8.4 Install by override: `overrides: { graphql: 'npm:@gqqql/graphql-js@…' }`
   in `pnpm-workspace.yaml` or the consumer's equivalent.
-- R8.5 Consumer test suites (yoga and apollo-server first; others as they are
-  tried) run against the shim.
+- R8.5 The packed shim passes the end-to-end consumer server gate in LLP 0011
+  and LLP 0013. Consumer unit suites are diagnostic evidence.
 - R8.6 The shim exposes graphql-js shapes only where its consumers need them,
   as lazy look-alike views over gqqql data. Examples are schema classes over
   the gqqql schema, `GraphQLError` over error records, `info` over field

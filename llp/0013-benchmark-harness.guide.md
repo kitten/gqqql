@@ -198,15 +198,20 @@ pnpm --filter ./bench run compat shim
 The harness prints the fixture directory and leaves its lockfile and
 tarballs available for reruns. It checks the real ESM and CommonJS
 resolutions from installed packages that declare a GraphQL dependency or
-peer, runs Envelop and Apollo smoke probes, then runs the original Yoga
-GET and POST workloads with the recording config. Compare baseline and shim
+peer, runs real HTTP requests against Yoga, Envelop hosted in Yoga, and
+Apollo, then runs the original Yoga GET and POST workloads with the
+recording config. The HTTP checks cover queries, mutations, errors and
+masking, introspection round trips, subscriptions over SSE, and incremental
+delivery over multipart where supported. Apollo's standalone HTTP server
+with the 17.1 API runs the single-result checks. Compare baseline and shim
 results only after both pass the same preflight. The fixture reports peer
 mismatches without failing installation so the probes can exercise Apollo
 Server 5.5.2 with the shared GraphQL package. `pnpm --dir "$fixture" peers check`
 reports the peer contract independently of runtime results.
 
 [The compatibility snapshot](../docs/support/llp-0013-compatibility.md)
-records smoke probes and results from the pinned source suites.
+records the end-to-end gate and historical diagnostic runs of the pinned
+source suites.
 
 The shim benchmark covers AST round trips, schema wrapping, GraphQLError
 construction and formatting, and resolver info. The cases check shapes
@@ -219,6 +224,16 @@ GQQQL_BENCH_FULL=1 pnpm --filter ./bench run compat shim
 
 [Built entry point measurements](../docs/support/llp-0011-benchmarks.md)
 record both Fetch workloads and the boundary cases.
+
+### Deferred shim performance
+
+The measured Yoga shim gap is 41.7k GET and 21.3k POST operations per
+second versus 62.6k and 29.0k with graphql-js. Likely contributors are
+schema and document adaptation, resolver-info and error wrapping, and
+dispatch through Envelop's engine adapter. The workloads do not isolate
+their individual costs. Address shim performance after improving every
+other subsystem. Measure any future gain against both built entry points
+and keep the core design and correctness constraints.
 
 ## Steps
 
