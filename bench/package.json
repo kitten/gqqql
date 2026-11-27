@@ -11,7 +11,9 @@
   },
   "devDependencies": {
     "@0no-co/graphql.web": "1.3.4",
+    "@envelop/core": "6.0.1",
     "@gqqql/execution": "workspace:*",
+    "@gqqql/graphql-js": "workspace:*",
     "@gqqql/printer": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
     "@gqqql/response": "workspace:*",

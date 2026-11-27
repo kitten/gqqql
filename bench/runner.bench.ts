@@ -54,14 +54,18 @@ const workloads = [
 
 type Handler = (request: Request) => Response | Promise<Response>;
 
+const shim = process.env.GQQQL_BENCH_SHIM === '1'
+  ? (await import('@envelop/core')).useEngine(await import('graphql'))
+  : undefined;
 const yoga = createYoga({
   schema: createSchema({ typeDefs: sdl, resolvers: { Query: { greeting, items: selectItems } } }),
   fetchAPI: { Request, Response, Headers, ReadableStream, TransformStream },
   logging: false,
+  ...(shim && { plugins: [shim] }),
 });
 
 const handlers: { name: string; handle: Handler }[] = [
-  { name: 'Yoga', handle: request => yoga.fetch(request) },
+  { name: shim ? 'Yoga + shim' : 'Yoga', handle: request => yoga.fetch(request) },
 ];
 
 if (process.env.GQQQL_BENCH_YOGA_ONLY !== '1') {

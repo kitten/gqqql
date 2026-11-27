@@ -199,9 +199,15 @@ importers:
       '@0no-co/graphql.web':
         specifier: 1.3.4
         version: 1.3.4(graphql@17.1.0)
+      '@envelop/core':
+        specifier: 6.0.1
+        version: 6.0.1
       '@gqqql/execution':
         specifier: workspace:*
         version: link:../packages/execution
+      '@gqqql/graphql-js':
+        specifier: workspace:*
+        version: link:../packages/graphql-js
       '@gqqql/printer':
         specifier: workspace:*
         version: link:../packages/printer
@@ -278,10 +284,47 @@ importers:
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/graphql-js:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@gqqql/execution':
+        specifier: workspace:*
+        version: link:../execution
+      '@gqqql/printer':
+        specifier: workspace:*
+        version: link:../printer
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
+      '@gqqql/response':
+        specifier: workspace:*
+        version: link:../response
+      '@gqqql/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../schema-parser
+      '@gqqql/validation':
+        specifier: workspace:*
+        version: link:../validation
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../values
+      '@gqqql/visitor':
+        specifier: workspace:*
+        version: link:../visitor
     devDependencies:
       graphql:
         specifier: 17.1.0
         version: 17.1.0
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/jit: {}
 

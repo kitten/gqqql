@@ -49,6 +49,13 @@ function check(name, resolveFrom) {
 for (const name of packages) check(name, import.meta.url);
 
 const graphql = await import('graphql');
+if (expected === '@gqqql/graphql-js') {
+  const commonJS = require('graphql');
+  assert.equal(graphql.GraphQLError, commonJS.GraphQLError);
+  assert.equal(graphql.GraphQLSchema, commonJS.GraphQLSchema);
+  assert.equal((await import('graphql/language/lexer.js')).Lexer, graphql.Lexer);
+  assert.equal(require('graphql/language/lexer').Lexer, graphql.Lexer);
+}
 const required = ['buildSchema', 'execute', 'GraphQLError', 'parse', 'validate'];
 const missing = required.filter(name => !(name in graphql));
 
@@ -64,7 +71,7 @@ async function probe(name, run) {
 
 await probe('Yoga ESM import', () => import('graphql-yoga'));
 await probe('Envelop useEngine and useMaskedErrors', async () => {
-  const { createDefaultMaskError, envelop, useEngine, useMaskedErrors } = await import('@envelop/core');
+  const { createDefaultMaskError, envelop, useEngine, useMaskedErrors, usePayloadFormatter } = await import('@envelop/core');
   assert.equal(missing.length, 0, 'Missing Envelop workload exports: ' + missing.join(', '));
   const schema = graphql.buildSchema('type Query { greeting: String }');
   const mask = createDefaultMaskError(false);
@@ -74,7 +81,7 @@ await probe('Envelop useEngine and useMaskedErrors', async () => {
         assert(error instanceof graphql.GraphQLError);
         return mask(error, message);
       },
-    })],
+    }), usePayloadFormatter(result => ({ ...result, extensions: { formatted: true } }))],
   })({});
   const document = engine.parse('{ greeting }');
   assert.deepEqual(engine.validate(schema, document), []);
@@ -84,6 +91,7 @@ await probe('Envelop useEngine and useMaskedErrors', async () => {
   });
   assert.equal(result.data?.greeting, null);
   assert.equal(result.errors?.[0]?.message, 'Unexpected error.');
+  assert.deepEqual(result.extensions, { formatted: true });
   assert.deepEqual(result.errors[0].toJSON(), { message: 'Unexpected error.', extensions: undefined });
 });
 await probe('Apollo executeOperation', async () => {

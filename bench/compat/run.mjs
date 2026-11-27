@@ -22,7 +22,7 @@ function run(command, args, cwd = fixture, env = process.env) {
 }
 
 const dependencies = {
-  '@apollo/server': '4.13.0',
+  '@apollo/server': '5.5.2',
   '@envelop/core': '6.0.1',
   graphql: bench.graphql,
   'graphql-yoga': bench['graphql-yoga'],
@@ -85,6 +85,6 @@ const probes = run(process.execPath, ['--experimental-import-meta-resolve', 'pro
 const yoga = run('pnpm', [
   'exec', 'vitest', 'bench', '--run', '--no-file-parallelism',
   '--config', 'bench/vitest.record.config.ts', 'runner.bench.ts',
-], fixture, { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1' });
+], fixture, { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1', GQQQL_BENCH_SHIM: mode === 'shim' ? '1' : '0' });
 
 process.exitCode = probes || yoga;
