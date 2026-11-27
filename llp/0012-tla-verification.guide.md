@@ -57,6 +57,7 @@ The LLP 0001 skeleton probes the adapter handshake even with no claimed
 areas. The spec runner discovers package models and checks committed generated
 artifacts against tla-ts output before model checking. Each mutant runs with
 only its named property enabled in a temporary copy of its model directory.
+A second run with the remaining properties enabled confirms they pass.
 
 ## Verification and completion
 

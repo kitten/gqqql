@@ -115,6 +115,16 @@ async function checkDirectory(directory) {
         if (result.status === 0 || !match || (violated && violated !== mutant.property)) {
           throw new Error(`${mutant.name}: ${mutant.property} did not catch the mutant\n${result.output}`);
         }
+        if (properties.size > 1) {
+          const others = [...properties]
+            .filter(([name]) => name !== mutant.property)
+            .map(([name, directive]) => `${directive} ${name}`);
+          writeFileSync(join(scratch, 'Mutant.cfg'), [...rest, ...others].join('\n') + '\n');
+          const control = await runChecker(['-workers', '1', '-config', 'Mutant.cfg', model.module], { cwd: scratch });
+          if (control.status !== 0 || !control.output.includes('No error has been found')) {
+            throw new Error(`${mutant.name}: checks without ${mutant.property} failed\n${control.output}`);
+          }
+        }
         caught.add(mutant.property);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
