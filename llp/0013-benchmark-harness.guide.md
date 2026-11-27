@@ -48,6 +48,37 @@ competition for CPU between parse and print. Use
 `GQQQL_BENCH_BASELINES_ONLY=1 pnpm run bench` to smoke-test the baselines on
 a checkout before the native parser and printer are present.
 
+## Recording LLP 0006 results
+
+Build the workspace packages first. Vitest times source entry points, and
+the standalone Node runner uses the built entry points. Run the same build
+procedure before each recording.
+
+```sh
+pnpm run build
+pnpm --filter ./bench run bench:record local-session /tmp/before.json
+pnpm --filter ./bench run bench:record local-session /tmp/after.json
+pnpm --filter ./bench run bench:compare /tmp/before.json /tmp/after.json
+```
+
+Choose a new session label each time you set up a comparison. Keep the same
+machine, power settings and Node configuration within a session. Power
+settings come from `pmset -g` on macOS, or from `GQQQL_BENCH_POWER` when set.
+The report contains the commit and checkout status, dependency declarations,
+fixture digest, machine details, and per-case throughput, median, p75, p99,
+and sample count.
+
+[The GC runner](../bench/gc.mjs) uses a fixed warmup and iteration count for
+each case. It forces a collection before measuring natural GC events and their
+total duration. A separate pass uses V8 heap allocation sampling with
+retention of samples for collected objects enabled. Sampled bytes cover
+JavaScript heap allocations over the fixed iteration count and exclude native
+allocations. Reported throughput comes from the unprofiled Vitest run.
+
+[The comparison script](../bench/results.mjs) checks the session, machine
+configuration, dependency declarations, fixture digest, GC settings and case
+set. It reports deltas for every case, including regressions.
+
 ## Steps
 
 1. Baselines as devDependencies of `bench/` only.

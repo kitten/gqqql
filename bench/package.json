@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bench": "vitest bench --run --root .. --no-file-parallelism"
+    "bench": "vitest bench --run --root .. --no-file-parallelism",
+    "bench:gc": "node --expose-gc gc.mjs",
+    "bench:record": "node results.mjs record",
+    "bench:compare": "node results.mjs compare"
   },
   "devDependencies": {
     "@0no-co/graphql.web": "1.3.4",
