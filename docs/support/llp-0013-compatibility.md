@@ -53,17 +53,18 @@ pnpm exec jest --config packages/server/jest.config.js --runInBand --forceExit
 ```
 
 The full consumer suite criterion remains open. The packed shim at
-`fe97beb` produced these results:
+`a86c5cb` produced these results:
 
 | Pinned suite | Suites passed | Suites failed | Tests passed | Tests failed |
 |---|---:|---:|---:|---:|
-| Yoga and Envelop | 82 | 33 | 1,201 | 144 |
+| Yoga and Envelop | 82 | 33 | 1,203 | 142 |
 | Apollo Server | 22 | 9 | 190 | 13 |
 
-Apollo's source build completed. Yoga's per-subscription-event context
-suite passed. Compared with the `3afdd9f` run, there are 12 fewer failing
-Yoga and Envelop tests and nine fewer failing Apollo tests. The full
-runs still report these issues:
+Apollo's source build completed. Envelop's `on-resolve` suite and the
+response-cache introspection cases passed, as did Yoga's
+per-subscription-event context suite. Compared with the `3afdd9f` run,
+there are 14 fewer failing Yoga and Envelop tests and nine fewer failing
+Apollo tests. The full runs still report these issues:
 
 - Apollo's document store tests require an AST `loc` and inline trace tests
   require field error locations. The shim's AST and native error views
@@ -72,9 +73,8 @@ runs still report these issues:
   source excerpts, and extension objects that omit gqqql's schema
   coordinates. The published masking and formatting probes pass with
   gqqql's error shapes.
-- Some Envelop plugins assume editable output from `parse` or call resolver
-  wrappers on introspection fields. The shim's parsed views are
-  read-only and its introspection execution uses the native meta-fields.
+- Some Envelop plugins assume editable output from `parse`. The shim's
+  parsed views are read-only.
 - The source suites also report unresolved deep imports in Federation and
   Apollo Server 3, and failures in third-party JIT and incremental-delivery
   plugins.
