@@ -117,3 +117,20 @@ test.each([
   expect(print({ kind: Kind.SelectionSet, selections: [field(string(value, true))] }))
     .toBe('{\n  f(arg: ' + expected + ')\n}');
 });
+
+test('keeps query explicit when shorthand would start the preceding SDL body', () => {
+  const bodylessType = {
+    kind: Kind.ObjectType, name: 'T', description: null, extension: false,
+    interfaces: [], directives: [], fields: [],
+  } as const;
+  const scalar = {
+    kind: Kind.ScalarType, name: 'S', description: null, extension: false, directives: [],
+  } as const;
+  const query = {
+    kind: Kind.Operation, operation: 'query', name: null, description: null,
+    variables: [], directives: [], selectionSet: emptySet,
+  } as const;
+
+  expect(print({ kind: Kind.Document, definitions: [bodylessType, query, scalar, query] }))
+    .toBe('type T\n\nquery {}\n\nscalar S\n\n{}');
+});

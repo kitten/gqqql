@@ -1,5 +1,5 @@
 import { Kind } from '@gqqql/ast';
-import type { Directive, Node, StringValue } from '@gqqql/ast';
+import type { Directive, Document, ExecutableDefinition, Node, Operation, StringValue, TypeSystemDefinition } from '@gqqql/ast';
 
 /** Print an executable node, type-system node, or schema coordinate. */
 export function print(node: Node): string {
@@ -69,20 +69,48 @@ function printString(node: StringValue, indent: string): string {
   return blockDelimiter + start + escaped.replaceAll('\n', newline) + newline + blockDelimiter;
 }
 
+function needsExplicitQuery(node: ExecutableDefinition | TypeSystemDefinition | undefined): boolean {
+  switch (node?.kind) {
+    case Kind.Schema: return !node.operations.length;
+    case Kind.ObjectType:
+    case Kind.InterfaceType:
+    case Kind.InputObjectType: return !node.fields.length;
+    case Kind.EnumType: return !node.values.length;
+    default: return false;
+  }
+}
+
+function renderDocument(document: Document<ExecutableDefinition | TypeSystemDefinition>, indent: string): string {
+  const definitions = document.definitions;
+  let text = '';
+  for (let i = 0; i < definitions.length; i++) {
+    if (i) text += '\n\n';
+    const definition = definitions[i];
+    text += definition.kind === Kind.Operation && needsExplicitQuery(definitions[i - 1])
+      ? renderOperation(definition, indent, true)
+      : render(definition, indent);
+  }
+  return text;
+}
+
+function renderOperation(node: Operation, indent: string, explicit = false): string {
+  if (!explicit && node.operation === 'query' && node.name === null && node.description === null &&
+      !node.variables.length && !node.directives.length) {
+    return render(node.selectionSet, indent);
+  }
+  return description(node.description, indent) + node.operation +
+    (node.name === null ? '' : ' ' + node.name) + parens(node.variables, indent) +
+    directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+}
+
 function render(node: Node, indent: string): string {
   switch (node.kind) {
     case Kind.Document:
+      return renderDocument(node, indent);
     case Kind.SchemaDocument:
       return join(node.definitions, '\n\n', indent);
-    case Kind.Operation: {
-      if (node.operation === 'query' && node.name === null && node.description === null &&
-          !node.variables.length && !node.directives.length) {
-        return render(node.selectionSet, indent);
-      }
-      return description(node.description, indent) + node.operation +
-        (node.name === null ? '' : ' ' + node.name) + parens(node.variables, indent) +
-        directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
-    }
+    case Kind.Operation:
+      return renderOperation(node, indent);
     case Kind.Fragment:
       return description(node.description, indent) + 'fragment ' + node.name +
         parens(node.variables, indent) + ' on ' + node.typeCondition +

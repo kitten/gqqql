@@ -47,9 +47,9 @@ export type Kind = (typeof Kind)[keyof typeof Kind];
 export type OperationKind = 'query' | 'mutation' | 'subscription';
 export const EMPTY: readonly never[] = Object.freeze([]);
 
-export interface Document {
+export interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition> {
   readonly kind: typeof Kind.Document;
-  readonly definitions: readonly ExecutableDefinition[];
+  readonly definitions: readonly Definition[];
 }
 
 export type ExecutableDefinition = Operation | Fragment;
@@ -277,7 +277,7 @@ export interface DirectiveDefinition extends TypeDefinition {
 export type TypeSystemDefinition = SchemaDefinition | ScalarType | ObjectType | InterfaceType |
   UnionType | EnumType | InputObjectType | DirectiveDefinition;
 
-export type Node = Document | ExecutableDefinition | VariableDefinition | SelectionSet | Selection |
+export type Node = Document<ExecutableDefinition | TypeSystemDefinition> | ExecutableDefinition | VariableDefinition | SelectionSet | Selection |
   Argument | Directive | Value | ObjectField | TypeRef | SchemaCoordinate | SchemaDocument |
   TypeSystemDefinition | RootOperation | FieldDefinition | InputValueDefinition | EnumValueDefinition;
 
