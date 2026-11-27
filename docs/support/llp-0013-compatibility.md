@@ -18,6 +18,7 @@ compatibility with the 17.1 API and the shim's private `0.0.0` package.
 | Apollo standalone HTTP queries, mutations, request errors, masking and introspection round trip | Pass | Pass |
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm run build
 pnpm --filter ./bench run compat baseline
 pnpm --filter ./bench run compat shim
@@ -26,6 +27,10 @@ pnpm --filter ./bench run compat shim
 The shim workload installs the engine through Envelop's `useEngine`.
 [Built Fetch and conversion measurements](llp-0011-benchmarks.md) use the
 same override.
+
+Both packed harness modes passed from a clean checkout at `a9388ab`,
+along with the repository tests, type checks, conformance kit, model checks,
+build and benchmark smoke tests.
 
 The gate uses loopback HTTP servers and checks response data, mutation
 state, public and masked errors, typed resolver paths, rebuilt client

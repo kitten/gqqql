@@ -1,13 +1,13 @@
 # LLP 0011: graphql-js shim
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** Shim, Compatibility\
 **Related:** LLP 0000, LLP 0003, LLP 0009, LLP 0016
 
 ## Intent and status
 
-Draft, after gqqql's runner (LLP 0016) in priority. `@gqqql/graphql-js` is a
+Implemented after gqqql's runner (LLP 0016). `@gqqql/graphql-js` is a
 compatibility layer. It exists only so that libraries using graphql-js today
 can run on gqqql: graphql-yoga, envelop plugins and apollo-server first,
 others as they are tried. It is the only package in which graphql-js is

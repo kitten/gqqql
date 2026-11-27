@@ -20,6 +20,7 @@ override without publishing it.
 Run the packed HTTP compatibility gate from a clean checkout.
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm run build
 pnpm --filter ./bench run compat shim
 ```

@@ -190,6 +190,7 @@ source alias. To probe a shim variant, pass the absolute path of its built
 checkout as the optional second argument to shim mode.
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm run build
 pnpm --filter ./bench run compat baseline
 pnpm --filter ./bench run compat shim
