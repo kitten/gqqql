@@ -1,0 +1,12 @@
+import type * as GraphQL from 'graphql';
+import type * as CommonJS from 'graphql' with { 'resolution-mode': 'require' };
+import type { Lexer } from 'graphql/language/lexer.js';
+import type { GraphQLSchema } from 'graphql/type';
+import type { validate } from 'graphql/validation/validate.js';
+
+type Assignable<Target, Source extends Target> = Source;
+
+export type SchemaFromCommonJS = Assignable<GraphQL.GraphQLSchema, CommonJS.GraphQLSchema>;
+export type SchemaFromDeepImport = Assignable<GraphQL.GraphQLSchema, GraphQLSchema>;
+export type SchemaForDeepValidator = Assignable<Parameters<typeof validate>[0], GraphQL.GraphQLSchema>;
+export type LexerFromDeepImport = Assignable<GraphQL.Lexer, Lexer>;

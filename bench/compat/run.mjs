@@ -79,12 +79,19 @@ for (const file of ['runner.bench.ts', 'execution-preflight.ts', 'vitest.record.
   copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
 }
 copyFileSync(join(root, 'bench/compat/probe.mjs'), join(fixture, 'probe.mjs'));
+if (mode === 'shim') {
+  copyFileSync(join(root, 'bench/compat/probe-types.mts.fixture'), join(fixture, 'probe-types.mts'));
+}
 
 if (run('pnpm', ['install', '--no-frozen-lockfile'])) process.exit(1);
+const types = mode === 'shim' ? run('pnpm', [
+  'exec', 'tsc', '--noEmit', '--strict', '--target', 'es2022', '--module', 'nodenext',
+  join(fixture, 'probe-types.mts'),
+], root) : 0;
 const probes = run(process.execPath, ['--experimental-import-meta-resolve', 'probe.mjs', mode]);
 const yoga = run('pnpm', [
   'exec', 'vitest', 'bench', '--run', '--no-file-parallelism',
   '--config', 'bench/vitest.record.config.ts', 'runner.bench.ts',
 ], fixture, { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1', GQQQL_BENCH_SHIM: mode === 'shim' ? '1' : '0' });
 
-process.exitCode = probes || yoga;
+process.exitCode = types || probes || yoga;

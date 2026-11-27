@@ -39,8 +39,10 @@ function declarations({ input, esmTypes, cjsTypes }) {
 }
 
 const shim = manifest.name === '@gqqql/graphql-js';
+const shimEntries = Object.fromEntries(entries.map(entry =>
+  [entry.cjs.slice('./dist/'.length, -'.cjs'.length), entry.input]));
 const builds = shim ? [{
-  input: Object.fromEntries(entries.map(entry => [entry.cjs.slice('./dist/'.length, -'.cjs'.length), entry.input])),
+  input: shimEntries,
   external: externalFor(),
   onwarn,
   plugins: [
@@ -74,4 +76,26 @@ const builds = shim ? [{
     ],
 }));
 
-export default [...builds, ...entries.map(declarations)];
+const typeBuilds = shim ? [{
+  input: shimEntries,
+  external: externalFor(),
+  onwarn,
+  plugins: [
+    dts({ respectExternal: true }),
+    {
+      name: 'shim-declaration-identity',
+      generateBundle() {
+        for (const entry of entries) {
+          this.emitFile({
+            type: 'asset',
+            fileName: entry.esmTypes.slice('./dist/'.length),
+            source: 'export * from ' + JSON.stringify('./' + posix.basename(entry.cjs)) + ';\n',
+          });
+        }
+      },
+    },
+  ],
+  output: { dir: 'dist', entryFileNames: '[name].d.cts', chunkFileNames: '_chunks/[name]-[hash].d.cts', format: 'es' },
+}] : entries.map(declarations);
+
+export default [...builds, ...typeBuilds];
