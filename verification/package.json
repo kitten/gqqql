@@ -1,0 +1,13 @@
+{
+  "name": "@gqqql/verification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "kit": "node kit.mjs",
+    "specs": "node specs.mjs"
+  },
+  "devDependencies": {
+    "@0no-co/graphql-tla": "0.1.0",
+    "tla-ts": "0.0.10"
+  }
+}

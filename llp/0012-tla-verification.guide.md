@@ -53,6 +53,11 @@ package plan. Run commands and pitfalls:
    change; a script warns when files listed in a spec header change without
    the spec changing. Full model checks run on a schedule or on request.
 
+The LLP 0001 skeleton probes the adapter handshake even with no claimed
+areas. The spec runner discovers package models and checks committed generated
+artifacts against tla-ts output before model checking. Each mutant runs with
+only its named property enabled in a temporary copy of its model directory.
+
 ## Verification and completion
 
 All specs pass with every property caught by a mutant; committed kit reports
