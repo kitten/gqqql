@@ -1,13 +1,13 @@
 # LLP 0007: Schema parser and schema
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** SchemaParser, Schema, Introspection\
 **Related:** LLP 0003, LLP 0004, LLP 0006, LLP 0008, LLP 0012
 
 ## Intent and status
 
-Draft. Deliver `@gqqql/schema-parser` and `@gqqql/schema`: type system
+This plan governs `@gqqql/schema-parser` and `@gqqql/schema`: type system
 documents, the schema model, schema validation, introspection data, schema
 pointer, coordinate resolution and schema printing (Spec §3, §4, §2.14).
 Inputs: graphql-query-rs's schema model and `SchemaReference`
@@ -56,12 +56,6 @@ keeping a stack of output types, after graphql-query-rs's `SchemaReference`.
 Validation and execution planning use it; there is no shared type-info object
 that every rule queries.
 
-## Verification and completion
-
-Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
-failures; a gqqql spec for SDL-to-schema building (LLP 0012); spec examples of
-§3 and §4 pass.
-
 ## SDL parsing
 
 `parseSchema(source)` reads a nonempty TypeSystemDocument (Spec §3).
@@ -109,3 +103,29 @@ and treats explicit null and empty lists as terminating values. Constant
 checks apply Spec §3.5 and §3.9–§3.12 to defaults. SDL defines no coercion
 implementation for a custom scalar, so validation accepts its literal and
 leaves scalar-specific coercion to the implementation.
+
+## Introspection and coordinates
+
+The schema model supplies lazy field views for introspection. The adapter
+projects those views through introspection selections until LLP 0009 provides
+execution. Ordered schema entries drive the returned lists. The types list
+and named lookup omit unreferenced built-in scalars. Reconstruction from
+introspection carries fields, roots, wrapped types, defaults, and the
+built-in metadata the response exposes.
+
+A missing coordinate leaf returns null. A missing container or a container of
+the wrong kind produces a resolution error. This follows the assertions in
+Spec §2.14. The schema pointer retains its stack across unsuccessful field
+selections so a caller can always balance entry and leave.
+
+## Verification and completion
+
+Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
+failures; a gqqql spec for SDL-to-schema building (LLP 0012); spec examples of
+§3 and §4 pass.
+
+The pinned kit passed all 2,847 parse vectors, 501 schema vectors,
+210 coordinate vectors, and 71 introspection vectors. The kit marks four
+schema vectors unspecified. The SDL build model and its direct comparison with
+the pinned TypeSystem reference are documented in
+[the schema model notes](../packages/schema/tla/README.md).

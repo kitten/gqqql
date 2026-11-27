@@ -286,4 +286,3 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {
   return schemaFromSDL({ kind: Kind.SchemaDocument, definitions: [...schema.source.definitions, ...extension.definitions] });
 }
-

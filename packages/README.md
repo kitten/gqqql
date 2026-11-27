@@ -9,7 +9,7 @@ The LLP corpus is the specification:
 - [0004: Conformance and verification](../llp/0004-conformance-and-verification.explainer.md)
 - [0005: Performance and benchmarks](../llp/0005-performance-and-benchmarks.explainer.md)
 - [0006: Query parser](../llp/0006-query-parser.guide.md)
-- [0007: Schema parser and schema](../llp/0007-schema.guide.md) (draft)
+- [0007: Schema parser and schema](../llp/0007-schema.guide.md)
 - [0008: Validation](../llp/0008-validation.guide.md) (draft)
 - [0009: Values and execution](../llp/0009-execution.guide.md) (draft)
 - [0010: Incremental delivery](../llp/0010-incremental-delivery.guide.md) (draft)
