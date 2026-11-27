@@ -277,7 +277,18 @@ importers:
         specifier: workspace:*
         version: link:../query-parser
 
-  packages/schema-parser: {}
+  packages/schema-parser:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
+    devDependencies:
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/validation: {}
 
