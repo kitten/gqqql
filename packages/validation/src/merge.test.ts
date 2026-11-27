@@ -1,8 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL, type Schema } from '@gqqql/schema';
+import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import { checkFieldMerging } from './merge';
@@ -129,31 +126,3 @@ describe('Spec §5.3.2', () => {
     expect(conflicts(`{ box { ${nested('x: name')} } box { ${nested('x: count')} } }`)).toHaveLength(1);
   });
 });
-
-interface MergeVector {
-  id: string;
-  spec: string[];
-  schema: string;
-  document: string;
-  violations?: { FieldSelectionMerging?: string[] };
-}
-
-const require = createRequire(import.meta.url);
-const kitManifest = pathToFileURL(require.resolve('@0no-co/graphql-tla/package.json'));
-const kit = JSON.parse(readFileSync(new URL('./kit/validate/vectors.json', kitManifest), 'utf8')) as {
-  schemas: Record<string, string>;
-  vectors: MergeVector[];
-};
-const schemas = new Map<string, Schema>();
-
-it.each(kit.vectors.filter(vector => vector.spec.includes('5.3.2')))(
-  'matches the graphql-tla verdict for $id',
-  vector => {
-    let against = schemas.get(vector.schema);
-    if (!against) {
-      against = schemaFromSDL(parseSchema(kit.schemas[vector.schema]));
-      schemas.set(vector.schema, against);
-    }
-    expect(conflicts(vector.document, against).length > 0).toBe(Boolean(vector.violations?.FieldSelectionMerging?.length));
-  },
-);

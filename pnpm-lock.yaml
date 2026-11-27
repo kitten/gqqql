@@ -297,7 +297,30 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
-  packages/validation: {}
+  packages/validation:
+    dependencies:
+      '@gqqql/ast':
+        specifier: workspace:*
+        version: link:../ast
+      '@gqqql/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@gqqql/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@gqqql/visitor':
+        specifier: workspace:*
+        version: link:../visitor
+    devDependencies:
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../schema-parser
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
   packages/values: {}
 
@@ -331,6 +354,9 @@ importers:
       '@gqqql/schema-parser':
         specifier: workspace:*
         version: link:../packages/schema-parser
+      '@gqqql/validation':
+        specifier: workspace:*
+        version: link:../packages/validation
       tla-ts:
         specifier: 0.0.10
         version: 0.0.10
