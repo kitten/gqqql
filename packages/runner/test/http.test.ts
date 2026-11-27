@@ -1,0 +1,230 @@
+// @ref LLP 0016#verification-and-completion
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { expect, test, vi } from 'vitest';
+import { createRunner } from '../src';
+
+const endpoint = 'https://example.test/graphql';
+const modern = 'application/graphql-response+json';
+const legacy = 'application/json';
+const schema = schemaFromSDL(parseSchema(`
+  scalar Tag
+  type Query {
+    greeting: String!
+    echo(text: String!): String!
+    tag(input: Tag!): Tag!
+    broken: String
+    fatal: String!
+  }
+  type Mutation { change: String! }
+  type Subscription { greeting: String! }
+`));
+
+function post(body: unknown, accept?: string) {
+  const headers = new Headers({ 'Content-Type': legacy });
+  if (accept !== undefined) headers.set('Accept', accept);
+  return new Request(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+}
+
+function get(params: Record<string, string>) {
+  return new Request(endpoint + '?' + new URLSearchParams(params));
+}
+
+function expectContentType(response: Response, type: string) {
+  expect(response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()).toBe(type);
+}
+
+test('GET decodes URL parameters and selects the named operation (HTTP §4.3)', async () => {
+  const run = createRunner({
+    schema,
+    root: { greeting: 'Hello' },
+    resolvers: { 'Query.echo': (_parent, args) => args.text },
+  });
+  const response = await run(get({
+    query: 'mutation Write { change } query Echo($text: String!) { echo(text: $text) }',
+    operationName: 'Echo',
+    variables: JSON.stringify({ text: 'Zoë + 李 & friends' }),
+    extensions: JSON.stringify({ ignored: true }),
+  }));
+  expect(response.status).toBe(200);
+  expectContentType(response, modern);
+  expect(await response.json()).toEqual({ data: { echo: 'Zoë + 李 & friends' } });
+});
+
+test('GET treats empty optional parameters as omitted (HTTP §4.1)', async () => {
+  const run = createRunner({ schema, root: { greeting: 'Hello' } });
+  const response = await run(get({ query: '{ greeting }', operationName: '', variables: '', extensions: '' }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: { greeting: 'Hello' } });
+});
+
+test.each([['variables', '[]'], ['extensions', 'false']])(
+  'GET rejects malformed %s URL parameter (HTTP §4.3)',
+  async (name, value) => {
+    const run = createRunner({ schema, root: { greeting: 'Hello' } });
+    const response = await run(get({ query: '{ greeting }', [name]: value }));
+    expect(response.status).toBe(422);
+    expectContentType(response, modern);
+    expect(await response.json()).not.toHaveProperty('data');
+  },
+);
+
+test('POST accepts UTF-8 JSON, optional nulls and unknown members (HTTP §4.4.1)', async () => {
+  const run = createRunner({
+    schema,
+    resolvers: { 'Mutation.change': () => 'Changé' },
+  });
+  const response = await run(post({
+    query: 'mutation { change }',
+    operationName: null,
+    variables: null,
+    extensions: null,
+    reserved: [false],
+  }));
+  expect(response.status).toBe(200);
+  expectContentType(response, modern);
+  expect(await response.json()).toEqual({ data: { change: 'Changé' } });
+});
+
+test('GET rejects the selected mutation before execution (HTTP §4.3)', async () => {
+  const change = vi.fn(() => 'changed');
+  const run = createRunner({ schema, resolvers: { 'Mutation.change': change } });
+  const response = await run(get({
+    query: 'query Read { greeting } mutation Write { change }',
+    operationName: 'Write',
+  }));
+  expect(response.status).toBe(405);
+  expect(response.headers.get('Allow')?.split(/\s*,\s*/)).toContain('POST');
+  expect(change).not.toHaveBeenCalled();
+});
+
+test('unsupported methods provide Allow (HTTP §5.4)', async () => {
+  const run = createRunner({ schema });
+  const response = await run(new Request(endpoint, { method: 'PUT' }));
+  expect(response.status).toBe(405);
+  expect(response.headers.get('Allow')?.split(/\s*,\s*/)).toEqual(expect.arrayContaining(['GET', 'POST']));
+});
+
+test.each([
+  ['missing Content-Type', undefined],
+  ['unsupported Content-Type', 'text/plain'],
+])('POST rejects %s (HTTP §4.4)', async (_label, contentType) => {
+  const body = new TextEncoder().encode(JSON.stringify({ query: '{ greeting }' }));
+  const headers = contentType === undefined ? undefined : { 'Content-Type': contentType };
+  const response = await createRunner({ schema })(new Request(endpoint, { method: 'POST', body, headers }));
+  expect(response.status).toBe(415);
+});
+
+test.each([
+  [undefined, modern],
+  [legacy, legacy],
+  ['application/*', modern],
+  ['*/*', modern],
+  [`${modern};q=0, */*;q=0.5`, legacy],
+  [`${legacy};q=0.4, ${modern};q=0.8`, modern],
+  [`${modern};q=0.4, ${legacy};q=0.8`, legacy],
+])('negotiates Accept %s as %s (HTTP §5.1)', async (accept, contentType) => {
+  const run = createRunner({ schema, root: { greeting: 'Hi' } });
+  const response = await run(post({ query: '{ greeting }' }, accept));
+  expect(response.status).toBe(200);
+  expectContentType(response, contentType);
+  expect(await response.json()).toEqual({ data: { greeting: 'Hi' } });
+});
+
+test.each(['text/plain', `${modern};q=0, ${legacy};q=0`])(
+  'returns 406 before execution for unacceptable Accept %s (HTTP §5.1)',
+  async accept => {
+    const greeting = vi.fn(() => 'Hi');
+    const run = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
+    expect((await run(post({ query: '{ greeting }' }, accept))).status).toBe(406);
+    expect(greeting).not.toHaveBeenCalled();
+  },
+);
+
+test('unparsable JSON gets 400 (HTTP §5.4.1)', async () => {
+  const request = new Request(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': legacy },
+    body: '{"query":',
+  });
+  expect((await createRunner({ schema })(request)).status).toBe(400);
+});
+
+test.each([
+  ['a missing query', { qeury: '{ greeting }' }, 422],
+  ['a non-string query', { query: 42 }, 422],
+  ['a non-object body', [{ query: '{ greeting }' }], 422],
+  ['a non-string operation name', { query: '{ greeting }', operationName: true }, 422],
+  ['an array of variables', { query: '{ greeting }', variables: [] }, 422],
+  ['non-object extensions', { query: '{ greeting }', extensions: 'bad' }, 422],
+  ['a document syntax error', { query: '{' }, 400],
+  ['a validation error', { query: '{ greeting unknown }' }, 422],
+  ['an ambiguous operation', { query: 'query A { greeting } query B { greeting }' }, 422],
+  ['an unknown operation', { query: 'query A { greeting }', operationName: 'B' }, 422],
+  ['a variable coercion error', { query: 'query($text: String!) { greeting echo(text: $text) }', variables: { text: 7 } }, 422],
+] as const)('returns a request error for %s (HTTP §5.4.1)', async (_label, body, status) => {
+  const greeting = vi.fn(() => 'Hi');
+  const run = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
+  for (const accept of [modern, legacy]) {
+    const response = await run(post(body, accept));
+    expect(response.status).toBe(status);
+    expectContentType(response, modern);
+    const result = await response.json();
+    expect(result).not.toHaveProperty('data');
+    expect(result.errors).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.any(String) })]));
+  }
+  expect(greeting).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['{ greeting broken }', { greeting: 'Hi', broken: null }, 'broken'],
+  ['{ greeting fatal }', null, 'fatal'],
+] as const)('returns 294 with data and execution errors for %s (HTTP §5.4)', async (query, data, field) => {
+  const fail = () => { throw new Error('resolver failed'); };
+  const run = createRunner({
+    schema,
+    root: { greeting: 'Hi' },
+    resolvers: { 'Query.broken': fail, 'Query.fatal': fail },
+  });
+  for (const accept of [modern, legacy]) {
+    const response = await run(post({ query }, accept));
+    expect(response.status).toBe(294);
+    expectContentType(response, accept);
+    expect(await response.json()).toMatchObject({
+      data,
+      errors: [{ message: 'resolver failed', path: [field] }],
+    });
+  }
+});
+
+test('reuses the document with fresh request context and scalar values', async () => {
+  const context = vi.fn(async (request: Request) => request.headers.get('X-Prefix'));
+  const onPhase = vi.fn<(phase: string, durationMs: number) => void>();
+  const run = createRunner({
+    schema,
+    context,
+    onPhase,
+    scalars: new Map([['Tag', {
+      coerceInput: (value: unknown) => String(value).toLowerCase(),
+      coerceResult: (value: unknown) => '[' + String(value) + ']',
+    }]]),
+    resolvers: { 'Query.tag': (_parent, args, prefix) => `${prefix}:${args.input}` },
+  });
+
+  for (const [prefix, value] of [['one', 'FIRST'], ['two', 'SECOND']]) {
+    const request = post({ query: 'query($input: Tag!) { tag(input: $input) }', variables: { input: value } });
+    request.headers.set('X-Prefix', prefix);
+    const response = await run(request);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { tag: `[${prefix}:${value.toLowerCase()}]` } });
+    expect(context).toHaveBeenLastCalledWith(request);
+  }
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(onPhase.mock.calls.map(([phase]) => phase)).toEqual(expect.arrayContaining([
+    'parse', 'validate', 'plan', 'execute', expect.stringMatching(/^seriali[sz]e$/),
+  ]));
+  for (const [, durationMs] of onPhase.mock.calls) {
+    expect(Number.isFinite(durationMs)).toBe(true);
+    expect(durationMs).toBeGreaterThanOrEqual(0);
+  }
+});

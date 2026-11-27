@@ -338,6 +338,19 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../validation
+    devDependencies:
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../schema-parser
+      '@urql/core':
+        specifier: 6.0.3
+        version: 6.0.3(graphql@17.1.0)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+      wonka:
+        specifier: 6.3.6
+        version: 6.3.6
 
   packages/schema:
     dependencies:

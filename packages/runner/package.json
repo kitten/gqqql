@@ -50,5 +50,11 @@
     "@gqqql/response": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/validation": "workspace:*"
+  },
+  "devDependencies": {
+    "@gqqql/schema-parser": "workspace:*",
+    "@urql/core": "6.0.3",
+    "vitest": "4.1.12",
+    "wonka": "6.3.6"
   }
 }
