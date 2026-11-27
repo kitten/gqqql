@@ -181,15 +181,41 @@ To record Yoga by itself with the ordinary install, run:
 GQQQL_BENCH_YOGA_ONLY=1 pnpm run bench runner.bench.ts --config bench/vitest.record.config.ts
 ```
 
-LLP 0011 defers the shim until after the runner. Once the shim supports Yoga,
-rerun that exact command in an isolated checkout with a workspace-root pnpm
-`overrides` entry for `graphql` pointing to the packed shim, for example
-`graphql: "file:./gqqql-graphql-js.tgz"` using a locally packed tarball.
-Install there with `pnpm install --no-frozen-lockfile` and verify that Yoga
-and its GraphQL consumers resolve the same shim instance. Keep the ordinary
-install and its lockfile for the real graphql-js baseline. The Yoga-only mode
-uses the same workloads and preflight in both installs. Record which engine
-each install used alongside the output.
+[The compatibility harness](../bench/compat/run.mjs) installs the published
+Yoga, Envelop and Apollo pins in a temporary standalone pnpm project. Its
+baseline uses graphql-js 17.1.0. Shim mode packs the built
+`@gqqql/graphql-js` and its workspace runtime dependencies, then sets a
+root pnpm override for `graphql` to the relative shim tarball. There is no
+source alias. To probe a shim variant, pass the absolute path of its built
+checkout as the optional second argument to shim mode.
+
+```sh
+pnpm run build
+pnpm --filter ./bench run compat baseline
+pnpm --filter ./bench run compat shim
+```
+
+The harness prints the fixture directory and leaves its lockfile and
+tarballs available for reruns. It checks the real ESM and CommonJS
+resolutions from installed packages that declare a GraphQL dependency or
+peer, runs Envelop and Apollo smoke probes, then runs the original Yoga
+GET and POST workloads with the recording config. Compare baseline and shim
+results only after both pass the same preflight. The fixture reports peer
+mismatches without failing installation so the probes can exercise Apollo
+v4 with the shared GraphQL package. `pnpm --dir "$fixture" peers check`
+reports the peer contract independently of runtime results.
+
+[The compatibility snapshot](../docs/support/llp-0013-compatibility.md)
+records scaffold failures and the missing exports from the published
+consumer pins. Full consumer suites use the source commits in the
+[compatibility surface](../docs/support/compat-surface.md). Use disposable
+local checkouts and the packed artifacts for those runs.
+
+AST round trips, schema wrapping, GraphQLError and resolver info remain
+separate workloads. Measure the first conversion with a fresh native input
+per operation and the warm path with an already converted input. Verify the
+result shapes before timing. These cases require built shim entry points
+for those conversions and are pending on the scaffold.
 
 ## Steps
 

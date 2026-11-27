@@ -1,0 +1,90 @@
+import { spawnSync } from 'node:child_process';
+import { accessSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const [mode, checkout, ...extra] = process.argv.slice(2);
+if (!['baseline', 'shim'].includes(mode) || extra.length || (mode === 'baseline' && checkout)) {
+  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [built gqqql checkout]');
+}
+
+const readManifest = directory => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+const { devDependencies: bench } = readManifest(join(root, 'bench'));
+const fixture = mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
+console.log('Compatibility fixture:', fixture);
+
+function run(command, args, cwd = fixture, env = process.env) {
+  const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+}
+
+const dependencies = {
+  '@apollo/server': '4.13.0',
+  '@envelop/core': '6.0.1',
+  graphql: bench.graphql,
+  'graphql-yoga': bench['graphql-yoga'],
+  vitest: bench.vitest,
+};
+const overrides = {};
+if (mode === 'shim') {
+  const packages = join(resolve(checkout ?? root), 'packages');
+  function pack(name) {
+    if (overrides[name]) return overrides[name];
+    const directory = join(packages, name.slice('@gqqql/'.length));
+    const manifest = readManifest(directory);
+    // Build is explicit, so this also accepts artifacts from a different local checkout.
+    accessSync(join(directory, manifest.main));
+    accessSync(join(directory, manifest.module));
+    const filename = name.slice('@gqqql/'.length) + '.tgz';
+    const spec = 'file:./' + filename;
+    overrides[name] = spec;
+    for (const [dependency, range] of Object.entries({
+      ...manifest.dependencies,
+      ...manifest.optionalDependencies,
+      ...manifest.peerDependencies,
+    })) {
+      if (dependency.startsWith('@gqqql/') && range.startsWith('workspace:')) pack(dependency);
+    }
+    if (run('pnpm', ['pack', '--out', join(fixture, filename)], directory)) {
+      throw new Error('Could not pack ' + name);
+    }
+    return spec;
+  }
+  overrides.graphql = pack('@gqqql/graphql-js');
+}
+
+writeFileSync(join(fixture, 'package.json'), JSON.stringify({
+  name: 'gqqql-compat',
+  private: true,
+  type: 'module',
+  packageManager: readManifest(root).packageManager,
+  dependencies,
+}, null, 2) + '\n');
+writeFileSync(join(fixture, 'pnpm-workspace.yaml'), [
+  'autoInstallPeers: false',
+  'strictPeerDependencies: false',
+  'allowBuilds:',
+  '  "@apollo/protobufjs": false',
+  ...(mode === 'shim' ? ['overrides:'] : []),
+  ...Object.entries(overrides).map(([name, spec]) =>
+    '  ' + JSON.stringify(name) + ': ' + JSON.stringify(spec)),
+  '',
+].join('\n'));
+
+mkdirSync(join(fixture, 'bench'));
+for (const file of ['runner.bench.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
+  copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
+}
+copyFileSync(join(root, 'bench/compat/probe.mjs'), join(fixture, 'probe.mjs'));
+
+if (run('pnpm', ['install', '--no-frozen-lockfile'])) process.exit(1);
+const probes = run(process.execPath, ['--experimental-import-meta-resolve', 'probe.mjs', mode]);
+const yoga = run('pnpm', [
+  'exec', 'vitest', 'bench', '--run', '--no-file-parallelism',
+  '--config', 'bench/vitest.record.config.ts', 'runner.bench.ts',
+], fixture, { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1' });
+
+process.exitCode = probes || yoga;
