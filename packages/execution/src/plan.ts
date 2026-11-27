@@ -41,6 +41,7 @@ export interface FieldPlan {
   readonly coordinate: string | undefined;
   readonly nullable: boolean;
   readonly node: Field;
+  readonly mergedNodes?: readonly Field[];
   readonly children: SelectionScope | undefined;
   readonly streamSuppressed?: boolean;
 }
@@ -216,11 +217,13 @@ function mergeGroups(
 ): readonly FieldPlan[] {
   return Array.from(groups.values(), fields => {
     const first = fields[0];
-    if (fields.length === 1 || (!incremental && first.children === undefined)) return first;
-    const children = fields.flatMap(field => field.node.selectionSet ? [field.node.selectionSet] : []);
+    if (fields.length === 1) return first;
+    const mergedNodes = fields.map(field => field.node);
+    const children = first.children ? mergedNodes.flatMap(node => node.selectionSet ? [node.selectionSet] : []) : undefined;
     return {
       ...first,
-      children: first.children ? scopeFor(operation.scopes, children) : undefined,
+      mergedNodes,
+      children: children ? scopeFor(operation.scopes, children) : undefined,
       ...(incremental && { streamSuppressed: true }),
     };
   });

@@ -7,6 +7,7 @@ export type ResponsePath = readonly (string | number)[];
 export interface ResolverField extends FieldPlan {
   readonly args: Arguments;
   readonly signal: AbortSignal;
+  readonly variables: Arguments;
   path(index?: number): ResponsePath;
   signalAt(index: number): AbortSignal;
 }
@@ -22,6 +23,7 @@ export type AbstractResolver<Context = unknown> =
 export interface ResolverOptions<Context = unknown> {
   readonly context?: Context;
   readonly resolvers?: ResolverRegistry<FieldResolver<Context>>;
+  readonly fallbackResolver?: FieldResolver<Context>;
   readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
   readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
   readonly signal?: AbortSignal;

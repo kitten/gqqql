@@ -30,6 +30,7 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
   readonly validate?: boolean | ValidationOptions;
   readonly subscribeResolvers?: ResolverRegistry<FieldResolver<Context>>;
+  readonly fallbackSubscribeResolver?: FieldResolver<Context>;
 }
 
 interface CoercionCache {
@@ -132,7 +133,10 @@ export function executeIncrementally<Context>(
 
 export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
 
-export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
+function prepareSubscription<Context>(request: ExecutionRequest<Context>): PromiseOrValue<RequestError | {
+  source: AsyncIterable<unknown>;
+  execute: (source: unknown, signal: AbortSignal) => PromiseOrValue<ExecutionResult>;
+}> {
   const sourceFailure = (cause: unknown): RequestError => requestError([{ message: message(cause), cause }]);
   let prepared: ReturnType<typeof prepare<Context>>;
   let fields: readonly FieldPlan[];
@@ -156,25 +160,49 @@ export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseO
 
   const signal = request.signal ?? quietSignal;
   const sourceField: ResolverField = {
-    ...field, args: args.value, signal,
+    ...field, args: args.value, variables, signal,
     path: () => [field.responseKey],
     signalAt: () => signal,
   };
-  const finish = (source: unknown): SubscriptionResult => {
+  const finish = (source: unknown) => {
     try {
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
-      return responseStream(source, (event, signal) =>
-        new Engine(operation, { ...request, signal }, variables, coercion).run(event), signal);
+      return {
+        source,
+        execute: (event: unknown, signal: AbortSignal) =>
+          new Engine(operation, { ...request, signal }, variables, coercion).run(event),
+      };
     } catch (cause) {
       return sourceFailure(cause);
     }
   };
   try {
     if (signal.aborted) return sourceFailure('Subscription was aborted.');
-    const resolve = lookup(request.subscribeResolvers, field.coordinate!) ?? defaultField;
+    const resolve = lookup(request.subscribeResolvers, field.coordinate!) ?? request.fallbackSubscribeResolver ?? defaultField;
     const source = resolve(request.root, args.value, request.context as Context, sourceField);
     return pending(source) ? Promise.resolve(source).then(finish, sourceFailure) : finish(source);
   } catch (cause) {
     return sourceFailure(cause);
   }
+}
+
+export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
+  const result = prepareSubscription(request);
+  const finish = (outcome: Awaited<typeof result>) => {
+    if ('errors' in outcome) return outcome;
+    try {
+      return responseStream(outcome.source, outcome.execute, request.signal);
+    } catch (cause) {
+      return requestError([{ message: message(cause), cause }]);
+    }
+  };
+  return pending(result) ? Promise.resolve(result).then(finish) : finish(result);
+}
+
+export function openSubscription<Context>(
+  request: ExecutionRequest<Context>,
+): PromiseOrValue<AsyncIterable<unknown> | RequestError> {
+  const result = prepareSubscription(request);
+  const finish = (outcome: Awaited<typeof result>) => 'errors' in outcome ? outcome : outcome.source;
+  return pending(result) ? Promise.resolve(result).then(finish) : finish(result);
 }

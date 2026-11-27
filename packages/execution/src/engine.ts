@@ -262,6 +262,7 @@ export class Engine<Context> {
     return {
       ...plan,
       args,
+      variables: this.variables,
       get signal() { return this.signalAt(positions.length === 1 ? 0 : -1); },
       path: (index = 0) => {
         const position = positions[index];
@@ -331,7 +332,7 @@ export class Engine<Context> {
       return;
     }
 
-    const resolve = (coordinates && lookup(this.options.resolvers, coordinates)) || defaultField;
+    const resolve = (coordinates && lookup(this.options.resolvers, coordinates)) || this.options.fallbackResolver || defaultField;
     const valueArgs = args.value;
     for (let i = 0; i < positions.length; i++) {
       const position = positions[i];
