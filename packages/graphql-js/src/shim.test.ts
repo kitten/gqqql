@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import {
   GraphQLError, GraphQLObjectType, Kind, Source, TypeInfo, buildSchema, execute, executeSync,
-  getOperationAST, parse, responsePathAsArray, subscribe, validate, visit, visitWithTypeInfo,
+  getOperationAST, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
 } from './index';
 
@@ -48,6 +48,20 @@ test('honors wrappers on introspection fields without intercepting meta-fields',
   } finally {
     field.resolve = original;
   }
+});
+
+test('reports validation truncation only when an additional issue exceeds maxErrors', () => {
+  const schema = buildSchema('type Query { value: String }');
+  const options = { maxErrors: 1 };
+  const limit = 'Too many validation errors, error limit reached. Validation aborted.';
+  expect(validate(schema, parse('{ missing }'), undefined, options)).toHaveLength(1);
+  expect(validate(schema, parse('{ missing unavailable }'), undefined, options).map(error => error.message))
+    .toEqual(['Field missing is not defined on Query.', limit]);
+  expect(validate(schema, parse('{ missing value }'), [...specifiedRules, context => ({
+    Field(node) {
+      if (node.name.value === 'value') context.reportError(new GraphQLError('Custom rule failure'));
+    },
+  })], options).map(error => error.message)).toEqual(['Field missing is not defined on Query.', limit]);
 });
 
 test('wraps execution and syntax errors with native paths, causes and lazy source Locations', async () => {

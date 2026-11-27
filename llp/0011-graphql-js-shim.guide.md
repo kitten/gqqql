@@ -78,6 +78,8 @@ consumer does not look, there is no view.
   `stripIgnoredCharacters` to compact request documents before forwarding them.
   Apollo uses `separateOperations` for operation reporting and
   `isTypeDefinitionNode` to identify SDL type definitions.
+  The shim's `validate` appends a truncation error when an additional
+  validation issue would exceed `maxErrors`.
 
 Conversion cost is benchmarked on its own (LLP 0013).
 

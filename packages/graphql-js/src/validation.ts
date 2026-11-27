@@ -322,6 +322,10 @@ export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   },
 });
 
+function validationLimitError(): GraphQLError {
+  return new GraphQLError('Too many validation errors, error limit reached. Validation aborted.');
+}
+
 export function validate(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
   options?: ValidationOptions,
@@ -334,16 +338,26 @@ export function validate(
     else custom.push(view);
   }
   const max = options?.maxErrors ?? 100;
-  const issues: GraphQLError[] = validateNative(toNativeSchema(schema), toNativeDocument(documentAST), {
-    rules: native, maxErrors: max,
-  }).map(issue => fromErrorRecord(issue));
-  if (!custom.length || issues.length >= max) return issues;
+  const nativeLimit = Number.isSafeInteger(max) && max >= 0 && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
+  const records = validateNative(toNativeSchema(schema), toNativeDocument(documentAST), {
+    rules: native, maxErrors: nativeLimit,
+  });
+  const overflow = records.length > max;
+  const issues = (overflow ? records.slice(0, max) : records).map(issue => fromErrorRecord(issue));
+  if (overflow) {
+    issues.push(validationLimitError());
+    return issues;
+  }
+  if (!custom.length) return issues;
 
   const stop = {};
   const typeInfo: TypeInfo = new TypeInfo(schema, undefined, name => context.getFragmentSignatureByName()(name));
   const context: ValidationContext = new ValidationContext(schema, documentAST, typeInfo, error => {
+    if (issues.length === max) {
+      issues.push(validationLimitError());
+      throw stop;
+    }
     issues.push(error);
-    if (issues.length >= max) throw stop;
   }, options);
   try {
     visit(documentAST, visitWithTypeInfo(typeInfo, visitInParallel(custom.map(rule => rule(context)))));
