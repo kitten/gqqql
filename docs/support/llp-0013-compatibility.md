@@ -50,7 +50,16 @@ pnpm exec node scripts/postcompile.mjs
 pnpm exec jest --config packages/server/jest.config.js --runInBand --forceExit
 ```
 
-The full consumer suite criterion remains open. Examples from the runs:
+The full consumer suite criterion remains open. The packed shim at
+`3afdd9f` produced these results:
+
+| Pinned suite | Suites passed | Suites failed | Tests passed | Tests failed |
+|---|---:|---:|---:|---:|
+| Yoga and Envelop | 80 | 35 | 1,189 | 156 |
+| Apollo Server | 21 | 10 | 181 | 22 |
+
+Apollo's source build completed. Yoga's per-subscription-event context
+suite passed. The full runs still report these issues:
 
 - Apollo's document store tests require an AST `loc` and inline trace tests
   require field error locations. The shim's AST and native error views
@@ -62,5 +71,6 @@ The full consumer suite criterion remains open. Examples from the runs:
 - Some Envelop plugins assume editable output from `parse` or call resolver
   wrappers on introspection fields. The shim's parsed views are
   read-only and its introspection execution uses the native meta-fields.
-- The source suites also exercise Federation, third-party JIT, and an Apollo
-  Server 3 integration. Those paths remain unverified.
+- The source suites also report unresolved deep imports in Federation and
+  Apollo Server 3, and failures in third-party JIT and incremental-delivery
+  plugins.
