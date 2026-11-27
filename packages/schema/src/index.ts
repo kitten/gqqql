@@ -7,3 +7,8 @@ export { typeRef } from './builtins';
 export { extendSchema, schemaFromConfig, schemaFromSDL } from './build';
 export { createSchemaPointer, getField, resolveCoordinate, type ResolvedCoordinate, type SchemaPointer } from './reference';
 export { printSchema } from './print';
+export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';
+export {
+  schemaFromIntrospection, type IntrospectionDirective, type IntrospectionField, type IntrospectionInput,
+  type IntrospectionNamedType, type IntrospectionResult, type IntrospectionTypeRef,
+} from './from-introspection';

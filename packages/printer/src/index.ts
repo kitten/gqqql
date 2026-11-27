@@ -45,16 +45,22 @@ const blockDelimiter = '"""';
 const nonblank = /[^ \t]/;
 const unindented = /^[^ \t]/;
 
+function quoted(value: string): string {
+  return JSON.stringify(value).replace(/[\u007f-\u009f]/g, char =>
+    '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
+  );
+}
+
 function printString(node: StringValue, indent: string): string {
   const value = node.value;
-  if (!node.block || value.includes('\r')) return JSON.stringify(value);
+  if (!node.block || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(value)) return quoted(value);
   if (!value) return blockDelimiter + blockDelimiter;
 
   // Spec §2.10.4 excludes the first physical line when measuring common indent.
   const lines = value.split('\n');
   const first = lines[0];
   const last = lines[lines.length - 1];
-  if (!nonblank.test(first) || !nonblank.test(last)) return JSON.stringify(value);
+  if (!nonblank.test(first) || !nonblank.test(last)) return quoted(value);
 
   const escaped = value.replace(/"""/g, '\\"""');
   if (lines.length === 1) {
@@ -63,7 +69,7 @@ function printString(node: StringValue, indent: string): string {
   }
 
   const laterLineSetsIndent = lines.slice(1).some(line => unindented.test(line));
-  if (!laterLineSetsIndent && !unindented.test(first)) return JSON.stringify(value);
+  if (!laterLineSetsIndent && !unindented.test(first)) return quoted(value);
   const newline = '\n' + indent;
   const start = laterLineSetsIndent ? '' : newline;
   return blockDelimiter + start + escaped.replaceAll('\n', newline) + newline + blockDelimiter;
