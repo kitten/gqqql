@@ -509,3 +509,183 @@ host workloads. The decision is recorded in LLP 0014.
 Every workload runs as a smoke test (`vitest bench --run`). During the proof
 of concept, numbers are recorded when needed (LLP 0005). A dedicated runner
 produces committed baselines in the later phase.
+
+## Scaled GraphQL pipelines
+
+The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of
+10,000 and 50,000 objects, a 216-level chain, a 24-level tree across 512
+list entries, fragment fan-outs of 128 and 1,024, and flat documents with
+1,024 and 8,192 selections. It times a fresh parse, validation, native
+synchronous execution and complete response serialization. Schema setup
+and authored response bytes are outside the timed region. Every native
+and reference pipeline checks those bytes before timing.
+
+The fragment sweep distributes spreads across 64-spread response
+scopes and retains the shared fragment. In a single scope the GraphQL.js
+17.1.0 control validated 256 spreads, but aborted validation at 384, 512
+and 1,024 spreads. The grouped fixture keeps the full set of fragments
+reachable and yields a comparable completed pipeline.
+
+Run each built checkout in a separate process. Alternate baseline and
+candidate in ABBA order and keep the original eight cases in their own
+process so larger allocations do not warm or perturb those cases.
+
+```sh
+GQQQL_MEASURE_MS=360 pnpm --filter ./bench run bench:measure pipeline-scale scaled.json ' / (gqqql|graphql-js 17) pipeline$'
+GQQQL_MEASURE_MS=360 pnpm --filter ./bench run bench:measure pipeline original.json ' / (gqqql|graphql-js 17) pipeline$'
+pnpm --filter ./bench run bench:pipeline-stages scaled-stages.json --scale
+pnpm --filter ./bench run bench:profile pipeline-scale scaled-profile.json
+```
+
+The scaled stage probe times parse, validation, execution and
+serialization on both engines. The native probe additionally breaks out
+variable coercion and completion from execution. The per-call clocks
+perturb inlining and allocation, especially with many leaf writes.
+Use those numbers to locate costs and use the uninstrumented pipeline
+rates for throughput comparisons.
+
+### Serial scale results
+
+Apple M3 Ultra, arm64 Darwin 27.0.0, Node 22.23.5 and GraphQL.js 17.1.0.
+The baseline is `4ed4fed`. The candidate adds the liveness optimization
+in LLP 0009. Both use ordinary resolver registration. Each cell is median
+ops/s followed by the observed range across six laps in two processes.
+The reference column uses the two candidate sessions. Lap ranges are
+descriptive bounds, without a statistical confidence estimate.
+
+| Scaled fixture | Baseline gqqql | Candidate gqqql | GraphQL.js 17 | Change vs baseline | Candidate / GraphQL.js |
+|---|---:|---:|---:|---:|---:|
+| catalog 72x48 | 462 (451–468) | 516 (476–531) | 255 (244–267) | +11.5% | 2.02× |
+| catalog 192x1 | 889 (840–903) | 913 (800–940) | 548 (527–552) | +2.7% | 1.67× |
+| catalog 144x96 | 121 (118–122) | 143 (136–144) | 74.0 (70.5–74.8) | +17.5% | 1.93× |
+| catalog 768x1 | 212 (168–218) | 219 (210–226) | 139 (137–141) | +3.6% | 1.58× |
+| flat 10000 | 241 (238–244) | 261 (240–264) | 240 (232–244) | +8.0% | 1.09× |
+| flat 50000 | 44.0 (42.9–45.8) | 47.1 (43.0–47.8) | 47.8 (47.6–49.0) | +6.9% | 0.99× |
+| deep narrow 216 | 1,359 (1,323–1,383) | 1,719 (1,666–1,748) | 989 (946–1,026) | +26.5% | 1.74× |
+| tree in list 24x512 | 141 (138–144) | 219 (216–227) | 206 (194–218) | +55.4% | 1.06× |
+| fragment fan-out 128 | 2,070 (2,050–2,192) | 2,135 (1,965–2,195) | 363 (330–373) | +3.1% | 5.88× |
+| fragment fan-out 1024 | 247 (236–259) | 255 (247–261) | 44.6 (43.0–45.7) | +3.3% | 5.71× |
+| wide document 1024 | 1,250 (1,161–1,294) | 1,269 (1,245–1,294) | 464 (450–467) | +1.5% | 2.74× |
+| wide document 8192 | 145 (143–146) | 144 (141–145) | 55.1 (54.5–56.8) | -0.8% | 2.61× |
+
+### Original pipeline controls
+
+| Fixture | Baseline gqqql | Candidate gqqql | GraphQL.js 17 | Change vs baseline | Candidate / GraphQL.js |
+|---|---:|---:|---:|---:|---:|
+| flat 1 | 115,458 (106,768–122,571) | 119,941 (103,675–126,259) | 16,293 (15,844–17,586) | +3.9% | 7.36× |
+| flat 1000 | 2,592 (2,448–2,628) | 2,763 (2,732–2,792) | 2,377 (2,354–2,431) | +6.6% | 1.16× |
+| deep narrow 18 | 20,411 (19,177–20,785) | 21,371 (20,566–21,532) | 7,521 (7,418–7,772) | +4.7% | 2.84× |
+| few resolvers | 29,895 (28,883–30,191) | 29,690 (25,899–30,401) | 9,085 (8,784–9,532) | -0.7% | 3.27× |
+| nested arrays | 2,817 (2,541–2,913) | 3,100 (2,617–3,235) | 2,434 (2,140–2,664) | +10.0% | 1.27× |
+| catalog 12x24 | 4,197 (3,823–4,523) | 4,890 (4,245–4,966) | 2,353 (2,127–2,423) | +16.5% | 2.08× |
+| catalog 72x48 | 461 (431–475) | 542 (527–561) | 280 (267–288) | +17.7% | 1.93× |
+| catalog 192x1 | 909 (901–927) | 933 (810–974) | 552 (502–563) | +2.6% | 1.69× |
+
+### Liveness change controls
+
+Across the eight feature profiles, warm 250-row execution medians rose
+13.7–19.6% and fresh 250-row pipeline medians rose 3.4–11.5%.
+With all features off, warm execution went from 22,558 to 26,337 ops/s
+and the full pipeline from 12,911 to 14,398 ops/s. The 250-row fragment
+argument pipelines gained 8.0–12.6%.
+
+Two additional processes repeated the one-row profile controls with
+360 ms laps. All-off pipeline medians changed 49,208 → 49,083 and
+51,046 → 49,398 ops/s, with overlapping observed ranges in both trials.
+For the fragment-arguments-only profile, the first repeat was
+50,604 → 46,627 and the second was 50,228 → 50,218. These small
+changes are within the across-process variation of the measurements.
+
+The mixed sweep used two processes per build and three 135 ms laps
+per process. Nested defers completed at 89,619 → 93,060 ops/s and
+overlapping defers at 158,517 → 158,035. Async streams changed from
+8,025 to 7,944 ops/s with overlapping ranges. The 128-event subscription
+changed from 6,355 to 6,432 ops/s. The overlapping subscription went from
+3,834 to 3,804. These measurements use the error-list test from LLP
+0009. An earlier trial added a boolean to each engine. Its mixed
+medians fell 7.5% on async streams and 7.4% on overlapping subscriptions,
+so the standalone flag was discarded.
+
+### Cost at scale
+
+Median instrumented microseconds per operation. Native execution here
+excludes variable coercion and completion. The reference measures both
+within execution. The table omits native variable coercion, which measured
+0–8 µs on these fixtures.
+
+| Fixture | Query / result bytes | Native parse | Validate | Execute | Complete | Serialize | Reference parse | Validate | Execute | Serialize |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| catalog 144×96 | 8,004 / 830,492 | 56 | 277 | 4,355 | 4,319 | 1,536 | 86 | 1,136 | 9,226 | 2,989 |
+| catalog 768×1 | 42,324 / 79,004 | 253 | 1,229 | 2,605 | 636 | 181 | 383 | 4,731 | 1,606 | 360 |
+| flat 50,000 | 27 / 1,727,800 | 7 | 31 | 14,970 | 7,581 | 2,542 | 15 | 129 | 15,279 | 6,334 |
+| deep narrow 216 | 3,890 / 4,219 | 39 | 157 | 417 | 36 | 18 | 66 | 868 | 100 | 34 |
+| tree in list 24×512 | 435 / 255,150 | 6 | 26 | 3,575 | 1,680 | 542 | 11 | 173 | 3,487 | 1,603 |
+| fragment fan-out 1,024 | 67,591 / 13,546 | 435 | 2,816 | 824 | 52 | 59 | 673 | 21,918 | 460 | 71 |
+| wide document 8,192 | 154,541 / 121,780 | 854 | 2,562 | 2,607 | 341 | 650 | 1,324 | 14,775 | 1,758 | 711 |
+
+The larger fragment and wide documents gain most of their lead in
+validation. The 144×96 catalog spends a larger share in completion and
+serialization. Serialization had 19.9% of sampled CPU there. The 768×1
+catalog trades faster validation for more execution work. Reaching 2×
+on that case requires saving about 0.97 ms from its uninstrumented
+4.56 ms pipeline. On the 216-level chain, native dispatch and completion
+still account for 453 µs of the diagnostic stage total. Its 157 µs of
+validation time accounts for much of the difference from the remaining
+2× latency target, which needs about 76 µs off the 582 µs pipeline.
+
+On the two largest resolver-heavy results, the remaining cost is in the
+executor. The 50,000-row list spends just 38 µs in instrumented parse
+and validation, against a roughly 21 ms uninstrumented pipeline. The
+24×512 tree spends 32 µs there. Its instrumented dispatch and other
+execution went from 5,913 to 3,575 µs with the liveness change, and
+completion went from 1,968 to 1,680 µs. Resolver views alone still had
+27.5% of sampled CPU on the flat list and 32.9% on the tree.
+
+A baseline diagnostic re-registered the same callbacks through
+`plainResolvers`, which skips views. Flat 50,000 went from 45.1
+(44.9–45.3) to 72.6 (71.9–73.5) ops/s. The tree went from 143
+(142–145) to 254 (243–257) ops/s. GraphQL.js measured 47.3 and 200
+ops/s in those diagnostic sessions. Even the metadata-free control
+would need to remove a further 3.2 ms and 1.4 ms per operation to reach
+2× those rates. That locates the remaining ceiling in result construction
+and completion as well as view creation. The headline results use
+ordinary resolver registration in both implementations.
+
+Inspector allocation samples were mostly flat across the liveness
+change. Native bytes per operation went from 76.30 to 76.70 MB on
+flat 50,000, 16.82 to 16.79 MB on the tree and 16.18 to 15.91 MB on
+catalog 144×96. The same three GraphQL.js cases in the initial recording
+sampled 74.74, 17.19 and 47.16 MB. These are sampling estimates, and the
+throughput change does not depend on an allocation reduction.
+
+### Transfer matrix
+
+The cells map each technique to existing code, a transfer to test, or
+the stage property that removes its opportunity. Request-time trials use
+the scaled and original sweeps. Schema-time trials also measure build
+throughput and allocated bytes per schema with corresponding feature
+profiles.
+
+| Technique | Parse | Validate | Plan | Argument prep | Execute | Complete | Serialize | Shim |
+|---|---|---|---|---|---|---|---|---|
+| Cursor | Lexer offset follows grammar | Cursor follows output type, frame reuse rejected | Resolved type on field plans | Coercer follows input type | Stable resolver views retain their position | Position follows each output slot | Native serializer walks constructed values | TypeInfo follows caller's visitor |
+| Breadth groups and waves | Preserve source order | Group hooks by kind inside one walk | Group by response key | Share a group's coerced arguments | Dispatch shallowest ready group, compare grouped tickets | Trial column completion | Trial repeated shapes and ordered keys | Adapt calls independently for resolver order |
+| Specialised walker | Grammar-specific selection reader | Default fast walk with scheduled rules | Direct selection collection | Compiled input slots | Dispatch by field plan | Dedicated list loops | Native JSON traversal baseline | Selection-only introspection scan |
+| Typed bitmaps | Grammar flags have a fixed domain | Dense merge-scope bitmap | Type membership candidate where schema IDs pay off | Presence checks require supplied key names | Group IDs depend on request scopes | Nullable boundaries must retain parents | Output fields need ordered string keys | Public AST and schema identities remain objects |
+| Cancellation indexing | Synchronous input | Synchronous input | Synchronous input | Synchronous input | Lazy index for pending tickets by ancestor | Skip ancestor scans until first failure | No pending work in ordinary JSON | Forward cancellation through native execution |
+| Once-per-plan work | Per-source lex and parse | Schema type transitions shared | Schema/document cache, trial prepared entry | Compile slots per template and scalar registry | Reuse plans across executions | Move type strategy upstream if it pays | Trial shape and key preparation | Cache native conversions and resolver routing |
+| Primitive fast path | Numeric kind dispatch | Skip irrelevant merging for unique direct fields | Know the named return type | Share the empty argument result | Synchronous resolver values skip settlement | Primitive leaves and list items | Whole-response stringify | Apply scalar adaptation at the boundary |
+
+Implementation anchors are the [selection parser](../packages/query-parser/src/index.ts),
+[schema cursor](../packages/schema/src/reference.ts),
+[validation dispatcher](../packages/validation/src/index.ts),
+[merge bitmap](../packages/validation/src/merge.ts),
+[execution planner](../packages/execution/src/plan.ts),
+[input coercion](../packages/values/src/input.ts),
+[execution engine](../packages/execution/src/engine.ts),
+[response serializer](../packages/response/src/index.ts) and
+[shim adapter](../packages/graphql-js/src/execution.ts). Trial decisions
+and their measurements belong with the governing
+[validation](0008-validation.guide.md),
+[execution](0009-execution.guide.md),
+[schema](0007-schema.guide.md) and [JIT](0014-optional-jit.guide.md) LLPs.
