@@ -120,3 +120,122 @@ fewer sampled bytes per operation for the synchronous 1,000-item
 per-object list, with a 131.6% throughput gain. The async version gained
 95.3% and allocated 39.0% less. Both lazy batch cases gained throughput
 and allocated about 18% less.
+
+## End-to-end regression check
+
+Three alternating process pairs covered the 56 remaining print, coercion,
+execution planning and metadata, introspection, Fetch, trusted-document,
+subscription and incremental cases. Native Fetch improved by 18.0% on
+GET, 15.4% on async POST and 8.8% on validation cache hits. Scalar SSE
+gained 5.3%, with all three pairs positive, and multipart gained 1.7%.
+The path-and-signal fixture gained 127.6%.
+
+The first sweep showed nominal declines on single-document registration
+and uncached execution, with substantial variation in the unchanged Yoga
+and coercion controls. A follow-up repeated the affected fixtures with
+independently loaded base, duplicate and final ESM builds, rotating
+order over six paired 350 ms windows after warmup.
+
+| Workload | Duplicate control | Retained throughput |
+|---|---:|---:|
+| Ordinary warm caches | -0.2% | -0.6% |
+| Ordinary uncached | -1.3% | -0.7% |
+| Registered identifier | +3.4% | +2.7% |
+| Register one document | -0.9% | -1.1% |
+| Coercion, compiled plan | +0.0% | +0.4% |
+| Coercion, compile and run | -0.3% | -0.6% |
+
+The follow-up differences stayed within the observed control variation.
+The paired parser, validation, execution and boundary runs found no
+repeatable regression beyond that variation.
+
+## Refreshed reference matrix
+
+The [499-case matrix](interpreted-hotspots-head-to-head.json) records all
+three laps per case with throughput, latency percentiles and sample count.
+Run the following from the repository root. The harness rotates case order
+and checks expected results before timing. It measures the native ESM
+build and the pinned dependencies from LLP 0013.
+
+```sh
+pnpm run build
+GQQQL_MEASURE_MS=100 pnpm --filter ./bench run bench:measure all /tmp/gqqql-head-to-head.json
+```
+
+| Parser workload, median ops/s | gqqql | graphql.web 1.3.4 | graphql-js 16 | graphql-js 17 |
+|---|---:|---:|---:|---:|
+| Kitchen sink | 258,145 | 262,319 | 188,823 | 183,990 |
+| Introspection | 239,423 | 176,298 | 156,067 | 155,644 |
+| Order dashboard | 90,956 | 72,442 | 58,993 | 59,244 |
+| Many small operations | 102,164 | 103,401 | 55,959 | 56,240 |
+
+Kitchen sink and many small operations were within 2% of graphql.web
+in this run. These two margins are too small to assign to a single
+technique. The parser still spends work on gqqql's grammar and AST
+contract. On overlapping fragments, full validation measured 4,417 ops/s
+against 2,784 for graphql-js 16 and 2,606 for graphql-js 17. The six full
+validation workloads were faster than both versions. The native Fetch
+runner reached 123,539 GET and 66,749 async POST ops/s. Yoga 6.1.1 with
+graphql-js 17 measured 53,515 and 26,419 respectively on the same inputs.
+
+The execution comparison starts with prepared schemas and parsed
+operations. Native warm runs reuse the field plan. Warm graphql-jit
+0.10.1 runs reuse the compiled operation. The compilation-inclusive case
+calls `compileQuery` and runs the new operation once per sample in the
+same process. It excludes source parsing, schema construction and process
+startup.
+
+| Per-object execution, median ops/s | gqqql warm | graphql-js 17 | JIT warm | JIT compile and execute |
+|---|---:|---:|---:|---:|
+| Flat 1, sync | 523,297 | 193,307 | 4,953,174 | 36,103 |
+| Flat 1, async | 435,646 | 209,807 | 2,529,598 | 34,818 |
+| Flat 1,000, sync | 1,986 | 4,205 | 9,558 | 7,238 |
+| Flat 1,000, async | 1,331 | 1,001 | 4,786 | 3,946 |
+| Deep narrow 18, sync | 44,089 | 81,829 | 487,663 | 4,346 |
+| Introspection, sync | 48,792 | 59,945 | 224,695 | 7,320 |
+| Few resolvers, sync | 106,934 | 90,665 | 1,491,796 | 14,170 |
+| Many resolvers, sync | 75,421 | 95,264 | 669,168 | 12,013 |
+| Nested arrays, sync | 2,354 | 5,195 | 12,818 | 3,996 |
+
+Across 33 comparable shapes per mode, the median gqqql throughput ratio
+to graphql-js 17 was 0.67 for synchronous per-object execution and 1.11
+for async. Warm graphql-jit led all 66 rows. Including compilation,
+the interpreter led 27 of 33 synchronous rows and 26 of 33 async rows.
+At 10,000 items the compilation-inclusive JIT samples were faster
+than its warm samples in this run. Those large cases had fewer samples,
+so the measured difference between those two JIT modes is insufficient
+for a compilation-cost estimate. The large lists and nested arrays
+still led the interpreter even with the compilation cost included.
+
+## Interpreter and generated execution
+
+The interpreter captured the savings from a shared metadata accessor,
+direct response-slot writes and a synchronous completion path that
+skips settlement callback allocation. These apply across operations
+using the existing field-plan representation. The type-dispatch
+experiment shows the trade-off for going further with a per-schema
+lookup and a primitive leaf shortcut. Its gains on some rows did not
+cover its cost on large async lists and lazy batch work.
+
+The previous [profiles](core-performance-second-pass.md#head-to-head-reference-results)
+show graphql-jit spending time in a generated list handler, with lower
+allocation on the per-object fixtures. Generated operation bodies can
+embed response keys, object projection and nested completion steps as
+straight-line JavaScript and known-type loops. This removes generic
+dispatch at those positions and gives V8 concrete call sites to inline.
+An interpreter can precompute the same type choices as plan data, while
+still loading and dispatching those choices at runtime. Resolver
+dispatch and other runtime contract differences also contribute to the
+comparison. These measurements cannot attribute the whole gap to
+generation.
+
+Compilation is most justified by these measurements on large per-object
+lists and nested arrays. Small and deep operations need reuse for the
+warm advantage to amortize compilation. For example, the median
+latencies imply about 16 executions for a flat single-item sync query
+and 10 for a deep narrow sync query before JIT compilation pays back.
+Those are fixture-specific estimates using warm interpreted latency as
+the baseline. Batch resolution, lazy loading, cancellation and
+incremental delivery already have separate interpreter paths. A future
+LLP 0014 experiment can target warmed per-object projection and
+completion with these results as its baseline.
