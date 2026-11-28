@@ -616,13 +616,7 @@ export class Engine<Context> {
           this.settleColumn(value, column, position, field, valueArgs);
           continue;
         }
-        this.settlePending(value, [position], value => {
-          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          this.complete(field.definition.type, position, value, field, valueArgs);
-        }, cause => {
-          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          this.fail(position, field, cause);
-        });
+        this.settleField(value, position, field, valueArgs);
       } catch (cause) {
         if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         this.fail(position, field, cause);
@@ -882,6 +876,16 @@ export class Engine<Context> {
       }),
       cause => this.finishTicket(ticket, () => failure(cause)),
     );
+  }
+
+  private settleField(value: PromiseLike<unknown>, position: Position, field: FieldPlan, args: Arguments): void {
+    this.settlePending(value, [position], value => {
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.complete(field.definition.type, position, value, field, args);
+    }, cause => {
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.fail(position, field, cause);
+    });
   }
 
   private settleColumn(

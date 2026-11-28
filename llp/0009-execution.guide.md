@@ -985,6 +985,103 @@ catalog 192×1 pipeline measured 1,148 (1,121–1,192) →
 a repeatable gain. Reject the combined admission loop. Performance
 decides which implementation pays for the same guarantees.
 
+## V8 feedback in wide execution and serialization
+
+The [V8 probe](0013-benchmark-harness.guide.md#v8-pipeline-diagnostics)
+reuses the schema and document from the exact Mercurius wide query.
+On Node 22.23.5 (V8 12.4), the built [in-process workload](../bench/mercurius-execute-workloads.mjs)
+measured these six-lap medians and observed ranges. It verifies exact
+response bytes before timing. Compilation and serialization are outside
+the timed operation.
+
+| Engine | Ops/s | Median µs/op |
+|---|---:|---:|
+| gqqql | 10,989 (10,974–11,141) | 91.0 |
+| GraphQL.js 17 | 4,608 (4,177–4,993) | 217.0 |
+| graphql-jit | 35,935 (34,790–36,392) | 27.8 |
+
+The 63.2 µs in-process difference from graphql-jit measures a
+different boundary from the packed HTTP comparison. In the 320 ms
+gqqql CPU profile, `completePropertyLeafPrefix` accounted for 41.8%,
+`completeObjectArray` for 26.8%, and `resolvePerObject` for 9.2%.
+The one-fixture optimization trace had one bailout in the first 425
+iterations and zero in the next 425. In the mixed trace,
+`readFieldProperty` and the keyed result store in
+`completePropertyLeafPrefix` ended megamorphic. Their keys vary by
+field. Bytecode identifies a keyed store at feedback slot 36.
+A stable row map alone cannot make a dynamic-key site monomorphic.
+An isolated trace observed one plain root callback and zero resolver
+views. The keyed read reached megamorphic feedback on `id` and `name`
+with the same receiver map. The eight corresponding named load sites
+in the compiled reference stayed monomorphic. Its fixed projection
+avoids dynamic property dispatch. This trial keeps the interpreter's
+field and settlement schedule.
+
+The wide result holds one dictionary-backed engine root, 600 child
+records with fast properties, and 101 packed tagged arrays. The first
+two users have the same map. The 100 users and 500 friends use two
+maps in total. The 50,000 flat children use one map, while the 663
+nested-array children use six maps corresponding to six key orders.
+The 8,192-field document concentrates keys in the dictionary root.
+The ordered fan-out result has 16 dictionary children with 65 keys
+each and different key orders. None uses holey or dictionary elements.
+Keep the current root and child representations.
+
+In the isolated encoder probe, TurboFan inlined `serialize`, and its
+`stringify` load stayed monomorphic across nine fixtures, including
+partial, root and request failures. Both serialization call sites
+had zero observed deoptimizations and produced the authored bytes.
+Across those fixtures 14,128 arrays were packed tagged. The exact wide
+native profile attributed 159 samples to `JsonStringifier` symbols.
+The wrapper presents no measured overhead to remove. The earlier
+cached-shape trial above covers an alternate encoder.
+
+Move individual pending-field callbacks out of the per-object
+dispatch loop. V8 emitted four context allocations in the baseline
+dispatch bytecode and two with the helper. In the mixed property,
+method, async and batch probe, sampled allocation attributed to
+`resolvePerObject` fell from 120,852 to 97,981 bytes per operation,
+down 18.9%. Total sampled allocation fell from 542,533 to 518,040.
+The probe matched 319 dispatch and settlement events and exact
+response bytes, including two errors. The helper leaves the pending
+threshold and settlement order unchanged.
+
+The isolated execution trial used two ABBA processes per revision
+and three 200 ms laps per process. Flat 50,000 full-pipeline throughput
+rose from 44.2 (41.2–46.6) to 49.3 (48.9–50.4) ops/s. The 24×512
+tree moved from 210.8 (203.5–215.7) to 225.5 (214.5–226.8). In-process
+wide execution moved from 10,082 to 10,589 ops/s. The GraphQL.js 17
+and graphql-jit wide controls moved by 4.6% and 11.3%, respectively,
+so the single wide comparison does not establish an improvement.
+Keep the helper for the isolated flat-list gain and the repeated
+mixed allocation reduction. In the combined ABBA sweep with three
+180 ms laps per process, warm execution of 250 rows rose from
+28,968 (27,698–31,551) to 32,116 (31,689–33,183) ops/s with all
+features off, and from 29,222 (28,433–30,902) to 32,608
+(32,023–33,110) with all on. All eight original end-to-end gqqql
+pipelines stayed within the observed ranges and ahead of GraphQL.js 17.
+On the combined build, the exact wide execution was 10,692 ops/s
+(93.5 µs) versus 4,899 for GraphQL.js 17 and 35,866 for graphql-jit.
+Performance decides.
+
+A separate list trial appended a coerced primitive directly and reserved
+a null slot only for exceptional or non-primitive completion. The probe
+confirmed that 8,192-element Int and Float result lists changed from
+packed tagged arrays to packed Smi and double arrays respectively.
+The same data, byte preflight, and output encoder were used on both
+builds. Each case had two fresh processes in ABBA order, three 250 ms
+laps per process, and one end-to-end completion and serialization loop.
+
+| List | Execute baseline → trial ops/s | Serialize baseline → trial ops/s | Execute and serialize baseline → trial ops/s |
+|---|---:|---:|---:|
+| Int | 11,323 → 11,004 | 11,578 → 11,447 | 5,708 (5,515–5,994) → 5,533 (5,194–5,873) |
+| Float | 10,132 → 9,904 | 5,564 (5,279–6,050) → 6,381 (6,277–6,670) | 3,667 (3,535–3,943) → 3,866 (3,438–4,375) |
+| String | 5,607 → 5,436 | 9,422 → 8,659 | 3,373 (3,158–3,596) → 3,537 (3,217–4,036) |
+
+The double-array encode improved 14.7% in isolation. All three
+end-to-end ranges overlap and every execute-only median fell. Keep
+the existing completion loop. Performance decides.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
