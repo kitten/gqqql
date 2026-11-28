@@ -120,6 +120,11 @@ export function eat(code: number): boolean {
   return true;
 }
 
+export function consumePunctuator(): void {
+  offset++;
+  skipIgnored();
+}
+
 export function expect(code: number): void {
   if (!eat(code)) fail(JSON.stringify(String.fromCharCode(code)));
 }

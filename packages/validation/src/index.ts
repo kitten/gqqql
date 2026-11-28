@@ -163,13 +163,13 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     } else {
       visitAll(document, {
         enter(node) {
-          enter.enter!(node, defaultVisitInfo);
-          if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter!(node, defaultVisitInfo);
+          enter.enter(node, defaultVisitInfo);
+          if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
           for (const index of defaults.enter[node.kind]) rulesInOrder[index].enter!(node, defaultVisitInfo);
         },
         leave(node) {
           for (const index of defaults.leave[node.kind]) rulesInOrder[index].leave!(node, defaultVisitInfo);
-          leave.leave!(node, defaultVisitInfo);
+          leave.leave(node, defaultVisitInfo);
         },
       });
     }

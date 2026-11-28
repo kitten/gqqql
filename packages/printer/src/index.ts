@@ -143,7 +143,7 @@ function render(node: Node, indent: string): string {
     case Kind.Fragment:
       return description(node.description, indent) + 'fragment ' + node.name +
         parens(node.variables, indent) + ' on ' + node.typeCondition +
-        directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+        directives(node.directives, indent) + ' ' + renderSelections(node.selectionSet, indent);
     case Kind.VariableDefinition:
       return description(node.description, indent) + '$' + node.name + ': ' +
         render(node.type, indent) + defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
@@ -155,7 +155,7 @@ function render(node: Node, indent: string): string {
       return '...' + node.name + parens(node.arguments, indent) + directives(node.directives, indent);
     case Kind.InlineFragment:
       return '...' + (node.typeCondition === null ? '' : ' on ' + node.typeCondition) +
-        directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+        directives(node.directives, indent) + ' ' + renderSelections(node.selectionSet, indent);
     case Kind.Argument:
     case Kind.ObjectField:
       return node.name + ': ' + render(node.value, indent);

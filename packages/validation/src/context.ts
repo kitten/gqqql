@@ -113,7 +113,7 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     }
     : argumentInput;
 
-  const enter: Visitor = {
+  const enter: Required<Pick<Visitor, 'enter'>> = {
     enter(node) {
       const previous = frames[frames.length - 1];
       const frame: Frame = { node, parentType: pointer?.current };
@@ -164,7 +164,7 @@ export function createContext(schema: Schema, document: RuleContext['document'],
       return Next;
     },
   };
-  const leave: Visitor = {
+  const leave: Required<Pick<Visitor, 'leave'>> = {
     leave(node) {
       if (node.kind === Kind.Field || node.kind === Kind.InlineFragment) pointer?.leave();
       if (node.kind === Kind.Fragment || node.kind === Kind.Operation) {

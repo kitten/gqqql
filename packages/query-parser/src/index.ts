@@ -7,7 +7,7 @@ import {
 import { isSyntaxError } from '@gqqql/errors';
 import { fragmentGrammar } from './fragment-grammar';
 import {
-  atEnd, eat, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
+  atEnd, consumePunctuator, eat, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
   rawName, skipIgnored, spread, start, stringValue, take,
 } from './lexer';
 
@@ -38,12 +38,12 @@ function readValue(constant: boolean): Value {
   switch (code) {
     case Punctuator.Dollar:
       if (constant) fail('a constant value');
-      expect(Punctuator.Dollar);
+      consumePunctuator();
       return { kind: Kind.Variable, name: name() };
     case Punctuator.Quote:
       return stringValue();
     case Punctuator.LeftBracket: {
-      expect(Punctuator.LeftBracket);
+      consumePunctuator();
       if (eat(Punctuator.RightBracket)) return { kind: Kind.List, items: EMPTY };
       const items: Value[] = [];
       do {
@@ -52,7 +52,7 @@ function readValue(constant: boolean): Value {
       return { kind: Kind.List, items };
     }
     case Punctuator.LeftBrace: {
-      expect(Punctuator.LeftBrace);
+      consumePunctuator();
       if (eat(Punctuator.RightBrace)) return { kind: Kind.Object, fields: EMPTY };
       const fields = [];
       do {
@@ -351,7 +351,7 @@ export const schemaGrammar = {
   },
   parseWithFragmentArguments: parseProposed,
   proposalGrammar,
-  atEnd, eat, expect, fail, name, peek, position,
+  atEnd, consumePunctuator, eat, expect, fail, name, peek, position,
   readDescription, readConstValue, readDirectives, readType,
   readExecutableDefinition, readShorthandOperation,
 };

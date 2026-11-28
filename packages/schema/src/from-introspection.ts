@@ -62,17 +62,22 @@ function description(node: Description) {
   return node.description != null ? string(node.description) : null;
 }
 
-function marked(name: string, argument?: string, value?: string | null): Directive<ReturnType<typeof string>> {
+type MetadataDirective = Directive<ReturnType<typeof string>>;
+
+function marked(name: string, args: MetadataDirective['arguments']): MetadataDirective {
   return {
     kind: Kind.Directive,
     name,
-    arguments: argument !== undefined && value != null ?
-      [{ kind: Kind.Argument, name: argument, value: string(value) }] : EMPTY,
+    arguments: args,
   };
 }
 
-function deprecation(node: Deprecation): readonly Directive<ReturnType<typeof string>>[] {
-  return node.isDeprecated ? [marked('deprecated', 'reason', node.deprecationReason)] : EMPTY;
+function deprecation(node: Deprecation): readonly MetadataDirective[] {
+  if (!node.isDeprecated) return EMPTY;
+  const reason = node.deprecationReason;
+  return [marked('deprecated', reason == null ? EMPTY : [
+    { kind: Kind.Argument, name: 'reason', value: string(reason) },
+  ])];
 }
 
 function ref(node: IntrospectionTypeRef): TypeRef {
@@ -118,7 +123,7 @@ function type(node: IntrospectionNamedType): TypeDefinition {
   switch (node.kind) {
     case 'SCALAR':
       return { ...base, kind: Kind.ScalarType, directives: node.specifiedByURL == null ? EMPTY :
-        [marked('specifiedBy', 'url', node.specifiedByURL)] };
+        [marked('specifiedBy', [{ kind: Kind.Argument, name: 'url', value: string(node.specifiedByURL) }])] };
     case 'OBJECT':
     case 'INTERFACE':
       return {
@@ -129,7 +134,7 @@ function type(node: IntrospectionNamedType): TypeDefinition {
     case 'ENUM': return { ...base, kind: Kind.EnumType, values: node.enumValues?.map(enumValue) ?? EMPTY };
     case 'INPUT_OBJECT':
       return { ...base, kind: Kind.InputObjectType, fields: node.inputFields?.map(input) ?? EMPTY,
-        directives: node.isOneOf ? [marked('oneOf')] : EMPTY };
+        directives: node.isOneOf ? [marked('oneOf', EMPTY)] : EMPTY };
   }
 }
 

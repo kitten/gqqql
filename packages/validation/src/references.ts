@@ -1,7 +1,7 @@
 // @ref LLP 0008#empty-reference-inputs-at-document-exit
 import { Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
 import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema';
-import { Next } from '@gqqql/visitor';
+import { Next, type Visitor } from '@gqqql/visitor';
 import { nullable, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
 
 interface References {
@@ -67,10 +67,10 @@ function analysis(context: RuleContext) {
   return value;
 }
 
-export function recordReferences(context: RuleContext): import('@gqqql/visitor').Visitor | undefined {
+export function recordReferences(context: RuleContext): Required<Pick<Visitor, 'enter'>> | undefined {
   const graph = analyses.get(context);
   if (!graph) return undefined;
-  const enter: NonNullable<import('@gqqql/visitor').Visitor['enter']> = context.fragmentArguments
+  const enter: NonNullable<Visitor['enter']> = context.fragmentArguments
     ? node => {
       const definition = context.definition;
       if (!definition) return Next;

@@ -232,6 +232,22 @@ Keep the existing context frames. The allocation reduction requires
 resetting every reused slot, and the largest validation-heavy pipelines
 lost 5.9–7.7% by median. Performance decided.
 
+### Internal checks
+
+The field merger classifies a spread edge once when collecting fragment
+calls and tests a field's optional selection once before resolving its
+child scope. Unresolved spread targets and invalid or missing schema
+positions still matter because validation visits documents with errors.
+Single occurrences and lists, scope visitation, pair memoization and
+exclusivity represent distinct merge states. Keep the checks for those
+states and for literal, variable, directive and placement semantics.
+
+Context entry and exit hooks and an installed reference recorder have
+required hook types. Public rule factories still filter node kinds on
+generic walks. Default routes preserve reporting order, and custom hooks,
+feature gates, optional lookups and error limits retain their independent
+behavior. Correctness determines these boundaries.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

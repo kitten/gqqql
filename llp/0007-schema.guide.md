@@ -122,6 +122,22 @@ the wrong kind produces a resolution error. This follows the assertions in
 Spec §2.14. The schema pointer retains its stack across unsuccessful field
 selections so a caller can always balance entry and leave.
 
+### Boundary and semantic checks
+
+SDL dispatches directive definitions and extensions before reading their
+respective payloads. Their grammar checks still enforce the required
+tokens and nonempty extension payload. Schema building keeps the defensive
+copy of caller-owned definitions and checks extension targets, kind agreement,
+duplicates and feature restrictions. Name lookup and coordinate resolution
+keep missing and wrong-kind handling. The cursor keeps cached misses and
+empty-stack handling, and schema meta-fields still require the query root.
+The meta-field branch already narrows the name to two choices.
+
+Introspection reconstructs applied metadata directives from typed argument
+lists once the optional response values are resolved. Missing wrapped or
+named types, nested non-null wrappers and optional response metadata still
+need boundary checks. Correctness determines these checks.
+
 ## Unspecified readings
 
 | Schema vector | Reading |

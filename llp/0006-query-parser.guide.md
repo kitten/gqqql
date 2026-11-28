@@ -95,6 +95,23 @@ mixed-pipeline warmup. Performance evidence is in LLP 0017.
   offset. Error formatting computes one-based line and Unicode-scalar
   column numbers. It treats CRLF as a single line terminator.
 
+### Internal shape and grammar checks
+
+Value productions consume the opening punctuator already recognized by the
+lexer probe. Source validation still checks token boundaries, mandatory
+punctuators, constant values, Unicode and proposal retry eligibility.
+The selection suffix path retains its measured token probes.
+
+AST feature scans keep their cache-miss, definition-kind and optional
+selection checks. These distinguish uncached documents, mixed documents,
+and fields without a subtree. The visitor's child table type-checks keys
+and cardinality against each node kind. Its walks dispatch on those tags
+and preserve nullable child handling, child order, paths, and caller
+Skip/Break. Fragment printers call the selection-set renderer directly.
+Optional syntax, empty lists, SDL lookbehind for query shorthand and
+block-string round trips still determine the output. Correctness decides
+which checks stay. The tagged traversal needs throughput measurement.
+
 ## Steps
 
 1. Copy graphql.web's lexing and descent code; adapt it to the package

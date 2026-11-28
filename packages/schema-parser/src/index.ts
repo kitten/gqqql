@@ -176,16 +176,17 @@ function readSchemaDefinition(
     case 'directive': {
       expect(Punctuator.At);
       const directive = name();
-      const args = extension ? EMPTY : readArgumentsDefinition();
-      const directives = readDirectives(true);
       if (extension) {
+        const directives = readDirectives(true);
         if (!directives.length) fail('directives on the directive extension');
         return {
           kind: Kind.DirectiveDefinition, name: directive, description, extension,
-          arguments: args, directives, repeatable: false, locations: EMPTY,
+          arguments: EMPTY, directives, repeatable: false, locations: EMPTY,
         };
       }
 
+      const args = readArgumentsDefinition();
+      const directives = readDirectives(true);
       let onOffset = position();
       let on = name();
       const repeatable = on === 'repeatable';

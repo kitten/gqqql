@@ -14,8 +14,7 @@ export function getField(schema: Schema, type: OutputType | undefined, name: str
   if (!isCompositeType(type)) return undefined;
   if (name === '__typename') return typename;
   if ((name === '__schema' || name === '__type') && type === rootType(schema, 'query')) {
-    if (name === '__schema') return schemaField;
-    if (name === '__type') return typeField;
+    return name === '__schema' ? schemaField : typeField;
   }
   if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) return type.fieldMap.get(name);
   return undefined;

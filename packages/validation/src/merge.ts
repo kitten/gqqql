@@ -174,13 +174,16 @@ function collectCalls(
   visited[scope.id >>> 5] |= 1 << (scope.id & 31);
   for (let index = 0; index < pending.length; index++) {
     for (const spread of pending[index].spreads) {
+      let target: Scope | undefined;
       if (typeof spread === 'string') {
         const name = names.get(spread)!;
         const previous = calls.get(name);
         if (!previous) calls.set(name, spread);
         else if (previous !== spread) report(spreadConflict(name));
+        target = fragments.get(spread);
+      } else {
+        target = spread;
       }
-      const target = typeof spread === 'string' ? fragments.get(spread) : spread;
       if (!target) continue;
       const word = target.id >>> 5;
       const mask = 1 << (target.id & 31);
@@ -237,10 +240,11 @@ export function checkFieldMerging(
       switch (selection.kind) {
         case Kind.Field: {
           const type = getField(schema, parent, selection.name)?.type;
-          const childType = type && selection.selectionSet ? outputType(schema, type) : undefined;
-          const children = selection.selectionSet
-            ? addScope(selection.selectionSet, isCompositeType(childType) ? childType : undefined)
-            : undefined;
+          let children: Scope | undefined;
+          if (selection.selectionSet) {
+            const childType = type && outputType(schema, type);
+            children = addScope(selection.selectionSet, isCompositeType(childType) ? childType : undefined);
+          }
           const name = selection.alias ?? selection.name;
           addGroup(scope.direct, name, { id: nextId++, field: selection, parent, type, children });
           break;
