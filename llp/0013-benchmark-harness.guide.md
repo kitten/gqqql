@@ -1504,3 +1504,72 @@ The compile-and-coerce ranges separate. The retained parser, validator,
 pipeline and staged-delivery changes have overlapping throughput
 ranges in the mixed sweep. The same-process fragment profile
 follow-up is in [LLP 0017](0017-feature-profiles.guide.md#same-process-parser-follow-up).
+
+## Closing the packed hello gap
+
+The loopback comparison uses Apple M3 Ultra, Node 22.23.5 and
+Mercurius 16.13.0, with the same framework and resolver hooks in
+both modes. The native diagnostic uses the metadata-free resolver
+entry in the same packed setup. Use 64 connections, five seconds of
+warmup, ten seconds of measurement, and a fresh worker per case.
+Pair `80bc1d1` and `1673f56` in ABBA order, reversing the workload
+sequence for the last two groups. All four routes matched the
+authored response hashes. Rates are medians and observed two-run
+ranges.
+
+| Workload | Before req/s | After req/s | Change | p99 before → after |
+|---|---:|---:|---:|---:|
+| Native hello | 58,839 (58,617–59,062) | 59,203 (57,651–60,755) | +0.62% | 2 → 2 ms |
+| Packed shim hello | 50,286 (49,889–50,684) | 57,745 (56,927–58,564) | +14.83% | 2 → 2 ms |
+| Packed shim wide | 6,704 (6,657–6,751) | 6,737 (6,724–6,751) | +0.50% | 18 → 18 ms |
+| Packed shim mixed-192 | 1,432 (1,411–1,454) | 1,464 (1,447–1,481) | +2.20% | 84–85 → 82–83 ms |
+
+The hello gap fell from 14.54% to 2.46%. The wide and mixed-192
+throughput ranges overlap.
+
+### CPU attribution and trials
+
+Separate CPU profiles of the same packed workers place the original
+shim entry at 3.20 active microseconds per request inclusive. Resolver
+info construction alone takes 1.60 microseconds, 8.4% of all active
+CPU. Native resolver-field setup takes 0.29 microseconds. Request
+adaptation inclusive takes 0.37 microseconds, including 0.09 in
+binding and 0.04 in cached operation routing. Fastify serialization
+is 0.44 microseconds on the shim and 0.40 on the native control.
+With the isolated scalar-root route in LLP 0011, the packed shim
+entry takes 0.77 active microseconds inclusive. The scalar-root
+resolver info and dispatch frame takes 0.03 microseconds, request
+adaptation 0.27, and Fastify serialization 0.39.
+
+The in-process probes reuse the same schema, query and registered
+resolver, with five 240 ms laps each in forward and reverse order.
+Their medians are in microseconds per operation. Nested probes
+measure their named layer independently.
+
+| Probe | Before | After |
+|---|---:|---:|
+| Native metadata-free execute | 0.052 | 0.055 |
+| Packed shim execute | 1.313 | 0.168 |
+| Schema, document, binding and request adaptation | 0.071 | 0.065 |
+| Adapter context construction with carried values | 0.008 | 0.007 |
+| Hook call with prepared metadata and fresh args | 0.008 | 0.008 |
+| Active hook binding including info construction | 0.919 | 0.030 |
+| Native execution with request adapter already created | 1.272 | 0.095 |
+| Success result shaping | 0.004 | 0.004 |
+| Success result JSON stringification | 0.186 | 0.182 |
+
+The first trial used literal accessors for all resolver info. It
+halved isolated info construction from 0.913 to 0.461 microseconds,
+but the short packed wide screen fell from 6,702 to 5,993 req/s.
+The isolated scalar-root trial with lazy getters took 0.658
+microseconds per direct execute. Eager root fields with one variable
+getter took 0.440. The plain data-property variant took 0.171 before
+isolating its native request shape. That shared-shape trial had a
+1,263 req/s mixed-192 run. Keeping the general native request shape
+separate restored the mixed-192 range in the matched repeat.
+
+A diagnostic on the earlier plain-data build withheld resolver info
+during the same cached hello, while keeping its hook binding and
+fresh args map. It measured 58,989 and 60,455 req/s, with identical
+authored result bytes for this resolver. The implementation used in
+the main comparison supplies the complete resolver-info contract.
