@@ -74,3 +74,40 @@ and Headers. The final companion runs found no repeatable loss beyond
 measurement variation.
 
 [Timing, allocation and response digest data](node-direct-results.json)
+
+## WebSocket isolation
+
+The proposed WebSocket entry (LLP 0016, Q41) adds no imports to the Fetch or
+Node HTTP bundles. Comparing `dc92250` and `b2757e4`, both builds produced
+byte-identical runner `index` and `node` entry points in ESM and CommonJS.
+The runtime dependency entry points for AST, errors, execution, parser,
+response, schema, validation, values and visitor also matched byte for byte.
+Response hashes matched across every Node benchmark preflight.
+
+Reran the built workloads on the same Apple M3 Ultra (arm64 Darwin, Node
+22.23.5), in base/candidate/candidate/base order. Each window was 550 ms.
+The table reports median ops/s over six in-process laps or eight loopback
+laps. The ranges of measured rates overlap on every row. With identical
+production artifacts and dependency entry points, the observed differences
+measure run-to-run noise.
+
+| Workload | Base ops/s | Candidate ops/s | Change | Base → candidate sampled bytes/op |
+|---|---:|---:|---:|---:|
+| Fetch GET | 132,670 | 131,807 | −0.7% | — |
+| Fetch POST | 69,970 | 69,325 | −0.9% | — |
+| Scalar incremental SSE | 5,517 | 5,503 | −0.3% | — |
+| Node GET | 20,066 | 20,313 | +1.2% | 33,982 → 34,022 |
+| Node POST | 18,078 | 17,976 | −0.6% | 43,008 → 43,491 |
+| Node POST with Fetch context | 15,330 | 15,371 | +0.3% | 57,601 → 57,549 |
+| Node custom Fetch handler | 17,236 | 17,175 | −0.4% | 51,450 → 51,773 |
+| Node SSE subscription | 14,179 | 14,042 | −1.0% | 71,233 → 71,027 |
+| Node multipart stream | 12,474 | 12,389 | −0.7% | 86,664 → 86,597 |
+
+Repeat the following for each built checkout in the same order, writing
+separate reports for each run.
+
+```sh
+pnpm run build
+GQQQL_MEASURE_MS=550 pnpm --filter ./bench run bench:measure runner,incremental fetch.json ' / (gqqql runner|SSE)$'
+GQQQL_MEASURE_MS=550 pnpm --filter ./bench run bench:node-http node-http.json
+```

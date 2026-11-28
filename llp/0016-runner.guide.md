@@ -113,7 +113,8 @@ the shim.
   records the applicable boundary or gap.
 - [WebSocket contract tests](../packages/runner/test/websocket.test.ts)
   cover handshake, operations, streaming, close codes and cancellation over
-  loopback.
+  loopback. [Built runner measurements](../docs/support/node-direct.md#websocket-isolation)
+  check that the Fetch, Node HTTP and SSE paths incur no WebSocket cost.
 - Test `packages/runner/test/urql-fetch-source.test.ts` (vitest) sends
   operations through urql's `makeFetchSource` (exported from
   `@urql/core/internal`) against the runner's Fetch API handler. It checks
