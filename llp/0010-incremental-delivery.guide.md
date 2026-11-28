@@ -93,6 +93,12 @@ request. Variable-dependent selections keep the per-delivery cache and
 collection boundary. Tie-breaker: performance. See the [wide-pipeline
 feature controls](0013-benchmark-harness.guide.md#wide-pipeline-feature-controls).
 
+The first combined execution trial regressed overlapping defer from
+150,428 to 141,716 ops/s. The final paired runtime sweep measured
+147,801 → 161,876 ops/s after the partition changes. Nested defers
+measured 71,930 → 96,414 ops/s. Each stream control kept throughput
+within its baseline range or improved its median.
+
 An error contained within a patch travels with that patch. A failure that
 crosses a published boundary travels on `completed`, closes abandoned
 iterators, and prunes pending work below the failed position. Previously

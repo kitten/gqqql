@@ -276,6 +276,12 @@ With a dictionary root the corresponding paired medians were
 6,134 → 6,153 and 9,699 → 9,752 ops/s. Keep child shapes fast and
 retain the root allocation used by the single-slot stage engines.
 
+The final Inspector sample measured 1,566,387 allocated bytes per
+flat 1,000 operation and 1,168,554 per nested-array operation, down
+15.9% and 16.9% from the initial sample. The flat 1,000 serialization
+self-time share fell from 18.2% to 10.6%. See LLP 0013 for throughput
+and same-shape GraphQL.js controls.
+
 ## Extent of breadth in execution
 
 | Stage | Current grouping | Per-position work |

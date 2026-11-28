@@ -221,16 +221,21 @@ See the [stage and trial measurements](../docs/support/direct-pipeline-performan
 
 ## Wide response pipeline sweep
 
-Set `GQQQL_PIPELINE_BASELINE` to a built baseline checkout to include
-the baseline gqqql pipeline in the same run as the candidate and the
+Run each built checkout in a separate Node process with the pinned
 GraphQL.js 17 control. Each pipeline independently parses, validates,
-executes and serializes. All three must produce the authored bytes
-before timing. Run the processes serially.
+executes and serializes. Both pipelines produce the authored bytes before
+timing. Run baseline, candidate, candidate, baseline serially.
 
 ```sh
-GQQQL_PIPELINE_BASELINE="$baseline" GQQQL_MEASURE_MS=310 pnpm --filter ./bench run bench:measure pipeline pipeline.json ' / (gqqql|baseline gqqql|graphql-js 17) pipeline$'
+GQQQL_MEASURE_MS=310 pnpm --filter ./bench run bench:measure pipeline pipeline.json ' / (gqqql|graphql-js 17) pipeline$'
 GQQQL_FEATURE_PROFILE_REFERENCE="$baseline" pnpm --filter ./bench run bench:measure feature-profiles profiles.json
 ```
+
+A trial loaded both gqqql builds in one process. With both builds loaded,
+even a filter that only timed the candidate and GraphQL.js reported
+1,971 / 2,438 ops/s on flat 1,000. A candidate-only process measured
+2,542 / 2,396 with the same build. Separate build processes keep that
+loading effect out of the head-to-head comparison.
 
 `GQQQL_FEATURE_PROFILE_REFERENCE` pairs corresponding profiles from
 the two runtime builds, including all eight settings combinations,
@@ -238,29 +243,70 @@ actual fragment-argument pipelines, and staged-delivery workloads.
 `GQQQL_PROFILE_BASELINE` remains available for the pre-profile API
 comparison in LLP 0017.
 
-#### Wide-pipeline feature controls
-
-The paired workload matrix covers all eight feature combinations and
-actual fragment-argument and staged-delivery workloads.
-
-## Serial head-to-head
+### Serial head-to-head
 
 Apple M3 Ultra, arm64 Darwin 27.0.0, Node 22.23.5, pinned GraphQL.js
-17.1.0 and built ESM gqqql at `06173ce`. The callbacks use the standard
+17.1.0 and built ESM gqqql at `eccc5fa`. The callbacks use standard
 resolver registration. Three serial processes each recorded three
-interleaved 300 ms laps. Results are median ops/s with minimum and maximum
-in parentheses.
+interleaved 310 ms laps per candidate and reference. Two additional
+processes timed `c518ff7` against the same reference, before and after
+the primary candidate pair. Results are median ops/s with minimum and
+maximum in parentheses.
 
-| Pipeline | gqqql ops/s | GraphQL.js 17 ops/s | gqqql lead |
+| Pipeline | Baseline gqqql ops/s | Candidate gqqql ops/s | GraphQL.js 17 ops/s | Candidate lead |
+|---|---:|---:|---:|---:|
+| flat 1 | 120,042 (106,079–123,083) | 122,322 (121,844–124,697) | 16,682 (15,869–17,264) | +633.2% |
+| flat 1000 | 1,890 (1,882–1,910) | 2,526 (2,292–2,619) | 2,368 (2,188–2,453) | +6.7% |
+| deep narrow 18 | 19,561 (19,131–19,846) | 20,631 (18,127–20,841) | 7,506 (6,863–7,729) | +174.9% |
+| few resolvers | 28,614 (26,709–28,866) | 29,495 (27,062–30,162) | 9,128 (8,813–9,363) | +223.1% |
+| nested arrays | 2,200 (2,085–2,215) | 2,836 (2,775–2,880) | 2,615 (2,560–2,637) | +8.4% |
+| catalog 12x24 | 3,401 (3,186–3,462) | 4,477 (4,212–4,501) | 2,358 (2,326–2,428) | +89.9% |
+| catalog 72x48 | 337 (301–341) | 476 (459–481) | 284 (270–296) | +67.9% |
+| catalog 192x1 | 845 (838–877) | 896 (872–940) | 551 (513–566) | +62.7% |
+
+Each of the three candidate processes led GraphQL.js on all eight fixture
+medians. All eight baseline gqqql medians improved.
+
+### Wide-pipeline feature controls
+
+Two serial processes recorded three 200 ms laps per baseline and
+candidate profile from built package exports. Each pair uses the same
+settings. The table gives baseline → candidate median ops/s and relative
+change.
+
+| Enabled features | Warm 1 row | Pipeline 1 row | Warm 250 rows | Pipeline 250 rows |
+|---|---:|---:|---:|---:|
+| default | 571,494 → 574,583 (+0.5%) | 46,664 → 48,233 (+3.4%) | 20,743 → 22,850 (+10.2%) | 10,375 → 13,147 (+26.7%) |
+| all off | 561,239 → 562,041 (+0.1%) | 46,138 → 48,792 (+5.8%) | 20,801 → 22,594 (+8.6%) | 10,309 → 13,112 (+27.2%) |
+| all on | 567,148 → 567,596 (+0.1%) | 46,622 → 47,178 (+1.2%) | 20,693 → 22,856 (+10.5%) | 10,260 → 12,977 (+26.5%) |
+| fragment arguments only | 553,729 → 572,032 (+3.3%) | 46,803 → 47,978 (+2.5%) | 20,779 → 22,801 (+9.7%) | 10,326 → 13,213 (+28.0%) |
+| incremental delivery only | 558,193 → 552,716 (-1.0%) | 47,066 → 48,113 (+2.2%) | 20,887 → 22,537 (+7.9%) | 10,260 → 13,114 (+27.8%) |
+| fragment arguments and OneOf | 551,059 → 570,805 (+3.6%) | 46,923 → 47,976 (+2.2%) | 20,685 → 22,791 (+10.2%) | 10,309 → 12,983 (+25.9%) |
+| OneOf and incremental delivery | 560,213 → 569,254 (+1.6%) | 46,882 → 47,114 (+0.5%) | 20,864 → 22,775 (+9.2%) | 10,326 → 13,102 (+26.9%) |
+| fragment arguments and incremental delivery | 560,246 → 572,719 (+2.2%) | 45,704 → 47,598 (+4.1%) | 20,577 → 22,277 (+8.3%) | 10,250 → 12,803 (+24.9%) |
+
+| Actual construct | Baseline ops/s | Candidate ops/s | Change |
 |---|---:|---:|---:|
-| flat 1 | 120,304 (104,926–123,775) | 16,766 (15,305–17,550) | +617.6% |
-| flat 1000 | 2,563 (2,537–2,582) | 2,428 (2,329–2,493) | +5.6% |
-| deep narrow 18 | 20,577 (20,522–20,756) | 7,566 (7,018–7,758) | +172.0% |
-| few resolvers | 29,815 (27,072–30,099) | 9,075 (8,435–9,562) | +228.6% |
-| nested arrays | 2,862 (2,777–2,907) | 2,654 (2,545–2,724) | +7.9% |
-| catalog 12x24 | 4,465 (3,992–4,524) | 2,370 (2,306–2,417) | +88.3% |
-| catalog 72x48 | 475 (453–484) | 284 (278–296) | +67.0% |
-| catalog 192x1 | 902 (753–919) | 551 (530–564) | +63.8% |
+| fragment arguments pipeline 250, all on | 9,341 (9,212–10,087) | 12,130 (11,044–12,277) | +29.9% |
+| fragment arguments pipeline 250, fragment arguments only | 9,894 (9,385–9,997) | 12,315 (11,803–12,445) | +24.5% |
+| fragment arguments pipeline 250, fragment arguments and OneOf | 9,713 (8,841–9,889) | 12,441 (12,358–12,499) | +28.1% |
+| fragment arguments pipeline 250, fragment arguments and incremental delivery | 9,732 (9,508–9,905) | 12,172 (11,987–12,519) | +25.1% |
+| staged nested defers | 71,930 (70,358–73,679) | 96,414 (94,732–97,848) | +34.0% |
+| staged overlapping defer | 147,801 (146,193–152,434) | 161,876 (159,301–165,757) | +9.5% |
+| staged wide streams | 5,943 (5,667–6,011) | 5,998 (5,853–6,051) | +0.9% |
+| staged sync stream | 9,400 (9,188–9,815) | 9,517 (9,313–9,658) | +1.3% |
+| staged object stream | 16,254 (15,616–16,806) | 16,462 (16,075–16,801) | +1.3% |
+| staged async stream | 8,177 (7,764–8,342) | 8,429 (7,829–8,492) | +3.1% |
+
+The 1.0% lower warm single-row median for incremental delivery only had
+overlapping baseline and candidate ranges. All other profile medians
+improved. The staged controls also improved their medians.
+
+The clean checkout passed the frozen install, package build, 1,961 tests,
+type and repository checks, 222 spec cases, the strict kit, the trusted
+runner, the TLA+ models, packed compatibility consumers and benchmark
+smokes. The restored single-build harness passed the bench suite again
+from that checkout.
 
 ## LLP 0016 Fetch runner
 
