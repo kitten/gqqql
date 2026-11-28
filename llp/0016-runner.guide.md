@@ -16,10 +16,10 @@ libraries (LLP 0011).
 
 ## Shape
 
-- The core takes a Fetch API `Request` and returns a `Response`, so it runs
-  wherever those exist. Thin adapters connect Node's `http` server, and any
-  other host that lacks Fetch-style handlers, to the core. Library code uses
-  no Node-only APIs outside those adapters.
+- The runner shares request processing and response encoding across
+  transports. `createRunner` returns a Fetch handler, and the Node adapter
+  can invoke its shared processing directly. Node-only APIs stay in the
+  Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, context factory, caches, instrumentation callbacks, flags.
 
@@ -67,10 +67,17 @@ libraries (LLP 0011).
   source text. The runner caches validation by immutable schema and document,
   and uses the executor's plan cache. Hosts can replace or disable the parse
   and validation caches independently. Tie-breaker: performance.
-- The Node adapter bridges streams and disconnect signals via the
-  `@gqqql/runner/node` subpath. Hosts own endpoint routing, transport limits
-  and request-level authorization. The runner never stores response data
-  across requests.
+- `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
+  handler signature for a runner or custom code. The exact handler returned
+  by `createRunner` uses native headers, uploads and replies. When its
+  context factory runs, it receives a real Fetch Request with the URL,
+  headers, disconnect signal and POST body state it would receive through
+  Fetch. Custom handlers and wrappers receive real Fetch objects.
+- Both kinds of handler use the same Node response writer. It streams encoded
+  frames with Node write backpressure, preserves separate cookies and
+  custom status text, and cancels the producer on a disconnect. Hosts own
+  endpoint routing, transport limits and request-level authorization. The
+  runner never stores response data across requests.
 
 ## Not in scope
 
@@ -89,5 +96,8 @@ the shim.
   `text/event-stream` subscription event (distinct connections mode) the
   runner sends, and that the results urql assembles equal the runner's
   results.
+- [Node contract tests](../packages/runner/test/node.test.ts) check
+  Fetch interoperability, exact response bytes, backpressure and disconnect
+  cleanup for custom and native handlers.
 - LLP 0013 compares the runner, Yoga + graphql-js, and Yoga + shim on the same
   GET and POST workloads. See [built entry point measurements](../docs/support/llp-0011-benchmarks.md).

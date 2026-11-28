@@ -24,6 +24,11 @@ import { createNodeHandler } from '@gqqql/runner/node';
 const server = createServer(createNodeHandler(handle));
 ```
 
+Passing the handler returned by `createRunner` directly lets the adapter
+read and write through Node. A configured context factory still receives a
+real Fetch Request. Custom handlers and wrappers also receive a Fetch
+Request and return a Fetch Response.
+
 The Fetch handler supports GET queries, POST queries and mutations, and HEAD
 metadata. Send POST bodies as UTF-8 `application/json`. Ordinary responses
 negotiate `application/graphql-response+json` and `application/json`.

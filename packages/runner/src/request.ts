@@ -1,4 +1,6 @@
 // @ref LLP 0016#scope
+import type { RunnerRequest } from './transport';
+
 export interface RequestParameters {
   readonly documentKey: string;
   readonly operationName?: string;
@@ -66,9 +68,10 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
-export async function readParameters(request: Request, trusted = false): Promise<RequestParameters> {
+export async function readParameters(request: RunnerRequest, trusted = false): Promise<RequestParameters> {
   if (request.method !== 'POST') {
-    const search = new URL(request.url).searchParams;
+    const url = request.url;
+    const search = (typeof url === 'string' ? new URL(url) : url).searchParams;
     if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
       throw new HTTPRequestError(422, 'Expected one documentId and no query.');
     }

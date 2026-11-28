@@ -13,6 +13,7 @@ import { validate } from '@gqqql/validation';
 import { HTTPRequestError, readParameters } from './request';
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import { registerTrustedDocuments } from './trusted-documents';
+import { attachTransport, type Reply, type RunnerRequest } from './transport';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
@@ -53,8 +54,13 @@ function headers(contentType: string, allowed?: string): HeadersInit {
   return fields;
 }
 
-function plain(status: number, message: string, allowed?: string): Response {
-  return new Response(message, { status, headers: headers('text/plain; charset=utf-8', allowed) });
+const fetchReply: Reply<Response> = (status, type, body, signal, allowed) =>
+  new Response(typeof body === 'string' ? body : streamBody(body, signal), {
+    status, headers: headers(type, allowed),
+  });
+
+function plain<Output>(reply: Reply<Output>, status: number, message: string, signal: AbortSignal, allowed?: string): Output {
+  return reply(status, 'text/plain; charset=utf-8', message, signal, allowed);
 }
 
 function errorResult(message: string): GraphQLResult {
@@ -108,34 +114,30 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return issues;
   }
 
-  async function handle(request: Request): Promise<Response> {
+  async function handle<Output>(
+    request: RunnerRequest, reply: Reply<Output>, fetchRequest?: () => Promise<Request>,
+  ): Promise<Output> {
     const { method, signal } = request;
-    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(405, 'Method not allowed.', allow);
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(reply, 405, 'Method not allowed.', signal, allow);
     const accept = request.headers.get('Accept') ?? undefined;
     const choice = accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
-    if (!choice) return plain(406, 'No acceptable GraphQL response media type.');
+    if (!choice) return plain(reply, 406, 'No acceptable GraphQL response media type.', signal);
     let selected: Representation = choice;
     const json = selected === legacy || selected === modern ? selected : mediaType(accept);
 
-    function single(result: GraphQLResult, status = httpStatus(result), allowed?: string): Response {
+    function single(result: GraphQLResult, status = httpStatus(result), allowed?: string): Output {
       return measured('serialise', () => {
         const media = json ?? selected;
         if (media === sse && (status < 300 || status === 400 || status === 422)) {
-          return new Response(streamBody(subscriptionEvents(prepend(result)), signal), {
-            status: 200, headers: headers(sse + '; charset=utf-8'),
-          });
+          return reply(200, sse + '; charset=utf-8', subscriptionEvents(prepend(result)), signal);
         }
         if (media === multipart) {
-          return new Response(streamBody(encodeMultipart(prepend(result), boundary), signal), {
-            status, headers: headers(multipart + '; boundary="' + boundary + '"', allowed),
-          });
+          return reply(status, multipart + '; boundary="' + boundary + '"',
+            encodeMultipart(prepend(result), boundary), signal, allowed);
         }
-        if (media === sse) return plain(status, result.errors?.[0]?.message ?? 'Request failed.', allowed);
+        if (media === sse) return plain(reply, status, result.errors?.[0]?.message ?? 'Request failed.', signal, allowed);
         const legacyFailure = media === legacy && status >= 400 && !negotiateMediaType(accept, [jsonOffers[0]]);
-        return new Response(serialize(result), {
-          status,
-          headers: headers((legacyFailure ? modern : media) + '; charset=utf-8', allowed),
-        });
+        return reply(status, (legacyFailure ? modern : media) + '; charset=utf-8', serialize(result), signal, allowed);
       });
     }
 
@@ -157,7 +159,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const subscription = operation.operation === 'subscription';
       if (subscription) {
         if (method === 'HEAD' || !negotiateMediaType(accept, sseOffers)) {
-          return plain(406, 'Subscriptions require Accept: text/event-stream.');
+          return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.', signal);
         }
         selected = sse;
       }
@@ -165,9 +167,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const activeSchema = useIncremental ? incrementalSchema : schema;
       const issues = trusted ? undefined : measured('validate', () => validateDocument(document, activeSchema, useIncremental));
       const events = (source: AsyncIterator<GraphQLResult>) => measured('serialise', () =>
-        new Response(streamBody(subscriptionEvents(source), signal), {
-          headers: headers(sse + '; charset=utf-8'),
-        }));
+        reply(200, sse + '; charset=utf-8', subscriptionEvents(source), signal));
       if (issues?.length) {
         const result = { errors: issues.map(formatError) };
         return subscription ? events(prepend(result)) : single(result);
@@ -179,7 +179,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         document,
         operationName: parameters.operationName,
         variables: parameters.variables,
-        context: context && await context(request),
+        context: context && await context(fetchRequest ? await fetchRequest() : request as Request),
         root: options.root,
         resolvers: options.resolvers,
         batchResolvers: options.batchResolvers,
@@ -203,7 +203,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const initial = await result.next();
       if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
         await result.return?.();
-        return plain(500, 'Unable to produce a GraphQL response.');
+        return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
       }
       const payload = initial.value as InitialIncrementalPayload;
       const payloads = prepend<IncrementalPayload>(payload, result);
@@ -216,25 +216,24 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         await chunks.return?.();
         throw error;
       }
-      if (first.done) return plain(500, 'Unable to produce a GraphQL response.');
-      const response = new Response(streamBody(prepend(first.value, chunks), signal), {
-        status: httpStatus(payload),
-        headers: headers(stream === multipart ? multipart + '; boundary="' + boundary + '"' : sse + '; charset=utf-8'),
-      });
+      if (first.done) return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+      const response = reply(httpStatus(payload),
+        stream === multipart ? multipart + '; boundary="' + boundary + '"' : sse + '; charset=utf-8',
+        prepend(first.value, chunks), signal);
       onPhase?.('serialise', performance.now() - serialiseStart);
       return response;
     } catch (cause) {
       if (cause instanceof HTTPRequestError) return single(errorResult(cause.message), cause.status);
       if (isSyntaxError(cause)) return single({ errors: [formatError(cause)] }, 400);
       if (isRequestProblem(cause)) return single({ errors: [formatError(cause)] });
-      return plain(500, 'Unable to produce a GraphQL response.');
+      return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
     }
   }
 
-  return async request => {
-    const response = await handle(request);
+  return attachTransport(async (request: Request) => {
+    const response = await handle(request, fetchReply);
     if (request.method !== 'HEAD') return response;
     await response.body?.cancel();
     return new Response(null, { status: response.status, headers: response.headers });
-  };
+  }, handle);
 }
