@@ -72,6 +72,18 @@ readings separately from its graded verdicts.
 | `FragmentSpreadIsPossible-19` through `-23`, and `-36` | Apply the formal possible-object intersection. An interface with no concrete implementations cannot overlap another condition or its own scope. |
 | `AllVariableUsagesAreAllowed-valid-30` and `-64` | Apply the formal non-null position algorithm. A nullable variable with a non-null default may appear in the OneOf field position. |
 
+## Published example readings
+
+Spec §5.5.2.3.4 Example 169 describes an interface spread and omits
+concrete implementations. The formal rule requires at least one common
+possible object. The section test checks rejection without that object and
+acceptance after adding an object that implements both interfaces. This is
+the same reading applied to the unspecified intersection vectors.
+
+Spec §5.8.5 Counter Example 198 uses a field omitted from the chapter's
+schema examples. The section test supplies its non-null list argument so the
+variable-usage rule can reject the nullable variable at that position.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each
