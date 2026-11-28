@@ -1651,3 +1651,32 @@ order between builds. The callback without info reads measured 1,692
 (1,665–1,703) → 4,912 (4,563–4,959) ops/s. The callback with info
 reads measured 1,476 (1,467–1,496) → 4,820 (4,514–4,941) ops/s.
 Use the common constructor for nested fields as well as roots.
+
+## V8 pipeline diagnostics
+
+Build the workspace and run [the V8 probe](../bench/v8-probe.mjs) under
+Node with its native syntax enabled. It first checks the fixture's exact
+response bytes and validation result. Its final inventory distinguishes
+fast and dictionary properties, packed and holey arrays, numeric and
+tagged elements, and shared maps. The optimization status values are
+raw V8 bitmasks for the running version.
+
+```sh
+pnpm run build
+pnpm exec node --allow-natives-syntax --trace-opt --trace-deopt \
+  --trace-file-names --log-ic --log-code --log-maps --log-maps-details \
+  --no-logfile-per-isolate --logfile=/tmp/gqqql-v8.log \
+  bench/v8-probe.mjs execute '^Mercurius wide$'
+pnpm exec node --allow-natives-syntax --trace-elements-transitions \
+  --print-bytecode --print-bytecode-filter=completePropertyLeafPrefix \
+  bench/v8-probe.mjs execute '^(Mercurius wide|numeric lists)$'
+pnpm exec node --allow-natives-syntax --cpu-prof --cpu-prof-dir=/tmp \
+  bench/v8-probe.mjs serialize '^Mercurius wide$'
+```
+
+Other probe stages are `parse`, `web-parse`, `validate`, `pipeline`,
+and `jit-wide`. Set `GQQQL_V8_LAPS` to adjust the number of iterations.
+Read IC transitions alongside the code entries for the same process.
+The trace also contains fixture preparation and runtime internals.
+Use optimization events and element transitions to locate a candidate,
+and run the paired uninstrumented timing separately.
