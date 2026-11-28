@@ -176,6 +176,9 @@ export async function checkMercurius() {
       ...wide,
       data: { users: wide.data.users.map(user => ({ ...user, name: 'Updated ' + user.name })) },
     });
+    routingServer.graphql.extendSchema('extend type Query { added: String! }');
+    routingServer.graphql.defineResolvers({ Query: { added: () => 'added' } });
+    await checkMercuriusWorkload(url, { query: '{ hello added }', data: { hello: 'hello', added: 'added' } });
   } finally {
     await routingServer.close();
   }

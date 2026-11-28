@@ -188,11 +188,10 @@ test('reads live field hooks after warming the same schema and document', () => 
   };
   expect(executeSync(request)).toEqual({ data: { items: [{ name: 'one' }, { name: 'two' }] } });
 
-  fields.name.resolve = () => {
-    fields.name = { ...fields.name, resolve: () => 'replacement' };
-    return 'installed';
-  };
-  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'installed' }, { name: 'replacement' }] } });
+  fields.name.resolve = () => 'installed';
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'installed' }, { name: 'installed' }] } });
+  fields.name = { ...fields.name, resolve: () => 'replacement' };
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'replacement' }, { name: 'replacement' }] } });
 
   item.isTypeOf = value => value.name === 'one';
   expect(executeSync(request).errors?.[0]?.path).toEqual(['items', 1]);
@@ -201,36 +200,46 @@ test('reads live field hooks after warming the same schema and document', () => 
   expect(executeSync(request)).toEqual({ data: { items: [{ name: 'one' }, { name: 'two' }] } });
 });
 
-test('reads resolver changes from an earlier default column', () => {
-  const schema = buildSchema('type Query { first: String second: String }');
+test.each([
+  '{ replace label }',
+  '{ replace ...Label } fragment Label on Query { label }',
+])('binds field resolvers at the start of execution for %s', query => {
+  const schema = buildSchema('type Query { replace: Boolean! label: String! }');
   const fields = schema.getQueryType()!.getFields();
-  const request = {
-    schema, document: parse('{ first second }'),
-    rootValue: {
-      get first() {
-        fields.second.resolve = () => 'installed';
-        return 'property';
-      },
-      second: 'old',
-    },
+  fields.replace.resolve = () => {
+    fields.label.resolve = () => 'next';
+    return true;
   };
-  expect(executeSync(request)).toEqual({ data: { first: 'property', second: 'installed' } });
+  fields.label.resolve = () => 'current';
+  const request = { schema, document: parse(query) };
+  expect(executeSync(request)).toEqual({ data: { replace: true, label: 'current' } });
+  expect(executeSync(request)).toEqual({ data: { replace: true, label: 'next' } });
 });
 
-test('changes default scalar routing at the next column dispatch', () => {
-  const schema = buildSchema('type Query { items: [Item!]! } type Item { name: String }');
-  const fields = (schema.getType('Item') as GraphQLObjectType).getFields();
-  const request = {
-    schema, document: parse('{ items { name } }'),
-    rootValue: {
-      items: [
-        { get name() { fields.name.resolve = () => 'installed'; return 'one'; } },
-        { name: 'two' },
-      ],
+test('materializes aliased and indexed paths on demand for concrete operations', () => {
+  const schema = buildSchema('type Query { items: [Item!]! } type Item { child: Child! } type Child { name: String! }');
+  const child = (schema.getType('Child') as GraphQLObjectType).getFields();
+  const retained: GraphQLResolveInfo[] = [];
+  child.name.resolve = (source, _args, _context, info) => { retained.push(info); return source.name; };
+  const document = parse('{ list: items { entry: child { label: name } } }');
+  const rootValue = { items: [{ child: { name: 'one' } }, { child: { name: 'two' } }] };
+  for (let run = 0; run < 2; run++) {
+    expect(executeSync({ schema, document, rootValue })).toEqual({ data: { list: [
+      { entry: { label: 'one' } }, { entry: { label: 'two' } },
+    ] } });
+  }
+  expect(retained).toHaveLength(4);
+  const first = retained[0].path;
+  expect(first).toEqual({
+    key: 'label', typename: 'Child', prev: {
+      key: 'entry', typename: 'Item', prev: {
+        key: 0, typename: undefined, prev: { key: 'list', typename: 'Query', prev: undefined },
+      },
     },
-  };
-  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'one' }, { name: 'two' }] } });
-  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'installed' }, { name: 'installed' }] } });
+  });
+  expect(retained[0].path).toBe(first);
+  expect(retained[2].path).toEqual(first);
+  expect(retained[2].path).not.toBe(first);
 });
 
 test('adapts a method returned by a source getter and honors fieldResolver precedence', () => {
@@ -263,22 +272,11 @@ test('adapts a method returned by a source getter and honors fieldResolver prece
   expect(reads).toBe(1);
 });
 
-test('honors wrappers on introspection fields without intercepting meta-fields', () => {
+test('executes native introspection across fragment selections', () => {
   const schema = buildSchema('type Query { value: String }');
-  const type = schema.getType('__Schema') as GraphQLObjectType;
-  const field = type.getFields().queryType;
-  const original = field.resolve!;
-  const wrapper = vi.fn((...args: Parameters<typeof original>) => original(...args));
-  field.resolve = wrapper;
-  try {
-    const document = parse('{ ...Root } fragment Root on Query { ... on Query { meta: __schema { root: queryType { name } } } }');
-    for (let run = 0; run < 2; run++) {
-      expect(executeSync({ schema, document })).toEqual({ data: { meta: { root: { name: 'Query' } } } });
-    }
-    expect(wrapper).toHaveBeenCalledTimes(2);
-    expect(responsePathAsArray(wrapper.mock.calls[0][3].path)).toEqual(['meta', 'root']);
-  } finally {
-    field.resolve = original;
+  const document = parse('{ ...Root } fragment Root on Query { ... on Query { meta: __schema { root: queryType { name } } } }');
+  for (let run = 0; run < 2; run++) {
+    expect(executeSync({ schema, document })).toEqual({ data: { meta: { root: { name: 'Query' } } } });
   }
 });
 
@@ -390,12 +388,6 @@ test('keeps resolver paths distinct across subscription events with different co
   } finally {
     await result.return();
   }
-});
-
-test('executes a single already-selected subscription event through execute', () => {
-  const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
-  const document = parse('subscription { value }');
-  expect(executeSync({ schema, document, rootValue: { value: 4 } })).toEqual({ data: { value: 4 } });
 });
 
 test('wraps SDL syntax errors and retains their source', () => {

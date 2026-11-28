@@ -99,13 +99,13 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
 }
 
 export function execute<Context>(
-  request: ExecutionRequest<Context>, options?: { readonly allowSubscriptionEvent?: boolean },
+  request: ExecutionRequest<Context>,
 ): PromiseOrValue<GraphQLResult> {
   try {
     const prepared = prepare(request);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
-    if (operation.operation.operation === 'subscription' && !options?.allowSubscriptionEvent) {
+    if (operation.operation.operation === 'subscription') {
       throw requestProblem('Subscriptions use subscribe().');
     }
     return new Engine(operation, request, variables, coercion).run(request.root);
@@ -213,13 +213,5 @@ export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseO
       return requestError([{ message: message(cause), cause }]);
     }
   };
-  return pending(result) ? Promise.resolve(result).then(finish) : finish(result);
-}
-
-export function openSubscription<Context>(
-  request: ExecutionRequest<Context>,
-): PromiseOrValue<AsyncIterable<unknown> | RequestError> {
-  const result = prepareSubscription(request);
-  const finish = (outcome: Awaited<typeof result>) => 'errors' in outcome ? outcome : outcome.source;
   return pending(result) ? Promise.resolve(result).then(finish) : finish(result);
 }

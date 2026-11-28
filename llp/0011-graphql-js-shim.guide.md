@@ -9,8 +9,7 @@
 
 Implemented after gqqql's runner (LLP 0016). `@gqqql/graphql-js` is a
 compatibility layer. It exists only so that libraries using graphql-js today
-can run on gqqql: graphql-yoga, envelop plugins and apollo-server first,
-others as they are tried. It is the only package in which graphql-js is
+can run on gqqql, including graphql-yoga, Apollo Server and Mercurius. It is the only package in which graphql-js is
 read, and only for its compatibility surface: export names, signatures,
 TypeScript types, class identity and observable object shapes
 ([compat surface](../docs/support/compat-surface.md)). gqqql's behaviour
@@ -18,9 +17,8 @@ inside the shim is gqqql's, not graphql-js's.
 
 ## Scope (decided)
 
-- It need not be 1:1 with graphql-js. It provides the exports its target
-  consumers import. First come the exports yoga, envelop and apollo-server
-  use; another consumer's exports are added when that consumer is tried.
+- It covers the exports and execution contracts used by the target
+  consumers. Packed requests verify plain server configurations.
 - It targets the graphql 17.1 API.
 - Unimplemented exports are omitted, so an import of one fails at build
   time. There are no throwing stubs and no re-exports from a real `graphql`.
@@ -47,16 +45,13 @@ Everything below the shim uses gqqql's graphql-query-rs-derived shapes
 consumers need them, as lazy look-alike views over gqqql data. Where a
 consumer does not look, there is no view.
 
-- Schema: `GraphQLSchema` and type classes as views over the immutable gqqql
-  schema. Resolver wrapping by consumers (envelop's `on-resolve`,
-  `graphql-middleware`) happens on these graphql-js objects and is adapted
-  onto execution; gqqql's own schema and `execute` stay free of middleware.
-  The shim shares its built-in introspection type views across schemas.
-  Yoga's default executor compares those views by identity when matching
-  introspection fragments. On the native execution path, the shim registers
-  resolvers for introspection fields when the document requests introspection.
-  This lets Envelop's wrappers observe those fields through the same resolver
-  interface as user-defined fields.
+- Schema: `GraphQLSchema` and type classes are views over the immutable
+  gqqql schema. Public field objects remain writable for Apollo's
+  pre-execution instrumentation and Mercurius's `defineResolvers`.
+  GraphQL Tools uses the constructor and config round trip to assemble
+  schemas. The shim copies existing hooks through `extendSchema` for
+  Mercurius and shares public introspection type identities for Yoga's
+  Tools executor.
 - Errors: `GraphQLError` views over error records. `locations` is set only
   for parser errors (from the recorded offset, computed when read) and is
   `undefined` otherwise, which `GraphQLError` already allows; yoga's and
@@ -75,8 +70,7 @@ consumer does not look, there is no view.
   parent types alongside native response keys so `info.path` includes
   ancestors across deferred work and streamed list items. The shim processes
   subscription pulls in source order with a fresh path table for each
-  event. It can also open the subscription source separately or execute
-  one selected event so Envelop can provide a distinct context per event.
+  event.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
@@ -94,34 +88,59 @@ consumer does not look, there is no view.
 
 ### Resolver routing by coordinate
 
-Construct the route index lazily for each public schema. Cache the coordinate,
-parent type, field map and output classification on first use of that
-coordinate. Read the current field entry and resolver hook when its column
-dispatches. Mercurius can install or replace hooks with `defineResolvers` on a
-schema that has already served requests. This also lets an earlier column
-install a resolver for a later one. A scalar field that starts a column as an
-ordinary property read retains that route for the column. A resolver attached
-mid-column takes effect at the next dispatch. An already adapted column reads
-the current hook for each invocation.
+Compile the set of routing coordinates once per schema and native document.
+For a single operation with concrete, unambiguous selections, also compile
+a response-key tree with the parent typename at each field. Aliases select
+the edge by response key and numeric list indices keep their own typeless
+path nodes. Build a request-local linked path only when a resolver reads
+`info.path`. For fragments, abstract types, merged selections and staged
+delivery, record concrete ancestors during execution. Those documents
+still use the plain resolver table.
 
-Unadorned scalar properties use native property resolution with no field view.
-Composite routes retain ancestor type information, and enum routes translate
-internal values. Explicit shim resolvers, execution-level field resolvers and
-requested introspection fields retain the shim adapter. Subscription source
-resolution reads the current subscription hook. When an ordinary property
-read returns a function, a private method adapter supplies shim arguments and
-info after the single property read. This keeps the receiver and getter
-behavior while leaving native property reads and explicit native resolver
-calls outside the adapter. Correctness decides which fields need adaptation,
-and performance decides the dispatch boundary.
+Select field and subscription hooks at execution entry. Reuse a plain
+coordinate table from the document plan when the field entries, hooks
+and execution mode match. Build a new table when Mercurius or Apollo
+changes hooks between requests. The table binds definitions and callback
+identities. Request data and context stay with that execution, so overlapping
+requests can use different hook snapshots. Request-specific fallback
+callbacks are bound for their invocation. A subscription binds its field
+hooks when the stream opens.
 
-Keep this routing for the scaled boundary. In the packed benchmark, it
-more than doubled throughput on each 100-user workload. The selected
-patch has a 2.6% throughput cost on the cached single-field control with
-the same sampled p99. Keep the change for the wide requests. The shared
-proxy-handler variant and the variant that delayed creating info readers
-both increased the small-query cost in their paired runs.
-[Measurements and reproduction](0013-benchmark-harness.guide.md#mercurius-resolver-boundary).
+Unadorned scalar properties and statically typed composite properties
+use native property resolution directly when output adaptation is unnecessary.
+Custom field resolvers, enum internals and object `isTypeOf` checks use
+the shim adapter. If a property read produces a function, the method
+adapter passes shim arguments and info with the original receiver.
+Correctness sets these boundaries. Performance decides what belongs in
+the table and when to construct it.
+
+### Retired Envelop-specific paths
+
+- Remove the resolver Proxy and its per-column lookup of newly installed
+  hooks. Remove per-position rereads of adapted field callbacks. The native
+  registry contains plain entries from the execution's hook selection.
+  This retires the earlier next-column and next-item visibility rules.
+- Remove the document scan and native resolver interception for introspection
+  fields. Native execution introspects the schema directly. The public
+  introspection views still serve plain Yoga and GraphQL Tools.
+- Remove split source and selected-event execution for plugins that rebuild
+  subscription context per event. This removes the shim's
+  `createSourceEventStream` and `validateSubscriptionArgs` exports and
+  the associated native compatibility entry points. Subscription results
+  remain available through `subscribe`.
+
+The removed Proxy was the only production Proxy in the shim or resolver
+boundary. The shim passes source objects directly and uses a hidden symbol
+for lazy resolver-info state. Resolver info remains a plain object with
+own enumerable fields, including when a caller chooses to wrap it.
+
+Apollo installs its user-field wrappers before calling the executor.
+Mercurius can define resolvers and extend an already-served schema
+between requests. These paths and GraphQL Tools schema construction
+remain in the packed tests. The Envelop probe exercises common execution,
+masking and formatting through `useEngine`.
+
+[Serial results and interpreter control](0013-benchmark-harness.guide.md#cached-mercurius-routing-and-the-interpreter-floor).
 
 Mercurius uses its interpreter mode with the shim. Stock Mercurius with
 GraphQL.js and JIT compilation enabled is a benchmark reference in LLP 0013.
@@ -133,10 +152,8 @@ Compatibility adaptations stay in the shim. The core's design and
 performance concessions, including Q37–Q39, govern the implementation.
 The shim can reuse derived data by identity for immutable parser-owned
 documents and native schemas. Plans that capture input coercion defaults
-are reused only for specified scalars. Resolver dispatch continues to
-read the current shim hooks. The response path index retains composite
-ancestor types, with leaf paths built on demand and a separate scope per
-subscription event. Resolver-info views share getter functions while
+are reused only for specified scalars. Response paths retain concrete
+parent types and use a separate scope per subscription event. Resolver-info views share getter functions while
 retaining their own enumerable metadata and per-field state. See the [performance measurements](../docs/support/shim-performance.md)
 and LLP 0013 for paired comparisons and remaining costs. Keep shared
 getter descriptors over per-instance object-literal getters. The latter
@@ -157,20 +174,6 @@ wrappers for names stored as strings on native nodes.
 Editable conversion retains the common shape traversal. Indexed layout
 iteration and reused list callbacks showed overlapping conversion results.
 [Measurements](../docs/support/performance-continuation.md#editable-shim-conversion).
-
-### Introspection routing
-
-The resolver routing check walks only selections on a document identity
-cache miss. It tests field names before descending into field and inline
-fragment selection sets. It scans operation and fragment definitions in
-document order, so fragment spreads need no resolution and cycles add no
-work. Aliases and directives do not affect this syntactic check. The
-check ends at the first matching field and caches either result.
-Performance motivates restricting the traversal to the only edges that
-can reach a matching field. This removes argument and directive traversal,
-path tracking and visitor dispatch from the check. Cold late introspection
-improved 46.2%. Warm shim cases had overlapping ranges.
-[Introspection scan measures](../docs/support/breadth-trial-measurements.md#shim-introspection-scan).
 
 ## Verification and completion
 

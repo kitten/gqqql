@@ -156,7 +156,8 @@ throughput in the mixed suite. The default retains generic completion.
   performance; graphql-tla accepts both behaviours.
 - Abort: an `AbortSignal` per execution reaches resolvers; abandoned work under
   nulled positions is cancelled, not only discarded.
-- Subscriptions pull the source serially. Concurrent consumer reads can
+- `subscribe` opens the source and executes its events in one native entry
+  point. Subscriptions pull the source serially. Concurrent consumer reads can
   overlap event execution, with responses delivered in source order.
   Unsubscribe aborts in-flight events and closes an unexhausted iterator.
   Tie-breaker for source order: correctness.
