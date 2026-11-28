@@ -45,6 +45,14 @@ groups proposal fixture outcomes under the informational `fragmentArguments`
 check. Require all four fixtures and reject every proposal finding except
 the exact remapping of Q40's `errorLocationsPresent` advisory. An
 informational data, error or resolver trace mismatch fails our gate.
+
+The breadth refinement checks all 31 pinned fixture configurations.
+The original Node checker stack overflows on the abstract configuration
+at this pin. The checker supports a larger Node stack for the breadth
+bridge and a `TLA_CHECKER` command for running that bridge with
+Java TLC. When selecting Java TLC in a full run, delegate other modules
+to the installed tla-ts CLI. Java TLC's parser rejects the pinned
+TypeSystem operator precedence at a site accepted by tla-ts.
 2. Adapter: NDJSON over stdio, `hello` with capabilities for claimed areas;
    execution installs one resolver on every field that reports `call` and
    settles on `settle`, as graphql-tla's protocol requires; escape U+2028 and
