@@ -75,7 +75,7 @@ writeFileSync(join(fixture, 'pnpm-workspace.yaml'), [
 ].join('\n'));
 
 mkdirSync(join(fixture, 'bench'));
-for (const file of ['runner.bench.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
+for (const file of ['profile.mjs', 'workload-matrix.mjs', 'runner.bench.ts', 'runner-workloads.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
   copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
 }
 for (const file of ['probe.mjs', 'server-requests.mjs']) {
@@ -91,9 +91,14 @@ const types = mode === 'shim' ? run('pnpm', [
   join(fixture, 'probe-types.mts'),
 ], root) : 0;
 const probes = run(process.execPath, ['--experimental-import-meta-resolve', 'probe.mjs', mode]);
+const benchEnvironment = { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1', GQQQL_BENCH_SHIM: mode === 'shim' ? '1' : '0' };
+const profilePath = process.env.GQQQL_BENCH_COMPAT_PROFILE;
+const profile = profilePath ? run(process.execPath, [
+  '--expose-gc', 'bench/profile.mjs', 'runner', resolve(profilePath),
+], fixture, benchEnvironment) : 0;
 const yoga = run('pnpm', [
   'exec', 'vitest', 'bench', '--run', '--no-file-parallelism',
   '--config', 'bench/vitest.record.config.ts', 'runner.bench.ts',
-], fixture, { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1', GQQQL_BENCH_SHIM: mode === 'shim' ? '1' : '0' });
+], fixture, benchEnvironment);
 
-process.exitCode = types || probes || yoga;
+process.exitCode = types || probes || profile || yoga;

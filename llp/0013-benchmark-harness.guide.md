@@ -165,6 +165,18 @@ reads with and without data fields. Its allocation selector is
 
 [Paired measurements and decisions](../docs/support/execution-incremental-performance.md)
 
+## Profile-guided core analysis
+
+`bench:profile` records per-workload CPU self time and sampled heap
+allocation using the built package exports. Optional raw Inspector
+artifacts go to `GQQQL_PROFILE_RAW_DIR`. `bench:measure` runs the same
+fixtures without inspector instrumentation, rotating baseline order and
+recording throughput and latency percentiles. Both commands accept a
+phase and an optional workload filter. Use the packed compatibility
+harness with `GQQQL_BENCH_COMPAT_PROFILE` for Yoga with the shim.
+
+[Second-pass profiles, comparisons and decisions](../docs/support/core-performance-second-pass.md)
+
 ## LLP 0016 Fetch runner
 
 [The Fetch benchmark](../bench/runner.bench.ts) compares `createRunner` with

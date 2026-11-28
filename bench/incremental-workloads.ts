@@ -41,12 +41,14 @@ const fixtures = [
   },
 ];
 
-export function incrementalCases() {
+export function incrementalCases({
+  execute = executeIncrementally, eventStream = encodeEventStream, multipart = encodeMultipart,
+} = {}) {
   return fixtures.map(({ name: workload, source, root, expected }) => {
     const document = parse(source);
     const request = { schema, document, root, validate: false as const };
     async function* payloads() {
-      const result = await executeIncrementally(request);
+      const result = await execute(request);
       if (Symbol.asyncIterator in result) yield* result;
       else yield result;
     }
@@ -73,10 +75,10 @@ export function incrementalCases() {
     if (workload === 'sync stream') {
       cases.push(
         { name: 'SSE', asynchronous: true, async run() {
-          for await (const chunk of encodeEventStream(payloads())) if (!chunk.byteLength) throw Error('Empty SSE frame');
+          for await (const chunk of eventStream(payloads())) if (!chunk.byteLength) throw Error('Empty SSE frame');
         } },
         { name: 'multipart', asynchronous: true, async run() {
-          for await (const chunk of encodeMultipart(payloads())) if (!chunk.byteLength) throw Error('Empty multipart frame');
+          for await (const chunk of multipart(payloads())) if (!chunk.byteLength) throw Error('Empty multipart frame');
         } },
       );
     }
