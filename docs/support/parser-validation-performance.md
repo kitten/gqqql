@@ -54,3 +54,65 @@ pnpm --filter ./bench run bench:gc parser-hot-path
 ```
 
 The eager-work probe measured parse only at 242,743 ops/s (121,372 samples), parse and index directives at 76,992 ops/s (38,497 samples), parse and index line starts at 196,631 ops/s (98,317 samples).
+
+## Validation
+
+The validation baseline is `23b69bf`, which includes the parser change.
+The samples use a built, fixed schema and pre-parsed documents. Direct
+validation runs fresh rule state every time. The separate warm HTTP sample
+reuses both the parsed document and validation result. Sampling uses the
+same warmup and measurement windows as the focused parser cases.
+[Validation fixtures](../../bench/validation-workloads.ts)
+
+The kept change skips allocation and lookup work in uniqueness rules when
+the candidate list has fewer than two entries. The rules for unknown
+arguments, unknown input fields, directive existence and directive
+placement still run independently.
+
+| Direct workload | Variant | Ops/s, paired runs 1–3 | Median, p75, p99 (µs), run 3 | Samples, run 3 | GC ms | Sampled MiB |
+|---|---|---:|---:|---:|---:|---:|
+| wide | Before | 9,383 / 9,479 / 9,713 | 99.96 / 101.08 / 137.04 | 4,857 | 16.62 | 1036.2 |
+| wide | After | 10,015 / 10,021 / 9,992 | 97.42 / 98.29 / 131.00 | 4,996 | 18.30 | 734.0 |
+| deep | Before | 5,367 / 5,308 / 5,136 | 198.88 / 200.63 / 253.46 | 2,568 | 21.00 | 1494.7 |
+| deep | After | 5,592 / 5,542 / 5,529 | 176.75 / 178.92 / 243.75 | 2,765 | 22.09 | 1183.0 |
+| invalid selections | Before | 9,965 / 9,633 / 9,880 | 95.92 / 96.79 / 132.46 | 4,940 | 40.33 | 1085.9 |
+| invalid selections | After | 10,220 / 9,912 / 10,011 | 94.50 / 95.25 / 129.04 | 5,006 | 41.46 | 785.2 |
+| directives and input objects | Before | 1,434 / 1,365 / 1,430 | 691.60 / 694.87 / 886.88 | 716 | 33.78 | 3413.0 |
+| directives and input objects | After | 1,456 / 1,410 / 1,460 | 673.17 / 681.67 / 893.25 | 731 | 36.95 | 2785.6 |
+| overlapping fragments | Before | 2,474 / 2,390 / 2,472 | 397.21 / 398.87 / 584.46 | 1,236 | 39.84 | 3913.3 |
+| overlapping fragments | After | 2,506 / 2,507 / 2,446 | 401.83 / 406.08 / 623.38 | 1,223 | 40.55 | 2973.6 |
+| variables across fragments | Before | 1,926 / 1,841 / 1,943 | 505.25 / 509.13 / 808.25 | 972 | 57.42 | 3070.7 |
+| variables across fragments | After | 1,890 / 1,923 / 1,897 | 508.71 / 512.29 / 810.83 | 949 | 60.02 | 2565.0 |
+
+Sampled heap allocation fell 16.5–29.2% across all six full-rule
+workloads. Wide and deep throughput improved in all three pairs
+(2.9–6.7% and 4.2–7.7%). The invalid and directive-heavy cases also
+improved in all three pairs. Throughput mixed on fragment-heavy
+(−1.1% to +4.9%) and variable-heavy documents (−2.4% to +4.5%).
+Isolated field merging moved −2.0% to +1.5% in throughput and +0.4% in
+sampled allocation. The warm HTTP control moved −1.8% to +3.2%.
+
+### Applied and rejected lessons
+
+- Retained one composed AST walk with independent rule state and a common
+  schema pointer. The tested heap stack for the visitor was 2.2–6.6% slower
+  on deep validation and 3.8–24.1% slower on full validation of overlapping
+  fragments. Fragment reachability and field-pair comparison already use
+  explicit worklists.
+- Retained name-based schema lookups, memoised field pairs and fragment
+  reachability. An additional per-operation flattened variable-usage cache
+  moved variable throughput between −1.7% and +3.7% across three pairs.
+  It offered no repeatable throughput gain on its intended workload.
+- Retained per-call validation state for independent and nested rule calls.
+  The lexer uses module-local state only while parsing synchronously with
+  no user callbacks.
+- Retained error records, the error cap and schema coordinates. The tests
+  cover invalid selections and preserve the default validation profile.
+- Retained host caching by schema and document identity. The warm control
+  verifies the cache entry was reused. Trusted document registration,
+  execution-specific techniques and shim timing are outside this pass.
+
+```sh
+GQQQL_BENCH_FULL=1 pnpm run bench validation.bench.ts --config bench/vitest.record.config.ts
+pnpm --filter ./bench run bench:gc validation
+```

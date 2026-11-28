@@ -10,6 +10,7 @@ type Named = { readonly name: string };
 type WithDirectives = { readonly directives: readonly AppliedDirective[] };
 
 function uniqueItems<T extends Named>(context: RuleContext, items: readonly T[], subject: string, coordinate?: string) {
+  if (items.length < 2) return;
   const names = new Set<string>();
   for (const { name } of items) {
     if (names.has(name)) context.report('Duplicate ' + subject + ' name ' + name + '.', coordinate);
@@ -205,6 +206,7 @@ export const directivesAreUniquePerLocation: ValidationRule = context => ({
   enter(node) {
     if (!location(node)) return Next;
     const { directives } = node as Node & WithDirectives;
+    if (directives.length < 2) return Next;
     const seen = new Set<string>();
     for (const directive of directives) {
       const defined = context.schema.directives.get(directive.name);

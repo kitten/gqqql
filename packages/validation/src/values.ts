@@ -83,7 +83,7 @@ export const inputObjectFieldNames: ValidationRule = context => ({
 
 export const inputObjectFieldUniqueness: ValidationRule = context => ({
   enter(node) {
-    if (node.kind === Kind.Object) {
+    if (node.kind === Kind.Object && node.fields.length > 1) {
       const seen = new Set<string>();
       const type = inputObject(context);
       for (const field of node.fields) {

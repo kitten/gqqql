@@ -237,6 +237,16 @@ other subsystem. Measure any future gain against both built entry points
 and keep the core design and correctness constraints.
 
 
+## Parser and validation follow-up
+
+The focused parser benchmarks cover ignored tokens, Unicode and block
+strings, nested selections and rejected syntax. The validation benchmarks
+use one fixed schema and cover wide and deep documents, repeated fragment
+pairs, input fields, directives, variables and invalid selections. A
+separate warm runner workload checks parser and validation cache reuse.
+The GC runner accepts the `parser-hot-path` and `validation` selectors.
+[Measurements and rejected designs](../docs/support/parser-validation-performance.md)
+
 ## LLP 0015 document identity
 
 The isolated identity benchmark compares an AST walk and ordinary printing

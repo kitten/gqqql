@@ -41,6 +41,11 @@ implementations, off by default.
 - Field selection merging (§5.3.2) is the known cost centre: memoise pair
   comparisons per document; benchmark separately.
 - Results cached per (schema, document) by callers, not inside `validate`.
+- Performance decided to skip duplicate detection for name lists with
+  fewer than two entries. Definition, placement, and value checks stay
+  independent. The tested general visitor stack and flattened variable
+  cache showed insufficient gains on the
+  [validation workloads](../docs/support/parser-validation-performance.md#validation).
 
 ## Validation API
 
