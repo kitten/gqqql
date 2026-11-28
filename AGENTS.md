@@ -82,9 +82,9 @@ before the shim.
 - LLPs cite only files in this repository and other LLPs. Material that does
   not fit an LLP (references, research, snapshots, open questions, spec-gap
   readings) goes in `docs/support/`.
-- No credentials, tokens or machine-local paths in the repository. Do not
-  push or publish; publishing and repository process belong to the later
-  phase (LLP 0001, "Later phase").
+- No credentials, tokens or machine-local paths in the repository. Follow
+  [LLP 0001](llp/0001-project-setup.guide.md#milestone-pushes) for milestone
+  pushes and the separate approval requirements for other upstream actions.
 - Checks for every change: `pnpm run check`, `pnpm run test`,
   `pnpm run check:llp`, `pnpm run check:graph`, `pnpm run verify:kit`,
   `pnpm run build`; `pnpm run verify:specs` for changed specs; full model

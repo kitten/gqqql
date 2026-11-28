@@ -105,8 +105,8 @@ Fetch handler, Node HTTP adapter and SSE path can load and run without any
 WebSocket code. The adapter accepts sockets after the host handles the
 upgrade and negotiates `graphql-transport-ws`. The review alternative is
 `createWebSocketRunner`, since this factory takes its own options and
-returns a socket attach function. Other transports take a runnable Fetch
-handler. Q41 remains open for Phil.
+returns a socket attach function. By comparison, `createNodeHandler` takes
+an existing Fetch handler. Q41 remains open for Phil.
 
 The handler attaches to a socket with its selected protocol and send and
 close functions. The host forwards decoded text to `receive` and calls

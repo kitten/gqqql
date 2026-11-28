@@ -140,17 +140,16 @@ How these become CI jobs is a later-phase detail.
    benchmark (LLP 0013).
 5. Record any decision taken on an open question in the LLP named for it.
 
-## Verification and completion
+## Milestone pushes
 
-Done when, on a clean clone: `pnpm install --frozen-lockfile` succeeds with
-the isolated linker; `pnpm run check`, `test`, `check:llp`,
-`check:graph` and `build` pass (and `lint`, if lint tooling was added);
-`pnpm exec graphql-tla run parse --adapter
-"node verification/adapter.mjs"` starts, handshakes and reports that no areas
-are claimed; `pnpm run bench -- --run` completes. No package declares a
-dependency on `graphql` except `graphql-js` (shim, dev only for its surface
-check) and `bench`; `verification` receives it only transitively through
-graphql-tla's kit.
+After all milestone gates pass from a clean checkout and the working tree
+is clean, inspect `git remote -v` and push the current branch with
+`git push origin <branch>`. Use a normal push and include the origin URL
+in the milestone summary. Do not push mid-milestone, force a push, rewrite
+pushed history or retry around a rejection. Report a rejected push and stop.
+
+Pull requests, merges elsewhere, tags, releases, publication and version
+bumps require separate approval from the maintainer.
 
 ## Later phase
 
@@ -163,3 +162,15 @@ above:
 - CI workflows and gating details (required checks, labels for model checks,
   benchmark runner);
 - contribution process, pull request rules and governance.
+
+## Verification and completion
+
+Done when, on a clean clone: `pnpm install --frozen-lockfile` succeeds with
+the isolated linker; `pnpm run check`, `test`, `check:llp`,
+`check:graph` and `build` pass (and `lint`, if lint tooling was added);
+`pnpm exec graphql-tla run parse --adapter
+"node verification/adapter.mjs"` starts, handshakes and reports that no areas
+are claimed; `pnpm run bench -- --run` completes. No package declares a
+dependency on `graphql` except `graphql-js` (shim, dev only for its surface
+check) and `bench`; `verification` receives it only transitively through
+graphql-tla's kit.
