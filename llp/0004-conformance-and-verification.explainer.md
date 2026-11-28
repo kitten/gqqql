@@ -93,8 +93,8 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
   vitest cases, one file per section, named by section number. The
   [published example inventory](../verification/spec-examples/README.md) records
   block identities and hashes, and the fixture generator verifies the pinned
-  edition. Spec §A blocks 217 and 218 illustrate typography using prose and
-  have no runtime assertion.
+  edition. Spec §A blocks 217 and 218 illustrate non-normative prose markup
+  and are checked as such.
 - Unit tests written from spec algorithms, per package.
 - Type tests (`*.test-d.ts`) for public types and shim type compatibility.
 - Property tests over generated documents and schemas to go beyond the
@@ -106,8 +106,8 @@ The table in [requirements](../docs/support/requirements.md#conformance-criteria
 lists, per spec section, the evidence that counts as passing. gqqql is fully
 spec-compliant when every row passes. SHOULD-level checks pass too unless an
 LLP records why not. One such record exists: errors outside the parser have
-no `locations` (Q38, LLP 0000), so graphql-tla's execution checks
-`errorLocationsPresent` and `errorLocationsAccurate` (SHOULDs) fail. The gate
+no `locations` (Q38, LLP 0000), which affects graphql-tla's execution checks
+`errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
 keeps `--strict` and allows exactly those two check ids; any other SHOULD
 failure fails the gate (decided 2026-11-27, Q40; LLP 0012). Spec
 examples are compared without `locations` on non-parser errors.

@@ -30,3 +30,4 @@ tokens or machine-local paths in these files.
 - [open-questions.md](open-questions.md): decisions waiting on the maintainer.
 - [references/](references/): one note per reference project, plus [trusted-documents.md](references/trusted-documents.md) (persisted documents, document identity; later goal).
 - [performance-audit.md](performance-audit.md) maps the performance references to the current implementation and proposes measurements.
+- [compliance-baseline.md](compliance-baseline.md) records the strict kit, model and published example checks.

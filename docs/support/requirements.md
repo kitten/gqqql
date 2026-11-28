@@ -531,7 +531,7 @@ conformance kit at the pinned version, run with gqqql's adapter.
 | §3.5, §3.9–§3.12, §6.1.2, §6.4.1 | Input coercion | Kit `coerce` zero failures |
 | §4 Introspection | Introspection result for any schema | Kit `introspect` zero failures |
 | §5 Validation | Every rule, no over-strictness | Kit `validate` zero failures except vectors marked `unspecified`, each with a recorded reading |
-| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures apart from exactly `errorLocationsPresent` and `errorLocationsAccurate` (Q38, Q40); breadth model refines `GraphQLResponse.tla` |
+| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures outside `errorLocationsPresent` and `errorLocationsAccurate` (Q38, Q40); breadth model refines `GraphQLResponse.tla` |
 | §6.2.2, §6.3.4 | Serial mutations | Kit `RootFieldsAreSerial` |
 | §6.2.3 Subscription | Source and response streams, unsubscribe | Kit subscription scenarios; gqqql overlapping-event model |
 | §6.4.4, §7.1.4–§7.1.6 | Error placement and propagation | Kit execution checks |

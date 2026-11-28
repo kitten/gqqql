@@ -146,9 +146,10 @@ iterator `return()` not called while `next()` pending (graphql-js#5003).
 - `coordinate` checks Spec §2.14 parsing and resolution
   ([docs/kit/coordinate.md](https://github.com/JoviDeCroock/graphql-tla/blob/b74c41c1682486f4eef8ff142c8e6a8c1f491618/docs/kit/coordinate.md)).
 
-Consequence for gqqql (Q38): the two location-presence checks fail by design.
-gqqql's gate keeps `--strict` and allows exactly those two ids, reading the
-report's `checks` (Q40, LLP 0012).
+Consequence for gqqql (Q38): `errorLocationsPresent` fails because execution
+errors omit `locations`. `errorLocationsAccurate` has no supplied locations
+to grade. The gate keeps `--strict` and permits only those two check ids to
+fail (Q40, LLP 0012).
 
 ## What gqqql takes
 
