@@ -7,7 +7,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import * as graphql from 'graphql';
 import { parse as parseWeb } from '@0no-co/graphql.web';
-import { executionWorkloads } from './execution-workloads.ts';
+import { executionWorkloads, flat, tree } from './execution-workloads.ts';
 
 function catalog(groups, breadth) {
   const products = Array.from({ length: breadth }, (_, index) => ({
@@ -37,11 +37,45 @@ const documents = [
   catalog(12, 24), catalog(72, 48), catalog(192, 1),
 ];
 
+function wideDocument(width) {
+  const keys = Array.from({ length: width }, (_, i) => 'value' + i);
+  return {
+    name: 'wide document ' + width,
+    sdl: 'type Query { value: Int! }',
+    query: '{\n' + keys.map(key => '  ' + key + ': value').join('\n') + '\n}',
+    root: { value: 17 },
+    resolvers: {},
+    expected: Object.fromEntries(keys.map(key => [key, 17])),
+  };
+}
+
+function fragmentDocument(width) {
+  const keys = Array.from({ length: width }, (_, i) => 'part' + i);
+  return {
+    name: 'fragment fan-out ' + width,
+    sdl: 'type Query { row: Row! } type Row { id: ID! value: Int! }',
+    query: '{ row { ' + keys.map(key => '...' + key).join(' ') + ' } }\n' +
+      keys.map(key => 'fragment ' + key + ' on Row { ...identity ' + key + ': value }').join('\n') +
+      '\nfragment identity on Row { id }',
+    root: { row: { id: 'r1', value: 17 } },
+    resolvers: {},
+    expected: { row: { id: 'r1', ...Object.fromEntries(keys.map(key => [key, 17])) } },
+  };
+}
+
+export function scaledDocuments() {
+  return [
+    catalog(72, 48), catalog(192, 1), catalog(144, 96), catalog(768, 1),
+    flat(10_000), flat(50_000), tree(216), tree(24, 512),
+    fragmentDocument(128), fragmentDocument(1024), wideDocument(1024), wideDocument(8192),
+  ];
+}
+
 const direct = (_stage, run) => run();
 const omitInfo = process.env.GQQQL_PLAIN_RESOLVERS === '1';
 
-export function pipelineCases(measure = direct) {
-  return documents.map(({ name, sdl, query, root, variables, resolvers, expected }) => {
+export function pipelineCases(measure = direct, fixtures = documents, referenceMeasure) {
+  return fixtures.map(({ name, sdl, query, root, variables, resolvers, expected }) => {
     const schema = schemaFromSDL(parseSchema(sdl));
     const reference = graphql.buildSchema(sdl);
     for (const [coordinate, resolve] of Object.entries(resolvers)) {
@@ -59,7 +93,14 @@ export function pipelineCases(measure = direct) {
       if ('then' in result) throw new Error('Expected a synchronous execution fixture.');
       return measure('serialise', () => serialize(result));
     };
-    const runReference = () => {
+    const runReference = referenceMeasure ? () => {
+      const document = referenceMeasure('parse', () => graphql.parse(query, { noLocation: true }));
+      const errors = referenceMeasure('validate', () => graphql.validate(reference, document));
+      if (errors.length) throw new Error(JSON.stringify(errors));
+      const result = referenceMeasure('execute', () =>
+        graphql.executeSync({ schema: reference, document, rootValue: root, variableValues: variables }));
+      return referenceMeasure('serialise', () => JSON.stringify(result));
+    } : () => {
       const document = graphql.parse(query, { noLocation: true });
       const errors = graphql.validate(reference, document);
       if (errors.length) throw new Error(JSON.stringify(errors));
@@ -68,7 +109,8 @@ export function pipelineCases(measure = direct) {
     assert.equal(run(), expectedBytes, name);
     assert.equal(runReference(), expectedBytes, name);
     return {
-      workload: name, run,
+      workload: name, run, runReference,
+      queryBytes: Buffer.byteLength(query), resultBytes: Buffer.byteLength(expectedBytes),
       cases: [
         { name: 'gqqql pipeline', run },
         { name: 'graphql-js 17 pipeline', run: runReference },

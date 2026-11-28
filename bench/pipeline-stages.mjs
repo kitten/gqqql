@@ -3,10 +3,11 @@ import { registerHooks } from 'node:module';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 
-const [output] = process.argv.slice(2);
+const [output, mode] = process.argv.slice(2);
+const scaled = mode === '--scale';
 const duration = Number(process.env.GQQQL_MEASURE_MS ?? 250);
-assert(output && Number.isFinite(duration) && duration >= 50,
-  'Usage: node pipeline-stages.mjs <report.json>');
+assert(output && (mode === undefined || scaled) && Number.isFinite(duration) && duration >= 50,
+  'Usage: node pipeline-stages.mjs <report.json> [--scale]');
 
 const stages = ['parse', 'validate', 'execute', 'variables', 'completion', 'serialise'];
 let totals;
@@ -69,7 +70,7 @@ Engine.prototype.complete = function (...args) {
   },
 });
 
-const { pipelineCases } = await import('./pipeline-workloads.mjs');
+const { pipelineCases, scaledDocuments } = await import('./pipeline-workloads.mjs');
 hook.deregister();
 assert(attached);
 
@@ -96,11 +97,17 @@ function lap(run, instrument) {
   };
 }
 
-const rows = pipelineCases(timed).map(({ workload, run }) => {
+function samples(run) {
   lap(run, false);
   lap(run, true);
-  const samples = [];
-  for (let index = 0; index < 6; index++) samples.push({ instrument: index % 2 === 0, ...lap(run, index % 2 === 0) });
-  return { workload, samples };
-});
+  const values = [];
+  for (let index = 0; index < 6; index++) values.push({ instrument: index % 2 === 0, ...lap(run, index % 2 === 0) });
+  return values;
+}
+
+const rows = pipelineCases(timed, scaled ? scaledDocuments() : undefined, scaled ? timed : undefined)
+  .map(({ workload, run, runReference, queryBytes, resultBytes }) => ({
+    workload, queryBytes, resultBytes, samples: samples(run),
+    ...(scaled ? { reference: samples(runReference) } : {}),
+  }));
 await writeFile(output, JSON.stringify({ node: process.version, duration, rows }, null, 2) + '\n');

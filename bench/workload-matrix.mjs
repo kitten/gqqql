@@ -5,9 +5,10 @@ export async function* workloads(phase) {
     const { featureProfileCases } = await import('./feature-profiles.mjs');
     yield* featureProfileCases();
   }
-  if (phase === 'pipeline') {
-    const { pipelineCases } = await import('./pipeline-workloads.mjs');
-    for (const { workload, cases } of pipelineCases()) yield { phase, workload, cases };
+  if (phase === 'pipeline' || phase === 'pipeline-scale') {
+    const { pipelineCases, scaledDocuments } = await import('./pipeline-workloads.mjs');
+    const fixtures = phase === 'pipeline-scale' ? scaledDocuments() : undefined;
+    for (const { workload, cases } of pipelineCases(undefined, fixtures)) yield { phase, workload, cases };
   }
   if (phase === 'all' || phase === 'parse' || phase === 'print') {
     const { benchmarkCases } = await import('./workloads.ts');

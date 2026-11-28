@@ -26,7 +26,7 @@ const widgetResolvers = {
   'Widget.child': property('child'),
 };
 
-function flat(size: number): ExecutionWorkload {
+export function flat(size: number): ExecutionWorkload {
   const items = Array.from({ length: size }, (_, id) => ({ id, label: 'item-' + id }));
   return {
     name: 'flat ' + size, sdl: widgetSchema, query: '{ items { key: id label } }',
@@ -43,7 +43,7 @@ function chain(depth: number, index: number, key: string): Fields {
   return child;
 }
 
-function tree(depth: number, breadth?: number): ExecutionWorkload {
+export function tree(depth: number, breadth?: number): ExecutionWorkload {
   let selection = 'key: id';
   for (let level = 1; level < depth; level++) selection = 'key: id child { ' + selection + ' }';
   if (breadth === undefined) {
