@@ -1616,3 +1616,38 @@ dispatch. The ordinary path must construct a native resolver view
 and run regular field completion. Keep the native plain dispatch
 under the LLP 0011 eligibility conditions. Both dispatch paths
 construct the same resolver-info shape.
+
+### Final comparison
+
+On Apple M3 Ultra and Node 22.23.5, run Mercurius 16.13.0 workers
+one at a time in ABBA order, with the same resolver hooks, 64
+connections, five seconds of warmup and ten seconds of measurement.
+Reverse the workload order for the last two groups. All cases
+matched their authored response hashes. Values are medians and
+observed ranges in requests per second.
+
+| Packed workload | Run 64 | Shared data properties | Change | p99 before → after |
+|---|---:|---:|---:|---:|
+| Native hello control | 60,063 (59,021–61,104) | 58,800 (58,195–59,405) | −2.10% | 2 → 2 ms |
+| Shim hello | 58,615 (58,343–58,887) | 58,896 (58,864–58,928) | +0.48% | 2 → 2 ms |
+| Shim wide | 6,719 (6,683–6,755) | 6,774 (6,766–6,782) | +0.82% | 18 → 18 ms |
+| Shim mixed-192 | 1,464 (1,459–1,470) | 1,861 (1,856–1,865) | +27.09% | 83 → 63 ms |
+| Shim multi-root | 32,883 (32,729–33,036) | 35,910 (35,879–35,940) | +9.21% | 3 → 3 ms |
+
+Native execution is identical in both fixtures. The final shim
+hello is 0.16% ahead of its matched native median and 0.54% below
+the pooled native median of 59,213 req/s. That movement is small
+relative to the overall control range. The final wide CPU profile
+measured 150.44 active µs per request, including 3.56 in GC and 0.11
+in resolver-info construction.
+
+The packed CJS in-process probe extends the wide fixture with an
+explicit callback on `Friend.name` at all 500 list positions. Check
+authored bytes before and after timing. Compare the property-returning
+callback with a callback that also reads the field name and indexed
+path. Both runs reuse the schema, parsed document and context. Take
+four 260 ms laps per worker with two workers per build, reversing case
+order between builds. The callback without info reads measured 1,692
+(1,665–1,703) → 4,912 (4,563–4,959) ops/s. The callback with info
+reads measured 1,476 (1,467–1,496) → 4,820 (4,514–4,941) ops/s.
+Use the common constructor for nested fields as well as roots.
