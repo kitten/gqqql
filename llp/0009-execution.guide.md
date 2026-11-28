@@ -321,6 +321,47 @@ request-local WeakMap for calls that needed signals. The large explicit
 resolver workload had no clear gain. The large default-property catalog
 also lost throughput in the same build.
 
+### Resolver boundary at scale
+
+Tie-breaker: performance. The executor creates a per-object signal ownership
+list only when the resolver reads a signal. It stores the list on the
+response position so synchronous completion and either settlement mode can
+release the same scopes. Resolver views keep their current path and signal
+contract. This retrial avoids the WeakMap lookup from the earlier signal
+ownership experiment.
+
+Measurements used Node 22.23.5 on an Apple M3 Ultra, with two built processes
+per revision in mirrored order and three 400 ms laps per process. The
+pipeline parses and validates a fresh document, executes and serializes
+it. Values are median ops/s with observed ranges.
+
+| Fixture | Before | Position-owned signals | GraphQL.js 17, same confirmation |
+|---|---:|---:|---:|
+| Flat 50,000 | 46.73 (44.21–47.42) | 48.13 (46.23–49.20) | 47.98 (45.48–48.34) |
+| Tree in list 24×512 | 216.38 (201.72–225.22) | 224.93 (223.57–226.66) | 193.20 (185.31–194.49) |
+| Catalog 144×96 | 139.50 (136.15–146.83) | 142.43 (135.43–145.18) | 74.32 (74.11–75.78) |
+
+The independent first sweep improved the flat and tree medians by 3.1%
+and 7.2%, respectively. All eight original pipeline controls had
+overlapping ranges. Its warm property, method and signal controls ran
+lower, so the confirmation repeated those cases and added incremental
+and subscription controls. Warm flat 1,000 property reads ran at
+6,700 → 6,637 ops/s, methods 4,278 → 4,390 and path plus signal
+2,938 → 2,895. The async stream ran at 8,118 → 8,183 ops/s and
+overlapping subscription at 4,006 → 3,906. The ranges of the lower
+medians overlap. Sampled allocation fell from 76.3 to 64.0 MB/op on
+flat 50,000 and from 16.7 to 13.6 MB/op on the tree. View construction
+remains the top sampled CPU site on both shapes. The flat throughput
+overlaps GraphQL.js 17. The tree median is 16.4% ahead.
+
+A separate dispatch trial skipped the ready-column liveness scan before
+the first error, hoisted output slot details and wrote primitive leaves
+directly to their slots. Reject it. Flat 50,000 ran at 46.38
+(46.28–46.67) → 46.48 (40.77–47.16) ops/s. Tree 24×512 ran at
+209.00 (205.03–218.94) → 214.85 (207.27–221.62). Nested arrays gained
+3.2% and warm flat 1,000 property reads lost 3.6%, both with overlapping
+ranges. The dispatch changes did not earn a separate path.
+
 ### Primitive column position elision
 
 The initial column variant deferred position allocation for default

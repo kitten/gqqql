@@ -30,6 +30,7 @@ interface Position {
   readonly target: Data | unknown[];
   readonly slot: Key;
   dead: boolean;
+  ownedSignals?: SignalScope[];
 }
 
 interface Target {
@@ -432,7 +433,7 @@ export class Engine<Context> {
     return createPosition(record.position, key, !field.nullable, record.data);
   }
 
-  private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position, owned: SignalScope[]): ResolverField {
+  private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
     let batch: AbortSignal | undefined;
     let signal: AbortSignal | undefined;
     let otherSignals: Map<number, AbortSignal> | undefined;
@@ -449,13 +450,13 @@ export class Engine<Context> {
       return this.responsePath(selected);
     };
     view.signalAt = (index: number) => {
-      if (index === -1) return batch ??= this.signalFor([position], owned);
-      if (index === 0) return signal ??= this.signalFor([position], owned);
+      if (index === -1) return batch ??= this.signalFor([position], position.ownedSignals ??= []);
+      if (index === 0) return signal ??= this.signalFor([position], position.ownedSignals ??= []);
       const selected = [position][index];
       if (!selected) throw new RangeError('Invalid resolver batch index.');
       const signals = otherSignals ??= new Map();
       let result = signals.get(index);
-      if (!result) signals.set(index, result = this.signalFor([selected], owned));
+      if (!result) signals.set(index, result = this.signalFor([selected], position.ownedSignals ??= []));
       return result;
     };
     return view;
@@ -479,19 +480,16 @@ export class Engine<Context> {
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       const position = this.fieldPosition(field, record);
       const parent = record.source;
-      let signals: SignalScope[] | undefined;
       try {
         let value: unknown;
         if (plain) {
           value = plain(parent, valueArgs, this.context);
         } else if (resolve) {
-          signals = [];
-          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position, signals));
+          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
         } else if (useProperty) {
           const property = readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
-            signals = [];
-            value = property.call(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position, signals));
+            value = property.call(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
           } else {
             value = property;
           }
@@ -499,7 +497,7 @@ export class Engine<Context> {
           value = this.metaField(field, parent, valueArgs);
         }
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
-          if (signals) this.releaseSignals(signals);
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           if (this.errors.length === 0 || isAlive(position)) {
             try {
               write(position, this.coercion.leaf(leaf, value));
@@ -510,25 +508,25 @@ export class Engine<Context> {
           continue;
         }
         if (!pending(value)) {
-          if (signals) this.releaseSignals(signals);
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           this.complete(field.definition.type, position, value, field, valueArgs);
           continue;
         }
         if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
           !column?.tickets && ++pendingCount >= pendingColumnThreshold) {
           column ??= { positions: [], remaining: 0 };
-          this.settleColumn(value, column, position, field, valueArgs, signals);
+          this.settleColumn(value, column, position, field, valueArgs);
           continue;
         }
         this.settlePending(value, [position], value => {
-          if (signals) this.releaseSignals(signals);
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           this.complete(field.definition.type, position, value, field, valueArgs);
         }, cause => {
-          if (signals) this.releaseSignals(signals);
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           this.fail(position, field, cause);
         });
       } catch (cause) {
-        if (signals) this.releaseSignals(signals);
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         this.fail(position, field, cause);
       }
     }
@@ -770,7 +768,7 @@ export class Engine<Context> {
 
   private settleColumn(
     value: PromiseLike<unknown>, column: PendingColumn, position: Position,
-    field: FieldPlan, args: Arguments, signals: SignalScope[] | undefined,
+    field: FieldPlan, args: Arguments,
   ): void {
     const slot = column.positions.length;
     column.positions.push(position);
@@ -778,7 +776,7 @@ export class Engine<Context> {
     Promise.resolve(value).then(
       value => {
         if (!this.takeColumnPosition(column, slot, position)) return;
-        if (signals) this.releaseSignals(signals);
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         try {
           this.complete(field.definition.type, position, value, field, args);
         } catch (cause) {
@@ -788,7 +786,7 @@ export class Engine<Context> {
       },
       cause => {
         if (!this.takeColumnPosition(column, slot, position)) return;
-        if (signals) this.releaseSignals(signals);
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         this.fail(position, field, cause);
         this.requestDrain();
       },
