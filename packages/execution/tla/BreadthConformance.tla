@@ -14,7 +14,7 @@ FieldJobs(path, plan, owner, groups) ==
   LET fields == SelectSeq(groups, LAMBDA g : ~Ref!IsTypename(g)) IN
   {[path |-> Append(path, fields[i].key),
     plan |-> Append(plan, [owner |-> owner, key |-> fields[i].key]),
-    type |-> Ref!FieldType(fixture, owner, fields[i].fields[1].name),
+    type |-> Ref!FieldType(fixture, owner, fields[i].fields[1].field.name),
     fields |-> fields[i].fields] : i \in DOMAIN fields}
 
 Roots == FieldJobs(<<>>, <<>>, Ref!RootType(fixture), Ref!RootGroups(fixture))
@@ -31,8 +31,9 @@ Children(job) ==
        [] outcome.kind = "object" /\ kind = "object" ->
             LET owner == Ref!ObjectTypeOf(fixture, type, outcome) IN
             IF owner = Ref!NoObjectType THEN {}
-            ELSE FieldJobs(job.path, job.plan, owner,
-                   Ref!Executed(fixture, owner, Ref!CollectSubfields(fixture, owner, job.fields)))
+            ELSE LET collected == Ref!CollectSubfields(fixture, owner, job.fields) IN
+                 IF collected.failed THEN {}
+                 ELSE FieldJobs(job.path, job.plan, owner, Ref!Executed(fixture, owner, collected.grouped))
        [] OTHER -> {}
 
 RECURSIVE Unsettled(_)
@@ -70,7 +71,7 @@ Init ==
   /\ ScheduleInit
   /\ fixture = Fixtures[FixtureName]
   /\ outcomes = <<>>
-  /\ errors = <<>>
+  /\ errors = IF Ref!RootCollected(fixture).failed THEN <<<<>>>> ELSE <<>>
   /\ sent = FALSE
   /\ sentData = Ref!NullJson
   /\ sentErrors = <<>>
