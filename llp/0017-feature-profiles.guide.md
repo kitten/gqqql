@@ -235,3 +235,63 @@ probe in both module formats, and the Node and WebSocket entry probes.
 
 The later [wide-pipeline profile comparison](0013-benchmark-harness.guide.md#wide-pipeline-feature-controls)
 pairs all eight runtime states with the implementation from this milestone.
+
+## Pinned proposal verification and ordinary-input performance
+
+The strict September 2026 kit uses the proposal capability for
+6,312 trace runs across the on, off, field-detail and null fixtures.
+Their 871 distinct executions match the pinned reference. The sole
+proposal finding is the remapping of Q40's field-error location waiver
+described in LLP 0012. The 33 parser vectors and 56 rule-specific
+validation vectors were verified against the pinned proposal modules.
+The breadth bridge checks all 31 installed fixture configurations.
+
+Compare built ESM entry points via LLP 0013 on Apple M3 Ultra, Node
+22.23.5. The stripped control starts from `ab13b6d` and removes
+the proposal productions, document admission, scoped execution and
+validation dispatch, and shim schema selection. It runs the same
+September 2026 documents and correctness preflights. Run each phase
+in its own process in stripped, enabled-build, enabled-build, stripped
+order. Each side has six laps, 210 ms for parser rows and 160 ms for
+pipeline rows. The table shows median ops/s with the observed range.
+
+| Ordinary workload | Stripped | With proposal support | Change |
+|---|---:|---:|---:|
+| kitchen-sink | 304,676 (302,733–311,350) | 303,720 (301,965–307,765) | -0.31% |
+| introspection | 260,308 (254,629–262,897) | 259,481 (258,085–260,507) | -0.32% |
+| order-dashboard | 104,331 (100,348–106,749) | 104,410 (96,316–105,534) | 0.08% |
+| many-small-operations | 119,119 (117,264–121,090) | 119,028 (117,010–121,146) | -0.08% |
+| flat 1 | 119,657 (115,099–128,855) | 123,558 (118,568–124,308) | 3.26% |
+| flat 1000 | 2,688 (2,586–2,712) | 2,803 (2,758–2,816) | 4.27% |
+| deep narrow 18 | 22,103 (18,465–22,506) | 21,405 (19,717–22,201) | -3.16% |
+| few resolvers | 30,171 (27,735–31,947) | 28,269 (26,291–30,432) | -6.30% |
+| nested arrays | 3,233 (3,142–3,249) | 3,196 (2,973–3,287) | -1.12% |
+| catalog 12x24 | 5,727 (5,640–5,793) | 5,747 (5,580–5,873) | 0.36% |
+| catalog 72x48 | 640 (627–654) | 630 (619–647) | -1.45% |
+| catalog 192x1 | 1,179 (1,140–1,211) | 1,178 (1,156–1,189) | -0.07% |
+
+GraphQL.web's parser control shifted by −2.05% to −0.34%. The
+GraphQL.js 17 pipeline control shifted by −3.89% to +2.29%. The
+few-resolver medians fell 6.30% and 3.89% respectively, with overlap
+for both controls. Deep narrow fell 3.16% in the phase-isolated sweep
+and rose 0.13% in the broader sweep. No measured ordinary workload
+showed a repeatable loss outside those ranges.
+
+The initial shared parser lost 25.56% to 41.30% on the four parse
+workloads when the sweep warmed the profile and pipeline fixtures
+first. Moving the flag test behind the parenthesis recovered the
+isolated parse but did not stabilize the broader sweep. After
+separating the walkers, that broader test still put the stripped
+parser in two distinct throughput regimes. For example, kitchen
+sink in the two stripped processes ran at 188,654–202,860 and
+275,276–283,025 ops/s. The stripped arm could not prime a proposal
+document, so this was not an identical-input parser comparison.
+Use the phase-isolated ordinary preflight for the flag cost
+comparison. The broader sweep still covers execution controls with
+the proposal fixtures active in the normal build.
+
+Separate allocation samples showed 9,595 → 9,565 B/op on kitchen
+sink, 39,485 → 39,571 on many small operations, 21,616 → 21,912 on
+flat one, and 378,416 → 376,696 on catalog 12×24. The ordinary
+parse entry uses the release grammar and creates no proposal data.
+The proposal retry is only reachable through the opted-in entry.
