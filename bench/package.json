@@ -5,6 +5,7 @@
   "scripts": {
     "bench": "vitest bench --run --root .. --no-file-parallelism",
     "bench:measure": "node measure.mjs",
+    "bench:websocket": "node websocket.mjs",
     "bench:node-http": "node --expose-gc node-http.mjs",
     "bench:profile": "node --expose-gc profile.mjs",
     "bench:gc": "node --expose-gc gc.mjs",
@@ -30,6 +31,7 @@
     "graphql-jit": "0.10.1",
     "graphql-yoga": "6.1.1",
     "graphql16": "npm:graphql@16.15.0",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "ws": "8.23.0"
   }
 }
