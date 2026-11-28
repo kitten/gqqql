@@ -144,6 +144,26 @@ and unchanged reporting order. The gate avoids scope and occurrence
 allocations and repeated schema lookups when no pair can exist.
 [Field merging measurements](../docs/support/direct-pipeline-performance.md#default-field-merging-eligibility).
 
+### Traversal and scheduling inventory
+
+- [Dispatch](../packages/validation/src/index.ts) uses one AST walk for
+  default rules. Precomputed enter and leave routes restrict each node
+  to applicable rules and preserve diagnostic order. Configured rules
+  compose per-rule traversal control. `maxErrors` stops either walk
+  at the reported error limit.
+- [Context](../packages/validation/src/context.ts) indexes named
+  fragments first and advances one schema cursor per executable
+  definition. Rules read the current context frame, so they share the
+  field or argument lookup.
+- [References](../packages/validation/src/references.ts) collect spread
+  edges and variable uses during entry. At document exit the rules share
+  reachable fragment sets per operation, while cycle detection keeps its
+  own visited and active sets. The three variable checks examine usages
+  separately in rule order.
+- [Field merging](../packages/validation/src/merge.ts) computes and
+  compares response-key groups outside the main walk. The default
+  eligibility check can avoid that work on simple documents.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

@@ -119,6 +119,19 @@ function. Reject the change because the parser loses stable throughput
 across inputs. Tie-breaker: performance.
 [Field suffix measurements](../docs/support/direct-pipeline-performance.md#parser-field-suffixes).
 
+### Generic visitor call sites
+
+| Area | Current traversal |
+|---|---|
+| [Executable parser](../packages/query-parser/src/index.ts) and [SDL parser](../packages/schema-parser/src/index.ts) | Grammar-specific readers construct AST nodes. |
+| [Printer](../packages/printer/src/index.ts) | Rendering dispatches directly on AST kind. |
+| [Native execution planner](../packages/execution/src/plan.ts) | Selection collection follows fields, fragments and runtime directives directly. |
+| [Default and custom validation](../packages/validation/src/index.ts) | Both use the native visitor. The default routes hooks by node kind, and custom rules use independent visitor control. |
+| [Shim execution](../packages/graphql-js/src/execution.ts) | The native visitor detects introspection in an executable document on first use. |
+| [Shim language](../packages/graphql-js/src/language/index.ts) | The shim visitor finds spread names for operation separation. |
+| [Shim validation](../packages/graphql-js/src/validation.ts) | The shim visitor collects spreads and variable usages and runs custom rules with type information. |
+| [Public visitor APIs](../packages/visitor/src/index.ts) and [shim visitor](../packages/graphql-js/src/language/visitor.ts) | The native helper routes arbitrary caller hooks. The shim also supports GraphQL.js-style property edits and visitor keys. |
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

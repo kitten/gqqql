@@ -51,6 +51,10 @@ export async function* workloads(phase) {
       yield { phase: 'execution-hot-path', workload, cases };
     }
   }
+  if (phase === 'all' || phase === 'breadth') {
+    const { breadthCases } = await import('./breadth-workloads.ts');
+    for (const fixture of await breadthCases()) yield { phase: 'breadth', ...fixture };
+  }
   if (phase === 'all' || phase === 'execution-planning') {
     const { planningCases } = await import('./execution-hot-path.ts');
     for (const fixture of planningCases()) yield { phase: 'execution-planning', ...fixture };

@@ -96,6 +96,13 @@ first comparison across all four implementations.
 | Few and many resolvers | The same article and feed query with two explicit resolvers or explicit resolvers on every selected field |
 | Nested arrays | 25 articles with keyword lists and 25 badge objects per article |
 
+The `breadth` matrix group adds 1,000 mixed concrete results through
+both implicit and explicit abstract resolution, a 128-row field group
+that nulls rows with pending siblings, and streamed object items that
+reuse variable arguments across incremental stages. The fixtures check
+authored result bytes or error paths and abort counts before timing.
+The abstract cases also run on GraphQL.js 17.
+
 Each shape has synchronous and asynchronous gqqql per-object and batch
 cases. The asynchronous cases use immediately fulfilled promises. For the
 lazy workload, the loader supplies the sync or async behavior. The
