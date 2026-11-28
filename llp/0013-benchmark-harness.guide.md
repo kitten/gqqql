@@ -547,6 +547,35 @@ compilation for cached queries and zero compiles on misses. The packed
 consumer gate also changes a default property resolver after the document
 has been executed, then checks the same request again.
 
+The resolver boundary round used Node 22.23.5 on an Apple M3 Ultra. The
+forward order was stock without JIT, stock with JIT, the previous shim,
+then the selected shim. The reverse order followed in the same session.
+Each cell gives median requests per second and the range of two run
+averages. All four configurations returned equal response hashes.
+
+| Workload | Previous shim | Selected shim | Stock, jit: 0 | Stock, jit: 1 |
+|---|---:|---:|---:|---:|
+| Hello | 51,299 (50,998–51,600) | 49,978 (49,910–50,047) | 43,428 (42,998–43,859) | 70,985 (70,304–71,665) |
+| Wide list | 2,453 (2,444–2,463) | 5,298 (5,283–5,312) | 3,043 (3,030–3,056) | 9,584 (9,365–9,803) |
+| Wide list with variables | 2,442 (2,438–2,446) | 5,245 (5,237–5,253) | 3,047 (3,029–3,064) | 9,262 (9,223–9,301) |
+| Unique documents | 2,204 (2,199–2,208) | 4,643 (4,630–4,656) | 2,476 (2,474–2,477) | 2,447 (2,444–2,451) |
+
+The selected shim cut wide-list p99 from 50 ms to 23 ms. Stock p99 was
+40 ms without JIT and 8–13 ms with JIT. The selected shim reached
+55–57% of stock JIT throughput on the cached wide workloads. The stock
+JIT run compiled zero unique documents, and the shim was 89.7% ahead on
+that workload. `hello` gave up 2.6% throughput at the same 2 ms
+p99. See [LLP 0011](0011-graphql-js-shim.guide.md#resolver-routing-by-coordinate)
+for the dispatch and compatibility decision.
+
+Two additional paired sweeps tried to recover the small-query cost. A
+shared proxy handler with one trap for ordinary fields ran `hello` at
+49,866 (49,654–50,079) req/s against 51,844 (51,577–52,112) in its
+control. Delaying the resolver-info readers on that branch ran at
+49,092 (48,796–49,389) against 51,856 (51,443–52,269). The two variants
+preserved the wide gain at 5,293 and 5,281 req/s, respectively. Their
+small-query results rejected both variants.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of

@@ -54,9 +54,13 @@ async function measure(mode, name, smoke) {
     for (let request = 0; request < 2; request++) {
       assert.equal(await checkMercuriusWorkload(url, workload, index++), hash);
     }
-    const stats = receive();
-    worker.send('stats');
-    assert.equal((await stats).compiled, mode === 'stock-jit' && !workload.miss ? 1 : 0);
+    const expectedCompiles = mode === 'stock-jit' && !workload.miss ? 1 : 0;
+    async function checkCompilation() {
+      const stats = receive();
+      worker.send('stats');
+      assert.equal((await stats).compiled, expectedCompiles);
+    }
+    await checkCompilation();
     if (smoke) {
       console.log(JSON.stringify({ mode, workload: name, sha256: hash }));
       return;
@@ -84,11 +88,7 @@ async function measure(mode, name, smoke) {
       assert(sample.requests.total > 0);
     }
     assert.equal(await checkMercuriusWorkload(url, workload, index++), hash);
-    if (workload.miss) {
-      const stats = receive();
-      worker.send('stats');
-      assert.equal((await stats).compiled, 0);
-    }
+    await checkCompilation();
     console.log(JSON.stringify({ mode, workload: name, sha256: hash, node: process.version, result }));
   } finally {
     if (worker.connected) worker.disconnect();
