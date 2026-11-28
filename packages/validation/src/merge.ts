@@ -355,6 +355,13 @@ interface ScopedMembers {
   readonly spreads: Map<string, string>;
 }
 
+interface StructuralMembers {
+  readonly children: Map<string, ScopedSite[]>;
+  readonly spreads: Set<string>;
+  readonly fields: Set<string>;
+  readonly arguments: Set<string>;
+}
+
 function spreadArguments(args: readonly Argument[], locals: Locals): { key: string; usesLocal: boolean } {
   let usesLocal = false;
   function valueKey(value: Value): unknown {
@@ -490,6 +497,8 @@ function checkScopedFieldMerging(
   const compared = new Map<ScopedView, Set<ScopedView>>();
   const relative = new Map<number, number>();
   const pending: { left: ScopedView; right: ScopedView; exclusive: boolean }[] = [];
+  const structural = new Map<ScopedSite, StructuralMembers>();
+  const paired = new Map<number, readonly [ReadonlySet<string>, ReadonlySet<string>]>();
 
   function descendants(home: string): ReadonlySet<string> {
     let result = reachable.get(home);
@@ -509,6 +518,74 @@ function checkScopedFieldMerging(
     return true;
   }
 
+  function structuralMembers(site: ScopedSite): StructuralMembers {
+    let result = structural.get(site);
+    if (result) return result;
+    result = { children: new Map(), spreads: new Set(), fields: new Set(), arguments: new Set() };
+    const pending = new Set([site]);
+    for (const current of pending) {
+      for (const node of current.set.selections) {
+        if (node.kind === Kind.FragmentSpread) {
+          result.spreads.add(node.name);
+          const target = fragments.get(node.name);
+          if (target) pending.add(target.site);
+        } else if (node.kind === Kind.InlineFragment) {
+          const child = current.children.get(node);
+          if (child) pending.add(child);
+        } else {
+          const name = node.alias ?? node.name;
+          result.fields.add(name);
+          if (node.arguments.length) result.arguments.add(name);
+          const child = current.children.get(node);
+          if (child) {
+            const children = result.children.get(name);
+            if (children) children.push(child);
+            else result.children.set(name, [child]);
+          }
+        }
+      }
+    }
+    structural.set(site, result);
+    return result;
+  }
+
+  function matchedTargets(left: ScopedSite, right: ScopedSite): readonly [ReadonlySet<string>, ReadonlySet<string>] {
+    const root = left.id * sites.length + right.id;
+    const saved = paired.get(root);
+    if (saved) return saved;
+    const leftTargets = new Set<string>();
+    const rightTargets = new Set<string>();
+    const pending = [[left, right] as const];
+    const seen = new Set([root]);
+    for (let index = 0; index < pending.length; index++) {
+      const [a, b] = pending[index];
+      const first = structuralMembers(a);
+      const second = structuralMembers(b);
+      let sharesBinding = false;
+      for (const target of first.spreads) if (second.spreads.has(target)) sharesBinding = true;
+      for (const name of first.arguments) if (second.fields.has(name)) sharesBinding = true;
+      for (const name of second.arguments) if (first.fields.has(name)) sharesBinding = true;
+      for (const [name, firstChildren] of first.children) {
+        const secondChildren = second.children.get(name);
+        if (!secondChildren) continue;
+        sharesBinding = true;
+        for (const x of firstChildren) for (const y of secondChildren) {
+          const key = x.id * sites.length + y.id;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          pending.push([x, y]);
+        }
+      }
+      if (sharesBinding) {
+        for (const target of first.spreads) leftTargets.add(target);
+        for (const target of second.spreads) rightTargets.add(target);
+      }
+    }
+    const result = [leftTargets, rightTargets] as const;
+    paired.set(root, result);
+    return result;
+  }
+
   function relativeMode(left: ScopedView, right: ScopedView, exclusive: boolean): number {
     if (exclusive) return 1;
     const a = left.site.home;
@@ -518,8 +595,12 @@ function checkScopedFieldMerging(
     const fromRight = descendants(b.name);
     if (fromLeft.has(a.name) || fromRight.has(b.name)) return 0;
     if (left.binding === right.binding) return 2;
-    return mayReachBinding(right.binding, left.binding, fromLeft) ||
-      mayReachBinding(left.binding, right.binding, fromRight) ? 0 : 4;
+    const leftMayMatch = mayReachBinding(right.binding, left.binding, fromLeft);
+    const rightMayMatch = mayReachBinding(left.binding, right.binding, fromRight);
+    if (!leftMayMatch && !rightMayMatch) return 4;
+    const [leftTargets, rightTargets] = matchedTargets(left.site, right.site);
+    return (leftMayMatch && mayReachBinding(right.binding, left.binding, leftTargets)) ||
+      (rightMayMatch && mayReachBinding(left.binding, right.binding, rightTargets)) ? 0 : 4;
   }
 
   function compare(name: string, left: ScopedOccurrence, right: ScopedOccurrence, inherited: boolean): void {

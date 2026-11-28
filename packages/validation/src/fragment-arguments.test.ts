@@ -20,22 +20,25 @@ function messages(source: string, rule?: ValidationRule) {
 }
 
 describe('fragment arguments', () => {
-  it('checks nested branches without unfolding each incoming fragment binding', () => {
+  it.each([false, true])('checks nested branches without unfolding each binding (paired: %s)', paired => {
     const recursiveSchema = profileSchemaFromSDL(
       parseSchema('type Query { value(a: Int, b: Int): Int child: Query }'),
       resolveFeatures({ [fragmentArgumentsOption]: true }),
     );
     const depth = 12;
-    const fragments = Array.from({ length: depth }, (_, i) => `
-      fragment F${i}($a: Int, $b: Int) on Query {
-        value(a: $a, b: $b)
-        left: child { ...F${i + 1}(a: $a, b: $b) }
-        right: child { ...F${i + 1}(a: $b, b: $a) }
-      }`);
+    const fragments = (paired ? ['F', 'G'] : ['F']).flatMap(prefix =>
+      Array.from({ length: depth + 1 }, (_, i) => `
+        fragment ${prefix}${i}($a: Int, $b: Int) on Query {
+          ${prefix}: value(a: $a, b: $b)
+          ${i < depth ? `
+            left: child { ...${prefix}${i + 1}(a: $a, b: $b) }
+            right: child { ...${prefix}${i + 1}(a: $b, b: $a) }
+            ${!paired ? '' : prefix === 'F' ? 'extra: child { ...G0(a: 2, b: 1) }' : 'extra: child { __typename }'}
+          ` : ''}
+        }`));
     const document = parseWithFragmentArguments(`
-      { ...F0(a: 1, b: 2) }
+      { ...F0(a: 1, b: 2) ${paired ? '...G0(a: 2, b: 1)' : ''} }
       ${fragments.join('\n')}
-      fragment F${depth}($a: Int, $b: Int) on Query { value(a: $a, b: $b) }
     `);
     let reads = 0;
     const sets: SelectionSet[] = document.definitions.map(definition => definition.selectionSet);

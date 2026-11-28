@@ -156,14 +156,27 @@ the same. Use site identity for shape-only comparisons. For acyclic
 fragment homes, reuse full comparisons when the two incoming bindings
 have the same equality relationship and neither side can reconstruct
 the other's incoming binding from below. A reachable lexical caller
-chain retains its incoming identity.
+chain retains its incoming identity. When whole-fragment reachability
+finds such a chain, check whether the pair can reach it through matched
+response keys and argument-bearing comparisons. A call under an
+unrelated child cannot make the parent pair depend on its bindings.
 
-This avoids recursively copying every possible fragment invocation under
-unrelated child keys. A 14-level document with two differently bound
-children at each level previously took about 16 seconds to validate.
-The scope test counts reads in the authored graph to catch reintroduced
-expansion. Correctness decides the binding comparisons. Resource
-retention decides when their results can be reused.
+This avoids recursively copying fragment invocations under unrelated
+child keys. In seven built Node 22.23.5 runs on an M3 Ultra, validating
+an eight-level document with two differently bound children per level
+went from 7.23 ms (6.87–7.37) to 0.18 ms (0.14–0.45). A paired graph
+with merged child keys and a cross-fragment edge under an unshared key
+went from 134.0 ms (128.8–137.0) to 0.42 ms (0.39–0.64). At 32 levels
+the new check took 0.39 ms (0.37–0.90) and 1.28 ms (0.98–1.96),
+respectively. All generated documents validated without errors. A
+differential check also matched the previous merge verdict on 2,400
+small generated documents. The scope test counts reads in the authored
+graph to catch reintroduced expansion. Correctness decides the binding
+comparisons and performance determines when to reuse their results.
+In a focused follow-up, a constant call under an unshared child made
+whole-fragment reachability retain unrelated bindings. At depth 14 the
+matched-response-key refinement reduced that case from 131.6 ms to
+2.4 ms in single runs. The 32-level case took 5.6 ms.
 
 ### Traversal and scheduling inventory
 
