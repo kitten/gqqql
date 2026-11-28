@@ -3,7 +3,7 @@
 Measured 2026-11-28 on Apple M3 Ultra, arm64 Darwin 27.0.0, Node 22.23.5 and pnpm
 12.14.0 with low-power mode off. The baseline shim is `e78180c`. The
 measurement harness was added at `5eb2bc6`, and the measured shim changes
-are in `912c1ef` and `335a727`. Timings load built package
+are in `912c1ef`, `335a727`, and `6f9e32d`. Timings load built package
 entries. Packed comparisons use Yoga 6.1.1 and a real pnpm override
 fixture. Each GET and POST workload checks the authored response and
 consumes its full Fetch body.
@@ -25,53 +25,54 @@ including objects collected during sampling.
 
 ## Packed Yoga results
 
-Six paired processes per configuration alternated the order of the two
-published-style installations. Each process ran three sampling windows.
-The rates are medians of process medians. The change column uses the
-median of the six within-pair changes. The JSON includes each window's
-throughput, latency percentiles and sample count, plus the independent
-CPU and allocation profiles. [Measurement data](shim-performance-results.json)
+The resolver-info follow-up compared graphql-js, the previous shim
+(`c6bcee4`), and the final shim. The measurements covered all six orders
+in independent processes for each executor mode. Each process ran three
+450 ms windows. Rates are medians of process medians. Changes are medians
+and ranges of the six within-round comparisons. Every round is included,
+including the unusually slow first default-executor round for the final
+shim. [Measurement data](shim-performance-results.json)
 
-| Yoga mode | Workload | graphql-js ops/s | Shim ops/s | Paired change | Range |
+| Yoga mode | Workload | graphql-js ops/s | Previous shim ops/s | Final shim ops/s | Paired change vs. graphql-js |
 |---|---|---:|---:|---:|---:|
-| Default executor | GET | 64,000 | 64,505 | +1.1% | −6.6% to +5.0% |
-| Default executor | POST | 29,490 | 29,069 | −1.5% | −3.8% to +1.1% |
-| Explicit `useEngine` | GET | 41,431 | 48,665 | +17.4% | +13.8% to +21.5% |
-| Explicit `useEngine` | POST | 24,608 | 23,397 | −5.0% | −8.2% to +3.2% |
+| Default executor | GET | 64,557 | 64,854 | 65,033 | +0.9% (−16.2% to +2.6%) |
+| Default executor | POST | 29,788 | 29,349 | 29,322 | −1.0% (−16.0% to −0.2%) |
+| Explicit `useEngine` | GET | 41,846 | 48,472 | 51,274 | +21.8% (+19.6% to +28.0%) |
+| Explicit `useEngine` | POST | 24,324 | 22,937 | 25,498 | +4.4% (+0.1% to +9.3%) |
 
-The default-executor results match within the variation of these runs.
-Explicit `useEngine` still costs about 5% on POST in the like-for-like
-comparison. With the historical mixed configurations, the shim remains
-roughly 24% behind on GET and 21% on POST. The paired follow-up against
-the original shim measured +3.6% GET and +5.7% POST in explicit mode
-before the final operation-lookup change.
+Shared resolver-info getters improved the explicit shim in all six rounds.
+The median paired change from the previous shim was +5.7% for GET and
++10.8% for POST. The default executor rarely enters this shim code and
+moved +0.1% and −0.05% against the previous shim. Across the five ordinary
+default-executor rounds the final shim was within 3.1% of graphql-js.
 
-Packed heap samples for the final shim were 50.2 kB GET and 93.8 kB POST
-with the default executor, and 59.5 kB and 110.4 kB with `useEngine`.
-The original explicit shim allocated 62.5 kB and 115.8 kB on the same
-workloads. Allocation profiles are sampled independently of timing. The dedicated
-resolver-info profile moved from 17.2 to 13.3 kB per operation for default
-property reads and from 22.8 to 19.8 kB when resolvers read info. Editable
-AST conversion, cold schema wrapping and error wrapping dominated their
-dedicated profiles. The warm native AST and schema identity paths
-remained at 16 and 72 sampled bytes per operation. The packed happy-path
-profiles give no reason to change editable conversion or real errors.
+The historical mixed configuration, which compares explicit shim
+execution to Yoga's default executor with graphql-js, is still about 21%
+behind for GET and 14% for POST. Earlier matched measurements for the
+previous shim and the original e78180c build remain in the data alongside
+the new matched comparison.
 
-With the Fetch host removed, the graphql-js reference measured 253k GET
-and 216k async POST operations/s in the direct-engine control. The shim
-reached 518k direct GET and 180k direct async POST operations/s, from
-416k and 128k at the start of the pass. Its direct async POST still
-trails the reference. In the packed explicit POST profile before the
-last lookup change, Node accounted for 44.5% of self time, Yoga and its
-dependencies for 25.6%, VM and profile overhead for 17.3%, shim code for
-4.5%, and the native core for 8.1%. Shim resolver routing and resolver-info
-creation were about 1.6% and 1.1% individually. Native field metadata and
-merged selection groups were each around 1.3%. Resolver-dependent field
-data and error adaptation are the remaining shim costs under this contract.
-The measured shim hot spots are too small individually to account for the
-historical mixed-configuration gap. Further work to reach explicit POST
-parity would need a different route through Yoga or changes to native
-execution. Neither follows from these measurements alone.
+The direct-engine control excludes Yoga and Fetch. The final shim
+measured 536k GET and 214k async POST operations/s. The previous shim
+measured 525k and 184k. graphql-js measured 242k and 215k. In the packed
+explicit profile, sampled allocation for the final shim was 60.5 kB GET
+and 110.9 kB POST, compared with 59.0 and 110.5 kB for the previous shim.
+Direct samples were 8.4 and 19.4 kB, compared with 8.0 and 19.1 kB.
+Throughput improved with roughly similar allocation on these fixtures.
+
+In the previous explicit POST profile, Node accounted for 44.5% of self
+time, Yoga and its dependencies for 25.6%, VM and profile overhead for
+17.3%, shim code for 4.5%, and the native core for 8.1%. Shim resolver
+routing and info creation were about 1.6% and 1.1% individually. Native
+field metadata and merged groups were each around 1.3%. The updated
+profiles record the remaining work in dispatch, completion, resolver
+metadata, and response conversion.
+
+Editable AST conversion, cold schema wrapping and error wrapping
+dominate their dedicated profiles. Warm identity reuse measured 16
+sampled bytes per AST operation and 72 per schema operation in the
+initial pass. The packed happy-path profiles give no reason to change
+editable conversion or real errors.
 
 ## Shim decisions
 
@@ -80,6 +81,7 @@ execution. Neither follows from these measurements alone.
 | Eager paths and resolver adaptation | **Retained** a typed-key path index in place of repeated prefix slicing and JSON encoding. Composite ancestors still register before resolver invocation. Leaf paths are built on first read, with a distinct captured scope for each subscription event. Plain property reads skip resolver argument copies and info. The first combined trial moved direct POST from 128,041 to 179,914 ops/s and sampled 19.5 kB per operation versus 24.6 kB. |
 | Per-request state and schema routing | **Retained** weakly keyed routing facts from immutable native schema metadata. Per-request callbacks still read the current shim-wrapped resolver and type hooks. Path maps, tracked tasks and async helpers appear when needed. This trial moved direct GET from 441,763 to 494,966 ops/s and sampled 8.2 kB versus 9.0 kB. |
 | Callback and result conversion | **Retained** direct callback dispatch, fresh mutable argument objects only where a shim resolver receives them, and passing successful execution records through. The dispatch follow-up reached 514,736 direct GET ops/s against 494,966 in the prior recording. Selected resolver info stays available immediately with lazy fields. Converted errors still preserve the masking and classification contract. |
+| Resolver-info getters | **Retained** shared getter descriptors. Resolver info keeps its own enumerable properties, with lazy metadata and a separate state per field. The direct async POST control went from 184k to 214k ops/s. The regression test reads the same accessors through a transparent proxy and by spreading it. |
 | Variable and argument coercion | **Retained** weak identity reuse of compiled variable plans for immutable shim-owned lists of specified scalar definitions. Editable ASTs and custom scalar input hooks continue through fresh compilation. No-variable execution skips compilation. Single arguments skip the temporary lookup map, and successful schema assertion skips constructing an empty error view. Profiled separately through Yoga's default executor. |
 | Lazy variable sources | **Rejected** the separate lazy-source accessor trial. Cached scalar values fell from 2.27–2.78 million to 2.08–2.12 million ops/s. Reading values and sources fell from 2.36–2.77 million to 1.37–1.40 million ops/s. Each call still returns request-specific metadata. |
 | Request class and deferred composite indexing | **Rejected**. The request-adapter class moved direct POST from 185,187 to 178,036 ops/s. Buffering ancestor records until the first path read produced roughly flat direct POST and a losing Fetch GET pair. The retained path index avoids eagerly computing leaf response paths without retaining a queue of ancestor observations. |
