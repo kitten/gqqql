@@ -132,6 +132,10 @@ export class Engine<Context> {
     private readonly basePath?: ResponsePath,
     private readonly baseBoundary?: ResponsePath,
   ) {
+    if (plan.bindings) {
+      const resolve = this.resolveRecord;
+      this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
+    }
     this.context = options.context as Context;
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
   }
@@ -279,16 +283,16 @@ export class Engine<Context> {
     return fields;
   }
 
-  private resolveRecord(work: Work): void {
+  private resolveScopedRecord(work: Work, resolve: (work: Work) => void): void {
     try {
-      this.resolveCollectedRecord(work);
+      resolve.call(this, work);
     } catch (error) {
       if (!(error instanceof FragmentArgumentError)) throw error;
       for (const record of work.records) this.failCollection(record.position, error);
     }
   }
 
-  private resolveCollectedRecord(work: Work): void {
+  private resolveRecord(work: Work): void {
     if (this.delivery?.partition) {
       const { fields, deferred } = this.basePath
         ? this.delivery.collect(work.scope, work.type)
