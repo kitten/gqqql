@@ -231,7 +231,7 @@ already skips the field view entirely.
 |---|---|---|
 | Argument preparation | The engine caches coerced arguments and errors by field plan for fields with argument definitions. Argumentless fields share the frozen empty input map directly. All live parents in a group receive the same arguments. | Stream items and deferred work can run in separate engines. A streamed field with argument definitions gets its arguments through the request coercer. |
 | Resolver scheduling | The queue dispatches the minimum ready depth. Within that wave it visits selection scopes and concrete types in insertion order, then resolves each field across live parents. Batch resolvers run once per field group. | Per-object thenables have individual settlement tickets. Ready callbacks request a shared drain in a microtask. A slow unrelated position need not settle first. |
-| Completion | Field dispatch supplies a column of positions and parents. Resolved objects enter the breadth queue for their child fields. | Generic completion handles each result, list entry, leaf coercion and abstract lookup. Application abstract resolvers receive one stable position per call. |
+| Completion | Field dispatch supplies a column of positions and parents. The per-object loop classifies non-list scalar and enum fields once per column. Resolved objects enter the breadth queue for their child fields. | Synchronous primitive leaves complete in the column loop. Other results use generic completion. Application abstract resolvers receive one stable position per call. |
 | Null propagation and errors | A failure updates its nullable boundary immediately and the engine scans active tickets and signal scopes for dead work. | Error order and paths follow individual failures. Work observes ancestor nulling, including stream cursors and later resolver calls. |
 | Queue grouping | Matching depth, selection scope and concrete type share one work group, including equal scope identities reached through different paths. Consecutive enqueues can reuse the last pending group. | Each target carries its own response parent and output object. Equal-looking selections with distinct scope identities and different depths use separate groups. |
 
@@ -244,6 +244,22 @@ calls or share their mutable return values between streamed positions.
 Tie-breakers: correctness for defined arguments and performance for
 argumentless dispatch.
 [Breadth measures](../docs/support/breadth-trial-measurements.md).
+
+Column classification skips generic completion checks for non-null
+synchronous primitives returned by a scalar or enum field. It still
+coerces and writes each value before calling the next resolver or
+property getter. The trial improved flat 10,000 synchronous execution
+by 8.9% and mixed concrete results with implicit abstract resolution by
+8.8%. Abstract resolvers themselves keep their per-position contracts.
+They may settle independently, and a shared await would delay runnable
+child work. Tie-breakers: correctness, then performance.
+
+Grouped settlement combined individual per-object tickets into one
+entry per field. It sped up asynchronous flat 10,000 by 25.9%, while
+asynchronous deep narrow lost 6.4% and the catalog 72×48 pipeline lost
+8.8%. The engine retains one settlement ticket per thenable and a
+shared ready-work drain. Tie-breaker: performance across shapes.
+[Dispatch and completion measures](../docs/support/breadth-trial-measurements.md#dispatch-and-completion).
 
 ## Verification and completion
 

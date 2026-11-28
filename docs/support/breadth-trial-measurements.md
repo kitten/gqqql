@@ -7,6 +7,22 @@ and dependencies came from the same checkout. The runner swapped
 the candidate packages' ESM and CommonJS files before starting a
 fresh Node process.
 
+## Dispatch and completion
+
+The five execution candidates each ran 561 cases in three 50 ms
+windows per build. The focused reruns used six 190 ms windows per
+build and candidate/baseline/baseline/candidate order.
+
+| Candidate and workload | Baseline ops/s (range) | Candidate ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Argumentless dispatch, deep narrow 18 pipeline | 16,078 (15,683–16,209) | 18,488 (18,229–18,752) | +15.0% |
+| Argumentless dispatch, stream items with arguments | 6,243 (6,045–6,598) | 6,073 (5,944–6,152) | −2.7% |
+| Grouped settlement, flat 10,000 async per-object | 94 (89–95) | 118 (112–120) | +25.9% |
+| Grouped settlement, deep narrow 18 async per-object | 38,242 (37,634–39,155) | 35,812 (34,903–36,510) | −6.4% |
+| Grouped settlement, catalog 72×48 pipeline | 303 (297–311) | 276 (270–279) | −8.8% |
+| Primitive leaf completion, flat 10,000 sync per-object | 198 (191–206) | 216 (210–219) | +8.9% |
+| Primitive leaf completion, implicit abstract result 1,000 | 3,317 (3,303–3,363) | 3,610 (3,572–3,630) | +8.8% |
+
 ## Pending cancellation index
 
 The synthetic workload creates nullable list items and starts a

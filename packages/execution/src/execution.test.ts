@@ -77,6 +77,38 @@ it('reads a default property once and passes metadata to a returned method', () 
   expect(reads).toBe(1);
 });
 
+it('completes primitive leaf properties in column order alongside deferred values', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    scalar Token
+    type Query { items: [TokenItem]! }
+    type TokenItem { token: Token! }
+  `));
+  const later = deferred<string>();
+  const trace: string[] = [];
+  const item = (name: string, token: unknown) => ({
+    get token() {
+      trace.push('read ' + name);
+      return token;
+    },
+  });
+  const result = execute({
+    schema, document: parse('{ items { alias: token } }'),
+    root: { items: [item('first', 'first'), item('later', later.promise), item('bad', 'bad'), item('last', 'last')] },
+    scalars: new Map([['Token', { coerceResult(value) {
+      trace.push('coerce ' + String(value));
+      if (value === 'bad') throw new Error('Invalid token.');
+      return String(value).toUpperCase();
+    } }]]),
+  });
+  expect(trace).toEqual(['read first', 'coerce first', 'read later', 'read bad', 'coerce bad', 'read last', 'coerce last']);
+  later.resolve('later');
+  expect(await result).toEqual({
+    data: { items: [{ alias: 'FIRST' }, { alias: 'LATER' }, null, { alias: 'LAST' }] },
+    errors: [{ message: 'Scalar "Token" rejected the value.', path: ['items', 2, 'alias'], extensions: { coordinate: 'TokenItem.token' } }],
+  });
+  expect(trace.at(-1)).toBe('coerce later');
+});
+
 it('keeps a reused selection in separate batches at different response depths', () => {
   const item = (label: string) => ({ nested: { label } });
   const batches: string[][] = [];

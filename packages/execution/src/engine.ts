@@ -406,6 +406,10 @@ export class Engine<Context> {
     const plain = !explicit && coordinates && lookup(this.options.plainResolvers, coordinates);
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty ? this.options.fallbackResolver : undefined);
+    const type = field.definition.type;
+    const namedType = field.namedReturnType;
+    const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
+      (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     for (let i = 0; i < positions.length; i++) {
       const position = positions[i];
       if (!isAlive(position)) continue;
@@ -428,6 +432,17 @@ export class Engine<Context> {
           }
         } else {
           value = this.metaField(field, parent, valueArgs);
+        }
+        if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
+          if (signals) this.releaseSignals(signals);
+          if (isAlive(position)) {
+            try {
+              write(position, this.coercion.leaf(leaf, value));
+            } catch (cause) {
+              this.fail(position, field, cause);
+            }
+          }
+          continue;
         }
         if (!pending(value)) {
           if (signals) this.releaseSignals(signals);
