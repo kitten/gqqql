@@ -132,3 +132,44 @@ delegation.
 | The LLP omitted two relevant non-null argument passages, and the review record overstated the effect on the upstream gap. | Fix the documentation. | LLP 0009 now addresses Spec §3.12 and the §5.8.5 note. The gap stays open upstream. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
 | Ordinary input objects still reject unknown undefined-valued keys. | Out of scope for the OneOf fix. | OneOf counts supplied values before coercion. Ordinary objects continue to reject unknown field names. Changing that rule would expand the programmatic-input behavior beyond the requested fix. |
 | Streamed object `isTypeOf` checks lacked a persisted regression test. | Fix the test coverage. | The focused test checks lazy pulls, indexed error placement, and a later valid object. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
+
+### Round-2 benchmark reruns
+
+Built entries ran on the same Apple M3 Ultra with Node 22.23.5, in
+baseline/fixed/fixed/baseline order. The core and packed workspaces compare
+`b8c1ace` with `9ed02ff`. The isolated shim-boundary and WebSocket
+measurements use the acknowledgement and stream changes before the core
+fixes. Each experiment uses the existing measurement preflight or the
+WebSocket output checks described above. Values are median operations per
+second.
+
+| Workload | Baseline | Fixed | Change |
+|---|---:|---:|---:|
+| Conditional selection, reused document (650 ms rerun) | 37,229 | 36,997 | −0.6% |
+| Conditional selection, fresh document (650 ms rerun) | 17,022 | 16,937 | −0.5% |
+| Coercion with nested OneOf values, compiled plan | 25,800 | 25,725 | −0.3% |
+| Coercion with nested OneOf values, compile and run | 23,304 | 23,965 | +2.8% |
+| Native async stream, consume stages | 7,846 | 7,784 | −0.8% |
+| Native subscription, 128 events | 5,693 | 5,602 | −1.6% |
+| Fetch POST, variables and async list (650 ms rerun) | 70,268 | 70,577 | +0.4% |
+| Fetch registered ID (650 ms rerun) | 80,424 | 80,952 | +0.7% |
+| Node GET | 20,105 | 20,029 | −0.4% |
+| Node POST | 17,948 | 17,887 | −0.3% |
+| Node SSE subscription | 14,103 | 13,721 | −2.7% |
+| Node multipart stream | 12,199 | 12,462 | +2.2% |
+| WebSocket, 1 operation per connection | 314,487 | 299,436 | −4.8% |
+| WebSocket, 16 operations per connection | 394,160 | 387,670 | −1.6% |
+| Packed shim engine GET | 537,279 | 507,200 | −5.6% |
+| Packed shim engine POST | 212,866 | 213,106 | +0.1% |
+| Yoga with packed shim GET | 48,556 | 50,238 | +3.5% |
+| Yoga with packed shim POST | 25,270 | 25,074 | −0.8% |
+
+All rows shown had overlapping sample ranges. The 650 ms runs repeated the
+cases that had larger or more consistent negative shifts in the 250 ms
+core run. The nine shim-boundary medians changed between −3.3% and +1.0%,
+with overlapping ranges. The single-operation WebSocket measurement
+includes the full acknowledgement lifecycle once per operation. The larger
+shift in the packed engine GET is limited to the isolated engine benchmark.
+Node response hashes matched throughout. The streamed-enum regression
+fixture serves as a correctness check because the baseline returns errors
+instead of the expected items.
