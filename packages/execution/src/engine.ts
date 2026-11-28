@@ -215,7 +215,9 @@ export class Engine<Context> {
 
   private resolveRecord(work: Work): void {
     if (this.delivery?.partition) {
-      const { fields, deferred } = collectIncrementalFields(this.plan, work.scope, work.type, this.variables);
+      const { fields, deferred } = this.basePath
+        ? this.delivery.collect(work.scope, work.type)
+        : collectIncrementalFields(this.plan, work.scope, work.type, this.variables);
       for (const selection of deferred) {
         for (const record of work.records) {
           if (!isAlive(record.position)) continue;

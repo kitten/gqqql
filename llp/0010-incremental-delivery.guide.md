@@ -74,6 +74,14 @@ overlaps inline at that response position to preserve merged field semantics.
 Nested mutation work inlines to preserve serial root completion. Tie-breaker
 for these choices is correctness.
 
+Later stages reuse selection partitions by scope and resolved concrete type
+within the same delivery. The initial stage collects directly. Request
+variables stay with the delivery, and each stage still creates its own
+positions, schedules its own work, and announces its own IDs. Reuse is
+limited to the selection plan. The
+[paired benchmark](../docs/support/execution-incremental-performance.md#incremental-stage-setup)
+records the benefit on streams of objects with deferred fields.
+
 An error contained within a patch travels with that patch. A failure that
 crosses a published boundary travels on `completed`, closes abandoned
 iterators, and prunes pending work below the failed position. Previously

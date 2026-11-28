@@ -104,6 +104,25 @@ it('publishes nested groups and separate stream items on demand with absolute pa
   expect(first.data.viewer.friends).toEqual([{ name: 'first' }]);
 });
 
+it('keeps streamed selection reuse local to each request and its variables', async () => {
+  const document = parse(`
+    query Stream($deferred: Boolean!) {
+      viewer { friends @stream { name ... @defer(if: $deferred) { bio } } }
+    }
+  `);
+  const friends = [{ name: 'Ada', bio: 'first' }, { name: 'Sam', bio: 'second' }];
+  const root = { viewer: { friends } };
+  const run = async (deferred: boolean) => payloads(await executeIncrementally({
+    schema, document, root, variables: { deferred },
+  }));
+  const [deferred, inline] = await Promise.all([run(true), run(false)]);
+  const patches = (results: readonly IncrementalPayload[]) => results.flatMap(result => result.incremental ?? []);
+  expect(patches(deferred).flatMap(patch => patch.items ?? [])).toEqual([{ name: 'Ada' }, { name: 'Sam' }]);
+  expect(patches(deferred).flatMap(patch => patch.data ? [patch.data] : [])).toEqual([{ bio: 'first' }, { bio: 'second' }]);
+  expect(patches(inline).flatMap(patch => patch.items ?? [])).toEqual(friends);
+  expect(patches(inline).flatMap(patch => patch.data ? [patch.data] : [])).toEqual([]);
+});
+
 it('resolves overlapping groups once and honors include, skip and if', async () => {
   const root = { viewer: { name: 'Ada', bio: 'A' }, loose: [1, 2], health: 'healthy' };
   const resolve = vi.fn(() => root.viewer);

@@ -79,3 +79,6 @@ timings.
 
 [Parser and validation pass results](parser-validation-performance.md) record
 the decisions and paired measurements for those two subsystems.
+
+[Execution and incremental delivery results](execution-incremental-performance.md)
+record the decisions and paired measurements for those subsystems.

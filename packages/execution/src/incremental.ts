@@ -7,13 +7,14 @@ import type {
 import type { Object as ObjectType } from '@gqqql/schema';
 import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
 import { Engine, type Coercion } from './engine';
-import type { DeferredSelection, FieldPlan, OperationPlan } from './plan';
+import { collectIncrementalFields, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
   message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
+type Selection = ReturnType<typeof collectIncrementalFields>;
 
 export class ListCursor {
   done = false;
@@ -81,6 +82,7 @@ export class IncrementalDelivery<Context> {
   private readonly controller = new AbortController();
   private readonly work = new Map<string, Work>();
   private readonly sources = new Set<ListCursor>();
+  private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
   private closed = false;
 
@@ -97,6 +99,15 @@ export class IncrementalDelivery<Context> {
 
   get signal(): AbortSignal { return this.controller.signal; }
   get partition(): boolean { return !this.inline && this.plan.operation.operation === 'query'; }
+
+  collect(scope: SelectionScope, type: ObjectType): Selection {
+    const scopes = this.selections ??= new WeakMap();
+    let concrete = scopes.get(scope);
+    if (!concrete) scopes.set(scope, concrete = new WeakMap());
+    let selection = concrete.get(type);
+    if (!selection) concrete.set(type, selection = collectIncrementalFields(this.plan, scope, type, this.variables));
+    return selection;
+  }
 
   private engine(basePath?: ResponsePath, boundary?: ResponsePath): Engine<Context> {
     return new Engine(this.plan, { ...this.options, signal: this.signal }, this.variables, this.coercion, this, basePath, boundary);
