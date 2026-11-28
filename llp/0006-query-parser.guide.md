@@ -43,6 +43,10 @@ needed for now; the source commit is recorded in the graphql.web notes.
 - Performance decided to search block strings for triple quotes with
   `indexOf`, then check each match for an escape. Executable and SDL
   strings share this scan and the same indentation normalization.
+  Performance also decided to return one nonblank line directly and to join
+  fully retained lines without copying the array. The tested comment
+  scanners and selection stack were rejected after regressions on the
+  [parser workloads](../docs/support/parser-validation-performance.md#parser).
 - Do not keep graphql.web's graphql-js-compatible node shapes. The parser
   builds gqqql's AST (LLP 0003, AST shape: numeric kinds, string names,
   always-present lists, no positions). graphql-js shapes come only from the shim's

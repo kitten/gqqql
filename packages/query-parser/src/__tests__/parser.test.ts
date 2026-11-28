@@ -122,6 +122,12 @@ it('normalizes block strings through the Spec §2.10.4 algorithm', () => {
   expect(parseValue('"\u0000"')).toMatchObject({ value: '\u0000' });
 });
 
+it('preserves the contents of nonblank single-line block strings', () => {
+  expect(parseValue('""" \t """')).toMatchObject({ value: '' });
+  expect(parseValue('""" \tword  """')).toMatchObject({ value: ' \tword  ' });
+  expect(parseValue('"""\u2028"""')).toMatchObject({ value: '\u2028' });
+});
+
 it('distinguishes adjacent escaped and closing block-string delimiters', () => {
   const unterminated = String.raw`"""a\"""\"""`;
   expect(parseValue(unterminated + '""" # trailing comment')).toEqual({

@@ -210,6 +210,7 @@ function quotedString(): string {
 
 function blockStringValue(raw: string): string {
   const lines = raw.split(/\r\n|[\n\r]/);
+  if (lines.length === 1) return /[^ \t]/.test(raw) ? raw : '';
   let common = Infinity;
   let first = lines.length;
   let last = -1;
@@ -225,7 +226,8 @@ function blockStringValue(raw: string): string {
   if (common !== Infinity && common !== 0) {
     for (let i = Math.max(1, first); i <= last; i++) lines[i] = lines[i].slice(common);
   }
-  return lines.slice(first, last + 1).join('\n');
+  const trimmed = first === 0 && last === lines.length - 1 ? lines : lines.slice(first, last + 1);
+  return trimmed.join('\n');
 }
 
 function blockString(): string {
