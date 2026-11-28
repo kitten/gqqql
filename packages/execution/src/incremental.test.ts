@@ -149,6 +149,24 @@ it('resolves overlapping groups once and honors include, skip and if', async () 
   })).toEqual({ data: { loose: [1, 2] } });
 });
 
+it('reuses static overlaps and keeps variable-dependent partitions per request', async () => {
+  const document = parse('{ viewer { name ... @defer { name bio } } }');
+  for (const name of ['Ada', 'Sam']) {
+    const result = await executeIncrementally({ schema, document, root: { viewer: { name, bio: 'Bio' } } });
+    expect(JSON.stringify(result)).toBe(JSON.stringify({ data: { viewer: { name, bio: 'Bio' } } }));
+  }
+
+  const dynamic = parse(`query($merge: Boolean!) {
+    viewer { name ... @defer { name @include(if: $merge) bio } }
+  }`);
+  const request = { schema, document: dynamic, root: { viewer: { name: 'Ada', bio: 'Bio' } } };
+  expect(await executeIncrementally({ ...request, variables: { merge: true } }))
+    .toEqual({ data: { viewer: { name: 'Ada', bio: 'Bio' } } });
+  const staged = await payloads(await executeIncrementally({ ...request, variables: { merge: false } }));
+  expect(staged[0]).toMatchObject({ data: { viewer: { name: 'Ada' } }, hasNext: true });
+  expect(staged[1]).toMatchObject({ incremental: [{ data: { bio: 'Bio' } }] });
+});
+
 it('puts nullable item errors on patches and non-null failures on completion', async () => {
   const request = {
     schema, document: parse('{ loose @stream(initialCount: 1) strict @stream(initialCount: 1) }'),

@@ -183,6 +183,11 @@ export interface DeferredSelection {
   readonly label: string | undefined;
 }
 
+interface IncrementalSelection {
+  readonly fields: readonly FieldPlan[];
+  readonly deferred: readonly DeferredSelection[];
+}
+
 function collect(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
   requireKnownFields = false,
@@ -258,21 +263,32 @@ export function collectFields(
   return mergeGroups(operation, collect(operation, scope, type, variables, requireKnownFields));
 }
 
+const inlineOverlaps = new WeakMap<SelectionScope, WeakMap<ObjectType, IncrementalSelection>>();
+
 export function collectIncrementalFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
-): { readonly fields: readonly FieldPlan[]; readonly deferred: readonly DeferredSelection[] } {
+): IncrementalSelection {
+  const inline = inlineOverlaps.get(scope)?.get(type);
+  if (inline) return inline;
   const deferred: DeferredSelection[] = [];
   const groups = collect(operation, scope, type, variables, false, deferred);
-  const keys = new Set(groups.keys());
+  if (deferred.length === 0) return { fields: mergeGroups(operation, groups, true), deferred };
+  const keys = deferred.length > 1 ? new Set(groups.keys()) : undefined;
   const remaining: DeferredSelection[] = [];
   for (const selection of deferred) {
     const group = collect(operation, selection.scope, type, variables);
     if (!group.size) continue;
     for (const key of group.keys()) {
-      if (keys.has(key)) {
-        return { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
+      if (keys ? keys.has(key) : groups.has(key)) {
+        const selection = { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
+        if (!operation.bindings && operation.operation.variables.length === 0) {
+          let types = inlineOverlaps.get(scope);
+          if (!types) inlineOverlaps.set(scope, types = new WeakMap());
+          types.set(type, selection);
+        }
+        return selection;
       }
-      keys.add(key);
+      keys?.add(key);
     }
     remaining.push(selection);
   }

@@ -83,6 +83,16 @@ limited to the selection plan. The
 [paired benchmark](../docs/support/execution-incremental-performance.md#incremental-stage-setup)
 records the benefit on streams of objects with deferred fields.
 
+A partition with no deferred groups returns the immediate result. With one
+deferred group, its keys can be compared against the immediate groups
+directly. Allocate a combined key set when there are multiple deferred
+groups. For overlaps in operations with zero variable definitions and
+without fragment bindings, reuse the inlined selection by scope and
+concrete type. Keep variables, data, paths and positions on the individual
+request. Variable-dependent selections keep the per-delivery cache and
+collection boundary. Tie-breaker: performance. See the [wide-pipeline
+feature controls](0013-benchmark-harness.guide.md#wide-pipeline-feature-controls).
+
 An error contained within a patch travels with that patch. A failure that
 crosses a published boundary travels on `completed`, closes abandoned
 iterators, and prunes pending work below the failed position. Previously
