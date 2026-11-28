@@ -73,7 +73,7 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   const variables = coerced.value;
   const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
   const { fields, leaves } = compiled;
-  function coerceArguments(field: FieldPlan, values: ValueMap) {
+  function coerceArguments(field: FieldPlan, values = variables) {
     let nodes = fields.get(field.definition);
     if (!nodes) fields.set(field.definition, nodes = new WeakMap());
     let args = nodes.get(field.node);
@@ -86,7 +86,7 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   const coercion: Coercion = {
     arguments: template.hasFragmentArguments
       ? field => coerceArguments(field, scopedVariables(operation, field, variables))
-      : field => coerceArguments(field, variables),
+      : coerceArguments,
     leaf(type, value) {
       let leaf = leaves.get(type);
       if (!leaf) leaves.set(type, leaf = compileLeafResultCoercion(type, { scalars }));

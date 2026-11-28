@@ -51,10 +51,10 @@ function references(context: RuleContext) {
       yield* facts.get(definition)?.usages ?? [];
     }
   }
-  function* scopedUsages(operation: Operation) {
+  const relevantUsages = context.fragmentArguments ? function* (operation: Operation) {
     for (const usage of usages(operation)) if (!usage.local) yield usage;
-  }
-  return { add, reachable, usages: context.fragmentArguments ? scopedUsages : usages, facts, hasUsages: false };
+  } : usages;
+  return { add, reachable, usages: relevantUsages, facts, hasUsages: false };
 }
 
 function analysis(context: RuleContext) {

@@ -89,12 +89,6 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     return undefined;
   }
 
-  function spreadArgumentInput(node: Argument, parent: Frame | undefined): InputPosition | undefined {
-    if (parent?.node.kind !== Kind.FragmentSpread) return argumentInput(node, parent);
-    const variable = fragments.get(parent.node.name)?.variables.find(item => item.name === node.name);
-    if (variable) return { type: variable.type, defaultValue: variable.defaultValue };
-  }
-
   function objectFieldInput(node: Extract<Node, { kind: typeof Kind.ObjectField }>, parent: Frame | undefined): InputPosition | undefined {
     const position = parent?.input;
     if (!position) return;
@@ -107,7 +101,13 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     };
   }
 
-  const findArgumentInput = fragmentArguments ? spreadArgumentInput : argumentInput;
+  const findArgumentInput = fragmentArguments
+    ? (node: Argument, parent: Frame | undefined) => {
+      if (parent?.node.kind !== Kind.FragmentSpread) return argumentInput(node, parent);
+      const variable = fragments.get(parent.node.name)?.variables.find(item => item.name === node.name);
+      if (variable) return { type: variable.type, defaultValue: variable.defaultValue };
+    }
+    : argumentInput;
 
   const enter: Visitor = {
     enter(node) {

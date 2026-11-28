@@ -160,6 +160,40 @@ function collectFields(
   return scope.fields = groups;
 }
 
+function spreadConflict(name: string): string {
+  return 'Spreads of fragment ' + name + ' conflict because they have different arguments.';
+}
+
+function collectCalls(
+  scope: Scope, fragments: ReadonlyMap<string, Scope>, names: ReadonlyMap<string, string>,
+  visited: Uint32Array, report: (message: string) => void,
+): Map<string, string> {
+  if (scope.calls) return scope.calls;
+  const calls = new Map<string, string>();
+  const pending = [scope];
+  visited[scope.id >>> 5] |= 1 << (scope.id & 31);
+  for (let index = 0; index < pending.length; index++) {
+    for (const spread of pending[index].spreads) {
+      const target = typeof spread === 'string' ? fragments.get(spread) : spread;
+      if (!target) continue;
+      if (typeof spread === 'string') {
+        const name = names.get(spread)!;
+        const previous = calls.get(name);
+        if (!previous) calls.set(name, spread);
+        else if (previous !== spread) report(spreadConflict(name));
+      }
+      const word = target.id >>> 5;
+      const mask = 1 << (target.id & 31);
+      if (visited[word] & mask) continue;
+      visited[word] |= mask;
+      pending.push(target);
+    }
+  }
+  for (const member of pending) visited[member.id >>> 5] = 0;
+  return scope.calls = calls;
+}
+
+
 function coordinate({ field, parent, type }: Occurrence): string | undefined {
   if (parent && type && !field.name.startsWith('__')) return parent.name + '.' + field.name;
 }
@@ -259,40 +293,10 @@ export function checkFieldMerging(
     }
   }
 
-  function reportSpread(name: string) {
-    report('Spreads of fragment ' + name + ' conflict because they have different arguments.');
-  }
-
-  function collectCalls(scope: Scope, visited: Uint32Array): Map<string, string> {
-    if (scope.calls) return scope.calls;
-    const calls = new Map<string, string>();
-    const pending = [scope];
-    visited[scope.id >>> 5] |= 1 << (scope.id & 31);
-    for (let index = 0; index < pending.length; index++) {
-      for (const spread of pending[index].spreads) {
-        const target = typeof spread === 'string' ? fragments.get(spread) : spread;
-        if (!target) continue;
-        if (typeof spread === 'string') {
-          const name = scoped!.names.get(spread)!;
-          const previous = calls.get(name);
-          if (!previous) calls.set(name, spread);
-          else if (previous !== spread) reportSpread(name);
-        }
-        const word = target.id >>> 5;
-        const mask = 1 << (target.id & 31);
-        if (visited[word] & mask) continue;
-        visited[word] |= mask;
-        pending.push(target);
-      }
-    }
-    for (const member of pending) visited[member.id >>> 5] = 0;
-    return scope.calls = calls;
-  }
-
   const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const { scope } of scopes) {
     const groups = collectFields(scope, fragments, spreadIndex, visited);
-    if (scoped && scope.spreads.length) collectCalls(scope, visited);
+    if (scoped && scope.spreads.length) collectCalls(scope, fragments, scoped.names, visited, report);
     if (scope.shared) {
       if (scope.shared.checked) continue;
       scope.shared.checked = true;
@@ -309,11 +313,11 @@ export function checkFieldMerging(
       const leftFields = collectFields(left, fragments, spreadIndex, visited);
       const rightFields = collectFields(right, fragments, spreadIndex, visited);
       if (scoped && left.spreads.length && right.spreads.length) {
-        const leftCalls = collectCalls(left, visited);
-        const rightCalls = collectCalls(right, visited);
+        const leftCalls = collectCalls(left, fragments, scoped.names, visited, report);
+        const rightCalls = collectCalls(right, fragments, scoped.names, visited, report);
         for (const [name, target] of leftCalls) {
           const other = rightCalls.get(name);
-          if (other && other !== target) reportSpread(name);
+          if (other && other !== target) report(spreadConflict(name));
         }
       }
       for (const [name, group] of leftFields) {
