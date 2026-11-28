@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, string } from './builtins';
 import {
-  nameIndex, readonlyIndex, type Directive, type Field, type Interface, type NamedType,
+  indexPossibleTypes, nameIndex, readonlyIndex, type Directive, type Field, type Interface, type NamedType,
   type Object as ObjectType, type Schema, type SchemaConfig, type SchemaError, type TypeDefinition,
 } from './model';
 
@@ -332,6 +332,8 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
     Object.freeze(children);
     possible.set(name, Object.freeze(children.filter((type): type is ObjectType => type.kind === Kind.ObjectType)));
   }
+
+  for (const members of possible.values()) indexPossibleTypes(members);
 
   return Object.freeze({
     [profileKey]: profile,

@@ -1,6 +1,6 @@
 // @ref LLP 0008#empty-reference-inputs-at-document-exit
 import { Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
-import { inputType, introspectType, isCompositeType, possibleTypes } from '@gqqql/schema';
+import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
 import { nullable, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
 
@@ -201,8 +201,10 @@ export const fragmentSpreadIsPossible: BuiltInValidationRule = context => ({
     if (targetName === undefined) return Next;
     const target = context.schema.types.get(targetName);
     if (isCompositeType(target)) {
-      const candidates = possibleTypes(context.schema, targetName);
-      if (!possibleTypes(context.schema, parent.name).some(type => candidates.includes(type))) {
+      const overlaps = parent === target
+        ? possibleTypes(context.schema, targetName).length > 0
+        : typesOverlap(context.schema, parent, target);
+      if (!overlaps) {
         context.report('Fragment on ' + targetName + ' cannot be spread in ' + parent.name + '.');
       }
     }

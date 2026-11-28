@@ -96,10 +96,25 @@ export function possibleTypes(schema: Schema, name: string): readonly Object[] {
   return schema.possibleTypes.get(name) ?? EMPTY;
 }
 
+const minimumMembershipSize = 32;
+const membershipSets = new WeakMap<readonly Object[], ReadonlySet<Object>>();
+
+export function indexPossibleTypes(types: readonly Object[]): void {
+  if (types.length >= minimumMembershipSize) membershipSets.set(types, new Set(types));
+}
+
 export function typesOverlap(schema: Schema, first: CompositeType, second: CompositeType): boolean {
   if (first === second) return true;
   const left = possibleTypes(schema, first.name);
   const right = possibleTypes(schema, second.name);
+  if (right.length >= minimumMembershipSize && right.length >= left.length) {
+    const members = membershipSets.get(right);
+    if (members) return left.some(type => members.has(type));
+  }
+  if (left.length >= minimumMembershipSize) {
+    const members = membershipSets.get(left);
+    if (members) return right.some(type => members.has(type));
+  }
   return left.some(type => right.includes(type));
 }
 

@@ -174,6 +174,31 @@ GQQQL_MEASURE_MS=310 pnpm --filter ./bench run bench:measure schema-build schema
 GQQQL_PROFILE_MS=300 pnpm --filter ./bench run bench:profile schema-build schema-allocation.json
 ```
 
+## Wide abstract membership
+
+Schema construction indexes possible-object lists of at least 32
+members for membership checks. The ordered lists still supply
+introspection and type enumeration. Fragment validation probes the
+smaller list when an index exists for the larger one. Schemas without an
+index and smaller lists retain their existing membership behavior. An
+empty type cannot overlap even itself for fragment validation.
+
+The [wide schema fixture](../bench/schema-precompute-workloads.mjs) uses
+135 authored types. Each interface has 65 possible types and they share
+the last one. It measures validation and a fresh parse-to-bytes request
+against a reused schema. Cold build uses the same prepared SDL.
+
+| Profile | Request ops/s | Cold builds/s | Sampled bytes/build |
+|---|---:|---:|---:|
+| All off | 3,240 → 3,386 | 1,110 → 1,094 | 1,862,171 → 1,881,534 |
+| All on | 3,237 → 3,424 | 1,113 → 1,088 | 1,825,665 → 1,841,210 |
+
+Performance decided to keep the index. The observed request ranges
+separated across six 270 ms laps per build. On this fixture the added
+build cost is smaller than the time saved by about one or two requests.
+The extra allocation was about 1%. The index follows abstract membership
+and is independent of optional features.
+
 ## Verification and completion
 
 Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero

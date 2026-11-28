@@ -13,6 +13,21 @@ const schema = schemaFromSDL(parseSchema(
   'type Query { value(arg: Int!): Int items(list: [Int]): Int item: Item } type Item { id: ID name: String }',
 ));
 
+it('checks possible spreads when both abstract types have indexed members', () => {
+  const definitions = Array.from({ length: 32 }, (_, index) =>
+    `type Left${index} implements Left { id: ID } type Right${index} implements Right { id: ID }`);
+  const wide = schemaFromSDL(parseSchema([
+    'type Query { item: Left }',
+    'interface Left { id: ID } interface Right { id: ID }',
+    ...definitions,
+    'type Both implements Left & Right { id: ID }',
+  ].join('\n')));
+  expect(validate(wide, parse('{ item { ... on Right { id } } }'))).toEqual([]);
+  expect(validate(wide, parse('{ item { ... on Right31 { id } } }'))).toEqual([
+    { message: 'Fragment on Right31 cannot be spread in Left.' },
+  ]);
+});
+
 it('preserves each rule’s diagnostic multiset under composition', () => {
   const document = parse('query A($v: String) { item { id missing } value(arg: $v) } fragment Unused on Item { name }');
   const rules = Object.values(specifiedRules);
