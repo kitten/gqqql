@@ -34,3 +34,4 @@ tokens or machine-local paths in these files.
 - [shim-performance.md](shim-performance.md) records packed Yoga comparisons, shim boundary profiles, and the Fetch and Node transport trials.
 - [core-shape-trials.md](core-shape-trials.md) records the schema cursor, printer and ordered HTTP JSON experiments.
 - [node-direct.md](node-direct.md) records the direct Node transport, compatibility checks and loopback measurements.
+- [llp-0014-projection-completion.md](llp-0014-projection-completion.md) records the optional JIT experiment and its comparison with the interpreter and closures.

@@ -14,10 +14,10 @@ single-pass validation, breadth-first execution and allocation discipline.
 Code generation is optional and never required for gqqql's default
 performance (LLP 0014).
 
-Opt-in slots are later goals that users choose; the default path never needs
-them. They are the JIT (LLP 0014) and trusted documents with document
-identity (LLP 0015). The default caches key on the `Document` object
-(`WeakMap`); identity-keyed caches belong to the LLP 0015 slot.
+Trusted documents and document identity are opt-in (LLP 0015). Default
+caches key on the `Document` object (`WeakMap`). Identity-keyed caches belong
+to the trusted document slot. LLP 0014 records the rejection of the
+projection and completion JIT after measurement.
 
 ## graphql-query-rs principles, not graphql-js shapes
 

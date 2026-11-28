@@ -468,7 +468,8 @@ the note before the corresponding plan LLP.
 ### R9. Optional JIT (LLP 0014)
 
 - R9.1 Separate package, never imported by default; identical results on the
-  graphql-tla kit; deferred until interpreter benchmarks exist.
+  graphql-tla kit. LLP 0014 records the rejection of the projection and
+  completion prototype against the optimised interpreter.
 
 ### R10. Verification (LLP 0004, LLP 0012)
 
@@ -637,8 +638,8 @@ The LLP map is `packages/README.md`. Order:
 3. 0016 gqqql runner (deferred; starts once 0009's execution and response
    helpers work).
 4. 0011 graphql-js shim (compatibility layer, after the runner).
-5. 0015 trusted documents and document identity. 0014 optional JIT remains
-   deferred.
+5. 0015 trusted documents and document identity. LLP 0014 records the
+   optional JIT decision after the interpreter performance passes.
 
 Alongside: 0012 TLA+ verification runs with each of 0006–0010, and 0013
 benchmark harness starts with 0006.

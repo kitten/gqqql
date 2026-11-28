@@ -16,7 +16,7 @@ The LLP corpus is the specification:
 - [0011: graphql-js shim](../llp/0011-graphql-js-shim.guide.md)
 - [0012: TLA+ verification](../llp/0012-tla-verification.guide.md) (draft)
 - [0013: Benchmark harness](../llp/0013-benchmark-harness.guide.md) (draft)
-- [0014: Optional JIT](../llp/0014-optional-jit.guide.md) (deferred)
+- [0014: Optional JIT](../llp/0014-optional-jit.guide.md) (evaluated and rejected)
 - [0015: Trusted documents and document identity](../llp/0015-trusted-documents.guide.md) (deferred, later goal)
 - [0016: gqqql runner](../llp/0016-runner.guide.md)
 
