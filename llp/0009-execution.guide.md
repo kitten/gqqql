@@ -341,6 +341,15 @@ observed ranges in ops/s.
 
 Reject the shared-loop variant on the small and async controls.
 
+The isolated leaf-array coercion trial resolved the active scalar
+registry's coercer on the first primitive item and reused it for later
+items in the same array. After removing the accompanying schema index
+from the trial, the catalog 144×96 median was 104.9 → 104.1 ops/s, with
+observed ranges of 103.0–106.1 and 100.4–109.0 over six 270 ms laps
+per build. Catalog 72×48 changed 369.4 → 364.7 ops/s, and warm
+flat 1,000 changed 5,132 → 5,152 ops/s, both within the observed
+ranges. Keep the existing leaf coercer lookup.
+
 ### Grouped promise settlement at scale
 
 The scaled settlement retrial keeps child dispatch ready as each
