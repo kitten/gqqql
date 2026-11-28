@@ -53,7 +53,12 @@ GQQQL_BENCH_FULL=1 pnpm run bench parser-policy.bench.ts --config bench/vitest.r
 pnpm --filter ./bench run bench:gc parser-hot-path
 ```
 
-The eager-work probe measured parse only at 242,743 ops/s (121,372 samples), parse and index directives at 76,992 ops/s (38,497 samples), parse and index line starts at 196,631 ops/s (98,317 samples).
+The eager-work probe measured parse only at 242,743 ops/s (121,372
+samples), parse and index directives at 76,992 ops/s (38,497 samples), and
+parse and index line starts at 196,631 ops/s (98,317 samples). The rejected
+comment scans changed sampled allocation by less than 1.2 MiB on the
+three ignored-token fixtures. Their throughput losses determined the
+decision.
 
 ## Validation
 
@@ -97,17 +102,22 @@ sampled allocation. The warm HTTP control moved −1.8% to +3.2%.
 - Retained one composed AST walk with independent rule state and a common
   schema pointer. The tested heap stack for the visitor was 2.2–6.6% slower
   on deep validation and 3.8–24.1% slower on full validation of overlapping
-  fragments. Fragment reachability and field-pair comparison already use
+  fragments. Its deep-case sampled allocation rose from 1,494.7 to
+  1,601.4 MiB. Fragment reachability and field-pair comparison already use
   explicit worklists.
 - Retained name-based schema lookups, memoised field pairs and fragment
   reachability. An additional per-operation flattened variable-usage cache
   moved variable throughput between −1.7% and +3.7% across three pairs.
-  It offered no repeatable throughput gain on its intended workload.
+  Sampled allocation fell 2.2% and GC time rose from 57.42 to 61.22 ms
+  on that workload. The prototype offered no repeatable throughput gain.
 - Retained per-call validation state for independent and nested rule calls.
   The lexer uses module-local state only while parsing synchronously with
   no user callbacks.
 - Retained error records, the error cap and schema coordinates. The tests
   cover invalid selections and preserve the default validation profile.
+  Rejected per-frame getters for lazy owner coordinates. Compared with the
+  kept uniqueness change, they lost 15.1–16.2% on wide validation in two
+  pairs, with sampled allocation rising from 734.0 to 1,006.7 MiB.
 - Retained host caching by schema and document identity. The warm control
   verifies the cache entry was reused. Trusted document registration,
   execution-specific techniques and shim timing are outside this pass.
