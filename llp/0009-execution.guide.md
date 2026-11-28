@@ -1138,6 +1138,37 @@ within range at 876,079 to 873,715 ops/s. Keep the existing loader
 loops because the throughput improvement did not repeat.
 Performance decides.
 
+An independent compaction that retained the packed position-array
+mapping ran in two ABBA processes per revision with three 340 ms
+laps each. Its four lazy medians also fell, from 3,716 to 3,353
+sync per-object, 4,550 to 4,364 sync batch, 3,745 to 3,323 async
+per-object, and 4,670 to 4,373 async batch. Its preflight kept dead
+keys unread and separate batches and response positions in order.
+The flat controls had overlapping ranges. Reject both variants.
+
+### Finalizing only the physical null write
+
+Full post-pass propagation fails the scheduling contract described
+above. The narrower trial kept the dead-position mark, error order,
+source pruning and abort at the existing failure boundary. It
+buffered only the plain response-record writes and applied them
+before constructing an ordinary result. Staged writes kept their
+original timing. The breadth benchmark verified 64 cancellations
+on 128 rows, the final error/data shape and live sibling completion.
+
+| Built workload | Immediate ops/s (range) | Buffered write ops/s (range) |
+|---|---:|---:|
+| Null pending siblings, with signals | 1,616 (1,395–1,728) | 1,708 (1,670–1,719) |
+| Null pending siblings, without signals | 10,123 (8,829–10,989) | 10,883 (10,777–10,996) |
+| Stream items with arguments | 7,436 (6,724–8,135) | 7,950 (7,821–7,971) |
+| Flat 1,000, native | 8,723 (8,275–8,853) | 8,624 (8,520–8,762) |
+
+The 330 ms ABBA runs had overlapping ranges and the unchanged
+stream control moved 6.9%. Keep the immediate write. The extra
+boundary array is unnecessary without a repeatable win.
+Correctness decides the propagation boundary and performance
+decides the physical write.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
