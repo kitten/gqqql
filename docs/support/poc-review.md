@@ -95,3 +95,25 @@ execution reports matched the committed reports, including the Q40 waiver.
 All TLA+ model checks, benchmark smoke tests, packed baseline and shim
 consumer probes, and built Fetch, Node and WebSocket entry-point checks
 passed. The detached checkout stayed clean.
+
+## Round 2
+
+Claude Opus 5.5 reviewed `00a9f62`, confirmed the first-round fixes and
+found no erosion of Q37–Q39. The deeper Node transport review found no
+defects in request normalization, response headers, backpressure or abort
+cleanup.
+
+| Finding | Disposition | Evidence or reason |
+|---|---|---|
+| A null variable at `@include(if:)` kept the selection. | Fix. Apply the field-collection algorithm to the already-coerced variable. | The HTTP tests cover fields, inline fragments, fragment spreads, `@skip`, literal booleans and defaulted variables. The spec reading resolves graphql-tla gap 30 and records the difference from GraphQL.js 17.1. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
+| A client could receive a WebSocket acknowledgement before the host's send promise settled, then get closed with 4401. | Fix. Hold pending operations until the send settles and let cancellation remove them meanwhile. | Tests cover a host delivering the acknowledgement before settlement, operation cancellation, pre-init 4401 and duplicate init 4429. [WebSocket contract tests](../../packages/runner/test/websocket.test.ts) |
+| Streamed async iterable items bypassed enum serialization and object output adaptation in the shim. | Fix at the shim boundary. Keep item adaptation lazy and preserve per-item errors and cancellation. | The test streams internal enum values, checks the indexed error for an invalid value and cancels before reading the remaining item. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
+| A programmatic OneOf input with an undefined-valued second key was rejected. | Fix. Treat undefined as omitted when counting OneOf entries. | Tests distinguish omitted entries from explicit null and extra supplied fields. [Values tests](../../packages/values/src/values.test.ts) |
+| Ordinary shim execution does not consume async iterables as list values. | Out of scope for these fixes. Record it as a compatibility difference. | The standard spec does not require that JavaScript input representation. Incremental execution accepts async iterable lists. [Differences table](../../packages/graphql-js/README.md#differences-from-graphqljs-171) |
+| The GC harness does not perform functional preflight, and the execution measure harness does not check sync settlement. | Out of scope. | The normal benchmark gate checks output and settlement. The GC harness samples timing and allocation as a separate diagnostic. [Benchmark preflight](../../bench/execution-preflight.ts) |
+| Trusted requests await a settled registration promise. The shim makes one closure per abstract type on each request. | Out of scope. | These are possible performance follow-ups without a correctness failure. Shaped timing changes require measurements before being adopted. |
+| LLP 0014 still mentioned a local branch and used Active for a rejected experiment. | Fix the local branch reference. Reject changing the status. | The LLP still governs future experiments, and LLP 0002 has no Rejected status. The operative JIT decision is explicit. [LLP 0014](../../llp/0014-optional-jit.guide.md) |
+
+The second reviewer also noted the different context lifetimes of the HTTP
+and WebSocket APIs. The `createWebSocketRunner` alternative is now recorded
+for Phil in [Q41](open-questions.md). The provisional names remain in use.
