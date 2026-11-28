@@ -114,6 +114,22 @@ it('decodes raw, variable-width and surrogate-pair Unicode into the same value',
   expect(() => parse('# \ud800\n{ ok }')).toThrow();
 });
 
+it('preserves braced escape boundaries and error offsets', () => {
+  const zeros = '0'.repeat(300);
+  const overflow = 'F'.repeat(300);
+  expect(parseValue('"\\u{' + zeros + '10FFFF}x"')).toMatchObject({ value: '\u{10FFFF}x' });
+  for (const [escape, expected] of [
+    ['}', 'a braced Unicode escape'],
+    [overflow + 'x}', 'a braced Unicode escape'],
+    [overflow + '}', 'a Unicode scalar value'],
+  ]) {
+    expect(() => parseValue('"😀\\u{' + escape + '"')).toThrow(expect.objectContaining({
+      offset: 3,
+      message: 'Expected ' + expected + '.',
+    }));
+  }
+});
+
 it('normalizes block strings through the Spec §2.10.4 algorithm', () => {
   const node = parseValue('"""\r\n\tfirst\r\n\t\tsecond\r\t\\"""\r\n\t"""');
   expect(node).toEqual({ kind: Kind.String, value: 'first\n\tsecond\n"""', block: true });

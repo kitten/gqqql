@@ -8,7 +8,6 @@ let offset = 0;
 const surrogateCodeUnit = /[\uD800-\uDFFF]/;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
 const quotedText = /[^"\\\r\n]+/y;
-const bracedHex = /[0-9a-fA-F]+/y;
 const indentation = / +/y;
 
 export function start(input: string): void {
@@ -175,28 +174,30 @@ export function numericValue(): LeafValue {
   return { kind, value: source.slice(start, cursor) };
 }
 
-function hexCode(): number {
-  let value = 0;
-  for (let count = 0; count < 4; count++) {
-    const code = source.charCodeAt(offset + count) | 0;
-    const digit = code - 48;
-    const letter = (code | 32) - 97;
-    if ((digit >>> 0) < 10) value = value * 16 + digit;
-    else if ((letter >>> 0) < 6) value = value * 16 + letter + 10;
-    else return -1;
-  }
-  offset += 4;
-  return value;
+function hexDigit(code: number): number {
+  const digit = code - 48;
+  if ((digit >>> 0) < 10) return digit;
+  const letter = (code | 32) - 97;
+  return (letter >>> 0) < 6 ? letter + 10 : -1;
 }
 
 function unicodeEscape(start: number): string {
   if (take(123)) {
-    const hex = match(bracedHex);
-    if (hex === undefined || !take(125)) fail('a braced Unicode escape', start);
-    const code = Number.parseInt(hex, 16);
+    let cursor = offset;
+    let char = source.charCodeAt(cursor) | 0;
+    let digit = hexDigit(char);
+    if (digit < 0) fail('a braced Unicode escape', start);
+    let code = 0;
+    do {
+      code = code * 16 + digit;
+      char = source.charCodeAt(++cursor) | 0;
+      digit = hexDigit(char);
+    } while (digit >= 0);
+    if (char !== 125) fail('a braced Unicode escape', start);
     if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
       fail('a Unicode scalar value', start);
     }
+    offset = cursor + 1;
     return String.fromCodePoint(code);
   }
 
@@ -209,6 +210,17 @@ function unicodeEscape(start: number): string {
   const low = hexCode();
   if (low < 0xdc00 || low > 0xdfff) fail('an escaped low surrogate', start);
   return String.fromCharCode(code, low);
+}
+
+function hexCode(): number {
+  let value = 0;
+  for (let count = 0; count < 4; count++) {
+    const digit = hexDigit(source.charCodeAt(offset + count) | 0);
+    if (digit < 0) return -1;
+    value = value * 16 + digit;
+  }
+  offset += 4;
+  return value;
 }
 
 function readEscape(): string {
