@@ -44,6 +44,16 @@ export async function* featureProfileCases() {
   }
 
   for (const [name, api] of profiles) {
+    const ordinaryInput = name === 'all off';
+    const choiceSchema = api.schemaFromSDL(
+      'input Choice ' + (ordinaryInput ? '' : '@oneOf ') +
+      '{ number: Int text: String } type Query { select(choice: Choice): Int }',
+    );
+    const choiceDocument = api.parse('query($choice: Choice) { select(choice: $choice) }');
+    const choice = api.compileVariableCoercion(choiceSchema, choiceDocument.definitions[0].variables);
+    const choiceValue = { choice: { number: 3 } };
+    add('single input choice', name, () => choice.coerce(choiceValue), { ok: true, value: choiceValue });
+
     const schema = api.schemaFromSDL(sdl);
     const document = api.parse(query);
     const coerced = api.compileVariableCoercion(schema, document.definitions[0].variables);
@@ -78,4 +88,24 @@ export async function* featureProfileCases() {
   }, JSON.stringify({ data: { rows } }));
 
   for (const [workload, cases] of fixtures) yield { phase: 'feature-profiles', workload, cases };
+
+  const local = await import('./incremental-workloads.ts');
+  const staged = [['enabled', local.incrementalCases()]];
+  if (baseline) {
+    const path = new URL('bench/incremental-workloads.ts', pathToFileURL(baseline + '/'));
+    const base = await import(path);
+    staged.unshift(['pre-profile', base.incrementalCases()]);
+  }
+  const paired = new Map();
+  for (const [name, workloads] of staged) {
+    for (const { workload, cases, collect, expected } of workloads) {
+      assert.deepEqual(await collect(), expected);
+      let runs = paired.get(workload);
+      if (!runs) paired.set(workload, runs = []);
+      runs.push({ ...cases.find(item => item.name === 'consume stages'), name });
+    }
+  }
+  for (const [workload, cases] of paired) {
+    yield { phase: 'feature-profiles', workload: 'staged ' + workload, cases };
+  }
 }
