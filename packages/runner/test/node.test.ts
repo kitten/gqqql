@@ -1,6 +1,9 @@
 import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
-import { afterEach, expect, test } from 'vitest';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createRunner } from '../src';
 import { createNodeHandler } from '../src/node';
 
 let server: Server | undefined;
@@ -185,4 +188,290 @@ test('suppresses and cancels HEAD bodies and handles a handler rejection', async
   expect(await response.text()).toBe('');
   await canceled.promise;
   expect((await fetch(base)).status).toBe(500);
+});
+
+const schema = schemaFromSDL(parseSchema(`
+  type Query { greeting: String! item: Item numbers: [Int!]! }
+  type Item { label: String! broken: String! }
+  type Mutation { greet: String! }
+  type Subscription { greeting: String! }
+`));
+const root = { greeting: 'Olá 🚀', item: { label: 'Bean' }, numbers: [1, 2, 3], greet: 'Updated' };
+const json = 'application/graphql-response+json';
+const sse = 'text/event-stream';
+const multipart = 'multipart/mixed';
+const subscription = 'subscription { greeting }';
+const deferred = '{ item { label ... @defer { broken } } numbers @stream(initialCount: 1) }';
+const query = (source: string) => '?' + new URLSearchParams({ query: source });
+
+async function read(url: string, options?: Parameters<typeof send>[1], body?: string | Buffer) {
+  const request = send(url, options ?? {});
+  request.end(body);
+  const [response] = await once(request, 'response');
+  const chunks: Buffer[] = [];
+  for await (const chunk of response) chunks.push(chunk);
+  const { date, connection, 'keep-alive': keepAlive, ...headers } = response.headers;
+  return { status: response.statusCode, statusText: response.statusMessage, headers, body: Buffer.concat(chunks) };
+}
+
+test('runs ordinary native GET and POST without constructing Fetch objects', async () => {
+  const handle = createRunner({ schema, root });
+  const base = await listen(createNodeHandler(handle));
+  const fail = vi.fn(() => { throw new Error('Unexpected Fetch construction'); });
+  const unavailable = function () { return fail(); };
+  vi.stubGlobal('Request', unavailable);
+  vi.stubGlobal('Response', unavailable);
+  try {
+    const get = await read(base + query('{ greeting }'));
+    const post = await read(base, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' },
+    }, JSON.stringify({ query: '{ greeting }' }));
+    expect(get.status).toBe(200);
+    expect(post).toEqual(get);
+    expect(get.body.toString()).toBe('{"data":{"greeting":"Olá 🚀"}}');
+    expect(fail).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('does not bypass a custom callable wrapping a runner', async () => {
+  const handle = createRunner({ schema, root });
+  const custom = vi.fn((request: Request) => {
+    expect(request).toBeInstanceOf(Request);
+    return new Response('before GraphQL', { status: 403, statusText: 'Denied' });
+  });
+  const wrapped = new Proxy(handle, { apply: (_target, _self, [request]) => custom(request) });
+  const base = await listen(createNodeHandler(wrapped));
+  const response = await read(base + query('{ greeting }'));
+  expect(response.status).toBe(403);
+  expect(response.statusText).toBe('Denied');
+  expect(response.body.toString()).toBe('before GraphQL');
+  expect(custom).toHaveBeenCalledOnce();
+});
+
+test('a native POST context receives the mounted Fetch request with a consumed body', async () => {
+  const context = vi.fn(async (request: Request) => {
+    expect(request).toBeInstanceOf(Request);
+    expect(request.method).toBe('POST');
+    expect(new URL(request.url).pathname).toBe('/mount/graphql');
+    expect(request.headers.get('x-list')).toBe('a, b');
+    expect(request.bodyUsed).toBe(true);
+    expect(request.body?.locked).toBe(true);
+    await expect(request.text()).rejects.toBeInstanceOf(TypeError);
+    return request.headers.get('x-list');
+  });
+  const handler = createNodeHandler(createRunner({ schema, context, resolvers: { 'Query.greeting': (_parent, _args, value) => value } }));
+  const base = await listen((incoming, outgoing) => {
+    Object.assign(incoming, { originalUrl: incoming.url });
+    incoming.url = '/graphql';
+    handler(incoming, outgoing);
+  });
+  const response = await read(base + '/mount/graphql', {
+    method: 'POST',
+    headers: ['Host', new URL(base).host, 'Content-Type', 'application/json', 'Transfer-Encoding', 'chunked', 'X-List', 'a', 'X-List', 'b'],
+  }, '{"query":"{ greeting }"}');
+  expect(response.body.toString()).toBe('{"data":{"greeting":"a, b"}}');
+  expect(context).toHaveBeenCalledOnce();
+});
+
+test('matches Fetch response headers and bytes for JSON, errors, HEAD and all streaming representations', async () => {
+  const run = createRunner({
+    schema, root, incremental: true,
+    resolvers: { 'Item.broken': () => { throw new Error('broken'); } },
+    subscribeResolvers: { 'Subscription.greeting': async function* () {
+      yield { greeting: 'First' };
+      yield { greeting: '最後' };
+    } },
+  });
+  const direct = createNodeHandler(run);
+  const wrapped = createNodeHandler(request => run(request));
+  const base = await listen((incoming, outgoing) => {
+    (incoming.url?.startsWith('/direct') ? direct : wrapped)(incoming, outgoing);
+  });
+  const cases = [
+    { source: '{ second: greeting first: numbers }', accept: json },
+    { source: '{ item { broken } greeting }', accept: json },
+    { source: '{ unknown }', accept: 'application/json' },
+    { source: '{', accept: json },
+    { source: 'mutation { greet }', accept: json },
+    { source: '{ greeting }', accept: json, method: 'HEAD' },
+    { source: '{ greeting }', accept: json, method: 'TRACE' },
+    { source: '{ greeting }', accept: 'image/png' },
+    { source: subscription, accept: sse },
+    { source: deferred, accept: sse },
+    { source: deferred, accept: multipart },
+    { source: deferred, accept: json },
+  ];
+  for (const { source, accept, method } of cases) {
+    const native = await read(base + '/direct' + query(source), { method, headers: { accept } });
+    const fetch = await read(base + '/fetch' + query(source), { method, headers: { accept } });
+    expect(native, source + ' ' + accept + ' ' + method).toEqual(fetch);
+  }
+  for (const body of ['{broken', Buffer.from([0xc0, 0xaf])]) {
+    const options = { method: 'POST', headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' } };
+    expect(await read(base + '/direct', options, body)).toEqual(await read(base + '/fetch', options, body));
+  }
+});
+
+test('waits for Node drain before pulling another native SSE frame', async () => {
+  const blocked = Promise.withResolvers<{ pulls: number; needsDrain: boolean }>();
+  const release = Promise.withResolvers<void>();
+  let pulls = 0;
+  const event = 'x'.repeat(128 * 1024);
+  const run = createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.greeting': async function* () {
+      pulls++;
+      yield { greeting: event };
+      pulls++;
+      yield { greeting: 'last' };
+    } },
+  });
+  const handler = createNodeHandler(run);
+  const base = await listen((incoming, outgoing) => {
+    outgoing.cork();
+    void release.promise.then(() => outgoing.uncork());
+    const write = outgoing.write.bind(outgoing);
+    outgoing.write = (...args: Parameters<typeof write>) => {
+      const ready = write(...args);
+      if (!ready) blocked.resolve({ pulls, needsDrain: outgoing.writableNeedDrain });
+      return ready;
+    };
+    handler(incoming, outgoing);
+  });
+  const response = read(base + query(subscription), { headers: { accept: sse } });
+  try {
+    expect(await blocked.promise).toEqual({ pulls: 1, needsDrain: true });
+  } finally {
+    release.resolve();
+  }
+  expect((await response).body.toString()).toBe(
+    'event: next\ndata: {"data":{"greeting":"' + event + '"}}\n\n' +
+    'event: next\ndata: {"data":{"greeting":"last"}}\n\nevent: complete\ndata:\n\n',
+  );
+});
+
+test('aborts an idle native subscription and closes its source on disconnect', async () => {
+  const pulling = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<unknown>();
+  const closed = Promise.withResolvers<void>();
+  let pulls = 0;
+  const finish = vi.fn(async () => {
+    closed.resolve();
+    return { done: true, value: undefined } as const;
+  });
+  const base = await listen(createNodeHandler(createRunner({
+    schema,
+    context(request) {
+      request.signal.addEventListener('abort', () => aborted.resolve(request.signal.reason), { once: true });
+    },
+    subscribeResolvers: { 'Subscription.greeting': () => ({
+      [Symbol.asyncIterator]() { return this; },
+      async next() {
+        if (++pulls === 1) return { done: false, value: { greeting: 'first' } };
+        pulling.resolve();
+        return new Promise<IteratorResult<unknown>>(() => {});
+      },
+      return: finish,
+    }) },
+  })));
+  const client = send(base + query(subscription), { headers: { accept: sse } });
+  client.end();
+  const [response] = await once(client, 'response');
+  await once(response, 'data');
+  await pulling.promise;
+  client.destroy();
+  await closed.promise;
+  expect(await aborted.promise).toMatchObject({ name: 'AbortError' });
+  expect(finish).toHaveBeenCalledOnce();
+});
+
+test('normalizes methods and header whitespace supplied by Node middleware', async () => {
+  const run = createRunner({ schema, root });
+  const direct = createNodeHandler(run);
+  const wrapped = createNodeHandler(request => run(request));
+  const base = await listen((incoming, outgoing) => {
+    incoming.method = 'post';
+    incoming.headers['content-encoding'] = ' identity\t';
+    (incoming.url === '/direct' ? direct : wrapped)(incoming, outgoing);
+  });
+  const body = '{"query":"{ greeting }"}';
+  const options = { method: 'POST', headers: { 'content-type': 'application/json' } };
+  const native = await read(base + '/direct', options, body);
+  expect(native.status).toBe(200);
+  expect(native).toEqual(await read(base + '/fetch', options, body));
+});
+
+test('closes a pending incremental list source when a multipart client disconnects', async () => {
+  const pending = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  let pulls = 0;
+  const finish = vi.fn(async () => {
+    closed.resolve();
+    return { done: true, value: undefined } as const;
+  });
+  const base = await listen(createNodeHandler(createRunner({
+    schema, incremental: true,
+    resolvers: { 'Query.numbers': () => ({
+      [Symbol.asyncIterator]() { return this; },
+      async next() {
+        if (++pulls === 1) return { done: false, value: 1 };
+        pending.resolve();
+        return new Promise<IteratorResult<number>>(() => {});
+      },
+      return: finish,
+    }) },
+  })));
+  const client = send(base + query('{ numbers @stream(initialCount: 1) }'), { headers: { accept: multipart } });
+  client.end();
+  const [response] = await once(client, 'response');
+  expect(response.headers['content-type']).toContain('multipart/mixed');
+  await once(response, 'data');
+  await pending.promise;
+  client.destroy();
+  await closed.promise;
+  expect(finish).toHaveBeenCalledOnce();
+});
+
+test('cancels a custom Fetch response with the Node write failure', async () => {
+  const canceled = Promise.withResolvers<unknown>();
+  const failure = new Error('write failed');
+  const handler = createNodeHandler(() => new Response(new ReadableStream({
+    start(stream) {
+      stream.enqueue(new Uint8Array([1]));
+    },
+    cancel(reason) {
+      canceled.resolve(reason);
+    },
+  })));
+  const base = await listen((incoming, outgoing) => {
+    outgoing.write = () => { throw failure; };
+    handler(incoming, outgoing);
+  });
+  const client = send(base, response => {
+    response.on('error', () => {});
+    response.resume();
+  });
+  client.on('error', () => {});
+  client.end();
+  expect(await canceled.promise).toBe(failure);
+});
+
+test('decodes UTF-8 JSON across native upload chunks', async () => {
+  const base = await listen(createNodeHandler(createRunner({ schema, root })));
+  const body = Buffer.from(JSON.stringify({ query: '{ greeting } # 🚀' }));
+  const split = body.indexOf(Buffer.from('🚀')) + 2;
+  const client = send(base, { method: 'POST', headers: { 'content-type': 'application/json' } });
+  const response = once(client, 'response');
+  await new Promise<void>((resolve, reject) => {
+    client.write(body.subarray(0, split), error => error ? reject(error) : resolve());
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  client.end(body.subarray(split));
+  const [incoming] = await response;
+  expect(incoming.statusCode).toBe(200);
+  const chunks: Buffer[] = [];
+  for await (const chunk of incoming) chunks.push(chunk);
+  expect(Buffer.concat(chunks).toString()).toBe('{"data":{"greeting":"Olá 🚀"}}');
 });
