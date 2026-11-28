@@ -91,8 +91,13 @@ Conversion cost is benchmarked on its own (LLP 0013).
 
 Compatibility adaptations stay in the shim. The core's design and
 performance concessions, including Q37–Q39, govern the implementation.
-Shim performance work is deferred until the other subsystems have
-improved, and any subsequent shim optimisation requires measurements.
+The shim can reuse derived data by identity for immutable parser-owned
+documents and native schemas. Plans that capture input coercion defaults
+are reused only for specified scalars. Resolver dispatch continues to
+read the current shim hooks. The response path index retains composite
+ancestor types, with leaf paths built on demand and a separate scope per
+subscription event. See the [performance measurements](../docs/support/shim-performance.md)
+and LLP 0013 for paired comparisons and remaining costs.
 
 The built shim uses a shared CommonJS implementation behind the CommonJS
 and ESM entries, including deep imports. This preserves class and rule

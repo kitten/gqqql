@@ -267,16 +267,26 @@ GQQQL_BENCH_FULL=1 pnpm --filter ./bench run compat shim
 [Built entry point measurements](../docs/support/llp-0011-benchmarks.md)
 record both Fetch workloads and the boundary cases.
 
-### Deferred shim performance
+### Profiled shim performance
 
-The measured Yoga shim gap is 41.7k GET and 21.3k POST operations per
-second versus 62.6k and 29.0k with graphql-js. Likely contributors are
-schema and document adaptation, resolver-info and error wrapping, and
-dispatch through Envelop's engine adapter. The workloads do not isolate
-their individual costs. Address shim performance after improving every
-other subsystem. Measure any future gain against both built entry points
-and keep the core design and correctness constraints.
+The historical 41.7k GET and 21.3k POST shim results used Envelop
+`useEngine`, while graphql-js's 62.6k and 29.0k used Yoga's default
+executor. Keep this mixed comparison for historical context. Use the
+same `GQQQL_BENCH_ENGINE` setting on both sides for current comparisons
+(`0` for Yoga's default executor and `1` for the installed engine).
+`GQQQL_BENCH_COMPAT_PHASE` selects `runner` or `shim-engine` in a packed
+fixture. The latter measures prepared execution without Yoga or Fetch.
+The workspace `shim-boundary` phase measures conversion separately.
 
+```sh
+GQQQL_BENCH_ENGINE=0 GQQQL_BENCH_COMPAT_MEASURE=yoga-baseline.json pnpm --filter ./bench run compat baseline
+GQQQL_BENCH_ENGINE=0 GQQQL_BENCH_COMPAT_MEASURE=yoga-shim.json pnpm --filter ./bench run compat shim
+pnpm --filter ./bench run bench:profile shim-boundary shim-profile.json
+```
+
+[Shim and HTTP boundary measurements](../docs/support/shim-performance.md)
+record the paired results, profile attribution, and the measured Node
+transport prototype.
 
 ## Parser and validation follow-up
 

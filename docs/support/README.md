@@ -31,3 +31,4 @@ tokens or machine-local paths in these files.
 - [references/](references/): one note per reference project, plus [trusted-documents.md](references/trusted-documents.md) (persisted documents, document identity; later goal).
 - [performance-audit.md](performance-audit.md) records the core performance lessons, their decisions, and the CPU, allocation and benchmark evidence.
 - [compliance-baseline.md](compliance-baseline.md) records the strict kit, model and published example checks.
+- [shim-performance.md](shim-performance.md) records packed Yoga comparisons, shim boundary profiles, and the Fetch and Node transport trials.
