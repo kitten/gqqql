@@ -531,8 +531,8 @@ candidate in ABBA order and keep the original eight cases in their own
 process so larger allocations do not warm or perturb those cases.
 
 ```sh
-GQQQL_MEASURE_MS=360 pnpm --filter ./bench run bench:measure pipeline-scale scaled.json ' / (gqqql|graphql-js 17) pipeline$'
-GQQQL_MEASURE_MS=360 pnpm --filter ./bench run bench:measure pipeline original.json ' / (gqqql|graphql-js 17) pipeline$'
+GQQQL_MEASURE_MS=330 pnpm --filter ./bench run bench:measure pipeline-scale scaled.json ' / (gqqql|graphql-js 17) pipeline$'
+GQQQL_MEASURE_MS=330 pnpm --filter ./bench run bench:measure pipeline original.json ' / (gqqql|graphql-js 17) pipeline$'
 pnpm --filter ./bench run bench:pipeline-stages scaled-stages.json --scale
 pnpm --filter ./bench run bench:profile pipeline-scale scaled-profile.json
 ```
@@ -544,42 +544,89 @@ perturb inlining and allocation, especially with many leaf writes.
 Use those numbers to locate costs and use the uninstrumented pipeline
 rates for throughput comparisons.
 
-### Serial scale results
+### Combined scale results
 
 Apple M3 Ultra, arm64 Darwin 27.0.0, Node 22.23.5 and GraphQL.js 17.1.0.
-The baseline is `4ed4fed`. The candidate adds the liveness optimization
-in LLP 0009. Both use ordinary resolver registration. Each cell is median
-ops/s followed by the observed range across six laps in two processes.
-The reference column uses the two candidate sessions. Lap ranges are
-descriptive bounds, without a statistical confidence estimate.
+The baseline is `4ed4fed`. The combined candidate is `42b0d60`, with the
+liveness guard, shared-set promise grouping, concrete fragment routing
+and wide abstract membership indexing. Both use ordinary resolver
+registration. Each cell gives median ops/s and the observed range across
+six 330 ms laps in two processes. The reference column uses the two
+candidate sessions.
 
 | Scaled fixture | Baseline gqqql | Candidate gqqql | GraphQL.js 17 | Change vs baseline | Candidate / GraphQL.js |
 |---|---:|---:|---:|---:|---:|
-| catalog 72x48 | 462 (451–468) | 516 (476–531) | 255 (244–267) | +11.5% | 2.02× |
-| catalog 192x1 | 889 (840–903) | 913 (800–940) | 548 (527–552) | +2.7% | 1.67× |
-| catalog 144x96 | 121 (118–122) | 143 (136–144) | 74.0 (70.5–74.8) | +17.5% | 1.93× |
-| catalog 768x1 | 212 (168–218) | 219 (210–226) | 139 (137–141) | +3.6% | 1.58× |
-| flat 10000 | 241 (238–244) | 261 (240–264) | 240 (232–244) | +8.0% | 1.09× |
-| flat 50000 | 44.0 (42.9–45.8) | 47.1 (43.0–47.8) | 47.8 (47.6–49.0) | +6.9% | 0.99× |
-| deep narrow 216 | 1,359 (1,323–1,383) | 1,719 (1,666–1,748) | 989 (946–1,026) | +26.5% | 1.74× |
-| tree in list 24x512 | 141 (138–144) | 219 (216–227) | 206 (194–218) | +55.4% | 1.06× |
-| fragment fan-out 128 | 2,070 (2,050–2,192) | 2,135 (1,965–2,195) | 363 (330–373) | +3.1% | 5.88× |
-| fragment fan-out 1024 | 247 (236–259) | 255 (247–261) | 44.6 (43.0–45.7) | +3.3% | 5.71× |
-| wide document 1024 | 1,250 (1,161–1,294) | 1,269 (1,245–1,294) | 464 (450–467) | +1.5% | 2.74× |
-| wide document 8192 | 145 (143–146) | 144 (141–145) | 55.1 (54.5–56.8) | -0.8% | 2.61× |
+| catalog 72x48 | 412 (381–463) | 439 (435–497) | 210 (207–258) | +6.5% | 2.09× |
+| catalog 192x1 | 781 (734–886) | 740 (692–788) | 451 (442–471) | -5.2% | 1.64× |
+| catalog 144x96 | 115 (106–121) | 117 (114–126) | 59.6 (57.6–73.4) | +1.6% | 1.96× |
+| catalog 768x1 | 195 (164–217) | 179 (175–181) | 113 (111–116) | -8.3% | 1.58× |
+| flat 10000 | 241 (207–243) | 218 (217–225) | 200 (189–208) | -9.4% | 1.09× |
+| flat 50000 | 40.1 (37.1–43.9) | 40.4 (39.6–45.4) | 38.4 (37.6–46.2) | +0.6% | 1.05× |
+| deep narrow 216 | 1,245 (1,138–1,372) | 1,591 (1,437–1,745) | 896 (845–954) | +27.8% | 1.78× |
+| tree in list 24x512 | 128 (116–140) | 205 (180–222) | 207 (160–223) | +60.4% | 0.99× |
+| fragment fan-out 128 | 1,946 (1,731–2,148) | 2,061 (1,883–2,242) | 327 (310–360) | +5.9% | 6.31× |
+| fragment fan-out 1024 | 238 (201–252) | 244 (219–271) | 39.6 (36.8–43.0) | +2.5% | 6.16× |
+| wide document 1024 | 1,180 (1,083–1,262) | 1,217 (1,085–1,341) | 417 (392–449) | +3.2% | 2.92× |
+| wide document 8192 | 131 (118–144) | 134 (123–147) | 50.5 (45.7–54.8) | +2.1% | 2.65× |
+
+The 192×1 and 768×1 catalog and flat 10,000 medians were lower than
+the baseline bookends. Their raw ranges overlapped, and the same-session
+GraphQL.js controls also slowed. The medians of per-lap native/reference
+ratios changed approximately 1.57 → 1.61, 1.54 → 1.56 and 1.01 → 1.09,
+respectively. The ratios and raw rates together show the host variation.
 
 ### Original pipeline controls
 
 | Fixture | Baseline gqqql | Candidate gqqql | GraphQL.js 17 | Change vs baseline | Candidate / GraphQL.js |
 |---|---:|---:|---:|---:|---:|
-| flat 1 | 115,458 (106,768–122,571) | 119,941 (103,675–126,259) | 16,293 (15,844–17,586) | +3.9% | 7.36× |
-| flat 1000 | 2,592 (2,448–2,628) | 2,763 (2,732–2,792) | 2,377 (2,354–2,431) | +6.6% | 1.16× |
-| deep narrow 18 | 20,411 (19,177–20,785) | 21,371 (20,566–21,532) | 7,521 (7,418–7,772) | +4.7% | 2.84× |
-| few resolvers | 29,895 (28,883–30,191) | 29,690 (25,899–30,401) | 9,085 (8,784–9,532) | -0.7% | 3.27× |
-| nested arrays | 2,817 (2,541–2,913) | 3,100 (2,617–3,235) | 2,434 (2,140–2,664) | +10.0% | 1.27× |
-| catalog 12x24 | 4,197 (3,823–4,523) | 4,890 (4,245–4,966) | 2,353 (2,127–2,423) | +16.5% | 2.08× |
-| catalog 72x48 | 461 (431–475) | 542 (527–561) | 280 (267–288) | +17.7% | 1.93× |
-| catalog 192x1 | 909 (901–927) | 933 (810–974) | 552 (502–563) | +2.6% | 1.69× |
+| flat 1 | 122,578 (118,193–124,918) | 123,591 (118,116–124,550) | 17,236 (15,822–17,640) | +0.8% | 7.17× |
+| flat 1000 | 2,564 (2,422–2,566) | 2,734 (2,686–2,753) | 2,407 (2,378–2,444) | +6.6% | 1.14× |
+| deep narrow 18 | 20,564 (19,718–20,966) | 21,260 (19,975–21,465) | 7,600 (7,477–7,676) | +3.4% | 2.80× |
+| few resolvers | 28,778 (27,964–29,517) | 28,746 (27,877–30,143) | 8,975 (8,846–9,583) | -0.1% | 3.20× |
+| nested arrays | 2,815 (2,783–2,857) | 3,215 (3,189–3,281) | 2,588 (2,542–2,682) | +14.2% | 1.24× |
+| catalog 12x24 | 4,399 (4,271–4,470) | 5,040 (4,980–5,071) | 2,387 (2,349–2,428) | +14.6% | 2.11× |
+| catalog 72x48 | 473 (452–480) | 536 (532–553) | 283 (272–287) | +13.4% | 1.89× |
+| catalog 192x1 | 900 (872–915) | 952 (880–977) | 552 (542–565) | +5.7% | 1.72× |
+
+### Combined asynchronous pipelines
+
+| Fixture | Baseline gqqql | Combined gqqql | GraphQL.js 17 | Change vs baseline | Combined / GraphQL.js |
+|---|---:|---:|---:|---:|---:|
+| async flat 10000 | 115 (91.6–121) | 169 (160–175) | 60.4 (56.6–60.5) | +46.5% | 2.80× |
+| async flat 50000 | 19.0 (16.3–20.2) | 28.7 (26.8–30.0) | 11.0 (10.4–11.2) | +51.1% | 2.60× |
+| mixed flat 10000 | 165 (160–167) | 209 (205–216) | 61.5 (60.4–62.5) | +26.0% | 3.39× |
+| async tree 24x512 | 88.7 (88.4–89.8) | 158 (154–159) | 49.7 (46.3–50.6) | +77.9% | 3.18× |
+
+### Combined feature and routing controls
+
+The 250-row pipeline gained 8.7–16.4% across feature profiles, and
+the four profiles with actual fragment arguments gained 6.2–12.0%.
+With all features off, the 250-row pipeline changed from
+12,758 (12,689–13,059) to 13,931 (13,851–14,364) ops/s. The
+one-row pipeline changed from 48,266 (45,608–48,737) to
+48,793 (48,013–49,386).
+
+The combined 384-fragment warm routing fixture changed from
+6,357 (6,048–6,417) to 8,314 (8,234–8,480) ops/s. The
+6-fragment warm fixture changed from 211,476 (200,396–213,883)
+to 242,648 (235,966–252,944). Both cold parse-and-execute
+comparisons had overlapping ranges. The targeted measurements
+in LLP 0009 isolate the routing change.
+
+The separate-process mixed repeat used 380 ms laps. Staged
+delivery medians rose 1.7–8.2%, and the two event-delivery
+subscription medians rose 2.1–2.2%. Canceling a pending
+subscription pull changed from 234,950 (232,067–237,863) to
+233,770 (228,343–238,721) ops/s.
+
+The final 440 ms repeat on the large schema fixtures measured
+all-off abstract requests at 3,261 → 3,344 ops/s and all-on
+requests at 3,200 → 3,259. All-off cold build was 1,113 → 1,112
+builds/s. The all-on directive-input control had fallen from
+1,912 to 1,757 ops/s in the first mixed schema run. It changed
+from 1,960 (1,918–1,973) to 1,931 (1,919–1,967) in the repeat.
+The all-off directive-input repeat changed from 1,955 to 1,957.
+LLP 0007 records the isolated costs of adding the membership index.
 
 ### Liveness change controls
 
@@ -618,35 +665,34 @@ to 9,516 (9,364–9,952).
 Median instrumented microseconds per operation. Native execution here
 excludes variable coercion and completion. The reference measures both
 within execution. The table omits native variable coercion, which measured
-0–8 µs on these fixtures.
+0–12 µs on these fixtures.
 
 | Fixture | Query / result bytes | Native parse | Validate | Execute | Complete | Serialize | Reference parse | Validate | Execute | Serialize |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| catalog 144×96 | 8,004 / 830,492 | 56 | 277 | 4,355 | 4,319 | 1,536 | 86 | 1,136 | 9,226 | 2,989 |
-| catalog 768×1 | 42,324 / 79,004 | 253 | 1,229 | 2,605 | 636 | 181 | 383 | 4,731 | 1,606 | 360 |
-| flat 50,000 | 27 / 1,727,800 | 7 | 31 | 14,970 | 7,581 | 2,542 | 15 | 129 | 15,279 | 6,334 |
-| deep narrow 216 | 3,890 / 4,219 | 39 | 157 | 417 | 36 | 18 | 66 | 868 | 100 | 34 |
-| tree in list 24×512 | 435 / 255,150 | 6 | 26 | 3,575 | 1,680 | 542 | 11 | 173 | 3,487 | 1,603 |
-| fragment fan-out 1,024 | 67,591 / 13,546 | 435 | 2,816 | 824 | 52 | 59 | 673 | 21,918 | 460 | 71 |
-| wide document 8,192 | 154,541 / 121,780 | 854 | 2,562 | 2,607 | 341 | 650 | 1,324 | 14,775 | 1,758 | 711 |
+| catalog 144×96 | 8,004 / 830,492 | 72 | 319 | 5,544 | 5,379 | 1,957 | 111 | 1,376 | 11,487 | 3,963 |
+| catalog 768×1 | 42,324 / 79,004 | 285 | 1,175 | 2,773 | 644 | 191 | 435 | 5,300 | 1,936 | 480 |
+| flat 50,000 | 27 / 1,727,800 | 8 | 34 | 17,292 | 7,370 | 2,725 | 22 | 151 | 16,575 | 6,388 |
+| deep narrow 216 | 3,890 / 4,219 | 38 | 146 | 422 | 37 | 19 | 65 | 896 | 112 | 36 |
+| tree in list 24×512 | 435 / 255,150 | 7 | 37 | 3,886 | 1,850 | 603 | 13 | 177 | 3,547 | 1,579 |
+| fragment fan-out 1,024 | 67,591 / 13,546 | 394 | 2,627 | 855 | 59 | 53 | 680 | 21,656 | 495 | 72 |
+| wide document 8,192 | 154,541 / 121,780 | 854 | 2,522 | 2,610 | 393 | 616 | 1,274 | 15,634 | 1,938 | 727 |
 
 The larger fragment and wide documents gain most of their lead in
 validation. The 144×96 catalog spends a larger share in completion and
-serialization. Serialization had 19.9% of sampled CPU there. The 768×1
+serialization. Serialization had 19.9% of sampled CPU in the isolated liveness profile. The 768×1
 catalog trades faster validation for more execution work. Reaching 2×
-on that case requires saving about 0.97 ms from its uninstrumented
-4.56 ms pipeline. On the 216-level chain, native dispatch and completion
-still account for 453 µs of the diagnostic stage total. Its 157 µs of
-validation time accounts for much of the difference from the remaining
-2× latency target, which needs about 76 µs off the 582 µs pipeline.
+on that case requires saving about 1.17 ms from its uninstrumented
+5.59 ms pipeline. On the 216-level chain, native dispatch and completion
+still account for 459 µs of the diagnostic stage total. The uninstrumented
+pipeline needs about 70 µs off its 629 µs to reach 2×.
 
 On the two largest resolver-heavy results, the remaining cost is in the
-executor. The 50,000-row list spends just 38 µs in instrumented parse
-and validation, against a roughly 21 ms uninstrumented pipeline. The
-24×512 tree spends 32 µs there. Its instrumented dispatch and other
-execution went from 5,913 to 3,575 µs with the liveness change, and
-completion went from 1,968 to 1,680 µs. Resolver views alone still had
-27.5% of sampled CPU on the flat list and 32.9% on the tree.
+executor. The 50,000-row list spends just 42 µs in instrumented parse
+and validation, against a roughly 25 ms uninstrumented pipeline. The
+24×512 tree spends 44 µs there. The isolated liveness trial reduced
+the tree’s dispatch and other execution from 5,913 to 3,575 µs and
+completion from 1,968 to 1,680 µs. Resolver views alone still had
+27.5% of sampled CPU on the flat list and 32.9% on the tree in that trial.
 
 A baseline diagnostic re-registered the same callbacks through
 `plainResolvers`, which skips views. Flat 50,000 went from 45.1
