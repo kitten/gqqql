@@ -30,7 +30,8 @@ package plan. Run commands and pitfalls:
    the kit cannot waive single checks, `kit` decides from each report, not
    the exit code. It passes only if the only checks with `status: "fail"`
    are `errorLocationsPresent` and `errorLocationsAccurate` in the
-   `execution` area (Q38, Q40). Any other failing check, crash, adapter
+   `execution` area. Q40 is the strict-kit waiver for the Q38 decision to
+   omit those locations. Any other failing check, crash, adapter
    problem or failed self-test fails the gate. Check inventory, vector totals,
    fixture identities and the lifecycle scenario inventory come from the
    pinned kit. Require the pinned negative control counts, conclusive checks
