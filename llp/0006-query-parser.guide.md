@@ -69,7 +69,9 @@ needed for now; the source commit is recorded in the graphql.web notes.
   builds a new tree; the visitor never takes replacement nodes.
 - Printer prints executable and type system nodes; block strings per
   Spec §2.10.4. It renders field selections directly, with generic
-  rendering for other selection kinds and SDL. Block-string rendering
+  rendering for other selection kinds and SDL. Field rendering concatenates
+  only the alias, arguments, directives and child selections that are present.
+  Block-string rendering
   avoids allocating a line list for a single line and scans the later
   lines in place when checking indentation. The
   [printer trials](../docs/support/performance-audit.md#dedicated-trials)

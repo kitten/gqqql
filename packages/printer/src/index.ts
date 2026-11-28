@@ -14,9 +14,11 @@ function join(nodes: readonly Node[], separator: string, indent: string): string
 }
 
 function renderField(node: Field, indent: string): string {
-  return (node.alias === null ? '' : node.alias + ': ') + node.name +
-    parens(node.arguments, indent) + directives(node.directives, indent) +
-    (node.selectionSet === null ? '' : ' ' + renderSelections(node.selectionSet, indent));
+  let text = node.alias === null ? node.name : node.alias + ': ' + node.name;
+  if (node.arguments.length) text += '(' + join(node.arguments, ', ', indent) + ')';
+  if (node.directives.length) text += ' ' + join(node.directives, ' ', indent);
+  if (node.selectionSet !== null) text += ' ' + renderSelections(node.selectionSet, indent);
+  return text;
 }
 
 function renderSelections(node: SelectionSet, indent: string): string {
