@@ -4,6 +4,7 @@ import { syntaxError } from '@gqqql/errors';
 
 let source = '';
 let offset = 0;
+let lookahead = 0;
 
 const surrogateCodeUnit = /[\uD800-\uDFFF]/;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
@@ -37,7 +38,7 @@ export function atEnd(): boolean {
 }
 
 export function peek(): number {
-  return source.charCodeAt(offset);
+  return lookahead;
 }
 
 export function isNameStart(code: number): boolean {
@@ -50,10 +51,10 @@ function isDigit(code: number): boolean {
 }
 
 export function skipIgnored(): void {
-  offset = afterIgnored(offset, source.charCodeAt(offset) | 0);
+  afterIgnored(offset, source.charCodeAt(offset) | 0);
 }
 
-function afterIgnored(cursor: number, code: number): number {
+function afterIgnored(cursor: number, code: number): void {
   for (;;) {
     switch (code) {
       case 9:
@@ -80,7 +81,9 @@ function afterIgnored(cursor: number, code: number): number {
         } while (cursor < source.length);
         break;
       default:
-        return cursor;
+        offset = cursor;
+        lookahead = code;
+        return;
     }
     code = source.charCodeAt(cursor) | 0;
   }
@@ -94,7 +97,8 @@ function readName(ignored: boolean): string {
   do {
     code = source.charCodeAt(++cursor) | 0;
   } while (isNameStart(code) || isDigit(code));
-  offset = ignored ? afterIgnored(cursor, code) : cursor;
+  if (ignored) afterIgnored(cursor, code);
+  else offset = cursor;
   return source.slice(start, cursor);
 }
 
@@ -107,13 +111,13 @@ export function name(): string {
 }
 
 export function take(code: number): boolean {
-  if (peek() !== code) return false;
+  if (source.charCodeAt(offset) !== code) return false;
   offset++;
   return true;
 }
 
 export function eat(code: number): boolean {
-  if (source.charCodeAt(offset) !== code) return false;
+  if (lookahead !== code) return false;
   offset++;
   skipIgnored();
   return true;
@@ -170,7 +174,7 @@ export function numericValue(): LeafValue {
   if (code === 46 || isDigit(code) || isNameStart(code)) {
     fail('a complete numeric literal', start);
   }
-  offset = afterIgnored(cursor, code | 0);
+  afterIgnored(cursor, code | 0);
   return { kind, value: source.slice(start, cursor) };
 }
 
