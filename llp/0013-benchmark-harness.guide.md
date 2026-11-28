@@ -212,6 +212,15 @@ The `http-json` measurement phase adds ordered wide-list responses at
 response consumption. See the
 [schema cursor, printer and JSON trials](../docs/support/core-shape-trials.md).
 
+### Built Node adapter
+
+`pnpm --filter ./bench run bench:node-http node-http.json` measures
+GET, POST, POST with Fetch context, a custom Fetch wrapper, subscriptions,
+and multipart incremental delivery over a keep-alive loopback connection.
+Preflights compare the complete response to the Fetch handler. Timed runs
+consume the body and sampling records allocation separately.
+[Direct Node measurements](../docs/support/node-direct.md)
+
 ### Dependency boundary and separate Yoga mode
 
 Only [bench devDependencies](../bench/package.json) provide `graphql-yoga`,
