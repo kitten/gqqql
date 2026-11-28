@@ -129,3 +129,35 @@ test.each(transports)('cancelling $contentType interrupts a blocked payload read
   expect(await pending).toEqual({ done: true, value: undefined });
   expect(returned).toBe(1);
 });
+
+test('serialises concurrent SSE reads and preserves frame order', async () => {
+  let reads = 0;
+  let release!: (result: IteratorResult<IncrementalPayload>) => void;
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  const first = new Promise<IteratorResult<IncrementalPayload>>(resolve => { release = resolve; });
+  const output = encodeEventStream({
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          reads++;
+          if (reads === 1) {
+            start();
+            return first;
+          }
+          return reads === 2 ? { value: payloads[1], done: false } : { value: undefined, done: true };
+        },
+      };
+    },
+  });
+
+  const results = Promise.all([output.next(), output.next(), output.next()]);
+  await started;
+  expect(reads).toBe(1);
+  release({ value: payloads[0], done: false });
+  expect(await results).toEqual([
+    { value: new TextEncoder().encode(`data: ${JSON.stringify(payloads[0])}\n\n`), done: false },
+    { value: new TextEncoder().encode(`data: ${JSON.stringify(payloads[1])}\n\n`), done: false },
+    { value: undefined, done: true },
+  ]);
+});

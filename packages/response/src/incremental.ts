@@ -56,13 +56,9 @@ export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrement
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
 
-function interruptibleChunks<T>(
-  source: AsyncIterable<T>,
-  encode: (values: AsyncIterable<T>) => AsyncIterableIterator<Chunk>,
-): AsyncIterableIterator<Chunk> {
+function interruptibleSource<T>(source: AsyncIterable<T>): AsyncIterableIterator<T> {
   const input = source[Symbol.asyncIterator]();
   let closed = false;
-  let stopped = false;
   let cancelRead: (() => void) | undefined;
 
   async function closeSource(): Promise<typeof done> {
@@ -74,29 +70,34 @@ function interruptibleChunks<T>(
     return done;
   }
 
-  const output = encode({
-    [Symbol.asyncIterator]() {
-      return {
-        next() {
-          if (closed) return Promise.resolve(done);
-          return new Promise<IteratorResult<T>>((resolve, reject) => {
-            cancelRead = () => resolve(done);
-            Promise.resolve().then(() => closed ? done : input.next()).then(result => {
-              cancelRead = undefined;
-              if (result.done) closed = true;
-              resolve(result);
-            }, error => {
-              cancelRead = undefined;
-              void closeSource().catch(() => undefined);
-              reject(error);
-            });
-          });
-        },
-        return: closeSource,
-      };
+  return {
+    [Symbol.asyncIterator]() { return this; },
+    next() {
+      if (closed) return Promise.resolve(done);
+      return new Promise<IteratorResult<T>>((resolve, reject) => {
+        cancelRead = () => resolve(done);
+        Promise.resolve().then(() => closed ? done : input.next()).then(result => {
+          cancelRead = undefined;
+          if (result.done) closed = true;
+          resolve(result);
+        }, error => {
+          cancelRead = undefined;
+          void closeSource().catch(() => undefined);
+          reject(error);
+        });
+      });
     },
-  });
+    return: closeSource,
+  };
+}
 
+function interruptibleChunks<T>(
+  source: AsyncIterable<T>,
+  encode: (values: AsyncIterable<T>) => AsyncIterableIterator<Chunk>,
+): AsyncIterableIterator<Chunk> {
+  const input = interruptibleSource(source);
+  const output = encode(input);
+  let stopped = false;
   return {
     [Symbol.asyncIterator]() { return this; },
     async next() {
@@ -106,7 +107,7 @@ function interruptibleChunks<T>(
     },
     async return() {
       stopped = true;
-      await Promise.all([closeSource(), output.return?.()]);
+      await Promise.all([input.return?.(), output.return?.()]);
       return done;
     },
   };
@@ -145,10 +146,35 @@ async function* multipart(
 export function encodeEventStream(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
 ): AsyncIterableIterator<Chunk> {
-  return interruptibleChunks(payloads, async function* (source) {
-    const encoder = new TextEncoder();
-    for await (const payload of source) {
-      yield encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
-    }
-  });
+  const input = interruptibleSource(payloads);
+  let encoder: TextEncoder | undefined;
+  let stopped = false;
+  // Only the active turn can own the cancelable input read.
+  let queued: Promise<unknown> = Promise.resolve();
+
+  return {
+    [Symbol.asyncIterator]() { return this; },
+    next() {
+      if (stopped) return Promise.resolve(done);
+      const turn = queued.then(async () => {
+        if (stopped) return done;
+        const result = await input.next();
+        if (stopped || result.done) return done;
+        try {
+          const value = (encoder ??= new TextEncoder()).encode(`data: ${JSON.stringify(result.value)}\n\n`);
+          return stopped ? done : { value, done: false } as const;
+        } catch (error) {
+          await input.return?.().catch(() => undefined);
+          throw error;
+        }
+      });
+      queued = turn.catch(() => undefined);
+      return turn;
+    },
+    async return() {
+      stopped = true;
+      await input.return?.();
+      return done;
+    },
+  };
 }

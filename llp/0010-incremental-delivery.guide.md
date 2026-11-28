@@ -88,6 +88,11 @@ iterators, and prunes pending work below the failed position. Previously
 emitted data stays intact. Stream patches include the item index in
 `subPath` so clients can place each patch in the announced list.
 
+The SSE encoder queues pulls and encodes the next interruptible payload
+directly into one frame. Return wakes a blocked read and closes its input.
+Multipart retains its boundary generator. The [performance comparison](../docs/support/core-performance-second-pass.md#isolated-sse-encoder)
+records why the change is isolated to response framing.
+
 ## Verification and completion
 
 - `pnpm run verify:specs` checks the mixed-delivery model and isolated
