@@ -219,6 +219,25 @@ Argument coercion, planning and dispatch are part of the remaining
 execution stage. Use uninstrumented paired throughput for decisions.
 See the [stage and trial measurements](../docs/support/direct-pipeline-performance.md).
 
+## Wide response pipeline sweep
+
+Set `GQQQL_PIPELINE_BASELINE` to a built baseline checkout to include
+the baseline gqqql pipeline in the same run as the candidate and the
+GraphQL.js 17 control. Each pipeline independently parses, validates,
+executes and serializes. All three must produce the authored bytes
+before timing. Run the processes serially.
+
+```sh
+GQQQL_PIPELINE_BASELINE="$baseline" GQQQL_MEASURE_MS=310 pnpm --filter ./bench run bench:measure pipeline pipeline.json ' / (gqqql|baseline gqqql|graphql-js 17) pipeline$'
+GQQQL_FEATURE_PROFILE_REFERENCE="$baseline" pnpm --filter ./bench run bench:measure feature-profiles profiles.json
+```
+
+`GQQQL_FEATURE_PROFILE_REFERENCE` pairs corresponding profiles from
+the two runtime builds, including all eight settings combinations,
+actual fragment-argument pipelines, and staged-delivery workloads.
+`GQQQL_PROFILE_BASELINE` remains available for the pre-profile API
+comparison in LLP 0017.
+
 ## LLP 0016 Fetch runner
 
 [The Fetch benchmark](../bench/runner.bench.ts) compares `createRunner` with

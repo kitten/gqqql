@@ -225,6 +225,30 @@ metadata without adopting a second signature. Property-only resolution
 already skips the field view entirely.
 [View construction measurements](../docs/support/direct-pipeline-performance.md#resolver-view-construction).
 
+## Wide response dispatch
+
+Per-object dispatch consumes the ready records of a field group directly.
+It checks liveness before argument preparation and again as it visits each
+record. Only an actual batch resolver needs aligned position and parent
+arrays. A per-object field view installs its path and signal methods by
+direct assignment after defining its shared signal accessor. Views retain
+their own keys, property order and position bindings.
+
+Build child response records by setting the prototype of an empty object
+to null. V8 keeps a fast property layout for repeated record shapes.
+Keep the dictionary allocation for the engine root, including stream
+item engines that store only one slot. Writes
+still treat aliases such as `__proto__` as ordinary own keys, and
+serialization still uses the complete response object.
+
+List completion selects a concrete-object or primitive-leaf loop for
+arrays when the immediate item type permits it. Those loops use the
+array's iterator and close it on early exit. Complex values retain
+thenable and lazy completion, and concrete objects still join the
+breadth queue. Null propagation and error paths remain per position.
+Performance decided these changes. The [paired pipeline sweep](0013-benchmark-harness.guide.md#wide-response-pipeline-sweep)
+records the comparison and feature controls.
+
 ## Extent of breadth in execution
 
 | Stage | Current grouping | Per-position work |
