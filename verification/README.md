@@ -12,8 +12,7 @@ passes.
   report also checks production kind and names directly against every syntax
   vector.
 - introspect and custom-directives require the September 2026 profile. The
-  adapter projects the package's introspection views through the requested
-  selections. LLP 0009 supplies the general executor.
+  adapter sends queries through the native executor (LLP 0009).
 - validate runs all default document validation rules against the kit's SDL
   schemas and combined documents. The report records the kit's unspecified
   readings, documented in LLP 0008.

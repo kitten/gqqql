@@ -107,8 +107,8 @@ leaves scalar-specific coercion to the implementation.
 ## Introspection and coordinates
 
 The schema model supplies lazy field views for introspection. The adapter
-projects those views through introspection selections until LLP 0009 provides
-execution. Ordered schema entries drive the returned lists. The types list
+uses the native executor (LLP 0009) to resolve introspection queries through
+those views. Ordered schema entries drive the returned lists. The types list
 and named lookup omit unreferenced built-in scalars. Reconstruction from
 introspection carries fields, roots, wrapped types, defaults, and the
 built-in metadata the response exposes.

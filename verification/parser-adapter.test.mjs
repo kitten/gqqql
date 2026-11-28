@@ -92,7 +92,7 @@ it('limits strict report waivers to the two execution location checks', () => {
     .toBe(false);
 });
 
-it('projects the §4 User lookup through schema introspection metadata', () => {
+it('executes the §4 User lookup through schema introspection metadata', () => {
   const { response } = answer({
     type: 'introspect',
     id: 2,
