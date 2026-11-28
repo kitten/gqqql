@@ -51,15 +51,23 @@ function wideDocument(width) {
 
 function fragmentDocument(width) {
   const keys = Array.from({ length: width }, (_, i) => 'part' + i);
+  const rows = [];
+  for (let start = 0; start < keys.length; start += 64) {
+    const batch = keys.slice(start, start + 64);
+    const name = 'row' + rows.length;
+    const selection = name + ': row { ' + batch.map(key => '...' + key).join(' ') + ' }';
+    const result = { id: 'r1', ...Object.fromEntries(batch.map(key => [key, 17])) };
+    rows.push({ name, selection, result });
+  }
   return {
     name: 'fragment fan-out ' + width,
     sdl: 'type Query { row: Row! } type Row { id: ID! value: Int! }',
-    query: '{ row { ' + keys.map(key => '...' + key).join(' ') + ' } }\n' +
+    query: '{ ' + rows.map(row => row.selection).join('\n') + ' }\n' +
       keys.map(key => 'fragment ' + key + ' on Row { ...identity ' + key + ': value }').join('\n') +
       '\nfragment identity on Row { id }',
     root: { row: { id: 'r1', value: 17 } },
     resolvers: {},
-    expected: { row: { id: 'r1', ...Object.fromEntries(keys.map(key => [key, 17])) } },
+    expected: Object.fromEntries(rows.map(row => [row.name, row.result])),
   };
 }
 
