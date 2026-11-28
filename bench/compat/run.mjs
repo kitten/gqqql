@@ -92,13 +92,18 @@ const types = mode === 'shim' ? run('pnpm', [
 ], root) : 0;
 const probes = run(process.execPath, ['--experimental-import-meta-resolve', 'probe.mjs', mode]);
 const benchEnvironment = { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1', GQQQL_BENCH_SHIM: mode === 'shim' ? '1' : '0' };
+const phase = process.env.GQQQL_BENCH_COMPAT_PHASE ?? 'runner';
+const measurementPath = process.env.GQQQL_BENCH_COMPAT_MEASURE;
+const measurement = measurementPath ? run(process.execPath, [
+  'bench/measure.mjs', phase, resolve(measurementPath),
+], fixture, benchEnvironment) : 0;
 const profilePath = process.env.GQQQL_BENCH_COMPAT_PROFILE;
 const profile = profilePath ? run(process.execPath, [
-  '--expose-gc', 'bench/profile.mjs', process.env.GQQQL_BENCH_COMPAT_PHASE ?? 'runner', resolve(profilePath),
+  '--expose-gc', 'bench/profile.mjs', phase, resolve(profilePath),
 ], fixture, benchEnvironment) : 0;
 const yoga = run('pnpm', [
   'exec', 'vitest', 'bench', '--run', '--no-file-parallelism',
   '--config', 'bench/vitest.record.config.ts', 'runner.bench.ts',
 ], fixture, benchEnvironment);
 
-process.exitCode = types || probes || profile || yoga;
+process.exitCode = types || probes || measurement || profile || yoga;
