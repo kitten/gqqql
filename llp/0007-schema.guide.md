@@ -208,6 +208,36 @@ build cost is smaller than the time saved by about one or two requests.
 The extra allocation was about 1%. The index follows abstract membership
 and is independent of optional features.
 
+### Resolved input reference trials
+
+The first input trial indexed schema-owned type references for arguments,
+directives and nested input fields. The 135-type directive pipeline gained
+5.6% all off and 4.2% all on. The 15-type pipeline gained 5.9% and 4.8%.
+In the 135-type build, all-off throughput changed from 1,110 to 1,095
+builds/s and sampled allocation from 1,862,171 to 1,904,318 bytes/build.
+The all-on results were 1,113 → 1,089 builds/s and
+1,825,665 → 1,870,782 bytes/build. The off profile did not index the
+references of disabled directives.
+
+The first trial used a global weak map keyed by type reference whose
+value held the schema type map. Shared built-in references may outlive
+the schemas that use them and keep that type map reachable. The follow-up
+owned the index by schema type-map identity. Shared references then
+cannot retain a discarded schema, and schema extensions get separate
+indexes. It used six 300 ms laps per build against the interpreter with
+wide membership indexing.
+
+| Scale profile | Request ops/s | Cold builds/s | Sampled bytes/build |
+|---|---:|---:|---:|
+| All off | 1,586 (1,467–1,712) → 1,597 (1,392–1,781) | 939 → 921 | 1,890,218 → 1,917,912 |
+| All on | 1,532 (1,428–1,658) → 1,549 (1,339–1,711) | 931 → 924 | 1,858,826 → 1,895,182 |
+
+Keep name-based input resolution. The schema-owned variant improved
+validation-only medians by 4.7–6.9%, with overlapping ranges. The
+whole-pipeline gain shrank to 0.7–1.2% and the build still allocated
+more. Correctness eliminated the first ownership model. Performance
+decided against paying for the follow-up index.
+
 ## Verification and completion
 
 Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
