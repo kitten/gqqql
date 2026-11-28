@@ -47,6 +47,13 @@ implementations, off by default.
   cache showed insufficient gains on the
   [validation workloads](../docs/support/parser-validation-performance.md#validation).
 
+A response key stores a single occurrence until there is a collision.
+Within one validation pass, scopes containing only the same ordered named
+spreads share their collected groups. Pair memoization still distinguishes
+full and shape-only checks, including conflicts across child scopes.
+The [field merging measurements](../docs/support/interpreted-hotspots.md#validation-field-merging)
+record the allocation and throughput gains.
+
 ## Validation API
 
 `validate(schema, document, { rules, maxErrors })` accepts a parsed document.
