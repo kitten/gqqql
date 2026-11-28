@@ -510,6 +510,9 @@ importers:
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../packages/query-parser
+      '@gqqql/response':
+        specifier: workspace:*
+        version: link:../packages/response
       '@gqqql/schema':
         specifier: workspace:*
         version: link:../packages/schema

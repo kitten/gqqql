@@ -8,14 +8,15 @@
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "0.1.0",
-    "tla-ts": "0.0.10",
     "@gqqql/ast": "workspace:*",
-    "@gqqql/query-parser": "workspace:*",
-    "vitest": "4.1.12",
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
+    "@gqqql/query-parser": "workspace:*",
+    "@gqqql/response": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
-    "@gqqql/validation": "workspace:*"
+    "@gqqql/validation": "workspace:*",
+    "tla-ts": "0.0.10",
+    "vitest": "4.1.12"
   }
 }
