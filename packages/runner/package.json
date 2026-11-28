@@ -30,6 +30,17 @@
         "types": "./dist/node.d.cts",
         "default": "./dist/node.cjs"
       }
+    },
+    "./websocket": {
+      "source": "./src/websocket.ts",
+      "import": {
+        "types": "./dist/websocket.d.ts",
+        "default": "./dist/websocket.js"
+      },
+      "require": {
+        "types": "./dist/websocket.d.cts",
+        "default": "./dist/websocket.cjs"
+      }
     }
   },
   "files": [
@@ -53,8 +64,10 @@
   },
   "devDependencies": {
     "@gqqql/schema-parser": "workspace:*",
+    "@types/ws": "8.18.2",
     "@urql/core": "6.0.3",
     "vitest": "4.1.12",
-    "wonka": "6.3.6"
+    "wonka": "6.3.6",
+    "ws": "8.23.0"
   }
 }

@@ -1,0 +1,163 @@
+// @ref LLP 0016#websocket-adapter
+import { once, on } from 'node:events';
+import { createServer } from 'node:http';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { expect, test, vi } from 'vitest';
+import WebSocket, { WebSocketServer } from 'ws';
+import { createWebSocketHandler, graphqlTransportWs, type WebSocketOptions } from '../src/websocket';
+
+const schema = schemaFromSDL(parseSchema(`
+  type Query { greeting: String! values: [Int!]! }
+  type Mutation { closeBook: Int! }
+  type Subscription { number: Int! }
+`));
+
+async function withSocket(options: Omit<WebSocketOptions, 'schema'>, run: (client: WebSocket) => Promise<void>,
+  protocol: string = graphqlTransportWs) {
+  const attach = createWebSocketHandler({ schema, root: { greeting: 'héllo', values: [3, 4, 5] }, ...options });
+  const server = createServer();
+  const webSocketServer = new WebSocketServer({ server });
+  webSocketServer.on('connection', socket => {
+    const connection = attach({
+      protocol: socket.protocol,
+      send: text => new Promise<void>((resolve, reject) =>
+        socket.send(text, error => error ? reject(error) : resolve())),
+      close: (code, reason) => socket.close(code, reason),
+    });
+    socket.on('message', (bytes, binary) => { void connection.receive(binary ? '' : bytes.toString()); });
+    socket.once('close', connection.closed);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address() as { port: number };
+  const client = new WebSocket('ws://127.0.0.1:' + address.port + '/graphql', protocol);
+  try {
+    await once(client, 'open');
+    await run(client);
+  } finally {
+    client.terminate();
+    for (const socket of webSocketServer.clients) socket.terminate();
+    await new Promise<void>(resolve => webSocketServer.close(() => resolve()));
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}
+
+function wire(client: WebSocket) {
+  const messages = on(client, 'message');
+  return {
+    send(message: object) { client.send(JSON.stringify(message)); },
+    read: async () => {
+      const { value, done } = await messages.next();
+      expect(done).toBe(false);
+      return JSON.parse(value[0].toString());
+    },
+  };
+}
+
+test('acknowledges, echoes ping payload, executes requests and sends terminal errors', async () => {
+  let count = 0;
+  await withSocket({ resolvers: { 'Mutation.closeBook': () => ++count } }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'ping', payload: { stamp: 3 } });
+    expect(await read()).toEqual({ type: 'pong', payload: { stamp: 3 } });
+    send({ type: 'connection_init' });
+    expect(await read()).toEqual({ type: 'connection_ack' });
+    send({ type: 'subscribe', id: 'q', payload: { query: '{ greeting }' } });
+    expect(await read()).toEqual({ type: 'next', id: 'q', payload: { data: { greeting: 'héllo' } } });
+    expect(await read()).toEqual({ type: 'complete', id: 'q' });
+    send({ type: 'subscribe', id: 'q', payload: { query: 'mutation { closeBook }' } });
+    expect(await read()).toEqual({ type: 'next', id: 'q', payload: { data: { closeBook: 1 } } });
+    expect(await read()).toEqual({ type: 'complete', id: 'q' });
+    send({ type: 'subscribe', id: 'bad', payload: { query: '{ absent }' } });
+    expect(await read()).toMatchObject({ type: 'error', id: 'bad', payload: [{ message: expect.any(String) }] });
+    send({ type: 'ping' });
+    expect(await read()).toEqual({ type: 'pong' });
+  });
+});
+
+test('multiplexes subscriptions and cancels them on complete or disconnect', async () => {
+  const returned = vi.fn();
+  const aborted = vi.fn();
+  await withSocket({
+    subscribeResolvers: { 'Subscription.number': (_parent, _args, _context, field) => {
+      field.signal.addEventListener('abort', aborted);
+      let first = true;
+      let finish: (step: IteratorResult<{ number: number }>) => void;
+      return {
+        [Symbol.asyncIterator]() { return this; },
+        next() {
+          if (first) {
+            first = false;
+            return Promise.resolve({ done: false as const, value: { number: 42 } });
+          }
+          return new Promise<IteratorResult<{ number: number }>>(resolve => { finish = resolve; });
+        },
+        return() {
+          returned();
+          const end = { done: true as const, value: undefined };
+          finish?.(end);
+          return Promise.resolve(end);
+        },
+      };
+    } },
+  }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'connection_init' });
+    expect(await read()).toEqual({ type: 'connection_ack' });
+    for (const id of ['a', 'b']) send({ type: 'subscribe', id, payload: { query: 'subscription { number }' } });
+    const frames = [await read(), await read()];
+    expect(frames.map(frame => frame.id).sort()).toEqual(['a', 'b']);
+    for (const frame of frames) expect(frame).toMatchObject({ type: 'next', payload: { data: { number: 42 } } });
+    send({ type: 'complete', id: 'a' });
+    send({ type: 'complete', id: 'absent' });
+    send({ type: 'ping' });
+    expect(await read()).toEqual({ type: 'pong' });
+    await vi.waitFor(() => expect(returned).toHaveBeenCalledTimes(1));
+    const close = once(client, 'close');
+    client.close();
+    await close;
+    await vi.waitFor(() => expect(returned).toHaveBeenCalledTimes(2));
+    expect(aborted).toHaveBeenCalledTimes(2);
+  });
+});
+
+test('delivers incremental results before complete', async () => {
+  await withSocket({ incremental: true }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'connection_init' });
+    await read();
+    send({ type: 'subscribe', id: 's', payload: { query: '{ values @stream(initialCount: 1) }' } });
+    expect(await read()).toMatchObject({ type: 'next', id: 's', payload: { data: { values: [3] }, hasNext: true } });
+    const items: number[] = [];
+    for (;;) {
+      const frame = await read();
+      expect(frame.id).toBe('s');
+      expect(frame.type).toBe('next');
+      for (const patch of frame.payload.incremental ?? []) items.push(...patch.items);
+      if (!frame.payload.hasNext) break;
+    }
+    expect(items).toEqual([4, 5]);
+    expect(await read()).toEqual({ type: 'complete', id: 's' });
+  });
+});
+
+test.each([
+  { code: 4400, frames: ['?'] },
+  { code: 4401, frames: [{ type: 'subscribe', id: 'first', payload: { query: '{ greeting }' } }] },
+  { code: 4429, frames: [{ type: 'connection_init' }, { type: 'connection_init' }] },
+  { code: 4409, frames: [{ type: 'connection_init' }, ...Array.from({ length: 2 }, () =>
+    ({ type: 'subscribe', id: 'same', payload: { query: '{ greeting }' } }))] },
+  { code: 4408, frames: [] },
+  { code: 4406, frames: [], protocol: 'graphql-ws' },
+])('closes the socket with $code', async ({ code, frames, protocol }) => {
+  await withSocket({ connectionInitWaitTimeout: 150, resolvers: {
+    'Query.greeting': (_parent, _args, _context, field) => new Promise(resolve => {
+      field.signal.addEventListener('abort', () => resolve('canceled'), { once: true });
+    }),
+  } }, async client => {
+    const close = once(client, 'close');
+    for (const frame of frames) client.send(typeof frame === 'string' ? frame : JSON.stringify(frame));
+    expect((await close)[0]).toBe(code);
+  }, protocol);
+});

@@ -41,8 +41,8 @@ libraries (LLP 0011).
   SSE response per operation with `next` and `complete` events (decided
   2026-11-27, formerly Q36). The core yields event streams. Evidence:
   [transport notes](../docs/support/references/subscription-transports.md).
-- Later: WebSocket with graphql-ws's `graphql-transport-ws` sub-protocol. The
-  upgrade happens in the adapter layer. It is deferred, not dropped.
+- WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
+  an isolated adapter (Q36). See the proposed API below.
 
 ## Decisions
 
@@ -79,6 +79,26 @@ libraries (LLP 0011).
   custom status text, and cancels the producer on a disconnect. Hosts own
   endpoint routing, transport limits and request-level authorization. The
   runner never stores response data across requests.
+
+## WebSocket adapter
+
+Open for Phil: confirm the proposed `@gqqql/runner/websocket` subpath and
+`createWebSocketHandler(options)` name and shape. The implementation uses
+those names provisionally. A separate entry is recommended because the
+Fetch handler, Node HTTP adapter and SSE path can load and run without any
+WebSocket code. The adapter accepts sockets after the host handles the
+upgrade and negotiates `graphql-transport-ws`.
+
+The handler attaches to a socket with its selected protocol and send and
+close functions. The host forwards decoded text to `receive` and calls
+`closed` on disconnect. The host can supply connection context at attach
+time and owns access control, origin checks and transport limits.
+The adapter owns connection initialisation, ping/pong, operation IDs,
+result framing and cancellation. It supports query, mutation, subscription
+and flagged incremental delivery with the native executor. WebSocket
+configuration is independent of HTTP configuration. In particular, a host
+that requires HTTP trusted-document admission controls whether to expose
+the separate WebSocket endpoint.
 
 ## Not in scope
 

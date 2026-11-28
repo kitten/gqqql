@@ -1,0 +1,182 @@
+// @ref LLP 0016#websocket-adapter
+import { formatError, isSyntaxError } from '@gqqql/errors';
+import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
+import type { ExecutionRequest } from '@gqqql/execution';
+import { parse } from '@gqqql/query-parser';
+import { validateSchema } from '@gqqql/schema';
+
+export const graphqlTransportWs = 'graphql-transport-ws';
+
+/** The host owns the RFC 6455 upgrade and text-frame decoding. */
+export interface GraphQLWebSocket {
+  readonly protocol: string;
+  send(text: string): void | Promise<void>;
+  close(code: number, reason: string): void;
+}
+
+export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
+  'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
+  readonly connectionInitWaitTimeout?: number;
+  readonly incremental?: boolean;
+}
+
+export interface WebSocketConnection {
+  receive(message: string): Promise<void>;
+  closed(): void;
+}
+
+interface Operation {
+  readonly controller: AbortController;
+  iterator?: AsyncIterator<unknown>;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function createWebSocketHandler<Context = unknown>(options: WebSocketOptions<Context>) {
+  const issues = validateSchema(options.schema);
+  if (issues.length) throw new TypeError('Invalid GraphQL schema: ' + issues[0].message);
+  const timeout = options.connectionInitWaitTimeout ?? 3000;
+  if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
+    throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
+  }
+
+  return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
+    const active = new Map<string, Operation>();
+    let acknowledged = false;
+    let disconnected = false;
+
+    function cancel(operation: Operation) {
+      const iterator = operation.iterator;
+      operation.iterator = undefined;
+      operation.controller.abort();
+      if (iterator?.return) void Promise.resolve().then(() => iterator.return!()).catch(() => {});
+    }
+
+    function closed() {
+      if (disconnected) return;
+      disconnected = true;
+      clearTimeout(timer);
+      const operations = [...active.values()];
+      active.clear();
+      for (const operation of operations) cancel(operation);
+    }
+
+    function close(code: number, reason: string) {
+      if (disconnected) return;
+      closed();
+      socket.close(code, reason);
+    }
+
+    const timer = timeout > 0 ? setTimeout(() => close(4408, 'Connection initialisation timeout'), timeout) : undefined;
+    if (socket.protocol !== graphqlTransportWs) close(4406, 'Subprotocol not acceptable');
+
+    async function send(message: object) {
+      if (disconnected) return;
+      const text = JSON.stringify(message);
+      try {
+        await socket.send(text);
+      } catch {
+        close(1011, 'Unable to send GraphQL response');
+      }
+    }
+
+    async function run(id: string, payload: { query: string; operationName?: string | null; variables?: Record<string, unknown> | null },
+      operation: Operation) {
+      const current = () => active.get(id) === operation;
+      async function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
+        if (!current()) return;
+        active.delete(id);
+        await send(type === 'error' ? { type, id, payload: errors } : { type, id });
+      }
+
+      try {
+        const document = parse(payload.query);
+        const selected = getOperation(document, payload.operationName);
+        const request = {
+          ...options, document, context, operationName: payload.operationName,
+          variables: payload.variables ?? undefined, signal: operation.controller.signal, validate: true,
+        };
+        const result = await (selected.operation === 'subscription'
+          ? subscribe(request)
+          : options.incremental ? executeIncrementally(request) : execute(request));
+        if ('next' in result) {
+          operation.iterator = result;
+          if (!current()) {
+            cancel(operation);
+            return;
+          }
+          while (current()) {
+            const step = await result.next();
+            if (!current()) return;
+            if (step.done) {
+              operation.iterator = undefined;
+              break;
+            }
+            await send({ type: 'next', id, payload: step.value });
+          }
+        } else if (current()) {
+          if (!('data' in result)) {
+            await terminal('error', result.errors);
+            return;
+          }
+          await send({ type: 'next', id, payload: result });
+        }
+        await terminal('complete');
+      } catch (cause) {
+        if (isSyntaxError(cause) || isRequestProblem(cause)) {
+          await terminal('error', [formatError(cause)]);
+        } else if (current()) {
+          cancel(operation);
+          await terminal('error', [{ message: 'Unable to execute the GraphQL operation.' }]);
+        }
+      }
+    }
+
+    async function receive(text: string) {
+      if (disconnected) return;
+      let message: unknown;
+      try { message = JSON.parse(text); } catch { /* Close through the common validation path. */ }
+      if (!record(message)) return close(4400, 'Invalid message');
+
+      try {
+        const { type, id, payload } = message;
+        if (type === 'connection_init' || type === 'ping' || type === 'pong') {
+          if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
+          if (type === 'ping') return await send({ type: 'pong', ...(payload !== undefined && { payload }) });
+          if (type === 'pong') return;
+          if (acknowledged) return close(4429, 'Too many initialisation requests');
+          acknowledged = true;
+          clearTimeout(timer);
+          return await send({ type: 'connection_ack' });
+        }
+        if (typeof id !== 'string') return close(4400, 'Invalid operation ID');
+        if (type === 'complete') {
+          const operation = active.get(id);
+          if (operation) {
+            active.delete(id);
+            cancel(operation);
+          }
+          return;
+        }
+        if (type !== 'subscribe' || !record(payload) || typeof payload.query !== 'string' ||
+            (payload.operationName != null && typeof payload.operationName !== 'string') ||
+            (payload.variables != null && !record(payload.variables)) ||
+            (payload.extensions != null && !record(payload.extensions))) return close(4400, 'Invalid message');
+        if (!acknowledged) return close(4401, 'Unauthorized');
+        if (active.has(id)) return close(4409, 'Operation ID already subscribed');
+        const operation = { controller: new AbortController() };
+        active.set(id, operation);
+        void run(id, {
+          query: payload.query, operationName: payload.operationName as string | null | undefined,
+          variables: payload.variables as Record<string, unknown> | null | undefined,
+        }, operation).catch(() => close(1011, 'Unable to send GraphQL response'));
+      } catch {
+        close(1011, 'Unable to send GraphQL response');
+      }
+    }
+
+    return { receive, closed };
+  };
+}
