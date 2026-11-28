@@ -182,7 +182,7 @@ export function assertValidSDLExtension(document: DocumentNode, schema: GraphQLS
 }
 
 export function assertValidSchema(schema: GraphQLSchema): void {
-  const errors = validateSchema(schema);
+  const errors = validateNativeSchema(toNativeSchema(schema));
   if (errors.length) throw new GraphQLError(errors.map(error => error.message).join('\n\n'));
 }
 

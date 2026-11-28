@@ -1,9 +1,51 @@
 import { expect, test, vi } from 'vitest';
 import {
-  GraphQLError, GraphQLObjectType, Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
-  getOperationAST, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
+  GraphQLError, GraphQLID, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
+  Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
+  getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
 } from './index';
+
+test('serializes well-formed text at the shim boundary and keeps native scalar checks', () => {
+  for (const scalar of [GraphQLString, GraphQLID]) {
+    expect(scalar.serialize('hello 🚀')).toBe('hello 🚀');
+    expect(() => scalar.serialize('\ud800')).toThrow(/Expected a result value/);
+  }
+  expect(GraphQLID.serialize(42)).toBe('42');
+});
+
+test('reuses owned variable plans while keeping request inputs and editable definitions independent', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const parsed = parse('query Read($limit: Int = 1) { value }');
+  const definitions = getOperationAST(parsed)!.variableDefinitions!;
+  const inputs = { limit: 5 };
+  const first = getVariableValues(schema, definitions, inputs).variableValues!;
+  inputs.limit = 7;
+  const second = getVariableValues(schema, definitions, inputs).variableValues!;
+  expect(first.coerced.limit).toBe(5);
+  expect(first.sources.limit.value).toBe(5);
+  expect(second.coerced.limit).toBe(7);
+  expect(second.sources.limit.value).toBe(7);
+
+  const editable = getOperationAST(structuredClone(parsed))!.variableDefinitions!;
+  expect(getVariableValues(schema, editable, {}).variableValues?.coerced.limit).toBe(1);
+  const defaultValue = editable[0].defaultValue as { value: string };
+  defaultValue.value = '2';
+  expect(getVariableValues(schema, editable, {}).variableValues?.coerced.limit).toBe(2);
+});
+
+test('re-evaluates custom scalar defaults through the current coercion hook', () => {
+  const scalar = new GraphQLScalarType({ name: 'Custom', parseLiteral: () => 'first' });
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({ name: 'Query', fields: { value: { type: GraphQLString } } }),
+    types: [scalar],
+  });
+  const document = parse('query Read($input: Custom = "default") { value }');
+  const nodes = getOperationAST(document)!.variableDefinitions!;
+  expect(getVariableValues(schema, nodes, {}).variableValues?.coerced.input).toBe('first');
+  scalar.parseLiteral = () => 'second';
+  expect(getVariableValues(schema, nodes, {}).variableValues?.coerced.input).toBe('second');
+});
 
 test('retains concrete ancestor types through streamed items and nested deferred fields', async () => {
   const schema = buildSchema(`

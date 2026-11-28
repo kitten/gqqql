@@ -5,6 +5,7 @@ import { toNativeNode } from '../language/index';
 import { DirectiveLocation, GraphQLDirective, GraphQLNonNull, GraphQLScalarType, isScalarType } from './types';
 
 const schema = schemaFromConfig({ types: [] });
+const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
 
 function result(coercion: CoercionResult): any {
   if (!coercion.ok) throw new TypeError(coercion.error.message);
@@ -16,9 +17,12 @@ function scalar(name: string) {
   if (type?.kind !== Kind.ScalarType) throw new Error(`Missing specified scalar ${name}.`);
   const input = compileInputCoercion(schema, typeRef(name));
   const output = compileLeafResultCoercion(type);
+  const coerceOutputValue = typeof isWellFormed === 'function' && (name === 'String' || name === 'ID')
+    ? (value: unknown) => typeof value === 'string' && isWellFormed.call(value) ? value : result(output.coerce(value))
+    : (value: unknown) => result(output.coerce(value));
   return new GraphQLScalarType({
     name,
-    coerceOutputValue: value => result(output.coerce(value)),
+    coerceOutputValue,
     coerceInputValue: value => result(input.coerceInput(value)),
     coerceInputLiteral: node => result(input.coerceLiteral(toNativeNode(node) as import('@gqqql/ast').ConstValue)),
   });

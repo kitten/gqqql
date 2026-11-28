@@ -59,6 +59,21 @@ describe('AST compatibility', () => {
     expect(getOperationAST(parse('query A {} query B {}'), 'B')?.name?.value).toBe('B');
   });
 
+  it('indexes owned operation views while observing edits to external documents', () => {
+    const document = parse('query A { one } query A { two } query B { three }');
+    expect(getOperationAST(document)).toBeNull();
+    expect(getOperationAST(document, 'A')).toBe(document.definitions[0]);
+    expect(getOperationAST(document, 'B')).toBe(document.definitions[2]);
+    expect(getOperationAST(document, 'unknown')).toBeNull();
+    const original = parse('query Old { one }');
+    const editable = structuredClone(original);
+    const name = getOperationAST(editable)!.name as { value: string };
+    name.value = 'New';
+    expect(getOperationAST(editable, 'Old')).toBeNull();
+    expect(getOperationAST(editable, 'New')).toBe(editable.definitions[0]);
+    expect(getOperationAST(original, 'Old')).toBe(original.definitions[0]);
+  });
+
   it('round-trips mixed documents, including SDL definition and extension variants', () => {
     const native = parseDocument(`
       "description" schema @tag { query: Query }

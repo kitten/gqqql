@@ -1,9 +1,9 @@
 import { EMPTY, Kind as NativeKind } from '@gqqql/ast';
 import type {
   ConstValue, Document, ExecutableDefinition, Node, SchemaCoordinate, SchemaDocument,
-  TypeRef, TypeSystemDefinition, Value,
+  TypeRef, TypeSystemDefinition, Value, VariableDefinition as NativeVariable,
 } from '@gqqql/ast';
-import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, TypeNode, ValueNode } from './ast';
+import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, TypeNode, ValueNode, VariableDefinitionNode } from './ast';
 import { Kind } from './kinds';
 
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
@@ -110,6 +110,11 @@ export function isNode(value: unknown): value is ASTNode {
 const nativeByView = new WeakMap<ASTNode, Node>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
+const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
+
+export function nativeVariableDefinitions(nodes: readonly VariableDefinitionNode[]): readonly NativeVariable[] | undefined {
+  return nativeVariableLists.get(nodes);
+}
 
 function defineLazy(target: object, key: string | number, compute: () => unknown): void {
   let pending: (() => unknown) | undefined = compute;
@@ -194,7 +199,13 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
     const stored = source[nativeKey];
     const field = Array.isArray(stored) && !stored.length && isOptionalList(kind, key) ? undefined : stored;
     if (lazy && shape !== 'scalar' && field != null) {
-      defineLazy(node, key, () => fromField(field, shape, true));
+      defineLazy(node, key, () => {
+        const value = fromField(field, shape, true);
+        if (key === 'variableDefinitions') {
+          nativeVariableLists.set(value as readonly VariableDefinitionNode[], field as readonly NativeVariable[]);
+        }
+        return value;
+      });
     } else {
       node[key] = fromField(field, shape, false);
     }
@@ -266,9 +277,14 @@ export function fromNativeDocument(native: NativeDocument | SchemaDocument): Doc
   return fromNative(native, false) as DocumentNode;
 }
 
-export function toNativeDocument(document: DocumentNode): NativeDocument {
+export function nativeDocumentView(document: DocumentNode): NativeDocument | undefined {
   const original = nativeByView.get(document);
   if (original?.kind === NativeKind.Document) return original;
+}
+
+export function toNativeDocument(document: DocumentNode): NativeDocument {
+  const original = nativeDocumentView(document);
+  if (original) return original;
   return {
     kind: NativeKind.Document,
     definitions: document.definitions.map(toNativeNode) as NativeDocument['definitions'],

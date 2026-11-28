@@ -1,7 +1,9 @@
-import type { VariableDefinition as NativeVariable } from '@gqqql/ast';
-import { compileVariableCoercion } from '@gqqql/values';
+import { Kind as NativeKind, type VariableDefinition as NativeVariable } from '@gqqql/ast';
+import { compileVariableCoercion, type VariableCoercionPlan } from '@gqqql/values';
 import { GraphQLError, fromErrorRecord } from './error';
 import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
+import { nativeVariableDefinitions } from './language/conversion';
+import { specifiedScalars } from './schema/builtins';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType,
   isInputType, scalarHooks, toNativeSchema,
@@ -125,13 +127,35 @@ type VariableResult =
   { readonly variableValues: VariableValues; readonly errors?: never } |
   { readonly variableValues?: never; readonly errors: readonly GraphQLError[] };
 
+const variablePlans = new WeakMap<GraphQLSchema, WeakMap<readonly NativeVariable[], VariableCoercionPlan>>();
+
+function variablePlan(schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[]): VariableCoercionPlan {
+  const owned = nativeVariableDefinitions(nodes);
+  let plans = owned && variablePlans.get(schema);
+  const existing = owned && plans?.get(owned);
+  if (existing) return existing;
+
+  const definitions = owned ?? nodes.map(node => toNativeNode(node) as NativeVariable);
+  const result = compileVariableCoercion(toNativeSchema(schema), definitions, { scalars: scalarHooks(schema) });
+  // A compiled plan retains coerced defaults. Custom coercion can change
+  // between calls, so only cache plans for specified scalar types.
+  if (owned && owned.every(definition => {
+    let type = definition.type;
+    while (type.kind !== NativeKind.NamedType) type = type.type;
+    return specifiedScalars.has(type.name);
+  })) {
+    if (!plans) variablePlans.set(schema, plans = new WeakMap());
+    plans.set(owned, result);
+  }
+  return result;
+}
+
 export function getVariableValues(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap,
   _options?: { maxErrors?: number; hideSuggestions?: boolean },
 ): VariableResult {
-  const native = toNativeSchema(schema);
-  const definitions = nodes.map(node => toNativeNode(node) as NativeVariable);
-  const result = compileVariableCoercion(native, definitions, { scalars: scalarHooks(schema) }).coerce(inputs);
+  if (!nodes.length) return { variableValues: { sources: Object.create(null), coerced: Object.create(null) } };
+  const result = variablePlan(schema, nodes).coerce(inputs);
   if (!result.ok) return { errors: [fromErrorRecord(result.error)] };
   const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
   const coerced = Object.create(null) as Record<string, unknown>;
@@ -154,10 +178,14 @@ export function getArgumentValues(
 ): Record<string, unknown> {
   const variables = variableValues && 'sources' in variableValues && 'coerced' in variableValues
     ? variableValues.coerced as ObjMap : variableValues;
-  const supplied = new Map(node.arguments?.map(arg => [arg.name.value, arg.value]));
+  const arguments_ = node.arguments;
+  const single = arguments_?.length === 1 ? arguments_[0] : undefined;
+  const singleName = single?.name.value;
+  const singleValue = single?.value;
+  const supplied = arguments_ && arguments_.length > 1 ? new Map(arguments_.map(arg => [arg.name.value, arg.value])) : undefined;
   const args = Object.create(null) as Record<string, unknown>;
   for (const argument of definition.args as readonly GraphQLArgument[]) {
-    const value = supplied.get(argument.name);
+    const value = singleName === argument.name ? singleValue : supplied?.get(argument.name);
     const missing = value === undefined || (value.kind === 'Variable' && own(variables, value.name.value) === undefined);
     if (missing) {
       if (argument.defaultValue !== undefined) args[argument.name] = argument.defaultValue;
