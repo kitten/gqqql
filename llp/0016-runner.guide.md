@@ -227,6 +227,97 @@ the current buffered writer and its generated framing. The
 small-request gains did not separate from the controls, and the
 large-body allocation increased. Performance decides.
 
+## Document cache comparison
+
+The [deterministic cache fixture](../bench/runner-cache-mix.mjs) uses
+named client documents with scalar, variable-driven and fragment-based
+projections. The stable mix revisits 96 documents. The rollout mix
+retains a common catalog across four release windows and changes each
+window's secondary catalog. The long tail combines 64 popular documents
+with a wider recurring catalog. The latter two mixes introduce new
+one-off documents on every pass. These are synthetic traffic models.
+
+The Fastify 5.12.8 Content-Type and content-type parser caches each use
+FIFO/100. They cache parsed header values and parser dispatch respectively.
+Mercurius 16.13.0 uses a Map-based LRU for successfully validated query
+documents and a separate cache for validation failures. Each defaults to
+1,024 entries and a total key budget of 1,048,576 UTF-16 code units.
+The budget counts source text and does not measure heap retention. A hit
+deletes and reinserts the Map entry. Insertion computes the key weight,
+stores a wrapper and evicts until both limits hold. The valid-document
+fixture stays within the text budget, so the upstream cache reproduces
+the count-only LRU hit counts.
+
+| Mix | FIFO/256 | LRU/256 | FIFO/1024 | LRU/1024 |
+|---|---:|---:|---:|---:|
+| Stable | 4000 / 4096 | 4000 / 4096 | 4000 / 4096 | 4000 / 4096 |
+| Rollout | 2615 / 2632 | 2888 / 2962 | 3072 / 3717 | 3072 / 3849 |
+| Long tail | 1948 / 1984 | 2304 / 2372 | 2607 / 2716 | 2676 / 2933 |
+
+Each cell gives hits from an empty cache, then hits after one full pass.
+Each pass has 4,096 requests. A larger cache and recency both reduce
+misses in these traces. At 256 entries, recency eliminates 330 rollout
+misses and 388 long-tail misses on the second pass. The stable mix
+isolates the cost of refreshing entries when every measured lookup hits.
+Use the full runner's default mode across builds for the native
+comparison. The injected policies let one build screen the full
+policy and capacity matrix. The Mercurius HTTP cases also include
+framework, GraphQL engine and response costs.
+
+[The driver](../bench/runner-cache.mjs) checks authored response bytes
+on both HTTP stacks and replays the exact operation order over one
+keep-alive connection. The cache-only cases use a shared sentinel
+payload to isolate lookup, refresh, insertion and eviction. The
+retained mode reports post-GC heap growth with the server alive after
+two verified passes. Compare with each stack's own cache-off control
+in fresh processes to account for heap growth outside the cache.
+
+```sh
+pnpm run build
+pnpm --filter ./bench run compat baseline --prepare-mercurius
+# Set fixture to the printed compatibility fixture path.
+pnpm exec node bench/runner-cache.mjs simulate "$fixture"
+pnpm exec node bench/runner-cache.mjs preflight "$fixture"
+pnpm exec node --expose-gc bench/runner-cache.mjs retained "$fixture" long-tail runner-default
+pnpm exec node bench/runner-cache.mjs measure "$fixture" stable cache-fifo-256
+pnpm exec node bench/runner-cache.mjs measure "$fixture" rollout runner-default
+pnpm exec node bench/runner-cache.mjs measure "$fixture" rollout mercurius-default
+```
+
+Native baseline and candidate replayed five measured passes per
+process in ABBA order on Node 22.23.5, with the same trace hashes.
+The other HTTP policies ran five passes each as capacity controls.
+All figures are serial loopback requests per second.
+
+| Mix | Native FIFO/256 (range) | Native LRU/256 (range) | Runner FIFO/1024 | Runner LRU/1024 | Stock Mercurius LRU/1024 |
+|---|---:|---:|---:|---:|---:|
+| Stable | 17,526 (15,918–17,753) | 17,527 (16,341–17,671) | — | — | — |
+| Rollout | 15,188 (13,649–15,820) | 15,512 (13,960–16,185) | 15,927 | 16,588 | 14,768 |
+| Long tail | 14,879 (13,287–15,198) | 15,363 (12,738–15,756) | 15,400 | 15,255 | 11,633 |
+
+The cache-only rollout rate fell from 18.47 to 15.04 million
+lookups per second when refreshing hits. The long-tail rate fell
+from 13.97 to 12.74 million. In the full runner, the extra hits
+offset those costs, but the 2.1% rollout and 3.3% long-tail gains
+overlapped the baseline ranges. Stable was flat.
+
+On the long-tail trace, median post-GC heap growth above each
+stack's cache-off control was 1.58 MB for native FIFO/256,
+7.14 MB for runner FIFO/1024, 7.15 MB for runner LRU/1024,
+and 7.86 MB for stock Mercurius LRU/1024. The independent
+256-entry replay measured 1.51 MB for FIFO and 1.22 MB for
+LRU with overlapping ranges. These deltas include retained
+documents, validation and execution plans and other effects of
+cache hits. The Mercurius throughput comparison also includes
+its framework and engine.
+
+Keep FIFO/256 as the runner default. Recency saved misses in the
+synthetic traces but did not establish a repeatable full-request
+win. Quadrupling capacity gained more on rollout at the expense
+of substantially more retained heap. Hosts already supply a
+custom cache when their document mix warrants it. Performance
+decides.
+
 ## WebSocket adapter
 
 Open question Q41 asks Phil to confirm the proposed `@gqqql/runner/websocket` subpath and
