@@ -7,7 +7,7 @@ import { commentIssues, markdownIssues } from './check-documentation.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LLP_DIR = join(ROOT, 'llp');
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', 'llp']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs']);
 const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.tla', '.cfg', '.json', '.yaml', '.yml', '.sh']);
 const REFERENCE_CHECKERS = new Set(['scripts/check-llp-refs.mjs', 'scripts/check-documentation.mjs']);
@@ -92,7 +92,7 @@ function* scanFiles(dir) {
     const path = join(dir, name);
     const stat = statSync(path);
     if (stat.isDirectory()) {
-      if (!SKIP_DIRS.has(name)) yield* scanFiles(path);
+      if (path !== LLP_DIR && !SKIP_DIRS.has(name)) yield* scanFiles(path);
     } else if ((TEXT_EXTENSIONS.has(extname(name)) || extname(name) === '.md')) {
       yield path;
     }
@@ -112,7 +112,7 @@ function main() {
       }
       continue;
     }
-    if (SOURCE_EXTENSIONS.has(extname(path)) && !rel.split('/').includes('tla')) {
+    if (SOURCE_EXTENSIONS.has(extname(path)) && !/^packages\/[^/]+\/tla\/[^/]+\.ts$/.test(rel)) {
       for (const { line } of commentIssues(rel, source)) {
         errors.push(`${rel}:${line}: use an LLP reference or a NOTE(@kitten) about non-obvious local intent`);
       }

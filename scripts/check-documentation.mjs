@@ -1,12 +1,12 @@
 import ts from 'typescript';
 
-const ruleHeading = /^\s{0,3}#{1,6}\s+(?:\p{L}+[ -]+){0,4}(?:rules|policy|exceptions|requirements|rationale|decisions)(?:\s|$)/iu;
+const ruleHeading = /^\s{0,3}#{1,6}\s+(?:\p{L}+[ -]+){0,4}(?:rules|policy|exceptions?|requirements|rationale|decisions?)(?:\s|$)/iu;
 const projectRule = /\b(?:gqqql|the (?:project|repository)|contributors|agents)\s+(?:must|shall|should|may only|never)\b/i;
-const instruction = /^\s*(?:[-*+]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:must|never|do not)\b|(?:tie-breaker|required exception|decision):)/i;
+const instruction = /^\s*(?:[-*+]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:must|never|do not)\b|(?:tie-breaker|(?:required )?exception|decision|rationale|policy):)/i;
 const notePolicy = /\b(?:must|shall|should|never|except(?:ion)?|unless|because|workaround)\b|\b(?:so that|in order to)\b/i;
 const note = /^NOTE\(@kitten\):\s+\S/;
 const reference = /^@ref\s+LLP\s+\d{4}(?:#[a-zA-Z0-9._-]+)?$/;
-const annotation = /^(?:@ts-(?:expect-error|ignore|nocheck)(?:\s|$)|@internal$|[@#]__PURE__$|\/\s*<reference\s)/;
+const annotation = /^(?:@ts-(?:expect-error|ignore|nocheck)$|@internal$|[@#]__PURE__$|\/\s*<reference\s)/;
 
 export function markdownIssues(text) {
   const issues = [];
@@ -34,7 +34,7 @@ export function markdownIssues(text) {
   return issues;
 }
 
-export function sourceComments(path, text) {
+function sourceComments(path, text) {
   const comments = new Map();
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false);
   function add(ranges) {

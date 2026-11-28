@@ -1,7 +1,7 @@
 # graphql.web
 
 Source: https://github.com/0no-co/graphql.web, read at `b0376b3` (2026-08-21).
-`@0no-co/graphql.web@1.3.4`, MIT. Role for gqqql: basis for `@gqqql/query-parser`
+`@0no-co/graphql.web@1.3.4`, MIT. Role for gqqql: parser source for `@gqqql/query-parser`
 and a reference for printer and visitor techniques.
 
 ## Facts

@@ -1,15 +1,8 @@
 # graphql-js compatibility surface (shim only)
 
-Snapshot taken 2026-11-27. Scope: what the `graphql-js` shim package must export
-so that libraries expecting `graphql` keep working. This file is the only place
-gqqql uses graphql-js as input; it says nothing about how gqqql works
-internally (see [requirements.md](../../llp/0000-boundaries.explainer.md#sources-of-correctness)).
-
-Decided 2026-11-27: the shim need not export everything listed here. It
-provides the exports of graphql-yoga (with envelop) and apollo-server first;
-other consumers' exports are added when those consumers are tried. Names
-not implemented are omitted, so imports fail at build time (LLP 0011). The
-full list stays as the map of what each consumer would need.
+Snapshot taken 2026-11-27. The table lists GraphQL.js 17.1.0 imports observed
+in the target consumers. [LLP 0011](../../llp/0011-graphql-js-shim.guide.md)
+specifies the compatibility surface.
 
 ## Method
 
@@ -51,8 +44,7 @@ yoga declares by module augmentation of `graphql`).
 
 graphql-web-lite keeps graphql's folder layout (`language/`, `execution/`,
 `type/`, `utilities/`, `validation/`, `error/`, `subscription/`) so deep
-imports resolve; the shim should do the same
-([references/graphql-web-lite.md](references/graphql-web-lite.md)).
+imports resolve. [graphql-web-lite reference](references/graphql-web-lite.md).
 
 ## Table
 

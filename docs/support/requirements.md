@@ -4,11 +4,8 @@ The historical planning input is indexed in [brief.md](brief.md).
 
 ## Repository references
 
-Every repository and URL the maintainer named, plus the ones this plan
-relies on, so none is lost during execution. "Read at" is the commit the
-notes were taken from; re-read at a newer commit and update the note before
-relying on changed code. The executing agent uses these to answer questions
-during implementation.
+The revisions in the table are the ones used in the reference notes.
+[LLP 0002](../../llp/0002-using-llp-in-gqqql.guide.md#references) governs references.
 
 | Repository / URL | Read at | Role: use for | Not for | Note |
 |---|---|---|---|---|
@@ -16,9 +13,9 @@ during implementation.
 | GraphQL spec, September 2026: https://spec.graphql.org/September2026/ | Edition (fetched 2026-11-27) | Published-edition reference; section numbering | — | [spec-sections.md](spec-sections.md) |
 | GraphQL over HTTP, Current Working Draft: https://http-spec.graphql.org/draft/ | Draft (fetched 2026-11-27) | Media types, GET/POST, status codes for `@gqqql/response` and the runner (LLP 0016); cite as `HTTP §N.N` | Subscriptions (out of its scope) | [http-spec-sections.md](http-spec-sections.md) |
 | GraphQL over HTTP persisted documents appendix, PR: https://github.com/graphql/graphql-over-http/pull/264 | `b47d9b3` (PR head; open, not merged) | Document identifier format for the later trusted-documents slot (LLP 0015) | Anything before LLP 0015 starts | [references/trusted-documents.md](references/trusted-documents.md) |
-| GraphQL RFCs: https://rfcs.graphql.org/rfcs/ | Snapshot 2026-11-27 | What to leave design room for; opt-in experimental features | Default behaviour (September 2026 decides) | [rfcs.md](rfcs.md) |
+| GraphQL RFCs: https://rfcs.graphql.org/rfcs/ | Snapshot 2026-11-27 | Proposal status snapshot | Default behaviour (September 2026 decides) | [rfcs.md](rfcs.md) |
 | linn: https://github.com/kitten/linn | `da88e09` | LLP structure, AGENTS.md, reference checker, root repository setup | Package setup (gql.tada) | [references/linn-llp-structure.md](references/linn-llp-structure.md) |
-| graphql-tla: https://github.com/JoviDeCroock/graphql-tla | `b74c41c` | Shared conformance oracle: kit, vectors, references, TLA+ layout; reuse, do not duplicate; gaps upstreamed with the maintainer's go-ahead | Local workarounds for its gaps | [references/graphql-tla.md](references/graphql-tla.md) |
+| graphql-tla: https://github.com/JoviDeCroock/graphql-tla | `b74c41c` | Shared conformance oracle: kit, vectors, references, TLA+ layout; kit comparison and known gaps | Local workarounds for its gaps | [references/graphql-tla.md](references/graphql-tla.md) |
 | graphql-query-rs (StellateHQ graphql-query): https://github.com/StellateHQ/graphql-query | `842f47a` | **Primary design source for internal shapes and performance principles**: AST, schema model, schema pointer, visitor flow, composed rules, folder, module structure. Originally authored by the maintainer. | — (it does not execute; execution comes from graphql-breadth-js) | [references/graphql-query.md](references/graphql-query.md) |
 | envelop (in graphql-yoga): https://github.com/graphql-hive/graphql-yoga/tree/main/packages/envelop | `graphql-hive/graphql-yoga@d450b6e` | Inspiration for package structure only (contracts, small core, single-purpose packages); otherwise relevant only for shim compatibility, since yoga runs on it | Runtime design: no engine package, hooks or orchestration in gqqql | [references/envelop.md](references/envelop.md) |
 | graphql-yoga: https://github.com/graphql-hive/graphql-yoga | `d450b6e` | First shim compatibility target (with envelop and apollo-server); end-to-end benchmark baseline; the model for gqqql's own runner (LLP 0016) in scope, not in design | Design of gqqql internals | [compat-surface.md](compat-surface.md), [references/envelop.md](references/envelop.md) |
@@ -46,9 +43,9 @@ The complete list of repositories, with pinned commits and roles, is in
 | graphql-tla | https://github.com/JoviDeCroock/graphql-tla | Verification: kit, references, spec/mutant layout | [references/graphql-tla.md](references/graphql-tla.md) |
 | graphql-query-rs | https://github.com/StellateHQ/graphql-query | Schema model, schema pointer, visitor flow, composed validation rules, module structure | [references/graphql-query.md](references/graphql-query.md) |
 | envelop | https://github.com/graphql-hive/graphql-yoga/tree/main/packages/envelop | Package-structure inspiration only (contract package, small core, single-purpose packages); otherwise shim compatibility | [references/envelop.md](references/envelop.md) |
-| graphql.web | https://github.com/0no-co/graphql.web | Query parser basis (copy for now), printer, visitor | [references/graphql-web.md](references/graphql-web.md) |
+| graphql.web | https://github.com/0no-co/graphql.web | Query parser, printer and visitor techniques | [references/graphql-web.md](references/graphql-web.md) |
 | graphql-breadth-js | https://github.com/gmac/graphql-breadth-js | The executor algorithm (confirmed) | [references/graphql-breadth.md](references/graphql-breadth.md) |
-| graphql-jit | https://github.com/zalando-incubator/graphql-jit | Optional ideas only; JIT stays optional | [references/graphql-jit.md](references/graphql-jit.md) |
+| graphql-jit | https://github.com/zalando-incubator/graphql-jit | Coercion, planning and compilation experiments | [references/graphql-jit.md](references/graphql-jit.md) |
 | graphql-web-lite | https://github.com/0no-co/graphql-web-lite | How to stand in for `graphql` and stay compatible | [references/graphql-web-lite.md](references/graphql-web-lite.md) |
 | graphql-yoga, apollo-server, graphql-tools, graphql-ws, graphql-http, mercurius | see [compat-surface.md](compat-surface.md) | The shim's compatibility surface | [compat-surface.md](compat-surface.md) |
 | graphcache | https://github.com/urql-graphql/urql/tree/main/exchanges/graphcache | Performance coding style | [references/graphcache.md](references/graphcache.md) |

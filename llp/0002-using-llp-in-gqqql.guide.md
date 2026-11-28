@@ -42,7 +42,8 @@ the GraphQL over HTTP draft as `HTTP §N.N`, resolved by
 [its index](../docs/support/http-spec-sections.md).
 External evidence lives in `docs/support/` and an LLP links to it. This
 keeps linn's rule (decided 2026-11-27, formerly Q3); spec text is not
-vendored into the repository.
+vendored into the repository. Date source snapshots, mark unverified claims,
+and refresh the note before relying on a newer revision.
 
 Run `pnpm run check:llp` to validate references.
 

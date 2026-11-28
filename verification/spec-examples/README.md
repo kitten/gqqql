@@ -15,8 +15,8 @@ pnpm run test:spec-examples
 
 Generation verifies the HTML hash, both block totals, unique anchors, and
 contiguous numbering. It compares the extracted inventory with the committed
-manifest. Use `--write-manifest` only when intentionally recording the inventory
-for a pinned source. Vitest verifies the local inventory and each fixture hash.
+manifest. Vitest verifies the local inventory and each fixture hash.
+[LLP 0004](../../llp/0004-conformance-and-verification.explainer.md#published-example-readings) describes updating the inventory.
 
 Each numbered section has its own test file. Call
 `specCases(section, assertions)` with assertions keyed by the

@@ -50,7 +50,7 @@ cache under the existing schema. The timing includes grouping, coercion
 setup and any new completion handlers. Parsing and schema construction
 are excluded so their cost cannot hide a first-execution difference.
 
-## Completion decision
+## Completion outcome
 
 Keep the existing completion path. The combined prototype gained a
 median 27.9% on synchronous batch workloads in the 12-shape screen,
@@ -163,7 +163,7 @@ execution and schema timing drivers. Set
 `GQQQL_INTERP_COLD_SCHEMA=1` for the first-use measurement or pass
 `schema` to the driver to repeat the schema-build comparison.
 
-## Singleton decision
+## Singleton outcome
 
 Keep the breadth queue. The adaptive slot sped up deep narrow 18 by
 6.7% warm and 7.6% with a fresh plan in the isolated sync per-object

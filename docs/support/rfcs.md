@@ -13,52 +13,50 @@ strict error paths #1073 and others).
 PR links are `https://github.com/graphql/graphql-spec/pull/<n>`; named
 documents are under `https://github.com/graphql/graphql-wg/tree/main/rfcs`.
 
-## Schema coordinates (adopted)
+## Schema coordinates
 
-gqqql adopts schema coordinates (decided 2026-11-27, Q38); their status is
-recorded here as a fact, not as a condition. The RFC document
+The RFC document
 https://github.com/graphql/graphql-wg/blob/main/rfcs/SchemaCoordinates.md
 (graphql-wg `2d4750a`) says it "has been merged
 (https://github.com/graphql/graphql-spec/pull/794) and is now part of the
 specification". It is Spec §2.14 "Schema Coordinates" (grammar in
 Appendix C.5) in both the September 2026 edition and the working draft,
 first released in September 2025 (per graphql-tla's `docs/kit/coordinate.md`).
-gqqql uses coordinates in place of `locations` on validation and execution
-errors, serialised as `extensions.coordinate` (Q39).
+[Error records](../../llp/0003-package-architecture.explainer.md#error-records).
 
 ## Draft tracking
 
 [LLP 0000](../../llp/0000-boundaries.explainer.md#spec-tracking) records gqqql’s draft-tracking policy.
 
-## Relevant RFCs and how the design accommodates them
+## Relevant RFCs
 
-| RFC | Stage | Affects | Design accommodation |
+| RFC | Stage | Subject | Governing LLP |
 |---|---|---|---|
-| [#1110](https://github.com/graphql/graphql-spec/pull/1110) Incremental Delivery (`@defer`/`@stream`) | 2 Draft | parser (directives only), validation, execution, response | Executor plans deferred/streamed work as first-class units; payload format `pending`/`incremental`/`completed`/`hasNext` (urql `mergeResultPatch` also reads the older `path`/`data`/`items` form). graphql-tla `Defer.tla`/`stream.ts` follow #1110 + graphql-js 17.1.0. See LLP 0010. |
-| [#1184](https://github.com/graphql/graphql-spec/pull/1184) Sibling errors should not be added after propagation | 2 Draft (next stage) | execution errors | The collector drops late errors at positions already nulled, as recorded in LLP 0009. The pinned oracle also models reporting those errors. |
-| [#1163](https://github.com/graphql/graphql-spec/pull/1163) Error behaviours (`onError: "NULL"` etc.) | 1 Proposal | execution, request | Error propagation as a strategy value in the execution plan, not hard-coded. graphql-tla has a `noPropagation` fixture and `errorPropagation` in its protocol. |
-| [#1081](https://github.com/graphql/graphql-spec/pull/1081) Fragment arguments / variables (also #1224, FragmentArguments) | 2 Draft | parser, AST, validation, execution | Parser option for fragment variable definitions and spread arguments; AST slots reserved; validation rules scoped per fragment. envelop has a `fragment-arguments` plugin that subclasses graphql-js's `Parser`, which is why the shim exposes a parser class. |
-| [#1058](https://github.com/graphql/graphql-spec/pull/1058) List coercion algorithm | 2 Draft | coercion | Coercion written as spec-shaped algorithms in one module so a rewrite of the algorithm maps 1:1. |
-| [#1179](https://github.com/graphql/graphql-spec/pull/1179) `CoerceInputValue()` | 1 Proposal | coercion | Same as above. |
-| [#1063](https://github.com/graphql/graphql-spec/pull/1063) Type system ordering | 2 Draft | schema, introspection | Preserve definition order everywhere (arrays plus name index), never re-sort. |
-| [#1177](https://github.com/graphql/graphql-spec/pull/1177) Meta-fields in ExecuteCollectedFields | 1 Proposal (next stage) | execution | `__typename`/`__schema`/`__type` resolved through the same field-plan path, not special-cased outside it. |
-| [#1228](https://github.com/graphql/graphql-spec/pull/1228), [#1229](https://github.com/graphql/graphql-spec/pull/1229) Empty object/interface/union types | 1 Proposal | schema validation | Schema validation rules are individually toggleable data, so a relaxed rule set is a one-line change. |
-| [#1059](https://github.com/graphql/graphql-spec/pull/1059) Strict and Legacy All Variable Usages Are Allowed | 1 Proposal | validation | Rule variants as separate rule implementations. |
-| [#1231](https://github.com/graphql/graphql-spec/pull/1231) Schema valid with deprecated elements removed | 1 Proposal | schema validation | As #1228. |
-| [#1208](https://github.com/graphql/graphql-spec/pull/1208) Service capabilities | 1 Proposal | introspection | Introspection built from a table of meta-types so new meta-fields are additive. |
-| [#1127](https://github.com/graphql/graphql-spec/pull/1127) `sourceStream` errors yield `{ errors }` | 1 Proposal | subscriptions | Subscription stream mapping in one place. |
-| [#509](https://github.com/graphql/graphql-spec/pull/509) Singular variables in list locations | 1 Proposal | validation | Rule variant. |
-| [#950](https://github.com/graphql/graphql-spec/pull/950), [#939](https://github.com/graphql/graphql-spec/pull/939) Unions of interfaces/unions | 1 Proposal | schema, possible-types | Possible-type sets computed once at schema build, not per query; changing the relation is local. |
-| [#997](https://github.com/graphql/graphql-spec/pull/997) `@deprecated` on objects | 1 Proposal | schema, introspection | Directive locations as data. |
-| [#1230](https://github.com/graphql/graphql-spec/pull/1230) `__schema(includeDeprecated:)` | 0 Strawman (next stage) | introspection | As #1208. |
-| [#1200](https://github.com/graphql/graphql-spec/pull/1200) Schema coordinate on errors | 0 Strawman (next stage); open, head `04e2431`, last updated 2025-11-14 | errors | Not adopted (Q39): gqqql puts coordinates in `extensions.coordinate` only and has no top-level `coordinate` entry, experimental or otherwise. |
-| [#1065](https://github.com/graphql/graphql-spec/pull/1065) SemanticNonNull, [#1165](https://github.com/graphql/graphql-spec/pull/1165) `@noPropagate`, SemanticNullability, wg#1410, wg#1700, wg#1394 | 0 Strawman | type system, execution | Null propagation boundary decided by a function of the field plan, not by `isNonNullType` checks scattered through the executor. |
-| [#1082](https://github.com/graphql/graphql-spec/pull/1082) String literal aliases | 0 Strawman | parser | Lexer token table kept small and explicit. |
-| OptInFeatures, FeatureDiscovery | 0 Strawman | everything | Same experimental-option mechanism as above. |
-| CompositeSchemas, [#1049](https://github.com/graphql/graphql-spec/pull/1049) SourceSchemaDocument/FullSchemaDocument, FullSchemas | 0 Strawman | schema-parser | Schema parser keeps directives and extensions as written, so composition layers can work on them. |
-| Struct, AnnotationStructs, MetadataStructs | 0 Strawman | type system | No action; note only. |
+| [#1110](https://github.com/graphql/graphql-spec/pull/1110) Incremental Delivery (`@defer`/`@stream`) | 2 Draft | parser (directives only), validation, execution, response | [LLP 0010](../../llp/0010-incremental-delivery.guide.md) |
+| [#1184](https://github.com/graphql/graphql-spec/pull/1184) Sibling errors should not be added after propagation | 2 Draft (next stage) | execution errors | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#1163](https://github.com/graphql/graphql-spec/pull/1163) Error behaviours (`onError: "NULL"` etc.) | 1 Proposal | execution, request | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#1081](https://github.com/graphql/graphql-spec/pull/1081) Fragment arguments / variables (also #1224, FragmentArguments) | 2 Draft | parser, AST, validation, execution | [LLP 0006](../../llp/0006-query-parser.guide.md) |
+| [#1058](https://github.com/graphql/graphql-spec/pull/1058) List coercion algorithm | 2 Draft | coercion | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#1179](https://github.com/graphql/graphql-spec/pull/1179) `CoerceInputValue()` | 1 Proposal | coercion | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#1063](https://github.com/graphql/graphql-spec/pull/1063) Type system ordering | 2 Draft | schema, introspection | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#1177](https://github.com/graphql/graphql-spec/pull/1177) Meta-fields in ExecuteCollectedFields | 1 Proposal (next stage) | execution | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#1228](https://github.com/graphql/graphql-spec/pull/1228), [#1229](https://github.com/graphql/graphql-spec/pull/1229) Empty object/interface/union types | 1 Proposal | schema validation | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#1059](https://github.com/graphql/graphql-spec/pull/1059) Strict and Legacy All Variable Usages Are Allowed | 1 Proposal | validation | [LLP 0008](../../llp/0008-validation.guide.md) |
+| [#1231](https://github.com/graphql/graphql-spec/pull/1231) Schema valid with deprecated elements removed | 1 Proposal | schema validation | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#1208](https://github.com/graphql/graphql-spec/pull/1208) Service capabilities | 1 Proposal | introspection | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#1127](https://github.com/graphql/graphql-spec/pull/1127) `sourceStream` errors yield `{ errors }` | 1 Proposal | subscriptions | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#509](https://github.com/graphql/graphql-spec/pull/509) Singular variables in list locations | 1 Proposal | validation | [LLP 0008](../../llp/0008-validation.guide.md) |
+| [#950](https://github.com/graphql/graphql-spec/pull/950), [#939](https://github.com/graphql/graphql-spec/pull/939) Unions of interfaces/unions | 1 Proposal | schema, possible-types | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#997](https://github.com/graphql/graphql-spec/pull/997) `@deprecated` on objects | 1 Proposal | schema, introspection | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#1230](https://github.com/graphql/graphql-spec/pull/1230) `__schema(includeDeprecated:)` | 0 Strawman (next stage) | introspection | [LLP 0007](../../llp/0007-schema.guide.md) |
+| [#1200](https://github.com/graphql/graphql-spec/pull/1200) Schema coordinate on errors | 0 Strawman (next stage); open, head `04e2431`, last updated 2025-11-14 | errors | [LLP 0003](../../llp/0003-package-architecture.explainer.md) |
+| [#1065](https://github.com/graphql/graphql-spec/pull/1065) SemanticNonNull, [#1165](https://github.com/graphql/graphql-spec/pull/1165) `@noPropagate`, SemanticNullability, wg#1410, wg#1700, wg#1394 | 0 Strawman | type system, execution | [LLP 0009](../../llp/0009-execution.guide.md) |
+| [#1082](https://github.com/graphql/graphql-spec/pull/1082) String literal aliases | 0 Strawman | parser | [LLP 0006](../../llp/0006-query-parser.guide.md) |
+| OptInFeatures, FeatureDiscovery | 0 Strawman | everything | [LLP 0000](../../llp/0000-boundaries.explainer.md) |
+| CompositeSchemas, [#1049](https://github.com/graphql/graphql-spec/pull/1049) SourceSchemaDocument/FullSchemaDocument, FullSchemas | 0 Strawman | schema-parser | [LLP 0007](../../llp/0007-schema.guide.md) |
+| Struct, AnnotationStructs, MetadataStructs | 0 Strawman | type system | — |
 
-Rejected and not to be implemented: Client Controlled Nullability (#895),
+The RFC index marks these proposals rejected: Client Controlled Nullability (#895),
 inputUnion (#395), and others listed as RFC X on the site.
 
 ## GraphQL over HTTP and related
