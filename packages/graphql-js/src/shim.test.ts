@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import {
-  GraphQLError, GraphQLID, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
+  GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
@@ -76,6 +76,43 @@ test('retains concrete ancestor types through streamed items and nested deferred
       prev: { key: index, typename: undefined, prev: { key: 'alias', typename: 'Query', prev: undefined } },
     });
   }
+});
+
+test('adapts enum values lazily across async stream pulls and keeps per-item errors', async () => {
+  const Color = new GraphQLEnumType({ name: 'Color', values: { RED: { value: 1 }, BLUE: { value: 2 } } });
+  const pulled = vi.fn();
+  const returned = vi.fn();
+  const Query = new GraphQLObjectType({
+    name: 'Query',
+    fields: { colors: {
+      type: new GraphQLList(Color),
+      async *resolve() {
+        try {
+          for (const color of [1, 3, 2]) {
+            pulled(color);
+            yield color;
+          }
+        } finally {
+          returned();
+        }
+      },
+    } },
+  });
+  const result = await experimentalExecuteIncrementally({
+    schema: new GraphQLSchema({ query: Query }),
+    document: parse('{ colors @stream(initialCount: 1) }'),
+  });
+  if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+  expect(result.initialResult).toMatchObject({ data: { colors: ['RED'] } });
+  expect(pulled).toHaveBeenCalledTimes(1);
+  const invalid = await result.subsequentResults.next();
+  expect(invalid).toMatchObject({
+    value: { incremental: [{ items: [null], errors: [{ path: ['colors', 1] }] }] },
+  });
+  expect(pulled).toHaveBeenCalledTimes(2);
+  await result.subsequentResults.return();
+  expect(returned).toHaveBeenCalledTimes(1);
+  expect(pulled).toHaveBeenCalledTimes(2);
 });
 
 test('resolves through wrappers with lazy field info and original request context', () => {

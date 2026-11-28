@@ -2,7 +2,7 @@
 import { Kind, type Field as NativeField } from '@gqqql/ast';
 import type { Schema } from '@gqqql/schema';
 import {
-  execute as executeNative, executeIncrementally as executeNativeIncrementally, openSubscription, subscribe as subscribeNative,
+  fieldFailure, execute as executeNative, executeIncrementally as executeNativeIncrementally, openSubscription, subscribe as subscribeNative,
   type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import { visit, VisitFlow } from '@gqqql/visitor';
@@ -152,11 +152,32 @@ function adaptedResult(type: GraphQLOutputType, value: unknown, context: unknown
     let itemType = type.ofType;
     while (itemType instanceof GraphQLList || itemType instanceof GraphQLNonNull) itemType = itemType.ofType;
     if (!(itemType instanceof GraphQLEnumType) && !(itemType instanceof GraphQLObjectType && itemType.isTypeOf)) return value;
-    return map(value, entries => {
-      if (entries !== null && typeof entries === 'object' && Symbol.iterator in entries) {
-        return Array.from(entries as Iterable<unknown>, entry => adaptedResult(type.ofType, entry, context, info));
+    const adaptItem = (entry: unknown) => {
+      try {
+        return adaptedResult(type.ofType, entry, context, info);
+      } catch (cause) {
+        return fieldFailure(cause);
       }
-      return entries;
+    };
+    return map(value, entries => {
+      if (entries === null || typeof entries !== 'object') return entries;
+      if (Symbol.asyncIterator in entries && typeof entries[Symbol.asyncIterator] === 'function') {
+        return {
+          [Symbol.asyncIterator]() {
+            const iterator = (entries as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+            return {
+              async next() {
+                const step = await iterator.next();
+                return step.done ? step : { done: false, value: adaptItem(step.value) };
+              },
+              async return() {
+                return await iterator.return?.() ?? { done: true, value: undefined };
+              },
+            } satisfies AsyncIterator<unknown>;
+          },
+        };
+      }
+      return Symbol.iterator in entries ? Array.from(entries as Iterable<unknown>, adaptItem) : entries;
     });
   }
   return value;
