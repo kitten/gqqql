@@ -123,8 +123,14 @@ describe('fragment argument profile', () => {
     const off = ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), resolvers, parseCache, validationCache });
     const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache, validationCache });
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
+    const cached = parseCache.get(query);
+    expect(cached).toBeDefined();
     expect((await off(post(query))).status).toBe(400);
+    expect(parseCache.get(query)).toBe(cached);
+    parseCache.clear();
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
+    expect(parseCache.get(query)).toBeDefined();
+    expect(parseCache.get(query)).not.toBe(cached);
   });
 });
 

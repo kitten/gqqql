@@ -1,5 +1,5 @@
 // @ref LLP 0016#shape
-import type { Document } from '@gqqql/ast';
+import { requiresFragmentArguments, type Document } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, plan, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, PromiseOrValue } from '@gqqql/execution';
@@ -44,7 +44,6 @@ const multipartOffer = { mediaType: multipart, parameters: { boundary }, explici
 const ordinaryOffers = [...jsonOffers, ...sseOffers];
 const incrementalOffers = [...ordinaryOffers, multipartOffer];
 const allow = 'GET, HEAD, POST';
-const fragmentParseCaches = new WeakMap<Map<string, Document>, Map<string, Document>>();
 
 type Representation = GraphQLMediaType | typeof sse | typeof multipart;
 
@@ -82,13 +81,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const incrementalSchema = active;
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, incrementalSchema, incremental, parseQuery);
-  let parseCache = options.parseCache ?? new Map<string, Document>();
-  if (profile?.fragmentArguments && options.parseCache) {
-    let scoped = fragmentParseCaches.get(options.parseCache);
-    if (!scoped) fragmentParseCaches.set(options.parseCache, scoped = new Map());
-    parseCache = scoped;
-  }
-  const ownParseCache = options.parseCache === undefined;
+  const hostParseCache = options.parseCache;
+  const parseCache = hostParseCache ?? new Map<string, Document>();
+  const ownParseCache = hostParseCache === undefined;
   const validationCache = options.validationCache ?? new WeakMap<Schema, WeakMap<Document, ValidationProfiles>>();
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
 
@@ -102,15 +97,23 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
   }
 
+  function cacheDocument(source: string, cache: Map<string, Document>): Document {
+    const document = parseQuery(source);
+    if (ownParseCache && cache.size >= 256) cache.delete(cache.keys().next().value!);
+    cache.set(source, document);
+    return document;
+  }
+
   function parseDocument(source: string): Document {
     if (!parseCache) return parseQuery(source);
     const cached = parseCache.get(source);
-    if (cached) return cached;
-    const document = parseQuery(source);
-    if (ownParseCache && parseCache.size >= 256) parseCache.delete(parseCache.keys().next().value!);
-    parseCache.set(source, document);
-    return document;
+    return cached ?? cacheDocument(source, parseCache);
   }
+
+  const readDocument = hostParseCache && !profile?.fragmentArguments ? (source: string): Document => {
+    const cached = hostParseCache.get(source);
+    return cached && !requiresFragmentArguments(cached) ? cached : cacheDocument(source, hostParseCache);
+  } : parseDocument;
 
   function validateDocument(document: Document, activeSchema: Schema, incremental: boolean): readonly ErrorRecord[] {
     if (!validationCache) return validate(activeSchema, document);
@@ -161,7 +164,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         if (!registered) throw new HTTPRequestError(422, 'Unknown documentId.');
         document = registered;
       } else {
-        document = measured('parse', () => parseDocument(parameters.documentKey));
+        document = measured('parse', () => readDocument(parameters.documentKey));
       }
       const operation = getOperation(document, parameters.operationName);
       if (operation.operation === 'mutation' && method !== 'POST') {

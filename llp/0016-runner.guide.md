@@ -68,6 +68,11 @@ libraries (LLP 0011).
   source text. The runner caches validation by immutable schema and document,
   and uses the executor's plan cache. Hosts can replace or disable the parse
   and validation caches independently. Tie-breaker: performance.
+  A supplied parse cache receives the source key and document under either
+  fragment profile. Its owner controls retention and eviction. An off-profile
+  runner checks a host cache hit for fragment syntax and reparses incompatible
+  hits with its grammar so they receive the ordinary syntax error.
+  The default per-runner cache needs no profile check.
 - `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its
