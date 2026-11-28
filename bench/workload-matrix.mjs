@@ -34,6 +34,10 @@ ${types.join('\n')}`);
       yield { phase, workload: size === 1 ? 'small' : '96 entry types', cases };
     }
   }
+  if (phase === 'fragment-routing') {
+    const { fragmentRoutingCases } = await import('./fragment-routing-workloads.mjs');
+    for (const fixture of fragmentRoutingCases()) yield { phase, ...fixture };
+  }
   if (phase === 'pipeline-async') {
     const { asyncPipelineCases } = await import('./pipeline-workloads.mjs');
     for await (const fixture of asyncPipelineCases()) yield { phase, ...fixture };
