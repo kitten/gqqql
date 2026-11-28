@@ -635,7 +635,7 @@ export class Engine<Context> {
   }
 
   private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
-    const data = Object.create(null) as Data;
+    const data = Object.setPrototypeOf({}, null) as Data;
     write(position, data);
     if (scope) this.enqueue(scope, type, { position, source, data });
   }
