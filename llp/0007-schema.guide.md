@@ -143,6 +143,28 @@ model's entries for resolution. Spec §2.14 leaves the following cases open.
 [Adapter reading tests](../verification/unspecified-readings.test.mjs) submit
 these vectors separately from the kit's graded verdicts.
 
+## Schema-time output lookup trial at scale
+
+One trial built a weak index of the terminal output type for every object
+and interface field. It paired that index with an execution change that
+binds the current scalar registry's leaf coercer once per primitive array.
+The independent timings below used six 310 ms laps per build. Schema
+construction starts with prepared SDL, either one entry type or 96 linked
+entry types. Allocation is sampled by the Inspector.
+
+| Schema and profile | Baseline builds/s | Trial builds/s | Sampled bytes/build |
+|---|---:|---:|---:|
+| Small, all off | 6,632 (6,319–6,755) | 6,399 (6,293–6,464) | 293,176 → 302,141 |
+| Small, all on | 6,186 (5,723–6,246) | 5,799 (5,666–5,985) | 318,075 → 324,515 |
+| 96 entry types, all off | 545 (527–557) | 528 (524–531) | 3,759,027 → 3,832,987 |
+| 96 entry types, all on | 550 (519–556) | 528 (525–537) | 3,663,278 → 3,722,939 |
+
+The combined trial moved catalog 144×96 from 108.0 to 115.2 ops/s with
+overlapping ranges. Warm 1,000-row property execution went from 4,607 to
+5,349 ops/s. Flat 50,000 went from 45.4 to 45.0 ops/s. The combined
+result by itself cannot attribute a win to the schema index, since the
+two changes affect different parts of the same request.
+
 ## Verification and completion
 
 Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero

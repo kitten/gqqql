@@ -606,6 +606,13 @@ changed from 6,355 to 6,432 ops/s. The overlapping subscription went from
 medians fell 7.5% on async streams and 7.4% on overlapping subscriptions,
 so the standalone flag was discarded.
 
+A separate ABBA repeat used 440 ms laps on the six potentially sensitive
+cases. Async streams went from 8,443 (8,352–8,475) to 8,434
+(8,235–8,599) ops/s. Overlapping defers went from 169,991 to 168,470
+with overlapping ranges. Object streams gained 3.8%, and subscription
+medians gained 2.2–2.8%. Sync streams changed from 9,780 (9,678–9,907)
+to 9,516 (9,364–9,952).
+
 ### Cost at scale
 
 Median instrumented microseconds per operation. Native execution here
