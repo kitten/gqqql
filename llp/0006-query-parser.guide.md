@@ -126,11 +126,22 @@ across inputs. Tie-breaker: performance.
 | [Executable parser](../packages/query-parser/src/index.ts) and [SDL parser](../packages/schema-parser/src/index.ts) | Grammar-specific readers construct AST nodes. |
 | [Printer](../packages/printer/src/index.ts) | Rendering dispatches directly on AST kind. |
 | [Native execution planner](../packages/execution/src/plan.ts) | Selection collection follows fields, fragments and runtime directives directly. |
-| [Default and custom validation](../packages/validation/src/index.ts) | Both use the native visitor. The default routes hooks by node kind, and custom rules use independent visitor control. |
-| [Shim execution](../packages/graphql-js/src/execution.ts) | The native visitor detects introspection in an executable document on first use. |
-| [Shim language](../packages/graphql-js/src/language/index.ts) | The shim visitor finds spread names for operation separation. |
-| [Shim validation](../packages/graphql-js/src/validation.ts) | The shim visitor collects spreads and variable usages and runs custom rules with type information. |
+| [Default and custom validation](../packages/validation/src/index.ts) | The default uses an ordered walk without paths. Configured rules keep the generic visitor with independent control and paths. |
+| [Shim execution](../packages/graphql-js/src/execution.ts) | A selection-only scan detects introspection in an executable document on first use. |
+| [Shim language](../packages/graphql-js/src/language/index.ts) | A selection-only collector finds spread names for operation separation. |
+| [Shim validation](../packages/graphql-js/src/validation.ts) | A selection-only collector finds spreads. Variable usages and custom rules keep the shim visitor with type information. |
 | [Public visitor APIs](../packages/visitor/src/index.ts) and [shim visitor](../packages/graphql-js/src/language/visitor.ts) | The native helper routes arbitrary caller hooks. The shim also supports GraphQL.js-style property edits and visitor keys. |
+
+Default validation, the shim's introspection scan and both shim spread
+call sites showed gains individually. On the argument-heavy fixture,
+operation separation improved from 4,182 to 157,125 ops/s and direct
+spread collection from 4,204 to 236,209 ops/s in the isolated traversal
+trial. These scans only need selection edges. Shim variable usages
+need input defaults, argument types and ordered value occurrences from
+type-context enter and leave hooks. Configured and public callers need
+generic visit semantics. Keep those paths. Tie-breakers: correctness,
+then performance.
+[Specialized walk measures](../docs/support/breadth-trial-measurements.md#specialized-visitor-calls).
 
 ## Verification and completion
 

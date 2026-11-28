@@ -5,8 +5,8 @@ import { nativeDocumentView, toNativeNode, viewNativeNode } from './conversion';
 import { Kind } from './kinds';
 import { isPunctuatorTokenKind, Lexer } from './lexer';
 import { Source } from './source';
+import { visitFragmentSpreads } from './spreads';
 import { TokenKind } from './tokenKind';
-import { visit } from './visitor';
 
 export * from './ast';
 export { fromNativeDocument, fromNativeNode, isNode, QueryDocumentKeys, toNativeDocument, toNativeNode } from './conversion';
@@ -109,7 +109,7 @@ export function separateOperations(document: DocumentNode): Record<string, Docum
   for (const node of document.definitions) {
     if (node.kind !== Kind.FRAGMENT_DEFINITION && node.kind !== Kind.OPERATION_DEFINITION) continue;
     const spreads: string[] = [];
-    visit(node, { FragmentSpread: spread => { spreads.push(spread.name.value); } });
+    visitFragmentSpreads(node.selectionSet, spread => { spreads.push(spread.name.value); });
     if (node.kind === Kind.FRAGMENT_DEFINITION) fragmentSpreads.set(node.name.value, spreads);
     else operations.set(node, spreads);
   }

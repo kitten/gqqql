@@ -6,6 +6,7 @@ import {
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
   type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
+import { visitFragmentSpreads } from './language/spreads';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLObjectType, GraphQLInterfaceType,
   SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef, getNamedType, getNullableType,
@@ -214,7 +215,7 @@ export class ValidationContext {
 
   getFragmentSpreads(set: SelectionSetNode): readonly FragmentSpreadNode[] {
     const spreads: FragmentSpreadNode[] = [];
-    visit(set, { FragmentSpread(node) { spreads.push(node as FragmentSpreadNode); } });
+    visitFragmentSpreads(set, spread => { spreads.push(spread); });
     return spreads;
   }
 

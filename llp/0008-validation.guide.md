@@ -165,6 +165,8 @@ allocations and repeated schema lookups when no pair can exist.
   compares response-key groups outside the main walk. The default
   eligibility check can avoid that work on simple documents.
 
+#### Empty reference inputs at document exit
+
 Empty fragment indexes skip fragment-only document-exit checks.
 The recorder tracks whether it saw any variable usages, so empty
 inputs avoid reachability and allocation work. The same guard still

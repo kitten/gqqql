@@ -106,3 +106,21 @@ candidate/baseline/baseline/candidate order.
 | Catalog 72×48 direct pipeline | 327 (319–334) | 334 (315–335) | +2.0% |
 
 [LLP 0008](../../llp/0008-validation.guide.md#traversal-and-scheduling-inventory).
+
+## Specialized visitor calls
+
+Each row compares one replacement against the generic walk. Default
+validation ran six 220 ms windows. The shim spread tests each ran six
+230 ms windows, and preflight checked discovered fragment names
+and their order. The argument-heavy fixture contained 12 selection
+branches, each with a 128-item literal list.
+
+| Call site and workload | Generic ops/s (range) | Specialized ops/s (range) |
+|---|---:|---:|
+| Default validation, wide | 43,349 (42,133–43,874) | 45,688 (44,161–47,448) |
+| Default validation, deep | 33,960 (33,278–34,457) | 37,495 (36,802–37,895) |
+| Default validation, overlapping fragments | 11,357 (10,658–11,610) | 12,573 (12,309–12,678) |
+| Shim operation separation, small | 95,959 (94,472–97,004) | 394,307 (389,398–398,651) |
+| Shim operation separation, argument-heavy | 4,182 (3,730–4,261) | 157,125 (152,810–158,419) |
+| Shim spread collection, small | 211,655 (205,004–214,237) | 1,407,773 (1,363,033–1,434,135) |
+| Shim spread collection, argument-heavy | 4,204 (4,077–4,362) | 236,209 (222,573–242,627) |
