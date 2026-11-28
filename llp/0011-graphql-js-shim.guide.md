@@ -92,6 +92,41 @@ consumer does not look, there is no view.
   The shim's `validate` appends a truncation error when an additional
   validation issue would exceed `maxErrors`.
 
+### Resolver routing by coordinate
+
+Construct the route index lazily for each public schema. Cache the coordinate,
+parent type, field map and output classification on first use of that
+coordinate. Read the current field entry and resolver hook when its column
+dispatches. Mercurius can install or replace hooks with `defineResolvers` on a
+schema that has already served requests. This also lets an earlier column
+install a resolver for a later one. A scalar field that starts a column as an
+ordinary property read retains that route for the column. A resolver attached
+mid-column takes effect at the next dispatch. An already adapted column reads
+the current hook for each invocation.
+
+Unadorned scalar properties use native property resolution with no field view.
+Composite routes retain ancestor type information, and enum routes translate
+internal values. Explicit shim resolvers, execution-level field resolvers and
+requested introspection fields retain the shim adapter. Subscription source
+resolution reads the current subscription hook. When an ordinary property
+read returns a function, a private method adapter supplies shim arguments and
+info after the single property read. This keeps the receiver and getter
+behavior while leaving native property reads and explicit native resolver
+calls outside the adapter. Correctness decides which fields need adaptation,
+and performance decides the dispatch boundary.
+
+Keep this routing for the scaled boundary. In the packed benchmark, it
+more than doubled throughput on each 100-user workload. The selected
+patch has a 2.6% throughput cost on the cached single-field control with
+the same sampled p99. Keep the change for the wide requests. The shared
+proxy-handler variant and the variant that delayed creating info readers
+both increased the small-query cost in their paired runs.
+[Measurements and reproduction](0013-benchmark-harness.guide.md#mercurius-resolver-boundary).
+
+Mercurius uses its interpreter mode with the shim. Stock Mercurius with
+GraphQL.js and JIT compilation enabled is a benchmark reference in LLP 0013.
+The shim does not delegate execution to graphql-jit.
+
 Conversion cost is benchmarked on its own (LLP 0013).
 
 Compatibility adaptations stay in the shim. The core's design and

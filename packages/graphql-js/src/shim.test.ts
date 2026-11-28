@@ -179,6 +179,90 @@ test('resolves through wrappers with lazy field info and original request contex
   expect(resolve).toHaveBeenCalledTimes(1);
 });
 
+test('reads live field hooks after warming the same schema and document', () => {
+  const schema = buildSchema('type Query { items: [Item!]! } type Item { name: String }');
+  const item = schema.getType('Item') as GraphQLObjectType;
+  const fields = item.getFields();
+  const request = {
+    schema, document: parse('{ items { name } }'), rootValue: { items: [{ name: 'one' }, { name: 'two' }] },
+  };
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'one' }, { name: 'two' }] } });
+
+  fields.name.resolve = () => {
+    fields.name = { ...fields.name, resolve: () => 'replacement' };
+    return 'installed';
+  };
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'installed' }, { name: 'replacement' }] } });
+
+  item.isTypeOf = value => value.name === 'one';
+  expect(executeSync(request).errors?.[0]?.path).toEqual(['items', 1]);
+  item.isTypeOf = undefined;
+  delete fields.name.resolve;
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'one' }, { name: 'two' }] } });
+});
+
+test('reads resolver changes from an earlier default column', () => {
+  const schema = buildSchema('type Query { first: String second: String }');
+  const fields = schema.getQueryType()!.getFields();
+  const request = {
+    schema, document: parse('{ first second }'),
+    rootValue: {
+      get first() {
+        fields.second.resolve = () => 'installed';
+        return 'property';
+      },
+      second: 'old',
+    },
+  };
+  expect(executeSync(request)).toEqual({ data: { first: 'property', second: 'installed' } });
+});
+
+test('changes default scalar routing at the next column dispatch', () => {
+  const schema = buildSchema('type Query { items: [Item!]! } type Item { name: String }');
+  const fields = (schema.getType('Item') as GraphQLObjectType).getFields();
+  const request = {
+    schema, document: parse('{ items { name } }'),
+    rootValue: {
+      items: [
+        { get name() { fields.name.resolve = () => 'installed'; return 'one'; } },
+        { name: 'two' },
+      ],
+    },
+  };
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'one' }, { name: 'two' }] } });
+  expect(executeSync(request)).toEqual({ data: { items: [{ name: 'installed' }, { name: 'installed' }] } });
+});
+
+test('adapts a method returned by a source getter and honors fieldResolver precedence', () => {
+  const schema = buildSchema('enum Color { RED } type Query { label(color: Color!): String }');
+  let reads = 0;
+  const contextValue = {};
+  const rootValue = {
+    get label() {
+      expect(this).toBe(rootValue);
+      reads++;
+      return function (this: unknown, args: Record<string, unknown>, context: unknown, info: GraphQLResolveInfo) {
+        expect(this).toBe(rootValue);
+        expect(context).toBe(contextValue);
+        expect(Object.getPrototypeOf(args)).toBeNull();
+        expect(args.color).toBe('RED');
+        expect(info.schema).toBe(schema);
+        expect(info.fieldNodes[0].name.value).toBe('label');
+        expect(responsePathAsArray(info.path)).toEqual(['alias']);
+        return 'method';
+      };
+    },
+  };
+  const request = { schema, document: parse('{ alias: label(color: RED) }'), rootValue, contextValue };
+  expect(executeSync(request)).toEqual({ data: { alias: 'method' } });
+  const fieldResolver = vi.fn(() => 'override');
+  expect(executeSync({ ...request, fieldResolver })).toEqual({ data: { alias: 'override' } });
+  schema.getQueryType()!.getFields().label.resolve = () => 'explicit';
+  expect(executeSync({ ...request, fieldResolver })).toEqual({ data: { alias: 'explicit' } });
+  expect(fieldResolver).toHaveBeenCalledOnce();
+  expect(reads).toBe(1);
+});
+
 test('honors wrappers on introspection fields without intercepting meta-fields', () => {
   const schema = buildSchema('type Query { value: String }');
   const type = schema.getType('__Schema') as GraphQLObjectType;
@@ -264,11 +348,19 @@ test('maps subscription source results and returns the underlying iterator', asy
     try { yield { value: 7 }; yield { value: 9 }; }
     finally { closed(); }
   };
-  const result = await subscribe({ schema, document: parse('subscription { alias: value }') });
+  const request = { schema, document: parse('subscription { alias: value }') };
+  const result = await subscribe(request);
   if (!('next' in result)) throw new Error('Expected a response stream');
   expect(await result.next()).toEqual({ done: false, value: { data: { alias: 7 } } });
   await result.return();
   expect(closed).toHaveBeenCalledTimes(1);
+
+  const fields = root!.getFields();
+  fields.value = { ...fields.value, async *subscribe() { yield { value: 10 }; }, resolve: source => source.value + 1 };
+  const updated = await subscribe(request);
+  if (!('next' in updated)) throw new Error('Expected a response stream');
+  expect(await updated.next()).toEqual({ done: false, value: { data: { alias: 11 } } });
+  await updated.return();
 });
 
 test('keeps resolver paths distinct across subscription events with different concrete types', async () => {

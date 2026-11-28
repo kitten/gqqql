@@ -18,6 +18,10 @@ const singleSignal: PropertyDescriptor = {
 
 const pendingColumnThreshold = 64;
 
+const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
+type MethodAdapter<Context> =
+  (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
+
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
 type Data = Record<string, unknown>;
@@ -489,7 +493,13 @@ export class Engine<Context> {
         } else if (useProperty) {
           const property = readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
-            value = property.call(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
+            const view = this.resolverFieldAt(field, valueArgs, position);
+            const adapter = (this.options as ResolverOptions<Context> & {
+              [defaultMethod]?: MethodAdapter<Context>;
+            })[defaultMethod];
+            value = adapter
+              ? adapter(property, parent, valueArgs, this.context, view)
+              : property.call(parent, valueArgs, this.context, view);
           } else {
             value = property;
           }
