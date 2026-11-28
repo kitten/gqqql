@@ -129,6 +129,30 @@ generator, so their close paths call `return()` directly. Caller-supplied
 async iterables may omit that method. Stream completion and cancellation
 remain separate states even when the wrapper always has a close method.
 
+### Mutable stage continuation records
+
+The trial stored defer and stream continuations directly on typed
+pending work records. Shared dispatch methods read those records
+and advanced an individual stream's index. This removes one queued
+closure per stage. Each record still owns its response position
+and state, so overlapping consumer reads cannot change another
+stream's index. Cancellation still closes a blocked pull and
+discards late work before publication.
+
+Two fresh built Node processes per revision supplied three 210 ms
+laps each in mirrored order. Wide stream consumption measured
+6,219 (5,825–6,310) → 6,208 (5,644–6,257) ops/s.
+Initial delivery and cancel measured 58,117 (56,013–58,346) →
+58,248 (56,936–58,582). Nested defers moved from 103,282
+(99,999–106,774) to 105,876 (104,661–107,536).
+Sampled allocation on full wide consumption was 1,212,029 →
+1,216,050 B/op, and on initial and cancel 64,719 → 62,139.
+The larger record shifts where the continuation is retained.
+It yields no repeatable throughput gain or clear full-stage
+allocation reduction. Keep the existing closures. Performance
+decides the representation, while correctness decides the
+ownership and cancellation boundaries.
+
 ## Verification and completion
 
 - `pnpm run verify:specs` checks the mixed-delivery model and isolated

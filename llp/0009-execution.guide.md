@@ -965,6 +965,26 @@ sweep showed lower medians during a period of background
 CPU contention. The follow-up did not reproduce its large
 flat-list or nested-array losses.
 
+### Share admission with operation selection
+
+The trial combined the executable-definition check and operation
+selection when execution skips validation. It handed the selected
+definition to the existing identity-keyed plan cache. It still read
+the document on each request so replacing definitions on a warm
+document stayed observable. Invalid mixed documents retained the
+executable-only error before operation-name errors. Configured
+validation continued to run before operation selection.
+
+The built comparison used two fresh Node 22.23.5 processes per
+revision, mirrored across six 210 ms laps. Median ops/s and ranges
+were 49,505 (45,470–50,320) → 49,314 (43,461–49,865) for reused
+conditional-abstract planning and 57,624 (54,969–59,001) →
+57,170 (54,329–58,679) for a runner validation-cache hit. The
+catalog 192×1 pipeline measured 1,148 (1,121–1,192) →
+1,154 (1,106–1,202). Removing the second scan did not produce
+a repeatable gain. Reject the combined admission loop. Performance
+decides which implementation pays for the same guarantees.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require

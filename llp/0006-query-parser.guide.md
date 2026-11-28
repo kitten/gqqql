@@ -170,6 +170,99 @@ generic visit semantics. Keep those paths. Tie-breakers: correctness,
 then performance.
 [Specialized walk measures](../docs/support/breadth-trial-measurements.md#specialized-visitor-calls).
 
+### Parser references after pipeline warmup
+
+Measure location-free reference ASTs through the built entry points.
+The primary parser phase uses the four dedicated documents. The
+pipeline parser controls warm both validators and executors during
+byte preflight and add small, deeply nested, and scaled selection
+sets. Report these phases separately. Their warmup differs even
+when they use the same parser.
+
+Current main before the trials, at `33afa12`, measured the following
+medians in two fresh processes with three 320 ms laps per case.
+The ranges for gqqql and graphql.web separated on all four primary
+documents.
+
+| Primary workload | gqqql ops/s | graphql.web 1.3.4 | GraphQL.js 17 |
+|---|---:|---:|---:|
+| Kitchen sink | 297,214 | 261,349 | 187,508 |
+| Introspection | 260,738 | 175,987 | 155,568 |
+| Order dashboard | 104,933 | 73,576 | 59,167 |
+| Many small operations | 119,781 | 103,582 | 56,115 |
+
+The extra lexer probes compare canonical parsed values before timing.
+graphql.web rejected the braced Unicode fixture and differed on the
+block-string fixtures, so their paired lexer controls use GraphQL.js
+17. The plan and ordinary parser still carry no source positions. All
+trials retain the source-code-point check, lazy line and column
+reporting, and the separate fragment-arguments walker.
+
+Keep the lexer lookahead next to the existing module-level source
+and offset. Ignored-token scanning already reads the first
+significant character. It now publishes that character with the
+offset, so grammar lookahead and punctuator tests reuse the read.
+Raw coordinate and string scanning still reads at its own offset.
+The parser owns these cursor values only during a synchronous
+parse, where caller callbacks cannot re-enter it.
+
+The isolated lookahead trial moved deep narrow 18 from 506,288
+(500,391–517,860) to 541,806 (522,581–545,102) ops/s.
+graphql.web moved from 540,401 to 539,857. Catalog 768×1 rose
+from 3,441 (3,304–3,488) to 3,821 (3,628–3,842), against
+graphql.web at 4,127. Fragment fan-out 1,024 rose from 2,082
+(2,046–2,100) to 2,223 (2,164–2,253), against 2,442.
+
+Keep direct braced Unicode decoding. It eliminates the token
+substring and the second digit scan, retaining scalar limits,
+leading zeros and UTF-16 offsets. The targeted lexer fixture
+rose from 83,309 (80,987–84,534) to 95,527 (93,626–97,348)
+ops/s. The single-line block string shortcut increased its
+fixture from 152,619 to 177,169, while its added scan moved
+multiline from 78,833 (75,775–79,230) to 74,659
+(72,946–75,215). Keep the shared line split.
+
+Inline selection descent improved the scaled catalog 768×1
+from 3,401 to 3,530 ops/s, but many small operations went from
+105,111 (103,259–106,150) to 101,810 (100,392–102,921).
+The dedicated document entry removed the generic end check
+and seeded the definitions array from the first definition.
+Flat one parse improved from 4.35 to 4.49 million ops/s,
+while fragment fan-out 1,024 moved from 1,931 to 1,735.
+The reference rates varied across the mixed warmup. Reject these
+two descent variants because the losses were not balanced by
+consistent gains. Performance decides the parser layouts.
+
+The combined lexer repeat ran after the same pipeline preflight
+on both builds, with two processes and three 220 ms laps per
+process. The ordinary, proposal, coordinate and mixed SDL entry
+points matched 9,216 exact AST or syntax-record comparisons.
+
+| Workload | Before ops/s | Updated lexer ops/s | graphql.web after |
+|---|---:|---:|---:|
+| Many small operations | 90,394 (87,243–94,364) | 105,153 (102,304–106,041) | 105,118 |
+| Flat one | 4,012,173 (3,949,102–4,128,521) | 4,367,202 (4,147,561–4,422,789) | 4,706,703 |
+| Deep narrow 18 | 470,761 (455,274–481,033) | 534,350 (531,043–539,593) | 542,299 |
+| Deep narrow 216 | 27,939 (27,501–28,333) | 33,773 (33,092–33,823) | 29,416 |
+| Catalog 768×1 | 3,265 (3,214–3,340) | 3,789 (3,724–3,824) | 4,109 |
+| Fragment fan-out 1,024 | 2,008 (1,950–2,018) | 2,024 (1,788–2,251) | 2,449 |
+| Wide document 8,192 | 889 (818–897) | 971 (960–979) | 1,107 |
+
+The shorter nested case reaches the reference range and the
+larger one exceeds it. The catalog, wide document, and fragment
+fan-out still trail. A repeat of inline descent with the cached
+lookahead moved fragment fan-out from 1,784 to 1,811 ops/s, with
+overlapping ranges, and catalog 768×1 from 3,798 to 3,770. The
+combined build retains the existing selection reader.
+
+Replacing the spread prefix check with two direct character
+reads after the first dot was known passed the same AST and
+error preflight. It moved fragment fan-out 1,024 from 1,824
+(1,804–1,856) to 1,832 (1,798–1,862), while the graphql.web
+control moved from 2,364 to 2,428. The 128-fragment median
+fell from 14,913 to 14,739 ops/s. Keep the existing prefix
+check because the direct reads gave no repeatable win.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

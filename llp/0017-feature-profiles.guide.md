@@ -320,3 +320,53 @@ profile. Measure the ordinary batches separately from proposal work.
 The opt-in and opt-out ranges overlap for every pair. The matched
 same-process run found no clear slowdown for ordinary parsing with
 the opt-in, including when proposal parses share the process.
+
+### OneOf and incremental delivery stripped controls
+
+Use identical ordinary documents, variables, results, and disabled
+profiles in separate built Node processes. The temporary OneOf
+control fixes input-object marking to false, omits the built-in
+OneOf directive and introspection field, and removes literal,
+variable-position and input-coercion OneOf checks. The incremental
+control fixes the ordinary runtime and validation dispatch and
+removes the list, partition, cancellation and root-schedule
+incremental branches from the engine. These are ordinary-path
+controls with authored byte preflights.
+
+On Apple M3 Ultra, Node 22.23.5, run each pair in off, stripped,
+stripped, off order with three 230 ms laps per process. For
+incremental delivery, off and stripped measured respectively
+15,895 (15,688–16,174) and 15,830 (15,379–16,191) ops/s on
+250 warm rows with nested input, and 70,518 (69,656–71,070) and
+69,647 (68,568–71,645) on the one-row pipeline. All six measured
+ranges overlap. Keep the ordinary dispatch and staged engine
+boundary. The difference from stripping the measured branches
+is below the observed variation.
+
+The first OneOf comparison measured 5,227 (4,960–5,540) ops/s
+with the flag off and 5,783 (5,459–5,942) stripped on validation
+of 64 inline input objects. That suggested reusing the input
+object marker from schema construction instead of searching the
+directive array in literal validation. The focused repeat measured
+5,628 (5,362–5,699) before, 5,707 (5,647–5,782) with marker reuse,
+and 5,709 (5,312–5,822) stripped. The prepared schema and one-row
+pipeline ranges also overlap. Report the first screen and the
+focused repeat separately because the original gap did not
+reproduce on the single-tag fixture.
+
+Use the finalized schema marker in literal validation. The
+schema already derives it during construction, and the value is
+shared with coercion and introspection. On ordinary input types
+with eight repeatable annotations, the 64-literal validation
+rate was 4,944 (4,884–4,958) before, 5,772 (5,650–5,922)
+with marker reuse, and 5,790 (5,325–5,934) stripped. This
+repeat used three 310 ms laps in each of two mirrored processes.
+The stripped and marker ranges overlap. Keep the shared fact
+so literal validation avoids work proportional to unrelated
+annotations. Both flag states still follow the schema profile,
+including OneOf validation and coercion when enabled.
+
+The combined retained build repeated the eight-annotation validation
+control at 4,946 (4,900–5,009) → 5,665 (5,423–5,777) ops/s. This
+check includes the ordinary parser and visitor changes. The default
+rule order is unaffected.
