@@ -47,3 +47,34 @@ runner or calling the dedicated factory `createWebSocketRunner`. Sharing
 HTTP runner options or changing either public name is out of scope for these
 fixes. The WebSocket implementation retains the provisional API pending Phil's
 decision. [Q41](open-questions.md)
+
+### Runner benchmark rerun
+
+Built ESM entries at `f3f4d2c` and `4cc57ea` ran on the same Apple M3 Ultra
+with Node 22.23.5 in baseline/fixed/fixed/baseline order.
+The HTTP workloads use the existing measure and Node loopback commands
+with 380 ms windows. The WebSocket workloads reuse the same source with
+the asynchronous mock transport described above. Values are ops/s.
+The Node response hashes matched all corresponding baseline cases.
+
+| Workload | Baseline median (range) | Fixed median (range) | Change |
+|---|---:|---:|---:|
+| GET simple query | 131,473 (126,716–133,477) | 131,039 (126,856–133,958) | -0.3% |
+| POST variables and async list | 69,643 (69,168–70,072) | 71,633 (71,308–72,100) | +2.9% |
+| validation cache hit | 39,875 (37,431–40,456) | 40,048 (39,014–40,519) | +0.4% |
+| ordinary warm caches | 76,957 (74,195–77,283) | 77,492 (71,488–78,333) | +0.7% |
+| ordinary uncached | 24,558 (23,841–24,873) | 24,580 (23,523–24,886) | +0.1% |
+| registered identifier | 79,920 (79,048–80,343) | 80,195 (79,175–80,964) | +0.3% |
+| register one document | 40,440 (36,781–42,134) | 41,087 (38,029–42,272) | +1.6% |
+| register SHA-256 and consume first response | 17,374 (16,789–17,754) | 17,637 (16,511–17,873) | +1.5% |
+| GET | 20,129 (19,730–20,460) | 20,073 (19,371–20,340) | -0.3% |
+| POST | 17,884 (17,451–18,882) | 17,875 (17,437–18,203) | -0.0% |
+| POST with Fetch context | 15,246 (15,142–15,419) | 15,390 (15,192–15,586) | +0.9% |
+| Custom Fetch | 17,101 (16,706–17,282) | 17,016 (16,731–17,292) | -0.5% |
+| SSE subscription | 13,963 (13,765–14,414) | 14,086 (13,569–14,308) | +0.9% |
+| Multipart stream | 11,295 (11,212–11,574) | 11,389 (11,111–11,479) | +0.8% |
+| WebSocket, 1 ops per connection | 73,202 (68,397–73,782) | 312,901 (305,472–318,070) | +327.4% |
+| WebSocket, 16 ops per connection | 77,434 (72,303–78,598) | 397,082 (392,418–400,467) | +412.8% |
+
+The repeated-source WebSocket workload isolates document and plan reuse.
+The measured HTTP paths show no material slowdown.
