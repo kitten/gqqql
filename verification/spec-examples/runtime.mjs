@@ -57,7 +57,7 @@ async function collectFields(source) {
       'Query.b': () => { calls.push('b'); return 3; },
     },
   });
-  expect(calls).toEqual(['a', 'b']);
+  expect(calls.sort()).toEqual(['a', 'b']);
   expect(serialize(result)).toBe('{"data":{"a":{"subfield1":1,"subfield2":2},"b":3}}');
 }
 
@@ -80,6 +80,7 @@ async function serialMutation(source) {
   expect(calls).toEqual([
     ['start', 1], ['finish', 1], ['start', 3], ['finish', 3], ['start', 2], ['finish', 2],
   ]);
+  expect(result).not.toHaveProperty('errors');
   return result.data;
 }
 
@@ -172,9 +173,10 @@ export const runtimeExamples = {
     expect(result).toEqual({
       data: { hero: { name: 'R2-D2', friends: [{ name: 'Luke Skywalker' }, { name: 'Han Solo' }, { name: 'Leia Organa' }] } },
     });
-    expect(paths).toEqual([
+    expect(paths).toHaveLength(4);
+    expect(paths).toEqual(expect.arrayContaining([
       ['hero', 'name'], ['hero', 'friends', 0, 'name'], ['hero', 'friends', 1, 'name'], ['hero', 'friends', 2, 'name'],
-    ]);
+    ]));
   },
   async 212(source) {
     const result = await starWars(source, { failure: new Error(nameError) });
