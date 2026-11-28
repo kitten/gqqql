@@ -214,3 +214,103 @@ rerun used six 570 ms windows per variant.
 The reference coercer controls moved +0.1% and +0.3%. Warm compiled
 ranges overlapped at 25,821–26,436 and 24,458–26,372 ops/s.
 [LLP 0009](../../llp/0009-execution.guide.md#field-plans).
+
+## Combined core and transport measurements
+
+The built baseline was `22d3183`. The candidate contained the named-type
+and WebSocket changes. Six 160 ms samples per variant covered 40 built cases
+spanning parsing, printing, validation, coercion, execution, introspection,
+subscriptions, incremental delivery, Fetch, and shim-boundary controls.
+Median change across those cases was +3.2%. None had a lower,
+non-overlapping range. The Node loopback used eight 250 ms timings and
+matched response hashes in all six cases.
+
+| Workload | Baseline ops/s | Candidate ops/s | Change |
+|---|---:|---:|---:|
+| Flat 1,000 sync per-object execution | 1,858 | 2,282 | +22.8% |
+| Flat 1,000 async batch execution | 2,750 | 3,119 | +13.4% |
+| Fetch GET | 122,892 | 122,408 | −0.4% |
+| Fetch POST with variables | 62,813 | 67,613 | +7.6% |
+| Fetch wide JSON, 32 rows | 24,136 | 28,113 | +16.5% |
+| Fetch wide JSON, 1,024 rows | 1,006 | 1,192 | +18.5% |
+| Node GET | 20,055 | 19,937 | −0.6% |
+| Node POST | 18,042 | 17,988 | −0.3% |
+| Node SSE subscription | 13,601 | 13,801 | +1.5% |
+| Node multipart stream | 11,485 | 11,503 | +0.2% |
+
+## Profiles after the core and WebSocket changes
+
+The LLP 0013 profiler took 120 built-case CPU and heap profiles, plus
+four packed-shim profiles. The Node and WebSocket commands covered loopback
+transport separately. Shares are sampled self time. Allocation figures are
+sampled estimates, including allocations collected during the window.
+
+| Workload | CPU samples | Allocation samples |
+|---|---|---|
+| Kitchen-sink parser | Name scanning 12.2%, value reading 9.8% | 9.6 kB per parse, mainly selections and values |
+| Multiline block strings | Value normalization 46.5%, delimiter scanning 13.2% | 45.0 kB per parse, led by line splitting and argument parsing |
+| Kitchen-sink printer | Rendering 32.4%, joins 12.1%, quoting 11.6% | 7.3 kB per print, led by selection rendering |
+| SDL definitions printer | Rendering 59.5%, string rendering and joins each 13% | 71.9 kB per print |
+| Wide validation | Visitor walk 49.2% | 65.3 kB per validation, field merging 29.8% |
+| Nested variable coercion | Input coercion loop 52.8% | 108.9 kB per operation, led by the same loop |
+| Flat 1,000 native execution | Completion 39.2%, dispatch 20.1% | 739 kB per operation, led by completion and dispatch |
+| Conditional abstract execution, reused document | Resolver metadata 26.1%, dispatch 12.9% | 107.1 kB per operation |
+| Introspection | Field merging 20.5%, dispatch 13.8% | 25.7 kB per operation, led by maps and dispatch |
+| Nested defers | Completion 25.0%, platform abort reason 15.2% | 56.0 kB through all stages |
+| Native subscription, 128 events | Runtime work 23.2%, GC 8.7%, field dispatch 7.0% | 1.25 MB per subscription, with pull bookkeeping 16.8% |
+| Fetch POST | Parameter reading 4.6%, serialization 3.3% | 39.4 kB per request |
+| Fetch wide JSON, 1,024 rows | Completion 26.1%, serialization 24.7% | 1.86 MB per request, led by result completion |
+| Trusted ID warm Fetch request | Parameter reading 5.2%, serialization 3.2% | 35.5 kB per request |
+| Trusted SHA-256 registration and first response | Validation walk 13.2%, digest verification 2.6% | 91.0 kB through the first response |
+| Node loopback | Network write 9.1%, runtime task scheduling 3.8% | Approximately 34–44 kB per GET or POST in the paired runs |
+| WebSocket loopback | Network writes 29.6%, adapter send 7.6% | Platform stream and socket frames lead sampled application allocation |
+| Shim AST conversion | Editable conversion 63.6% | 6.5 kB per conversion |
+| Packed shim direct GET, before accessor trial | Resolver info 44.9%, field merging 9.0% | 8.4 kB per operation |
+| Packed Yoga GET, before accessor trial | Yoga cache lookup 8.9%, resolver info 4.6% | 60.7 kB per request |
+
+The [prior printer results](core-shape-trials.md) cover the existing recursive
+and string-building approaches. That report also records a plan-ordered
+HTTP JSON candidate at −9.2% and −15.5% on the 32- and 1,024-row cases,
+respectively. [Subscription worklist measurements](performance-audit.md)
+include the single-promise-hop trial and its serial and overlapping controls.
+The [projection study](llp-0014-projection-completion.md) separates
+completion specialization from generated projection and includes compile
+cost.
+
+## Packed shim versus GraphQL.js
+
+Six 330 ms samples used built packages installed in separately packed
+consumer fixtures. Both Yoga modes used the same explicit Envelop engine
+configuration. The two core improvements were present in the shim build.
+
+| Workload | GraphQL.js ops/s | Packed shim ops/s |
+|---|---:|---:|
+| Direct prepared GET execution | 242,453 | 516,927 |
+| Direct prepared async POST execution | 217,682 | 216,961 |
+| End-to-end Yoga GET | 39,081 | 48,631 |
+| End-to-end Yoga POST | 24,337 | 25,461 |
+
+The direct cases time an already parsed request. The end-to-end cases
+consume the response body. The native Fetch measurements in the combined
+table also consume the body but were taken in a different paired recording.
+
+## Resolver-info object-literal getters
+
+The trial constructed five lazy own accessors directly on each info object.
+It kept the same public keys, enumeration order and configurable accessors
+and retained separate response path state per event. All 28 shim tests and
+packed consumer probes passed.
+
+| Packed workload | Shared descriptors ops/s | Object-literal getters ops/s | Change |
+|---|---:|---:|---:|
+| Direct GET | 523,361 | 493,854 | −5.6% |
+| Direct async POST | 215,169 | 179,365 | −16.6% |
+| Yoga GET | 50,301 | 47,080 | −6.4% |
+| Yoga POST | 25,378 | 23,570 | −7.1% |
+
+Six 450 ms timings per variant. Direct async POST ranges were
+207,241–217,118 and 176,717–181,919 ops/s. From the separate six-window
+shim-boundary sweep, warm default property resolution changed −1.1%,
+warm execution with explicit resolver-info reads changed −0.6%, and the
+unchanged native Fetch controls moved +2.5% GET and −2.0% POST.
+[LLP 0011](../../llp/0011-graphql-js-shim.guide.md#shapes-at-the-boundary-decided).

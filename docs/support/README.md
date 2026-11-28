@@ -19,3 +19,4 @@ Index of project evidence and references. [Documentation authority](../../llp/00
 - [node-direct.md](node-direct.md) records the direct Node transport, compatibility checks and loopback measurements.
 - [llp-0014-projection-completion.md](llp-0014-projection-completion.md) records the optional JIT experiment and its comparison with the interpreter and closures.
 - [interpreter-final-trials.md](interpreter-final-trials.md) records the completion-closure and singleton scheduling trials.
+- [performance-continuation.md](performance-continuation.md) records the post-POC profiles and paired trials.

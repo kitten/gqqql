@@ -100,7 +100,10 @@ read the current shim hooks. The response path index retains composite
 ancestor types, with leaf paths built on demand and a separate scope per
 subscription event. Resolver-info views share getter functions while
 retaining their own enumerable metadata and per-field state. See the [performance measurements](../docs/support/shim-performance.md)
-and LLP 0013 for paired comparisons and remaining costs.
+and LLP 0013 for paired comparisons and remaining costs. Keep shared
+getter descriptors over per-instance object-literal getters. The latter
+slowed packed direct execution and Yoga under matching outputs.
+[Accessor trial](../docs/support/performance-continuation.md#resolver-info-object-literal-getters).
 
 The built shim uses a shared CommonJS implementation behind the CommonJS
 and ESM entries, including deep imports. This preserves class and rule
