@@ -48,6 +48,13 @@ reuse an ordered list of compiled slots when coercing values. Singleton
 list promotion allocates the frozen result list directly.
 [Coercion measurements](../docs/support/performance-audit.md#dedicated-trials)
 
+Precomputed completion closures and cross-request static field groups
+were evaluated after LLP 0014. The interpreter keeps its existing
+completion path. Closures gained 13.1% warm on the flat 1,000 sync
+per-object fixture, but charging the first type bindings cost 17.1%
+on flat 1. Field-group caching also slowed the small fresh-plan cases.
+[Closure measurements](../docs/support/interpreter-final-trials.md#completion-decision)
+
 ## Executor
 
 - Breadth-first: dispatch the shallowest ready depth, grouping ready objects
