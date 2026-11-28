@@ -341,6 +341,29 @@ observed ranges in ops/s.
 
 Reject the shared-loop variant on the small and async controls.
 
+### Grouped promise settlement at scale
+
+The scaled settlement retrial keeps child dispatch ready as each
+position settles. After the 64th pending result in a field column,
+the trial stores unsettled positions together. A subtree failure
+converts surviving grouped positions to ordinary tickets before
+the engine uses its cancellation index.
+
+The first variant kept those groups in a second engine set. Its
+paired six-lap medians and ranges were:
+
+| Pipeline or control | Baseline ops/s | Separate group set ops/s | GraphQL.js 17 ops/s |
+|---|---:|---:|---:|
+| Async flat 10,000 | 118.7 (114.9–120.0) | 160.2 (158.1–163.4) | 61.1 (60.3–62.0) |
+| Async flat 50,000 | 19.3 (18.0–19.8) | 24.9 (21.0–26.0) | 10.6 (9.7–10.8) |
+| Mixed flat 10,000 | 158.2 (156.4–161.1) | 193.4 (187.7–195.9) | 61.0 (59.5–61.8) |
+| Async tree 24×512 | 87.1 (82.8–89.9) | 95.6 (94.2–97.4) | 48.2 (46.9–49.5) |
+| Subscription, 128 events | 6,754 (6,540–6,830) | 6,203 (5,911–6,588) | — |
+
+Reject the separate-set layout. It slowed subscription throughput by
+8.2% on single-event groups that never take the new path. The full
+asynchronous bytes and scheduling tests held for the supported cases.
+
 ### Cached shape serialization at scale
 
 The stitched encoder precompiled escaped field prefixes and reused list
