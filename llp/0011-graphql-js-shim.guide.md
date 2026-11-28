@@ -163,7 +163,10 @@ Use one request-local adapter with shared methods for resolver
 dispatch, path construction and lazy metadata reads. Each info object
 retains its own field and path scope. The async helpers remain one
 detachable callback per request. Arguments remain fresh mutable
-objects for user callbacks. The short packed screen changed hello
+objects for user callbacks. Input conversion still translates enum
+members and recursively adapts list and input object values. These
+runtime values and writable containers belong to the resolver call.
+The short packed screen changed hello
 from 53,744 (53,610–53,878) to 55,040 (55,037–55,043) req/s and
 wide with variables from 5,910 to 5,960 req/s. Unchanged wide
 ranges overlapped at 6,004 and 5,982 req/s. The final adapter

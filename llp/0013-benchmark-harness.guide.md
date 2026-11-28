@@ -763,6 +763,121 @@ all-off fixture. The branch-removal build serves as a diagnostic for
 ordinary execution. Active delivery and cancellation retain their
 eligibility checks.
 
+## Concrete completion and shim setup through Mercurius
+
+The base is `3072f1a`. Profile the packed shim and the native
+diagnostic in separate workers on the same Mercurius operations.
+The diagnostic calls native execution with a cached registry of
+plain root resolvers. Both paths retain the same HTTP server, request
+body and output bytes. Time unprofiled processes separately in mirrored
+order with fresh stock `jit: 0` and `jit: 1` runs. The direct
+GraphQL.js 17 comparison includes parse, validate, execute and
+serialization.
+
+| Active CPU site | Native hello | Shim hello | Native wide | Shim wide | Native variables | Shim variables |
+|---|---:|---:|---:|---:|---:|---:|
+| Shim resolver info | — | 7.8% | — | 0.4% | — | 0.5% |
+| Garbage collection | 1.8% | 6.1% | 2.7% | 11.6% | 2.8% | 11.5% |
+| Native object and object-array completion | — | — | 25.2% | 16.5% | 21.8% | 13.9% |
+
+These are self-time shares of active samples. The garbage collection
+figures are process-wide and leave the source of additional allocations
+unresolved. The native diagnostic uses metadata-free root resolvers.
+LLP 0009 describes the concrete completion trials. LLP 0011 describes
+the binding and metadata trials.
+
+### Mercurius end-to-end results
+
+The median rates and observed ranges are in requests per second for
+two serial runs per configuration on an Apple M3 Ultra with Node
+22.23.5. Each lap used 64 connections, five seconds of warmup and
+ten seconds of measurement. The byte checks matched across modes
+for each workload. Stock JIT compiled each cached workload once.
+
+| Workload | Prior native | Current native | Prior packed shim | Current packed shim | Stock `jit: 0` | Stock `jit: 1` |
+|---|---:|---:|---:|---:|---:|---:|
+| Hello | 67,817 (67,226–68,407) | 69,580 (69,257–69,903) | 54,524 (54,317–54,730) | 55,164 (54,858–55,469) | 43,812 (43,786–43,839) | 72,844 (71,247–74,441) |
+| Wide list | 6,853 (6,811–6,895) | 6,919 (6,896–6,941) | 5,973 (5,950–5,995) | 6,045 (6,033–6,057) | 3,057 (3,054–3,060) | 9,529 (9,339–9,720) |
+| Wide list with variables | 6,766 (6,732–6,799) | 6,805 (6,795–6,814) | 5,866 (5,834–5,897) | 5,946 (5,942–5,951) | 3,054 (3,034–3,074) | 9,491 (9,400–9,583) |
+| Unique documents | — | — | 5,084 (5,064–5,103) | 5,094 (5,074–5,114) | — | — |
+
+Native median rates rose 2.6%, 1.0% and 0.6% on the cached workloads.
+Packed rates rose 1.2%, 1.2% and 1.4%. The native gap to stock JIT
+is 4.5%, 27.4% and 28.3%. The packed gap is 24.3%, 36.6% and 37.4%.
+The small native variables gain includes overlapping ranges. Packed
+wide p99 fell from 18 to 17 ms without variables and from 20 to 19 ms
+with variables. The packed throughput gap relative to the native median
+fell from 12.8% to 12.6% without variables and from 13.3% to 12.6%
+with variables. On hello, native singleton completion gained more
+than the shim adapter, and the relative packed throughput gap grew from
+19.6% to 20.7%.
+
+### Remaining cost
+
+The new native hello profile places engine construction below its
+leading sites. The metadata-free resolver completes a primitive
+directly. The packed resolver receives and can retain a full
+GraphQL.js info object, which costs 8.3% of sampled hello CPU.
+Request adaptation accounts for another 1.9%. The adapter reuses
+methods and continues to construct metadata for user callbacks.
+
+On native wide, the combined array loop accounts for 28.0% of active
+samples and includes the child record allocation and enqueue that
+were attributed separately before. On native wide with variables it
+accounts for 21.8%. Native execution still builds one response object,
+position and queue record per concrete result, with scalar coercion
+and serialization as separate operations. The stock JIT profile in the
+preceding comparison attributes 37.6% to generated object and list
+handlers. The packed wide workers place 11.2–12.3% of samples in GC,
+versus 2.5–2.7% on native. Per-request binding and info reads are
+smaller sites on the wide workloads.
+
+### Direct GraphQL.js 17 comparison
+
+Each of the eight original, twelve scaled and four async pipelines
+ran six 320 ms laps per build. Outputs passed byte preflight. These
+rows show medians and observed ranges in operations per second.
+
+| Pipeline | Prior gqqql | Current gqqql | Current GraphQL.js 17 |
+|---|---:|---:|---:|
+| Flat 1 | 116,603 (104,153–122,660) | 122,135 (99,026–124,877) | 16,349 (15,013–17,754) |
+| Flat 1,000 | 2,790 (2,655–2,811) | 2,766 (2,698–2,805) | 2,366 (2,239–2,379) |
+| Nested arrays | 3,224 (2,959–3,290) | 3,201 (3,071–3,283) | 2,607 (2,521–2,680) |
+| Flat 50,000 | 47.04 (44.64–48.22) | 47.08 (44.84–47.64) | 47.75 (47.42–48.20) |
+| Tree in list 24×512 | 228.54 (215.12–232.35) | 222.65 (212.08–228.21) | 225.59 (219.50–226.44) |
+| Mixed async flat 10,000 | 210.28 (205.82–213.28) | 215.90 (210.42–219.52) | 60.32 (56.14–61.84) |
+
+The 24 native comparisons have overlapping ranges for every lower
+median. All-off warm execution at 1 and 250 rows changed from 639,067
+to 638,177 and from 31,643 to 30,968 ops/s, with overlapping ranges.
+Their cold pipelines changed from 50,852 to 51,765 and from 15,926
+to 16,068 ops/s.
+
+The six-lap 700 ms repeat puts the nested-array pipeline at
+3,257 (3,214–3,299) and 3,277 (3,252–3,312) ops/s. The 24×512 tree
+measured 227.79 (199.92–232.71) and 229.85 (219.57–231.03).
+The all-off warm 250-row control moved from 31,594 to 32,653 ops/s.
+Pending subscription cancellation moved from 236,615
+(232,550–238,856) to 232,214 (231,268–234,571), a 1.9% lower
+median with overlapping ranges.
+
+### All-off branch-removal control
+
+Compare the selected build with a diagnostic copy that omits the root
+admission delivery check, the property-completion delivery and signal
+checks, and the fragment-binding check on the cached root schedule.
+Both builds use one all-off runtime for the same ordinary, cached documents.
+Each build ran six 850 ms laps with exact-byte preflight.
+
+| Workload | Guarded ops/s | Checks removed ops/s |
+|---|---:|---:|
+| Metadata-free hello | 6,896,573 (6,739,571–7,028,593) | 7,003,558 (6,944,320–7,021,788) |
+| Default-property hello | 3,726,827 (3,631,862–3,787,775) | 3,685,790 (3,627,532–3,712,368) |
+| Default-property wide | 14,400 (14,143–14,418) | 13,916 (13,828–14,246) |
+
+Ranges overlap for all three workloads. Retain the guards used for
+staged delivery, cancellation and bound fragment variables.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of
