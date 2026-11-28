@@ -1,7 +1,7 @@
 // @ref LLP 0016#websocket-adapter
 import { once, on } from 'node:events';
 import { createServer } from 'node:http';
-import { schemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
@@ -13,7 +13,7 @@ const schema = schemaFromSDL(parseSchema(`
   type Subscription { number: Int! }
 `));
 
-async function withSocket(options: Omit<WebSocketOptions, 'schema'>, run: (client: WebSocket) => Promise<void>,
+async function withSocket(options: Partial<WebSocketOptions>, run: (client: WebSocket) => Promise<void>,
   protocol: string = graphqlTransportWs) {
   const attach = createWebSocketHandler({ schema, root: { greeting: 'héllo', values: [3, 4, 5] }, ...options });
   const server = createServer();
@@ -232,7 +232,7 @@ test('multiplexes subscriptions and cancels them on complete or disconnect', asy
 });
 
 test('delivers incremental results before complete', async () => {
-  await withSocket({ incremental: true }, async client => {
+  await withSocket({ schema: withIncrementalDirectives(schema) }, async client => {
     const { send, read } = wire(client);
     send({ type: 'connection_init' });
     await read();
@@ -252,7 +252,7 @@ test('delivers incremental results before complete', async () => {
 });
 
 test('validates a cached document separately for incremental queries and subscriptions', async () => {
-  await withSocket({ incremental: true }, async client => {
+  await withSocket({ schema: withIncrementalDirectives(schema) }, async client => {
     const { send, read } = wire(client);
     send({ type: 'connection_init' });
     expect(await read()).toEqual({ type: 'connection_ack' });

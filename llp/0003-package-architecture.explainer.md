@@ -24,6 +24,7 @@ Scope `@gqqql/` is a placeholder; final names are a later-phase decision
 | `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling; incremental delivery behind an option. | §6, RFC #1110 |
 | `@gqqql/response` | Response shape, ordered serialisation, `application/graphql-response+json` encoding and HTTP status mapping, incremental payload framing, experimental multipart and SSE encoders. | §7; HTTP §3.1, §5.1, §5.4 |
 | `@gqqql/runner` | gqqql's Fetch API runner, with a Node HTTP adapter, parse and validation caches, phase timings, opt-in incremental delivery, and SSE subscriptions (LLP 0016). | HTTP §3–§5 |
+| `@gqqql/runtime` | Host facade for binding one feature profile across the phases and transports (LLP 0017). | — |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
@@ -60,6 +61,13 @@ graph BT
   execution --> validation
   execution --> response
   response --> errors
+  runtime --> runner
+  runtime --> execution
+  runtime --> validation
+  runtime --> schema
+  runtime --> schema-parser
+  runtime --> query-parser
+  runtime --> ast
   runner --> execution
   runner --> response
   runner --> query-parser
@@ -74,7 +82,7 @@ graph BT
 Arrows point from a package to what it depends on. Layers, lowest first:
 `ast`; `errors`; `query-parser`, `printer`, `visitor`; `schema-parser`;
 `schema`; `values`, `response`; `validation`; `execution`; `runner`,
-`graphql-js`. A package depends only on lower layers; `scripts/check-graph.mjs`
+`graphql-js`; `runtime`. A package depends only on lower layers; `scripts/check-graph.mjs`
 enforces this. `execution` depends on `validation` only for the optional
 validate-before-execute step of Spec §6.1.1; callers may pass pre-validated
 documents.
@@ -116,7 +124,8 @@ host, or the shim's compatibility surface. Evidence:
 |---|---|---|
 | `@envelop/types` (contracts, no graphql dependency) | `@gqqql/ast` (AST types, kind tags); each phase package exports its own signature types | No separate types package |
 | `@envelop/core` orchestrator, `envelop()` | None | No engine, hooks or orchestration |
-| `useEngine` seam | `@gqqql/graphql-js` functions | Shim compatibility only |
+| `useEngine` seam | `@gqqql/runtime` | Host facade for binding one feature profile across the phases and transports (LLP 0017). | — |
+| `@gqqql/graphql-js` functions | Shim compatibility only |
 | `onParse` / `afterParse` | `@gqqql/query-parser` `parse` | Phase function |
 | `onValidate` / `afterValidate` | `@gqqql/validation` `validate(schema, doc, { rules })` | Phase function |
 | `onContextBuilding` / `contextFactory` | Runner option; otherwise the host. `context` is an opaque `execute` argument | No context package |

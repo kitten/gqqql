@@ -14,6 +14,7 @@ const layers = [
   ['validation'],
   ['execution'],
   ['runner', 'graphql-js'],
+  ['runtime'],
 ];
 const layerByName = new Map(
   layers.flatMap((names, layer) => names.map(name => [`@gqqql/${name}`, layer])),

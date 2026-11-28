@@ -10,7 +10,12 @@ const alias = Object.fromEntries(packages.map(name => [
 ]));
 
 export default defineConfig({
-  resolve: { alias },
+  resolve: {
+    alias: {
+      '@gqqql/runner/websocket': fileURLToPath(new URL('./packages/runner/src/websocket.ts', import.meta.url)),
+      ...alias,
+    },
+  },
   test: {
     projects: [
       ...[...packages.map(name => `packages/${name}`), 'bench', 'verification'].map(directory => ({

@@ -11,7 +11,6 @@ const handle = createRunner({
   context: request => ({ locale: request.headers.get('accept-language') }),
   resolvers,
   subscribeResolvers,
-  incremental: true,
 });
 ```
 
@@ -33,8 +32,8 @@ The Fetch handler supports GET queries, POST queries and mutations, and HEAD
 metadata. Send POST bodies as UTF-8 `application/json`. Ordinary responses
 negotiate `application/graphql-response+json` and `application/json`.
 Subscriptions require an explicit `Accept: text/event-stream` and use the
-distinct-connections protocol. Enable `incremental` to support
-`multipart/mixed` and `text/event-stream` for incremental query results.
+distinct-connections protocol. See [LLP 0017](../../llp/0017-feature-profiles.guide.md)
+for incremental query results.
 
 The handler takes execution options such as `root`, `resolvers`,
 `batchResolvers`, `abstractResolvers`, `subscribeResolvers` and `scalars`.

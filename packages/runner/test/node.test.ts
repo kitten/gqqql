@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
-import { schemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
@@ -305,7 +305,7 @@ test('a native POST context receives the mounted Fetch request with a consumed b
 
 test('matches Fetch response headers and bytes for JSON, errors, HEAD and all streaming representations', async () => {
   const run = createRunner({
-    schema, root, incremental: true,
+    schema: withIncrementalDirectives(schema), root,
     resolvers: { 'Item.broken': () => { throw new Error('broken'); } },
     subscribeResolvers: { 'Subscription.greeting': async function* () {
       yield { greeting: 'First' };
@@ -440,7 +440,7 @@ test('closes a pending incremental list source when a multipart client disconnec
     return { done: true, value: undefined } as const;
   });
   const base = await listen(createNodeHandler(createRunner({
-    schema, incremental: true,
+    schema: withIncrementalDirectives(schema),
     resolvers: { 'Query.numbers': () => ({
       [Symbol.asyncIterator]() { return this; },
       async next() {

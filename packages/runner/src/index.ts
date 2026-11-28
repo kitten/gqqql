@@ -3,12 +3,12 @@ import type { Document } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, plan, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, PromiseOrValue } from '@gqqql/execution';
-import { parse } from '@gqqql/query-parser';
+import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import {
   encodeEventStream, encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
   type GraphQLMediaType, type GraphQLResult, type IncrementalPayload, type InitialIncrementalPayload, type MediaOffer,
 } from '@gqqql/response';
-import { validateSchema, withIncrementalDirectives, type Schema } from '@gqqql/schema';
+import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { validate } from '@gqqql/validation';
 import { HTTPRequestError, readParameters } from './request';
 import { prepend, streamBody, subscriptionEvents } from './stream';
@@ -24,7 +24,6 @@ type ValidationProfiles = Partial<Record<'standard' | 'incremental', readonly Er
 export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
   readonly context?: (request: Request) => PromiseOrValue<Context>;
-  readonly incremental?: boolean;
   readonly trustedDocuments?: ReadonlyMap<string, string>;
   readonly parseCache?: Map<string, Document> | false;
   readonly validationCache?: ValidationCache | false;
@@ -45,6 +44,7 @@ const multipartOffer = { mediaType: multipart, parameters: { boundary }, explici
 const ordinaryOffers = [...jsonOffers, ...sseOffers];
 const incrementalOffers = [...ordinaryOffers, multipartOffer];
 const allow = 'GET, HEAD, POST';
+const fragmentParseCaches = new WeakMap<Map<string, Document>, Map<string, Document>>();
 
 type Representation = GraphQLMediaType | typeof sse | typeof multipart;
 
@@ -71,15 +71,23 @@ function errorResult(message: string): GraphQLResult {
 }
 
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler {
-  const { schema, context, onPhase } = options;
-  const incremental = options.incremental === true;
+  const { schema: active, context, onPhase } = options;
+  const profile = schemaProfile(active);
+  const incremental = profile?.incrementalDelivery === true;
+  const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
+  const schema = withoutIncrementalDirectives(active);
   const errors = validateSchema(schema);
   if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
 
-  const incrementalSchema = incremental ? withIncrementalDirectives(schema) : schema;
+  const incrementalSchema = active;
   const trusted = options.trustedDocuments === undefined ? undefined :
-    registerTrustedDocuments(options.trustedDocuments, schema, incrementalSchema, incremental);
-  const parseCache = options.parseCache ?? new Map<string, Document>();
+    registerTrustedDocuments(options.trustedDocuments, schema, incrementalSchema, incremental, parseQuery);
+  let parseCache = options.parseCache ?? new Map<string, Document>();
+  if (profile?.fragmentArguments && options.parseCache) {
+    let scoped = fragmentParseCaches.get(options.parseCache);
+    if (!scoped) fragmentParseCaches.set(options.parseCache, scoped = new Map());
+    parseCache = scoped;
+  }
   const ownParseCache = options.parseCache === undefined;
   const validationCache = options.validationCache ?? new WeakMap<Schema, WeakMap<Document, ValidationProfiles>>();
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
@@ -95,24 +103,24 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function parseDocument(source: string): Document {
-    if (!parseCache) return parse(source);
+    if (!parseCache) return parseQuery(source);
     const cached = parseCache.get(source);
     if (cached) return cached;
-    const document = parse(source);
+    const document = parseQuery(source);
     if (ownParseCache && parseCache.size >= 256) parseCache.delete(parseCache.keys().next().value!);
     parseCache.set(source, document);
     return document;
   }
 
   function validateDocument(document: Document, activeSchema: Schema, incremental: boolean): readonly ErrorRecord[] {
-    if (!validationCache) return validate(activeSchema, document, { incremental });
+    if (!validationCache) return validate(activeSchema, document);
     let documents = validationCache.get(activeSchema);
     if (!documents) validationCache.set(activeSchema, documents = new WeakMap());
     const profiles = documents.get(document);
     const profile = incremental ? 'incremental' : 'standard';
     const result = profiles?.[profile];
     if (result) return result;
-    const issues = validate(activeSchema, document, { incremental });
+    const issues = validate(activeSchema, document);
     documents.set(document, { ...profiles, [profile]: issues });
     return issues;
   }

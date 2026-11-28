@@ -53,3 +53,27 @@ export function requiresFragmentArguments(document: FeatureDocument): boolean {
   fragmentRequirements.set(document, required);
   return required;
 }
+
+const incrementalRequirements = new WeakMap<FeatureDocument, boolean>();
+
+/** @internal */
+export function requiresIncrementalDelivery(document: FeatureDocument): boolean {
+  const cached = incrementalRequirements.get(document);
+  if (cached !== undefined) return cached;
+  let required = false;
+  const pending = [];
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) pending.push(definition.selectionSet);
+  }
+  while (!required && pending.length) {
+    for (const selection of pending.pop()!.selections) {
+      if (selection.directives.some(directive => directive.name === 'defer' || directive.name === 'stream')) {
+        required = true;
+        break;
+      }
+      if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) pending.push(selection.selectionSet);
+    }
+  }
+  incrementalRequirements.set(document, required);
+  return required;
+}

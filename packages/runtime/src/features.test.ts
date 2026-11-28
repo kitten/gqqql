@@ -1,0 +1,249 @@
+import { Kind } from '@gqqql/ast';
+import { describe, expect, test, vi } from 'vitest';
+import { createGraphQL } from './index';
+
+const sdl = `
+  input Choice { number: Int label: String }
+  type Query { echo(n: Int = 99): Int item: Item values: [Int!] choice(value: Choice): Int }
+  type Item { echo(n: Int!): Int }
+`;
+const root = { values: [1, 2, 3], item: {} };
+const resolvers = {
+  'Query.echo': (_: unknown, args: Readonly<Record<string, unknown>>) => args.n,
+  'Item.echo': (_: unknown, args: Readonly<Record<string, unknown>>) => args.n,
+  'Query.choice': (_: unknown, args: Readonly<Record<string, unknown>>) => Object.keys(args.value as object).length,
+};
+
+const fragmentRuntime = createGraphQL({ features: { fragmentArguments: true } });
+const ordinary = createGraphQL();
+const schema = fragmentRuntime.schemaFromSDL(sdl);
+
+function post(query: string, variables?: object, accept = 'application/graphql-response+json') {
+  return new Request('http://localhost/graphql', {
+    method: 'POST', headers: { 'content-type': 'application/json', accept },
+    body: JSON.stringify({ query, variables }),
+  });
+}
+
+describe('fragment argument profile', () => {
+  test('keeps operation, caller, and callee variables distinct', async () => {
+    const source = `
+      query ($n: Int = 20, $global: Int = 40) { ...Outer(n: 5) }
+      fragment Outer($n: Int!) on Query {
+        outer: echo(n: $n)
+        ...Inner(value: $n)
+      }
+      fragment Inner($value: Int!) on Query {
+        callee: echo(n: $value)
+        operation: echo(n: $n)
+        global: echo(n: $global)
+      }
+    `;
+    const document = fragmentRuntime.parse(source);
+    expect(fragmentRuntime.validate(schema, document)).toEqual([]);
+    expect(await fragmentRuntime.execute({ schema, document, resolvers, validate: true })).toEqual({
+      data: { outer: 5, callee: 5, operation: 20, global: 40 },
+    });
+    expect(() => ordinary.parse(source)).toThrow();
+    const offSchema = ordinary.schemaFromSDL(sdl);
+    expect(ordinary.validate(offSchema, document)).toEqual([{ message: 'Fragment arguments are disabled.' }]);
+    expect(await ordinary.execute({ schema: offSchema, document, validate: false })).toEqual({
+      errors: [{ message: 'Fragment arguments are disabled.' }],
+    });
+    expect(() => ordinary.createRunner({ schema })).toThrow(/different feature profile/);
+  });
+
+  test('uses defaults, preserves null and shadows a same-name operation variable even when omitted', async () => {
+    const source = `
+      query ($n: Int = 5) {
+        outside: echo(n: $n)
+        ...Default
+        ...Null(n: null)
+        ...Omitted
+      }
+      fragment Default($n: Int = 7) on Query { fallback: echo(n: $n) }
+      fragment Null($n: Int) on Query { nullable: echo(n: $n) }
+      fragment Omitted($n: Int) on Query { absent: echo(n: $n) }
+    `;
+    const run = fragmentRuntime.createRunner({ schema, resolvers });
+    expect(await (await run(post(source))).json()).toEqual({
+      data: { outside: 5, fallback: 7, nullable: null, absent: 99 },
+    });
+  });
+
+  test.each([
+    ['...F(bad: 3)', /Unknown argument bad/],
+    ['...F', /Required argument n/],
+    ['...F(n: "bad")', /cannot be coerced/],
+    ['...F(n: 1, n: 2)', /Duplicate argument n/],
+    ['...F(n: $missing)', /not defined/],
+    ['...F(n: 1) ...F(n: 2)', /Spreads of fragment F conflict/],
+  ])('validates spread %s', (selection, message) => {
+    const document = fragmentRuntime.parse(`{ ${selection} } fragment F($n: Int!) on Query { echo(n: $n) }`);
+    expect(fragmentRuntime.validate(schema, document).map(error => error.message).join('\n')).toMatch(message);
+  });
+
+  test('merges equal scopes and rejects different lexical scopes under merged child fields', async () => {
+    const unchanged = 'fragment F($n: Int!) on Query { echo(n: $n) }';
+    const equal = fragmentRuntime.parse(`{ ...F(n: 2) ...F(n: 2) } ${unchanged}`);
+    expect(fragmentRuntime.validate(schema, equal)).toEqual([]);
+    expect(await fragmentRuntime.execute({ schema, document: equal, resolvers })).toEqual({ data: { echo: 2 } });
+    const distinct = fragmentRuntime.parse(`{ ...Left(n: 2) ...Right(n: 2) }
+      fragment Left($n: Int!) on Query { item { echo(n: $n) } }
+      fragment Right($n: Int!) on Query { item { echo(n: $n) } }`);
+    expect(fragmentRuntime.validate(schema, distinct).map(error => error.message)).toContain(
+      'Fields with response name "echo" conflict because they have different arguments.',
+    );
+  });
+
+  test('reports argument coercion failures at the selection parent and skips affected fields', async () => {
+    const execute = async (source: string) => {
+      const echo = vi.fn(() => 5);
+      const document = fragmentRuntime.parse(source);
+      const result = await fragmentRuntime.execute({
+        schema, document, root, resolvers: { 'Item.echo': echo, 'Query.echo': echo }, variables: { v: null }, validate: true,
+      });
+      expect(echo).not.toHaveBeenCalled();
+      return result;
+    };
+    const rootError = await execute(`query($v: Int = 1) { echo ...F(n: $v) }
+      fragment F($n: Int!) on Query { other: echo(n: $n) }`);
+    expect(rootError).toMatchObject({ data: null, errors: [{ message: expect.any(String) }] });
+    expect(rootError.errors?.[0]).not.toHaveProperty('path');
+
+    const nested = await execute(`query($v: Int = 1) { item { ...F(n: $v) } }
+      fragment F($n: Int!) on Item { echo(n: $n) }`);
+    expect(nested).toMatchObject({ data: { item: null }, errors: [{ path: ['item'] }] });
+  });
+
+  test('shares host caches without crossing parser or validation profiles', async () => {
+    const parseCache = new Map();
+    const validationCache = new WeakMap();
+    const query = '{ ...F(n: 5) } fragment F($n: Int!) on Query { echo(n: $n) }';
+    const off = ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), resolvers, parseCache, validationCache });
+    const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache, validationCache });
+    expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
+    expect((await off(post(query))).status).toBe(400);
+    expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
+  });
+});
+
+describe('OneOf profile', () => {
+  test('enforces OneOf literal and variable inputs only on marked types', async () => {
+    const marked = sdl.replace('input Choice', 'input Choice @oneOf');
+    const off = createGraphQL({ features: { oneOf: false } });
+    const onSchema = ordinary.schemaFromSDL(marked);
+    expect(() => off.schemaFromSDL(marked)).toThrow(/@oneOf.*disabled/);
+    const offSchema = off.schemaFromSDL(sdl);
+    expect(() => off.extendSchema(offSchema, 'extend input Choice @oneOf')).toThrow(/@oneOf.*disabled/);
+    expect(() => off.schemaFromConfig({
+      types: onSchema.source.definitions.filter(def => def.kind === Kind.InputObjectType),
+    })).toThrow(/@oneOf.*disabled/);
+    const on = ordinary.createRunner({ schema: onSchema, resolvers });
+    const runOff = off.createRunner({ schema: offSchema, resolvers });
+    const literal = '{ choice(value: {number: 1 label: "x"}) }';
+    expect((await on(post(literal))).status).toBe(422);
+    expect(await (await runOff(post(literal))).json()).toEqual({ data: { choice: 2 } });
+    const variable = 'query($value: Choice) { choice(value: $value) }';
+    expect(await (await on(post(variable, { value: { number: 1 } }))).json()).toEqual({ data: { choice: 1 } });
+    expect((await on(post(variable, { value: { number: 1, label: 'x' } }))).status).toBe(422);
+    expect(await (await runOff(post(variable, { value: { number: 1, label: 'x' } }))).json())
+      .toEqual({ data: { choice: 2 } });
+    expect(await (await on(post('{ __type(name: "Choice") { isOneOf } }'))).json())
+      .toEqual({ data: { __type: { isOneOf: true } } });
+    expect((await runOff(post('{ __type(name: "Choice") { isOneOf } }'))).status).toBe(422);
+    const inspected = await (await runOff(post('{ __schema { directives { name } } __type(name: "__Type") { fields { name } } }'))).text();
+    expect(inspected).not.toContain('oneOf');
+    expect(inspected).not.toContain('isOneOf');
+  });
+});
+
+describe('incremental delivery profile', () => {
+  test.each(['text/event-stream', 'multipart/mixed'])('delivers scoped @stream via %s only when enabled', async accept => {
+    const on = createGraphQL({ features: { fragmentArguments: true, incrementalDelivery: true } });
+    const off = createGraphQL({ features: { fragmentArguments: true } });
+    const query = '{ ...F(count: 2) } fragment F($count: Int!) on Query { values @stream(initialCount: $count) }';
+    const enabled = on.createRunner({ schema: on.schemaFromSDL(sdl), root });
+    const disabled = off.createRunner({ schema: off.schemaFromSDL(sdl), root });
+    const staged = await enabled(post(query, undefined, accept));
+    expect(staged.headers.get('content-type')).toContain(accept);
+    const text = await staged.text();
+    expect(text).toContain('"values":[1,2]');
+    expect(text).toContain('"items":[3]');
+    expect(await (await enabled(post(query))).json()).toEqual({ data: { values: [1, 2, 3] } });
+    expect((await disabled(post(query))).status).toBe(422);
+    expect(await off.executeIncrementally({ schema: off.schemaFromSDL(sdl), document: off.parse(query) }))
+      .toEqual({ errors: [{ message: 'Incremental delivery is disabled.' }] });
+  });
+
+  test.each(Array.from({ length: 8 }, (_, i) => i))('executes a regular request in profile %i', async i => {
+    const runtime = createGraphQL({
+      features: { fragmentArguments: !!(i & 1), oneOf: !!(i & 2), incrementalDelivery: !!(i & 4) },
+    });
+    const run = runtime.createRunner({ schema: runtime.schemaFromSDL(sdl), root });
+    expect(await (await run(post('{ values }'))).json()).toEqual({ data: { values: [1, 2, 3] } });
+  });
+});
+
+test('isolates introspection imports from OneOf schema support', () => {
+  const off = createGraphQL({ features: { oneOf: false } });
+  const input = {
+    __schema: {
+      queryType: { name: 'Query' }, types: [
+        { kind: 'OBJECT' as const, name: 'Query', fields: [] },
+        { kind: 'INPUT_OBJECT' as const, name: 'Choice', inputFields: [], isOneOf: true },
+      ], directives: [],
+    },
+  };
+  expect(() => off.schemaFromIntrospection(input)).toThrow(/@oneOf.*disabled/);
+  expect(ordinary.schemaFromIntrospection(input).types.get('Choice')).toMatchObject({ isOneOf: true });
+  expect(off.schemaFromIntrospection({
+    __schema: { ...input.__schema, types: [input.__schema.types[0], { ...input.__schema.types[1], isOneOf: false }] },
+  }).types.get('Choice')).toMatchObject({ isOneOf: false });
+});
+
+test('validates and plans trusted sources with the endpoint profile before serving', async () => {
+  const source = '{ ...Chosen(n: 4) } fragment Chosen($n: Int!) on Query { echo(n: $n) }';
+  const trustedDocuments = new Map([['query', source]]);
+  const enabled = fragmentRuntime.createRunner({ schema, trustedDocuments, resolvers });
+  const url = 'http://localhost/graphql?documentId=query';
+  expect(await (await enabled(new Request(url))).json()).toEqual({ data: { echo: 4 } });
+  expect(() => ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments })).toThrow();
+
+  const incremental = createGraphQL({ features: { incrementalDelivery: true } });
+  const streamed = new Map([['query', '{ values @stream(initialCount: 1) }']]);
+  const handler = incremental.createRunner({ schema: incremental.schemaFromSDL(sdl), root, trustedDocuments: streamed });
+  const accept = { accept: 'multipart/mixed' };
+  expect(await (await handler(new Request(url, { headers: accept }))).text()).toContain('"items":[2]');
+  expect(() => ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments: streamed })).toThrow(/@stream/);
+});
+
+test.each([false, true])('WebSocket observes incremental profile %s', async incrementalDelivery => {
+  const runtime = createGraphQL({ features: { incrementalDelivery } });
+  const attach = runtime.createWebSocketHandler({ schema: runtime.schemaFromSDL(sdl), root, connectionInitWaitTimeout: 0 });
+  const messages: { type: string; payload?: unknown }[] = [];
+  let finish!: () => void;
+  const completed = new Promise<void>(resolve => { finish = resolve; });
+  const local = attach({
+    protocol: 'graphql-transport-ws',
+    send(text) {
+      const message = JSON.parse(text);
+      messages.push(message);
+      if (message.type === 'complete' || message.type === 'error') finish();
+    },
+    close() { finish(); },
+  });
+  try {
+    await local.receive('{"type":"connection_init"}');
+    await local.receive(JSON.stringify({ id: 'stream', type: 'subscribe', payload: { query: '{ values @stream(initialCount: 1) }' } }));
+    await completed;
+    expect(messages.map(message => message.type)).toEqual(
+      incrementalDelivery ? ['connection_ack', 'next', 'next', 'next', 'next', 'complete'] : ['connection_ack', 'error'],
+    );
+    expect(messages[1].payload).toEqual(incrementalDelivery
+      ? { data: { values: [1] }, pending: [{ id: '0', path: ['values'] }], hasNext: true }
+      : [{ message: 'Unknown directive @stream.' }]);
+  } finally {
+    local.closed();
+  }
+});

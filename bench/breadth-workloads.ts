@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execute, executeIncrementally, fieldFailure } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
+import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { buildSchema, executeSync, parse as parseReference } from 'graphql';
 
@@ -76,10 +76,10 @@ export async function breadthCases() {
     result: { data: { rows: faultData }, errors: faultErrors }, aborted: faultErrors.length,
   });
 
-  const streamSchema = makeSchema(`
+  const streamSchema = withIncrementalDirectives(makeSchema(`
     type Query { rows(offset: Int!): [Row!]! }
     type Row { shifted(increment: Int!): Int! }
-  `);
+  `));
   const streamDocument = parse(`query Stream($offset: Int!, $increment: Int!) {
     rows(offset: $offset) @stream(initialCount: 1) { shifted(increment: $increment) }
   }`);

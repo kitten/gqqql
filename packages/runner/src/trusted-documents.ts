@@ -1,7 +1,6 @@
 // @ref LLP 0015#decisions-2026-11-27
 import { Kind, type Document } from '@gqqql/ast';
 import { plan } from '@gqqql/execution';
-import { parse } from '@gqqql/query-parser';
 import type { Schema } from '@gqqql/schema';
 import { validate } from '@gqqql/validation';
 
@@ -15,6 +14,7 @@ async function verifyDigest(id: string, source: string): Promise<void> {
 
 export function registerTrustedDocuments(
   sources: ReadonlyMap<string, string>, schema: Schema, incrementalSchema: Schema, incremental: boolean,
+  parse: (source: string) => Document,
 ): { documents: ReadonlyMap<string, Document>; ready: Promise<void> | undefined } {
   const documents = new Map<string, Document>();
   const digests: [string, string][] = [];
@@ -36,7 +36,7 @@ export function registerTrustedDocuments(
       const useIncremental = incremental && operation.operation !== 'subscription';
       const activeSchema = useIncremental ? incrementalSchema : schema;
       if (useIncremental ? !incrementalValidated : !standardValidated) {
-        const issues = validate(activeSchema, document, { incremental: useIncremental });
+        const issues = validate(activeSchema, document);
         if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
         if (useIncremental) incrementalValidated = true;
         else standardValidated = true;

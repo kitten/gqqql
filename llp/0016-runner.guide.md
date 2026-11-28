@@ -33,7 +33,7 @@ libraries (LLP 0011).
   `Document` object (`WeakMap`) and the schema (LLP 0005, LLP 0009,
   LLP 0015). Document identity for trusted
   documents stays with LLP 0015.
-- Incremental delivery behind its flag (LLP 0010), using the response
+- Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
   serialise. There is no per-field hook (LLP 0005).

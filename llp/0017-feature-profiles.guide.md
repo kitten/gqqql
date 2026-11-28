@@ -8,13 +8,12 @@
 ## Intent and status
 
 Centralise feature control, implement fragment arguments, make OneOf input
-objects optional, and migrate incremental delivery. Implementation follows
-the performance milestone. The public names below are a recommendation for
-Phil's decision. Source inputs are in the [RFC and prior art notes](../docs/support/references/feature-profiles.md).
+objects optional, and migrate incremental delivery. Phil approved the public
+names in Q42. Source inputs are in the [RFC and prior art notes](../docs/support/references/feature-profiles.md).
 
-## Proposed control surface (Q42)
+## Control surface (Q42)
 
-Recommend `createGraphQL({ features })` from `@gqqql/runtime`, a thin
+Use `createGraphQL({ features })` from `@gqqql/runtime`, a thin
 facade over the existing packages. It resolves settings into an immutable,
 canonical profile once and returns bound parser, schema builder,
 validation, execution and runner entry points. A host can instantiate
@@ -22,7 +21,7 @@ multiple profiles in the same process. No mutable global switches or
 per-request overrides. Lower layers receive internal profile information
 only at a construction boundary. They do not expose separate feature knobs.
 
-| Proposed key | Default | Disabled behavior |
+| Key | Default | Disabled behavior |
 |---|---|---|
 | `fragmentArguments` | Off | The parser rejects fragment declarations and spreads that use the extension. Validation or planning rejects equivalent externally supplied ASTs, including when execution skips ordinary validation. |
 | `oneOf` | On | No built-in `@oneOf`, OneOf schema semantics, coercion or introspection field. Reject declarations and applications of the reserved directive name and imports explicitly marked OneOf. |
@@ -46,11 +45,11 @@ and the built-in directive from the disabled introspection schema.
 | Execution and transports | Use the prepared operation and the selected ordinary or incremental entry. Preserve resolver signatures. HTTP negotiation still selects encodings and inline delivery on an enabled endpoint. It cannot override the endpoint profile. |
 | graphql-js shim | Translate compatibility inputs, such as `experimentalFragmentArguments` and explicit incremental execution, at unbound GraphQL.js-compatible entry points. A profile-bound shim respects its host's policy and cannot use those inputs to enable a disabled feature. Preserve public AST, schema and error shapes required by LLP 0011. |
 
-Move parser `experimental.fragmentArguments`, validator
-`incremental`, and the Fetch and WebSocket runner `incremental`
-booleans to the profile. Fold incremental schema selection into the
-schema construction path and remove the per-layer switches once callers
-and tests are migrated. The ordinary and staged execution entry points
+The native parser, validator, Fetch runner and WebSocket runner have no
+separate feature options. The schema carries the selected profile.
+`createGraphQL` accepts schemas built by that profile and imports unbound
+schemas once per runtime from their source. It rejects schemas built by a
+different profile. Both module formats share the profile metadata key. The ordinary and staged execution entry points
 can keep distinct result types. The packed shim retains GraphQL.js
 compatibility names as boundary translations, with no separate native
 policy. Trusted documents validate and plan against the effective profile.
@@ -76,6 +75,14 @@ as a unique argument-cache entry when its bindings differ. Preserve
 field order, null propagation and incremental behavior. Argument coercion
 failures raised during selection collection use the parent response
 position, or null root data and a pathless error during root collection.
+
+The fragment argument collector is selected for documents that contain
+fragment inputs. It keeps bindings on request-local selection scopes and
+does not change the public resolver metadata or AST. The merger assigns
+synthetic variable names to distinct lexical instances, then uses the
+same field comparisons as for ordinary documents. A separate spread check
+compares the binding identities even for mutually exclusive types.
+Correctness decides where the draft makes binding identity observable.
 
 ## Performance and completion
 

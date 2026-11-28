@@ -1,4 +1,4 @@
-import { schemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test, vi } from 'vitest';
 import { createRunner, type FetchHandler } from '../src';
@@ -95,7 +95,7 @@ test('trusted requests retain method, coercion and incremental execution behavio
   ]);
   const root = { greeting: 'Hello', write: 'Saved', echo: ({ text }: { text: string }) => text };
   expect(() => createRunner({ schema, root, trustedDocuments: sources })).toThrow(/Unknown directive @defer/);
-  const run = createRunner({ schema, root, incremental: true, trustedDocuments: sources });
+  const run = createRunner({ schema: withIncrementalDirectives(schema), root, trustedDocuments: sources });
   expect((await run(new Request(endpoint + '?documentId=write'))).status).toBe(405);
   expect(await result(run, { documentId: 'write' })).toEqual([200, { data: { write: 'Saved' } }]);
   expect((await result(run, { documentId: 'echo' }))[0]).toBe(422);
@@ -104,7 +104,7 @@ test('trusted requests retain method, coercion and incremental execution behavio
 
 test('trusted subscriptions are registered under the ordinary profile and stream normally', async () => {
   const run = createRunner({
-    schema, incremental: true, trustedDocuments: new Map([['sub', 'subscription { greeting }']]),
+    schema: withIncrementalDirectives(schema), trustedDocuments: new Map([['sub', 'subscription { greeting }']]),
     subscribeResolvers: { 'Subscription.greeting': async function* () { yield { greeting: 'Hello' }; } },
   });
   const response = await run(post({ documentId: 'sub' }, 'text/event-stream'));

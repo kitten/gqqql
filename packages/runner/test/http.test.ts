@@ -324,10 +324,12 @@ test('shares validation caches across runners without crossing validation profil
   const augmented = withIncrementalDirectives(schema);
   const parseCache = new Map();
   const validationCache: ValidationCache = new WeakMap();
-  const options = { schema: augmented, root: { greeting: 'Hi' }, parseCache, validationCache };
+  const options = { schema, root: { greeting: 'Hi' }, parseCache, validationCache };
   const query = '{ greeting @stream }';
-  expect((await createRunner(options)(post({ query }))).status).toBe(200);
-  const incremental = createRunner({ ...options, incremental: true });
+  const disabled = await createRunner(options)(post({ query }));
+  expect(disabled.status).toBe(422);
+  expect(await disabled.text()).toContain('Unknown directive');
+  const incremental = createRunner({ ...options, schema: augmented });
   const rejected = await incremental(post({ query }));
   expect(rejected.status).toBe(422);
   expect(await rejected.text()).toContain('@stream requires a list field');

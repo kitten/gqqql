@@ -1,3 +1,4 @@
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { parse } from '@gqqql/query-parser';
 import { validate } from '@gqqql/validation';
 import { expect, it } from 'vitest';
@@ -27,5 +28,5 @@ it('Spec Appendix A keeps an experimental directive out of standard validation',
   expect(validate(schema, document)).toContainEqual(expect.objectContaining({
     message: 'Unknown directive @defer.',
   }));
-  expect(validate(schema, document, { incremental: true })).toEqual([]);
+  expect(validate(withIncrementalDirectives(schema), document)).toEqual([]);
 });

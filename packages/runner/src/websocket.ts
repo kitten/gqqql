@@ -3,8 +3,8 @@ import type { Document } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest } from '@gqqql/execution';
-import { parse } from '@gqqql/query-parser';
-import { validateSchema } from '@gqqql/schema';
+import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
 import { validate } from '@gqqql/validation';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
@@ -18,7 +18,6 @@ export interface GraphQLWebSocket {
 export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
   readonly connectionInitWaitTimeout?: number;
-  readonly incremental?: boolean;
 }
 
 export interface WebSocketConnection {
@@ -42,7 +41,11 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function createWebSocketHandler<Context = unknown>(options: WebSocketOptions<Context>) {
-  const { schema, incremental } = options;
+  const { schema } = options;
+  const profile = schemaProfile(schema);
+  const incremental = profile?.incrementalDelivery === true;
+  const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
+  const standardSchema = withoutIncrementalDirectives(schema);
   const issues = validateSchema(schema);
   if (issues.length) throw new TypeError('Invalid GraphQL schema: ' + issues[0].message);
   const timeout = options.connectionInitWaitTimeout ?? 3000;
@@ -54,7 +57,7 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
   function readDocument(source: string): CachedDocument {
     const cached = documents.get(source);
     if (cached) return cached;
-    const entry = { document: parse(source) };
+    const entry = { document: parseQuery(source) };
     if (documents.size >= 256) documents.delete(documents.keys().next().value!);
     documents.set(source, entry);
     return entry;
@@ -125,13 +128,14 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
         const selected = getOperation(document, payload.operationName);
         const useIncremental = incremental === true && selected.operation !== 'subscription';
         const profile = useIncremental ? 'incremental' : 'standard';
-        const issues = entry[profile] ??= validate(schema, document, { incremental: useIncremental });
+        const activeSchema = useIncremental ? schema : standardSchema;
+        const issues = entry[profile] ??= validate(activeSchema, document);
         if (issues.length) {
           await terminal('error', issues.map(formatError));
           return;
         }
         const request = {
-          ...options, document, context, operationName: payload.operationName,
+          ...options, schema: activeSchema, document, context, operationName: payload.operationName,
           variables: payload.variables ?? undefined, signal: operation.controller.signal, validate: false,
         };
         const result = await (selected.operation === 'subscription'

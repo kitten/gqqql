@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
 export async function* workloads(phase) {
+  if (phase === 'feature-profiles') {
+    const { featureProfileCases } = await import('./feature-profiles.mjs');
+    yield* featureProfileCases();
+  }
   if (phase === 'pipeline') {
     const { pipelineCases } = await import('./pipeline-workloads.mjs');
     for (const { workload, cases } of pipelineCases()) yield { phase, workload, cases };

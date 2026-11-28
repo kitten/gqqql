@@ -9,6 +9,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "paths": {
+      "@gqqql/runner/websocket": ["./packages/runner/src/websocket.ts"],
       "@gqqql/*": ["./packages/*/src/index.ts"]
     }
   },

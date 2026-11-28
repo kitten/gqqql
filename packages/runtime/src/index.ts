@@ -1,0 +1,87 @@
+// @ref LLP 0017#control-surface-q42
+import { requiresIncrementalDelivery, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
+import { execute, executeIncrementally, plan, subscribe, type ExecutionRequest } from '@gqqql/execution';
+import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { createRunner, type RunnerOptions } from '@gqqql/runner';
+import { createWebSocketHandler, type WebSocketOptions } from '@gqqql/runner/websocket';
+import {
+  extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
+  schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
+} from '@gqqql/schema';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
+
+export type { FeatureSettings } from '@gqqql/ast';
+
+export function createGraphQL(options?: { readonly features?: FeatureSettings }) {
+  const features = resolveFeatures(options?.features);
+  const imports = new WeakMap<Schema, Schema>();
+
+  function bind(schema: Schema): Schema {
+    const existing = schemaProfile(schema);
+    if (existing === features || (existing && resolveFeatures(existing) === features)) return schema;
+    if (existing) throw new TypeError('The schema was built with a different feature profile.');
+    let bound = imports.get(schema);
+    if (!bound) {
+      bound = profileSchemaFromSDL(schema.source, features);
+      imports.set(schema, bound);
+    }
+    return bound;
+  }
+
+  function boundRequest<Context>(request: ExecutionRequest<Context>): ExecutionRequest<Context> {
+    const schema = bind(request.schema);
+    return schema === request.schema ? request : { ...request, schema };
+  }
+
+  function executeOrdinary<Context>(request: ExecutionRequest<Context>) {
+    return execute(boundRequest(request));
+  }
+  function executeWithIncremental<Context>(request: ExecutionRequest<Context>) {
+    return requiresIncrementalDelivery(request.document)
+      ? executeIncrementally(boundRequest(request), { inline: true })
+      : executeOrdinary(request);
+  }
+
+  return Object.freeze({
+    features,
+    parse: features.fragmentArguments ? parseWithFragmentArguments : parse,
+    parseSchema,
+    schemaFromSDL(input: string | SchemaDocument) {
+      return profileSchemaFromSDL(typeof input === 'string' ? parseSchema(input) : input, features);
+    },
+    schemaFromConfig(config: SchemaConfig) {
+      return profileSchemaFromConfig(config, features);
+    },
+    schemaFromIntrospection(input: IntrospectionResult) {
+      return profileSchemaFromIntrospection(input, features);
+    },
+    extendSchema(schema: Schema, input: string | SchemaDocument) {
+      return extendSchema(bind(schema), typeof input === 'string' ? parseSchemaExtension(input) : input);
+    },
+    validateSchema(schema: Schema) {
+      return validateSchema(bind(schema));
+    },
+    validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions) {
+      return validate(bind(schema), document, options);
+    },
+    plan(schema: Schema, document: ValidationDocument, operationName?: string | null) {
+      return plan(bind(schema), document, operationName);
+    },
+    execute: features.incrementalDelivery ? executeWithIncremental : executeOrdinary,
+    executeIncrementally<Context>(request: ExecutionRequest<Context>) {
+      return executeIncrementally(boundRequest(request));
+    },
+    subscribe<Context>(request: ExecutionRequest<Context>) {
+      const bound = boundRequest(request);
+      const schema = withoutIncrementalDirectives(bound.schema);
+      return subscribe(schema === bound.schema ? bound : { ...bound, schema });
+    },
+    createRunner<Context>(options: RunnerOptions<Context>) {
+      return createRunner({ ...options, schema: bind(options.schema) });
+    },
+    createWebSocketHandler<Context>(options: WebSocketOptions<Context>) {
+      return createWebSocketHandler({ ...options, schema: bind(options.schema) });
+    },
+  });
+}

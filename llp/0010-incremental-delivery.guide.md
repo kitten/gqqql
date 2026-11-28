@@ -7,9 +7,8 @@
 
 ## Intent and status
 
-The `executeIncrementally` entry point opts into RFC #1110 for a single
-request. Validation enables the definitions and extra rules with
-`{ incremental: true }`. The response package encodes the wire formats
+Enable `incrementalDelivery` when constructing the runtime (LLP 0017).
+The `executeIncrementally` entry point runs against the resulting schema. The response package encodes the wire formats
 clients consume. Incremental delivery stays opt-in under LLP 0000.
 Neither the draft nor the September 2026 edition defines these directives
 (Spec §3.13), so with the flag off gqqql behaves exactly per the draft. Evidence:

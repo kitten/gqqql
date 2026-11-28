@@ -7,7 +7,7 @@ import { Session } from 'node:inspector/promises';
 import { performance } from 'node:perf_hooks';
 import { createRunner } from '@gqqql/runner';
 import { createNodeHandler } from '@gqqql/runner/node';
-import { schemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 
 const [output, filter = ''] = process.argv.slice(2);
@@ -34,7 +34,7 @@ const options = {
 };
 const runner = createRunner(options);
 const contextual = createRunner({ ...options, context: incoming => incoming.headers.get('accept') });
-const incremental = createRunner({ ...options, incremental: true });
+const incremental = createRunner({ ...options, schema: withIncrementalDirectives(schema) });
 const post = JSON.stringify({ query: 'query ($limit: Int!) { items(limit:$limit) }', variables: { limit: 2 } });
 const query = source => '/graphql?' + new URLSearchParams({ query: source });
 const greeting = query('{ greeting }');

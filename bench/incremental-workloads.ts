@@ -1,13 +1,13 @@
 import { executeIncrementally } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { encodeEventStream, encodeMultipart, type IncrementalPayload } from '@gqqql/response';
-import { schemaFromSDL } from '@gqqql/schema';
+import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = withIncrementalDirectives(schemaFromSDL(parseSchema(`
   type Query { rows: [Row!]! row: Row! }
   type Row { id: Int! title: String! items: [Int!]! children: [Row!]! }
-`));
+`)));
 const values = Array.from({ length: 128 }, (_, i) => i);
 const row = { id: 7, title: 'sample', items: values };
 
