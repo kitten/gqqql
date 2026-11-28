@@ -1,6 +1,6 @@
 import { Kind, type Argument, type InputValueDefinition, type ScalarType, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import type { Enum, Schema } from '@gqqql/schema';
-import { createInputCompiler, once } from './input';
+import { bindValues, createInputCompiler, once } from './input';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 import { scalarResult, type CoercionOptions } from './scalars';
 
@@ -76,26 +76,17 @@ export function compileArgumentCoercion(
   const compiler = createInputCompiler(schema, options);
   let dynamic = false;
   const slots = definitions.map(definition => {
-    const name = definition.name;
-    const value = supplied.get(name);
-    const coerce = compiler.compileSlot(definition);
-    if (value !== undefined && hasVariable(value)) {
+    const literal = supplied.get(definition.name);
+    const bound = compiler.bindSlot(definition, literal);
+    if (literal !== undefined && hasVariable(literal)) {
       dynamic = true;
-      return { name, evaluate: (variables: ValueMap) => coerce(value, variables) };
+      return [definition.name, bound] as const;
     }
-    return { name, evaluate: once(() => coerce(value, EMPTY_VALUES)) };
+    return [definition.name, typeof bound === 'function' ? once(() => bound(EMPTY_VALUES)) : bound] as const;
   });
-
-  function evaluate(variables = EMPTY_VALUES): CoercionResult<ValueMap> {
-    const values = map();
-    for (const { name, evaluate } of slots) {
-      const result = evaluate(variables);
-      if (!result.ok) return atInput(result, name);
-      if (result.value !== undefined) values[name] = result.value;
-    }
-    return success(Object.freeze(values));
-  }
-  return { coerce: dynamic ? evaluate : once(evaluate) };
+  const bound = bindValues(slots);
+  if (typeof bound !== 'function') return { coerce: () => bound };
+  return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
 }
 
 export function compileLeafResultCoercion(

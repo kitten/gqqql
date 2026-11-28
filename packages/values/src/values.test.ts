@@ -12,10 +12,13 @@ const schema = schemaFromSDL(parseSchema(`
   scalar Opaque
   enum Color { RED BLUE }
   input Point { x: Int!, y: Int = 2, next: Point }
+  input Mixed { first: Int!, value: Opaque, color: Color }
   input Choice @oneOf { point: Point, color: Color }
   input Keys { constructor: Int, __proto__: Int }
   type Query {
     sample(n: Int! = 4, points: [Point!], list: [Int], strict: [Int!], choice: Choice): Int
+    invalidDefault(n: Int! = "bad"): Int
+    mixed(input: Mixed, later: Int!): Int
     opaque(value: Opaque!): Opaque
     constants(point: Point = { x: 1 }, value: Opaque = "cached"): Opaque
   }
@@ -129,6 +132,67 @@ describe('coercion plans', () => {
     expect(first.point).toEqual({ x: 1, y: 2 });
     expect(Object.isFrozen(first.point)).toBe(true);
     expect(coerceLiteral).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains lazy scalar hooks and error order inside mixed literals', () => {
+    const coerceLiteral = vi.fn((literal, variables) => ({ literal, variables }));
+    const options = { scalars: new Map([['Opaque', { coerceLiteral }]]) };
+    const plan = plans(
+      'query($n: Int) { mixed(input: {color: RED, value: {nested: $n}, first: $n}, later: 1) }',
+      options,
+    ).arguments;
+    expect(coerceLiteral).not.toHaveBeenCalled();
+    expect(plan.coerce()).toMatchObject({
+      ok: false, error: { extensions: { inputPath: ['input', 'first'] } },
+    });
+    expect(coerceLiteral).not.toHaveBeenCalled();
+
+    for (const n of [2, 3]) {
+      const variables = { n };
+      expect(value(plan.coerce(variables)).input).toMatchObject({ first: n, color: 'RED' });
+      expect(coerceLiteral.mock.lastCall?.[0]).toEqual(parseValue('{nested: $n}'));
+      expect(coerceLiteral.mock.lastCall?.[1]).toBe(variables);
+    }
+    expect(coerceLiteral).toHaveBeenCalledTimes(2);
+
+    const invalid = plans(
+      'query($n: Int) { mixed(input: {first: $n, value: "token", color: "RED"}, later: false) }',
+      options,
+    ).arguments;
+    expect(coerceLiteral).toHaveBeenCalledTimes(2);
+    for (const n of [2, 3]) {
+      expect(invalid.coerce({ n })).toMatchObject({
+        ok: false, error: { message: 'Expected an enum value of type "Color".', extensions: { inputPath: ['input', 'color'] } },
+      });
+    }
+    expect(coerceLiteral).toHaveBeenCalledTimes(4);
+  });
+
+  it('reports an invalid prepared default only when the variable is omitted', () => {
+    const plan = plans('query($n: Int) { invalidDefault(n: $n) }').arguments;
+    expect(value(plan.coerce({ n: 1 }))).toEqual({ n: 1 });
+    expect(plan.coerce()).toMatchObject({
+      ok: false, error: { message: 'Expected an input value of type "Int".', extensions: { inputPath: ['n'] } },
+    });
+    expect(plan.coerce({ n: null })).toMatchObject({
+      ok: false, error: { message: 'Expected a non-null input value.', extensions: { inputPath: ['n'] } },
+    });
+  });
+
+  it('checks invalid constants and required variables in list and singleton literals', () => {
+    const invalid = plans('query($n: Int) { sample(points: {x: "bad", y: $n}) }').arguments;
+    expect(invalid.coerce({ n: 1 })).toMatchObject({
+      ok: false, error: { message: 'Expected an input value of type "Int".', extensions: { inputPath: ['points', 0, 'x'] } },
+    });
+    const strict = plans('query($n: Int) { sample(strict: [$n, false]) }').arguments;
+    for (const variables of [{}, { n: null }]) {
+      expect(strict.coerce(variables)).toMatchObject({
+        ok: false, error: { extensions: { inputPath: ['strict', 0] } },
+      });
+    }
+    expect(strict.coerce({ n: 1 })).toMatchObject({
+      ok: false, error: { extensions: { inputPath: ['strict', 1] } },
+    });
   });
 
   it('reports errors for invalid input and result leaves', () => {

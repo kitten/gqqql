@@ -76,6 +76,16 @@ reuse an ordered list of compiled slots when coercing values. Singleton
 list promotion allocates the frozen result list directly.
 [Coercion measurements](../docs/support/performance-audit.md#dedicated-trials)
 
+Field argument plans bind direct variable names and prepare built-in and enum
+literals and leaf defaults during plan construction. Ordinary object and list
+literals can reuse frozen constant subtrees even beside request-dependent slots.
+Prepared failures surface in argument, field and list order during execution.
+OneOf literals retain the ordinary coercer. Custom scalar literal hooks stay
+lazy and receive the original literal and variables at the existing evaluation
+boundary, including for constant children of mixed literals. Composite defaults
+keep their existing lazy cycle detection. Correctness determines folding
+eligibility and performance motivates the specialization.
+
 Coercion continues to check the supplied input-object keys. Memoizing the
 last accepted key sequence in each compiled input-object coercer failed to
 improve warm nested variables or the direct catalog pipeline. The key

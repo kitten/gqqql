@@ -34,6 +34,23 @@ it('reuses plans while collecting conditional fields with request variables', ()
   });
 });
 
+it('reports the response and input paths for a mixed argument on plan reuse', () => {
+  const argumentSchema = schemaFromSDL(parseSchema('type Query { value(items: [Int!]): Int }'));
+  const document = parse('query($n: Int) { alias: value(items: [$n, false]) }');
+  const resolver = vi.fn(() => 1);
+  const request = { schema: argumentSchema, document, resolvers: { 'Query.value': resolver } };
+  for (const [variables, message, inputPath] of [
+    [{ n: 1 }, 'Expected an input value of type "Int".', ['items', 1]],
+    [{ n: null }, 'Expected a non-null input value.', ['items', 0]],
+  ] as const) {
+    expect(execute({ ...request, variables })).toEqual({
+      data: { alias: null },
+      errors: [{ message, path: ['alias'], extensions: { inputPath, coordinate: 'Query.value' } }],
+    });
+  }
+  expect(resolver).not.toHaveBeenCalled();
+});
+
 it('completes a metadata-free leaf root once across sync, async and failure outcomes', async () => {
   const rootSchema = schemaFromSDL(parseSchema('type Query { value: Int! }'));
   const document = parse('{ __proto__: value }');
