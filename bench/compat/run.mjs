@@ -59,6 +59,7 @@ if (mode === 'shim') {
     return spec;
   }
   overrides.graphql = pack('@gqqql/graphql-js');
+  dependencies['@gqqql/runtime'] = pack('@gqqql/runtime');
 }
 
 writeFileSync(join(fixture, 'package.json'), JSON.stringify({

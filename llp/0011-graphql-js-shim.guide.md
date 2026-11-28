@@ -34,6 +34,9 @@ inside the shim is gqqql's, not graphql-js's.
 - The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
   is updated with changes to observable shim behaviour. Add a packed consumer
   probe when a change affects an end-to-end contract.
+- The unbound shim translates GraphQL.js's fragment parser and incremental
+  execution options. When wrapping a profile-bound schema, both module
+  formats enforce its native policy (LLP 0017).
 - It is installed by override (`graphql: npm:@gqqql/graphql-js@…`), so one
   `graphql` exists per process and `instanceof` checks hold.
 

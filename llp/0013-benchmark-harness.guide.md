@@ -187,6 +187,10 @@ harness with `GQQQL_BENCH_COMPAT_PROFILE` for Yoga with the shim.
 
 [Second-pass profiles, comparisons and decisions](../docs/support/core-performance-second-pass.md)
 
+The `feature-profiles` phase compares profiles on shared inputs and
+paired staged-delivery fixtures. See [LLP 0017](0017-feature-profiles.guide.md#verification-commands)
+for the baseline input and measurement results.
+
 ## Direct GraphQL pipeline
 
 `bench:measure pipeline` measures fresh parses, validation, execution,

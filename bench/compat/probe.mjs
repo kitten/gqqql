@@ -70,6 +70,33 @@ async function probe(name, run) {
   }
 }
 
+if (expected === '@gqqql/graphql-js') {
+  await probe('Packed runtime profile at the shim boundary', async () => {
+    const esm = await import('@gqqql/runtime');
+    const cjs = require('@gqqql/runtime');
+    const sdl = 'type Query { numbers: [Int!]! item(n: Int!): Int! }';
+    const stream = graphql.parse('{ numbers @stream(initialCount: 1) }');
+    for (const runtime of [esm, cjs]) {
+      const off = runtime.createGraphQL({ features: { oneOf: false } });
+      const schema = graphql.wrapSchema(off.schemaFromSDL(sdl));
+      const result = await graphql.experimentalExecuteIncrementally({
+        schema, document: stream, rootValue: { numbers: [1, 2] },
+      });
+      assert.match(result.errors[0].message, /disabled/);
+      const on = runtime.createGraphQL({ features: { fragmentArguments: true, incrementalDelivery: true } });
+      const enabled = graphql.wrapSchema(on.schemaFromSDL(sdl));
+      const fragment = '{ ...F(n: 3) } fragment F($n: Int!) on Query { item(n: $n) }';
+      const query = await graphql.graphql({ schema: enabled, source: fragment, rootValue: { item: ({ n }) => n } });
+      assert.equal(JSON.stringify(query), '{"data":{"item":3}}');
+      const staged = await graphql.experimentalExecuteIncrementally({
+        schema: enabled, document: stream, rootValue: { numbers: [1, 2] },
+      });
+      assert.equal(JSON.stringify(staged.initialResult.data), '{"numbers":[1]}');
+      await staged.subsequentResults.return?.();
+    }
+  });
+}
+
 await probe('GraphQL Tools document compaction contract', () => {
   const source = 'query Greeting { # ignored\n greeting, __typename }';
   assert.equal(graphql.stripIgnoredCharacters(source), 'query Greeting{greeting __typename}');
