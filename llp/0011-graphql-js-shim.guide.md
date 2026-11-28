@@ -106,6 +106,12 @@ requests can use different hook snapshots. Request-specific fallback
 callbacks are bound for their invocation. A subscription binds its field
 hooks when the stream opens.
 
+For fragment arguments, resolver tables still bind only coordinate and
+callback identities. The native operation plan carries the fragment
+structure, and its request-local scopes carry distinct bindings for each
+collected field detail. Aliases sharing a resolver can read different
+fragment inputs in the same request, including on plan reuse.
+
 Unadorned scalar properties and statically typed composite properties
 use native property resolution directly when output adaptation is unnecessary.
 Custom field resolvers, enum internals and object `isTypeOf` checks use

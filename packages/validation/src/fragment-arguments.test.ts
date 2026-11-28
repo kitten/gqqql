@@ -1,4 +1,4 @@
-import { resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
 import { parseWithFragmentArguments } from '@gqqql/query-parser';
 import { profileSchemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -13,7 +13,7 @@ const schema = profileSchemaFromSDL(parseSchema(`
   union Pet = Dog | Cat
   type Dog { box: Box }
   type Cat { box: Box }
-`), resolveFeatures({ fragmentArguments: true }));
+`), resolveFeatures({ [fragmentArgumentsOption]: true }));
 
 function messages(source: string, rule?: ValidationRule) {
   return validate(schema, parseWithFragmentArguments(source), rule && { rules: [rule] }).map(error => error.message);

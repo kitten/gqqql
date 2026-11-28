@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { fragmentArgumentsOption } from '@gqqql/ast';
 import {
   GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
@@ -6,6 +7,24 @@ import {
   type GraphQLResolveInfo,
 } from './index';
 import { validateExecutionArgs } from './execution';
+
+test('keeps fragment locals separate across aliases and cached shim executions', () => {
+  const schema = buildSchema('type Query { value(n: Int!): Int! }');
+  schema.getQueryType()!.getFields().value.resolve = (_source, args) => args.n;
+  const source = `
+    query ($input: Int!) { ...Left(n: $input) ...Right(n: 4) }
+    fragment Left($n: Int!) on Query { left: value(n: $n) }
+    fragment Right($n: Int!) on Query { right: value(n: $n) }
+  `;
+  expect(() => parse(source)).toThrow();
+  const document = parse(source, { [fragmentArgumentsOption]: true });
+  expect(validate(schema, document)).toEqual([]);
+  for (const input of [2, 3]) {
+    expect(executeSync({ schema, document, variableValues: { input } })).toEqual({
+      data: { left: input, right: 4 },
+    });
+  }
+});
 
 test('serializes well-formed text at the shim boundary and keeps native scalar checks', () => {
   for (const scalar of [GraphQLString, GraphQLID]) {
