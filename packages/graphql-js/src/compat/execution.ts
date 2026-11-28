@@ -1,1 +1,1 @@
-export { defaultFieldResolver, execute } from '../execution';
+export { defaultFieldResolver, execute, validateExecutionArgs } from '../execution';

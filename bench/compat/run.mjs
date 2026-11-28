@@ -24,6 +24,12 @@ function run(command, args, cwd = fixture, env = process.env) {
 const dependencies = {
   '@apollo/server': '5.5.2',
   '@envelop/core': '6.0.1',
+  '@graphql-tools/schema': '11.0.10',
+  fastify: '5.12.8',
+  'graphql-http': '1.23.1',
+  'graphql-ws': '6.4.3',
+  mercurius: '16.13.0',
+  ws: '8.23.0',
   graphql: bench.graphql,
   'graphql-yoga': bench['graphql-yoga'],
   vitest: bench.vitest,
@@ -78,7 +84,7 @@ mkdirSync(join(fixture, 'bench'));
 for (const file of ['measure.mjs', 'profile.mjs', 'workload-matrix.mjs', 'runner.bench.ts', 'runner-workloads.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
   copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
 }
-for (const file of ['probe.mjs', 'server-requests.mjs']) {
+for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs']) {
   copyFileSync(join(root, 'bench/compat', file), join(fixture, file));
 }
 if (mode === 'shim') {

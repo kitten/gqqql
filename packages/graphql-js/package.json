@@ -195,6 +195,28 @@
         "types": "./dist/jsutils/isObjectLike.d.cts",
         "default": "./dist/jsutils/isObjectLike.cjs"
       }
+    },
+    "./execution/execute": {
+      "source": "./src/compat/execution.ts",
+      "import": {
+        "types": "./dist/execution/index.d.ts",
+        "default": "./dist/execution/index.js"
+      },
+      "require": {
+        "types": "./dist/execution/index.d.cts",
+        "default": "./dist/execution/index.cjs"
+      }
+    },
+    "./execution/execute.js": {
+      "source": "./src/compat/execution.ts",
+      "import": {
+        "types": "./dist/execution/index.d.ts",
+        "default": "./dist/execution/index.js"
+      },
+      "require": {
+        "types": "./dist/execution/index.d.cts",
+        "default": "./dist/execution/index.cjs"
+      }
     }
   },
   "files": [
@@ -273,6 +295,12 @@
       ],
       "jsutils/isObjectLike.js": [
         "dist/jsutils/isObjectLike.d.ts"
+      ],
+      "execution/execute": [
+        "dist/execution/index.d.ts"
+      ],
+      "execution/execute.js": [
+        "dist/execution/index.d.ts"
       ]
     }
   }

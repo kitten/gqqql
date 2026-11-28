@@ -57,6 +57,11 @@ export class GraphQLError extends Error {
       locations: {
         enumerable: true,
         configurable: true,
+        set(value: readonly SourceLocation[] | undefined) {
+          Object.defineProperty(this, 'locations', {
+            value, enumerable: true, configurable: true, writable: true,
+          });
+        },
         get() {
           if (!source || !positions?.length) return undefined;
           if (options.positions) {
@@ -143,7 +148,7 @@ export function fromResponseError(error: ResponseError, cause = responseErrorCau
     : cause !== undefined || error.path !== undefined ? new Error(error.message, { cause }) : undefined;
   const result = new GraphQLError(error.message, { path: error.path, extensions, cause, originalError });
   if (error.locations) {
-    Object.defineProperty(result, 'locations', { value: error.locations, enumerable: true });
+    Reflect.set(result, 'locations', error.locations);
   }
   return result;
 }

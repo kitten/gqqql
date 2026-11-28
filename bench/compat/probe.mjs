@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkGraphQLHTTP, checkGraphQLTools, checkGraphQLWS, checkMercurius } from './extra-consumers.mjs';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -26,10 +27,10 @@ const { manifest, directory } = manifestFor(fileURLToPath(graphqlURL), expected)
 assert.equal(manifestFor(graphqlCJS, expected).directory, directory);
 console.log('Resolved GraphQL:', manifest.name + '@' + manifest.version);
 
-const packages = ['graphql-yoga', '@envelop/core', '@apollo/server'];
+const packages = ['graphql-yoga', '@envelop/core', '@apollo/server', '@graphql-tools/schema', 'graphql-http', 'graphql-ws', 'mercurius'];
 const seen = new Set();
 function check(name, resolveFrom) {
-  const paths = createRequire(resolveFrom).resolve.paths(name);
+  const paths = createRequire(resolveFrom).resolve.paths(name + "/package.json");
   const linked = paths?.map(path => join(path, name, 'package.json')).find(existsSync);
   assert(linked, 'Missing installed dependency ' + name);
   const entry = realpathSync(linked);
@@ -77,3 +78,8 @@ await probe('GraphQL Tools document compaction contract', () => {
 await probe('Yoga HTTP queries, mutations, masking, introspection, subscriptions and incremental delivery', checkYoga);
 await probe('Envelop HTTP engine, masking, formatting and streaming', checkEnvelop);
 await probe('Apollo HTTP queries, mutations, masking and introspection', checkApollo);
+
+await probe('GraphQL Tools executable schema over HTTP', checkGraphQLTools);
+await probe('graphql-http HTTP queries, mutations, errors and introspection', checkGraphQLHTTP);
+await probe('graphql-ws queries, mutations, errors and completed subscriptions', checkGraphQLWS);
+await probe('Mercurius HTTP operations, errors, introspection and WebSocket subscription', checkMercurius);

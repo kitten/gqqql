@@ -254,8 +254,9 @@ pnpm --filter ./bench run compat shim
 The harness prints the fixture directory and leaves its lockfile and
 tarballs available for reruns. It checks the real ESM and CommonJS
 resolutions from installed packages that declare a GraphQL dependency or
-peer, runs real HTTP requests against Yoga, Envelop hosted in Yoga, and
-Apollo, then runs the original Yoga GET and POST workloads with the
+peer, runs real HTTP and WebSocket requests against the consumers in the
+[compatibility matrix](../docs/support/llp-0013-compatibility.md), then runs
+the original Yoga GET and POST workloads with the
 recording config. The HTTP checks cover queries, mutations, errors and
 masking, introspection round trips, subscriptions over SSE, and incremental
 delivery over multipart where supported. Apollo's standalone HTTP server

@@ -31,7 +31,8 @@ inside the shim is gqqql's, not graphql-js's.
   Apollo's `graphql-tag` dependency reads `DocumentNode` through
   `graphql/language/ast`. The Envelop integration with Apollo Server 3 uses
   `execute` and `defaultFieldResolver` through `graphql/execution`.
-- A differences table in the package README, kept current.
+- The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
+  is updated with changes to observable shim behaviour.
 - It is installed by override (`graphql: npm:@gqqql/graphql-js@…`), so one
   `graphql` exists per process and `instanceof` checks hold.
 
@@ -113,7 +114,9 @@ packed compatibility gate in LLP 0013. Real Yoga, Envelop hosted in Yoga,
 and Apollo HTTP requests verify queries, mutations, errors and masking,
 introspection round trips, and subscriptions and incremental delivery on
 transports that support them. The Envelop run uses `useEngine`,
-`useMaskedErrors`, and `usePayloadFormatter`.
+`useMaskedErrors`, and `usePayloadFormatter`. The same gate verifies
+GraphQL Tools schema assembly, graphql-http and Mercurius requests, and
+completed graphql-ws and Mercurius subscriptions.
 
 The consumer unit suites supply diagnostic evidence. Completion is based on
 server behaviour, including the behaviours those suites surface, and the
