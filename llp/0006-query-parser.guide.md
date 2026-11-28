@@ -105,7 +105,10 @@ duration. A caller that retains it copies it. The folder shares unchanged
 branches and accepts a replacement from a bottom-up hook.
 
 The name-continuation path keeps ASCII range checks. A byte lookup table
-was flat on the main documents and slowed single-line block strings.
+was flat on the main documents and slowed single-line block strings. A
+sticky name token matched the same grammar but was slower on all four
+primary documents, with losses from 24.8% to 41.4%.
+[Name token trial](../docs/support/direct-pipeline-performance.md#sticky-name-token-trial).
 [Measurements](../docs/support/performance-continuation.md#ascii-name-continuation-table).
 
 ## Verification and completion

@@ -20,3 +20,4 @@ Index of project evidence and references. [Documentation authority](../../llp/00
 - [llp-0014-projection-completion.md](llp-0014-projection-completion.md) records the optional JIT experiment and its comparison with the interpreter and closures.
 - [interpreter-final-trials.md](interpreter-final-trials.md) records the completion-closure and singleton scheduling trials.
 - [performance-continuation.md](performance-continuation.md) records the post-POC profiles and paired trials.
+- [direct-pipeline-performance.md](direct-pipeline-performance.md) records stage timings, direct reference comparisons, and resolver metadata trials.

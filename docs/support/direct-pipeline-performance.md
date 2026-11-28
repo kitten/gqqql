@@ -87,4 +87,129 @@ functions, source inputs and serialized preflights.
 
 The separate prototype before scheduled validation measured 1,831 →
 2,960 ops/s on flat 1,000 and 1,991 → 2,928 on nested arrays.
+Separate 260 ms CPU and allocation profiles sampled 1.79 → 0.86 MB
+per flat 1,000 operation and 1.52 → 0.87 MB per nested-array operation.
+Standard field-view construction accounted for 28.7% and 24.6% of
+sampled self time respectively. The catalog 72×48 property-read
+control sampled 7.61 → 7.62 MB per operation.
 [LLP 0009](../../llp/0009-execution.guide.md#metadata-free-per-object-resolvers).
+
+## Direct stage timings
+
+Three instrumented and three probe-disabled 190 ms windows per build.
+Values are medians of the per-window mean in microseconds per operation.
+The probe-disabled total still includes the loaded wrapper. Completion
+timing runs once per outermost call, including recursive child work.
+Other execution includes plan lookup and construction, argument coercion,
+resolver dispatch, and queue work. Totals are independently sampled
+medians and include harness overhead. Separate uninstrumented timings
+appear in the throughput comparisons.
+
+### Baseline
+
+| Fixture | Parse | Validate | Variables | Other execution | Completion | Serialize | Total with probes | Total with probes off |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| flat 1 | 0.35 | 11.62 | 0.05 | 3.78 | 0.69 | 0.54 | 17.13 | 16.16 |
+| flat 1000 | 0.57 | 11.91 | 0.11 | 347.19 | 235.33 | 116.61 | 708.41 | 597.27 |
+| deep narrow 18 | 3.22 | 48.68 | 0.07 | 32.30 | 5.39 | 2.67 | 92.21 | 91.02 |
+| few resolvers | 2.65 | 36.75 | 0.43 | 14.06 | 4.35 | 2.38 | 61.26 | 59.43 |
+| nested arrays | 3.05 | 43.76 | 0.53 | 295.48 | 183.11 | 89.15 | 616.27 | 540.28 |
+| catalog 12x24 | 5.81 | 71.11 | 1.98 | 133.50 | 168.13 | 64.85 | 444.53 | 384.25 |
+| catalog 72x48 | 26.17 | 303.78 | 4.11 | 1,275.46 | 2,023.21 | 761.35 | 4,384.05 | 3,808.54 |
+| catalog 192x1 | 62.82 | 804.20 | 2.48 | 648.94 | 198.15 | 76.14 | 1,793.36 | 1,693.50 |
+
+### Candidate, standard resolvers
+
+| Fixture | Parse | Validate | Variables | Other execution | Completion | Serialize | Total with probes | Total with probes off |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| flat 1 | 0.34 | 5.74 | 0.05 | 3.49 | 0.51 | 0.52 | 10.86 | 10.37 |
+| flat 1000 | 0.52 | 6.08 | 0.07 | 371.55 | 208.24 | 113.95 | 700.23 | 593.81 |
+| deep narrow 18 | 3.17 | 20.75 | 0.07 | 35.88 | 5.55 | 2.95 | 70.18 | 62.51 |
+| few resolvers | 2.61 | 16.41 | 0.43 | 13.65 | 4.44 | 2.18 | 40.07 | 38.09 |
+| nested arrays | 3.05 | 17.76 | 0.52 | 284.33 | 189.94 | 83.41 | 579.19 | 500.31 |
+| catalog 12x24 | 5.79 | 27.86 | 1.44 | 141.41 | 157.89 | 67.58 | 399.92 | 348.99 |
+| catalog 72x48 | 27.53 | 127.65 | 3.20 | 1,464.43 | 1,958.42 | 765.52 | 4,366.65 | 3,528.54 |
+| catalog 192x1 | 63.18 | 249.98 | 1.15 | 663.32 | 197.59 | 78.66 | 1,253.00 | 1,184.40 |
+
+The completion probe has a visible cost on large trees. The baseline
+flat 1,000 total was 708 µs with probes and 597 µs with probes off.
+
+## Input key-shape trial
+
+The candidate remembered the most recent accepted key sequence for each
+compiled input-object coercer. A hit compared the current own keys in
+order and still coerced every value and default. OneOf inputs used the
+existing value-dependent branch. Six 320 ms timings per variant.
+
+| Workload | Baseline ops/s (range) | Shape cache ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Warm nested variable plan | 26,063 (23,580–26,237) | 25,605 (25,186–26,176) | −1.8% |
+| Compile and coerce nested variables | 24,112 (23,857–24,171) | 24,116 (23,911–24,301) | +0.0% |
+| Catalog 12×24 pipeline | 2,822 (2,766–2,851) | 2,827 (2,807–2,856) | +0.2% |
+| Catalog 192×1 pipeline | 609 (574–612) | 602 (567–615) | −1.2% |
+
+[LLP 0009](../../llp/0009-execution.guide.md#field-plans).
+
+## Direct head-to-head
+
+The candidate and both reference libraries shared the six 210 ms
+windows reported in the validation comparison. The native column uses
+the ordinary resolver contract. All pipeline figures include result
+serialization.
+
+| Workload | gqqql pipeline ops/s | GraphQL.js 17 pipeline ops/s | gqqql parse ops/s | graphql.web parse ops/s |
+|---|---:|---:|---:|---:|
+| flat 1 | 91,921 | 16,951 | 3,085,778 | 5,086,866 |
+| flat 1000 | 1,825 | 2,436 | 3,107,903 | 5,149,356 |
+| deep narrow 18 | 15,657 | 7,524 | 276,924 | 401,641 |
+| few resolvers | 25,069 | 8,867 | 369,812 | 414,209 |
+| nested arrays | 2,043 | 2,568 | 317,532 | 353,049 |
+| catalog 12x24 | 3,139 | 2,313 | 158,515 | 191,919 |
+| catalog 72x48 | 318 | 273 | 34,408 | 40,948 |
+| catalog 192x1 | 818 | 527 | 13,271 | 15,551 |
+
+## Transparent lazy resolver metadata
+
+The trial passed a proxy through the standard per-object resolver
+signature. The proxy built the normal field view on first use and
+covered property lookup, enumeration, property descriptors, and
+mutation. The view stayed unbuilt when a callback ignored its fourth
+argument. The 161 focused execution, runner, and shim tests passed.
+
+Six 230 ms timings per variant used alternating build order. The
+path-and-signal fixture reads both values from the field view. The
+shim fixtures invoke the ordinary metadata-bearing native resolver.
+
+| Workload | Ordinary field view ops/s (range) | Lazy proxy ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Flat 1,000 pipeline, metadata ignored | 1,531 (1,330–1,727) | 1,267 (1,182–1,294) | −17.2% |
+| Nested arrays pipeline, metadata ignored | 1,641 (1,539–1,865) | 1,455 (1,414–1,482) | −11.3% |
+| Flat 1,000, path and signal read | 1,878 (1,586–2,177) | 203 (189–209) | −89.2% |
+| Shim, resolver info read | 148,256 (141,107–149,831) | 49,524 (49,059–50,548) | −66.6% |
+
+[LLP 0009](../../llp/0009-execution.guide.md#metadata-free-per-object-resolvers).
+
+## Mixed sweep
+
+The [523-case matrix](direct-pipeline-matrix.csv) extends the earlier
+[413-case screen](core-performance-second-pass.md#head-to-head-reference-results).
+Each build recorded three 65 ms windows per workload through
+`bench:measure all`. It includes the 34 execution shapes, their resolver
+modes, parser and validation references, coercion, subscriptions,
+incremental delivery, and cached Fetch controls.
+
+Forty rows in the first sweep had non-overlapping ranges and median drops
+above 4%, including unchanged reference implementations. The native
+query-parser ESM artifacts compared byte for byte. A focused rerun
+changed build order to candidate/baseline/baseline/candidate and used
+six 230 ms samples per variant across the native flagged rows and
+controls. Every rerun range overlapped. Selected rerun rows follow.
+
+| Workload | Baseline ops/s (range) | Candidate ops/s (range) |
+|---|---:|---:|
+| Long comments | 14,037 (9,420–18,729) | 13,836 (9,572–18,614) |
+| Flat 1,000 sync per-object | 2,238 (2,209–2,259) | 2,225 (2,145–2,255) |
+| Flat 1,000 async per-object | 1,493 (1,482–1,504) | 1,459 (1,450–1,484) |
+| Tree in list 1×10 sync per-object | 267,003 (260,810–269,721) | 262,057 (242,816–270,202) |
+| Nested arrays async batch | 3,422 (3,243–3,454) | 3,431 (3,388–3,461) |
+| Unchanged graphql.web kitchen-sink control | 258,841 (253,841–259,208) | 257,924 (249,580–261,853) |
