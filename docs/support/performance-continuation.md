@@ -25,3 +25,20 @@ variant after warmup and workload-order rotation.
 
 The SHA-256 case and both untouched controls overlap substantially. That
 does not establish a win for maintaining a mutable registration barrier.
+
+## Pathless default validation walk
+
+Rejected. The candidate added an opt-in visitor mode without path tracking
+and used it only for built-in validation rules. Custom rules continued to
+receive the full path. The edit targeted the shared walk, which sampled
+48.0% of CPU time on wide validation.
+
+Six 230 ms samples per variant showed wide validation at 17,396 baseline
+and 17,325 candidate ops/s (−0.4%). Deep validation changed from 10,019
+to 10,176 (+1.6%), overlapping fragments from 4,664 to 4,736 (+1.5%), and
+cross-fragment variables from 3,592 to 3,567 (−0.7%). Invalid selections
+changed −0.4% and the directive/input fixture changed −0.2%. The
+standalone field-merging control, whose code was identical, moved +2.4%.
+Warm Fetch POST moved +5.7%, even though warm requests reuse the validation
+result and bypass the edited path. Neither the mixed results nor the control
+support adding an opt-out API.
