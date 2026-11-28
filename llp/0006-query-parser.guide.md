@@ -111,6 +111,14 @@ primary documents, with losses from 24.8% to 41.4%.
 [Name token trial](../docs/support/direct-pipeline-performance.md#sticky-name-token-trial).
 [Measurements](../docs/support/performance-continuation.md#ascii-name-continuation-table).
 
+The field suffix trial consumed the recognized `:`, `(`, `@` and `{`
+without a second test. Both versions sped up parsing large catalog
+documents. The long-comment and whitespace fixtures varied sharply
+between trial processes, even after restoring the generic punctuator
+function. Reject the change because the parser loses stable throughput
+across inputs. Tie-breaker: performance.
+[Field suffix measurements](../docs/support/direct-pipeline-performance.md#parser-field-suffixes).
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

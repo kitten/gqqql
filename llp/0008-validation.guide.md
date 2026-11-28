@@ -137,9 +137,9 @@ The pinned Rust visitor collects fragment-cycle data during entry and
 uses it at document exit. The default merge gate uses the same separation
 of collection and reporting, while schema lookups for merge pairs stay
 in the existing merger. Correctness determines the conservative gate
-and unchanged reporting order. The performance hypothesis is that
-documents without merge pairs can avoid allocating scope and occurrence
-records and repeating schema lookups.
+and unchanged reporting order. The gate avoids scope and occurrence
+allocations and repeated schema lookups when no pair can exist.
+[Field merging measurements](../docs/support/direct-pipeline-performance.md#default-field-merging-eligibility).
 
 ## Verification and completion
 

@@ -250,6 +250,79 @@ per variant ran in trial/baseline/baseline/trial order.
 
 [LLP 0009](../../llp/0009-execution.guide.md#metadata-free-per-object-resolvers).
 
+## Isolated subsystem trials
+
+The trials started from `a7fffca`. Each used built ESM and six 230 ms
+windows per variant, ordered baseline/trial/trial/baseline. Final
+timings ran serially on the Apple M3 Ultra with Node 22.23.5.
+
+### Parser field suffixes
+
+The first trial consumed an already recognized field suffix punctuator
+and shared the rest of the grammar production. The initial 41-case run
+also saw unchanged graphql.web parsing move by −35.2% on nested arrays.
+The following rerun used six 320 ms windows per build in reversed order.
+All graphql.web control ranges overlapped.
+
+| Workload | Baseline ops/s (range) | Trial ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Introspection | 178,345 (170,457–182,339) | 185,186 (183,200–188,633) | +3.8% |
+| Order dashboard | 73,548 (72,174–74,658) | 77,235 (76,316–78,150) | +5.0% |
+| Catalog 72×48 parse | 33,401 (32,426–33,506) | 36,284 (35,724–36,550) | +8.6% |
+| Long comments | 18,963 (18,909–19,052) | 14,506 (9,638–19,254) | −23.5% |
+| Whitespace | 89,094 (87,752–89,866) | 73,949 (53,710–91,668) | −17.0% |
+
+The long-comment trial processes produced two distinct ranges
+(9,638–9,786 and 19,225–19,254 ops/s). A follow-up restored the
+original body of the generic lexer punctuator function and kept
+the field suffix changes. Six 290 ms windows per build used the
+same reversed order.
+
+| Workload | Baseline ops/s (range) | Follow-up ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Introspection | 184,790 (173,788–186,641) | 169,369 (147,276–207,520) | −8.3% |
+| Long comments | 18,944 (18,569–18,968) | 17,062 (14,419–19,327) | −9.9% |
+| Whitespace | 90,367 (88,833–90,879) | 79,779 (68,072–91,969) | −11.7% |
+| Deep selections | 165,577 (161,720–168,023) | 190,477 (186,381–191,764) | +15.0% |
+| Catalog 192×1 parse | 12,602 (11,692–12,968) | 13,995 (13,930–14,193) | +11.1% |
+
+[LLP 0006](../../llp/0006-query-parser.guide.md#design-notes).
+
+### Default field merging eligibility
+
+The trial omitted the usual field-merge walk if selection sets seen by
+the default validator had distinct local response keys and no spreads.
+The standalone merge case used the existing rule implementation.
+
+| Workload | Baseline ops/s (range) | Trial ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Wide validation | 39,120 (37,979–39,367) | 42,660 (41,750–43,355) | +9.1% |
+| Deep validation | 29,005 (27,671–29,927) | 33,512 (32,960–34,378) | +15.5% |
+| Invalid selections validation | 36,293 (32,316–36,891) | 38,811 (37,970–40,074) | +6.9% |
+| Overlapping fragments validation | 11,820 (11,454–11,928) | 11,385 (10,995–11,961) | −3.7% |
+| Overlapping fragments, standalone merging | 21,560 (20,351–22,191) | 21,476 (21,183–21,811) | −0.4% |
+| Catalog 192×1 pipeline | 814 (800–832) | 817 (785–834) | +0.5% |
+| Catalog 72×48 pipeline | 325 (310–331) | 324 (308–333) | −0.3% |
+
+[LLP 0008](../../llp/0008-validation.guide.md#field-merging-eligibility-in-the-default-walk).
+
+### Breadth queue group reuse
+
+The trial appended consecutive object completions to the most recent
+pending group when the depth, scope and concrete type all matched.
+
+| Workload | Baseline ops/s (range) | Trial ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Flat 1,000 native execution | 4,241 (4,197–4,267) | 4,443 (4,282–4,484) | +4.8% |
+| Flat 1,000 batch execution | 3,280 (3,167–3,312) | 3,385 (3,351–3,467) | +3.2% |
+| Lazy list 1,000 native execution | 2,817 (2,714–2,846) | 2,924 (2,908–2,936) | +3.8% |
+| Flat 1,000 pipeline | 1,736 (1,712–1,767) | 1,758 (1,702–1,769) | +1.3% |
+| Catalog 72×48 pipeline | 299 (290–308) | 301 (290–307) | +0.6% |
+| Object stream, consume stages | 14,478 (14,103–14,698) | 14,105 (13,729–14,189) | −2.6% |
+| Subscription, 128 events | 5,778 (5,688–5,902) | 5,690 (5,588–5,782) | −1.5% |
+
+[LLP 0009](../../llp/0009-execution.guide.md#executor).
+
 ## Mixed sweep
 
 The [523-case matrix](direct-pipeline-matrix.csv) extends the earlier
