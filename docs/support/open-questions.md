@@ -1,6 +1,7 @@
 # Question index
 
-The remaining open question is [Q41](../../llp/0016-runner.guide.md#websocket-adapter).
+- [Q41: WebSocket adapter](../../llp/0016-runner.guide.md#websocket-adapter)
+- [Q42: Feature profile API](../../llp/0017-feature-profiles.guide.md#proposed-control-surface-q42)
 
 | Closed question | Governing LLP |
 |---|---|

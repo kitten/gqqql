@@ -25,6 +25,7 @@ Inputs: graphql-query-rs's schema model and `SchemaReference`
 - Every type validation rule of Spec §3, as an independent rule.
 - Introspection types and data (Spec §4).
 - Builders from SDL AST, programmatic config and introspection results.
+- LLP 0017 governs the planned OneOf-disabled schema profile.
 
 ## Schema model
 

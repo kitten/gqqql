@@ -28,7 +28,7 @@ needed for now; the source commit is recorded in the graphql.web notes.
   arguments, aliases, fragments, values, variables, type references,
   directives (Spec §2.3–§2.13).
 - Schema coordinates as a separate entry point (Spec §2.14, Appendix C.5).
-- Experimental, off by default: fragment arguments (RFC #1081).
+- Experimental, off by default: fragment arguments (RFC #1081, LLP 0017).
 
 ## Design notes
 

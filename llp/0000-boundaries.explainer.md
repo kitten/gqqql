@@ -131,6 +131,8 @@ benchmarks accompanied these stages (LLP 0012 and LLP 0013). The Fetch runner
 and transport adapters (LLP 0016) preceded the compatibility shim (LLP 0011).
 Trusted documents are opt-in (LLP 0015). The optional JIT was evaluated
 after the interpreter passes, with the decision recorded in LLP 0014.
+The next feature milestone centralises feature settings, implements
+fragment arguments and makes OneOf optional (LLP 0017).
 
 ## Documentation layout
 

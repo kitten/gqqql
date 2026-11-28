@@ -18,6 +18,8 @@ Neither the draft nor the September 2026 edition defines these directives
 [GraphQL over HTTP index](../docs/support/http-spec-sections.md). LLPs cite that
 draft as `HTTP §N.N`.
 
+The planned migration of the incremental switch is governed by LLP 0017.
+
 ## Scope
 
 - Directive definitions and validation rules for `@defer`/`@stream` labels and

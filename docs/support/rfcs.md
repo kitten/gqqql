@@ -35,7 +35,7 @@ first released in September 2025 (per graphql-tla's `docs/kit/coordinate.md`).
 | [#1110](https://github.com/graphql/graphql-spec/pull/1110) Incremental Delivery (`@defer`/`@stream`) | 2 Draft | parser (directives only), validation, execution, response | [LLP 0010](../../llp/0010-incremental-delivery.guide.md) |
 | [#1184](https://github.com/graphql/graphql-spec/pull/1184) Sibling errors should not be added after propagation | 2 Draft (next stage) | execution errors | [LLP 0009](../../llp/0009-execution.guide.md) |
 | [#1163](https://github.com/graphql/graphql-spec/pull/1163) Error behaviours (`onError: "NULL"` etc.) | 1 Proposal | execution, request | [LLP 0009](../../llp/0009-execution.guide.md) |
-| [#1081](https://github.com/graphql/graphql-spec/pull/1081) Fragment arguments / variables (also #1224, FragmentArguments) | 2 Draft | parser, AST, validation, execution | [LLP 0006](../../llp/0006-query-parser.guide.md) |
+| [#1081](https://github.com/graphql/graphql-spec/pull/1081) Fragment arguments / variables (after #1010) | 2 Draft | parser, AST, validation, execution | [LLP 0017](../../llp/0017-feature-profiles.guide.md) |
 | [#1058](https://github.com/graphql/graphql-spec/pull/1058) List coercion algorithm | 2 Draft | coercion | [LLP 0009](../../llp/0009-execution.guide.md) |
 | [#1179](https://github.com/graphql/graphql-spec/pull/1179) `CoerceInputValue()` | 1 Proposal | coercion | [LLP 0009](../../llp/0009-execution.guide.md) |
 | [#1063](https://github.com/graphql/graphql-spec/pull/1063) Type system ordering | 2 Draft | schema, introspection | [LLP 0007](../../llp/0007-schema.guide.md) |
