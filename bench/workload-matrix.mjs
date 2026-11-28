@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
 export async function* workloads(phase) {
+  if (phase === 'pipeline') {
+    const { pipelineCases } = await import('./pipeline-workloads.mjs');
+    for (const { workload, cases } of pipelineCases()) yield { phase, workload, cases };
+  }
   if (phase === 'all' || phase === 'parse' || phase === 'print') {
     const { benchmarkCases } = await import('./workloads.ts');
     for (const kind of ['parse', 'print']) if (phase === 'all' || phase === kind) {

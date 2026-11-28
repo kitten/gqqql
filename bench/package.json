@@ -7,6 +7,7 @@
     "bench:measure": "node measure.mjs",
     "bench:websocket": "node websocket.mjs",
     "bench:node-http": "node --expose-gc node-http.mjs",
+    "bench:pipeline-stages": "node pipeline-stages.mjs",
     "bench:profile": "node --expose-gc profile.mjs",
     "bench:gc": "node --expose-gc gc.mjs",
     "bench:record": "node results.mjs record",

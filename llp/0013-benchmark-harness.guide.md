@@ -180,6 +180,33 @@ harness with `GQQQL_BENCH_COMPAT_PROFILE` for Yoga with the shim.
 
 [Second-pass profiles, comparisons and decisions](../docs/support/core-performance-second-pass.md)
 
+## Direct GraphQL pipeline
+
+`bench:measure pipeline` measures fresh parses, validation, execution,
+and serialized results without constructing Fetch or Node requests. It
+checks exact emitted bytes against authored expected data. The same
+fixtures measure GraphQL.js 17 with locations disabled and graphql.web
+for parsing. Catalog documents vary the number of fragment spreads and
+result rows independently.
+
+```sh
+pnpm --filter ./bench run bench:measure pipeline /tmp/pipeline.json
+pnpm --filter ./bench run bench:pipeline-stages /tmp/pipeline-stages.json
+```
+
+Set `GQQQL_PLAIN_RESOLVERS=1` for the metadata-free variant of the native
+pipeline. Compare it with the ordinary resolver fixture in a separate
+process against the same build.
+
+
+`bench:pipeline-stages` adds benchmark-only clocks to the built ESM
+executor through a module load hook. It times variable coercion around
+the compiled plan and completion around outermost completion calls. It
+subtracts both from execution time so the reported stages do not overlap.
+Argument coercion, planning and dispatch are part of the remaining
+execution stage. Use uninstrumented paired throughput for decisions.
+See the [stage and trial measurements](../docs/support/direct-pipeline-performance.md).
+
 ## LLP 0016 Fetch runner
 
 [The Fetch benchmark](../bench/runner.bench.ts) compares `createRunner` with
