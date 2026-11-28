@@ -626,8 +626,7 @@ slot off and on.
 
 ## Open questions
 
-None are open as of 2026-11-27. Decided questions are listed in
-[open-questions.md](open-questions.md).
+See [open-questions.md](open-questions.md) for current and decided questions.
 
 ## Plans
 

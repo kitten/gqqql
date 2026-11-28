@@ -114,6 +114,11 @@ no `locations` (Q38, LLP 0000), which affects graphql-tla's execution checks
 keeps `--strict` and allows exactly those two check ids; any other SHOULD
 failure fails the gate (decided 2026-11-27, Q40; LLP 0012). Spec
 examples are compared without `locations` on non-parser errors.
+The default test run uses only committed fixtures. The published examples
+require the hash-checked local fixture, generated as described in the
+[fixture instructions](../verification/spec-examples/README.md). Use
+`pnpm run test:spec-examples` for conformance-sensitive changes and
+milestone verification.
 
 A kit vector marked `unspecified` is answered and its reading recorded in
 the governing LLP.

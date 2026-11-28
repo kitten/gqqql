@@ -84,3 +84,7 @@ before the shim.
   `pnpm run check:llp`, `pnpm run check:graph`, `pnpm run verify:kit`,
   `pnpm run build`; `pnpm run verify:specs` for changed specs; full model
   checks on a schedule or on request.
+- Run `pnpm run test:spec-examples` with the generated September 2026
+  fixture on changes to conformance-sensitive code or fixtures and for
+  milestone verification. Generate the fixture using
+  `verification/spec-examples/README.md`.

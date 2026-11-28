@@ -4,7 +4,8 @@
 records the source page hash, section and block anchors, source ranges, and
 SHA-256 of the decoded code text. The GraphQL specification is licensed under
 OWFa 1.0. Its text stays in a locally generated fixture file so the repository
-remains MIT-only.
+remains MIT-only. Run this gate for conformance-sensitive changes and
+milestone verification. It is separate from the default test run.
 
 ```sh
 curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o /tmp/gqqql-september-2026.html
