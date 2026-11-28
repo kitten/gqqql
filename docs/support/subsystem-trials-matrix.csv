@@ -1,0 +1,635 @@
+measurement,phase,workload,case,baseline_median,baseline_min,baseline_max,candidate_median,candidate_min,candidate_max,change_pct,separated
+final-screen,parse,kitchen-sink,gqqql,224007.2,218148.251,225601.213,220144.532,219141.062,223371.394,-1.724,False
+final-screen,parse,kitchen-sink,graphql.web,256682.104,250363.453,258503.381,254818.518,252249.574,260344.165,-0.726,False
+final-screen,parse,kitchen-sink,graphql 16,185468.483,182303.135,185960.05,182956.916,181245.457,183759.455,-1.354,False
+final-screen,parse,kitchen-sink,graphql 17,172401.569,170926.41,178227.457,176473.304,172945.422,177790.998,2.362,False
+final-screen,parse,introspection,gqqql,178785.56,165979.189,179880.2,173275.702,170852.56,173287.754,-3.082,False
+final-screen,parse,introspection,graphql.web,175466.239,169102.814,178692.8,176085.874,174120.843,179219.853,0.353,False
+final-screen,parse,introspection,graphql 16,147458.512,132577.307,150811.034,141678.231,140683.289,142188.516,-3.92,False
+final-screen,parse,introspection,graphql 17,147947.967,131185.62,151447.752,152050.818,144187.893,152216.817,2.773,False
+final-screen,parse,order-dashboard,gqqql,71983.97,71859.097,72244.117,70762.109,70263.726,72274.236,-1.697,False
+final-screen,parse,order-dashboard,graphql.web,73217.628,71928.502,74239.681,73094.245,70066.593,75062.296,-0.169,False
+final-screen,parse,order-dashboard,graphql 16,57857.83,56577.761,57996.989,55380.001,54654.251,55804.868,-4.283,True
+final-screen,parse,order-dashboard,graphql 17,57480.406,57275.271,57641.942,57379.723,57177.688,58739.576,-0.175,False
+final-screen,parse,many-small-operations,gqqql,93455.01,92479.325,94368.505,93833.101,85499.252,94937.852,0.405,False
+final-screen,parse,many-small-operations,graphql.web,105874.345,103700.578,106420.81,103575.388,103099.893,104464.4,-2.171,False
+final-screen,parse,many-small-operations,graphql 16,55714.184,54014.485,56114.049,54610.239,54158.677,55465.51,-1.981,False
+final-screen,parse,many-small-operations,graphql 17,52744.514,52486.89,53014.773,53145.398,50497.69,53367.759,0.76,False
+final-screen,print,kitchen-sink,gqqql,479144.013,470999.399,487876.923,497409.645,492974.506,513575.403,3.812,True
+final-screen,print,kitchen-sink,graphql.web,393819.155,376613.936,420644.178,413651.732,408596.599,425433.064,5.036,False
+final-screen,print,kitchen-sink,graphql 16,57884.738,57214.284,60612.743,58956.532,58933.625,60655.745,1.852,False
+final-screen,print,kitchen-sink,graphql 17,58232.23,57972.018,60121.343,59857.74,58735.788,60047.681,2.791,False
+final-screen,print,introspection,gqqql,612517.574,606022.22,613814.204,597727.73,595847.788,607293.678,-2.415,False
+final-screen,print,introspection,graphql.web,405512.677,402500.206,411936.877,407438.061,403025.09,415472.666,0.475,False
+final-screen,print,introspection,graphql 16,43506.716,43319.245,44343.045,42596.041,42469.709,42848.986,-2.093,True
+final-screen,print,introspection,graphql 17,45107.114,43694.444,45262.328,44183.426,44050.921,44457.578,-2.048,False
+final-screen,print,order-dashboard,gqqql,214076.235,208286.434,214306.321,208223.831,204699.952,212282.102,-2.734,False
+final-screen,print,order-dashboard,graphql.web,139511.45,139403.321,140472.331,136210.408,129014.807,136987.882,-2.366,True
+final-screen,print,order-dashboard,graphql 16,15457.327,15390.47,15766.108,15422.633,14917.732,15452.386,-0.224,False
+final-screen,print,order-dashboard,graphql 17,15917.955,15914.711,15982.976,15811.908,15703.434,15820.02,-0.666,True
+final-screen,print,many-small-operations,gqqql,128704.722,127952.616,129247.952,125688.924,124541.072,127524.646,-2.343,True
+final-screen,print,many-small-operations,graphql.web,117950.747,114039.648,118300.714,114233.558,114173.344,117187.681,-3.151,False
+final-screen,print,many-small-operations,graphql 16,13221.811,12875.033,13261.89,12915.559,12876.907,12925.859,-2.316,False
+final-screen,print,many-small-operations,graphql 17,13101.637,12753.143,13203.493,13148.283,13078.391,13197.783,0.356,False
+final-screen,parser-hot-path,comments short,gqqql,283872.735,241768.61,293675.419,290296.252,248687.368,295503.146,2.263,False
+final-screen,parser-hot-path,comments long,gqqql,18736.06,18428.548,19115.921,18727.285,18326.138,18796.867,-0.047,False
+final-screen,parser-hot-path,whitespace,gqqql,83536.855,83457.152,83812.538,83598.894,83348.771,85668.85,0.074,False
+final-screen,parser-hot-path,unicode escapes,gqqql,61175.243,55839.567,61547.218,59365.737,53765.164,60566.552,-2.958,False
+final-screen,parser-hot-path,single-line block strings,gqqql,86069.586,70706.876,86719.687,84263.839,75115.405,88037.463,-2.098,False
+final-screen,parser-hot-path,multiline block strings,gqqql,55024.808,47014.963,55320.949,54861.504,46305.762,55266.224,-0.297,False
+final-screen,parser-hot-path,deep selections,gqqql,58405.502,51137.827,63013.891,54230.7,49114.27,58391.399,-7.148,False
+final-screen,parser-hot-path,malformed,gqqql,615708.868,615412.232,617775.111,584102.822,541570.726,607149.951,-5.133,True
+final-screen,parser-hot-path,numeric literals,gqqql,136085.941,135376.285,136521.588,131461.456,129073.613,136329.81,-3.398,False
+final-screen,printer-hot-path,deep selections,gqqql,274502.063,274059.08,277674.433,260651.678,251864.336,260730.608,-5.046,True
+final-screen,printer-hot-path,deep selections,gqqql UTF-8,27413.733,26865.144,27677.511,26972.581,26382.502,26975.71,-1.609,False
+final-screen,printer-hot-path,quoted and block strings,gqqql,28021.536,27978.285,29092.624,27006.452,26414.606,27055.295,-3.623,True
+final-screen,printer-hot-path,quoted and block strings,gqqql UTF-8,25734.684,25113.514,25970.515,23951.943,23398.457,24224.993,-6.927,True
+final-screen,printer-hot-path,SDL definitions,gqqql,40805.602,39713.378,41122.418,39542.44,39130.434,40291.455,-3.096,False
+final-screen,printer-hot-path,SDL definitions,gqqql UTF-8,34390.102,34375.669,34842.446,33358.225,32771.464,33742.166,-3.001,True
+final-screen,validate,wide,all rules,34143.887,29138.406,38127.683,41326.647,38072.652,42778.061,21.037,False
+final-screen,validate,wide,graphql-js 17,8101.201,7218.558,8145.867,8110.116,7962.121,8145.664,0.11,False
+final-screen,validate,wide,graphql-js 16,7945.208,7440.054,8237.853,8238.718,8115.897,8261.332,3.694,False
+final-screen,validate,deep,all rules,29150.632,28917.979,29398.266,34274.814,34086.605,34422.252,17.578,True
+final-screen,validate,deep,graphql-js 17,6540.275,6460.321,6568.957,6320.075,6155.708,6363.072,-3.367,True
+final-screen,validate,deep,graphql-js 16,5970.73,5830.568,6064.084,6003.466,5936.829,6108.944,0.548,False
+final-screen,validate,invalid selections,all rules,36527.667,36085.923,36681.962,40184.55,39215.284,41148.808,10.011,True
+final-screen,validate,invalid selections,graphql-js 17,805.632,798.956,819.123,808.86,801.693,830.371,0.401,False
+final-screen,validate,invalid selections,graphql-js 16,833.007,830.107,848.66,821.516,819.718,850.065,-1.38,False
+final-screen,validate,directives and input objects,all rules,8029.796,7974.969,8192.763,8412.446,7747.648,8536.24,4.765,False
+final-screen,validate,directives and input objects,graphql-js 17,1771.926,1720.276,1774.244,1726.646,1575.612,1726.676,-2.555,False
+final-screen,validate,directives and input objects,graphql-js 16,1715.15,1711.102,1720.747,1751.55,1621.298,1771.045,2.122,False
+final-screen,validate,overlapping fragments,all rules,11558.931,11504.683,11690.959,11777.036,11535.245,11785.17,1.887,False
+final-screen,validate,overlapping fragments,field merging,20332.388,20069.127,20753.593,20933.939,20795.268,21209.892,2.959,True
+final-screen,validate,overlapping fragments,graphql-js 17,2531.313,2530.702,2578.727,2578.947,2556.589,2639.746,1.882,False
+final-screen,validate,overlapping fragments,graphql-js 16,2628.774,2617.978,2745.753,2799.964,2734.854,2836.216,6.512,False
+final-screen,validate,variables across fragments,all rules,10048.443,9285.308,11103.177,10982.736,10932.057,10994.665,9.298,False
+final-screen,validate,variables across fragments,graphql-js 17,2180.178,2106.319,2236.995,2214.682,2182.711,2216.268,1.583,False
+final-screen,validate,variables across fragments,graphql-js 16,2110.432,1928.66,2182.803,2170.466,2116.464,2198.55,2.845,False
+final-screen,coerce,nested variables,compiled plan,25901.416,25821.02,26072.327,25243.079,22366.134,26386.401,-2.542,False
+final-screen,coerce,nested variables,compile and run,23891.496,22401.448,23955.625,24396.56,23599.032,24575.195,2.114,False
+final-screen,coerce,nested variables,graphql-js 17,16639.978,16560.982,16874.251,17034.317,16822.347,17048.937,2.37,False
+final-screen,coerce,nested variables,graphql-js 16,6565.031,6526.768,6601.631,6360.208,6007.84,6421.24,-3.12,True
+final-screen,execution,flat 1,gqqql sync per-object,535467.655,524594.286,549131.779,526875.237,514886.699,536467.985,-1.605,False
+final-screen,execution,flat 1,gqqql sync batch,282326.17,271163.116,290999.624,315979.555,312814.379,320654.553,11.92,True
+final-screen,execution,flat 1,graphql-js 17 sync per-object,192860.301,192851.279,193981.766,183368.054,163122.624,188674.02,-4.922,True
+final-screen,execution,flat 1,graphql-js 16 sync per-object,649792.502,618586.115,667718.362,664341.919,649133.468,666963.249,2.239,False
+final-screen,execution,flat 1,graphql-jit sync per-object,5197012.106,5109855.014,5422461.538,5035673.747,4928612.276,5362015.385,-3.104,False
+final-screen,execution,flat 1,graphql-jit sync compile + execute,35742.94,32957.167,35901.732,34670.656,33844.114,35133.507,-3.0,False
+final-screen,execution,flat 1,gqqql async per-object,435592.736,425603.108,437858.729,438179.843,430665.05,439494.731,0.594,False
+final-screen,execution,flat 1,gqqql async batch,292242.404,290642.673,294768.664,282163.08,275855.347,286270.317,-3.449,True
+final-screen,execution,flat 1,graphql-js 17 async per-object,201065.84,200555.137,208541.545,202506.524,193926.65,202880.213,0.717,False
+final-screen,execution,flat 1,graphql-js 16 async per-object,370565.901,355518.745,374926.689,366602.316,359927.619,368553.846,-1.07,False
+final-screen,execution,flat 1,graphql-jit async per-object,2479630.769,2447624.481,2496388.824,2439235.234,2101953.846,2524595.145,-1.629,False
+final-screen,execution,flat 1,graphql-jit async compile + execute,35848.073,34644.799,36083.819,35462.678,35238.361,35888.465,-1.075,False
+final-screen,execution,flat 10,gqqql sync per-object,164034.27,157059.424,165175.932,165310.465,151946.347,171120.995,0.778,False
+final-screen,execution,flat 10,gqqql sync batch,158412.548,149967.309,169668.44,148165.787,146993.216,156991.95,-6.468,False
+final-screen,execution,flat 10,graphql-js 17 sync per-object,130866.689,117276.773,132151.134,132924.744,132009.631,134525.7,1.573,False
+final-screen,execution,flat 10,graphql-js 16 sync per-object,134131.842,121578.615,134578.922,133857.506,132991.218,138745.131,-0.205,False
+final-screen,execution,flat 10,graphql-jit sync per-object,833469.973,785217.314,857717.033,843612.685,789312.452,868454.31,1.217,False
+final-screen,execution,flat 10,graphql-jit sync compile + execute,33809.36,33782.904,35818.899,33506.704,33222.677,34340.462,-0.895,False
+final-screen,execution,flat 10,gqqql async per-object,117147.012,117054.785,117672.926,119697.489,119197.937,122351.954,2.177,True
+final-screen,execution,flat 10,gqqql async batch,153082.788,139701.064,153945.151,156021.367,153421.821,158515.049,1.92,False
+final-screen,execution,flat 10,graphql-js 17 async per-object,75725.889,73523.029,76423.52,77521.735,72955.948,77942.005,2.372,False
+final-screen,execution,flat 10,graphql-js 16 async per-object,72321.671,70828.045,73747.322,74276.923,74078.341,75440.061,2.704,True
+final-screen,execution,flat 10,graphql-jit async per-object,492582.557,474630.163,495206.814,510679.541,501520.508,515605.802,3.674,True
+final-screen,execution,flat 10,graphql-jit async compile + execute,33399.486,31757.932,34493.585,34748.656,31188.944,34863.357,4.039,False
+final-screen,execution,flat 100,gqqql sync per-object,21366.683,20930.103,22264.635,21497.44,19775.944,22128.546,0.612,False
+final-screen,execution,flat 100,gqqql sync batch,29014.808,28391.865,29271.632,26158.733,25195.233,30272.013,-9.844,False
+final-screen,execution,flat 100,graphql-js 17 sync per-object,32803.793,29913.24,33563.702,32342.236,30973.338,33455.705,-1.407,False
+final-screen,execution,flat 100,graphql-js 16 sync per-object,15440.522,14639.604,15475.891,15685.219,15610.476,16122.157,1.585,True
+final-screen,execution,flat 100,graphql-jit sync per-object,92146.877,89039.305,96539.49,88501.508,87241.232,92706.801,-3.956,False
+final-screen,execution,flat 100,graphql-jit sync compile + execute,25470.066,24500.625,25473.118,25100.58,24274.993,25343.806,-1.451,False
+final-screen,execution,flat 100,gqqql async per-object,14264.177,13855.836,14317.552,14632.787,14275.322,14788.34,2.584,False
+final-screen,execution,flat 100,gqqql async batch,28375.321,24991.589,28639.875,27726.376,26883.312,29767.895,-2.287,False
+final-screen,execution,flat 100,graphql-js 17 async per-object,10371.08,10145.561,10513.87,10855.254,10651.945,10966.394,4.668,True
+final-screen,execution,flat 100,graphql-js 16 async per-object,7914.356,7876.898,8044.328,8054.233,8031.224,8385.224,1.767,False
+final-screen,execution,flat 100,graphql-jit async per-object,48474.375,44118.495,48789.366,48803.09,45413.667,49045.808,0.678,False
+final-screen,execution,flat 100,graphql-jit async compile + execute,19886.928,19716.353,19895.513,20003.024,19643.573,20536.289,0.584,False
+final-screen,execution,flat 1000,gqqql sync per-object,2177.814,2166.023,2242.342,2193.875,2169.197,2249.314,0.738,False
+final-screen,execution,flat 1000,gqqql sync batch,3090.875,2760.572,3120.85,3143.437,2717.937,3164.689,1.701,False
+final-screen,execution,flat 1000,graphql-js 17 sync per-object,4042.909,3959.619,4049.132,3999.298,3929.607,4020.951,-1.079,False
+final-screen,execution,flat 1000,graphql-js 16 sync per-object,1591.797,1559.614,1601.094,1601.377,1590.005,1609.358,0.602,False
+final-screen,execution,flat 1000,graphql-jit sync per-object,9082.759,8597.856,9213.612,8818.44,8536.984,8912.194,-2.91,False
+final-screen,execution,flat 1000,graphql-jit sync compile + execute,6965.208,6500.238,7190.16,6867.3,6636.743,7443.501,-1.406,False
+final-screen,execution,flat 1000,gqqql async per-object,1393.304,1380.771,1421.737,1411.886,1406.198,1429.32,1.334,False
+final-screen,execution,flat 1000,gqqql async batch,3089.693,3046.097,3158.48,3237.318,2844.3,3238.755,4.778,False
+final-screen,execution,flat 1000,graphql-js 17 async per-object,967.984,866.399,993.539,992.768,949.991,994.708,2.56,False
+final-screen,execution,flat 1000,graphql-js 16 async per-object,753.126,746.896,760.809,768.658,765.286,776.196,2.062,True
+final-screen,execution,flat 1000,graphql-jit async per-object,4644.74,4482.346,4747.173,4675.026,4595.667,4749.28,0.652,False
+final-screen,execution,flat 1000,graphql-jit async compile + execute,3859.265,3820.293,3976.24,3991.915,3932.092,4140.305,3.437,False
+final-screen,execution,flat 10000,gqqql sync per-object,189.627,188.549,193.096,191.494,187.753,198.074,0.985,False
+final-screen,execution,flat 10000,gqqql sync batch,307.704,303.722,312.797,291.116,286.227,301.979,-5.391,True
+final-screen,execution,flat 10000,graphql-js 17 sync per-object,382.358,366.561,382.464,379.352,375.351,383.529,-0.786,False
+final-screen,execution,flat 10000,graphql-js 16 sync per-object,152.845,147.319,153.523,154.949,153.273,156.526,1.377,False
+final-screen,execution,flat 10000,graphql-jit sync per-object,828.663,827.235,856.029,830.274,829.279,857.812,0.194,False
+final-screen,execution,flat 10000,graphql-jit sync compile + execute,751.594,631.741,863.389,803.444,699.361,926.752,6.899,False
+final-screen,execution,flat 10000,gqqql async per-object,93.454,80.697,93.573,93.557,91.862,93.726,0.11,False
+final-screen,execution,flat 10000,gqqql async batch,300.205,270.49,303.603,300.117,244.683,307.686,-0.029,False
+final-screen,execution,flat 10000,graphql-js 17 async per-object,57.143,55.697,63.871,55.777,51.555,61.35,-2.39,False
+final-screen,execution,flat 10000,graphql-js 16 async per-object,53.177,50.079,55.339,47.929,46.091,55.39,-9.869,False
+final-screen,execution,flat 10000,graphql-jit async per-object,305.349,304.587,305.415,303.014,255.303,308.947,-0.765,False
+final-screen,execution,flat 10000,graphql-jit async compile + execute,368.787,195.163,459.912,373.824,358.752,453.784,1.366,False
+final-screen,execution,tree in list 1x10,gqqql sync per-object,254783.31,234827.608,256690.665,260909.698,257706.539,264718.328,2.405,True
+final-screen,execution,tree in list 1x10,gqqql sync batch,220850.353,199284.643,234796.503,236136.947,233363.845,239590.324,6.922,False
+final-screen,execution,tree in list 1x10,graphql-js 17 sync per-object,150501.325,137999.824,154094.654,150613.162,149565.97,151791.147,0.074,False
+final-screen,execution,tree in list 1x10,graphql-js 16 sync per-object,190380.588,188728.18,191617.503,193331.769,192719.371,197751.564,1.55,True
+final-screen,execution,tree in list 1x10,graphql-jit sync per-object,1460773.379,1395069.776,1590646.294,1470155.909,1209551.52,1562226.756,0.642,False
+final-screen,execution,tree in list 1x10,graphql-jit sync compile + execute,46265.89,45741.091,46495.115,46358.711,44520.594,47124.626,0.201,False
+final-screen,execution,tree in list 1x10,gqqql async per-object,191861.417,187882.309,192707.083,191982.155,184838.098,191995.693,0.063,False
+final-screen,execution,tree in list 1x10,gqqql async batch,192159.129,186618.888,212716.941,210045.886,181007.958,216192.237,9.308,False
+final-screen,execution,tree in list 1x10,graphql-js 17 async per-object,92699.552,89684.603,96681.027,94910.604,90606.731,95410.431,2.385,False
+final-screen,execution,tree in list 1x10,graphql-js 16 async per-object,97735.516,95403.031,99204.065,101271.081,97687.235,101772.612,3.617,False
+final-screen,execution,tree in list 1x10,graphql-jit async per-object,860502.172,850325.38,884813.111,885919.67,834743.025,894138.462,2.954,False
+final-screen,execution,tree in list 1x10,graphql-jit async compile + execute,42575.2,42349.476,45993.219,44204.956,43802.272,45660.338,3.828,False
+final-screen,execution,tree in list 1x100,gqqql sync per-object,36597.49,33902.02,36964.895,36657.121,34612.767,38050.66,0.163,False
+final-screen,execution,tree in list 1x100,gqqql sync batch,41569.178,41512.034,41823.558,43403.895,42113.088,44253.766,4.414,True
+final-screen,execution,tree in list 1x100,graphql-js 17 sync per-object,47273.014,45858.805,48426.268,46074.649,45859.833,47506.657,-2.535,False
+final-screen,execution,tree in list 1x100,graphql-js 16 sync per-object,22984.601,22889.931,22999.823,23074.971,22922.945,23413.208,0.393,False
+final-screen,execution,tree in list 1x100,graphql-jit sync per-object,148321.936,140329.016,148765.036,144274.866,143566.522,152362.785,-2.729,False
+final-screen,execution,tree in list 1x100,graphql-jit sync compile + execute,35440.701,34921.778,36996.3,36414.894,33739.788,36863.288,2.749,False
+final-screen,execution,tree in list 1x100,gqqql async per-object,25429.938,23714.275,25946.378,26379.12,25591.338,26808.797,3.733,False
+final-screen,execution,tree in list 1x100,gqqql async batch,35390.925,34647.369,40484.522,38256.805,36117.08,41531.273,8.098,False
+final-screen,execution,tree in list 1x100,graphql-js 17 async per-object,13737.352,13694.375,14229.629,14021.224,13849.633,14100.299,2.066,False
+final-screen,execution,tree in list 1x100,graphql-js 16 async per-object,11103.365,10558.145,11297.626,11463.373,11265.729,11496.63,3.242,False
+final-screen,execution,tree in list 1x100,graphql-jit async per-object,91004.593,84920.737,92788.223,89778.515,88219.346,92869.065,-1.347,False
+final-screen,execution,tree in list 1x100,graphql-jit async compile + execute,29614.952,29458.649,30348.691,30353.321,30015.038,30752.388,2.493,False
+final-screen,execution,tree in list 6x10,gqqql sync per-object,32789.322,32746.793,34303.515,33766.763,33063.698,34395.105,2.981,False
+final-screen,execution,tree in list 6x10,gqqql sync batch,36825.607,32950.614,38455.968,39312.594,34645.354,39780.994,6.753,False
+final-screen,execution,tree in list 6x10,graphql-js 17 sync per-object,52869.772,46006.42,53845.084,51018.898,50896.567,52655.647,-3.501,False
+final-screen,execution,tree in list 6x10,graphql-js 16 sync per-object,30329.888,30256.321,30676.805,30580.44,30466.611,30782.386,0.826,False
+final-screen,execution,tree in list 6x10,graphql-jit sync per-object,203476.923,200157.813,205461.538,196364.449,193676.178,197865.763,-3.495,True
+final-screen,execution,tree in list 6x10,graphql-jit sync compile + execute,11809.595,11380.413,14883.196,11696.348,11566.124,14429.484,-0.959,False
+final-screen,execution,tree in list 6x10,gqqql async per-object,22533.175,22528.67,23166.914,22396.525,22057.395,22415.241,-0.606,True
+final-screen,execution,tree in list 6x10,gqqql async batch,35366.805,33716.139,35676.488,36315.79,34225.877,37026.997,2.683,False
+final-screen,execution,tree in list 6x10,graphql-js 17 async per-object,17749.363,17285.039,18069.892,17807.223,16722.83,18168.485,0.326,False
+final-screen,execution,tree in list 6x10,graphql-js 16 async per-object,14578.223,14125.558,14715.992,14784.141,14577.476,14992.283,1.413,False
+final-screen,execution,tree in list 6x10,graphql-jit async per-object,89345.401,87710.54,95723.303,88927.346,88845.927,90720.576,-0.468,False
+final-screen,execution,tree in list 6x10,graphql-jit async compile + execute,12880.839,10915.366,13869.801,12887.31,10828.701,13628.463,0.05,False
+final-screen,execution,tree in list 6x100,gqqql sync per-object,3913.65,3841.593,3948.265,3928.673,3928.246,4010.628,0.384,False
+final-screen,execution,tree in list 6x100,gqqql sync batch,4929.891,4920.804,5737.839,5721.383,5167.773,5944.255,16.055,False
+final-screen,execution,tree in list 6x100,graphql-js 17 sync per-object,7819.426,7660.09,7938.314,7714.952,7515.638,7964.513,-1.336,False
+final-screen,execution,tree in list 6x100,graphql-js 16 sync per-object,3191.549,3164.502,3286.586,3266.798,3008.671,3269.361,2.358,False
+final-screen,execution,tree in list 6x100,graphql-jit sync per-object,18021.296,15733.106,19352.843,17311.17,17223.339,17859.535,-3.94,False
+final-screen,execution,tree in list 6x100,graphql-jit sync compile + execute,6500.001,6283.575,6579.925,6361.039,6242.952,8121.14,-2.138,False
+final-screen,execution,tree in list 6x100,gqqql async per-object,2606.811,2500.435,2633.152,2487.208,2470.312,2537.251,-4.588,False
+final-screen,execution,tree in list 6x100,gqqql async batch,5636.37,5628.954,5805.857,5844.753,5207.83,5865.365,3.697,False
+final-screen,execution,tree in list 6x100,graphql-js 17 async per-object,1780.164,1732.008,1790.821,1822.83,1809.167,1857.716,2.397,True
+final-screen,execution,tree in list 6x100,graphql-js 16 async per-object,1455.041,1445.077,1459.322,1499.135,1473.48,1546.946,3.03,True
+final-screen,execution,tree in list 6x100,graphql-jit async per-object,7998.759,7948.934,8156.337,8794.301,7592.058,9125.686,9.946,False
+final-screen,execution,tree in list 6x100,graphql-jit async compile + execute,4273.882,4104.953,5407.322,4403.703,3777.588,5614.046,3.038,False
+final-screen,execution,tree in list 18x10,gqqql sync per-object,9619.3,9594.225,9780.026,9749.49,9724.411,9889.106,1.353,False
+final-screen,execution,tree in list 18x10,gqqql sync batch,9810.995,9097.984,11452.098,11343.4,10605.184,11421.683,15.619,False
+final-screen,execution,tree in list 18x10,graphql-js 17 sync per-object,19643.573,18133.022,20680.257,20815.451,20311.359,21575.1,5.966,False
+final-screen,execution,tree in list 18x10,graphql-js 16 sync per-object,9772.706,8980.361,9892.234,9763.01,9238.911,10020.132,-0.099,False
+final-screen,execution,tree in list 18x10,graphql-jit sync per-object,34919.876,8215.148,46516.606,37595.18,8130.274,51274.366,7.661,False
+final-screen,execution,tree in list 18x10,graphql-jit sync compile + execute,2745.262,2699.528,2960.586,2715.262,2507.368,2741.196,-1.093,False
+final-screen,execution,tree in list 18x10,gqqql async per-object,6713.652,6690.344,6966.98,6491.783,6473.819,6602.594,-3.305,True
+final-screen,execution,tree in list 18x10,gqqql async batch,10541.667,10486.063,10743.309,10499.871,9339.81,10901.78,-0.396,False
+final-screen,execution,tree in list 18x10,graphql-js 17 async per-object,6120.415,6003.862,6134.399,6042.602,5919.107,6087.297,-1.271,False
+final-screen,execution,tree in list 18x10,graphql-js 16 async per-object,4807.699,4764.167,4825.325,4803.063,4749.821,5026.426,-0.096,False
+final-screen,execution,tree in list 18x10,graphql-jit async per-object,19960.445,7254.786,23706.993,19244.131,7234.963,21132.434,-3.589,False
+final-screen,execution,tree in list 18x10,graphql-jit async compile + execute,2611.437,2589.352,3089.672,2605.87,2596.021,2658.313,-0.213,False
+final-screen,execution,tree in list 18x100,gqqql sync per-object,1069.793,1055.809,1079.641,1088.123,1045.043,1096.499,1.713,False
+final-screen,execution,tree in list 18x100,gqqql sync batch,1348.427,1346.842,1542.633,1553.161,1546.987,1564.874,15.183,True
+final-screen,execution,tree in list 18x100,graphql-js 17 sync per-object,2468.629,2438.442,2527.948,2482.006,2459.168,2505.455,0.542,False
+final-screen,execution,tree in list 18x100,graphql-js 16 sync per-object,1011.158,982.614,1022.442,1037.214,1011.458,1043.632,2.577,False
+final-screen,execution,tree in list 18x100,graphql-jit sync per-object,3686.086,3503.499,3972.492,4075.235,3575.061,4173.916,10.557,False
+final-screen,execution,tree in list 18x100,graphql-jit sync compile + execute,605.09,586.289,1999.73,594.609,586.234,1484.761,-1.732,False
+final-screen,execution,tree in list 18x100,gqqql async per-object,659.731,643.949,680.312,681.639,674.46,682.421,3.321,False
+final-screen,execution,tree in list 18x100,gqqql async batch,1450.095,1444.121,1476.847,1482.809,1395.75,1530.833,2.256,False
+final-screen,execution,tree in list 18x100,graphql-js 17 async per-object,577.785,558.821,597.139,577.22,573.075,607.266,-0.098,False
+final-screen,execution,tree in list 18x100,graphql-js 16 async per-object,463.331,450.628,464.796,470.436,470.387,472.068,1.534,True
+final-screen,execution,tree in list 18x100,graphql-jit async per-object,2258.065,2075.077,2261.393,2301.898,2122.175,2411.336,1.941,False
+final-screen,execution,tree in list 18x100,graphql-jit async compile + execute,1089.57,559.868,1443.927,952.458,535.362,1475.824,-12.584,False
+final-screen,execution,lazy list 1000,gqqql sync per-object,2699.733,2680.616,2701.975,2705.842,2349.358,2778.878,0.226,False
+final-screen,execution,lazy list 1000,gqqql sync batch,3165.311,2824.399,3174.378,3289.872,3283.89,3367.487,3.935,True
+final-screen,execution,lazy list 1000,gqqql async per-object,2659.622,2287.271,2689.668,2682.045,2491.064,2703.988,0.843,False
+final-screen,execution,lazy list 1000,gqqql async batch,3211.235,3147.076,3267.082,3283.743,3117.703,3288.909,2.258,False
+final-screen,execution,deep narrow 1,gqqql sync per-object,688756.43,675297.071,694950.735,639952.615,530865.693,671419.572,-7.086,True
+final-screen,execution,deep narrow 1,gqqql sync batch,421898.768,383530.451,424951.395,426993.976,324476.009,432000,1.208,False
+final-screen,execution,deep narrow 1,graphql-js 17 sync per-object,201866.96,199097.936,206044.306,205140.96,156055.037,208821.266,1.622,False
+final-screen,execution,deep narrow 1,graphql-js 16 sync per-object,918195.875,913945.635,939921.877,926089.344,722393.054,929354.813,0.86,False
+final-screen,execution,deep narrow 1,graphql-jit sync per-object,7083226.301,6787169.231,7314795.274,6374991.86,5359147.361,7033964.794,-9.999,False
+final-screen,execution,deep narrow 1,graphql-jit sync compile + execute,60609.634,56271.296,60748.277,56903.812,50844.003,60430.498,-6.114,False
+final-screen,execution,deep narrow 1,gqqql async per-object,551938.462,507211.155,556615.034,533222.566,435030.291,540765.071,-3.391,False
+final-screen,execution,deep narrow 1,gqqql async batch,372398.36,344454.035,376150.953,309459.158,258579.476,355485.242,-16.901,False
+final-screen,execution,deep narrow 1,graphql-js 17 async per-object,237921.551,221388.788,238347.583,233149.647,229833.485,236950.051,-2.006,False
+final-screen,execution,deep narrow 1,graphql-js 16 async per-object,498328.878,446163.74,517870.948,503113.084,491244.899,517271.615,0.96,False
+final-screen,execution,deep narrow 1,graphql-jit async per-object,3535329.378,3400476.714,3695575.121,3389995.671,3057846.154,3390380.724,-4.111,True
+final-screen,execution,deep narrow 1,graphql-jit async compile + execute,55363.056,54489.374,62728.329,58377.243,51640.427,61526.511,5.444,False
+final-screen,execution,deep narrow 2,gqqql sync per-object,406418.52,402225.615,408927.452,375069.953,335499.95,386932.031,-7.713,True
+final-screen,execution,deep narrow 2,gqqql sync batch,248251.83,246691.199,250637.478,208993.836,182039.908,242530.533,-15.814,True
+final-screen,execution,deep narrow 2,graphql-js 17 sync per-object,187852.386,186423.479,190207.457,164626.443,162403.136,173364.339,-12.364,True
+final-screen,execution,deep narrow 2,graphql-js 16 sync per-object,559126.281,556177.488,561979.575,553674.087,523485.261,560762.044,-0.975,False
+final-screen,execution,deep narrow 2,graphql-jit sync per-object,4853070.651,4770473.841,4876101.391,5042442.896,4513914.396,5106923.077,3.902,False
+final-screen,execution,deep narrow 2,graphql-jit sync compile + execute,33041.663,32821.154,33825.262,33756.269,32110.891,34433.682,2.163,False
+final-screen,execution,deep narrow 2,gqqql async per-object,315132.401,314725.35,324618.908,305466.739,299165.586,312183.818,-3.067,True
+final-screen,execution,deep narrow 2,gqqql async batch,212055.288,181748.369,213799.865,192223.867,190316.489,205382.378,-9.352,False
+final-screen,execution,deep narrow 2,graphql-js 17 async per-object,189574.65,187913.438,193638.456,174237.442,162327.779,178868.439,-8.09,True
+final-screen,execution,deep narrow 2,graphql-js 16 async per-object,305116.036,277660.471,309745.311,295914.732,295568.849,305126.139,-3.016,False
+final-screen,execution,deep narrow 2,graphql-jit async per-object,2361830.769,2085980.604,2382052.377,2284682.079,2218244.721,2444205.984,-3.266,False
+final-screen,execution,deep narrow 2,graphql-jit async compile + execute,32640.986,31167.353,33434.323,32132.982,31322.053,32760.998,-1.556,False
+final-screen,execution,deep narrow 3,gqqql sync per-object,271392.518,270332.223,273849.508,270733.08,259263.792,271346.617,-0.243,False
+final-screen,execution,deep narrow 3,gqqql sync batch,155777.524,142346.365,170164.175,164231.208,145016.172,169501.196,5.427,False
+final-screen,execution,deep narrow 3,graphql-js 17 sync per-object,170498.95,169140.729,178374.552,172454.574,166263.534,176639.586,1.147,False
+final-screen,execution,deep narrow 3,graphql-js 16 sync per-object,409168.444,388771.66,419784.351,404642.002,399260.003,408559.802,-1.106,False
+final-screen,execution,deep narrow 3,graphql-jit sync per-object,3623162.263,3517961.164,3701984.615,3642992.994,3553120.781,3800425.916,0.547,False
+final-screen,execution,deep narrow 3,graphql-jit sync compile + execute,22630.049,22118.823,23074.29,22639.275,22602.374,23361.399,0.041,False
+final-screen,execution,deep narrow 3,gqqql async per-object,216028.277,213874.593,216657.095,209116.643,204073.391,213333.538,-3.199,True
+final-screen,execution,deep narrow 3,gqqql async batch,144873.858,142589.854,149227.516,126315.224,124834.593,134086.55,-12.81,True
+final-screen,execution,deep narrow 3,graphql-js 17 async per-object,152116.447,137045.647,156733.338,139475.224,118487.599,147614.533,-8.31,False
+final-screen,execution,deep narrow 3,graphql-js 16 async per-object,223226.047,218730.049,223675.347,213175.869,207266.56,218107.273,-4.502,True
+final-screen,execution,deep narrow 3,graphql-jit async per-object,1687138.462,1612485.064,1718697.777,1666821.153,1641169.895,1734014.264,-1.204,False
+final-screen,execution,deep narrow 3,graphql-jit async compile + execute,22727.418,21982.628,22762.096,22802.58,22035.63,23609.679,0.331,False
+final-screen,execution,deep narrow 4,gqqql sync per-object,206438.741,206253.209,211317.388,203062.865,189988.794,205528.052,-1.635,True
+final-screen,execution,deep narrow 4,gqqql sync batch,127422.193,110056.413,129658.213,123710.711,107161.673,126315.061,-2.913,False
+final-screen,execution,deep narrow 4,graphql-js 17 sync per-object,161682.773,156200.161,162878.839,160137.538,154300.67,162242.506,-0.956,False
+final-screen,execution,deep narrow 4,graphql-js 16 sync per-object,319913.44,307748.047,321497.182,315443.121,290373.822,319727.187,-1.397,False
+final-screen,execution,deep narrow 4,graphql-jit sync per-object,2749087.021,2732033.512,2853537.882,2781160.331,2758204.776,2891331.033,1.167,False
+final-screen,execution,deep narrow 4,graphql-jit sync compile + execute,17056.028,16428.379,17214.546,17011.895,16826.066,17468.245,-0.259,False
+final-screen,execution,deep narrow 4,gqqql async per-object,165876.711,163849.353,166145.966,159158.621,151331.186,162728.968,-4.05,True
+final-screen,execution,deep narrow 4,gqqql async batch,110766.32,90250.389,112895.411,107714.377,107537.232,111489.665,-2.755,False
+final-screen,execution,deep narrow 4,graphql-js 17 async per-object,128899.264,126064.881,131005.65,127075.539,106594.534,129788.686,-1.415,False
+final-screen,execution,deep narrow 4,graphql-js 16 async per-object,160596.395,159562.89,170326.887,166830.378,158259.98,171097.492,3.882,False
+final-screen,execution,deep narrow 4,graphql-jit async per-object,1375640.863,1334340.254,1382464.502,1317657.302,1297919.762,1425700.388,-4.215,False
+final-screen,execution,deep narrow 4,graphql-jit async compile + execute,17312.157,17189.334,17397.669,17325.09,17062.522,17650.79,0.075,False
+final-screen,execution,deep narrow 5,gqqql sync per-object,165765.405,159054.709,170428.803,163188.911,159053.077,168204.601,-1.554,False
+final-screen,execution,deep narrow 5,gqqql sync batch,105120.381,97771.895,105553.643,101251.348,85596.325,103838.302,-3.681,False
+final-screen,execution,deep narrow 5,graphql-js 17 sync per-object,151284.357,130204.786,151974.386,150815.176,148918.495,152636.345,-0.31,False
+final-screen,execution,deep narrow 5,graphql-js 16 sync per-object,261038.122,225223.694,262399.33,262525.84,261193.301,264591.688,0.57,False
+final-screen,execution,deep narrow 5,graphql-jit sync per-object,2296837.32,2221760.686,2308598.508,2277983.143,2243160.603,2298276.923,-0.821,False
+final-screen,execution,deep narrow 5,graphql-jit sync compile + execute,19734.451,19444.234,19921.174,19287.252,18251.722,19919.387,-2.266,False
+final-screen,execution,deep narrow 5,gqqql async per-object,130175.854,129819.451,134568.628,127441.662,127402.97,128934.126,-2.1,True
+final-screen,execution,deep narrow 5,gqqql async batch,92259.113,87312.499,92780.155,86144.458,68764.381,87882.618,-6.628,False
+final-screen,execution,deep narrow 5,graphql-js 17 async per-object,111218.222,101434.645,116217.806,113595.122,107465.763,114375.671,2.137,False
+final-screen,execution,deep narrow 5,graphql-js 16 async per-object,137756.161,122282.196,137961.45,136208.488,131247.683,136781.021,-1.123,False
+final-screen,execution,deep narrow 5,graphql-jit async per-object,1059091.64,1055349.121,1093548.227,1065682.749,950352.633,1133534.817,0.622,False
+final-screen,execution,deep narrow 5,graphql-jit async compile + execute,19067.157,18972.709,19536.984,19393.773,19338.238,19751.061,1.713,False
+final-screen,execution,deep narrow 6,gqqql sync per-object,144243.657,122498.666,144344.963,137703.807,137061.197,137910.347,-4.534,False
+final-screen,execution,deep narrow 6,gqqql sync batch,76441.327,75575.363,87927.292,78625.712,74867.901,88498.049,2.858,False
+final-screen,execution,deep narrow 6,graphql-js 17 sync per-object,135488.395,113051.103,140903.719,138177.796,137654.126,139844.54,1.985,False
+final-screen,execution,deep narrow 6,graphql-js 16 sync per-object,209509.378,166641.347,215956.496,209750.484,200430.51,214382.828,0.115,False
+final-screen,execution,deep narrow 6,graphql-jit sync per-object,1885337.243,1593773.674,1902214.155,1793891.149,1731070.265,1878625.972,-4.85,False
+final-screen,execution,deep narrow 6,graphql-jit sync compile + execute,15599.37,13039.993,16388.486,15951.924,15226.104,16107.31,2.26,False
+final-screen,execution,deep narrow 6,gqqql async per-object,110921.725,97107.319,112470.94,98650.978,94854.484,101908.705,-11.063,False
+final-screen,execution,deep narrow 6,gqqql async batch,67545.836,49500.87,76871.995,68747.711,55601.51,70731.071,1.779,False
+final-screen,execution,deep narrow 6,graphql-js 17 async per-object,93845.673,91974.71,100229.805,96780.769,96625.07,98488.267,3.128,False
+final-screen,execution,deep narrow 6,graphql-js 16 async per-object,111034.623,110288.42,116043.326,113866.996,106311.968,114490.546,2.551,False
+final-screen,execution,deep narrow 6,graphql-jit async per-object,851270.925,836571.621,851968.68,884404.051,851576.427,888387.481,3.892,False
+final-screen,execution,deep narrow 6,graphql-jit async compile + execute,16206.907,16091.73,16238.056,15521.256,15165.284,16119.781,-4.231,False
+final-screen,execution,deep narrow 7,gqqql sync per-object,104507.223,102699.859,124278.526,119460.542,106828.099,119850.861,14.308,False
+final-screen,execution,deep narrow 7,gqqql sync batch,63502.319,61758.689,77779.031,71391.716,65872.911,74922.405,12.424,False
+final-screen,execution,deep narrow 7,graphql-js 17 sync per-object,109367.197,99720.272,127502.02,128317.978,126111.597,130774.387,17.328,False
+final-screen,execution,deep narrow 7,graphql-js 16 sync per-object,159289.654,152268.04,166736.836,187546.03,187297.008,189613.439,17.739,True
+final-screen,execution,deep narrow 7,graphql-jit sync per-object,1559042.148,1416726.648,1722857.139,1609977.383,1577491.288,1653872.491,3.267,False
+final-screen,execution,deep narrow 7,graphql-jit sync compile + execute,12025.08,11517.606,13670.123,13854.569,13830.495,14020.119,15.214,True
+final-screen,execution,deep narrow 7,gqqql async per-object,84914.096,84036.404,98214.566,92575.298,90812.706,94274.385,9.022,False
+final-screen,execution,deep narrow 7,gqqql async batch,56512.209,56271.585,60655.59,65454.071,55553.632,65854.025,15.823,False
+final-screen,execution,deep narrow 7,graphql-js 17 async per-object,76155.061,75205.791,87254.491,90855.658,87658.728,91630.122,19.304,True
+final-screen,execution,deep narrow 7,graphql-js 16 async per-object,86338.351,84922.859,97649.458,100126.331,94470.687,100525.251,15.97,False
+final-screen,execution,deep narrow 7,graphql-jit async per-object,678673.008,661009.883,807691.798,777363.643,761168.259,784682.24,14.542,False
+final-screen,execution,deep narrow 7,graphql-jit async compile + execute,11885.23,11757.692,13958.261,13442.287,13197.022,13824.15,13.101,False
+final-screen,execution,deep narrow 8,gqqql sync per-object,106632.482,105242.183,107638.151,104189.315,100942.005,106224.914,-2.291,False
+final-screen,execution,deep narrow 8,gqqql sync batch,67065.445,65891.674,67684.845,64139.975,61196.195,65507.204,-4.362,True
+final-screen,execution,deep narrow 8,graphql-js 17 sync per-object,124246.999,106668.966,125342.999,108338.392,98599.621,121266.662,-12.804,False
+final-screen,execution,deep narrow 8,graphql-js 16 sync per-object,166629.916,164319.497,167714.714,167873.695,165884.759,169804.825,0.746,False
+final-screen,execution,deep narrow 8,graphql-jit sync per-object,1365467.449,1347193.078,1371898.005,1438784.615,1275293.087,1480378.922,5.369,False
+final-screen,execution,deep narrow 8,graphql-jit sync compile + execute,11837.807,11819.995,11938.579,11649.202,11647.33,12129.947,-1.593,False
+final-screen,execution,deep narrow 8,gqqql async per-object,84678.521,83661.325,84834.081,81405.0,80074.254,81676.556,-3.866,True
+final-screen,execution,deep narrow 8,gqqql async batch,54675.731,50097.962,56183.823,57044.215,55471.732,57116.267,4.332,False
+final-screen,execution,deep narrow 8,graphql-js 17 async per-object,81411.209,81224.158,81706.683,80051.512,71849.423,81187.221,-1.67,True
+final-screen,execution,deep narrow 8,graphql-js 16 async per-object,87630.489,86685.917,89705.45,87049.708,82132.144,87467.84,-0.663,False
+final-screen,execution,deep narrow 8,graphql-jit async per-object,638576.432,638161.455,652095.152,676863.845,640306.461,685483.08,5.996,False
+final-screen,execution,deep narrow 8,graphql-jit async compile + execute,11639.722,11599.926,11655.681,11725.991,11684.451,11868.873,0.741,True
+final-screen,execution,deep narrow 9,gqqql sync per-object,93309.56,89302.998,95041.95,93750.421,92345.203,94172.179,0.472,False
+final-screen,execution,deep narrow 9,gqqql sync batch,59851.141,50017.431,60004.999,58273.01,55489.754,58451.946,-2.637,False
+final-screen,execution,deep narrow 9,graphql-js 17 sync per-object,98084.637,84166.91,118799.238,116612.618,103609.873,117363.186,18.89,False
+final-screen,execution,deep narrow 9,graphql-js 16 sync per-object,149687.223,149143.214,151288.428,151533.41,149835.492,151545.493,1.233,False
+final-screen,execution,deep narrow 9,graphql-jit sync per-object,1218075.368,1215378.389,1224983.843,1203923.077,1182277.82,1238373.423,-1.162,False
+final-screen,execution,deep narrow 9,graphql-jit sync compile + execute,10313.075,10296.083,10406.499,10240.358,10127.899,10520.73,-0.705,False
+final-screen,execution,deep narrow 9,gqqql async per-object,73441.869,71280.93,73653.479,70159.112,68902.172,72549.846,-4.47,False
+final-screen,execution,deep narrow 9,gqqql async batch,49998.92,49698.676,50583.092,48613.017,47907.055,50318.916,-2.772,False
+final-screen,execution,deep narrow 9,graphql-js 17 async per-object,76184.615,73382.1,76627.134,74452.614,64259.478,75778.544,-2.273,False
+final-screen,execution,deep narrow 9,graphql-js 16 async per-object,79976.156,78664.72,81871.151,79254.832,78243.295,80679.275,-0.902,False
+final-screen,execution,deep narrow 9,graphql-jit async per-object,614482.457,539155.752,621317.103,553428.99,537258.1,597620.803,-9.936,False
+final-screen,execution,deep narrow 9,graphql-jit async compile + execute,10368.473,10106.889,10513.716,10218.703,10130.565,10280.419,-1.444,False
+final-screen,execution,deep narrow 10,gqqql sync per-object,84559.257,83088.9,84965.256,84207.288,80333.261,84791.629,-0.416,False
+final-screen,execution,deep narrow 10,gqqql sync batch,52568.009,50719.273,54029.107,47839.99,42596.013,52398.024,-8.994,False
+final-screen,execution,deep narrow 10,graphql-js 17 sync per-object,113444.772,101184.097,116348.999,103425.135,102792.027,111355.642,-8.832,False
+final-screen,execution,deep narrow 10,graphql-js 16 sync per-object,136460.653,131739.659,138264.042,133900.824,119950.464,138160.552,-1.876,False
+final-screen,execution,deep narrow 10,graphql-jit sync per-object,999855.139,947796.355,1001594.853,992562.222,950775.473,1016900.527,-0.729,False
+final-screen,execution,deep narrow 10,graphql-jit sync compile + execute,9101.391,8736.361,9122.485,9102.055,8652.647,9264.748,0.007,False
+final-screen,execution,deep narrow 10,gqqql async per-object,65875.698,63464.149,67811.43,64580.104,63943.188,65645.186,-1.967,False
+final-screen,execution,deep narrow 10,gqqql async batch,45294.156,43054.832,46883.382,45562.367,45382.986,45737.728,0.592,False
+final-screen,execution,deep narrow 10,graphql-js 17 async per-object,65148.292,59220.216,71167.315,68226.264,67134.566,70535.07,4.725,False
+final-screen,execution,deep narrow 10,graphql-js 16 async per-object,71976.449,67670.242,72833.307,69220.12,66793.985,71395.011,-3.829,False
+final-screen,execution,deep narrow 10,graphql-jit async per-object,485456.251,429377.455,504255.076,469859.435,445645.297,500362.495,-3.213,False
+final-screen,execution,deep narrow 10,graphql-jit async compile + execute,9094.989,9028.512,9149.541,9177.279,8629.657,9363.115,0.905,False
+final-screen,execution,deep narrow 11,gqqql sync per-object,77220.79,75434.549,77295.355,75454.187,75251.746,76264.702,-2.288,False
+final-screen,execution,deep narrow 11,gqqql sync batch,47428.094,42117.164,49243.155,48937.709,48604.043,48978.838,3.183,False
+final-screen,execution,deep narrow 11,graphql-js 17 sync per-object,107254.319,105326.714,109240.902,102480.811,88536.268,104166.026,-4.451,True
+final-screen,execution,deep narrow 11,graphql-js 16 sync per-object,123577.406,121566.195,125744.899,125905.676,123076.686,125910.678,1.884,False
+final-screen,execution,deep narrow 11,graphql-jit sync per-object,874534.533,733759.353,881476.923,863800.623,756876.434,877519.702,-1.227,False
+final-screen,execution,deep narrow 11,graphql-jit sync compile + execute,7997.022,7948.93,8111.373,7958.018,7763.354,8164.85,-0.488,False
+final-screen,execution,deep narrow 11,gqqql async per-object,61019.661,58707.429,61537.713,59350.551,59276.809,59546.021,-2.735,False
+final-screen,execution,deep narrow 11,gqqql async batch,41905.544,40383.761,42019.348,41457.964,37261.252,41520.788,-1.068,False
+final-screen,execution,deep narrow 11,graphql-js 17 async per-object,65619.118,62890.01,66237.279,61028.579,59982.624,64734.022,-6.996,False
+final-screen,execution,deep narrow 11,graphql-js 16 async per-object,66946.293,60245.922,68064.096,66058.194,64211.021,66272.845,-1.327,False
+final-screen,execution,deep narrow 11,graphql-jit async per-object,451328.63,346103.48,456772.023,430701.338,348115.488,440348.487,-4.57,False
+final-screen,execution,deep narrow 11,graphql-jit async compile + execute,7936.381,7813.436,8044.701,8021.447,7920.244,8106.913,1.072,False
+final-screen,execution,deep narrow 12,gqqql sync per-object,69172.821,68833.932,70250.281,69621.621,69601.643,69956.136,0.649,False
+final-screen,execution,deep narrow 12,gqqql sync batch,44339.774,43226.973,45643.872,43951.159,43282.291,44084.777,-0.876,False
+final-screen,execution,deep narrow 12,graphql-js 17 sync per-object,101495.538,89822.363,103209.894,82961.094,80815.126,98240.737,-18.261,False
+final-screen,execution,deep narrow 12,graphql-js 16 sync per-object,109211.045,108618.028,112872.872,111402.601,108895.476,112298.693,2.007,False
+final-screen,execution,deep narrow 12,graphql-jit sync per-object,760410.506,607701.849,775973.68,808312.706,579810.925,864297.161,6.3,False
+final-screen,execution,deep narrow 12,graphql-jit sync compile + execute,7393.668,7329.405,7398.525,7240.088,7024.29,7624.909,-2.077,False
+final-screen,execution,deep narrow 12,gqqql async per-object,56265.31,53882.72,56445.865,54082.288,49971.29,55008.614,-3.88,False
+final-screen,execution,deep narrow 12,gqqql async batch,38035.621,33487.499,38350.035,36010.976,34146.922,36997.224,-5.323,False
+final-screen,execution,deep narrow 12,graphql-js 17 async per-object,59522.962,57383.867,61028.774,57873.065,52391.503,61179.243,-2.772,False
+final-screen,execution,deep narrow 12,graphql-js 16 async per-object,58629.68,58593.051,59162.898,60058.189,53578.365,60902.634,2.436,False
+final-screen,execution,deep narrow 12,graphql-jit async per-object,383820.436,277672.297,394537.703,396891.784,303241.685,399575.136,3.406,False
+final-screen,execution,deep narrow 12,graphql-jit async compile + execute,7261.106,7251.275,7322.148,7332.347,7327.592,7603.969,0.981,True
+final-screen,execution,deep narrow 13,gqqql sync per-object,62961.764,57594.646,64161.827,64321.387,63454.013,64602.588,2.159,False
+final-screen,execution,deep narrow 13,gqqql sync batch,38531.718,38056.391,42732.188,39891.591,36707.174,40319.743,3.529,False
+final-screen,execution,deep narrow 13,graphql-js 17 sync per-object,82375.586,82040.421,93734.697,92377.036,80777.211,94129.592,12.141,False
+final-screen,execution,deep narrow 13,graphql-js 16 sync per-object,101847.256,98995.956,103117.894,103624.061,102090.867,104533.637,1.745,False
+final-screen,execution,deep narrow 13,graphql-jit sync per-object,730004.614,560581.698,730258.73,755484.567,491994.323,792466.083,3.49,False
+final-screen,execution,deep narrow 13,graphql-jit sync compile + execute,6738.371,6643.309,6943.067,6366.203,5944.678,6651.395,-5.523,False
+final-screen,execution,deep narrow 13,gqqql async per-object,51215.089,50977.655,53546.981,48147.859,46850.907,48148.784,-5.989,True
+final-screen,execution,deep narrow 13,gqqql async batch,35319.704,35092.261,36045.577,33222.226,30255.972,34742.688,-5.939,True
+final-screen,execution,deep narrow 13,graphql-js 17 async per-object,56717.115,56304.195,57405.67,56228.138,54488.955,56768.03,-0.862,False
+final-screen,execution,deep narrow 13,graphql-js 16 async per-object,55288.019,54901.498,55941.439,54531.995,53473.461,55770.898,-1.367,False
+final-screen,execution,deep narrow 13,graphql-jit async per-object,355937.547,217535.543,357024.359,354117.858,219301.93,369534.675,-0.511,False
+final-screen,execution,deep narrow 13,graphql-jit async compile + execute,6634.701,6576.138,6720.768,6634.552,6550.693,6676.136,-0.002,False
+final-screen,execution,deep narrow 14,gqqql sync per-object,60335.445,60307.035,60944.431,58533.959,57591.176,59110.535,-2.986,True
+final-screen,execution,deep narrow 14,gqqql sync batch,38259.258,36845.469,38346.792,37488.006,32267.102,37810.295,-2.016,False
+final-screen,execution,deep narrow 14,graphql-js 17 sync per-object,92536.879,81009.62,93507.033,92486.972,92095.826,92819.883,-0.054,False
+final-screen,execution,deep narrow 14,graphql-js 16 sync per-object,97406.393,94967.83,97529.084,98438.709,97991.081,98457.562,1.06,True
+final-screen,execution,deep narrow 14,graphql-jit sync per-object,646520.469,390980.603,660792.375,692553.399,375521.633,721673.226,7.12,False
+final-screen,execution,deep narrow 14,graphql-jit sync compile + execute,5998.803,5929.548,6024.934,6043.562,5981.226,6116.995,0.746,False
+final-screen,execution,deep narrow 14,gqqql async per-object,47823.106,45838.015,48177.852,46470.191,46315.358,46778.168,-2.829,False
+final-screen,execution,deep narrow 14,gqqql async batch,30776.448,28762.022,32134.857,32230.501,26837.449,32973.751,4.725,False
+final-screen,execution,deep narrow 14,graphql-js 17 async per-object,49903.662,49219.284,50947.564,52272.282,52018.565,52713.074,4.746,True
+final-screen,execution,deep narrow 14,graphql-js 16 async per-object,49843.662,46759.789,51075.919,51768.7,51033.231,52228.593,3.862,False
+final-screen,execution,deep narrow 14,graphql-jit async per-object,334312.363,165380.799,342350.484,300887.679,168041.524,305327.108,-9.998,False
+final-screen,execution,deep narrow 14,graphql-jit async compile + execute,6068.995,5680.713,6083.047,5982.309,5952.736,6053.711,-1.428,False
+final-screen,execution,deep narrow 15,gqqql sync per-object,57288.489,55218.912,57360.038,53206.039,52836.941,53649.927,-7.126,True
+final-screen,execution,deep narrow 15,gqqql sync batch,34213.411,30255.264,35166.03,34225.723,33919.489,35269.801,0.036,False
+final-screen,execution,deep narrow 15,graphql-js 17 sync per-object,89514.526,89192.052,89758.413,88457.343,70930.504,90381.255,-1.181,False
+final-screen,execution,deep narrow 15,graphql-js 16 sync per-object,88885.186,88242.817,89520.551,89119.191,84452.931,89658.74,0.263,False
+final-screen,execution,deep narrow 15,graphql-jit sync per-object,601405.753,298041.569,623425.571,614503.75,292514.332,621395.612,2.178,False
+final-screen,execution,deep narrow 15,graphql-jit sync compile + execute,5549.56,5481.833,5577.165,5599.706,5573.743,5641.476,0.904,False
+final-screen,execution,deep narrow 15,gqqql async per-object,44836.468,43925.227,45264.94,41753.043,41517.222,42603.286,-6.877,True
+final-screen,execution,deep narrow 15,gqqql async batch,30511.752,30178.947,30519.689,30148.145,28781.35,30275.526,-1.192,False
+final-screen,execution,deep narrow 15,graphql-js 17 async per-object,50227.163,49771.064,50249.138,46914.116,41857.353,50104.16,-6.596,False
+final-screen,execution,deep narrow 15,graphql-js 16 async per-object,48992.368,47131.029,50089.129,48076.03,47804.107,48934.227,-1.87,False
+final-screen,execution,deep narrow 15,graphql-jit async per-object,287353.112,123690.723,304408.163,296700.845,122474.881,300849.255,3.253,False
+final-screen,execution,deep narrow 15,graphql-jit async compile + execute,5485.904,5452.476,5660.279,5470.254,5389.915,5563.09,-0.285,False
+final-screen,execution,deep narrow 16,gqqql sync per-object,52332.558,45927.627,52861.064,49921.093,49732.309,50928.211,-4.608,False
+final-screen,execution,deep narrow 16,gqqql sync batch,33404.742,29395.61,33532.12,32905.583,32788.356,33236.694,-1.494,False
+final-screen,execution,deep narrow 16,graphql-js 17 sync per-object,85204.679,67875.226,87980.386,83882.306,72409.769,86137.358,-1.552,False
+final-screen,execution,deep narrow 16,graphql-js 16 sync per-object,83002.242,81066.063,83244.233,82256.841,81866.322,84559.311,-0.898,False
+final-screen,execution,deep narrow 16,graphql-jit sync per-object,552900.249,176736.762,556416.875,558675.845,183690.327,563550.95,1.045,False
+final-screen,execution,deep narrow 16,graphql-jit sync compile + execute,5058.617,5007.915,5249.045,5114.893,5114.89,5116.301,1.112,False
+final-screen,execution,deep narrow 16,gqqql async per-object,41863.157,41328.739,42181.506,39235.716,35892.078,39806.454,-6.276,True
+final-screen,execution,deep narrow 16,gqqql async batch,28747.194,28288.654,29083.379,27520.766,26672.337,27949.851,-4.266,True
+final-screen,execution,deep narrow 16,graphql-js 17 async per-object,46781.826,39336.042,47456.914,46487.281,44460.74,47036.596,-0.63,False
+final-screen,execution,deep narrow 16,graphql-js 16 async per-object,45963.309,45745.196,46540.57,45121.891,44648.86,45848.754,-1.831,False
+final-screen,execution,deep narrow 16,graphql-jit async per-object,258218.689,93240.988,266387.705,248068.653,89456.091,267330.409,-3.931,False
+final-screen,execution,deep narrow 16,graphql-jit async compile + execute,5049.785,4685.007,5059.599,5023.874,5023.752,5107.257,-0.513,False
+final-screen,execution,deep narrow 17,gqqql sync per-object,48293.823,47859.238,49003.919,47602.935,46552.682,47835.391,-1.431,True
+final-screen,execution,deep narrow 17,gqqql sync batch,31552.612,31210.163,31588.721,30488.692,24803.021,30653.868,-3.372,True
+final-screen,execution,deep narrow 17,graphql-js 17 sync per-object,80423.31,69982.558,80810.706,83348.931,81174.634,84105.966,3.638,True
+final-screen,execution,deep narrow 17,graphql-js 16 sync per-object,78148.186,76697.417,79600.128,78598.942,77205.388,79787.878,0.577,False
+final-screen,execution,deep narrow 17,graphql-jit sync per-object,508313.63,110334.289,515276.923,542359.151,109056.129,559576.368,6.698,False
+final-screen,execution,deep narrow 17,graphql-jit sync compile + execute,4680.289,4534.889,4802.845,4749.718,4700.422,4839.881,1.483,False
+final-screen,execution,deep narrow 17,gqqql async per-object,38174.019,35455.584,38794.148,37532.447,35744.131,37618.086,-1.681,False
+final-screen,execution,deep narrow 17,gqqql async batch,26482.631,25485.136,26566.939,26234.971,24991.541,26748.222,-0.935,False
+final-screen,execution,deep narrow 17,graphql-js 17 async per-object,44223.598,42820.997,44726.707,45134.99,43543.016,46145.741,2.061,False
+final-screen,execution,deep narrow 17,graphql-js 16 async per-object,42829.424,41983.512,42961.382,43909.735,42227.061,44857.455,2.522,False
+final-screen,execution,deep narrow 17,graphql-jit async per-object,212032.465,78704.211,239336.466,186932.71,77236.896,232502.03,-11.838,False
+final-screen,execution,deep narrow 17,graphql-jit async compile + execute,4669.886,4621.511,4682.738,4558.565,4513.746,4648.137,-2.384,False
+final-screen,execution,deep narrow 18,gqqql sync per-object,45215.095,45192.062,45608.456,43528.5,43137.992,45112.782,-3.73,True
+final-screen,execution,deep narrow 18,gqqql sync batch,28875.091,24951.671,29456.742,28430.081,27877.107,29030.378,-1.541,False
+final-screen,execution,deep narrow 18,graphql-js 17 sync per-object,75236.798,65767.46,79257.017,77973.785,68292.308,78026.868,3.638,False
+final-screen,execution,deep narrow 18,graphql-js 16 sync per-object,74495.705,74040.695,75148.933,74799.329,73799.272,75167.93,0.408,False
+final-screen,execution,deep narrow 18,graphql-jit sync per-object,398035.338,87947.081,491036.394,398841.552,86779.888,495851.049,0.203,False
+final-screen,execution,deep narrow 18,graphql-jit sync compile + execute,4311.505,4302.447,4380.129,4360.512,4300.449,4408.317,1.137,False
+final-screen,execution,deep narrow 18,gqqql async per-object,36503.902,35896.279,36699.858,34736.391,33740.22,35197.563,-4.842,True
+final-screen,execution,deep narrow 18,gqqql async batch,25427.656,24665.397,25638.922,24757.298,24144.591,24989.492,-2.636,False
+final-screen,execution,deep narrow 18,graphql-js 17 async per-object,43064.418,41660.203,43480.88,43135.475,42119.513,43766.257,0.165,False
+final-screen,execution,deep narrow 18,graphql-js 16 async per-object,39882.312,34790.588,40975.238,40801.68,35946.142,41568.112,2.305,False
+final-screen,execution,deep narrow 18,graphql-jit async per-object,151830.087,68203.755,221812.794,158211.125,68599.868,233934.564,4.203,False
+final-screen,execution,deep narrow 18,graphql-jit async compile + execute,4283.118,4252.605,4336.11,4329.326,4280.057,4404.055,1.079,False
+final-screen,execution,introspection,gqqql sync per-object,51403.193,50549.245,51705.803,50778.789,50724.74,51566.454,-1.215,False
+final-screen,execution,introspection,gqqql sync batch,45885.248,43840.645,46779.098,45858.716,45250.458,46214.111,-0.058,False
+final-screen,execution,introspection,graphql-js 17 sync per-object,58134.66,47176.53,58280.839,57516.956,48796.277,58326.497,-1.063,False
+final-screen,execution,introspection,graphql-js 16 sync per-object,35763.293,35353.574,36204.569,36641.903,34706.624,36717.71,2.457,False
+final-screen,execution,introspection,graphql-jit sync per-object,223322.936,213868.559,227436.822,217299.194,203038.345,222672.247,-2.697,False
+final-screen,execution,introspection,graphql-jit sync compile + execute,6913.084,6731.286,7490.541,7036.159,6698.353,7545.957,1.78,False
+final-screen,execution,introspection,gqqql async per-object,45468.325,45268.275,46574.972,47737.574,46863.435,47759.832,4.991,True
+final-screen,execution,introspection,gqqql async batch,44055.157,43922.57,44806.165,44028.06,43839.269,44419.067,-0.062,False
+final-screen,execution,introspection,graphql-js 17 async per-object,44897.36,42356.312,45495.035,42749.927,40581.364,45591.467,-4.783,False
+final-screen,execution,introspection,graphql-js 16 async per-object,29702.057,29592.564,30429.891,29205.982,26745.702,29412.029,-1.67,True
+final-screen,execution,introspection,graphql-jit async per-object,183966.504,179344.995,206399.47,193090.822,186149.908,204435.407,4.96,False
+final-screen,execution,introspection,graphql-jit async compile + execute,7287.701,6634.093,7589.516,7319.22,6643.735,7681.55,0.432,False
+final-screen,execution,few resolvers,gqqql sync per-object,109076.433,99701.173,113906.597,111200.686,109320.065,111791.543,1.947,False
+final-screen,execution,few resolvers,gqqql sync batch,87732.395,79230.007,89799.482,87867.113,87476.587,88942.613,0.154,False
+final-screen,execution,few resolvers,graphql-js 17 sync per-object,89966.233,89193.94,91746.672,91875.333,91415.15,94043.683,2.122,False
+final-screen,execution,few resolvers,graphql-js 16 sync per-object,75983.056,75206.321,76367.273,76821.56,74413.619,77203.754,1.104,False
+final-screen,execution,few resolvers,graphql-jit sync per-object,1431910.085,1413451.579,1471684.768,1323916.274,1306252.232,1326264.637,-7.542,True
+final-screen,execution,few resolvers,graphql-jit sync compile + execute,14267.991,14244.191,14638.14,14535.089,14414.965,14734.655,1.872,False
+final-screen,execution,few resolvers,gqqql async per-object,100686.047,99037.074,102187.882,102475.805,99119.582,104453.971,1.778,False
+final-screen,execution,few resolvers,gqqql async batch,84168.26,82587.771,84705.629,82066.649,80625.343,84426.061,-2.497,False
+final-screen,execution,few resolvers,graphql-js 17 async per-object,85156.566,81670.327,86312.896,82592.376,73024.45,85868.06,-3.011,False
+final-screen,execution,few resolvers,graphql-js 16 async per-object,63209.591,55642.017,63348.445,61189.292,60602.021,64407.829,-3.196,False
+final-screen,execution,few resolvers,graphql-jit async per-object,1086342.715,1074110.683,1091051.048,1109351.713,1096192.259,1124362.744,2.118,True
+final-screen,execution,few resolvers,graphql-jit async compile + execute,13635.918,13251.54,14023.829,13872.124,13140.428,14266.47,1.732,False
+final-screen,execution,many resolvers,gqqql sync per-object,77921.878,68813.84,77947.041,78156.957,76559.113,78988.05,0.302,False
+final-screen,execution,many resolvers,gqqql sync batch,61259.967,51518.621,61854.362,59077.252,53462.566,60837.204,-3.563,False
+final-screen,execution,many resolvers,graphql-js 17 sync per-object,88505.82,76474.178,90753.091,90386.906,88002.129,94355.925,2.125,False
+final-screen,execution,many resolvers,graphql-js 16 sync per-object,74926.13,73818.608,75719.921,73154.36,61977.424,75152.305,-2.365,False
+final-screen,execution,many resolvers,graphql-jit sync per-object,662151.717,642810.44,663184.197,648428.694,641507.692,663312.296,-2.072,False
+final-screen,execution,many resolvers,graphql-jit sync compile + execute,11717.984,11483.585,12149.827,11797.096,11665.204,12158.935,0.675,False
+final-screen,execution,many resolvers,gqqql async per-object,58656.613,58057.407,59056.768,56330.517,52776.226,58392.738,-3.966,False
+final-screen,execution,many resolvers,gqqql async batch,52844.697,52609.91,53765.646,51568.107,49731.863,54163.368,-2.416,False
+final-screen,execution,many resolvers,graphql-js 17 async per-object,48213.834,46449.777,49198.36,50037.141,47911.867,51004.367,3.782,False
+final-screen,execution,many resolvers,graphql-js 16 async per-object,43135.005,38913.374,43321.827,42294.841,42141.032,42764.461,-1.948,False
+final-screen,execution,many resolvers,graphql-jit async per-object,304021.415,275068.108,311483.922,303774.684,299544.712,308803.508,-0.081,False
+final-screen,execution,many resolvers,graphql-jit async compile + execute,11331.822,10855.102,11873.802,11922.771,11164.834,12072.125,5.215,False
+final-screen,execution,nested arrays,gqqql sync per-object,2633.521,2597.256,2637.553,2608.275,2536.523,2613.892,-0.959,False
+final-screen,execution,nested arrays,gqqql sync batch,3490.777,3412.264,3503.849,3492.026,3424.535,3504.707,0.036,False
+final-screen,execution,nested arrays,graphql-js 17 sync per-object,4979.355,4765.455,5059.278,5141.244,5075.638,5175.225,3.251,True
+final-screen,execution,nested arrays,graphql-js 16 sync per-object,2163.213,2137.501,2181.56,2225.154,2216.227,2253.337,2.863,True
+final-screen,execution,nested arrays,graphql-jit sync per-object,11958.966,11836.828,12190.404,11968.893,11744.925,12282.222,0.083,False
+final-screen,execution,nested arrays,graphql-jit sync compile + execute,4001.813,3568.131,4197.573,4010.685,3441.407,4073.106,0.222,False
+final-screen,execution,nested arrays,gqqql async per-object,1701.062,1687.417,1725.731,1701.938,1686.228,1702.625,0.052,False
+final-screen,execution,nested arrays,gqqql async batch,3301.982,3249.804,3356.397,2946.469,2923.288,3443.997,-10.767,False
+final-screen,execution,nested arrays,graphql-js 17 async per-object,1450.099,1165.69,1468.31,1426.888,1403.052,1446.053,-1.601,False
+final-screen,execution,nested arrays,graphql-js 16 async per-object,1066.434,1059.723,1087.705,1109.896,1102.477,1111.046,4.075,True
+final-screen,execution,nested arrays,graphql-jit async per-object,5121.544,4842.342,5307.192,5191.733,4990.892,5243.075,1.37,False
+final-screen,execution,nested arrays,graphql-jit async compile + execute,2980.821,2666.604,3115.293,2920.555,2672.033,3112.276,-2.022,False
+final-screen,execution-hot-path,flat 1000,native,3705.934,3689.245,3817.362,3802.199,3260.437,3894.008,2.598,False
+final-screen,execution-hot-path,flat 1000,method,2602.346,2535.509,2618.095,2636.147,2474.531,2678.098,1.299,False
+final-screen,execution-hot-path,flat 1000,path and signal,2009.261,2005.624,2019.539,2021.787,1831.272,2031.352,0.623,False
+final-screen,execution-hot-path,flat 1000,async resolver,2095.91,2067.187,2100.964,2129.981,2114.86,2145.301,1.626,True
+final-screen,execution-hot-path,flat 1000,batch resolver,3165.773,3101.277,3206.337,3227.523,3186.96,3272.348,1.951,False
+final-screen,execution-hot-path,lazy list 1000,native,2580.908,2556.313,2594.747,2389.117,2300.884,2408.804,-7.431,True
+final-screen,execution-hot-path,deep narrow 18,native,56784.179,56725.989,56863.509,49130.872,48179.612,49206.427,-13.478,True
+final-screen,execution-hot-path,introspection,native,52835.282,52574.505,53094.01,46990.451,46882.15,47148.98,-11.062,True
+final-screen,execution-planning,conditional abstract selection,reused document,34454.581,34235.313,35149.516,30042.803,29583.269,30055.392,-12.805,True
+final-screen,execution-planning,conditional abstract selection,fresh document,15693.548,15011.86,15718.855,13076.03,12913.839,13665.885,-16.679,True
+final-screen,introspection,schema metadata,native,179466.453,178992.887,184610.414,159843.387,157872.167,160045.334,-10.934,True
+final-screen,introspection,mixed introspection,native,157830.568,157728.656,158130.353,152479.307,151775.763,155891.207,-3.391,True
+final-screen,subscription,128 events,native,5360.438,5342.176,5409.704,5398.446,5159.137,5620.792,0.709,False
+final-screen,subscription,128 overlapping events,native,3283.64,3183.193,3422.061,3417.186,3341.158,3487.274,4.067,False
+final-screen,subscription,cancel pending pull,native,213305.917,207135.275,229298.725,225433.869,214990.077,233048.244,5.686,False
+final-screen,incremental,nested defers,consume stages,67029.437,58399.401,67303.378,63107.53,59224.011,67886.172,-5.851,False
+final-screen,incremental,nested defers,initial and cancel,168489.392,159207.354,170461.734,168632.534,153482.272,170392.353,0.085,False
+final-screen,incremental,overlapping defer,consume stages,128421.302,126887.671,129363.179,129010.837,126464.52,129160.869,0.459,False
+final-screen,incremental,overlapping defer,initial and cancel,138276.657,138181.692,138688.307,137410.011,136969.601,138066.921,-0.627,True
+final-screen,incremental,wide streams,consume stages,5381.538,5207.257,5404.987,5382.794,5321.228,5425.208,0.023,False
+final-screen,incremental,wide streams,initial and cancel,47165.119,46943.735,47460.048,47173.306,46442.403,47950.833,0.017,False
+final-screen,incremental,sync stream,consume stages,8810.268,8781.48,8871.918,8709.867,8633.447,8773.075,-1.14,True
+final-screen,incremental,sync stream,initial and cancel,163113.25,161550.118,163132.799,157673.488,156315.062,158648.319,-3.335,True
+final-screen,incremental,sync stream,SSE,5117.376,5098.923,5178.415,5281.153,5126.605,5309.796,3.2,False
+final-screen,incremental,sync stream,multipart,4993.624,4882.68,5002.289,4709.874,4636.29,5028.983,-5.682,False
+final-screen,incremental,object stream,consume stages,13571.401,13453.777,13742.605,13373.205,12633.99,13695.779,-1.46,False
+final-screen,incremental,object stream,initial and cancel,135940.252,135605.911,136245.892,133471.552,132458.056,135595.567,-1.816,True
+final-screen,incremental,async stream,consume stages,7381.322,7377.333,7625.5,7613.154,7121.785,7627.689,3.141,False
+final-screen,incremental,async stream,initial and cancel,139328.102,138650.963,139334.8,136413.899,136242.312,141196.379,-2.092,False
+final-screen,runner,GET simple query,gqqql runner,105710.676,86020.899,121867.627,121014.532,89511.143,124007.437,14.477,False
+final-screen,runner,GET simple query,Yoga,42840.442,35585.418,49899.248,47464.175,39175.726,54349.422,10.793,False
+final-screen,runner,POST variables and async list,gqqql runner,62499.039,55534.118,66450.25,65951.859,59664.837,67042.501,5.525,False
+final-screen,runner,POST variables and async list,Yoga,24730.963,22591.239,25172.175,24318.603,22117.987,26179.044,-1.667,False
+final-screen,runner,validation cache hit,gqqql runner,35781.725,34105.44,36474.983,36263.045,34856.153,37010.094,1.345,False
+final-screen,http-json,wide JSON 32 rows,gqqql runner,27152.21,26867.847,27703.324,24935.025,24407.499,26868.208,-8.166,False
+final-screen,http-json,wide JSON 1024 rows,gqqql runner,1173.145,1171.431,1183.394,1191.659,1167.102,1194.183,1.578,False
+final-screen,trusted,repeated trusted document,ordinary warm caches,70863.614,69116.742,71941.856,67964.439,64091.404,71301.477,-4.091,False
+final-screen,trusted,repeated trusted document,ordinary uncached,30123.077,26482.239,32068.598,32090.518,31917.675,32316.738,6.531,False
+final-screen,trusted,repeated trusted document,registered identifier,72897.645,65855.67,73813.965,74937.02,71961.526,75002.211,2.798,False
+final-screen,trusted,repeated trusted document,register one document,74919.475,69713.572,75869.238,73261.491,72717.576,75148.355,-2.213,False
+final-screen,trusted,repeated trusted document,register SHA-256 and consume first response,20203.25,19654.735,20973.967,19752.187,19347.657,20520.157,-2.233,False
+final-screen,document-identity,kitchen-sink,walk AST + FNV-1a/64,28728.167,28319.537,29505.782,29598.653,29369.855,29654.999,3.03,False
+final-screen,document-identity,kitchen-sink,print + FNV-1a/64,68800.831,64726.014,68946.598,66793.706,63306.434,68256.332,-2.917,False
+final-screen,document-identity,kitchen-sink,print + SHA-256,320414.971,320365.327,328528.353,328865.752,328420.032,330895.388,2.637,False
+final-screen,document-identity,introspection,walk AST + FNV-1a/64,18419.033,18374.251,18866.341,18741.556,17778.894,19028.439,1.751,False
+final-screen,document-identity,introspection,print + FNV-1a/64,47185.239,47088.776,47231.227,46280.441,46077.244,47174.334,-1.918,False
+final-screen,document-identity,introspection,print + SHA-256,325450.063,306663.751,327609.926,322287.349,286000.715,326848.967,-0.972,False
+final-screen,document-identity,order-dashboard,walk AST + FNV-1a/64,7181.723,7138.918,7191.112,7601.979,7167.347,7720.221,5.852,False
+final-screen,document-identity,order-dashboard,print + FNV-1a/64,17732.596,17544.995,17854.053,17286.346,15806.012,17518.08,-2.517,True
+final-screen,document-identity,order-dashboard,print + SHA-256,120089.459,119130.366,120881.923,115542.292,106702.768,116621.878,-3.786,True
+final-screen,document-identity,many-small-operations,walk AST + FNV-1a/64,7403.003,7381.753,7460.329,7543.102,7441.021,7616.444,1.892,False
+final-screen,document-identity,many-small-operations,print + FNV-1a/64,25180.338,25110.634,25725.352,23638.577,23634.155,24183.716,-6.123,True
+final-screen,document-identity,many-small-operations,print + SHA-256,98998.477,96890.197,99048.712,98599.936,95926.04,99907.116,-0.403,False
+final-screen,pipeline,flat 1,gqqql pipeline,73322.278,73316.967,80960.664,74594.932,69594.334,83794.789,1.736,False
+final-screen,pipeline,flat 1,graphql-js 17 pipeline,15613.083,15433.55,15929.557,15639.928,15075.048,16209.846,0.172,False
+final-screen,pipeline,flat 1,gqqql parse,2587480.899,1971793.66,2638275.218,2521019.614,1937230.769,2638786.177,-2.569,False
+final-screen,pipeline,flat 1,graphql.web parse,4253733.03,4216481.475,4267723.081,4233084.167,4122512.485,4242773.481,-0.485,False
+final-screen,pipeline,flat 1000,gqqql pipeline,1599.289,1459.924,1654.735,1638.94,1607.729,1687.092,2.479,False
+final-screen,pipeline,flat 1000,graphql-js 17 pipeline,2168.708,2168.08,2199.127,2260.154,2171.706,2292.076,4.217,False
+final-screen,pipeline,flat 1000,gqqql parse,2175156.791,1985644.901,2573962.225,2489992.032,1834268.312,2526619.439,14.474,False
+final-screen,pipeline,flat 1000,graphql.web parse,4289538.462,4096169.248,4355907.692,4210579.239,3275800,4313071.416,-1.841,False
+final-screen,pipeline,deep narrow 18,gqqql pipeline,14472.14,13654.667,14622.258,13757.334,12288.786,14920.648,-4.939,False
+final-screen,pipeline,deep narrow 18,graphql-js 17 pipeline,7061.059,7045.58,7202.167,6761.897,6100.376,7046.091,-4.237,False
+final-screen,pipeline,deep narrow 18,gqqql parse,209203.05,176471.719,217663.481,213772.989,208751.171,214209.81,2.184,False
+final-screen,pipeline,deep narrow 18,graphql.web parse,338143.442,327594.542,340324.641,327873.77,311763.437,341696.742,-3.037,False
+final-screen,pipeline,few resolvers,gqqql pipeline,23439.167,20729.997,23553.469,23063.217,15675.396,23377.512,-1.604,False
+final-screen,pipeline,few resolvers,graphql-js 17 pipeline,8620.143,8471.954,8646.085,8482.895,7129.034,8844.528,-1.592,False
+final-screen,pipeline,few resolvers,gqqql parse,409027.623,406921.512,415989.869,379161.455,376652.603,404706.391,-7.302,True
+final-screen,pipeline,few resolvers,graphql.web parse,391650.494,307035.918,397419.305,366884.547,361022.438,383792.861,-6.323,False
+final-screen,pipeline,nested arrays,gqqql pipeline,1926.462,1731.468,1942.819,1968.421,1934.67,1975.954,2.178,False
+final-screen,pipeline,nested arrays,graphql-js 17 pipeline,2446.011,2274.382,2546.51,2519.267,2399.377,2592.825,2.995,False
+final-screen,pipeline,nested arrays,gqqql parse,336901.001,332773.311,338078.873,323701.467,319823.797,337375.101,-3.918,False
+final-screen,pipeline,nested arrays,graphql.web parse,320115.896,304230.184,326445.109,338657.631,333824.776,338901.613,5.792,True
+final-screen,pipeline,catalog 12x24,gqqql pipeline,3025.798,3012.287,3064.467,3040.06,3021.523,3048.092,0.471,False
+final-screen,pipeline,catalog 12x24,graphql-js 17 pipeline,2319.938,2211.008,2334.881,2265.345,2254.198,2335.645,-2.353,False
+final-screen,pipeline,catalog 12x24,gqqql parse,215361.087,212253.101,216418.423,213187.701,210597.706,213454.56,-1.009,False
+final-screen,pipeline,catalog 12x24,graphql.web parse,282067.131,276343.396,285402.761,282102.988,276004.947,283001.6,0.013,False
+final-screen,pipeline,catalog 72x48,gqqql pipeline,292.722,291.634,297.969,291.592,285.576,291.689,-0.386,False
+final-screen,pipeline,catalog 72x48,graphql-js 17 pipeline,269.65,267.182,276.888,270.333,267.584,273.719,0.253,False
+final-screen,pipeline,catalog 72x48,gqqql parse,46358.295,46138.373,46599.133,44702.878,44525.618,45891.895,-3.571,True
+final-screen,pipeline,catalog 72x48,graphql.web parse,58270.797,57729.136,60408.027,59176.536,58909.105,60255.667,1.554,False
+final-screen,pipeline,catalog 192x1,gqqql pipeline,766.681,645.328,795.28,751.185,554.722,773.747,-2.021,False
+final-screen,pipeline,catalog 192x1,graphql-js 17 pipeline,521.637,445.594,529.285,516.499,488.083,536.516,-0.985,False
+final-screen,pipeline,catalog 192x1,gqqql parse,12673.162,12256.808,12856.791,12681.658,12462.591,12748.493,0.067,False
+final-screen,pipeline,catalog 192x1,graphql.web parse,15487.711,14066.68,16127.09,15452.574,15293.79,15498.016,-0.227,False
+final-screen,shim-engine,GET simple query,graphql-js,228425.203,222255.555,229613.177,230100.025,228129.249,232075.434,0.733,False
+final-screen,shim-engine,POST variables and async list,graphql-js,209476.117,201026.517,211043.043,203342.506,200839.974,206796.157,-2.928,False
+final-screen,shim-boundary,shim AST conversion,native to editable document,569227.485,553713.144,570496.361,549192.607,497640.412,560704.457,-3.52,False
+final-screen,shim-boundary,shim AST conversion,editable document to native,1057409.284,1033427.462,1071096.026,1026278.492,1023085.744,1044700.99,-2.944,False
+final-screen,shim-boundary,shim AST conversion,lazy document to cached native,18977095.43,18883830.769,19027280.306,18940141.608,18761969.231,19027353.846,-0.195,False
+final-screen,shim-boundary,shim schema conversion,wrap new schema identity and read a field,142719.599,138233.849,143856.189,144161.468,142283.825,148163.436,1.01,False
+final-screen,shim-boundary,shim schema conversion,read a cached view of an existing schema,12530000,12526830.769,12595576.67,12351630.769,12230938.462,12512646.154,-1.424,True
+final-screen,shim-boundary,shim error construction,GraphQLError view,218114.409,201181.133,219652.245,216925.252,209549.952,222003.574,-0.545,False
+final-screen,shim-boundary,shim error construction,format a cached GraphQLError,13247866.458,13198123.077,13252000,13478037.652,13021191.586,13501760.507,1.737,False
+final-screen,shim-boundary,shim resolver info access,warm execution with default property access,309169.231,296517.183,324807.264,340092.088,339778.515,345680.783,10.002,True
+final-screen,shim-boundary,shim resolver info access,warm execution with resolver info reads,141678.957,127720.13,142284.007,145581.256,144886.363,146313.134,2.754,True
+final-recheck,parse,kitchen-sink,graphql.web,258709.514,253751.301,262103.303,257340.912,249685.69,261278.917,-0.529,False
+final-recheck,parse,order-dashboard,graphql 16,55573.444,53062.103,59760.805,55457.461,52408.818,59322.938,-0.209,False
+final-recheck,parser-hot-path,malformed,gqqql,497953.839,445336.871,549884.865,523985.813,485286.693,552131.782,5.228,False
+final-recheck,printer-hot-path,deep selections,gqqql,263730.229,234353.465,286990.784,270968.378,256665.938,288345.998,2.745,False
+final-recheck,printer-hot-path,quoted and block strings,gqqql,27553.864,24408.69,27959.892,27039.477,26140.092,27814.081,-1.867,False
+final-recheck,printer-hot-path,quoted and block strings,gqqql UTF-8,24890.239,22417.176,25350.773,24257.631,23445.392,24926.042,-2.542,False
+final-recheck,printer-hot-path,SDL definitions,gqqql UTF-8,34172.806,32967.493,34704.678,32865.021,31838.969,34521.447,-3.827,False
+final-recheck,validate,wide,all rules,37233.249,35869.312,38294.598,42175.308,40619.509,43698.266,13.273,True
+final-recheck,validate,deep,all rules,29054.504,28671.789,29324.562,32660.326,29957.706,34570.575,12.411,True
+final-recheck,validate,deep,graphql-js 17,6430.141,6391.615,6577.143,6401.706,6316.617,6502.596,-0.442,False
+final-recheck,validate,invalid selections,all rules,35963.453,35385.341,36783.285,38957.052,37725.142,40403.03,8.324,True
+final-recheck,validate,overlapping fragments,all rules,11806.026,11506.071,11976.341,11346.448,10657.732,11412.417,-3.893,True
+final-recheck,coerce,nested variables,graphql-js 16,6331.133,6167.831,6492.031,6481.959,6427.006,6547.937,2.382,False
+final-recheck,execution,flat 1,graphql-js 17 sync per-object,186161.944,179377.708,190034.197,186378.566,179557.52,188698.906,0.116,False
+final-recheck,execution,flat 1,gqqql async batch,285239.446,259595.538,292604.242,275031.103,268150.619,290506.432,-3.579,False
+final-recheck,execution,flat 10000,gqqql sync batch,298.425,292.71,301.8,305.12,295.031,310.391,2.243,False
+final-recheck,execution,tree in list 6x10,graphql-jit sync per-object,226052.927,214136.622,241970.143,207444.141,177486.667,244645.079,-8.232,False
+final-recheck,execution,tree in list 18x10,gqqql async per-object,6974.84,6694.602,7072.355,7050.638,6868.037,7171.143,1.087,False
+final-recheck,execution,deep narrow 1,gqqql sync per-object,699453.549,670635.363,705260.103,689575.515,669242.509,715320.184,-1.412,False
+final-recheck,execution,deep narrow 1,graphql-jit async per-object,3663837.991,3518090.662,3746085.588,3700299.663,3575236.535,3878966.749,0.995,False
+final-recheck,execution,deep narrow 2,gqqql sync per-object,404043.579,376444.143,417864.916,408606.164,393093.516,425135.28,1.129,False
+final-recheck,execution,deep narrow 2,gqqql sync batch,246844.075,241350.425,251532.792,247631.508,235962.566,253925.489,0.319,False
+final-recheck,execution,deep narrow 2,graphql-js 17 sync per-object,189830.923,185140.526,191659.655,187831.73,163412.363,192227.092,-1.053,False
+final-recheck,execution,deep narrow 2,gqqql async per-object,335195.678,329917.855,340882.881,334471.313,319413.976,340981.064,-0.216,False
+final-recheck,execution,deep narrow 2,graphql-js 17 async per-object,195441.075,188094.766,198388.322,193469.639,184893.542,198044.203,-1.009,False
+final-recheck,execution,deep narrow 3,gqqql async per-object,223092.368,180279.31,229719.701,226161.562,220733.583,230201.095,1.376,False
+final-recheck,execution,deep narrow 3,gqqql async batch,147894.731,140255.683,152386.018,148979.247,145768.159,152940.43,0.733,False
+final-recheck,execution,deep narrow 3,graphql-js 16 async per-object,213482.416,184963.039,228685.01,229382.373,221830.314,232024.527,7.448,False
+final-recheck,execution,deep narrow 4,gqqql async per-object,172487.82,170736.687,174141.554,172646.935,170268.054,176034.655,0.092,False
+final-recheck,execution,deep narrow 8,gqqql sync batch,66170.94,62558.003,68962.713,67335.329,64404.044,68607.726,1.76,False
+final-recheck,execution,deep narrow 8,gqqql async per-object,85971.785,82694.753,87631.243,86885.355,84983.292,88626.035,1.063,False
+final-recheck,execution,deep narrow 11,graphql-js 17 sync per-object,106119.498,99528.542,107838.056,106338.509,101994.469,107167.275,0.206,False
+final-recheck,execution,deep narrow 13,gqqql async per-object,52858.547,48942.352,53825.443,52954.939,52034.424,54299.282,0.182,False
+final-recheck,execution,deep narrow 13,gqqql async batch,36337.341,35002.135,36637.936,35845.691,32083.847,36513.965,-1.353,False
+final-recheck,execution,deep narrow 15,gqqql sync per-object,57312.442,54138.719,58426.974,59308.181,55693.715,60219.546,3.482,False
+final-recheck,execution,deep narrow 15,gqqql async per-object,45556.534,44955.243,46882.006,46547.053,41822.579,47687.071,2.174,False
+final-recheck,execution,deep narrow 16,gqqql async per-object,41921.183,38590.696,43454.113,42456.06,38854.41,43361.447,1.276,False
+final-recheck,execution,deep narrow 16,gqqql async batch,28933.043,27714.223,29470.758,28423.653,26236.013,29007.697,-1.761,False
+final-recheck,execution,deep narrow 17,gqqql sync batch,31477.608,30932.883,32030.191,30334.741,29170.859,31758.603,-3.631,False
+final-recheck,execution,deep narrow 18,gqqql sync per-object,45874.263,45209.211,46957.509,47499.44,44250.106,48002.574,3.543,False
+final-recheck,execution,deep narrow 18,gqqql async per-object,37019.179,36667.732,37277.552,38342.148,35295.045,38513.833,3.574,False
+final-recheck,execution,few resolvers,graphql-jit sync per-object,1470633.472,1412606.908,1575733.645,1573718.603,1526014.346,1595866.096,7.01,False
+final-recheck,execution-hot-path,flat 1000,native,4279.973,4185.623,4338.862,4552.779,4287.282,4753.726,6.374,False
+final-recheck,execution-hot-path,flat 1000,batch resolver,3246.993,3049.194,3332.93,3510.865,3364.36,3586.754,8.127,True
+final-recheck,execution-hot-path,lazy list 1000,native,2829.895,2728.811,2840.635,2926.062,2897.684,2975.288,3.398,True
+final-recheck,execution-hot-path,deep narrow 18,native,59657.936,58945.22,60243.129,60859.885,55733.914,62080.922,2.015,False
+final-recheck,execution-hot-path,introspection,native,57290.542,55339.458,58852.652,60033.932,59247.29,61149.349,4.789,True
+final-recheck,execution-planning,conditional abstract selection,reused document,37352.34,35938.922,37639.142,37196.968,34998.591,37602.692,-0.416,False
+final-recheck,execution-planning,conditional abstract selection,fresh document,15564.177,14852.085,16214.686,15567.116,14284.784,16504.037,0.019,False
+final-recheck,introspection,schema metadata,native,185283.725,172322.903,191256.314,190480.647,189607.768,192750.218,2.805,False
+final-recheck,introspection,mixed introspection,native,158672.475,146823.613,164186.659,159887.075,153586.79,163740.482,0.765,False
+final-recheck,subscription,128 events,native,5719.059,5655.745,5815.58,5668.687,5544.812,5821.626,-0.881,False
+final-recheck,incremental,sync stream,initial and cancel,167577.061,163924.662,169032.792,172582.84,171696.454,173025.491,2.987,True
+final-recheck,incremental,object stream,consume stages,14082.986,13940.024,14292.369,14406.197,14362.217,14472.639,2.295,True
+final-recheck,runner,GET simple query,gqqql runner,123893.964,116038.184,125478.216,124491.976,122159.298,127019.231,0.483,False
+final-recheck,document-identity,order-dashboard,print + SHA-256,120371.057,111755.368,122401.466,119696.346,116475.328,122298.538,-0.561,False
+final-recheck,document-identity,many-small-operations,print + FNV-1a/64,25281.732,24244.58,25448.901,25060.483,23607.263,25292.793,-0.875,False
+final-recheck,pipeline,flat 1,gqqql pipeline,81589.822,77033.638,84194.476,84316.143,80286.651,86297.374,3.341,False
+final-recheck,pipeline,flat 1,graphql-js 17 pipeline,16713.249,16536.979,17351.067,17128.336,16341.45,17503.568,2.484,False
+final-recheck,pipeline,flat 1000,gqqql pipeline,1731.924,1701.216,1741.49,1758.18,1749.023,1779.412,1.516,True
+final-recheck,pipeline,deep narrow 18,gqqql pipeline,14679.854,14446.816,15009.422,14668.048,14428.751,15226.035,-0.08,False
+final-recheck,pipeline,few resolvers,gqqql pipeline,23133.963,21943.18,23810.555,23329.838,22523.582,24138.147,0.847,False
+final-recheck,pipeline,few resolvers,gqqql parse,406370.821,391519.634,408980.681,403102.924,398336.1,405993.961,-0.804,False
+final-recheck,pipeline,nested arrays,gqqql pipeline,1996.615,1975.513,2014.864,1990.691,1931.378,2048.637,-0.297,False
+final-recheck,pipeline,catalog 12x24,gqqql pipeline,3063.913,2940.388,3086.684,3034.616,3006.623,3122.348,-0.956,False
+final-recheck,pipeline,catalog 72x48,gqqql pipeline,293.832,282.112,302.517,302.969,296.169,309.293,3.11,False
+final-recheck,pipeline,catalog 72x48,gqqql parse,46602.368,46387.313,46996.39,46547.034,45346.857,47148.868,-0.119,False
+final-recheck,pipeline,catalog 192x1,gqqql pipeline,759.868,697.075,771.0,767.335,746.499,780.931,0.983,False

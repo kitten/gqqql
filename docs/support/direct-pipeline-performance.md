@@ -359,3 +359,29 @@ controls. Every rerun range overlapped. Selected rerun rows follow.
 | Tree in list 1×10 sync per-object | 267,003 (260,810–269,721) | 262,057 (242,816–270,202) |
 | Nested arrays async batch | 3,422 (3,243–3,454) | 3,431 (3,388–3,461) |
 | Unchanged graphql.web kitchen-sink control | 258,841 (253,841–259,208) | 257,924 (249,580–261,853) |
+
+## Combined subsystem screen
+
+The [combined matrix](subsystem-trials-matrix.csv) compares the
+`a7fffca` baseline with the refined validation schedule and breadth-queue
+reuse at `85c06d5`. The initial screen ran 566 cases from
+`bench:measure all,pipeline,shim-engine,shim-boundary`, with three 65 ms
+windows per build. The confirmation ran 68 cases with six 230 ms windows,
+in candidate/baseline/baseline/candidate order. Both recordings used a
+single checkout with the validation and execution ESM bundles swapped.
+
+| Confirmed case | Baseline ops/s (range) | Combined ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Wide validation | 37,233 (35,869–38,295) | 42,175 (40,620–43,698) | +13.3% |
+| Deep validation | 29,055 (28,672–29,325) | 32,660 (29,958–34,571) | +12.4% |
+| Overlapping fragments validation | 11,806 (11,506–11,976) | 11,346 (10,658–11,412) | −3.9% |
+| Flat 1,000 batch execution | 3,247 (3,049–3,333) | 3,511 (3,364–3,587) | +8.1% |
+| Lazy list 1,000 native execution | 2,830 (2,729–2,841) | 2,926 (2,898–2,975) | +3.4% |
+| Flat 1,000 direct pipeline | 1,732 (1,701–1,741) | 1,758 (1,749–1,779) | +1.5% |
+| Catalog 72×48 direct pipeline | 294 (282–303) | 303 (296–309) | +3.1% |
+
+In separate 210 ms heap profiles, the refined wide validator sampled
+52,022 → 31,225 bytes per operation and the deep validator
+92,363 → 39,496. Overlapping-fragment validation sampled
+136,002 → 136,177. The flat 1,000 native execution profile sampled
+738,764 → 737,168 bytes per operation with the breadth-queue change.
