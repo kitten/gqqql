@@ -5,9 +5,10 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const [mode, checkout, ...extra] = process.argv.slice(2);
+const prepareMercurius = process.argv.includes('--prepare-mercurius');
+const [mode, checkout, ...extra] = process.argv.slice(2).filter(arg => arg !== '--prepare-mercurius');
 if (!['baseline', 'shim'].includes(mode) || extra.length || (mode === 'baseline' && checkout)) {
-  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [built gqqql checkout]');
+  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [built gqqql checkout] [--prepare-mercurius]');
 }
 
 const readManifest = directory => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
@@ -35,6 +36,10 @@ const dependencies = {
   vitest: bench.vitest,
 };
 const overrides = {};
+if (prepareMercurius) {
+  dependencies.autocannon = '8.0.0';
+  overrides['graphql-jit'] = bench['graphql-jit'];
+}
 if (mode === 'shim') {
   const packages = join(resolve(checkout ?? root), 'packages');
   function pack(name) {
@@ -74,7 +79,7 @@ writeFileSync(join(fixture, 'pnpm-workspace.yaml'), [
   'strictPeerDependencies: false',
   'allowBuilds:',
   '  "@apollo/protobufjs": false',
-  ...(mode === 'shim' ? ['overrides:'] : []),
+  ...(Object.keys(overrides).length ? ['overrides:'] : []),
   ...Object.entries(overrides).map(([name, spec]) =>
     '  ' + JSON.stringify(name) + ': ' + JSON.stringify(spec)),
   '',
@@ -84,7 +89,7 @@ mkdirSync(join(fixture, 'bench'));
 for (const file of ['measure.mjs', 'profile.mjs', 'workload-matrix.mjs', 'runner.bench.ts', 'runner-workloads.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
   copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
 }
-for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs']) {
+for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs', 'mercurius-workloads.mjs', 'mercurius-bench.mjs']) {
   copyFileSync(join(root, 'bench/compat', file), join(fixture, file));
 }
 if (mode === 'shim') {
@@ -92,6 +97,7 @@ if (mode === 'shim') {
 }
 
 if (run('pnpm', ['install', '--no-frozen-lockfile'])) process.exit(1);
+if (prepareMercurius) process.exit(0);
 const types = mode === 'shim' ? run('pnpm', [
   'exec', 'tsc', '--noEmit', '--strict', '--target', 'es2022', '--module', 'nodenext',
   join(fixture, 'probe-types.mts'),

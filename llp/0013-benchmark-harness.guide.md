@@ -24,6 +24,7 @@ with LLP 0006 and grows with each package.
 - Incremental: deferred fragment and streamed list payload throughput.
 - End to end: gqqql's runner (LLP 0016), and yoga with gqqql through the shim
   (override), against yoga with graphql-js.
+- Mercurius over HTTP with stock GraphQL.js 17 and the packed shim.
 - Shim boundary: gqqql AST to `DocumentNode` and back, schema wrapping,
   `GraphQLError` and `info` construction; cold (first conversion) and warm
   (cached). Reported separately, so the cost of graphql-js shapes is visible.
@@ -509,6 +510,42 @@ host workloads. The decision is recorded in LLP 0014.
 Every workload runs as a smoke test (`vitest bench --run`). During the proof
 of concept, numbers are recorded when needed (LLP 0005). A dedicated runner
 produces committed baselines in the later phase.
+
+## Mercurius resolver boundary
+
+Use separate isolated pnpm fixtures for stock GraphQL.js 17.1.0 and each
+built shim revision, with Fastify 5.12.8 and Mercurius 16.13.0. The packed
+shim uses an override to its local tarballs. JIT is off in the shim fixture.
+The stock fixture also runs Mercurius with `jit: 1` and graphql-jit 0.10.1.
+
+```sh
+pnpm run build
+pnpm --filter ./bench run compat baseline --prepare-mercurius
+pnpm --filter ./bench run compat shim --prepare-mercurius
+```
+
+Run the [load driver](../bench/compat/mercurius-bench.mjs) in the directory
+printed for each fixture. Use mode `stock` or `stock-jit` for the stock
+fixture and `shim` for the packed fixture. Repeat in forward and reverse
+order with the same workloads, without concurrent benchmark or build work.
+
+```sh
+pnpm exec node mercurius-bench.mjs measure stock hello
+pnpm exec node mercurius-bench.mjs measure stock wide
+pnpm exec node mercurius-bench.mjs measure stock variables
+pnpm exec node mercurius-bench.mjs measure stock miss
+```
+
+Each run starts an independent loopback server with logging off. Autocannon
+uses 64 connections for five seconds of warmup and ten seconds of sampling.
+The wide query selects five scalar fields and five friends with two fields
+from each of 100 users. The miss workload appends a fixed-width unique
+comment to every request, keeping the operation and response bytes equal.
+The driver verifies the response against authored bytes before and after
+load and records its SHA-256 hash. It checks successful stock JIT
+compilation for cached queries and zero compiles on misses. The packed
+consumer gate also changes a default property resolver after the document
+has been executed, then checks the same request again.
 
 ## Scaled GraphQL pipelines
 

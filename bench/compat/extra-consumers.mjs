@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import * as graphql from 'graphql';
+import { checkMercuriusWorkload, mercuriusWorkloads, startMercurius } from './mercurius-workloads.mjs';
 
 const typeDefs = `
   type Query { greeting: String! denial: String }
@@ -160,5 +161,22 @@ export async function checkMercurius() {
     await withWebSocketClient(url.replace('http:', 'ws:'), all => checkSubscription(all, fixture));
   } finally {
     await server.close();
+  }
+
+  const { server: routingServer, url } = await startMercurius();
+  try {
+    for (const workload of Object.values(mercuriusWorkloads)) {
+      await checkMercuriusWorkload(url, workload);
+    }
+    routingServer.graphql.defineResolvers({
+      User: { name: source => 'Updated ' + source.name },
+    });
+    const { wide } = mercuriusWorkloads;
+    await checkMercuriusWorkload(url, {
+      ...wide,
+      data: { users: wide.data.users.map(user => ({ ...user, name: 'Updated ' + user.name })) },
+    });
+  } finally {
+    await routingServer.close();
   }
 }
