@@ -16,7 +16,7 @@
 
 | Reference | Surface observed at the project pin |
 |---|---|
-| [GraphQL.js parser](https://github.com/graphql/graphql-js/blob/32e9bf1/src/language/parser.ts) and [AST](https://github.com/graphql/graphql-js/blob/32e9bf1/src/language/ast.ts) | Exposes `experimentalFragmentArguments`. Fragment declarations have variable definitions. Spread arguments have a distinct public `FragmentArgumentNode`. |
+| [GraphQL.js parser](https://github.com/graphql/graphql-js/blob/32e9bf1/src/language/parser.ts) and [AST](https://github.com/graphql/graphql-js/blob/32e9bf1/src/language/ast.ts) | Exposes an opt-in parser option for fragment arguments. Fragment declarations have variable definitions. Spread arguments have a distinct public `FragmentArgumentNode`. |
 | [graphql-query-rs AST](https://github.com/StellateHQ/graphql-query/blob/842f47a/src/ast/ast.rs) | Fragment spreads carry a name and directives. Fragment definitions have no fragment-local variable list at the pin. |
 | [graphql.web query parser](https://github.com/0no-co/graphql.web/blob/b0376b3/src/parser.ts) | A fragment definition reads its name followed by `on`. Fragment spreads read a name and directives. The pin exposes neither syntax extension. |
 

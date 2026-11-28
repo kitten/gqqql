@@ -18,7 +18,7 @@ export async function* workloads(phase) {
     const profiles = [false, true].map(enabled => ({
       name: enabled ? 'all on' : 'all off',
       runtime: createGraphQL({
-        features: { experimentalFragmentArguments: enabled, oneOf: enabled, incrementalDelivery: enabled },
+        features: { fragmentArguments: enabled, oneOf: enabled, incrementalDelivery: enabled },
       }),
     }));
     for (const size of [1, 96]) {

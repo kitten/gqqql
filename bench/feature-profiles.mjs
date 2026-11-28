@@ -8,15 +8,15 @@ const sdl = `
 `;
 const variants = [
   ['default', {}],
-  ['all off', { experimentalFragmentArguments: false, oneOf: false, incrementalDelivery: false }],
-  ['all on', { experimentalFragmentArguments: true, oneOf: true, incrementalDelivery: true }],
+  ['all off', { fragmentArguments: false, oneOf: false, incrementalDelivery: false }],
+  ['all on', { fragmentArguments: true, oneOf: true, incrementalDelivery: true }],
 ];
 const otherVariants = [
-  ['fragment arguments only', { experimentalFragmentArguments: true, oneOf: false }],
+  ['fragment arguments only', { fragmentArguments: true, oneOf: false }],
   ['incremental delivery only', { oneOf: false, incrementalDelivery: true }],
-  ['fragment arguments and OneOf', { experimentalFragmentArguments: true }],
+  ['fragment arguments and OneOf', { fragmentArguments: true }],
   ['OneOf and incremental delivery', { incrementalDelivery: true }],
-  ['fragment arguments and incremental delivery', { experimentalFragmentArguments: true, oneOf: false, incrementalDelivery: true }],
+  ['fragment arguments and incremental delivery', { fragmentArguments: true, oneOf: false, incrementalDelivery: true }],
 ];
 const rows = Array.from({ length: 250 }, (_, index) => ({ id: String(index), name: 'Row ' + index }));
 const variables = { filter: { offset: 0 }, names: true };
@@ -45,11 +45,9 @@ export async function* featureProfileCases() {
       import(new URL('packages/runtime/dist/index.js', root)),
       import(new URL('packages/values/dist/index.js', root)),
     ]);
-    const baselineOption = 'experimentalFragmentArguments' in runtime.createGraphQL().features
-      ? 'experimentalFragmentArguments' : 'fragmentArguments';
     profiles = [...variants, ...otherVariants].flatMap(([name, features]) => [
       ['baseline ' + name, {
-        ...runtime.createGraphQL({ features: { ...features, [baselineOption]: features.experimentalFragmentArguments } }),
+        ...runtime.createGraphQL({ features: features }),
         compileVariableCoercion: values.compileVariableCoercion,
       }],
       [name, { ...createGraphQL({ features }), compileVariableCoercion }],
@@ -104,8 +102,8 @@ export async function* featureProfileCases() {
 
   const source = 'query($filter: Filter!) { rows(filter: $filter) { ...R(names: true) } } fragment R($names: Boolean!) on Row { id name @include(if: $names) }';
   const fragmentProfiles = reference
-    ? profiles.filter(([, api]) => api.features?.experimentalFragmentArguments ?? api.features?.fragmentArguments) :
-    [['enabled construct', createGraphQL({ features: { experimentalFragmentArguments: true } })]];
+    ? profiles.filter(([, api]) => api.features?.fragmentArguments) :
+    [['enabled construct', createGraphQL({ features: { fragmentArguments: true } })]];
   for (const [name, fragment] of fragmentProfiles) {
     const schema = fragment.schemaFromSDL(sdl);
     add('fragment arguments pipeline 250', name, () => {

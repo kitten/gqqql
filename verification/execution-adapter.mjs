@@ -1,4 +1,4 @@
-import { Kind, fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
+import { Kind, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
 import { isSyntaxError } from '@gqqql/errors';
 import { execute, fieldFailure, subscribe } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
@@ -18,7 +18,7 @@ const done = { done: true };
 const documents = new Map();
 const scalarHooks = new WeakMap();
 const fragmentSchemas = new WeakMap();
-const fragmentProfile = resolveFeatures({ [fragmentArgumentsOption]: true });
+const fragmentProfile = resolveFeatures({ fragmentArguments: true });
 
 function executionDocument(source) {
   let document = documents.get(source);

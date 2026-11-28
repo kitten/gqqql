@@ -3,8 +3,8 @@ import { createGraphQL } from '@gqqql/runtime';
 import { inputType } from '@gqqql/schema';
 
 const variants = [
-  ['all off', { experimentalFragmentArguments: false, oneOf: false, incrementalDelivery: false }],
-  ['all on', { experimentalFragmentArguments: true, oneOf: true, incrementalDelivery: true }],
+  ['all off', { fragmentArguments: false, oneOf: false, incrementalDelivery: false }],
+  ['all on', { fragmentArguments: true, oneOf: true, incrementalDelivery: true }],
 ];
 const indices = count => Array.from({ length: count }, (_, i) => i);
 const diagnostic = (message, coordinate) => coordinate ? { message, coordinate } : { message };

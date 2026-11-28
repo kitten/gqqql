@@ -1,7 +1,7 @@
 import type { Document, ExecutableDefinition, TypeSystemDefinition } from './index';
 import { Kind } from './kind';
 
-export const fragmentArgumentsOption = 'experimentalFragmentArguments';
+export const fragmentArgumentsOption = 'fragmentArguments';
 
 export interface FeatureSettings {
   readonly [fragmentArgumentsOption]?: boolean;

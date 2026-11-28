@@ -9,9 +9,7 @@
 
 Centralise feature control, implement fragment arguments, make OneOf input
 objects optional, and migrate incremental delivery. Phil approved the public
-names in Q42. The pinned fragment-argument milestone provisionally uses
-`experimentalFragmentArguments` in place of Q42's original key, pending
-Phil's confirmation. Source inputs are in the [RFC and prior art notes](../docs/support/references/feature-profiles.md).
+names in Q42, including `fragmentArguments`. Source inputs are in the [RFC and prior art notes](../docs/support/references/feature-profiles.md).
 
 ## Control surface (Q42)
 
@@ -25,7 +23,7 @@ only at a construction boundary. They do not expose separate feature knobs.
 
 | Key | Default | Disabled behavior |
 |---|---|---|
-| `experimentalFragmentArguments` (provisional) | Off | The parser rejects fragment declarations and spreads that use the extension. Validation or planning rejects equivalent externally supplied ASTs, including when execution skips ordinary validation. |
+| `fragmentArguments` | Off | The parser rejects fragment declarations and spreads that use the extension. Validation or planning rejects equivalent externally supplied ASTs, including when execution skips ordinary validation. |
 | `oneOf` | On | No built-in `@oneOf`, OneOf schema semantics, coercion or introspection field. Reject declarations and applications of the reserved directive name and imports explicitly marked OneOf. |
 | `incrementalDelivery` | Off | No `@defer` or `@stream` schema directives or staged execution. An incompatible transport request cannot enable the feature. Ordinary subscription SSE remains available. |
 
@@ -45,7 +43,7 @@ and the built-in directive from the disabled introspection schema.
 | Schema build and extension | Select built-in directives and introspection types once. Resolve OneOf markings into type metadata through the schema builder. Preserve the profile across extension. |
 | Validation, coercion and planning | Choose rule schedules and compile coercion and execution plans at the document or schema boundary. Existing plan and cache identity must distinguish incompatible profiles, including host caches and trusted-document registration. |
 | Execution and transports | Use the prepared operation and the selected ordinary or incremental entry. Preserve resolver signatures. HTTP negotiation still selects encodings and inline delivery on an enabled endpoint. It cannot override the endpoint profile. |
-| graphql-js shim | Translate compatibility inputs, such as `experimentalFragmentArguments` and explicit incremental execution, at unbound GraphQL.js-compatible entry points. A profile-bound shim respects its host's policy and cannot use those inputs to enable a disabled feature. Preserve public AST, schema and error shapes required by LLP 0011. |
+| graphql-js shim | Translate compatibility inputs, such as `fragmentArguments` and explicit incremental execution, at unbound GraphQL.js-compatible entry points. A profile-bound shim respects its host's policy and cannot use those inputs to enable a disabled feature. Preserve public AST, schema and error shapes required by LLP 0011. |
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
@@ -53,8 +51,8 @@ separate feature options. The schema carries the selected profile.
 schemas once per runtime from their source. It rejects schemas built by a
 different profile. Both module formats share the profile metadata key.
 The ordinary and staged execution entry points have distinct result
-types. The packed shim retains GraphQL.js compatibility names as
-boundary translations. Trusted documents validate and plan against the
+types. The packed shim binds the approved fragment-arguments key and translates
+explicit incremental execution at compatibility entry points. Trusted documents validate and plan against the
 effective profile.
 
 The bound `execute` entry selects the ordinary engine for documents with

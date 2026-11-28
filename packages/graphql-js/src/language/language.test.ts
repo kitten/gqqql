@@ -141,12 +141,12 @@ describe('token-based compatibility', () => {
       }
     }
     const input = '{ ...F(x: 1) } fragment F($x: Int) on Query { field(x: $x) } type Query { field(x: Int): Int }';
-    const parsed = parse(input, { experimentalFragmentArguments: true });
+    const parsed = parse(input, { fragmentArguments: true });
     const type = parsed.definitions[2];
     expect(print(type)).toBe('type Query {\n  field(x: Int): Int\n}');
     expect(print(parsed)).toContain('...F(x: 1)');
     expect(parsed.definitions[1]).toMatchObject({ variableDefinitions: [{ variable: { name: { value: 'x' } } }] });
-    const subclass = new TrackingParser(input, { experimentalFragmentArguments: true });
+    const subclass = new TrackingParser(input, { fragmentArguments: true });
     expect(subclass.parseDocument().definitions[1]).toMatchObject({ name: { value: 'Overridden' } });
     expect(subclass.tokenCount).toBeGreaterThan(0);
   });
