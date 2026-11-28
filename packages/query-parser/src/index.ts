@@ -224,41 +224,40 @@ function readSelectionSet(): SelectionSet {
 
 function readSelections(): SelectionSet {
   if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: EMPTY };
-  const selections: Selection[] = [];
-  do {
-    if (peek() === Punctuator.Dot) {
-      selections.push(readSpread());
-      continue;
-    }
-    let field = name();
-    let alias = null;
-    let code = peek();
-    if (code === Punctuator.Colon) {
-      expect(Punctuator.Colon);
-      alias = field;
-      field = name();
-      code = peek();
-    }
-    let args: readonly Argument[] = EMPTY;
-    if (code === Punctuator.LeftParen) {
-      args = readArguments(false);
-      code = peek();
-    }
-    let directives: readonly Directive[] = EMPTY;
-    if (code === Punctuator.At) {
-      directives = readDirectives(false);
-      code = peek();
-    }
-    selections.push({
-      kind: Kind.Field,
-      name: field,
-      alias,
-      arguments: args,
-      directives,
-      selectionSet: code === Punctuator.LeftBrace ? readSelectionSet() : null,
-    });
-  } while (!eat(Punctuator.RightBrace));
+  const selections = [readSelection()];
+  while (!eat(Punctuator.RightBrace)) selections.push(readSelection());
   return { kind: Kind.SelectionSet, selections };
+}
+
+function readSelection(): Selection {
+  if (peek() === Punctuator.Dot) return readSpread();
+  let field = name();
+  let alias = null;
+  let code = peek();
+  if (code === Punctuator.Colon) {
+    expect(Punctuator.Colon);
+    alias = field;
+    field = name();
+    code = peek();
+  }
+  let args: readonly Argument[] = EMPTY;
+  if (code === Punctuator.LeftParen) {
+    args = readArguments(false);
+    code = peek();
+  }
+  let directives: readonly Directive[] = EMPTY;
+  if (code === Punctuator.At) {
+    directives = readDirectives(false);
+    code = peek();
+  }
+  return {
+    kind: Kind.Field,
+    name: field,
+    alias,
+    arguments: args,
+    directives,
+    selectionSet: code === Punctuator.LeftBrace ? readSelectionSet() : null,
+  };
 }
 
 function readCoordinateArgument(): string {

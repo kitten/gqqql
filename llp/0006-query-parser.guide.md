@@ -82,6 +82,11 @@ needed for now; the source commit is recorded in the graphql.web notes.
 3. Precise errors; visitor composition; printer for all node kinds.
 4. Claim the kit's `parse` area; add spec examples as tests; benchmarks.
 
+The first parsed selection seeds the result array directly. A singleton
+selection set therefore needs no backing-store growth, and additional
+selections use the same ordered append path. This is an allocation and speed
+decision measured on the built parser. [Interpreted hotspots](../docs/support/interpreted-hotspots.md)
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through
