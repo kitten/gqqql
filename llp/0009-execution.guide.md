@@ -170,7 +170,7 @@ were evaluated after LLP 0014. The interpreter keeps its existing
 completion path. Closures gained 13.1% warm on the flat 1,000 sync
 per-object fixture, but charging the first type bindings cost 17.1%
 on flat 1. Field-group caching also slowed the small fresh-plan cases.
-[Closure measurements](../docs/support/interpreter-final-trials.md#completion-decision)
+[Closure measurements](../docs/support/interpreter-final-trials.md#completion-outcome)
 
 Deferring handler construction to the second high-fanout encounter
 recovered 13.9% on warm flat 1,000 async batch. The schema builder
@@ -199,7 +199,7 @@ throughput in the mixed suite. The default retains generic completion.
   existing wave boundary gained 7.1% on deep narrow 18 with split promotion.
   Flat 10,000 sync per-object stayed 3.6% slower across independent timing
   windows. Tie-breaker: performance.
-  [Singleton measurements](../docs/support/interpreter-final-trials.md#singleton-decision)
+  [Singleton measurements](../docs/support/interpreter-final-trials.md#singleton-outcome)
 - Consecutive object completions with the same depth, selection scope
   and concrete type append to the most recently enqueued group directly.
   The breadth queue still owns group insertion and dispatch order. Detach the

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
-import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser';
 import { parseDocument, parseSchema, parseSchemaExtension } from './index';
 
 test('Spec §3 definitions retain descriptions, directives and member order', () => {

@@ -270,9 +270,8 @@ mixed arguments. The wider cache offered no measured reason to keep it.
   remain available through `subscribe`.
 
 The removed Proxy was the only production Proxy in the shim or resolver
-boundary. The shim passes source objects directly and uses a hidden symbol
-for the general lazy resolver-info state. Resolver info remains a plain object with
-own enumerable fields, including when a caller chooses to wrap it.
+boundary. The shim passes source objects directly. Resolver info is a
+plain object with own enumerable fields.
 
 Apollo installs its user-field wrappers before calling the executor.
 Mercurius can define resolvers and extend an already-served schema
@@ -293,12 +292,10 @@ performance concessions, including Q37–Q39, govern the implementation.
 The shim can reuse derived data by identity for immutable parser-owned
 documents and native schemas. Plans that capture input coercion defaults
 are reused only for specified scalars. Response paths retain concrete
-parent types and use a separate scope per subscription event. Resolver-info views share getter functions while
-retaining their own enumerable metadata and per-field state. See the [performance measurements](../docs/support/shim-performance.md)
-and LLP 0013 for paired comparisons and remaining costs. Keep shared
-getter descriptors over per-instance object-literal getters. The latter
-slowed packed direct execution and Yoga under matching outputs.
-[Accessor trial](../docs/support/performance-continuation.md#resolver-info-object-literal-getters).
+parent types and use a separate scope per subscription event.
+The earlier [shared-getter trial](../docs/support/performance-continuation.md#resolver-info-object-literal-getters)
+measured packed direct execution and Yoga before the move to
+[resolver info with data properties](#resolver-info-with-data-properties).
 
 The built shim uses a shared CommonJS implementation behind the CommonJS
 and ESM entries, including deep imports. This preserves class and rule
