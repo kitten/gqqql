@@ -357,7 +357,7 @@ export class Engine<Context> {
       resolve.call(this, work);
     } catch (error) {
       if (!(error instanceof FragmentArgumentError)) throw error;
-      for (const record of work.records) this.failCollection(record.position, error);
+      for (const record of work.records) this.failCollection(record.position, error, work.scope.coordinate);
     }
   }
 
@@ -918,10 +918,10 @@ export class Engine<Context> {
     this.requestDrain();
   }
 
-  private failCollection(position: Position, failure: FragmentArgumentError): void {
+  private failCollection(position: Position, failure: FragmentArgumentError, coordinate?: string): void {
     if (!isAlive(position)) return;
     const errorPath = this.responsePath(position);
-    this.errors.push({ ...failure.error, ...(errorPath.length ? { path: errorPath } : {}) });
+    this.errors.push({ ...failure.error, coordinate, ...(errorPath.length ? { path: errorPath } : {}) });
     this.nullPosition(position);
   }
 

@@ -68,7 +68,7 @@ function hasVariable(value: Value): boolean {
 }
 
 export function compileArgumentCoercion(
-  schema: Schema, definitions: readonly InputValueDefinition[], args: readonly Argument[],
+  schema: Schema, definitions: readonly (InputValueDefinition | VariableDefinition)[], args: readonly Argument[],
   options: CoercionOptions = {},
 ): ArgumentCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };

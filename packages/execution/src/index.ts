@@ -265,7 +265,8 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
   const finish = (source: unknown) => {
     try {
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
-      let collected: CollectedFields | undefined;
+      let collected: CollectedFields | undefined = operation.bindings
+        ? new Map([[operation.root, new Map([[operation.rootType, fields]])]]) : undefined;
       return {
         source,
         execute: (event: unknown, signal: AbortSignal) =>

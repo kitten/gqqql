@@ -70,6 +70,7 @@ interface ScopeIndex {
 
 export interface SelectionScope {
   readonly sets: readonly SelectionSet[];
+  readonly coordinate?: string;
   readonly concrete: WeakMap<ObjectType, WeakMap<SelectionSet, readonly CompiledSelection[]>>;
 }
 
@@ -251,7 +252,7 @@ function mergeGroups(
       ...first,
       mergedNodes,
       children: children ? (operation.bindings ? boundScope(operation.bindings, fields.flatMap(field =>
-        field.children ? entriesFor(operation.bindings!, field.children) : [])) :
+        field.children ? entriesFor(operation.bindings!, field.children) : []), first.coordinate) :
         scopeFor(operation.scopes, children)) : undefined,
       ...(incremental && { streamSuppressed: true }),
     };
@@ -377,8 +378,10 @@ function entriesFor(bindings: FragmentBindings, scope: SelectionScope): readonly
   return bindings.scopes.get(scope) ?? scope.sets.map(set => ({ set, variables: bindings.variables }));
 }
 
-function boundScope(bindings: FragmentBindings, entries: readonly ScopedSet[]): SelectionScope {
-  const scope = { sets: entries.map(entry => entry.set), concrete: new WeakMap() };
+function boundScope(
+  bindings: FragmentBindings, entries: readonly ScopedSet[], coordinate?: string,
+): SelectionScope {
+  const scope = { sets: entries.map(entry => entry.set), concrete: new WeakMap(), coordinate };
   bindings.scopes.set(scope, entries);
   return scope;
 }
@@ -390,17 +393,17 @@ function fragmentVariables(
   if (!fragment.variables.length) return bindings.variables;
   let plan = bindings.spreads.get(spread);
   if (!plan) {
-    const definitions = fragment.variables.map(variable => ({
-      ...variable, kind: Kind.InputValueDefinition, description: null,
-    }));
-    plan = compileArgumentCoercion(operation.schema, definitions, spread.arguments, { scalars: bindings.scalars });
+    plan = compileArgumentCoercion(operation.schema, fragment.variables, spread.arguments, { scalars: bindings.scalars });
     bindings.spreads.set(spread, plan);
   }
   const result = plan.coerce(caller);
   if (!result.ok) throw new FragmentArgumentError(result.error);
   const values = Object.assign(Object.create(null), bindings.variables);
-  for (const variable of fragment.variables) values[variable.name] = result.value[variable.name];
-  return values;
+  for (const { name } of fragment.variables) {
+    if (Object.hasOwn(result.value, name)) values[name] = result.value[name];
+    else delete values[name];
+  }
+  return Object.freeze(values);
 }
 
 function collectScoped(
@@ -409,53 +412,54 @@ function collectScoped(
 ): Map<string, FieldPlan[]> {
   const bindings = operation.bindings!;
   const groups = new Map<string, FieldPlan[]>();
-  const visited = new Set<string>();
-  const visitedDefers = deferred && new Set<Directive>();
-  const pending = entriesFor(bindings, scope).map(entry => ({ ...entry, index: 0 })).reverse();
-  while (pending.length) {
-    const current = pending[pending.length - 1];
-    if (current.index === current.set.selections.length) { pending.pop(); continue; }
-    const node = current.set.selections[current.index++];
-    if (!allows(node.directives, current.variables)) continue;
-    if (node.kind === Kind.Field) {
-      const definition = getField(operation.schema, type, node.name);
-      if (!definition) {
-        if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
+  for (const entry of entriesFor(bindings, scope)) {
+    const visited = new Set<string>();
+    const visitedDefers = deferred && new Set<Directive>();
+    const pending = [{ ...entry, index: 0 }];
+    while (pending.length) {
+      const current = pending[pending.length - 1];
+      if (current.index === current.set.selections.length) { pending.pop(); continue; }
+      const node = current.set.selections[current.index++];
+      if (!allows(node.directives, current.variables)) continue;
+      if (node.kind === Kind.Field) {
+        const definition = getField(operation.schema, type, node.name);
+        if (!definition) {
+          if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
+          continue;
+        }
+        const field = fieldPlan(operation, type, node, definition);
+        const scoped = node.selectionSet ? { ...field, children: boundScope(bindings, [
+          { set: node.selectionSet, variables: current.variables },
+        ], field.coordinate) } : field;
+        bindings.fields.set(scoped, current.variables);
+        const match = groups.get(scoped.responseKey);
+        if (match) match.push(scoped);
+        else groups.set(scoped.responseKey, [scoped]);
         continue;
       }
-      const field = fieldPlan(operation, type, node, definition);
-      const scoped = node.selectionSet ? { ...field, children: boundScope(bindings, [
-        { set: node.selectionSet, variables: current.variables },
-      ]) } : field;
-      bindings.fields.set(scoped, current.variables);
-      const match = groups.get(scoped.responseKey);
-      if (match) match.push(scoped);
-      else groups.set(scoped.responseKey, [scoped]);
-      continue;
-    }
 
-    const fragment = node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
-    if (node.kind === Kind.FragmentSpread && (!fragment || visited.has(node.name))) continue;
-    const target = node.kind === Kind.InlineFragment ? node : fragment!;
-    if (target.typeCondition !== null && target.typeCondition !== type.name &&
-        !operation.schema.possibleTypes.get(target.typeCondition)?.includes(type)) continue;
+      const fragment = node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
+      if (node.kind === Kind.FragmentSpread && (!fragment || visited.has(node.name))) continue;
+      const target = node.kind === Kind.InlineFragment ? node : fragment!;
+      if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
 
-    const defer = deferred && node.directives.find(directive => directive.name === 'defer');
-    const staged = defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, current.variables) !== false;
-    if (staged && visitedDefers!.has(defer)) continue;
-    const variables = node.kind === Kind.FragmentSpread
-      ? fragmentVariables(operation, node, fragment!, current.variables) : current.variables;
-    const entry = { set: target.selectionSet, variables };
-    if (staged) {
-      visitedDefers!.add(defer);
-      const label = defer.arguments.find(arg => arg.name === 'label')?.value;
-      deferred!.push({
-        scope: boundScope(bindings, [entry]),
-        label: label?.kind === Kind.String ? label.value : undefined,
-      });
-    } else {
-      if (node.kind === Kind.FragmentSpread) visited.add(node.name);
-      pending.push({ ...entry, index: 0 });
+      const defer = deferred && node.directives.find(directive => directive.name === 'defer');
+      const staged = defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, current.variables) !== false;
+      if (staged && visitedDefers!.has(defer)) continue;
+      const variables = node.kind === Kind.FragmentSpread
+        ? fragmentVariables(operation, node, fragment!, current.variables) : current.variables;
+      const entry = { set: target.selectionSet, variables };
+      if (staged) {
+        visitedDefers!.add(defer);
+        const label = defer.arguments.find(arg => arg.name === 'label')?.value;
+        deferred!.push({
+          scope: boundScope(bindings, [entry], scope.coordinate),
+          label: label?.kind === Kind.String ? label.value : undefined,
+        });
+      } else {
+        if (node.kind === Kind.FragmentSpread) visited.add(node.name);
+        pending.push({ ...entry, index: 0 });
+      }
     }
   }
   return groups;
