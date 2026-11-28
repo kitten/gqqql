@@ -130,6 +130,12 @@ throughput in the mixed suite. The default retains generic completion.
   Flat 10,000 sync per-object stayed 3.6% slower across independent timing
   windows. Tie-breaker: performance.
   [Singleton measurements](../docs/support/interpreter-final-trials.md#singleton-decision)
+- Candidate: consecutive object completions with the same depth, selection
+  scope and concrete type append to the most recently enqueued group directly.
+  The breadth queue still owns group insertion and dispatch order. Detach the
+  cached group before dispatching its wave so a later settlement at the same
+  depth creates fresh work. The candidate targets repeated queue lookups in
+  wide results and awaits paired measurements.
 - Paths built only when an error or a resolver asks for them.
 - Native resolver field metadata is built when calling an application
   resolver or method. Plain property reads and built-in meta-fields

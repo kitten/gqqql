@@ -35,6 +35,7 @@ interface Target {
 }
 
 interface Work {
+  readonly depth: number;
   readonly scope: SelectionScope;
   readonly type: ObjectType;
   readonly records: Target[];
@@ -96,6 +97,7 @@ export type CollectedFields = Map<SelectionScope, Map<ObjectType, readonly Field
 
 export class Engine<Context> {
   private readonly queue = new Map<number, Map<SelectionScope, Map<ObjectType, Work>>>();
+  private lastEnqueued: Work | undefined;
   private fields: CollectedFields = new Map();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
   private readonly active = new Set<Pending>();
@@ -192,6 +194,7 @@ export class Engine<Context> {
         for (const readyDepth of this.queue.keys()) if (readyDepth < depth) depth = readyDepth;
         const wave = this.queue.get(depth)!;
         this.queue.delete(depth);
+        if (this.lastEnqueued?.depth === depth) this.lastEnqueued = undefined;
         for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
       }
       if (this.lazyQueue.size) this.drainLoaders();
@@ -215,12 +218,18 @@ export class Engine<Context> {
 
   private enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
     const depth = target.position.depth;
+    const last = this.lastEnqueued;
+    if (last && last.depth === depth && last.scope === scope && last.type === type) {
+      last.records.push(target);
+      return;
+    }
     let wave = this.queue.get(depth);
     if (!wave) this.queue.set(depth, wave = new Map());
     let concrete = wave.get(scope);
     if (!concrete) wave.set(scope, concrete = new Map());
     let entry = concrete.get(type);
-    if (!entry) concrete.set(type, entry = { scope, type, records: [] });
+    if (!entry) concrete.set(type, entry = { depth, scope, type, records: [] });
+    this.lastEnqueued = entry;
     entry.records.push(target);
   }
 

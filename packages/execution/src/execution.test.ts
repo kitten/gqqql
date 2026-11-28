@@ -96,6 +96,26 @@ it('keeps a reused selection in separate batches at different response depths', 
   });
 });
 
+it('dispatches late completions of the same group in a fresh wave', async () => {
+  const late = deferred<{ id: string; label: string }>();
+  const batches: string[][] = [];
+  const result = execute({
+    schema, document: parse('{ items { label id } }'),
+    root: { items: [{ id: '1', label: 'first' }, late.promise, { id: '3', label: 'third' }] },
+    batchResolvers: { 'Item.label': (_field, parents) => {
+      const labels = parents.map(parent => (parent as { label: string }).label);
+      batches.push(labels);
+      return labels;
+    } },
+  });
+  expect(batches).toEqual([['first', 'third']]);
+  late.resolve({ id: '2', label: 'second' });
+  expect(JSON.stringify(await result)).toBe(
+    '{"data":{"items":[{"label":"first","id":"1"},{"label":"second","id":"2"},{"label":"third","id":"3"}]}}',
+  );
+  expect(batches).toEqual([['first', 'third'], ['second']]);
+});
+
 it('cancels pending work under a nulled item and keeps errors on live siblings', async () => {
   const failing = deferred<unknown>();
   const abandoned = deferred<unknown>();
