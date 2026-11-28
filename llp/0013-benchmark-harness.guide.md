@@ -1015,6 +1015,105 @@ diagnostic build. At 1, 32 and 192 aliases, production medians were
 81,052 and 11,982. Six 450 ms laps per build overlapped at every
 width, with identical authored response bytes.
 
+## Packed resolver promotion and native entry
+
+The Mercurius wide probe reused the same validated document, 100 users,
+500 friends and synchronous field callbacks as Compiled execution Stage
+0. Before the change, the packed server promoted 57,514 bytes per
+request through minor collections and had 45 major collections in a
+ten-second trace. The metadata-free native control promoted 142 bytes
+and had zero majors. The hashes of the authored responses matched.
+
+An idle snapshot after major GC contained no live request engines or
+execution adapters. During load, a sampled cohort tagged constructors
+and tested allocation generation. The engine's internal result holder
+was already old at observation for 182 of 194 sampled packed requests
+and zero of 222 native controls. Weak references in this diagnostic
+affect the survival of sampled objects, so use them to identify the
+holder, and the unmodified trace to measure promotion.
+
+The retained graph was the projected result's user and friend objects,
+their lists and backing stores. The engine's root position points to
+an internal holder which still pointed to the projected data after
+publication. A young result graph referenced from an old holder can
+survive minor collections even when major collection can reclaim its
+owner. Resolver-view path and signal closures independently captured
+the engine and its request state.
+
+| Wide diagnostic | Promoted bytes/request | Major collections |
+|---|---:|---:|
+| Native metadata-free control | 142 | 0 |
+| Packed shim | 57,514 | 45 |
+| Packed, skip shim-level info construction | 57,400 | 42 |
+| Native rich resolver, supply its field view | 57,576 | 41 |
+| Native rich resolver, omit its field view | 142 | 0 |
+| Packed, clear the finished result holder only | 3,018 | 32 |
+| Packed, detach field-view callbacks only | 55,013 | 46 |
+| Packed, release the holder and detach callbacks | 143 | 0 |
+
+Changing the holder allocation to a null-prototype object without
+releasing it still promoted 3,024 bytes per request and had 30 major
+collections. Use explicit release rather than relying on V8's choice
+of allocation generation. The probes omitting field info were
+diagnostics only. Production retains the field-view and shim info
+contracts. [Execution lifetime](0009-execution.guide.md#result-representation)
+
+The final packed build confirmed the intervention in a separate
+ten-second trace. Promotion went from 57,540 to 142 bytes per request,
+matching the native control. Major collections went from 45
+to zero. Summed GC pause duration per request fell from 16.4 µs to
+3.3 µs, with 2.8 µs for the native control. The V8 flags in these
+runs enabled observation only. The workers used ordinary defaults
+for the uninstrumented throughput comparisons.
+
+The paired runs compare the complete change with `4ce3901` on Node
+22.23.5 and Apple M3 Ultra. The in-process sweep used six 550 ms
+laps per build. Native hello fell from 0.165 µs (0.159–0.167) to
+0.114 µs (0.113–0.115) per call. The interleaved GraphQL.js 17 hello
+control was 3.899 µs (3.819–4.007). Native wide was 89.4 µs
+(88.4–92.2) before and 89.5 µs (88.4–91.0) after in the mixed sweep.
+Cold mixed-192 moved from 909 to 919 ops/s and warm mixed-192
+from 6,459 to 6,585. Flat 1,000 and nested arrays held within their
+respective overlapping ranges.
+
+Flat 1's initial screen moved from 115,176 to 109,553 ops/s with
+overlapping ranges. An isolated mirrored repeat of that build
+measured 129,352 (121,880–131,018) before and 127,284
+(121,737–128,694) after. The exact build after moving the delivery
+signal lookup reached 116,083 (114,799–116,802) in the mixed sweep.
+The interleaved GraphQL.js control moved from 16,854 to 17,440.
+
+Mercurius ran two uninstrumented processes per variant with 64
+connections, three seconds of warmup and six seconds of measurement.
+Baseline and stock workers were interleaved with the first build.
+The final build repeated each workload in mirrored order.
+The authored response hashes agreed and the compiled control verified
+one compilation for each cached query. Figures are median req/s with
+the observed range of both processes.
+
+| Cached query | Native before | Native after | Packed before | Packed after | Stock interpreter | Stock compiled |
+|---|---:|---:|---:|---:|---:|---:|
+| Hello | 59,368 (59,179–59,557) | 64,891 (60,149–69,632) | 49,736 (49,643–49,829) | 52,027 (51,173–52,880) | 40,683 | 61,037 |
+| Wide | 6,839 (6,817–6,861) | 6,854 (6,815–6,892) | 5,947 (5,869–6,026) | 6,715 (6,690–6,740) | 3,028 | 9,229 |
+| Wide with variables | 6,776 (6,745–6,807) | 6,764 (6,748–6,781) | 5,909 (5,903–5,916) | 6,688 (6,685–6,691) | 3,021 | 9,064 |
+
+The packed wide and variable workloads improved by 12.9% and 13.2%.
+Native HTTP wide stayed within overlapping ranges. The spread in
+native hello HTTP samples prompted an isolated mirrored replay.
+It measured 59,392 (58,933–59,851) req/s before and 58,909
+(58,704–59,115) after. The ranges overlap. The in-process win is
+too small a share of the HTTP request to separate at this load.
+[Bound entry](0009-execution.guide.md#bound-operation-entry-at-scale)
+
+An initial all-off comparison showed a 3.2% lower median on a
+192-field rich-resolver query when every view read the optional
+delivery signal. Move that lookup to the engine constructor. On
+the resulting build, the all-off rich control measured 34,656
+ops/s with the checks and 34,679 with the new feature checks
+stripped. The plain singleton measured 13.22 million and 13.26
+million ops/s respectively. Each comparison used six 550 ms
+laps and had overlapping ranges and identical response bytes.
+
 ## Argument coercion at scale
 
 Run the existing nested variable workload and the wider argument

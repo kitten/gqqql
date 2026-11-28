@@ -244,6 +244,22 @@ still needed container slots so null propagation could invalidate a
 result before publication. The throughput loss settles this trial.
 [Completion-fragment measurements](../docs/support/direct-pipeline-performance.md#json-fragments-at-completion).
 
+At final drain, hand the completed data to the result and clear the
+engine's internal result slot. A root position points to that slot so
+propagation can null the result while work is active. After drain, an
+old-generation slot still pointing at the new data makes minor GC
+treat the result graph as live until major GC can reclaim the slot.
+
+Per-object resolver views keep their arguments, position, base path
+and signal scope through independent callbacks. The path and signal
+callbacks do not capture the engine, its request context or its
+coercion and scheduling caches. Detached callbacks still work after
+execution completes. Signal creation, response paths, accessor
+enumerability and failure order retain their existing contracts.
+The engine resolves its optional delivery signal at construction.
+Tie-breaker: performance, with correctness limiting what can be
+released. [Promotion measurements](0013-benchmark-harness.guide.md#packed-resolver-promotion-and-native-entry)
+
 ### Metadata-free per-object resolvers
 
 `plainResolvers` registers `PlainFieldResolver` callbacks by schema coordinate.
@@ -626,6 +642,23 @@ sampled allocation. Reject both on the measured throughput and
 observed variation. Keep the ordinary completion loop and records.
 
 ### Bound operation entry at scale
+
+An internal entry on a plan binds the existing metadata-free query
+fast path to its root field, coordinate and default leaf coercer.
+An eligible root is a single non-introspection scalar or enum with no
+field arguments or directives. Variable-free requests with no scalar
+registry use the bound coercer and shared empty variables.
+Variable coercion and supplied scalar registries still go through
+ordinary preparation before entering the root path. Fragment bindings,
+subscriptions, competing resolver registries and abort signals retain
+their ordinary routes.
+
+Each invocation looks up the live resolver at the bound coordinate.
+The cache owns neither the chosen callback nor any request context,
+variables or result. If the invocation yields a non-primitive value
+or fails, hand that outcome to the existing engine without calling
+the resolver again. Public `execute` remains the entry. Tie-breaker:
+performance. [Native entry measurements](0013-benchmark-harness.guide.md#packed-resolver-promotion-and-native-entry)
 
 The prepared entry trial bound a validated document, schema, selected
 operation and compiled plan for one scalar registry. Each invocation
