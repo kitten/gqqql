@@ -6,7 +6,7 @@ LLP and move the entry to the table below.
 
 | # | Open question and recommendation | LLP |
 |---|---|---|
-| Q41 | Confirm the proposed `@gqqql/runner/websocket` and `createWebSocketHandler(options)` API. Keep the protocol adapter in a separate entry with upgrade handling owned by the host. | LLP 0016 |
+| Q41 | Confirm the proposed `@gqqql/runner/websocket` and `createWebSocketHandler(options)` API. Keep the protocol adapter in a separate entry with upgrade handling owned by the host. Reviewer alternative for the factory: `createWebSocketRunner`, because it builds a runner and returns a socket attach function. | LLP 0016 |
 
 ## Decided on 2026-11-27
 

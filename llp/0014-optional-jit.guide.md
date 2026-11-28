@@ -20,8 +20,7 @@ The strongest initial generated batch result over closures fell from
 +44.2% to a +3.5% paired median on rerun. Compilation plus execution
 was slower than the interpreter on 133 of 136 native cases.
 
-The prototype stays on a local experiment branch. The interpreter
-remains the execution engine. The workspace has no JIT package.
+The interpreter remains the execution engine. The workspace has no JIT package.
 [The experiment report](../docs/support/llp-0014-projection-completion.md)
 records the full matrix, allocation samples, reference timings, parity
 checks and compile break-even estimates.
