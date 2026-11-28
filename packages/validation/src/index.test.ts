@@ -126,6 +126,23 @@ it('reports fragment variable uses even when an operation defines no variables',
   expect(validate(schema, document, { maxErrors: 1 })).toEqual(expected.slice(0, 1));
 });
 
+it('reports operation variable uses before uses in its shared fragment', () => {
+  const document = parse('query A { first: value(arg: $own) ...Shared } query B { ...Shared } ' +
+    'fragment Shared on Query { second: value(arg: $shared) } fragment Unused on Query { item { id } }');
+  const expected = [
+    { message: 'Fragment Unused is not used by an operation.' },
+    { message: 'Variable $own is not defined by this operation.' },
+    { message: 'Variable $shared is not defined by this operation.' },
+    { message: 'Variable $shared is not defined by this operation.' },
+  ];
+  for (const rules of [undefined, Object.values(specifiedRules)]) {
+    expect(validate(schema, document, { rules })).toEqual(expected);
+    for (let maxErrors = 0; maxErrors <= expected.length; maxErrors++) {
+      expect(validate(schema, document, { rules, maxErrors })).toEqual(expected.slice(0, maxErrors));
+    }
+  }
+});
+
 it('keeps strict and singleton variable rules opt-in', () => {
   const withDefault = parse('query Q($v: Int = 1) { value(arg: $v) }');
   const list = parse('query Q($v: Int) { items(list: $v) }');

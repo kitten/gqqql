@@ -52,16 +52,14 @@ function references(context: RuleContext) {
     const spreads = facts.get(operation)?.spreads;
     return spreads?.length === 1 ? context.fragments.get(spreads[0]) : undefined;
   }
-  function reachable(operation: Operation): Iterable<ExecutableDefinition> {
+  function reachableFragments(operation: Operation): ReadonlySet<ExecutableDefinition> {
     const fragment = sharedFragment(operation);
-    return fragment ? withOperation(operation, closure(fragment)) : closure(operation);
-  }
-  function* withOperation(operation: Operation, fragments: ReadonlySet<ExecutableDefinition>) {
-    yield operation;
-    yield* fragments;
+    return closure(fragment ?? operation);
   }
   function* usages(operation: Operation) {
-    for (const definition of reachable(operation)) {
+    const fragment = sharedFragment(operation);
+    if (fragment) yield* facts.get(operation)?.usages ?? [];
+    for (const definition of closure(fragment ?? operation)) {
       yield* facts.get(definition)?.usages ?? [];
     }
   }
@@ -86,7 +84,7 @@ function references(context: RuleContext) {
       for (const usage of usages(operation)) if (includeLocal || !usage.local) yield usage;
     }
     : operation => graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
-  const graph = { add, reachable, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false };
+  const graph = { add, reachableFragments, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false };
   return graph;
 }
 
@@ -182,7 +180,7 @@ export const fragmentsMustBeUsed: BuiltInValidationRule = context => {
       const used = new Set<ExecutableDefinition>();
       for (const definition of node.definitions) {
         if (definition.kind !== Kind.Operation) continue;
-        for (const item of graph.reachable(definition)) used.add(item);
+        for (const item of graph.reachableFragments(definition)) used.add(item);
       }
       for (const fragment of context.fragments.values()) {
         if (!used.has(fragment)) context.report('Fragment ' + fragment.name + ' is not used by an operation.');

@@ -322,6 +322,31 @@ handling. The same diagnostic prefix holds at every error limit on
 the cyclic regression. Correctness determines these boundaries and
 performance determines when to share.
 
+The unused-fragment rule iterates the existing closure directly. Its
+membership checks only concern fragments, so it does not need the
+generator that prepends the operation to a shared closure. Variable
+usage checks still visit the operation's uses before the shared
+fragment uses. Correctness decides usage order. Performance decides
+to avoid the generator and its megamorphic iterator loads.
+
+The V8 trace across the scaled documents still shows polymorphic schema
+frame loads and megamorphic AST kind loads in the generic walk. There
+were five package bailouts during the first 425 warmed iterations and
+none in the second 425. The 320 ms profiles put `visitAll` at 19.6%
+of wide validation, 29.6% of depth-heavy validation, and 20.5% of
+overlapping-fragment validation. The shared-closure change removes an
+iterator shape at document exit without changing walk state.
+
+The built validation repeat used two fresh ABBA processes per revision
+and three 240 ms laps per process. The shared-fragment fixture improved
+from 1,272 (1,150–1,331) to 1,461 (1,394–1,484) ops/s, up 14.8%.
+Variables across fragments went from 11,399 to 12,046, wide from
+43,862 to 45,891, and deep from 35,237 to 37,823, with overlapping
+ranges on all three. The scaled fan-out pipeline moved from 244.1 to
+244.5 and catalog 768×1 from 266.7 to 251.4, also within the observed
+ranges. The corresponding GraphQL.js control fell 3.6% on catalog.
+Keep direct iteration for the repeated shared-fragment gain.
+
 The final repeat alternated three built revisions per workload in
 fresh processes, using three 205 ms laps per process and reversing the
 revision order. A prior long sweep had background CPU contention,
