@@ -5,6 +5,10 @@ export async function* workloads(phase) {
     const { featureProfileCases } = await import('./feature-profiles.mjs');
     yield* featureProfileCases();
   }
+  if (phase === 'schema-precompute') {
+    const { schemaPrecomputeCases } = await import('./schema-precompute-workloads.mjs');
+    for (const fixture of schemaPrecomputeCases()) yield { phase, ...fixture };
+  }
   if (phase === 'schema-build') {
     const { createGraphQL } = await import('@gqqql/runtime');
     const profiles = [false, true].map(enabled => ({
