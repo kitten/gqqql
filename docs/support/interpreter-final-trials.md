@@ -84,3 +84,92 @@ few-resolver one-offs also lost throughput when the handler cache
 started empty. The extra schema and type cache entries and closure
 construction are paid before the first result can use them. The
 warm large-list gains did not justify that default-path cost.
+
+## Singleton decision
+
+Keep the breadth queue. The adaptive slot sped up deep narrow 18 by
+6.7% warm and 7.6% with a fresh plan in the isolated sync per-object
+runs. Its warm flat 1,000 and flat 10,000 results were 11.5% and 11.7%
+slower. The narrow workload dropped from 94,985 sampled bytes per
+operation to 82,068. Flat 1,000 stayed around 2.03 MB under both
+engines. The profile of the wide case still concentrates on
+resolver-field construction and completion. It shows no matching
+allocation increase, so queue allocation on promotion alone does
+not explain the throughput loss.
+
+A third variant moves singleton promotion into a small cold helper
+and separates ordinary wave insertion from the promotion logic.
+This tests the effect of the extra hot enqueue code while keeping
+the same scheduling rules. The paired screen exposed large swings
+even between two copies of the interpreter, so the final check
+measured each engine in separate processes in base, candidate,
+candidate, base order.
+
+| Sync per-object workload | Baseline ops/s | Split promotion ops/s | Change |
+|---|---:|---:|---:|
+| Deep narrow 18, warm | 47,014 | 50,330 | +7.1% |
+| Deep narrow 18, fresh plan | 30,848 | 32,411 | +5.1% |
+| Lazy list 1,000, warm | 2,657 | 2,878 | +8.3% |
+| Flat 1,000, warm | 2,121 | 2,090 | −1.5% |
+| Flat 10,000, warm | 189 | 182 | −3.6% |
+| Flat 10,000, fresh plan | 180 | 183 | +1.7% |
+
+The narrower enqueue path recovered most of the wide-case loss.
+On the flat 10,000 warm row, the six baseline windows ranged from
+187.5 to 191.2 ops/s. The six split-promotion windows ranged from
+181.6 to 184.7 ops/s. The performance criterion requires every
+workload to stay within noise, so the narrow gains did not clear
+the adoption gate. All timed execution fixtures checked their
+complete outputs before measurement.
+
+## Host checks
+
+The LLP 0013 phase sweep ran the base, completion-only and adaptive
+singleton engines twice each in reverse order. The phase runner used
+three 55 ms samples per process. The Node HTTP runner used four 160 ms
+samples per process and sampled allocation separately. ESM consumers
+load the selected execution entry, so Yoga on graphql-js and other
+unchanged reference cases serve as controls. The six Node HTTP
+fixtures returned identical body digests across all three engines.
+
+| Workload | Baseline ops/s | Completion closures ops/s | Singleton slot ops/s |
+|---|---:|---:|---:|
+| Fetch GET | 119,525 | 121,815 | 122,233 |
+| Fetch POST | 60,903 | 62,783 | 64,673 |
+| Fetch JSON, 1,024 rows | 1,049 | 1,266 | 1,039 |
+| 128 subscription events | 5,618 | 5,511 | 6,281 |
+| Scalar stream over SSE | 5,329 | 5,256 | 5,271 |
+| Direct Node GET | 18,971 | 19,098 | 18,826 |
+| Direct Node POST | 17,563 | 16,884 | 17,477 |
+
+The closures gain in wide Fetch JSON matches the large-list engine
+measurements. The singleton improvement also appears in subscription event execution. HTTP wrapper gains vary with payload size
+and transport. Neither host result offsets costs on the independently
+measured first-use and wide execution cases.
+
+## Evidence and reproduction
+
+The [benchmark matrix](interpreter-final-matrix.csv) records throughput,
+p50, p75, p99, sample counts and windows for the screens, full adaptive
+and completion-only execution sweep, isolation reruns and host phases.
+The throughput change is a median of paired ratios for same-process
+runs and a ratio of medians for separate-process runs.
+
+The experimental completion and field-group implementations are on
+the local branch `@kitten/experiment/interpreter-closures`. Commit
+`f033bab` contains completion closures alone and `4f14593` adds the
+initial field-group cache. The local singleton branch is
+`@kitten/experiment/interpreter-singleton`. It records the slot,
+one-time promotion and split-promotion trials at `ff23c9b`,
+`a2a8a87` and `42686ba`.
+
+Use frozen installs and build the baseline and trial packages. In the
+closure experiment checkout set `GQQQL_INTERP_BASE` to the built
+baseline execution entry and `GQQQL_INTERP_CANDIDATES` to comma-separated
+`name=path` pairs for the built trial entries. The driver runs via
+`pnpm --filter ./bench exec node interp-measure.mjs execution report.json`.
+Set `GQQQL_INTERP_MODES` and `GQQQL_INTERP_SHAPES` to select cases,
+`GQQQL_INTERP_ONLY` to isolate one engine per process and
+`GQQQL_INTERP_COLD_SCHEMA=1` to include first type bindings. The
+same fixtures run with the sampling profiler through
+`pnpm --filter ./bench exec node --expose-gc interp-profile.mjs execution profile.json`.

@@ -71,8 +71,11 @@ on flat 1. Field-group caching also slowed the small fresh-plan cases.
   which adapts them onto the per-object form.
 - Lazy queue drained synchronously for synchronous loaders; settled values
   continue without a microtask hop.
-- Depth-first fast path when a level holds one object, if measurement shows
-  it wins (LLP 0005).
+- Keep the breadth queue for singleton levels. A slot that drained at the
+  existing wave boundary gained 7.1% on deep narrow 18 with split promotion.
+  Flat 10,000 sync per-object stayed 3.6% slower across independent timing
+  windows. Tie-breaker: performance.
+  [Singleton measurements](../docs/support/interpreter-final-trials.md#singleton-decision)
 - Paths built only when an error or a resolver asks for them.
 - Native resolver field metadata is built when calling an application
   resolver or method. Plain property reads and built-in meta-fields

@@ -611,7 +611,7 @@ slot off and on.
 |---|---|---|
 | graphql-tla's references were checked only against graphql-js | A shared misreading passes | Spec examples as tests; gaps recorded and upstreamed to graphql-tla (with the maintainer's go-ahead) |
 | Bounded model checking (lists ≤ 2, fixed fixtures) | Proves nothing about all schemas | Property tests on generated schemas/documents; more fixtures upstream |
-| Breadth execution slower on deep narrow queries | Regression for some users | Depth-first fast path when a level has one object, chosen by measurement |
+| Breadth execution slower on deep narrow queries | Regression for some users | Keep the breadth queue after singleton-level trials regressed wide requests (LLP 0009) |
 | Per-object resolver adaptation costs breadth's gains | Shim users see little speedup | Measure; document batch resolvers as the fast path |
 | Shim-boundary conversion (AST, schema, errors, `info`) costs time and allocation | Shim users lose part of the speedup | Lazy views only where consumers look; full converter opt-in; benchmark separately; gqqql's runner avoids the shim entirely |
 | Tracking the working draft | Draft changes alter behaviour between editions | Small changes on by default with a note in `spec-sections.md`; large additions flagged |

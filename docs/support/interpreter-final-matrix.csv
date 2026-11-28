@@ -1,0 +1,1711 @@
+experiment,phase,workload,backend,median_ops_per_second,median_p50_us,median_p75_us,median_p99_us,samples,windows,throughput_delta_pct
+screen,execution,flat 1 / sync object warm,base,462911.636,1.895,1.937,2.708,264971,6,0.0
+screen,execution,flat 1 / sync object warm,control,457984.76,2.042,2.063,2.729,260150,6,0.61
+screen,execution,flat 1 / sync object warm,closure,685972.007,1.355,1.417,1.73,393557,6,52.067
+screen,execution,flat 1 / sync object warm,single,495472.53,1.896,1.896,2.459,279999,6,7.685
+screen,execution,flat 1 / sync object fresh plan,base,211484.883,3.021,3.105,6.187,120942,6,0.0
+screen,execution,flat 1 / sync object fresh plan,control,244290.359,3.021,3.105,4.291,136664,6,15.514
+screen,execution,flat 1 / sync object fresh plan,closure,193707.598,3.146,3.25,6.854,112694,6,-6.81
+screen,execution,flat 1 / sync object fresh plan,single,251648.161,2.875,2.98,4.271,139277,6,19.797
+screen,execution,flat 1 / sync batch warm,base,290595.727,2.062,2.105,4.041,170724,6,0.0
+screen,execution,flat 1 / sync batch warm,control,299844.386,2.042,2.083,3.48,171881,6,7.594
+screen,execution,flat 1 / sync batch warm,closure,377812.704,1.5,1.542,3.083,216930,6,28.698
+screen,execution,flat 1 / sync batch warm,single,294431.484,1.916,1.938,3.604,180238,6,3.066
+screen,execution,flat 1 / async object warm,base,380950.046,2.417,2.458,3.438,215902,6,0.0
+screen,execution,flat 1 / async object warm,control,365695.939,2.416,2.459,3.209,208293,6,-4.694
+screen,execution,flat 1 / async object warm,closure,506489.963,1.646,1.688,2.229,295131,6,40.702
+screen,execution,flat 1 / async object warm,single,401835.825,2.25,2.292,2.917,229366,6,5.488
+screen,execution,flat 1 / async object fresh plan,base,183353.184,3.5,3.625,7.667,110445,6,0.0
+screen,execution,flat 1 / async object fresh plan,control,213649.515,3.375,3.542,4.896,119948,6,12.926
+screen,execution,flat 1 / async object fresh plan,closure,198181.15,3.645,3.771,5.333,111000,6,6.632
+screen,execution,flat 1 / async object fresh plan,single,213339.297,3.312,3.438,7.562,115052,6,9.3
+screen,execution,flat 1 / async batch warm,base,267851.282,2.48,2.562,5.937,155765,6,0.0
+screen,execution,flat 1 / async batch warm,control,286358.195,2.458,2.5,3.312,160164,6,7.843
+screen,execution,flat 1 / async batch warm,closure,329357.524,1.875,1.917,4.854,190530,6,23.527
+screen,execution,flat 1 / async batch warm,single,303969.621,2.271,2.333,3.271,171799,6,13.722
+screen,execution,flat 1000 / sync object warm,base,1511.574,626.583,642.063,1064.938,866,6,0.0
+screen,execution,flat 1000 / sync object warm,control,1174.917,794.23,814.479,1083.396,673,6,-18.093
+screen,execution,flat 1000 / sync object warm,closure,1758.175,569.062,575.146,861.125,1007,6,28.915
+screen,execution,flat 1000 / sync object warm,single,1167.623,797.438,890.001,1089.313,670,6,-18.607
+screen,execution,flat 1000 / sync object fresh plan,base,1829.403,474.375,487.417,1035.854,1032,6,0.0
+screen,execution,flat 1000 / sync object fresh plan,control,1083.369,857.563,959.875,1271.396,630,6,-38.225
+screen,execution,flat 1000 / sync object fresh plan,closure,1277.431,737.458,758.75,984.938,794,6,-31.325
+screen,execution,flat 1000 / sync object fresh plan,single,1176.091,797.083,850.688,1052.062,660,6,-37.154
+screen,execution,flat 1000 / sync batch warm,base,2332.056,272.104,276.041,1577.104,1317,6,0.0
+screen,execution,flat 1000 / sync batch warm,control,2649.92,273.646,277.187,1375.146,1500,6,17.748
+screen,execution,flat 1000 / sync batch warm,closure,2962.784,213.146,216.188,1483.938,1716,6,31.015
+screen,execution,flat 1000 / sync batch warm,single,2691.944,273.396,277.73,1324.437,1499,6,15.465
+screen,execution,flat 1000 / async object warm,base,902.542,996.625,1318.146,1525.063,536,6,0.0
+screen,execution,flat 1000 / async object warm,control,877.066,1014.374,1361.479,1475.334,511,6,0.184
+screen,execution,flat 1000 / async object warm,closure,914.534,950.687,1330.667,1490.625,565,6,2.924
+screen,execution,flat 1000 / async object warm,single,1092.865,833.625,1095.938,1446.604,623,6,27.984
+screen,execution,flat 1000 / async object fresh plan,base,851.292,1013.209,1378.104,1537.312,543,6,0.0
+screen,execution,flat 1000 / async object fresh plan,control,862.885,1032.438,1379.021,1545.229,488,6,-1.714
+screen,execution,flat 1000 / async object fresh plan,closure,908.737,958.126,1346.792,1505.833,558,6,7.968
+screen,execution,flat 1000 / async object fresh plan,single,1031.04,844.5,1171.687,1446.084,596,6,19.821
+screen,execution,flat 1000 / async batch warm,base,2581.596,271.063,276.271,1500.687,1486,6,0.0
+screen,execution,flat 1000 / async batch warm,control,2628.441,274.0,282.125,1387.209,1501,6,3.241
+screen,execution,flat 1000 / async batch warm,closure,3085.75,213.354,216.208,1512.876,1744,6,18.601
+screen,execution,flat 1000 / async batch warm,single,2680.078,271.77,275.042,1424.646,1517,6,5.267
+screen,execution,flat 10000 / sync object warm,base,108.407,9180.25,9301.5,9512.875,76,6,0.0
+screen,execution,flat 10000 / sync object warm,control,106.545,9279.458,9454.646,9758.354,70,6,-1.897
+screen,execution,flat 10000 / sync object warm,closure,114.48,8651.063,8736.833,9001.188,73,6,7.189
+screen,execution,flat 10000 / sync object warm,single,116.733,7506.021,9402.708,9457.521,77,6,1.474
+screen,execution,flat 10000 / sync object fresh plan,base,107.42,9230.187,9383.792,9530.354,75,6,0.0
+screen,execution,flat 10000 / sync object fresh plan,control,106.481,9291.521,9397.958,9495.396,70,6,-1.195
+screen,execution,flat 10000 / sync object fresh plan,closure,113.7,8733.25,8805.937,8980.041,75,6,6.261
+screen,execution,flat 10000 / sync object fresh plan,single,106.713,9217.896,9317.854,9539.354,73,6,-1.381
+screen,execution,flat 10000 / sync batch warm,base,236.133,3752.813,3929.479,4570.479,140,6,0.0
+screen,execution,flat 10000 / sync batch warm,control,263.247,3637.063,3734.541,4042.25,151,6,14.094
+screen,execution,flat 10000 / sync batch warm,closure,290.698,3127.729,3307.916,3963.458,173,6,28.996
+screen,execution,flat 10000 / sync batch warm,single,256.679,3692.875,3814.583,4402.812,147,6,8.796
+screen,execution,flat 10000 / async object warm,base,69.704,14096.125,14317.917,14415.958,43,6,0.0
+screen,execution,flat 10000 / async object warm,control,68.864,14331.416,15049.083,15386.521,45,6,-1.807
+screen,execution,flat 10000 / async object warm,closure,73.167,13004.833,13284.187,13728.812,48,6,10.775
+screen,execution,flat 10000 / async object warm,single,78.044,11166.563,14034.458,14597.771,49,6,16.712
+screen,execution,flat 10000 / async object fresh plan,base,70.233,14185.521,14769.916,15103.646,42,6,0.0
+screen,execution,flat 10000 / async object fresh plan,control,69.397,14109.438,14566.416,15324.396,43,6,-1.455
+screen,execution,flat 10000 / async object fresh plan,closure,72.656,13763.875,13976.688,14491.562,45,6,2.702
+screen,execution,flat 10000 / async object fresh plan,single,69.539,14264.02,14473.208,14817.709,45,6,1.033
+screen,execution,flat 10000 / async batch warm,base,264.219,3718.583,3834.917,4169.063,154,6,0.0
+screen,execution,flat 10000 / async batch warm,control,250.141,3786.0,3868.021,4907.02,144,6,-5.908
+screen,execution,flat 10000 / async batch warm,closure,316.676,3174.312,3290.604,3806.625,183,6,19.031
+screen,execution,flat 10000 / async batch warm,single,247.894,3696.938,3784.854,4684.833,142,6,-5.976
+screen,execution,tree in list 6x100 / sync object warm,base,2793.305,347.896,349.729,670.458,1598,6,0.0
+screen,execution,tree in list 6x100 / sync object warm,control,2128.883,441.229,444.813,666.188,1214,6,-21.757
+screen,execution,tree in list 6x100 / sync object warm,closure,3171.351,323.292,325.583,518.729,1821,6,26.707
+screen,execution,tree in list 6x100 / sync object warm,single,2138.193,443.188,446.583,631.0,1231,6,-19.287
+screen,execution,tree in list 6x100 / sync object fresh plan,base,3163.064,266.417,268.146,722.709,1716,6,0.0
+screen,execution,tree in list 6x100 / sync object fresh plan,control,2064.77,447.75,453.146,751.271,1183,6,-34.345
+screen,execution,tree in list 6x100 / sync object fresh plan,closure,2247.452,418.833,421.958,664.541,1568,6,-30.077
+screen,execution,tree in list 6x100 / sync object fresh plan,single,2081.557,448.479,452.229,741.125,1179,6,-33.692
+screen,execution,tree in list 6x100 / sync batch warm,base,4252.788,148.646,149.563,1212.146,2521,6,0.0
+screen,execution,tree in list 6x100 / sync batch warm,control,5073.248,149.375,150.292,1163.458,2836,6,17.028
+screen,execution,tree in list 6x100 / sync batch warm,closure,5475.281,120.166,121.042,1218.542,3165,6,22.272
+screen,execution,tree in list 6x100 / sync batch warm,single,5070.54,148.333,149.646,1204.813,2854,6,19.005
+screen,execution,tree in list 6x100 / async object warm,base,1896.952,468.0,478.021,867.875,1108,6,0.0
+screen,execution,tree in list 6x100 / async object warm,control,1631.85,561.729,573.521,921.355,986,6,-13.181
+screen,execution,tree in list 6x100 / async object warm,closure,1742.22,531.646,538.875,891.563,1093,6,-9.753
+screen,execution,tree in list 6x100 / async object warm,single,1605.733,565.166,580.562,950.23,918,6,-14.406
+screen,execution,tree in list 6x100 / async object fresh plan,base,1849.476,476.125,490.855,959.98,1084,6,0.0
+screen,execution,tree in list 6x100 / async object fresh plan,control,1788.703,502.438,508.166,1091.521,1044,6,0.401
+screen,execution,tree in list 6x100 / async object fresh plan,closure,1594.316,547.395,580.979,1051.875,917,6,-13.184
+screen,execution,tree in list 6x100 / async object fresh plan,single,1605.765,564.916,582.459,915.438,916,6,-13.689
+screen,execution,tree in list 6x100 / async batch warm,base,4562.548,160.687,165.375,1371.313,2542,6,0.0
+screen,execution,tree in list 6x100 / async batch warm,control,4637.55,157.042,170.271,1367.374,2580,6,1.063
+screen,execution,tree in list 6x100 / async batch warm,closure,5426.822,123.083,130.667,1351.27,2981,6,14.584
+screen,execution,tree in list 6x100 / async batch warm,single,4868.975,153.833,164.917,1211.208,2615,6,6.463
+screen,execution,lazy list 1000 / sync object warm,base,1565.936,580.416,599.208,1111.188,956,6,0.0
+screen,execution,lazy list 1000 / sync object warm,control,1605.076,579.459,597.48,969.979,919,6,0.725
+screen,execution,lazy list 1000 / sync object warm,closure,2151.936,432.938,441.25,826.042,1247,6,39.444
+screen,execution,lazy list 1000 / sync object warm,single,1532.575,573.604,591.001,1064.291,1063,6,0.608
+screen,execution,lazy list 1000 / sync object fresh plan,base,1725.566,523.063,547.75,1016.437,991,6,0.0
+screen,execution,lazy list 1000 / sync object fresh plan,control,1703.019,533.437,546.438,905.208,1005,6,2.906
+screen,execution,lazy list 1000 / sync object fresh plan,closure,1915.121,480.979,486.792,808.521,1224,6,15.689
+screen,execution,lazy list 1000 / sync object fresh plan,single,2163.374,442.75,450.355,743.458,1220,6,18.565
+screen,execution,lazy list 1000 / sync batch warm,base,2718.316,255.188,258.833,1287.125,1551,6,0.0
+screen,execution,lazy list 1000 / sync batch warm,control,2764.112,254.084,257.208,1199.042,1595,6,0.411
+screen,execution,lazy list 1000 / sync batch warm,closure,3193.876,207.854,213.042,1338.605,1838,6,20.63
+screen,execution,lazy list 1000 / sync batch warm,single,2943.592,253.938,259.208,1171.979,1648,6,8.947
+screen,execution,lazy list 1000 / async object warm,base,1745.668,523.0,531.667,994.875,1048,6,0.0
+screen,execution,lazy list 1000 / async object warm,control,1642.163,531.604,547.292,1015.041,941,6,-9.841
+screen,execution,lazy list 1000 / async object warm,closure,2116.267,398.396,410.584,1069.292,1209,6,25.265
+screen,execution,lazy list 1000 / async object warm,single,1737.33,526.125,545.646,1040.896,1016,6,-0.767
+screen,execution,lazy list 1000 / async object fresh plan,base,2132.314,365.459,388.645,1005.52,1215,6,0.0
+screen,execution,lazy list 1000 / async object fresh plan,control,1628.697,534.229,561.145,1078.354,931,6,-20.881
+screen,execution,lazy list 1000 / async object fresh plan,closure,1880.941,476.688,494.854,933.437,1182,6,-7.001
+screen,execution,lazy list 1000 / async object fresh plan,single,1608.357,534.083,542.209,1158.646,930,6,-23.589
+screen,execution,lazy list 1000 / async batch warm,base,3039.105,240.021,244.521,1194.375,1708,6,0.0
+screen,execution,lazy list 1000 / async batch warm,control,2830.747,243.646,259.459,1324.313,1633,6,-5.313
+screen,execution,lazy list 1000 / async batch warm,closure,3396.468,194.063,199.292,1357.396,1961,6,18.116
+screen,execution,lazy list 1000 / async batch warm,single,2969.696,240.354,249.125,1209.521,1658,6,-3.992
+screen,execution,deep narrow 1 / sync object warm,base,633454.144,1.395,1.396,2.021,357339,6,0.0
+screen,execution,deep narrow 1 / sync object warm,control,629354.738,1.458,1.459,1.812,358644,6,0.057
+screen,execution,deep narrow 1 / sync object warm,closure,957228.997,0.917,0.959,1.292,557390,6,58.568
+screen,execution,deep narrow 1 / sync object warm,single,692595.136,1.313,1.355,1.834,391282,6,9.703
+screen,execution,deep narrow 1 / sync object fresh plan,base,258801.038,2.291,2.355,4.875,156171,6,0.0
+screen,execution,deep narrow 1 / sync object fresh plan,control,307865.11,2.23,2.313,3.041,169137,6,21.523
+screen,execution,deep narrow 1 / sync object fresh plan,closure,266735.312,2.417,2.521,3.417,151654,6,-4.697
+screen,execution,deep narrow 1 / sync object fresh plan,single,318057.083,2.084,2.167,3.125,173144,6,23.9
+screen,execution,deep narrow 1 / sync batch warm,base,400554.556,1.458,1.52,3.021,233206,6,0.0
+screen,execution,deep narrow 1 / sync batch warm,control,442617.834,1.458,1.48,2.001,246010,6,8.766
+screen,execution,deep narrow 1 / sync batch warm,closure,523007.728,1.0,1.021,2.167,307231,6,28.83
+screen,execution,deep narrow 1 / sync batch warm,single,455534.767,1.292,1.333,2.146,259278,6,10.849
+screen,execution,deep narrow 1 / async object warm,base,516653.587,1.771,1.792,2.396,293147,6,0.0
+screen,execution,deep narrow 1 / async object warm,control,498152.941,1.75,1.792,2.354,281185,6,-5.045
+screen,execution,deep narrow 1 / async object warm,closure,720046.778,1.146,1.167,1.667,413020,6,40.686
+screen,execution,deep narrow 1 / async object warm,single,543446.513,1.583,1.625,2.291,309795,6,7.747
+screen,execution,deep narrow 1 / async object fresh plan,base,252088.824,2.563,2.729,3.834,141986,6,0.0
+screen,execution,deep narrow 1 / async object fresh plan,control,255633.288,2.646,2.791,4.417,142117,6,4.753
+screen,execution,deep narrow 1 / async object fresh plan,closure,230085.445,2.813,2.938,4.062,129560,6,-9.983
+screen,execution,deep narrow 1 / async object fresh plan,single,273153.697,2.459,2.563,3.937,152218,6,7.064
+screen,execution,deep narrow 1 / async batch warm,base,352585.061,1.792,1.834,4.292,203130,6,0.0
+screen,execution,deep narrow 1 / async batch warm,control,372425.866,1.77,1.812,2.542,209620,6,5.569
+screen,execution,deep narrow 1 / async batch warm,closure,453047.65,1.229,1.271,3.229,258539,6,31.196
+screen,execution,deep narrow 1 / async batch warm,single,395124.144,1.584,1.625,2.333,224486,6,12.118
+screen,execution,deep narrow 6 / sync object warm,base,123866.881,7.437,7.562,9.105,70329,6,0.0
+screen,execution,deep narrow 6 / sync object warm,control,112135.247,8.292,8.417,9.208,64194,6,-9.23
+screen,execution,deep narrow 6 / sync object warm,closure,174066.304,5.458,5.542,6.73,99653,6,43.351
+screen,execution,deep narrow 6 / sync object warm,single,119489.631,7.812,7.938,10.396,68036,6,-3.412
+screen,execution,deep narrow 6 / sync object fresh plan,base,64934.949,10.895,11.583,23.583,36968,6,0.0
+screen,execution,deep narrow 6 / sync object fresh plan,control,69056.807,9.834,11.105,19.354,39964,6,10.234
+screen,execution,deep narrow 6 / sync object fresh plan,closure,66108.123,12.0,12.209,16.272,37408,6,2.738
+screen,execution,deep narrow 6 / sync object fresh plan,single,73094.106,10.979,11.209,15.645,40851,6,11.711
+screen,execution,deep narrow 6 / sync batch warm,base,88000.835,8.229,8.438,11.896,48999,6,0.0
+screen,execution,deep narrow 6 / sync batch warm,control,83575.152,8.208,8.375,14.187,48525,6,-2.086
+screen,execution,deep narrow 6 / sync batch warm,closure,113882.706,6.208,6.354,8.395,62980,6,27.195
+screen,execution,deep narrow 6 / sync batch warm,single,94447.421,7.708,7.854,10.27,51370,6,7.346
+screen,execution,deep narrow 6 / async object warm,base,93353.449,9.396,9.896,13.396,54360,6,0.0
+screen,execution,deep narrow 6 / async object warm,control,92278.684,10.105,10.25,13.479,53018,6,-4.161
+screen,execution,deep narrow 6 / async object warm,closure,115879.346,7.959,8.105,10.167,69330,6,19.794
+screen,execution,deep narrow 6 / async object warm,single,93958.386,9.604,9.771,12.437,53722,6,0.509
+screen,execution,deep narrow 6 / async object fresh plan,base,60836.118,13.292,13.542,17.98,35018,6,0.0
+screen,execution,deep narrow 6 / async object fresh plan,control,61143.077,13.146,13.396,18.063,34481,6,-3.803
+screen,execution,deep narrow 6 / async object fresh plan,closure,54306.671,13.854,14.167,20.791,30815,6,-12.347
+screen,execution,deep narrow 6 / async object fresh plan,single,61893.395,12.813,13.125,18.187,35560,6,3.522
+screen,execution,deep narrow 6 / async batch warm,base,67989.868,10.375,10.584,21.125,39762,6,0.0
+screen,execution,deep narrow 6 / async batch warm,control,71901.135,10.125,10.355,17.542,40940,6,7.794
+screen,execution,deep narrow 6 / async batch warm,closure,94564.778,7.792,7.959,10.479,53927,6,38.336
+screen,execution,deep narrow 6 / async batch warm,single,79240.487,9.499,9.709,12.916,45024,6,13.598
+screen,execution,deep narrow 18 / sync object warm,base,36862.758,24.937,25.167,31.5,21815,6,0.0
+screen,execution,deep narrow 18 / sync object warm,control,35490.88,26.771,27.041,36.584,19772,6,-8.697
+screen,execution,deep narrow 18 / sync object warm,closure,53036.865,18.25,18.396,23.25,30131,6,41.32
+screen,execution,deep narrow 18 / sync object warm,single,37107.33,25.355,25.563,35.167,21200,6,-0.233
+screen,execution,deep narrow 18 / sync object fresh plan,base,24485.51,34.312,34.645,71.562,13922,6,0.0
+screen,execution,deep narrow 18 / sync object fresh plan,control,24634.325,34.25,34.625,55.354,14499,6,0.754
+screen,execution,deep narrow 18 / sync object fresh plan,closure,22973.064,32.771,35.812,289.125,13370,6,-6.183
+screen,execution,deep narrow 18 / sync object fresh plan,single,25413.98,32.771,33.146,62.334,14072,6,3.522
+screen,execution,deep narrow 18 / sync batch warm,base,27704.408,26.166,26.438,71.312,15522,6,0.0
+screen,execution,deep narrow 18 / sync batch warm,control,26056.652,26.625,27.062,72.271,14763,6,-7.555
+screen,execution,deep narrow 18 / sync batch warm,closure,35397.034,20.813,21.125,31.458,19884,6,30.532
+screen,execution,deep narrow 18 / sync batch warm,single,30572.498,24.73,25.042,41.312,17409,6,10.607
+screen,execution,deep narrow 18 / async object warm,base,35149.885,25.979,26.25,37.417,19321,6,0.0
+screen,execution,deep narrow 18 / async object warm,control,28091.728,31.937,32.229,52.0,16102,6,-18.03
+screen,execution,deep narrow 18 / async object warm,closure,34777.636,26.083,26.292,36.479,19704,6,0.064
+screen,execution,deep narrow 18 / async object warm,single,31012.802,29.875,30.146,41.833,17714,6,-12.852
+screen,execution,deep narrow 18 / async object fresh plan,base,21183.479,36.958,39.625,557.396,12087,6,0.0
+screen,execution,deep narrow 18 / async object fresh plan,control,20798.306,39.396,39.917,612.791,11604,6,-3.702
+screen,execution,deep narrow 18 / async object fresh plan,closure,20062.651,40.459,41.063,649.376,11617,6,-4.516
+screen,execution,deep narrow 18 / async object fresh plan,single,22274.005,37.833,38.229,617.312,12692,6,5.388
+screen,execution,deep narrow 18 / async batch warm,base,24026.952,31.75,32.104,710.167,13720,6,0.0
+screen,execution,deep narrow 18 / async batch warm,control,24162.534,31.479,31.709,684.355,13755,6,0.481
+screen,execution,deep narrow 18 / async batch warm,closure,30309.358,25.354,25.646,65.334,17130,6,26.037
+screen,execution,deep narrow 18 / async batch warm,single,26298.431,29.646,29.896,698.688,14988,6,9.622
+screen,execution,introspection / sync object warm,base,45937.974,19.479,19.709,26.063,26200,6,0.0
+screen,execution,introspection / sync object warm,control,46353.687,20.271,20.459,26.604,26340,6,-0.566
+screen,execution,introspection / sync object warm,closure,60287.257,15.52,15.688,18.854,34800,6,31.872
+screen,execution,introspection / sync object warm,single,45599.145,20.396,20.667,28.208,26039,6,0.119
+screen,execution,introspection / sync object fresh plan,base,29314.189,26.25,26.875,49.563,16500,6,0.0
+screen,execution,introspection / sync object fresh plan,control,30351.033,26.458,27.021,42.52,17188,6,5.076
+screen,execution,introspection / sync object fresh plan,closure,29849.198,26.5,27.104,45.771,16688,6,2.202
+screen,execution,introspection / sync object fresh plan,single,31187.332,25.729,26.25,43.271,17585,6,9.971
+screen,execution,introspection / sync batch warm,base,44423.945,17.813,18.125,28.021,24352,6,0.0
+screen,execution,introspection / sync batch warm,control,45187.648,17.646,17.854,25.021,25544,6,3.288
+screen,execution,introspection / sync batch warm,closure,55107.101,14.0,14.25,21.083,30510,6,24.035
+screen,execution,introspection / sync batch warm,single,43554.739,17.917,18.125,29.084,24306,6,-3.312
+screen,execution,introspection / async object warm,base,41196.352,22.0,22.229,30.146,23377,6,0.0
+screen,execution,introspection / async object warm,control,42720.505,21.938,22.146,29.667,23715,6,4.338
+screen,execution,introspection / async object warm,closure,51947.293,17.896,18.062,22.021,29211,6,28.209
+screen,execution,introspection / async object warm,single,42757.529,21.271,21.5,27.896,24279,6,2.553
+screen,execution,introspection / async object fresh plan,base,28927.415,28.105,28.459,43.0,16107,6,0.0
+screen,execution,introspection / async object fresh plan,control,28055.579,28.375,29.208,43.312,15414,6,-3.715
+screen,execution,introspection / async object fresh plan,closure,23487.473,27.792,30.333,102.416,13945,6,-17.704
+screen,execution,introspection / async object fresh plan,single,28057.874,28.208,28.875,49.355,15844,6,-5.54
+screen,execution,introspection / async batch warm,base,43007.938,18.5,18.75,27.854,24099,6,0.0
+screen,execution,introspection / async batch warm,control,42867.12,18.375,18.583,28.021,24112,6,0.727
+screen,execution,introspection / async batch warm,closure,50398.304,14.459,14.709,26.791,28865,6,17.441
+screen,execution,introspection / async batch warm,single,42412.034,18.479,18.729,30.875,23440,6,-0.452
+screen,execution,few resolvers / sync object warm,base,104379.423,8.645,8.792,10.0,58629,6,0.0
+screen,execution,few resolvers / sync object warm,control,105159.034,8.833,8.979,12.355,59832,6,0.518
+screen,execution,few resolvers / sync object warm,closure,141163.092,6.479,6.646,8.083,81641,6,37.879
+screen,execution,few resolvers / sync object warm,single,106651.299,8.729,8.855,11.125,60959,6,2.32
+screen,execution,few resolvers / sync object fresh plan,base,54508.047,13.146,13.459,23.438,31139,6,0.0
+screen,execution,few resolvers / sync object fresh plan,control,56759.037,13.125,13.396,25.687,31635,6,3.371
+screen,execution,few resolvers / sync object fresh plan,closure,56634.961,13.167,13.625,18.771,32420,6,4.567
+screen,execution,few resolvers / sync object fresh plan,single,57973.483,13.083,13.396,19.188,32732,6,7.945
+screen,execution,few resolvers / sync batch warm,base,86576.962,8.98,9.166,12.958,49279,6,0.0
+screen,execution,few resolvers / sync batch warm,control,86990.726,8.937,9.146,12.833,47767,6,-0.075
+screen,execution,few resolvers / sync batch warm,closure,114183.458,6.562,6.708,9.146,63861,6,30.242
+screen,execution,few resolvers / sync batch warm,single,89531.973,8.73,8.917,11.5,49377,6,3.417
+screen,execution,few resolvers / async object warm,base,95642.866,9.604,9.729,13.437,53097,6,0.0
+screen,execution,few resolvers / async object warm,control,93600.651,9.604,9.771,12.062,53610,6,-0.615
+screen,execution,few resolvers / async object warm,closure,124100.477,7.146,7.271,9.063,70942,6,30.31
+screen,execution,few resolvers / async object warm,single,97724.244,9.333,9.479,13.416,55285,6,2.072
+screen,execution,few resolvers / async object fresh plan,base,53315.408,14.126,14.5,22.0,30599,6,0.0
+screen,execution,few resolvers / async object fresh plan,control,52396.67,14.124,14.438,25.792,29977,6,-1.61
+screen,execution,few resolvers / async object fresh plan,closure,51503.808,14.375,14.854,25.896,28849,6,-3.654
+screen,execution,few resolvers / async object fresh plan,single,55787.716,13.833,14.187,20.834,31106,6,-1.339
+screen,execution,few resolvers / async batch warm,base,77959.86,9.729,10.021,14.562,44107,6,0.0
+screen,execution,few resolvers / async batch warm,control,81767.541,9.583,9.791,13.562,46307,6,6.431
+screen,execution,few resolvers / async batch warm,closure,104730.753,7.291,7.458,8.771,59630,6,36.278
+screen,execution,few resolvers / async batch warm,single,82383.106,9.313,9.521,12.771,46624,6,5.45
+screen,execution,many resolvers / sync object warm,base,58244.073,14.896,15.063,20.146,34843,6,0.0
+screen,execution,many resolvers / sync object warm,control,52984.921,17.688,17.959,24.333,30041,6,-8.279
+screen,execution,many resolvers / sync object warm,closure,77722.277,12.5,12.687,18.937,44853,6,34.387
+screen,execution,many resolvers / sync object warm,single,54905.252,17.312,17.5,22.146,31265,6,-5.462
+screen,execution,many resolvers / sync object fresh plan,base,41573.101,16.833,17.354,32.541,23774,6,0.0
+screen,execution,many resolvers / sync object fresh plan,control,38422.953,21.896,22.167,27.459,21899,6,-7.807
+screen,execution,many resolvers / sync object fresh plan,closure,37028.514,22.021,22.354,34.459,21191,6,-11.612
+screen,execution,many resolvers / sync object fresh plan,single,37628.357,21.896,22.313,33.0,22645,6,-9.512
+screen,execution,many resolvers / sync batch warm,base,58142.59,12.375,12.625,18.605,32950,6,0.0
+screen,execution,many resolvers / sync batch warm,control,59153.672,12.479,12.75,17.584,32851,6,2.344
+screen,execution,many resolvers / sync batch warm,closure,72015.968,10.084,10.292,13.958,40509,6,19.978
+screen,execution,many resolvers / sync batch warm,single,57792.05,12.334,12.583,20.312,32933,6,0.292
+screen,execution,many resolvers / async object warm,base,47739.577,18.667,18.979,28.709,27948,6,0.0
+screen,execution,many resolvers / async object warm,control,41686.887,21.562,21.812,30.687,23599,6,-13.216
+screen,execution,many resolvers / async object warm,closure,51447.551,16.584,16.791,24.855,30457,6,10.289
+screen,execution,many resolvers / async object warm,single,44016.996,21.25,21.479,27.875,25119,6,-9.189
+screen,execution,many resolvers / async object fresh plan,base,32798.978,23.584,26.125,40.437,19654,6,0.0
+screen,execution,many resolvers / async object fresh plan,control,31995.888,25.917,26.312,44.25,18438,6,-6.914
+screen,execution,many resolvers / async object fresh plan,closure,30397.557,26.229,26.708,46.75,17560,6,-8.988
+screen,execution,many resolvers / async object fresh plan,single,32599.45,25.355,25.875,42.396,19461,6,-1.583
+screen,execution,many resolvers / async batch warm,base,52919.85,14.583,14.833,20.145,29266,6,0.0
+screen,execution,many resolvers / async batch warm,control,52508.229,14.521,14.751,20.501,29384,6,-1.336
+screen,execution,many resolvers / async batch warm,closure,61580.104,11.98,12.229,17.375,34247,6,16.003
+screen,execution,many resolvers / async batch warm,single,50867.631,14.188,14.5,24.417,29198,6,0.324
+screen,execution,nested arrays / sync object warm,base,1838.022,501.812,508.25,968.5,1056,6,0.0
+screen,execution,nested arrays / sync object warm,control,1498.065,615.333,625.729,956.25,870,6,-12.757
+screen,execution,nested arrays / sync object warm,closure,2161.157,459.021,463.688,785.396,1234,6,27.517
+screen,execution,nested arrays / sync object warm,single,1482.12,618.771,628.646,967.458,849,6,-16.718
+screen,execution,nested arrays / sync object fresh plan,base,1402.248,632.042,656.792,1159.188,807,6,0.0
+screen,execution,nested arrays / sync object fresh plan,control,1873.328,514.083,528.0,920.375,1080,6,38.021
+screen,execution,nested arrays / sync object fresh plan,closure,2050.942,476.042,485.104,862.229,1179,6,41.927
+screen,execution,nested arrays / sync object fresh plan,single,1422.399,646.209,659.125,1027.334,817,6,1.161
+screen,execution,nested arrays / sync batch warm,base,3108.313,246.792,248.792,1305.271,1694,6,0.0
+screen,execution,nested arrays / sync batch warm,control,2867.549,247.979,250.708,1331.417,1673,6,-1.362
+screen,execution,nested arrays / sync batch warm,closure,3434.248,207.563,214.833,1398.23,1913,6,12.709
+screen,execution,nested arrays / sync batch warm,single,3037.58,250.416,254.625,1404.146,1667,6,-1.026
+screen,execution,nested arrays / async object warm,base,1572.012,542.895,572.645,1175.25,856,6,0.0
+screen,execution,nested arrays / async object warm,control,1131.604,779.126,800.75,1337.291,646,6,-25.986
+screen,execution,nested arrays / async object warm,closure,1220.206,730.605,776.48,1148.313,780,6,-19.535
+screen,execution,nested arrays / async object warm,single,1167.85,775.0,826.792,1176.896,668,6,-25.716
+screen,execution,nested arrays / async object fresh plan,base,1567.304,547.709,574.416,1113.646,828,6,0.0
+screen,execution,nested arrays / async object fresh plan,control,1159.365,785.187,809.708,1195.062,722,6,-26.026
+screen,execution,nested arrays / async object fresh plan,closure,1152.268,758.666,842.042,1265.0,663,6,-24.425
+screen,execution,nested arrays / async object fresh plan,single,1149.704,784.208,814.813,1205.417,656,6,-26.539
+screen,execution,nested arrays / async batch warm,base,3048.293,251.375,255.291,1321.062,1706,6,0.0
+screen,execution,nested arrays / async batch warm,control,2932.263,253.875,258.0,1412.896,1683,6,-0.497
+screen,execution,nested arrays / async batch warm,closure,3497.846,210.333,215.417,1325.854,1985,6,16.602
+screen,execution,nested arrays / async batch warm,single,2991.496,251.271,254.541,1337.5,1707,6,-0.524
+follow,execution,flat 1 / sync object warm,control,457923.554,2.062,2.084,2.771,438504,6,3.388
+follow,execution,flat 1 / sync object warm,closure,714817.118,1.167,1.313,1.708,676214,6,61.329
+follow,execution,flat 1 / sync object warm,types,471562.872,2.0,2.042,2.771,436023,6,2.327
+follow,execution,flat 1 / sync object warm,groups,610254.77,1.541,1.542,2.146,566666,6,34.193
+follow,execution,flat 1 / sync object warm,adaptive,496798.067,1.895,1.917,2.375,461557,6,8.862
+follow,execution,flat 1 / sync object warm,base,454525.413,2.062,2.104,2.917,422161,6,0.0
+follow,execution,flat 1 / sync object fresh plan,control,245026.639,2.709,2.938,6.208,229275,6,2.093
+follow,execution,flat 1 / sync object fresh plan,closure,216470.009,2.938,3.167,6.562,201996,6,-12.295
+follow,execution,flat 1 / sync object fresh plan,types,236521.952,2.729,3.0,6.23,213667,6,-4.491
+follow,execution,flat 1 / sync object fresh plan,groups,213267.912,3.0,3.209,6.562,199325,6,-11.098
+follow,execution,flat 1 / sync object fresh plan,adaptive,253628.774,2.646,2.855,5.708,235408,6,4.079
+follow,execution,flat 1 / sync object fresh plan,base,244647.785,2.77,3.0,6.166,225202,6,0.0
+follow,execution,flat 1 / sync batch warm,control,322454.017,2.042,2.084,3.834,297720,6,-0.286
+follow,execution,flat 1 / sync batch warm,closure,412888.934,1.5,1.52,2.417,383085,6,29.164
+follow,execution,flat 1 / sync batch warm,types,322543.642,2.0,2.041,3.812,299902,6,1.749
+follow,execution,flat 1 / sync batch warm,groups,376715.041,1.5,1.541,3.146,359584,6,18.965
+follow,execution,flat 1 / sync batch warm,adaptive,339985.136,1.875,1.917,3.583,313790,6,5.497
+follow,execution,flat 1 / sync batch warm,base,317819.885,2.042,2.084,3.688,296310,6,0.0
+follow,execution,flat 1 / async object warm,control,385280.517,2.417,2.459,3.292,373583,6,6.628
+follow,execution,flat 1 / async object warm,closure,484672.763,1.875,1.916,2.479,447364,6,32.455
+follow,execution,flat 1 / async object warm,types,391708.358,2.291,2.417,3.396,362020,6,4.258
+follow,execution,flat 1 / async object warm,groups,507904.132,1.542,1.625,2.875,484786,6,44.262
+follow,execution,flat 1 / async object warm,adaptive,403408.462,2.292,2.333,3.209,375919,6,11.124
+follow,execution,flat 1 / async object warm,base,365467.444,2.479,2.5,3.166,339775,6,0.0
+follow,execution,flat 1000 / sync object warm,control,1166.339,815.188,868.521,1051.521,1095,6,-38.295
+follow,execution,flat 1000 / sync object warm,closure,1264.951,734.021,777.687,1059.979,1169,6,-34.996
+follow,execution,flat 1000 / sync object warm,types,1289.412,733.437,768.042,983.729,1187,6,-32.087
+follow,execution,flat 1000 / sync object warm,groups,1179.395,804.896,863.854,1072.625,1325,6,-38.911
+follow,execution,flat 1000 / sync object warm,adaptive,1163.556,811.02,860.48,1062.666,1088,6,-38.991
+follow,execution,flat 1000 / sync object warm,base,1913.434,487.542,539.75,780.792,1673,6,0.0
+follow,execution,flat 1000 / sync object fresh plan,control,1278.155,800.583,817.25,1013.562,1375,6,-0.237
+follow,execution,flat 1000 / sync object fresh plan,closure,1663.478,575.291,585.687,942.333,1581,6,39.849
+follow,execution,flat 1000 / sync object fresh plan,types,1290.734,731.813,751.979,976.229,1191,6,8.402
+follow,execution,flat 1000 / sync object fresh plan,groups,1173.621,806.583,847.917,1040.833,1083,6,-2.093
+follow,execution,flat 1000 / sync object fresh plan,adaptive,1157.642,811.396,887.042,1078.021,1082,6,-2.193
+follow,execution,flat 1000 / sync object fresh plan,base,1188.724,803.542,816.48,994.167,1230,6,0.0
+follow,execution,flat 1000 / sync batch warm,control,2569.802,277.166,280.125,1297.562,2397,6,3.568
+follow,execution,flat 1000 / sync batch warm,closure,3199.466,212.105,213.896,1442.375,2976,6,30.051
+follow,execution,flat 1000 / sync batch warm,types,3172.853,213.396,215.688,1487.542,2950,6,28.122
+follow,execution,flat 1000 / sync batch warm,groups,2567.052,274.541,277.375,1326.604,2386,6,2.363
+follow,execution,flat 1000 / sync batch warm,adaptive,2566.498,274.729,278.75,1351.521,2395,6,3.825
+follow,execution,flat 1000 / sync batch warm,base,2498.143,279.855,285.229,1424.729,2307,6,0.0
+follow,execution,flat 1000 / async object warm,control,900.807,1007.895,1249.458,1466.063,986,6,6.123
+follow,execution,flat 1000 / async object warm,closure,956.694,944.729,1220.833,1325.958,894,6,4.116
+follow,execution,flat 1000 / async object warm,types,983.204,934.354,1163.791,1324.375,973,6,6.373
+follow,execution,flat 1000 / async object warm,groups,920.156,988.979,1270.0,1403.771,898,6,-2.736
+follow,execution,flat 1000 / async object warm,adaptive,899.509,1012.625,1288.126,1366.958,835,6,-2.05
+follow,execution,flat 1000 / async object warm,base,917.836,1012.042,1268.833,1645.25,914,6,0.0
+follow,execution,deep narrow 18 / sync object warm,control,36523.234,26.458,26.708,33.166,35499,6,-10.077
+follow,execution,deep narrow 18 / sync object warm,closure,45389.365,21.083,21.291,29.312,41920,6,10.434
+follow,execution,deep narrow 18 / sync object warm,types,36476.714,26.312,26.52,37.0,35321,6,-1.235
+follow,execution,deep narrow 18 / sync object warm,groups,45349.838,21.313,21.541,25.0,46843,6,9.957
+follow,execution,deep narrow 18 / sync object warm,adaptive,38096.421,25.25,25.459,34.167,35427,6,-6.293
+follow,execution,deep narrow 18 / sync object warm,base,41458.533,23.645,23.854,32.667,38324,6,0.0
+follow,execution,deep narrow 18 / sync object fresh plan,control,24846.287,34.041,34.666,66.771,23061,6,-5.433
+follow,execution,deep narrow 18 / sync object fresh plan,closure,23196.509,35.125,35.521,160.104,21547,6,-14.773
+follow,execution,deep narrow 18 / sync object fresh plan,types,25839.249,30.812,33.688,75.833,23056,6,-5.393
+follow,execution,deep narrow 18 / sync object fresh plan,groups,23121.92,35.021,35.604,342.417,21551,6,-14.231
+follow,execution,deep narrow 18 / sync object fresh plan,adaptive,25660.201,33.042,33.583,53.604,23683,6,-1.852
+follow,execution,deep narrow 18 / sync object fresh plan,base,26263.323,28.896,34.5,83.188,24016,6,0.0
+follow,execution,deep narrow 18 / sync batch warm,control,29486.813,25.958,26.208,63.666,27452,6,1.971
+follow,execution,deep narrow 18 / sync batch warm,closure,35556.856,20.291,20.48,40.938,32851,6,22.527
+follow,execution,deep narrow 18 / sync batch warm,types,29668.85,25.291,25.542,87.417,27511,6,2.798
+follow,execution,deep narrow 18 / sync batch warm,groups,36006.593,20.708,20.916,43.188,33480,6,25.102
+follow,execution,deep narrow 18 / sync batch warm,adaptive,30633.521,24.104,24.354,54.875,28773,6,6.421
+follow,execution,deep narrow 18 / sync batch warm,base,28976.368,25.813,26.062,81.334,26819,6,0.0
+follow,execution,deep narrow 18 / async object warm,control,31754.738,30.188,30.48,41.708,29996,6,8.734
+follow,execution,deep narrow 18 / async object warm,closure,35919.782,26.084,26.521,36.854,32873,6,18.976
+follow,execution,deep narrow 18 / async object warm,types,29521.05,31.666,31.938,49.958,27244,6,0.277
+follow,execution,deep narrow 18 / async object warm,groups,37167.527,25.999,26.208,35.896,34500,6,21.474
+follow,execution,deep narrow 18 / async object warm,adaptive,31856.17,30.166,30.396,42.75,29562,6,6.106
+follow,execution,deep narrow 18 / async object warm,base,30487.663,31.5,31.75,49.334,28268,6,0.0
+follow,execution,introspection / sync object warm,control,49151.546,19.667,19.833,24.605,46188,6,0.272
+follow,execution,introspection / sync object warm,closure,59165.705,16.271,16.479,22.75,54913,6,18.009
+follow,execution,introspection / sync object warm,types,49374.005,19.417,19.625,27.042,45804,6,-3.906
+follow,execution,introspection / sync object warm,groups,55131.455,17.479,17.708,22.75,51148,6,9.999
+follow,execution,introspection / sync object warm,adaptive,46715.815,20.562,20.791,28.458,43217,6,-6.572
+follow,execution,introspection / sync object warm,base,49859.162,19.313,19.499,26.688,46345,6,0.0
+follow,execution,introspection / sync object fresh plan,control,31796.392,25.938,26.291,50.813,29767,6,2.232
+follow,execution,introspection / sync object fresh plan,closure,29607.67,26.083,26.521,51.979,27936,6,-6.003
+follow,execution,introspection / sync object fresh plan,types,31958.153,24.75,25.291,48.104,29934,6,1.28
+follow,execution,introspection / sync object fresh plan,groups,28913.848,26.771,27.229,52.625,26838,6,-7.214
+follow,execution,introspection / sync object fresh plan,adaptive,31533.682,26.25,26.625,44.229,28985,6,0.324
+follow,execution,introspection / sync object fresh plan,base,31424.492,25.25,26.208,51.104,29106,6,0.0
+follow,execution,introspection / sync batch warm,control,45199.383,17.688,17.875,28.062,41781,6,4.761
+follow,execution,introspection / sync batch warm,closure,55335.856,13.875,14.062,24.604,51790,6,27.256
+follow,execution,introspection / sync batch warm,types,47106.059,16.875,17.062,23.667,43018,6,4.952
+follow,execution,introspection / sync batch warm,groups,51598.291,15.021,15.229,26.104,47641,6,17.749
+follow,execution,introspection / sync batch warm,adaptive,44197.431,17.75,17.979,29.062,40817,6,1.647
+follow,execution,introspection / sync batch warm,base,43082.918,17.792,18.0,31.625,40768,6,0.0
+follow,execution,introspection / async object warm,control,44475.557,21.374,21.563,28.292,41576,6,6.406
+follow,execution,introspection / async object warm,closure,52544.032,18.084,18.312,24.542,48946,6,23.352
+follow,execution,introspection / async object warm,types,45238.205,20.249,20.52,29.27,41968,6,5.052
+follow,execution,introspection / async object warm,groups,48330.109,19.0,19.229,26.624,44736,6,14.346
+follow,execution,introspection / async object warm,adaptive,43096.916,22.021,22.208,30.771,40255,6,1.645
+follow,execution,introspection / async object warm,base,43089.204,21.938,22.125,29.479,39499,6,0.0
+follow,execution,few resolvers / sync object warm,control,107873.803,8.916,9.042,12.083,99211,6,2.067
+follow,execution,few resolvers / sync object warm,closure,144693.788,6.52,6.625,8.541,134975,6,35.919
+follow,execution,few resolvers / sync object warm,types,115582.724,8.271,8.396,11.542,107365,6,7.874
+follow,execution,few resolvers / sync object warm,groups,138522.879,6.917,7.042,7.667,128881,6,28.849
+follow,execution,few resolvers / sync object warm,adaptive,107265.317,8.895,9.0,12.333,100002,6,1.471
+follow,execution,few resolvers / sync object warm,base,107499.277,8.896,9.042,12.5,99160,6,0.0
+follow,execution,few resolvers / sync object fresh plan,control,57130.162,13.188,13.501,26.104,52338,6,2.999
+follow,execution,few resolvers / sync object fresh plan,closure,56879.731,13.0,13.333,25.792,52976,6,-0.401
+follow,execution,few resolvers / sync object fresh plan,types,60454.433,12.479,12.751,25.041,56075,6,8.23
+follow,execution,few resolvers / sync object fresh plan,groups,56033.752,13.375,13.687,26.521,52121,6,0.033
+follow,execution,few resolvers / sync object fresh plan,adaptive,57711.962,13.0,13.292,25.937,53104,6,1.262
+follow,execution,few resolvers / sync object fresh plan,base,55718.657,13.354,13.687,26.25,52247,6,0.0
+follow,execution,few resolvers / sync batch warm,control,86784.473,8.875,9.02,15.375,81285,6,1.687
+follow,execution,few resolvers / sync batch warm,closure,115006.65,6.583,6.708,10.042,107324,6,36.477
+follow,execution,few resolvers / sync batch warm,types,90751.839,8.312,8.479,14.271,85177,6,7.69
+follow,execution,few resolvers / sync batch warm,groups,105115.748,7.104,7.25,12.312,98360,6,24.883
+follow,execution,few resolvers / sync batch warm,adaptive,87514.91,8.854,9.0,15.167,81169,6,4.36
+follow,execution,few resolvers / sync batch warm,base,84511.448,8.896,9.063,15.312,79983,6,0.0
+follow,execution,few resolvers / async object warm,control,97604.115,9.708,9.855,13.209,92286,6,6.196
+follow,execution,few resolvers / async object warm,closure,129832.434,7.291,7.416,10.083,118945,6,33.913
+follow,execution,few resolvers / async object warm,types,99745.642,9.125,9.25,12.376,94058,6,7.677
+follow,execution,few resolvers / async object warm,groups,119858.24,7.583,7.73,10.813,110464,6,25.764
+follow,execution,few resolvers / async object warm,adaptive,99568.757,9.605,9.75,10.541,92602,6,5.136
+follow,execution,few resolvers / async object warm,base,94421.132,9.73,9.875,13.542,87226,6,0.0
+follow,execution,nested arrays / sync object warm,control,1528.441,623.083,631.23,839.208,1424,6,0.764
+follow,execution,nested arrays / sync object warm,closure,1622.458,581.563,586.625,810.625,1509,6,8.213
+follow,execution,nested arrays / sync object warm,types,2776.782,343.917,346.437,549.312,2342,6,82.217
+follow,execution,nested arrays / sync object warm,groups,1550.614,618.0,622.854,800.854,1732,6,1.679
+follow,execution,nested arrays / sync object warm,adaptive,1516.351,622.917,630.395,857.729,1414,6,-0.462
+follow,execution,nested arrays / sync object warm,base,1518.461,625.042,631.583,865.333,1411,6,0.0
+follow,execution,nested arrays / sync object fresh plan,control,1504.409,626.499,638.167,853.021,1678,6,1.257
+follow,execution,nested arrays / sync object fresh plan,closure,1618.578,585.834,590.48,800.834,1510,6,7.332
+follow,execution,nested arrays / sync object fresh plan,types,2606.282,353.458,358.792,649.771,2198,6,73.283
+follow,execution,nested arrays / sync object fresh plan,groups,1514.536,628.729,634.021,843.688,1404,6,-0.482
+follow,execution,nested arrays / sync object fresh plan,adaptive,1496.415,630.813,643.937,868.771,1394,6,-0.505
+follow,execution,nested arrays / sync object fresh plan,base,1515.695,627.854,635.145,854.209,1403,6,0.0
+follow,execution,nested arrays / sync batch warm,control,2938.842,245.646,247.854,1251.021,2824,6,-2.917
+follow,execution,nested arrays / sync batch warm,closure,3584.828,207.063,209.042,1337.937,3339,6,17.477
+follow,execution,nested arrays / sync batch warm,types,3534.743,209.563,211.626,1324.896,3299,6,16.133
+follow,execution,nested arrays / sync batch warm,groups,3120.043,242.542,244.083,1244.208,2920,6,3.758
+follow,execution,nested arrays / sync batch warm,adaptive,2975.907,244.833,247.187,1224.25,2731,6,-2.209
+follow,execution,nested arrays / sync batch warm,base,3047.715,245.376,247.896,1272.937,2838,6,0.0
+follow,execution,nested arrays / async object warm,control,1222.917,760.541,802.625,1095.062,1170,6,3.809
+follow,execution,nested arrays / async object warm,closure,1256.4,737.562,785.25,1039.312,1183,6,8.238
+follow,execution,nested arrays / async object warm,types,1309.966,719.542,736.438,1117.416,1279,6,6.966
+follow,execution,nested arrays / async object warm,groups,1226.111,753.729,846.395,1126.542,1178,6,2.066
+follow,execution,nested arrays / async object warm,adaptive,1419.777,675.605,698.646,1021.687,1361,6,25.998
+follow,execution,nested arrays / async object warm,base,1178.563,769.729,845.084,1344.187,1141,6,0.0
+confirm,execution,deep narrow 1 / sync object warm,base,687973.18,1.355,1.375,1.896,949941,6,0.0
+confirm,execution,deep narrow 1 / sync object warm,control,684175.517,1.375,1.396,1.917,914869,6,-1.212
+confirm,execution,deep narrow 1 / sync object warm,types,697833.651,1.354,1.355,1.874,942939,6,1.764
+confirm,execution,deep narrow 1 / sync object warm,adaptive,753284.01,1.25,1.25,1.73,1034485,6,9.583
+confirm,execution,deep narrow 1 / sync object fresh plan,base,314307.435,1.959,2.083,4.605,414063,6,0.0
+confirm,execution,deep narrow 1 / sync object fresh plan,control,311081.971,1.938,2.083,4.542,410187,6,-0.136
+confirm,execution,deep narrow 1 / sync object fresh plan,types,311811.89,1.896,2.042,4.521,409625,6,-2.381
+confirm,execution,deep narrow 1 / sync object fresh plan,adaptive,331183.347,1.792,1.938,4.312,436873,6,5.545
+confirm,execution,deep narrow 1 / async batch warm,base,396667.905,1.666,1.667,3.458,520707,6,0.0
+confirm,execution,deep narrow 1 / async batch warm,control,390891.082,1.666,1.708,3.459,511256,6,-1.491
+confirm,execution,deep narrow 1 / async batch warm,types,405187.36,1.584,1.625,3.354,535378,6,2.911
+confirm,execution,deep narrow 1 / async batch warm,adaptive,434417.146,1.48,1.521,3.084,573259,6,9.741
+confirm,execution,deep narrow 18 / sync object warm,base,43991.295,22.375,22.584,31.23,57778,6,0.0
+confirm,execution,deep narrow 18 / sync object warm,control,38303.269,25.23,25.48,35.229,50472,6,-12.144
+confirm,execution,deep narrow 18 / sync object warm,types,44565.954,21.813,22.104,28.041,59643,6,4.554
+confirm,execution,deep narrow 18 / sync object warm,adaptive,41061.158,23.521,23.792,32.958,55196,6,-5.726
+confirm,execution,deep narrow 18 / sync object fresh plan,base,29340.059,26.375,26.958,76.376,37847,6,0.0
+confirm,execution,deep narrow 18 / sync object fresh plan,control,29134.657,26.396,27.0,81.146,38468,6,-0.564
+confirm,execution,deep narrow 18 / sync object fresh plan,types,29318.912,26.166,26.979,69.709,38721,6,0.986
+confirm,execution,deep narrow 18 / sync object fresh plan,adaptive,30728.054,24.604,27.958,64.937,40468,6,5.383
+confirm,execution,deep narrow 18 / async batch warm,base,26767.067,29.459,29.875,577.937,34987,6,0.0
+confirm,execution,deep narrow 18 / async batch warm,control,27003.355,29.251,29.583,562.979,35466,6,0.882
+confirm,execution,deep narrow 18 / async batch warm,types,27238.087,29.042,29.313,576.063,35959,6,1.963
+confirm,execution,deep narrow 18 / async batch warm,adaptive,28367.737,27.625,28.041,573.729,37053,6,5.711
+confirm,execution,introspection / sync object warm,base,47931.427,20.208,20.458,28.041,63538,6,0.0
+confirm,execution,introspection / sync object warm,control,50133.834,19.417,19.645,26.854,66187,6,4.355
+confirm,execution,introspection / sync object warm,types,54587.081,17.771,17.979,23.416,72589,6,14.151
+confirm,execution,introspection / sync object warm,adaptive,48092.433,20.167,20.375,28.146,63430,6,0.152
+confirm,execution,introspection / sync object fresh plan,base,31925.628,24.521,26.083,54.624,42068,6,0.0
+confirm,execution,introspection / sync object fresh plan,control,32615.844,24.291,25.375,54.271,42544,6,1.277
+confirm,execution,introspection / sync object fresh plan,types,34175.907,22.896,23.875,49.063,45101,6,7.529
+confirm,execution,introspection / sync object fresh plan,adaptive,32152.743,24.562,25.875,53.355,42308,6,-0.582
+confirm,execution,introspection / async batch warm,base,43355.536,18.48,18.853,35.125,57271,6,0.0
+confirm,execution,introspection / async batch warm,control,44179.463,18.396,18.667,34.521,58299,6,1.822
+confirm,execution,introspection / async batch warm,types,48169.607,16.875,17.084,30.75,63612,6,10.872
+confirm,execution,introspection / async batch warm,adaptive,44377.033,18.333,18.542,33.459,58006,6,1.39
+confirm,execution,few resolvers / sync object warm,base,109946.36,8.73,8.876,12.229,143793,6,0.0
+confirm,execution,few resolvers / sync object warm,control,108200.684,8.917,9.042,12.354,142895,6,-0.542
+confirm,execution,few resolvers / sync object warm,types,121858.706,7.875,8.021,10.813,159882,6,11.347
+confirm,execution,few resolvers / sync object warm,adaptive,108738.393,8.896,9.042,12.104,140715,6,-2.28
+confirm,execution,few resolvers / sync object fresh plan,base,59989.076,12.875,13.229,27.042,78485,6,0.0
+confirm,execution,few resolvers / sync object fresh plan,control,59241.772,12.854,13.23,27.167,78921,6,0.838
+confirm,execution,few resolvers / sync object fresh plan,types,62489.532,12.083,12.417,26.083,81561,6,3.488
+confirm,execution,few resolvers / sync object fresh plan,adaptive,59016.231,12.916,13.271,27.313,77655,6,-1.23
+confirm,execution,few resolvers / async batch warm,base,83207.435,9.708,9.875,18.167,108299,6,0.0
+confirm,execution,few resolvers / async batch warm,control,83506.829,9.625,9.812,17.875,110693,6,-0.114
+confirm,execution,few resolvers / async batch warm,types,89199.934,8.875,9.042,16.917,118396,6,8.368
+confirm,execution,few resolvers / async batch warm,adaptive,82052.571,9.667,9.875,17.959,106466,6,-2.021
+confirm,execution,flat 1 / sync object warm,base,559712.533,1.688,1.75,2.25,724056,6,0.0
+confirm,execution,flat 1 / sync object warm,control,483345.025,1.958,2.02,2.687,633397,6,-13.497
+confirm,execution,flat 1 / sync object warm,types,572865.986,1.646,1.729,2.209,739776,6,2.817
+confirm,execution,flat 1 / sync object warm,adaptive,535361.854,1.75,1.792,2.458,701290,6,-6.538
+confirm,execution,flat 1 / sync object fresh plan,base,268842.034,2.417,2.625,5.729,353728,6,0.0
+confirm,execution,flat 1 / sync object fresh plan,control,264287.759,2.417,2.541,5.77,350878,6,-0.764
+confirm,execution,flat 1 / sync object fresh plan,types,267191.405,2.396,2.5,5.792,354671,6,-0.174
+confirm,execution,flat 1 / sync object fresh plan,adaptive,281761.557,2.291,2.562,5.272,371448,6,4.736
+confirm,execution,flat 1 / async batch warm,base,292222.981,2.292,2.375,4.896,387192,6,0.0
+confirm,execution,flat 1 / async batch warm,control,300916.102,2.271,2.313,4.687,392962,6,2.287
+confirm,execution,flat 1 / async batch warm,types,303273.727,2.23,2.271,4.562,397325,6,2.061
+confirm,execution,flat 1 / async batch warm,adaptive,321613.416,2.125,2.167,4.188,419100,6,9.573
+confirm,execution,flat 1000 / sync object warm,base,1290.447,740.896,797.167,968.792,1873,6,0.0
+confirm,execution,flat 1000 / sync object warm,control,1653.867,589.23,770.958,953.542,2271,6,30.288
+confirm,execution,flat 1000 / sync object warm,types,1380.786,689.854,713.791,937.416,1812,6,7.318
+confirm,execution,flat 1000 / sync object warm,adaptive,1272.918,755.333,783.709,956.375,2105,6,0.365
+confirm,execution,flat 1000 / sync object fresh plan,base,1260.697,757.479,796.979,958.584,1664,6,0.0
+confirm,execution,flat 1000 / sync object fresh plan,control,1258.962,758.354,797.375,969.583,1666,6,-0.125
+confirm,execution,flat 1000 / sync object fresh plan,types,1624.523,529.271,694.584,870.541,2468,6,28.21
+confirm,execution,flat 1000 / sync object fresh plan,adaptive,1726.381,593.396,620.875,799.104,2295,6,36.135
+confirm,execution,flat 1000 / async batch warm,base,2989.475,239.354,243.501,1337.084,3951,6,0.0
+confirm,execution,flat 1000 / async batch warm,control,2914.02,243.98,254.084,1345.854,3898,6,-0.932
+confirm,execution,flat 1000 / async batch warm,types,3697.296,184.458,186.416,1414.271,4850,6,23.992
+confirm,execution,flat 1000 / async batch warm,adaptive,2939.43,246.792,249.938,1360.833,3846,6,-0.768
+confirm,execution,flat 10000 / sync object warm,base,163.163,5347.021,7080.209,9482.604,212,6,0.0
+confirm,execution,flat 10000 / sync object warm,control,158.081,5477.062,7099.666,8986.583,208,6,1.976
+confirm,execution,flat 10000 / sync object warm,types,185.694,4492.5,6242.438,8518.02,227,6,8.09
+confirm,execution,flat 10000 / sync object warm,adaptive,162.659,5426.209,5985.187,9275.146,215,6,-2.479
+confirm,execution,flat 10000 / sync object fresh plan,base,154.771,5515.041,7592.396,9872.959,206,6,0.0
+confirm,execution,flat 10000 / sync object fresh plan,control,156.044,5296.271,7574.938,9531.834,203,6,1.059
+confirm,execution,flat 10000 / sync object fresh plan,types,195.283,4539.376,4788.687,8905.042,257,6,23.805
+confirm,execution,flat 10000 / sync object fresh plan,adaptive,146.302,5580.771,8655.751,9568.646,194,6,-9.072
+confirm,execution,flat 10000 / async batch warm,base,287.004,3431.5,3531.708,6219.125,379,6,0.0
+confirm,execution,flat 10000 / async batch warm,control,290.52,3401.896,3482.958,5955.875,387,6,2.738
+confirm,execution,flat 10000 / async batch warm,types,353.288,2653.021,3192.188,6212.166,469,6,23.609
+confirm,execution,flat 10000 / async batch warm,adaptive,276.754,3471.771,3581.895,6809.167,370,6,-0.122
+confirm,execution,nested arrays / sync object warm,base,1886.962,447.209,621.646,1015.583,2441,6,0.0
+confirm,execution,nested arrays / sync object warm,control,1940.076,395.355,538.313,1041.0,2555,6,3.43
+confirm,execution,nested arrays / sync object warm,types,1928.416,466.333,578.479,1136.624,2640,6,13.161
+confirm,execution,nested arrays / sync object warm,adaptive,1880.586,429.313,623.312,1109.042,2543,6,11.003
+confirm,execution,nested arrays / sync object fresh plan,base,1966.236,408.48,617.125,1062.145,2548,6,0.0
+confirm,execution,nested arrays / sync object fresh plan,control,1951.367,393.187,618.709,1047.25,2544,6,0.377
+confirm,execution,nested arrays / sync object fresh plan,types,2143.63,353.542,578.895,1073.229,2812,6,10.068
+confirm,execution,nested arrays / sync object fresh plan,adaptive,1789.789,427.209,630.979,1080.52,2375,6,-7.875
+confirm,execution,nested arrays / async batch warm,base,3274.931,245.209,248.334,1113.375,4331,6,0.0
+confirm,execution,nested arrays / async batch warm,control,3307.517,244.812,247.958,1109.271,4352,6,0.737
+confirm,execution,nested arrays / async batch warm,types,3717.328,213.187,215.458,1352.896,4905,6,13.292
+confirm,execution,nested arrays / async batch warm,adaptive,3269.308,247.25,251.104,1156.729,4314,6,-0.486
+cold-types,execution,flat 1 / sync object fresh plan,base,224585.201,2.771,3.125,6.875,172485,6,0.0
+cold-types,execution,flat 1 / sync object fresh plan,control,227330.807,2.854,3.146,6.604,171358,6,0.925
+cold-types,execution,flat 1 / sync object fresh plan,types,201018.293,3.25,3.438,7.5,146668,6,-17.143
+cold-types,execution,flat 1 / async object fresh plan,base,217440.004,3.25,3.52,7.208,165139,6,0.0
+cold-types,execution,flat 1 / async object fresh plan,control,218324.059,3.25,3.521,7.416,160274,6,-1.696
+cold-types,execution,flat 1 / async object fresh plan,types,189467.261,3.625,3.876,8.375,140586,6,-13.954
+cold-types,execution,flat 1000 / sync object fresh plan,base,2007.333,472.354,476.958,665.729,1494,6,0.0
+cold-types,execution,flat 1000 / sync object fresh plan,control,1192.534,798.188,814.312,1007.979,892,6,-40.436
+cold-types,execution,flat 1000 / sync object fresh plan,types,1286.883,737.708,759.791,967.791,941,6,-36.367
+cold-types,execution,flat 1000 / async object fresh plan,base,1171.685,823.375,929.125,1114.459,888,6,0.0
+cold-types,execution,flat 1000 / async object fresh plan,control,930.478,1001.625,1199.292,1291.354,812,6,-19.386
+cold-types,execution,flat 1000 / async object fresh plan,types,979.294,943.479,1151.583,1242.5,844,6,-2.225
+cold-types,execution,deep narrow 18 / sync object fresh plan,base,26747.908,31.208,33.0,94.229,19985,6,0.0
+cold-types,execution,deep narrow 18 / sync object fresh plan,control,25776.942,33.709,34.125,96.855,19387,6,-2.593
+cold-types,execution,deep narrow 18 / sync object fresh plan,types,26924.416,30.771,33.875,97.209,19988,6,0.099
+cold-types,execution,deep narrow 18 / async object fresh plan,base,23498.251,36.625,39.25,443.0,17820,6,0.0
+cold-types,execution,deep narrow 18 / async object fresh plan,control,23288.443,38.417,39.0,444.833,17685,6,0.518
+cold-types,execution,deep narrow 18 / async object fresh plan,types,23230.265,38.417,39.146,463.624,17491,6,-0.134
+cold-types,execution,introspection / sync object fresh plan,base,31966.506,25.437,26.437,54.749,23816,6,0.0
+cold-types,execution,introspection / sync object fresh plan,control,31494.746,25.771,26.499,54.229,23354,6,-1.758
+cold-types,execution,introspection / sync object fresh plan,types,30240.279,25.709,26.729,61.563,22419,6,-5.585
+cold-types,execution,introspection / async object fresh plan,base,30779.884,26.812,27.522,64.354,22807,6,0.0
+cold-types,execution,introspection / async object fresh plan,control,30991.332,26.188,27.562,60.813,23148,6,1.097
+cold-types,execution,introspection / async object fresh plan,types,29591.961,26.375,28.02,61.854,22139,6,-3.856
+cold-types,execution,few resolvers / sync object fresh plan,base,58234.39,13.166,13.562,26.396,43697,6,0.0
+cold-types,execution,few resolvers / sync object fresh plan,control,57882.933,13.146,13.521,27.062,43994,6,0.071
+cold-types,execution,few resolvers / sync object fresh plan,types,55117.016,13.459,13.854,29.271,41128,6,-4.439
+cold-types,execution,few resolvers / async object fresh plan,base,55906.556,14.104,14.396,28.583,42132,6,0.0
+cold-types,execution,few resolvers / async object fresh plan,control,56480.821,13.917,14.292,28.167,42312,6,1.839
+cold-types,execution,few resolvers / async object fresh plan,types,52428.926,14.23,14.646,31.104,38721,6,-6.167
+cold-types,execution,nested arrays / sync object fresh plan,base,1497.345,632.333,649.667,883.749,1127,6,0.0
+cold-types,execution,nested arrays / sync object fresh plan,control,1523.073,621.021,627.791,849.688,1347,6,-0.026
+cold-types,execution,nested arrays / sync object fresh plan,types,1596.31,589.355,600.521,817.208,1472,6,7.634
+cold-types,execution,nested arrays / async object fresh plan,base,1463.071,660.438,701.375,901.77,1094,6,0.0
+cold-types,execution,nested arrays / async object fresh plan,control,1231.246,767.584,801.083,1004.792,980,6,-14.054
+cold-types,execution,nested arrays / async object fresh plan,types,1258.387,743.938,777.146,1006.167,1092,6,-10.071
+full,execution,flat 1 / sync object warm,adaptive,528266.764,1.583,1.75,2.416,93257,3,25.996
+full,execution,flat 1 / sync object warm,base,418145.805,2.084,2.125,2.958,81126,3,0.0
+full,execution,flat 1 / sync object warm,control,447145.818,2.125,2.125,2.958,84832,3,6.648
+full,execution,flat 1 / sync object warm,types,453139.903,2.042,2.125,2.875,88734,3,9.003
+full,execution,flat 1 / sync batch warm,adaptive,184013.026,1.917,2.0,3.916,46793,3,-43.265
+full,execution,flat 1 / sync batch warm,base,324337.005,2.083,2.084,2.709,54732,3,0.0
+full,execution,flat 1 / sync batch warm,control,331159.6,2.042,2.084,2.625,59207,3,2.147
+full,execution,flat 1 / sync batch warm,types,335644.863,2.0,2.083,2.583,65521,3,2.578
+full,execution,flat 1 / async object warm,adaptive,471158.967,1.916,1.917,2.334,92024,3,28.965
+full,execution,flat 1 / async object warm,base,364322.612,2.458,2.5,3.459,71348,3,0.0
+full,execution,flat 1 / async object warm,control,386105.714,2.417,2.458,2.833,75271,3,5.979
+full,execution,flat 1 / async object warm,types,384851.668,2.375,2.417,2.792,74696,3,6.001
+full,execution,flat 1 / async batch warm,adaptive,251058.861,2.292,2.5,5.667,50931,3,-11.164
+full,execution,flat 1 / async batch warm,base,282609.589,2.417,2.5,3.417,55232,3,0.0
+full,execution,flat 1 / async batch warm,control,272261.392,2.458,2.5,3.5,53057,3,-4.073
+full,execution,flat 1 / async batch warm,types,240736.302,2.458,2.708,4.583,47166,3,-14.88
+full,execution,flat 10 / sync object warm,adaptive,136898.149,6.167,6.292,8.875,26249,3,54.971
+full,execution,flat 10 / sync object warm,base,86746.785,10.083,10.875,14.042,16908,3,0.0
+full,execution,flat 10 / sync object warm,control,93562.034,9.917,10.083,11.625,17873,3,2.783
+full,execution,flat 10 / sync object warm,types,100799.871,9.084,9.292,10.833,19293,3,11.037
+full,execution,flat 10 / sync batch warm,adaptive,134256.117,4.583,4.666,8.167,27433,3,12.184
+full,execution,flat 10 / sync batch warm,base,129161.614,4.667,4.791,8.458,26124,3,0.0
+full,execution,flat 10 / sync batch warm,control,153870.217,4.666,4.75,6.5,29535,3,20.175
+full,execution,flat 10 / sync batch warm,types,174720.166,4.0,4.083,5.292,33522,3,36.942
+full,execution,flat 10 / async object warm,adaptive,106596.789,8.417,8.542,9.209,20796,3,42.096
+full,execution,flat 10 / async object warm,base,75017.448,12.125,12.292,14.167,14588,3,0.0
+full,execution,flat 10 / async object warm,control,76467.56,12.041,12.208,17.083,15019,3,1.933
+full,execution,flat 10 / async object warm,types,82177.873,11.375,11.542,13.25,16039,3,9.167
+full,execution,flat 10 / async batch warm,adaptive,141993.265,5.0,5.125,8.0,27109,3,1.216
+full,execution,flat 10 / async batch warm,base,139660.733,5.125,5.208,7.125,27332,3,0.0
+full,execution,flat 10 / async batch warm,control,143089.924,5.042,5.166,6.583,26831,3,2.455
+full,execution,flat 10 / async batch warm,types,158965.154,4.416,4.5,5.75,30942,3,14.605
+full,execution,flat 100 / sync object warm,adaptive,10427.928,85.458,86.292,442.0,2050,3,-39.428
+full,execution,flat 100 / sync object warm,base,17318.126,50.208,50.75,483.5,3388,3,0.0
+full,execution,flat 100 / sync object warm,control,11125.076,84.666,85.042,290.916,2175,3,-35.821
+full,execution,flat 100 / sync object warm,types,12203.588,76.917,77.333,286.791,2358,3,-29.266
+full,execution,flat 100 / sync batch warm,adaptive,24255.381,30.5,30.791,92.5,4536,3,-1.75
+full,execution,flat 100 / sync batch warm,base,24687.494,30.458,30.708,65.709,4809,3,0.0
+full,execution,flat 100 / sync batch warm,control,24143.91,30.625,30.917,58.708,4449,3,-0.648
+full,execution,flat 100 / sync batch warm,types,28931.878,23.833,24.125,50.75,5461,3,17.067
+full,execution,flat 100 / async object warm,adaptive,12011.596,71.542,72.083,538.333,2371,3,46.245
+full,execution,flat 100 / async object warm,base,8344.01,104.708,105.459,525.916,1614,3,0.0
+full,execution,flat 100 / async object warm,control,8802.564,104.75,105.416,365.208,1716,3,6.309
+full,execution,flat 100 / async object warm,types,9109.539,98.667,100.125,390.333,1782,3,10.867
+full,execution,flat 100 / async batch warm,adaptive,23701.645,31.458,31.792,63.5,4384,3,1.206
+full,execution,flat 100 / async batch warm,base,24118.33,31.166,31.458,57.416,4671,3,0.0
+full,execution,flat 100 / async batch warm,control,19921.442,31.833,35.75,823.334,4039,3,-17.401
+full,execution,flat 100 / async batch warm,types,28503.161,24.458,24.792,50.792,5497,3,18.987
+full,execution,flat 1000 / sync object warm,adaptive,1796.011,480.0,503.542,1091.75,351,3,69.319
+full,execution,flat 1000 / sync object warm,base,1060.727,834.375,849.875,1379.542,208,3,0.0
+full,execution,flat 1000 / sync object warm,control,1107.227,833.625,846.583,1182.0,217,3,4.644
+full,execution,flat 1000 / sync object warm,types,1180.568,757.208,893.0,1304.083,233,3,11.349
+full,execution,flat 1000 / sync batch warm,adaptive,2623.927,280.209,286.708,1300.375,514,3,-1.968
+full,execution,flat 1000 / sync batch warm,base,2676.602,278.958,281.666,1275.125,525,3,0.0
+full,execution,flat 1000 / sync batch warm,control,2593.012,278.5,282.458,1452.208,466,3,-3.142
+full,execution,flat 1000 / sync batch warm,types,2735.551,215.667,217.625,1409.25,549,3,1.369
+full,execution,flat 1000 / async object warm,adaptive,1119.292,750.875,762.459,1436.083,212,3,37.945
+full,execution,flat 1000 / async object warm,base,843.519,1045.333,1407.917,1524.292,165,3,0.0
+full,execution,flat 1000 / async object warm,control,845.475,1046.0,1425.917,1569.958,195,3,0.232
+full,execution,flat 1000 / async object warm,types,787.708,1099.5,1540.458,1822.0,163,3,-2.92
+full,execution,flat 1000 / async batch warm,adaptive,2652.893,283.709,287.875,1306.458,511,3,4.127
+full,execution,flat 1000 / async batch warm,base,2547.751,284.167,290.75,1322.625,485,3,0.0
+full,execution,flat 1000 / async batch warm,control,2549.23,284.333,291.958,1402.416,501,3,0.784
+full,execution,flat 1000 / async batch warm,types,2792.778,217.25,245.75,2197.041,565,3,8.488
+full,execution,flat 10000 / sync object warm,adaptive,104.373,9585.667,9624.292,9773.291,26,3,-11.256
+full,execution,flat 10000 / sync object warm,base,113.524,6725.083,7005.75,10012.125,27,3,0.0
+full,execution,flat 10000 / sync object warm,control,100.95,9906.042,10032.291,10094.334,21,3,-10.86
+full,execution,flat 10000 / sync object warm,types,110.547,8909.125,8978.083,9167.375,23,3,-0.792
+full,execution,flat 10000 / sync batch warm,adaptive,261.195,3773.541,3879.583,3969.0,48,3,16.974
+full,execution,flat 10000 / sync batch warm,base,224.47,3787.75,4000.167,4260.167,48,3,0.0
+full,execution,flat 10000 / sync batch warm,control,263.889,3747.709,3795.75,3967.5,51,3,0.954
+full,execution,flat 10000 / sync batch warm,types,318.671,3198.042,3283.75,3751.0,64,3,41.966
+full,execution,flat 10000 / async object warm,adaptive,66.181,15130.125,15364.667,15364.667,16,3,11.545
+full,execution,flat 10000 / async object warm,base,60.324,15323.375,16028.542,16028.542,14,3,0.0
+full,execution,flat 10000 / async object warm,control,62.643,15728.833,16521.25,16521.25,15,3,3.845
+full,execution,flat 10000 / async object warm,types,68.75,14516.083,14578.666,14578.666,15,3,13.968
+full,execution,flat 10000 / async batch warm,adaptive,255.505,3894.375,3979.916,4320.708,48,3,-0.412
+full,execution,flat 10000 / async batch warm,base,255.587,3872.0,4014.041,4172.791,51,3,0.0
+full,execution,flat 10000 / async batch warm,control,229.04,3863.5,4024.125,6227.125,47,3,-9.987
+full,execution,flat 10000 / async batch warm,types,313.153,3239.416,3300.833,3777.625,62,3,22.057
+full,execution,tree in list 1x10 / sync object warm,adaptive,217513.874,3.916,3.958,4.375,42416,3,49.646
+full,execution,tree in list 1x10 / sync object warm,base,144918.484,5.833,5.917,8.333,28318,3,0.0
+full,execution,tree in list 1x10 / sync object warm,control,161198.45,5.75,5.833,6.333,31370,3,10.876
+full,execution,tree in list 1x10 / sync object warm,types,173451.865,5.25,5.333,6.667,33809,3,19.309
+full,execution,tree in list 1x10 / sync batch warm,adaptive,183202.996,3.125,3.167,5.625,36848,3,-13.864
+full,execution,tree in list 1x10 / sync batch warm,base,212690.275,3.208,3.25,4.125,40931,3,0.0
+full,execution,tree in list 1x10 / sync batch warm,control,200773.57,3.208,3.292,4.625,38632,3,-7.151
+full,execution,tree in list 1x10 / sync batch warm,types,221360.434,2.709,2.792,3.959,44298,3,2.37
+full,execution,tree in list 1x10 / async object warm,adaptive,157625.214,5.25,5.375,7.417,29272,3,33.679
+full,execution,tree in list 1x10 / async object warm,base,124659.621,7.042,7.208,9.833,23865,3,0.0
+full,execution,tree in list 1x10 / async object warm,control,129661.457,7.0,7.125,9.834,25372,3,6.363
+full,execution,tree in list 1x10 / async object warm,types,135602.521,6.5,6.791,9.375,26667,3,12.959
+full,execution,tree in list 1x10 / async batch warm,adaptive,192839.479,3.5,3.542,6.042,35592,3,2.764
+full,execution,tree in list 1x10 / async batch warm,base,190001.908,3.542,3.625,4.375,36323,3,0.0
+full,execution,tree in list 1x10 / async batch warm,control,194393.565,3.5,3.583,4.5,36025,3,2.716
+full,execution,tree in list 1x10 / async batch warm,types,210256.014,3.042,3.167,4.5,41059,3,10.762
+full,execution,tree in list 1x100 / sync object warm,adaptive,18515.801,46.959,47.25,515.375,3627,3,-32.154
+full,execution,tree in list 1x100 / sync object warm,base,27290.768,29.625,29.917,44.125,5330,3,0.0
+full,execution,tree in list 1x100 / sync object warm,control,19764.138,46.541,46.875,263.125,3860,3,-26.033
+full,execution,tree in list 1x100 / sync object warm,types,22321.746,41.583,41.833,282.0,4356,3,-18.005
+full,execution,tree in list 1x100 / sync batch warm,adaptive,34375.779,19.791,20.042,27.958,6573,3,1.68
+full,execution,tree in list 1x100 / sync batch warm,base,30429.267,19.959,20.167,29.791,6270,3,0.0
+full,execution,tree in list 1x100 / sync batch warm,control,30148.744,19.916,20.167,37.375,6015,3,-0.35
+full,execution,tree in list 1x100 / sync batch warm,types,43023.819,15.25,15.542,23.708,7776,3,42.206
+full,execution,tree in list 1x100 / async object warm,adaptive,20722.234,39.958,40.375,528.083,4070,3,35.702
+full,execution,tree in list 1x100 / async object warm,base,15270.384,57.375,57.792,478.334,2971,3,0.0
+full,execution,tree in list 1x100 / async object warm,control,16057.74,57.292,57.708,326.916,3139,3,5.307
+full,execution,tree in list 1x100 / async object warm,types,17021.702,52.834,53.334,312.25,3340,3,13.082
+full,execution,tree in list 1x100 / async batch warm,adaptive,34704.978,20.375,20.625,32.334,6723,3,-0.144
+full,execution,tree in list 1x100 / async batch warm,base,34790.054,20.375,20.625,30.0,6768,3,0.0
+full,execution,tree in list 1x100 / async batch warm,control,33219.869,20.459,20.791,35.875,6312,3,-3.634
+full,execution,tree in list 1x100 / async batch warm,types,35423.844,15.959,17.834,58.167,7230,3,1.822
+full,execution,tree in list 6x10 / sync object warm,adaptive,28326.513,30.459,30.709,40.334,4849,3,57.801
+full,execution,tree in list 6x10 / sync object warm,base,17995.04,49.458,49.875,455.916,4116,3,0.0
+full,execution,tree in list 6x10 / sync object warm,control,18869.762,50.042,50.292,273.709,3651,3,4.861
+full,execution,tree in list 6x10 / sync object warm,types,19260.353,47.417,47.833,285.875,3793,3,5.979
+full,execution,tree in list 6x10 / sync batch warm,adaptive,35029.557,21.625,21.833,29.416,6813,3,1.879
+full,execution,tree in list 6x10 / sync batch warm,base,33983.148,21.75,22.041,37.5,6427,3,0.0
+full,execution,tree in list 6x10 / sync batch warm,control,34119.009,21.833,22.042,32.084,6712,3,3.234
+full,execution,tree in list 6x10 / sync batch warm,types,30202.387,19.125,19.417,34.834,6384,3,-13.876
+full,execution,tree in list 6x10 / async object warm,adaptive,19658.816,43.459,43.792,478.25,3874,3,46.112
+full,execution,tree in list 6x10 / async object warm,base,13713.917,63.208,63.542,542.666,2667,3,0.0
+full,execution,tree in list 6x10 / async object warm,control,14496.337,63.209,63.583,352.042,2818,3,5.405
+full,execution,tree in list 6x10 / async object warm,types,15204.06,60.708,60.958,308.916,2978,3,10.866
+full,execution,tree in list 6x10 / async batch warm,adaptive,32886.447,23.542,23.792,36.209,6408,3,1.255
+full,execution,tree in list 6x10 / async batch warm,base,32345.324,23.417,23.667,37.75,6342,3,0.0
+full,execution,tree in list 6x10 / async batch warm,control,32274.358,23.708,23.959,39.625,6032,3,-1.648
+full,execution,tree in list 6x10 / async batch warm,types,34589.867,21.042,21.458,36.292,6497,3,6.939
+full,execution,tree in list 6x100 / sync object warm,adaptive,1917.07,459.458,465.417,939.709,461,3,-41.916
+full,execution,tree in list 6x100 / sync object warm,base,3235.4,264.792,269.958,874.0,596,3,0.0
+full,execution,tree in list 6x100 / sync object warm,control,2025.537,456.542,462.125,761.958,396,3,-38.222
+full,execution,tree in list 6x100 / sync object warm,types,2163.52,430.167,433.083,708.5,423,3,-34.297
+full,execution,tree in list 6x100 / sync batch warm,adaptive,4842.113,151.875,153.333,1315.583,866,3,22.036
+full,execution,tree in list 6x100 / sync batch warm,base,3967.781,150.375,154.375,1285.375,794,3,0.0
+full,execution,tree in list 6x100 / sync batch warm,control,4919.518,151.208,153.75,1271.917,946,3,13.086
+full,execution,tree in list 6x100 / sync batch warm,types,5211.933,125.875,128.125,1327.5,1059,3,31.356
+full,execution,tree in list 6x100 / async object warm,adaptive,2271.479,384.666,387.917,868.458,444,3,49.86
+full,execution,tree in list 6x100 / async object warm,base,1516.667,576.583,581.875,1073.625,297,3,0.0
+full,execution,tree in list 6x100 / async object warm,control,1575.83,576.708,589.291,918.209,310,3,3.857
+full,execution,tree in list 6x100 / async object warm,types,1671.129,550.625,556.375,878.208,328,3,9.489
+full,execution,tree in list 6x100 / async batch warm,adaptive,4351.545,155.084,161.875,1641.041,871,3,-9.202
+full,execution,tree in list 6x100 / async batch warm,base,4886.144,153.625,154.667,1191.041,956,3,0.0
+full,execution,tree in list 6x100 / async batch warm,control,4929.329,153.625,154.666,1217.25,913,3,-0.381
+full,execution,tree in list 6x100 / async batch warm,types,5676.428,126.25,126.959,1214.917,1116,3,16.174
+full,execution,tree in list 18x10 / sync object warm,adaptive,4933.639,172.25,178.625,886.583,1153,3,-38.388
+full,execution,tree in list 18x10 / sync object warm,base,8007.567,107.291,108.625,844.666,1423,3,0.0
+full,execution,tree in list 18x10 / sync object warm,control,5670.493,168.334,169.083,382.833,1067,3,-28.87
+full,execution,tree in list 18x10 / sync object warm,types,5824.892,159.583,160.5,390.958,1121,3,-26.255
+full,execution,tree in list 18x10 / sync batch warm,adaptive,9782.715,76.583,80.125,1050.584,1761,3,-5.688
+full,execution,tree in list 18x10 / sync batch warm,base,9930.937,76.834,79.875,1055.958,1880,3,0.0
+full,execution,tree in list 18x10 / sync batch warm,control,10129.559,76.75,78.084,1010.958,1980,3,2.0
+full,execution,tree in list 18x10 / sync batch warm,types,11506.18,68.125,68.75,1011.208,2150,3,15.862
+full,execution,tree in list 18x10 / async object warm,adaptive,5898.614,144.208,144.792,822.583,1149,3,39.794
+full,execution,tree in list 18x10 / async object warm,base,4219.49,208.125,209.834,715.042,823,3,0.0
+full,execution,tree in list 18x10 / async object warm,control,4559.174,207.958,208.792,391.042,887,3,7.197
+full,execution,tree in list 18x10 / async object warm,types,4562.889,200.791,201.875,493.958,906,3,9.697
+full,execution,tree in list 18x10 / async batch warm,adaptive,9729.998,81.833,82.375,965.958,1835,3,2.282
+full,execution,tree in list 18x10 / async batch warm,base,9654.279,81.5,82.083,996.791,1818,3,0.0
+full,execution,tree in list 18x10 / async batch warm,control,9746.467,81.833,82.625,960.375,1905,3,0.024
+full,execution,tree in list 18x10 / async batch warm,types,10491.602,73.584,74.333,979.208,2011,3,8.673
+full,execution,tree in list 18x100 / sync object warm,adaptive,885.424,964.042,986.583,1806.708,175,3,64.518
+full,execution,tree in list 18x100 / sync object warm,base,538.191,1592.0,2302.916,2408.0,105,3,0.0
+full,execution,tree in list 18x100 / sync object warm,control,575.859,1586.208,1934.708,2029.833,114,3,6.907
+full,execution,tree in list 18x100 / sync object warm,types,614.684,1492.208,1821.208,1937.458,121,3,14.77
+full,execution,tree in list 18x100 / sync batch warm,adaptive,1129.409,595.25,606.917,2280.291,233,3,-15.357
+full,execution,tree in list 18x100 / sync batch warm,base,1352.754,590.125,598.375,1742.417,265,3,0.0
+full,execution,tree in list 18x100 / sync batch warm,control,1375.153,588.291,597.292,1699.167,268,3,1.266
+full,execution,tree in list 18x100 / sync batch warm,types,1516.616,508.5,527.875,1703.792,276,3,11.268
+full,execution,tree in list 18x100 / async object warm,adaptive,608.932,1395.375,2038.458,2162.458,116,3,39.879
+full,execution,tree in list 18x100 / async object warm,base,430.63,2525.917,2595.917,2685.167,85,3,0.0
+full,execution,tree in list 18x100 / async object warm,control,448.601,2292.333,2395.375,2582.917,89,3,5.368
+full,execution,tree in list 18x100 / async object warm,types,470.804,2154.791,2300.167,2398.291,94,3,10.412
+full,execution,tree in list 18x100 / async batch warm,adaptive,1318.238,600.292,607.25,1778.208,260,3,1.32
+full,execution,tree in list 18x100 / async batch warm,base,1301.068,599.834,651.375,1792.792,255,3,0.0
+full,execution,tree in list 18x100 / async batch warm,control,1256.332,603.584,627.042,1906.667,247,3,-3.438
+full,execution,tree in list 18x100 / async batch warm,types,1506.137,516.084,526.208,1757.666,280,3,15.762
+full,execution,lazy list 1000 / sync object warm,adaptive,2159.512,375.791,387.958,1130.0,412,3,39.802
+full,execution,lazy list 1000 / sync object warm,base,1544.694,552.792,571.75,1312.708,305,3,0.0
+full,execution,lazy list 1000 / sync object warm,control,1613.081,556.5,581.083,956.041,319,3,5.926
+full,execution,lazy list 1000 / sync object warm,types,1799.537,499.375,506.084,898.25,353,3,18.17
+full,execution,lazy list 1000 / sync batch warm,adaptive,2397.255,260.834,283.917,1411.0,482,3,-15.664
+full,execution,lazy list 1000 / sync batch warm,base,2842.495,256.084,263.042,1276.042,556,3,0.0
+full,execution,lazy list 1000 / sync batch warm,control,2853.634,258.041,261.75,1250.792,517,3,0.938
+full,execution,lazy list 1000 / sync batch warm,types,3337.026,207.709,210.25,1281.583,657,3,17.204
+full,execution,lazy list 1000 / async object warm,adaptive,2271.705,365.25,372.375,1059.958,435,3,43.058
+full,execution,lazy list 1000 / async object warm,base,1528.754,549.583,605.959,1206.75,300,3,0.0
+full,execution,lazy list 1000 / async object warm,control,1640.547,548.083,573.791,939.042,320,3,7.313
+full,execution,lazy list 1000 / async object warm,types,1829.344,496.0,506.167,892.875,358,3,20.948
+full,execution,lazy list 1000 / async batch warm,adaptive,2385.295,267.875,302.333,1683.959,484,3,-14.737
+full,execution,lazy list 1000 / async batch warm,base,2755.488,262.333,274.417,1371.584,535,3,0.0
+full,execution,lazy list 1000 / async batch warm,control,2790.256,261.875,280.417,1296.25,545,3,1.262
+full,execution,lazy list 1000 / async batch warm,types,2872.509,231.125,237.167,1720.458,560,3,6.584
+full,execution,deep narrow 1 / sync object warm,adaptive,795825.664,1.125,1.167,1.417,155041,3,30.255
+full,execution,deep narrow 1 / sync object warm,base,618547.587,1.458,1.459,2.083,120384,3,0.0
+full,execution,deep narrow 1 / sync object warm,control,621620.412,1.459,1.5,1.792,120938,3,1.742
+full,execution,deep narrow 1 / sync object warm,types,637041.254,1.417,1.458,1.75,124294,3,2.927
+full,execution,deep narrow 1 / sync batch warm,adaptive,473288.055,1.333,1.375,1.958,92329,3,10.193
+full,execution,deep narrow 1 / sync batch warm,base,429506.835,1.458,1.5,2.125,84281,3,0.0
+full,execution,deep narrow 1 / sync batch warm,control,373475.722,1.458,1.5,3.0,80441,3,-14.925
+full,execution,deep narrow 1 / sync batch warm,types,425856.074,1.458,1.5,2.083,83538,3,-2.993
+full,execution,deep narrow 1 / async object warm,adaptive,655275.663,1.375,1.416,1.792,128546,3,23.265
+full,execution,deep narrow 1 / async object warm,base,532941.548,1.709,1.75,2.125,103707,3,0.0
+full,execution,deep narrow 1 / async object warm,control,532507.348,1.708,1.75,2.125,103219,3,0.418
+full,execution,deep narrow 1 / async object warm,types,519878.647,1.708,1.75,2.459,102023,3,-1.766
+full,execution,deep narrow 1 / async batch warm,adaptive,409276.566,1.583,1.625,3.292,75700,3,10.322
+full,execution,deep narrow 1 / async batch warm,base,373333.671,1.75,1.791,2.25,72152,3,0.0
+full,execution,deep narrow 1 / async batch warm,control,368368.062,1.75,1.833,2.584,67856,3,-2.237
+full,execution,deep narrow 1 / async batch warm,types,373227.812,1.708,1.75,2.416,73279,3,-1.139
+full,execution,deep narrow 2 / sync object warm,adaptive,434424.36,2.041,2.042,2.459,79846,3,31.658
+full,execution,deep narrow 2 / sync object warm,base,329963.946,2.75,2.792,3.25,64163,3,0.0
+full,execution,deep narrow 2 / sync object warm,control,309635.836,2.791,2.833,4.041,64339,3,-3.431
+full,execution,deep narrow 2 / sync object warm,types,321497.592,2.75,2.792,3.958,62798,3,-3.051
+full,execution,deep narrow 2 / sync batch warm,adaptive,271198.786,2.542,2.584,3.167,53028,3,7.765
+full,execution,deep narrow 2 / sync batch warm,base,248753.596,2.75,2.792,3.709,45789,3,0.0
+full,execution,deep narrow 2 / sync batch warm,control,249453.544,2.75,2.833,3.541,47865,3,1.06
+full,execution,deep narrow 2 / sync batch warm,types,192691.567,2.75,2.833,5.583,40570,3,-23.431
+full,execution,deep narrow 2 / async object warm,adaptive,349718.595,2.542,2.583,3.042,67871,3,30.21
+full,execution,deep narrow 2 / async object warm,base,268579.45,3.333,3.375,3.875,51891,3,0.0
+full,execution,deep narrow 2 / async object warm,control,265402.625,3.333,3.375,4.834,51541,3,-0.452
+full,execution,deep narrow 2 / async object warm,types,265868.743,3.333,3.417,4.708,52023,3,0.401
+full,execution,deep narrow 2 / async batch warm,adaptive,224898.465,3.084,3.167,4.25,43398,3,9.011
+full,execution,deep narrow 2 / async batch warm,base,206307.426,3.375,3.458,4.833,39759,3,0.0
+full,execution,deep narrow 2 / async batch warm,control,208526.378,3.417,3.5,4.167,36570,3,-0.031
+full,execution,deep narrow 2 / async batch warm,types,200994.202,3.333,3.5,5.458,38270,3,2.552
+full,execution,deep narrow 3 / sync object warm,adaptive,311461.337,3.0,3.0,3.417,60712,3,44.436
+full,execution,deep narrow 3 / sync object warm,base,218627.964,4.209,4.292,6.042,42492,3,0.0
+full,execution,deep narrow 3 / sync object warm,control,218846.154,4.209,4.292,5.958,42391,3,0.1
+full,execution,deep narrow 3 / sync object warm,types,225562.436,4.125,4.208,4.75,43927,3,3.172
+full,execution,deep narrow 3 / sync batch warm,adaptive,182353.378,3.834,3.917,4.833,35290,3,12.611
+full,execution,deep narrow 3 / sync batch warm,base,161932.717,4.208,4.333,6.208,29956,3,0.0
+full,execution,deep narrow 3 / sync batch warm,control,143834.872,4.166,4.209,8.166,31716,3,-11.718
+full,execution,deep narrow 3 / sync batch warm,types,171697.787,4.084,4.208,5.083,33393,3,6.956
+full,execution,deep narrow 3 / async object warm,adaptive,235688.08,3.792,3.875,5.625,44918,3,30.77
+full,execution,deep narrow 3 / async object warm,base,180230.539,5.083,5.208,7.291,34799,3,0.0
+full,execution,deep narrow 3 / async object warm,control,183011.398,5.084,5.167,5.667,35529,3,1.986
+full,execution,deep narrow 3 / async object warm,types,185036.071,5.042,5.166,5.625,35865,3,2.68
+full,execution,deep narrow 3 / async batch warm,adaptive,152006.713,4.667,4.792,6.833,29489,3,25.617
+full,execution,deep narrow 3 / async batch warm,base,120992.564,5.083,5.417,11.125,24589,3,0.0
+full,execution,deep narrow 3 / async batch warm,control,144067.319,5.042,5.167,6.334,26820,3,19.071
+full,execution,deep narrow 3 / async batch warm,types,143083.227,5.042,5.208,6.584,28416,3,18.114
+full,execution,deep narrow 4 / sync object warm,adaptive,226933.951,3.917,4.0,5.666,44563,3,44.623
+full,execution,deep narrow 4 / sync object warm,base,159192.347,5.625,5.75,8.083,31033,3,0.0
+full,execution,deep narrow 4 / sync object warm,control,162491.058,5.584,5.708,6.292,31653,3,2.181
+full,execution,deep narrow 4 / sync object warm,types,160468.798,5.667,5.75,6.334,31456,3,2.265
+full,execution,deep narrow 4 / sync batch warm,adaptive,133559.812,5.166,5.333,7.417,24837,3,6.097
+full,execution,deep narrow 4 / sync batch warm,base,123718.874,5.542,5.75,8.208,23410,3,0.0
+full,execution,deep narrow 4 / sync batch warm,control,124700.796,5.583,5.75,7.292,22824,3,7.594
+full,execution,deep narrow 4 / sync batch warm,types,133699.294,5.541,5.625,6.708,25836,3,8.067
+full,execution,deep narrow 4 / async object warm,adaptive,180004.654,5.0,5.084,7.208,35304,3,33.853
+full,execution,deep narrow 4 / async object warm,base,134479.032,6.791,6.875,9.541,26170,3,0.0
+full,execution,deep narrow 4 / async object warm,control,135096.348,6.833,6.958,7.583,26197,3,0.462
+full,execution,deep narrow 4 / async object warm,types,136233.231,6.708,6.833,7.375,26650,3,1.304
+full,execution,deep narrow 4 / async batch warm,adaptive,112296.213,6.292,6.5,9.334,22075,3,16.92
+full,execution,deep narrow 4 / async batch warm,base,100246.631,6.75,7.041,14.083,19482,3,0.0
+full,execution,deep narrow 4 / async batch warm,control,108654.921,6.75,6.916,9.917,19959,3,8.388
+full,execution,deep narrow 4 / async batch warm,types,113287.151,6.584,6.791,8.542,22008,3,13.008
+full,execution,deep narrow 5 / sync object warm,adaptive,185254.65,4.916,5.0,5.833,36560,3,45.825
+full,execution,deep narrow 5 / sync object warm,base,129840.434,7.042,7.208,10.0,25369,3,0.0
+full,execution,deep narrow 5 / sync object warm,control,130751.247,7.041,7.125,7.792,25668,3,0.424
+full,execution,deep narrow 5 / sync object warm,types,134608.569,6.958,7.083,7.708,26166,3,3.826
+full,execution,deep narrow 5 / sync batch warm,adaptive,107530.964,6.5,6.708,9.334,21103,3,19.229
+full,execution,deep narrow 5 / sync batch warm,base,93636.002,7.083,7.792,10.541,17575,3,0.0
+full,execution,deep narrow 5 / sync batch warm,control,81789.426,7.166,7.375,14.416,17631,3,-18.035
+full,execution,deep narrow 5 / sync batch warm,types,104058.137,7.0,7.208,9.0,19969,3,11.13
+full,execution,deep narrow 5 / async object warm,adaptive,144962.355,6.416,6.5,8.917,28037,3,32.545
+full,execution,deep narrow 5 / async object warm,base,107722.994,8.542,8.709,12.208,20776,3,0.0
+full,execution,deep narrow 5 / async object warm,control,108384.547,8.583,8.708,11.125,21012,3,1.816
+full,execution,deep narrow 5 / async object warm,types,108104.714,8.584,8.792,11.25,21157,3,0.594
+full,execution,deep narrow 5 / async batch warm,adaptive,92106.926,7.917,8.125,11.458,18075,3,7.816
+full,execution,deep narrow 5 / async batch warm,base,87762.817,8.417,8.625,12.25,16344,3,0.0
+full,execution,deep narrow 5 / async batch warm,control,88455.585,8.459,8.667,11.833,16449,3,0.789
+full,execution,deep narrow 5 / async batch warm,types,89825.818,8.375,8.542,11.041,17534,3,3.044
+full,execution,deep narrow 6 / sync object warm,adaptive,152426.079,5.959,6.042,6.625,29668,3,45.371
+full,execution,deep narrow 6 / sync object warm,base,104853.003,8.542,8.792,11.875,20572,3,0.0
+full,execution,deep narrow 6 / sync object warm,control,106771.816,8.5,8.625,9.167,20710,3,0.063
+full,execution,deep narrow 6 / sync object warm,types,109429.786,8.375,8.5,9.042,21291,3,4.33
+full,execution,deep narrow 6 / sync batch warm,adaptive,85733.845,8.542,8.75,12.25,16660,3,10.419
+full,execution,deep narrow 6 / sync batch warm,base,74768.512,9.416,9.709,12.834,15070,3,0.0
+full,execution,deep narrow 6 / sync batch warm,control,74162.005,9.333,9.625,13.333,14285,3,-0.811
+full,execution,deep narrow 6 / sync batch warm,types,72390.917,9.209,9.459,13.167,14269,3,-2.4
+full,execution,deep narrow 6 / async object warm,adaptive,124895.602,7.541,7.666,8.417,24333,3,36.704
+full,execution,deep narrow 6 / async object warm,base,91362.027,10.291,10.417,14.166,17739,3,0.0
+full,execution,deep narrow 6 / async object warm,control,90733.168,10.375,10.541,11.541,17650,3,-0.688
+full,execution,deep narrow 6 / async object warm,types,92583.963,10.084,10.333,11.5,17942,3,0.579
+full,execution,deep narrow 6 / async batch warm,adaptive,76856.611,9.542,9.792,13.583,14897,3,5.054
+full,execution,deep narrow 6 / async batch warm,base,73159.477,10.042,10.291,13.708,14253,3,0.0
+full,execution,deep narrow 6 / async batch warm,control,74738.079,10.041,10.208,13.209,14567,3,2.158
+full,execution,deep narrow 6 / async batch warm,types,76096.128,9.917,10.125,13.916,14111,3,6.517
+full,execution,deep narrow 7 / sync object warm,adaptive,135218.722,6.792,6.875,7.417,26285,3,47.495
+full,execution,deep narrow 7 / sync object warm,base,91589.96,10.0,10.167,11.333,17827,3,0.0
+full,execution,deep narrow 7 / sync object warm,control,92037.599,9.916,10.042,10.792,17864,3,0.11
+full,execution,deep narrow 7 / sync object warm,types,92029.471,9.792,9.959,13.959,17948,3,0.101
+full,execution,deep narrow 7 / sync batch warm,adaptive,78581.593,9.083,9.25,12.958,14903,3,10.463
+full,execution,deep narrow 7 / sync batch warm,base,73314.759,9.75,10.0,12.916,13691,3,0.0
+full,execution,deep narrow 7 / sync batch warm,control,72911.966,9.791,10.083,14.042,13797,3,3.614
+full,execution,deep narrow 7 / sync batch warm,types,76270.405,9.667,9.875,13.792,14821,3,2.105
+full,execution,deep narrow 7 / async object warm,adaptive,104061.071,8.709,8.875,9.459,20247,3,36.363
+full,execution,deep narrow 7 / async object warm,base,75791.353,11.959,12.166,13.375,14820,3,0.0
+full,execution,deep narrow 7 / async object warm,control,75501.739,11.958,12.125,17.0,14767,3,-0.786
+full,execution,deep narrow 7 / async object warm,types,76674.416,11.75,11.958,12.875,14925,3,0.637
+full,execution,deep narrow 7 / async batch warm,adaptive,68949.515,11.125,11.25,14.625,13380,3,23.337
+full,execution,deep narrow 7 / async batch warm,base,57130.515,11.75,12.125,24.042,11388,3,0.0
+full,execution,deep narrow 7 / async batch warm,control,65383.526,11.75,11.958,16.583,12701,3,14.446
+full,execution,deep narrow 7 / async batch warm,types,66127.737,11.625,11.792,15.292,12738,3,10.917
+full,execution,deep narrow 8 / sync object warm,adaptive,113480.96,8.042,8.167,11.042,22165,3,38.714
+full,execution,deep narrow 8 / sync object warm,base,80845.532,11.375,11.583,14.875,15793,3,0.0
+full,execution,deep narrow 8 / sync object warm,control,81510.954,11.334,11.542,14.708,15845,3,0.823
+full,execution,deep narrow 8 / sync object warm,types,80587.085,11.416,11.584,15.083,15725,3,-1.494
+full,execution,deep narrow 8 / sync batch warm,adaptive,68589.272,10.5,10.75,14.667,13172,3,3.254
+full,execution,deep narrow 8 / sync batch warm,base,66161.088,11.167,11.375,15.583,12754,3,0.0
+full,execution,deep narrow 8 / sync batch warm,control,64879.817,11.167,11.417,16.375,12211,3,-1.937
+full,execution,deep narrow 8 / sync batch warm,types,64711.918,11.125,11.459,15.542,11697,3,1.541
+full,execution,deep narrow 8 / async object warm,adaptive,92427.628,10.167,10.333,11.083,17946,3,34.572
+full,execution,deep narrow 8 / async object warm,base,69108.634,13.625,13.792,14.542,13461,3,0.0
+full,execution,deep narrow 8 / async object warm,control,68644.746,13.75,13.917,15.542,13303,3,-0.886
+full,execution,deep narrow 8 / async object warm,types,69245.754,13.625,13.792,15.459,13393,3,-0.333
+full,execution,deep narrow 8 / async batch warm,adaptive,50627.928,12.666,12.917,27.291,10475,3,-10.851
+full,execution,deep narrow 8 / async batch warm,base,56640.873,13.334,13.583,17.875,11015,3,0.0
+full,execution,deep narrow 8 / async batch warm,control,57136.044,13.458,13.625,18.5,11062,3,1.949
+full,execution,deep narrow 8 / async batch warm,types,55122.83,13.5,13.916,18.917,10854,3,-0.829
+full,execution,deep narrow 9 / sync object warm,adaptive,101283.089,9.125,9.291,11.875,19196,3,40.742
+full,execution,deep narrow 9 / sync object warm,base,69860.823,13.125,13.333,17.083,13555,3,0.0
+full,execution,deep narrow 9 / sync object warm,control,72438.724,12.958,13.125,14.709,13984,3,3.69
+full,execution,deep narrow 9 / sync object warm,types,72098.541,12.958,13.208,16.625,13877,3,2.757
+full,execution,deep narrow 9 / sync batch warm,adaptive,60732.733,11.916,12.083,17.166,11481,3,8.562
+full,execution,deep narrow 9 / sync batch warm,base,57119.379,12.75,13.042,18.459,10592,3,0.0
+full,execution,deep narrow 9 / sync batch warm,control,57516.146,12.75,13.0,16.459,10239,3,2.145
+full,execution,deep narrow 9 / sync batch warm,types,59717.067,12.583,12.792,15.125,11543,3,5.687
+full,execution,deep narrow 9 / async object warm,adaptive,78669.964,11.667,11.833,16.042,15229,3,36.082
+full,execution,deep narrow 9 / async object warm,base,58010.69,15.625,15.833,21.666,11291,3,0.0
+full,execution,deep narrow 9 / async object warm,control,59220.595,15.541,15.708,17.459,11552,3,2.108
+full,execution,deep narrow 9 / async object warm,types,59768.503,15.458,15.625,18.958,11568,3,2.772
+full,execution,deep narrow 9 / async batch warm,adaptive,51208.721,14.5,14.792,20.542,10080,3,11.978
+full,execution,deep narrow 9 / async batch warm,base,44445.775,15.5,15.833,31.792,8864,3,0.0
+full,execution,deep narrow 9 / async batch warm,control,47953.693,15.541,15.834,22.916,9500,3,7.893
+full,execution,deep narrow 9 / async batch warm,types,50462.17,15.25,15.5,22.958,9901,3,12.092
+full,execution,deep narrow 10 / sync object warm,adaptive,90776.642,10.0,10.167,14.167,17826,3,42.396
+full,execution,deep narrow 10 / sync object warm,base,63749.514,14.458,14.625,15.791,12403,3,0.0
+full,execution,deep narrow 10 / sync object warm,control,64510.153,14.459,14.625,15.583,12504,3,0.323
+full,execution,deep narrow 10 / sync object warm,types,65958.449,14.125,14.291,15.125,12839,3,3.803
+full,execution,deep narrow 10 / sync batch warm,adaptive,55967.114,13.375,13.542,16.625,10833,3,7.42
+full,execution,deep narrow 10 / sync batch warm,base,52101.413,14.167,14.375,20.375,10177,3,0.0
+full,execution,deep narrow 10 / sync batch warm,control,51798.074,14.375,14.583,19.833,9656,3,-2.253
+full,execution,deep narrow 10 / sync batch warm,types,53041.122,14.042,14.333,19.75,9747,3,0.093
+full,execution,deep narrow 10 / async object warm,adaptive,71770.998,12.667,12.834,13.459,14006,3,36.551
+full,execution,deep narrow 10 / async object warm,base,53633.261,17.375,17.542,22.625,10313,3,0.0
+full,execution,deep narrow 10 / async object warm,control,52397.817,17.542,17.75,21.083,10218,3,-1.233
+full,execution,deep narrow 10 / async object warm,types,52485.041,17.333,17.5,21.5,10295,3,0.829
+full,execution,deep narrow 10 / async batch warm,adaptive,40702.474,16.167,16.666,36.5,8295,3,-4.065
+full,execution,deep narrow 10 / async batch warm,base,43966.497,17.167,17.417,28.708,8477,3,0.0
+full,execution,deep narrow 10 / async batch warm,control,44622.89,17.291,17.5,21.958,8728,3,1.964
+full,execution,deep narrow 10 / async batch warm,types,45416.054,16.875,17.125,23.917,8857,3,5.726
+full,execution,deep narrow 11 / sync object warm,adaptive,85593.8,11.083,11.209,12.958,16588,3,43.792
+full,execution,deep narrow 11 / sync object warm,base,60083.025,15.792,15.958,20.042,11515,3,0.0
+full,execution,deep narrow 11 / sync object warm,control,59527.548,15.875,16.0,21.833,11574,3,-0.314
+full,execution,deep narrow 11 / sync object warm,types,60114.489,15.541,15.708,21.416,11766,3,-0.167
+full,execution,deep narrow 11 / sync batch warm,adaptive,50181.077,14.75,15.0,19.584,9792,3,32.081
+full,execution,deep narrow 11 / sync batch warm,base,37992.572,15.625,15.917,31.541,7780,3,0.0
+full,execution,deep narrow 11 / sync batch warm,control,45891.245,15.667,15.958,22.542,8645,3,24.5
+full,execution,deep narrow 11 / sync batch warm,types,47009.246,15.375,15.667,22.833,9120,3,16.051
+full,execution,deep narrow 11 / async object warm,adaptive,66750.422,14.125,14.292,15.208,12996,3,34.296
+full,execution,deep narrow 11 / async object warm,base,49824.35,18.959,19.125,22.917,9679,3,0.0
+full,execution,deep narrow 11 / async object warm,control,48940.419,19.209,19.375,23.333,9514,3,-1.774
+full,execution,deep narrow 11 / async object warm,types,48977.458,18.875,19.083,26.875,9596,3,-1.859
+full,execution,deep narrow 11 / async batch warm,adaptive,43180.436,17.666,17.875,24.75,8195,3,5.918
+full,execution,deep narrow 11 / async batch warm,base,40804.451,18.708,18.917,29.042,7634,3,0.0
+full,execution,deep narrow 11 / async batch warm,control,40885.677,18.792,19.0,27.292,7688,3,0.603
+full,execution,deep narrow 11 / async batch warm,types,34007.014,18.75,19.375,52.083,6828,3,-11.999
+full,execution,deep narrow 12 / sync object warm,adaptive,77440.296,12.167,12.333,13.0,15047,3,43.153
+full,execution,deep narrow 12 / sync object warm,base,54096.111,17.416,17.583,21.375,10529,3,0.0
+full,execution,deep narrow 12 / sync object warm,control,53858.328,17.458,17.584,20.875,10437,3,-0.467
+full,execution,deep narrow 12 / sync object warm,types,52867.909,17.208,17.416,24.583,10397,3,-2.27
+full,execution,deep narrow 12 / sync batch warm,adaptive,37058.782,16.209,16.584,32.167,7450,3,-13.922
+full,execution,deep narrow 12 / sync batch warm,base,43052.509,17.084,17.375,23.833,8402,3,0.0
+full,execution,deep narrow 12 / sync batch warm,control,43413.409,17.125,17.416,24.5,8478,3,2.657
+full,execution,deep narrow 12 / sync batch warm,types,44040.79,16.75,17.0,23.459,8105,3,3.614
+full,execution,deep narrow 12 / async object warm,adaptive,58273.299,15.542,15.75,22.0,11340,3,33.055
+full,execution,deep narrow 12 / async object warm,base,43706.235,20.75,20.958,24.458,8543,3,0.0
+full,execution,deep narrow 12 / async object warm,control,43398.609,20.958,21.166,26.25,8467,3,-0.908
+full,execution,deep narrow 12 / async object warm,types,44094.266,20.459,20.708,27.167,8585,3,0.68
+full,execution,deep narrow 12 / async batch warm,adaptive,39359.895,19.5,19.709,29.75,7673,3,25.167
+full,execution,deep narrow 12 / async batch warm,base,31445.912,20.75,21.334,74.583,6506,3,0.0
+full,execution,deep narrow 12 / async batch warm,control,36382.284,20.833,21.166,36.292,7072,3,16.989
+full,execution,deep narrow 12 / async batch warm,types,37529.681,20.333,20.667,34.208,7310,3,17.333
+full,execution,deep narrow 13 / sync object warm,adaptive,70473.535,13.166,13.333,18.125,13746,3,44.393
+full,execution,deep narrow 13 / sync object warm,base,48360.241,19.0,19.208,27.125,9458,3,0.0
+full,execution,deep narrow 13 / sync object warm,control,48902.426,19.084,19.334,26.459,9287,3,1.233
+full,execution,deep narrow 13 / sync object warm,types,46991.837,19.125,19.75,26.625,9380,3,-2.527
+full,execution,deep narrow 13 / sync batch warm,adaptive,42113.58,17.458,17.75,24.208,8254,3,4.122
+full,execution,deep narrow 13 / sync batch warm,base,40266.721,18.667,18.917,25.958,7844,3,0.0
+full,execution,deep narrow 13 / sync batch warm,control,39300.311,18.583,18.834,29.792,7490,3,-2.834
+full,execution,deep narrow 13 / sync batch warm,types,39743.019,18.333,18.583,29.0,7541,3,-1.301
+full,execution,deep narrow 13 / async object warm,adaptive,54253.122,16.833,17.041,18.042,10596,3,35.611
+full,execution,deep narrow 13 / async object warm,base,40006.512,22.792,23.042,28.875,7757,3,0.0
+full,execution,deep narrow 13 / async object warm,control,40083.7,22.625,22.834,27.167,7828,3,0.629
+full,execution,deep narrow 13 / async object warm,types,40024.766,22.334,22.584,31.958,7858,3,0.046
+full,execution,deep narrow 13 / async batch warm,adaptive,34235.449,21.375,21.667,36.25,6732,3,3.139
+full,execution,deep narrow 13 / async batch warm,base,34375.58,22.125,22.375,40.208,6633,3,0.0
+full,execution,deep narrow 13 / async batch warm,control,32968.512,22.583,23.0,39.166,6307,3,-4.063
+full,execution,deep narrow 13 / async batch warm,types,34881.933,22.0,22.25,32.042,6779,3,1.498
+full,execution,deep narrow 14 / sync object warm,adaptive,62532.689,14.583,14.791,19.584,11458,3,48.096
+full,execution,deep narrow 14 / sync object warm,base,43132.13,20.875,21.375,29.709,8439,3,0.0
+full,execution,deep narrow 14 / sync object warm,control,43202.895,20.375,20.584,28.25,9278,3,0.164
+full,execution,deep narrow 14 / sync object warm,types,45927.539,20.291,20.459,27.791,8793,3,5.053
+full,execution,deep narrow 14 / sync batch warm,adaptive,39330.813,18.75,19.042,27.917,7794,3,8.601
+full,execution,deep narrow 14 / sync batch warm,base,37491.418,20.166,20.375,27.167,6986,3,0.0
+full,execution,deep narrow 14 / sync batch warm,control,37245.652,20.0,20.333,29.333,6849,3,-3.762
+full,execution,deep narrow 14 / sync batch warm,types,37691.22,19.75,20.042,28.708,7384,3,-1.506
+full,execution,deep narrow 14 / async object warm,adaptive,50303.017,18.083,18.25,25.042,9719,3,34.506
+full,execution,deep narrow 14 / async object warm,base,37324.632,24.542,24.75,34.208,7159,3,0.0
+full,execution,deep narrow 14 / async object warm,control,37182.399,24.542,24.792,29.75,7089,3,-0.577
+full,execution,deep narrow 14 / async object warm,types,35745.918,24.75,25.666,32.583,6948,3,-4.23
+full,execution,deep narrow 14 / async batch warm,adaptive,29530.454,22.708,23.292,85.917,5885,3,-5.662
+full,execution,deep narrow 14 / async batch warm,base,31302.73,24.208,24.542,42.334,6151,3,0.0
+full,execution,deep narrow 14 / async batch warm,control,32246.154,24.0,24.209,31.834,6305,3,3.014
+full,execution,deep narrow 14 / async batch warm,types,32405.455,24.0,24.25,36.416,6301,3,3.523
+full,execution,deep narrow 15 / sync object warm,adaptive,59445.506,15.5,15.708,21.0,11513,3,42.165
+full,execution,deep narrow 15 / sync object warm,base,41752.427,22.0,22.209,28.125,8147,3,0.0
+full,execution,deep narrow 15 / sync object warm,control,42028.425,22.041,22.209,24.333,8161,3,0.662
+full,execution,deep narrow 15 / sync object warm,types,42604.051,21.541,21.75,26.584,8306,3,1.849
+full,execution,deep narrow 15 / sync batch warm,adaptive,37028.111,20.458,20.709,27.625,7214,3,34.576
+full,execution,deep narrow 15 / sync batch warm,base,27890.287,21.667,21.958,43.583,6057,3,0.0
+full,execution,deep narrow 15 / sync batch warm,control,33835.331,21.667,21.875,35.084,6488,3,21.316
+full,execution,deep narrow 15 / sync batch warm,types,35551.203,21.125,21.375,29.833,6911,3,23.938
+full,execution,deep narrow 15 / async object warm,adaptive,48053.868,19.667,19.875,21.5,9373,3,34.348
+full,execution,deep narrow 15 / async object warm,base,35768.337,26.375,26.625,32.583,6950,3,0.0
+full,execution,deep narrow 15 / async object warm,control,34986.947,26.459,26.708,37.75,6822,3,-2.185
+full,execution,deep narrow 15 / async object warm,types,36192.274,26.042,26.292,33.208,7035,3,1.185
+full,execution,deep narrow 15 / async batch warm,adaptive,31181.657,24.5,24.834,41.458,6050,3,3.073
+full,execution,deep narrow 15 / async batch warm,base,30243.711,25.875,26.167,45.958,5876,3,0.0
+full,execution,deep narrow 15 / async batch warm,control,30647.111,25.667,25.917,36.875,5970,3,1.334
+full,execution,deep narrow 15 / async batch warm,types,26484.413,25.667,26.208,91.375,5380,3,-12.254
+full,execution,deep narrow 16 / sync object warm,adaptive,55932.761,16.5,16.667,20.0,10858,3,44.057
+full,execution,deep narrow 16 / sync object warm,base,38842.867,23.708,23.916,28.042,7580,3,0.0
+full,execution,deep narrow 16 / sync object warm,control,39122.074,23.542,23.791,28.041,7636,3,0.719
+full,execution,deep narrow 16 / sync object warm,types,38952.922,23.167,23.459,32.875,7631,3,0.325
+full,execution,deep narrow 16 / sync batch warm,adaptive,29873.572,21.792,22.083,43.0,6074,3,-3.865
+full,execution,deep narrow 16 / sync batch warm,base,31074.613,23.791,24.166,38.667,6014,3,0.0
+full,execution,deep narrow 16 / sync batch warm,control,32112.601,23.541,23.792,39.792,6317,3,6.234
+full,execution,deep narrow 16 / sync batch warm,types,33753.388,22.834,23.125,37.5,6261,3,8.62
+full,execution,deep narrow 16 / async object warm,adaptive,44626.993,20.958,21.166,25.625,8526,3,36.291
+full,execution,deep narrow 16 / async object warm,base,32983.263,28.25,28.459,41.709,6369,3,0.0
+full,execution,deep narrow 16 / async object warm,control,32364.894,28.375,28.625,39.542,6322,3,-1.847
+full,execution,deep narrow 16 / async object warm,types,33539.356,28.042,28.292,33.708,6435,3,0.851
+full,execution,deep narrow 16 / async batch warm,adaptive,29534.126,26.0,26.291,46.792,5634,3,7.321
+full,execution,deep narrow 16 / async batch warm,base,27519.425,27.584,27.958,58.25,5372,3,0.0
+full,execution,deep narrow 16 / async batch warm,control,24406.811,27.875,28.417,112.5,4817,3,-13.036
+full,execution,deep narrow 16 / async batch warm,types,27368.091,27.833,28.375,55.75,5333,3,-0.55
+full,execution,deep narrow 17 / sync object warm,adaptive,51890.212,17.917,18.125,19.375,10000,3,44.814
+full,execution,deep narrow 17 / sync object warm,base,35832.372,25.583,25.791,35.583,6950,3,0.0
+full,execution,deep narrow 17 / sync object warm,control,35529.944,25.625,25.834,33.375,6937,3,-0.19
+full,execution,deep narrow 17 / sync object warm,types,36494.615,25.125,25.333,29.708,7151,3,2.997
+full,execution,deep narrow 17 / sync batch warm,adaptive,26595.192,23.5,23.875,53.75,5536,3,-9.011
+full,execution,deep narrow 17 / sync batch warm,base,29228.989,24.959,25.417,49.208,5711,3,0.0
+full,execution,deep narrow 17 / sync batch warm,control,29178.106,25.291,25.708,42.875,5676,3,-0.174
+full,execution,deep narrow 17 / sync batch warm,types,28551.064,26.708,27.292,39.5,5635,3,-0.617
+full,execution,deep narrow 17 / async object warm,adaptive,40805.131,22.75,22.958,26.542,7860,3,33.479
+full,execution,deep narrow 17 / async object warm,base,30778.164,30.333,30.542,34.834,5948,3,0.0
+full,execution,deep narrow 17 / async object warm,control,30420.336,30.375,30.625,37.708,5952,3,-0.254
+full,execution,deep narrow 17 / async object warm,types,31148.915,29.875,30.125,38.25,6077,3,1.205
+full,execution,deep narrow 17 / async batch warm,adaptive,28143.725,27.834,28.125,49.625,5479,3,27.516
+full,execution,deep narrow 17 / async batch warm,base,22070.726,29.708,30.583,741.792,4566,3,0.0
+full,execution,deep narrow 17 / async batch warm,control,26135.144,29.75,30.042,743.958,5046,3,18.679
+full,execution,deep narrow 17 / async batch warm,types,26404.044,29.541,29.875,57.625,5182,3,20.867
+full,execution,deep narrow 18 / sync object warm,adaptive,47824.393,19.292,19.5,21.292,9332,3,43.733
+full,execution,deep narrow 18 / sync object warm,base,33435.245,27.458,27.708,36.667,6496,3,0.0
+full,execution,deep narrow 18 / sync object warm,control,33777.551,27.167,27.416,38.042,6547,3,0.881
+full,execution,deep narrow 18 / sync object warm,types,34218.31,26.583,26.792,36.917,6707,3,1.835
+full,execution,deep narrow 18 / sync batch warm,adaptive,29987.121,25.042,25.334,43.541,5856,3,7.432
+full,execution,deep narrow 18 / sync batch warm,base,27912.715,26.834,27.167,51.0,5497,3,0.0
+full,execution,deep narrow 18 / sync batch warm,control,28237.456,26.458,26.75,54.334,5167,3,-3.386
+full,execution,deep narrow 18 / sync batch warm,types,27474.211,26.042,26.375,55.25,5256,3,-1.571
+full,execution,deep narrow 18 / async object warm,adaptive,38626.799,23.875,24.042,29.167,7553,3,34.683
+full,execution,deep narrow 18 / async object warm,base,28572.161,32.167,32.417,42.25,5611,3,0.0
+full,execution,deep narrow 18 / async object warm,control,28061.107,32.167,32.458,45.833,5518,3,-1.762
+full,execution,deep narrow 18 / async object warm,types,29207.708,31.417,31.708,46.542,5653,3,2.224
+full,execution,deep narrow 18 / async batch warm,adaptive,25766.241,29.667,30.083,67.708,5038,3,7.242
+full,execution,deep narrow 18 / async batch warm,base,24481.017,31.583,31.916,738.375,4572,3,0.0
+full,execution,deep narrow 18 / async batch warm,control,24704.018,31.125,31.542,738.666,4801,3,0.911
+full,execution,deep narrow 18 / async batch warm,types,25047.001,31.0,31.333,715.25,4730,3,2.312
+full,execution,introspection / sync object warm,adaptive,46606.551,18.5,18.708,26.292,9187,3,10.837
+full,execution,introspection / sync object warm,base,43053.342,20.5,20.708,24.459,8369,3,0.0
+full,execution,introspection / sync object warm,control,44874.306,20.5,20.708,26.125,8769,3,4.694
+full,execution,introspection / sync object warm,types,47597.955,19.375,19.583,23.375,9227,3,10.213
+full,execution,introspection / sync batch warm,adaptive,43085.541,17.917,18.25,28.75,8472,3,-5.382
+full,execution,introspection / sync batch warm,base,45536.506,17.792,18.042,23.0,8395,3,0.0
+full,execution,introspection / sync batch warm,control,40992.996,17.917,18.167,27.833,7873,3,-10.504
+full,execution,introspection / sync batch warm,types,45042.862,17.167,17.375,29.208,8759,3,0.994
+full,execution,introspection / async object warm,adaptive,42970.098,20.25,20.459,28.125,8305,3,8.475
+full,execution,introspection / async object warm,base,39747.96,22.25,22.459,30.416,7646,3,0.0
+full,execution,introspection / async object warm,control,39964.517,22.417,22.875,29.292,7931,3,4.8
+full,execution,introspection / async object warm,types,42944.128,21.292,21.5,26.584,8343,3,7.492
+full,execution,introspection / async batch warm,adaptive,42779.136,18.542,18.75,23.75,8389,3,-1.698
+full,execution,introspection / async batch warm,base,43518.028,18.458,18.708,25.375,8498,3,0.0
+full,execution,introspection / async batch warm,control,41281.118,18.625,18.916,26.375,8137,3,-3.907
+full,execution,introspection / async batch warm,types,43937.306,17.708,18.0,26.916,8307,3,0.963
+full,execution,few resolvers / sync object warm,adaptive,98351.136,8.834,9.041,11.958,19386,3,3.933
+full,execution,few resolvers / sync object warm,base,94629.436,8.625,8.875,12.125,18359,3,0.0
+full,execution,few resolvers / sync object warm,control,101064.096,8.958,9.208,12.292,19342,3,-1.253
+full,execution,few resolvers / sync object warm,types,107907.347,8.375,8.583,10.583,20697,3,7.439
+full,execution,few resolvers / sync batch warm,adaptive,87129.092,8.833,9.0,12.333,16990,3,21.908
+full,execution,few resolvers / sync batch warm,base,71471.379,8.834,9.0,16.625,15698,3,0.0
+full,execution,few resolvers / sync batch warm,control,85352.096,9.0,9.209,11.041,16725,3,21.743
+full,execution,few resolvers / sync batch warm,types,89913.855,8.458,8.667,10.417,17676,3,27.857
+full,execution,few resolvers / async object warm,adaptive,93851.251,9.208,9.375,13.125,17617,3,0.98
+full,execution,few resolvers / async object warm,base,92742.313,9.708,9.833,10.541,17678,3,0.0
+full,execution,few resolvers / async object warm,control,95536.992,9.708,9.833,10.667,18603,3,3.426
+full,execution,few resolvers / async object warm,types,100036.215,9.042,9.25,11.0,19657,3,10.735
+full,execution,few resolvers / async batch warm,adaptive,80380.803,9.583,9.833,12.75,15710,3,0.174
+full,execution,few resolvers / async batch warm,base,80578.727,9.584,9.833,13.916,15802,3,0.0
+full,execution,few resolvers / async batch warm,control,82131.669,9.542,9.709,10.875,15979,3,-0.163
+full,execution,few resolvers / async batch warm,types,74228.96,9.25,9.625,17.792,14948,3,-7.88
+full,execution,many resolvers / sync object warm,adaptive,74121.509,12.041,12.25,16.958,14402,3,48.036
+full,execution,many resolvers / sync object warm,base,50112.316,17.875,18.125,25.125,9732,3,0.0
+full,execution,many resolvers / sync object warm,control,52125.13,17.75,17.917,21.167,10253,3,6.179
+full,execution,many resolvers / sync object warm,types,54657.895,17.208,17.375,18.375,10629,3,9.071
+full,execution,many resolvers / sync batch warm,adaptive,58040.313,12.416,12.75,18.042,10768,3,-3.039
+full,execution,many resolvers / sync batch warm,base,58592.263,12.542,12.833,17.917,11338,3,0.0
+full,execution,many resolvers / sync batch warm,control,58721.76,12.583,12.792,17.375,11460,3,-0.735
+full,execution,many resolvers / sync batch warm,types,60573.782,12.125,12.458,16.625,11252,3,3.382
+full,execution,many resolvers / async object warm,adaptive,56674.525,16.042,16.25,20.625,10923,3,38.255
+full,execution,many resolvers / async object warm,base,41056.88,21.834,22.125,31.042,8063,3,0.0
+full,execution,many resolvers / async object warm,control,42389.104,21.958,22.166,30.625,8162,3,3.668
+full,execution,many resolvers / async object warm,types,43913.506,21.333,21.5,27.875,8560,3,7.993
+full,execution,many resolvers / async batch warm,adaptive,50945.225,14.542,14.917,21.167,9628,3,0.158
+full,execution,many resolvers / async batch warm,base,50865.022,14.5,14.833,20.917,10055,3,0.0
+full,execution,many resolvers / async batch warm,control,53222.031,14.541,14.75,19.792,10306,3,1.536
+full,execution,many resolvers / async batch warm,types,51965.864,14.084,14.417,22.208,10172,3,-1.077
+full,execution,nested arrays / sync object warm,adaptive,2325.998,382.625,385.834,946.625,456,3,69.373
+full,execution,nested arrays / sync object warm,base,1368.772,639.167,658.542,1230.959,271,3,0.0
+full,execution,nested arrays / sync object warm,control,1415.009,657.25,663.583,1047.208,276,3,3.904
+full,execution,nested arrays / sync object warm,types,1566.714,593.959,600.459,885.333,304,3,11.726
+full,execution,nested arrays / sync batch warm,adaptive,3011.08,247.084,249.625,1318.25,565,3,-1.446
+full,execution,nested arrays / sync batch warm,base,3055.267,248.375,254.125,1364.792,589,3,0.0
+full,execution,nested arrays / sync batch warm,control,2438.837,250,257.042,1603.5,511,3,-20.176
+full,execution,nested arrays / sync batch warm,types,3519.14,209.833,213.917,1286.291,679,3,17.2
+full,execution,nested arrays / async object warm,adaptive,1634.288,535.791,544.625,1026.958,319,3,49.021
+full,execution,nested arrays / async object warm,base,1103.45,790.917,1034.666,1289.292,216,3,0.0
+full,execution,nested arrays / async object warm,control,1141.173,794.75,836.667,1190.875,223,3,2.254
+full,execution,nested arrays / async object warm,types,1195.83,757.792,776.833,1147.292,235,3,8.372
+full,execution,nested arrays / async batch warm,adaptive,3012.301,252.208,257.75,1373.166,570,3,2.854
+full,execution,nested arrays / async batch warm,base,2905.83,253.333,274.375,1447.166,556,3,0.0
+full,execution,nested arrays / async batch warm,control,2759.501,277.375,284.542,1550.541,562,3,-1.004
+full,execution,nested arrays / async batch warm,types,3211.212,217.333,241.666,1574.917,627,3,18.626
+split,execution,flat 1 / sync object warm,base,476540.473,2.0,2.021,2.521,397515,6,0.0
+split,execution,flat 1 / sync object warm,control,467839.585,2.0,2.042,2.77,379231,6,-1.917
+split,execution,flat 1 / sync object warm,adaptive,508268.884,1.854,1.875,2.542,411358,6,5.756
+split,execution,flat 1 / sync object warm,split,456600.514,1.625,1.646,2.958,398244,6,-9.777
+split,execution,flat 1 / sync object fresh plan,base,234782.819,2.625,2.896,6.042,193493,6,0.0
+split,execution,flat 1 / sync object fresh plan,control,244885.643,2.833,2.979,6.083,197050,6,6.385
+split,execution,flat 1 / sync object fresh plan,adaptive,248170.505,2.562,2.813,5.645,201833,6,4.923
+split,execution,flat 1 / sync object fresh plan,split,212157.171,2.791,2.917,6.187,181970,6,-12.301
+split,execution,flat 1 / sync batch warm,base,329717.378,2.0,2.041,3.417,265910,6,0.0
+split,execution,flat 1 / sync batch warm,control,322256.044,2.001,2.042,3.708,260786,6,-3.269
+split,execution,flat 1 / sync batch warm,adaptive,348292.691,1.854,1.855,3.541,283025,6,7.121
+split,execution,flat 1 / sync batch warm,split,339196.862,1.896,1.937,3.625,274958,6,2.224
+split,execution,flat 1000 / sync object warm,base,1233.288,768.875,796.187,983.625,1068,6,0.0
+split,execution,flat 1000 / sync object warm,control,1223.874,782.0,838.459,980.334,974,6,0.184
+split,execution,flat 1000 / sync object warm,adaptive,1231.451,782.146,810.75,979.812,997,6,0.154
+split,execution,flat 1000 / sync object warm,split,1626.827,485.896,512.958,1152.854,1411,6,25.138
+split,execution,flat 1000 / sync object fresh plan,base,1196.668,793.355,848.791,1038.728,977,6,0.0
+split,execution,flat 1000 / sync object fresh plan,control,1214.744,782.604,832.833,1047.687,1157,6,0.142
+split,execution,flat 1000 / sync object fresh plan,adaptive,1206.47,784.792,854.75,1053.959,963,6,-0.224
+split,execution,flat 1000 / sync object fresh plan,split,1515.578,510.271,520.959,1236.292,1283,6,25.538
+split,execution,flat 1000 / sync batch warm,base,2724.663,256.375,261.354,1392.021,2215,6,0.0
+split,execution,flat 1000 / sync batch warm,control,2635.974,260.667,268.146,1364.416,2160,6,-3.695
+split,execution,flat 1000 / sync batch warm,adaptive,2784.242,255.291,261.167,1353.084,2237,6,2.694
+split,execution,flat 1000 / sync batch warm,split,2451.818,289.354,293.749,1588.479,2016,6,-9.587
+split,execution,flat 10000 / sync object warm,base,109.03,9072.167,9125.834,9707.771,99,6,0.0
+split,execution,flat 10000 / sync object warm,control,107.668,9113.229,9236.375,9285.875,106,6,-0.907
+split,execution,flat 10000 / sync object warm,adaptive,128.392,7313.479,9127.374,9415.646,110,6,2.175
+split,execution,flat 10000 / sync object warm,split,109.47,9205.646,9543.021,9815.791,95,6,3.062
+split,execution,flat 10000 / sync object fresh plan,base,109.499,9088.917,9309.042,9708.209,92,6,0.0
+split,execution,flat 10000 / sync object fresh plan,control,116.24,8880.333,9208.521,9429.833,106,6,7.196
+split,execution,flat 10000 / sync object fresh plan,adaptive,108.745,9088.791,9208.77,9819.459,97,6,-0.549
+split,execution,flat 10000 / sync object fresh plan,split,116.399,9433.334,9579.125,9914.146,109,6,4.666
+split,execution,flat 10000 / sync batch warm,base,273.039,3396.146,3464.583,6721.542,224,6,0.0
+split,execution,flat 10000 / sync batch warm,control,275.663,3443.959,3478.584,5883.521,226,6,0.532
+split,execution,flat 10000 / sync batch warm,adaptive,277.871,3366.333,3425.709,6141.375,231,6,2.159
+split,execution,flat 10000 / sync batch warm,split,246.57,3982.438,4084.355,8398.396,204,6,-6.86
+split,execution,lazy list 1000 / sync object warm,base,1758.197,523.333,552.625,816.125,1625,6,0.0
+split,execution,lazy list 1000 / sync object warm,control,1805.253,519.062,528.605,762.542,1608,6,2.319
+split,execution,lazy list 1000 / sync object warm,adaptive,1767.846,527.354,541.854,786.646,1432,6,-0.016
+split,execution,lazy list 1000 / sync object warm,split,1764.926,473.937,499.791,1189.167,1453,6,2.764
+split,execution,lazy list 1000 / sync object fresh plan,base,1750.681,529.437,539.938,796.0,1530,6,0.0
+split,execution,lazy list 1000 / sync object fresh plan,control,2209.968,436.25,450.708,673.521,1779,6,25.214
+split,execution,lazy list 1000 / sync object fresh plan,adaptive,1813.713,518.479,526.667,739.667,1678,6,0.88
+split,execution,lazy list 1000 / sync object fresh plan,split,1698.785,535.396,580.187,1109.792,1402,6,-1.946
+split,execution,lazy list 1000 / sync batch warm,base,2960.791,245.48,249.208,1188.5,2398,6,0.0
+split,execution,lazy list 1000 / sync batch warm,control,2920.633,245.291,251.041,1170.791,2351,6,-0.256
+split,execution,lazy list 1000 / sync batch warm,adaptive,2875.257,247.875,252.688,1246.875,2340,6,-2.536
+split,execution,lazy list 1000 / sync batch warm,split,2590.869,288.521,294.562,1530.875,2089,6,-12.701
+split,execution,deep narrow 18 / sync object warm,base,41581.129,23.271,23.479,32.77,33719,6,0.0
+split,execution,deep narrow 18 / sync object warm,control,36482.616,26.187,26.5,36.646,29602,6,-11.419
+split,execution,deep narrow 18 / sync object warm,adaptive,39070.596,24.416,24.666,34.23,31755,6,-5.421
+split,execution,deep narrow 18 / sync object warm,split,39165.091,22.5,22.729,36.646,31691,6,-4.606
+split,execution,deep narrow 18 / sync object fresh plan,base,26115.727,33.313,33.895,73.479,21407,6,0.0
+split,execution,deep narrow 18 / sync object fresh plan,control,26012.775,33.062,33.5,77.187,21709,6,2.768
+split,execution,deep narrow 18 / sync object fresh plan,adaptive,28141.322,28.875,31.666,67.896,22398,6,7.97
+split,execution,deep narrow 18 / sync object fresh plan,split,25557.718,29.833,32.396,77.375,20761,6,-2.172
+split,execution,deep narrow 18 / sync batch warm,base,29471.735,25.813,26.063,66.021,23644,6,0.0
+split,execution,deep narrow 18 / sync batch warm,control,29086.435,25.583,25.875,76.75,23585,6,-1.754
+split,execution,deep narrow 18 / sync batch warm,adaptive,30596.766,24.313,24.563,58.875,24689,6,3.594
+split,execution,deep narrow 18 / sync batch warm,split,29719.854,25.02,25.395,63.125,24127,6,1.571
+isolated,execution,flat 1 / sync object warm,adaptive,600862.996,1.583,1.604,2.0,342168,6,7.933
+isolated,execution,flat 1 / sync object warm,base,556697.698,1.688,1.709,2.333,318042,6,0.0
+isolated,execution,flat 1 / sync object warm,types,555716.933,1.687,1.709,2.396,316204,6,-0.176
+isolated,execution,flat 1 / sync object fresh plan,adaptive,251081.816,2.584,2.749,5.709,143339,6,-1.925
+isolated,execution,flat 1 / sync object fresh plan,base,256009.965,2.666,2.77,5.688,143904,6,0.0
+isolated,execution,flat 1 / sync object fresh plan,types,258066.651,2.667,2.77,5.77,146884,6,0.803
+isolated,execution,flat 1 / sync batch warm,adaptive,336290.579,1.875,1.959,3.604,190524,6,5.853
+isolated,execution,flat 1 / sync batch warm,base,317695.757,2.042,2.083,4.042,182242,6,0.0
+isolated,execution,flat 1 / sync batch warm,types,322874.851,2.062,2.084,4.187,182810,6,1.63
+isolated,execution,flat 1 / async object fresh plan,adaptive,218625.974,3.042,3.375,7.542,124314,6,-9.68
+isolated,execution,flat 1 / async object fresh plan,base,242055.967,2.979,3.063,6.688,136771,6,0.0
+isolated,execution,flat 1 / async object fresh plan,types,231499.697,3.083,3.209,6.958,131144,6,-4.361
+isolated,execution,flat 1000 / sync object warm,adaptive,1805.767,532.312,547.188,776.75,1037,6,-11.487
+isolated,execution,flat 1000 / sync object warm,base,2040.11,465.75,470.042,636.375,1168,6,0.0
+isolated,execution,flat 1000 / sync object warm,types,2307.926,409.292,416.875,597.813,1326,6,13.128
+isolated,execution,flat 1000 / sync object fresh plan,adaptive,1800.592,533.272,557.687,791.479,1032,6,-11.126
+isolated,execution,flat 1000 / sync object fresh plan,base,2026.016,466.854,470.917,676.917,1147,6,0.0
+isolated,execution,flat 1000 / sync object fresh plan,types,2351.138,405.188,408.896,575.896,1340,6,16.047
+isolated,execution,flat 1000 / sync batch warm,adaptive,2451.478,301.271,312.291,1548.208,1387,6,-9.887
+isolated,execution,flat 1000 / sync batch warm,base,2720.457,263.312,266.687,1396.833,1568,6,0.0
+isolated,execution,flat 1000 / sync batch warm,types,3047.128,220.666,223.563,1410.333,1760,6,12.008
+isolated,execution,flat 1000 / async object fresh plan,adaptive,1282.745,726.145,824.042,1081.646,734,6,-8.053
+isolated,execution,flat 1000 / async object fresh plan,base,1395.097,661.437,686.771,984.583,802,6,0.0
+isolated,execution,flat 1000 / async object fresh plan,types,1472.569,617.313,714.146,1021.667,835,6,5.553
+isolated,execution,flat 10000 / sync object warm,adaptive,160.132,6016.5,6727.042,6860.478,97,6,-11.674
+isolated,execution,flat 10000 / sync object warm,base,181.298,5508.771,5696.854,5866.917,106,6,0.0
+isolated,execution,flat 10000 / sync object warm,types,204.449,4686.104,4936.167,5316.104,119,6,12.77
+isolated,execution,flat 10000 / sync object fresh plan,adaptive,162.188,6197.146,6392.125,6761.75,94,6,-10.878
+isolated,execution,flat 10000 / sync object fresh plan,base,181.985,5341.355,5725.25,5825.187,106,6,0.0
+isolated,execution,flat 10000 / sync object fresh plan,types,201.883,4812.792,5045.437,5362.625,117,6,10.934
+isolated,execution,flat 10000 / sync batch warm,adaptive,262.54,3609.396,3716.583,4501.501,154,6,-6.07
+isolated,execution,flat 10000 / sync batch warm,base,279.505,3439.104,3501.792,4636.104,162,6,0.0
+isolated,execution,flat 10000 / sync batch warm,types,309.934,3117.438,3218.979,4910.521,179,6,10.887
+isolated,execution,flat 10000 / async object fresh plan,adaptive,88.741,10909.979,11116.145,11811.417,54,6,0.558
+isolated,execution,flat 10000 / async object fresh plan,base,88.248,10792.125,11177.167,11607.646,54,6,0.0
+isolated,execution,flat 10000 / async object fresh plan,types,94.516,10217.416,10445.104,10729.02,59,6,7.102
+isolated,execution,lazy list 1000 / sync object warm,adaptive,2571.488,366.063,371.083,565.958,1442,6,-3.016
+isolated,execution,lazy list 1000 / sync object warm,base,2651.464,357.584,367.458,506.146,1519,6,0.0
+isolated,execution,lazy list 1000 / sync object warm,types,2933.078,315.687,322.062,584.313,1679,6,10.621
+isolated,execution,lazy list 1000 / sync object fresh plan,adaptive,2578.814,370.459,376.479,543.396,1465,6,-2.601
+isolated,execution,lazy list 1000 / sync object fresh plan,base,2647.685,359.188,362.917,539.417,1520,6,0.0
+isolated,execution,lazy list 1000 / sync object fresh plan,types,2915.968,315.583,321.75,602.229,1673,6,10.133
+isolated,execution,lazy list 1000 / sync batch warm,adaptive,2879.755,261.271,265.625,1150.729,1641,6,-3.8
+isolated,execution,lazy list 1000 / sync batch warm,base,2993.511,252.459,255.895,1111.063,1692,6,0.0
+isolated,execution,lazy list 1000 / sync batch warm,types,3447.683,205.979,208.958,1164.042,1981,6,15.172
+isolated,execution,lazy list 1000 / async object fresh plan,adaptive,2567.233,365.667,372.854,597.458,1462,6,0.375
+isolated,execution,lazy list 1000 / async object fresh plan,base,2557.637,360.874,384.542,700.376,1435,6,0.0
+isolated,execution,lazy list 1000 / async object fresh plan,types,3105.281,299.646,304.896,526.666,1756,6,21.412
+isolated,execution,deep narrow 1 / sync object warm,adaptive,803507.46,1.146,1.167,1.563,456925,6,9.655
+isolated,execution,deep narrow 1 / sync object warm,base,732760.911,1.291,1.292,1.625,414998,6,0.0
+isolated,execution,deep narrow 1 / sync object warm,types,708167.635,1.292,1.313,1.813,404470,6,-3.356
+isolated,execution,deep narrow 1 / sync object fresh plan,adaptive,331100.527,1.916,1.959,4.146,189190,6,7.131
+isolated,execution,deep narrow 1 / sync object fresh plan,base,309061.719,2.062,2.125,4.563,177867,6,0.0
+isolated,execution,deep narrow 1 / sync object fresh plan,types,311175.735,2.084,2.167,4.667,174454,6,0.684
+isolated,execution,deep narrow 1 / sync batch warm,adaptive,465714.261,1.333,1.334,2.542,267324,6,6.652
+isolated,execution,deep narrow 1 / sync batch warm,base,436666.504,1.458,1.459,2.979,250360,6,0.0
+isolated,execution,deep narrow 1 / sync batch warm,types,441159.292,1.459,1.5,2.833,253248,6,1.029
+isolated,execution,deep narrow 1 / async object fresh plan,adaptive,298868.731,2.208,2.292,5.104,168978,6,4.01
+isolated,execution,deep narrow 1 / async object fresh plan,base,287345.541,2.395,2.459,5.208,163407,6,0.0
+isolated,execution,deep narrow 1 / async object fresh plan,types,288582.806,2.375,2.459,5.292,165074,6,0.431
+isolated,execution,deep narrow 18 / sync object warm,adaptive,50390.065,19.167,19.333,26.542,28724,6,6.737
+isolated,execution,deep narrow 18 / sync object warm,base,47209.679,20.458,20.625,24.562,26923,6,0.0
+isolated,execution,deep narrow 18 / sync object warm,types,46454.544,20.729,20.917,27.104,26478,6,-1.6
+isolated,execution,deep narrow 18 / sync object fresh plan,adaptive,30165.561,27.292,27.666,41.751,17141,6,7.612
+isolated,execution,deep narrow 18 / sync object fresh plan,base,28031.858,27.917,28.291,60.709,16204,6,0.0
+isolated,execution,deep narrow 18 / sync object fresh plan,types,28927.024,28.23,28.563,60.5,16502,6,3.193
+isolated,execution,deep narrow 18 / sync batch warm,adaptive,30976.413,24.771,25.042,50.751,17066,6,5.179
+isolated,execution,deep narrow 18 / sync batch warm,base,29451.199,25.833,26.062,74.375,16600,6,0.0
+isolated,execution,deep narrow 18 / sync batch warm,types,28506.853,26.188,26.458,327.751,15989,6,-3.206
+isolated,execution,deep narrow 18 / async object fresh plan,adaptive,26659.592,30.75,31.063,138.479,15230,6,5.059
+isolated,execution,deep narrow 18 / async object fresh plan,base,25375.72,32.77,33.083,288.042,14564,6,0.0
+isolated,execution,deep narrow 18 / async object fresh plan,types,25740.35,33.062,33.396,117.854,14367,6,1.437
+isolated,execution,introspection / sync object warm,adaptive,52363.336,18.333,18.48,21.98,29909,6,2.122
+isolated,execution,introspection / sync object warm,base,51275.282,18.667,18.98,25.959,29188,6,0.0
+isolated,execution,introspection / sync object warm,types,54293.407,17.687,17.854,21.021,30949,6,5.886
+isolated,execution,introspection / sync object fresh plan,adaptive,32157.944,24.25,24.583,47.104,18369,6,-1.409
+isolated,execution,introspection / sync object fresh plan,base,32617.583,24.459,24.812,49.02,18371,6,0.0
+isolated,execution,introspection / sync object fresh plan,types,33863.179,23.667,24.041,46.458,19347,6,3.819
+isolated,execution,introspection / sync batch warm,adaptive,45414.791,17.771,17.958,30.667,26063,6,0.299
+isolated,execution,introspection / sync batch warm,base,45279.214,17.875,18.042,31.104,25769,6,0.0
+isolated,execution,introspection / sync batch warm,types,46540.217,17.23,17.437,30.188,26324,6,2.785
+isolated,execution,introspection / async object fresh plan,adaptive,30308.061,26.084,26.542,59.604,17373,6,-4.838
+isolated,execution,introspection / async object fresh plan,base,31849.07,25.958,26.27,51.896,18109,6,0.0
+isolated,execution,introspection / async object fresh plan,types,32215.191,25.375,25.708,50.917,18246,6,1.15
+isolated,execution,nested arrays / sync object warm,adaptive,2476.567,383.854,386.604,572.0,1419,6,-0.52
+isolated,execution,nested arrays / sync object warm,base,2489.522,382.875,386.75,576.229,1424,6,0.0
+isolated,execution,nested arrays / sync object warm,types,2784.634,344.479,347.604,496.645,1593,6,11.854
+isolated,execution,nested arrays / sync object fresh plan,adaptive,2424.378,392.042,395.625,614.416,1377,6,0.914
+isolated,execution,nested arrays / sync object fresh plan,base,2402.427,392.5,398.063,637.604,1368,6,0.0
+isolated,execution,nested arrays / sync object fresh plan,types,2705.541,351.416,354.001,547.438,1538,6,12.617
+isolated,execution,nested arrays / sync batch warm,adaptive,3099.35,249.313,251.521,1242.813,1764,6,-0.994
+isolated,execution,nested arrays / sync batch warm,base,3130.476,244.0,245.896,1246.166,1785,6,0.0
+isolated,execution,nested arrays / sync batch warm,types,3484.426,211.917,214.063,1231.625,1979,6,11.307
+isolated,execution,nested arrays / async object fresh plan,adaptive,1680.085,548.812,561.937,825.792,966,6,-1.735
+isolated,execution,nested arrays / async object fresh plan,base,1709.742,536.875,552.813,824.75,970,6,0.0
+isolated,execution,nested arrays / async object fresh plan,types,1834.094,508.395,528.75,780.959,1041,6,7.273
+broad,parse,kitchen-sink / gqqql,adaptive,221606.022,4.083,4.145,5.813,72857,6,-6.621
+broad,parse,kitchen-sink / gqqql,base,237318.738,4.083,4.105,5.646,77889,6,0.0
+broad,parse,kitchen-sink / gqqql,types,228014.058,4.083,4.125,5.167,72900,6,-3.921
+broad,parse,kitchen-sink / graphql.web,adaptive,256798.161,3.708,3.75,4.667,84836,6,-2.626
+broad,parse,kitchen-sink / graphql.web,base,263722.68,3.687,3.688,3.979,86867,6,0.0
+broad,parse,kitchen-sink / graphql.web,types,251509.783,3.749,3.792,5.334,83263,6,-4.631
+broad,parse,kitchen-sink / graphql 16,adaptive,191324.085,5.042,5.105,5.458,62857,6,1.095
+broad,parse,kitchen-sink / graphql 16,base,189251.96,5.084,5.166,6.25,62381,6,0.0
+broad,parse,kitchen-sink / graphql 16,types,192225.662,4.979,5.062,6.229,62956,6,1.571
+broad,parse,kitchen-sink / graphql 17,adaptive,177924.569,5.291,5.375,7.438,58930,6,-4.391
+broad,parse,kitchen-sink / graphql 17,base,186095.489,5.167,5.25,5.646,60966,6,0.0
+broad,parse,kitchen-sink / graphql 17,types,184833.022,5.146,5.229,6.395,60366,6,-0.678
+broad,parse,introspection / gqqql,adaptive,182315.973,5.312,5.375,5.937,60212,6,-0.707
+broad,parse,introspection / gqqql,base,183613.792,5.313,5.375,5.667,60393,6,0.0
+broad,parse,introspection / gqqql,types,184351.414,5.292,5.334,5.813,60985,6,0.402
+broad,parse,introspection / graphql.web,adaptive,175729.115,5.542,5.583,6.083,58398,6,-0.089
+broad,parse,introspection / graphql.web,base,175884.843,5.542,5.584,6.042,57761,6,0.0
+broad,parse,introspection / graphql.web,types,173378.844,5.541,5.584,7.562,56756,6,-1.425
+broad,parse,introspection / graphql 16,adaptive,155348.945,6.188,6.271,6.855,51119,6,0.829
+broad,parse,introspection / graphql 16,base,154071.443,6.208,6.291,7.854,50841,6,0.0
+broad,parse,introspection / graphql 16,types,158999.411,6.041,6.125,6.812,51044,6,3.198
+broad,parse,introspection / graphql 17,adaptive,153141.165,6.333,6.375,6.854,50383,6,0.01
+broad,parse,introspection / graphql 17,base,153125.455,6.333,6.396,6.958,50518,6,0.0
+broad,parse,introspection / graphql 17,types,151489.238,6.271,6.354,8.937,48826,6,-1.069
+broad,parse,order-dashboard / gqqql,adaptive,72568.055,12.979,13.083,18.125,23567,6,-3.356
+broad,parse,order-dashboard / gqqql,base,75087.824,12.959,13.395,13.979,24712,6,0.0
+broad,parse,order-dashboard / gqqql,types,74701.172,12.937,13.021,14.605,24323,6,-0.515
+broad,parse,order-dashboard / graphql.web,adaptive,74262.571,13.167,13.23,14.667,24008,6,0.284
+broad,parse,order-dashboard / graphql.web,base,74052.582,13.208,13.271,16.438,24371,6,0.0
+broad,parse,order-dashboard / graphql.web,types,73834.41,13.209,13.291,14.334,24217,6,-0.295
+broad,parse,order-dashboard / graphql 16,adaptive,59352.773,16.333,16.437,18.604,19117,6,0.227
+broad,parse,order-dashboard / graphql 16,base,59218.39,16.396,16.48,17.729,19556,6,0.0
+broad,parse,order-dashboard / graphql 16,types,60502.689,15.979,16.104,20.229,19798,6,2.169
+broad,parse,order-dashboard / graphql 17,adaptive,57233.673,16.875,17.0,21.833,18556,6,0.508
+broad,parse,order-dashboard / graphql 17,base,56944.255,16.687,16.792,23.542,18911,6,0.0
+broad,parse,order-dashboard / graphql 17,types,57675.814,16.562,16.708,22.146,19066,6,1.285
+broad,parse,many-small-operations / gqqql,adaptive,95138.816,10.188,10.395,11.084,31060,6,0.407
+broad,parse,many-small-operations / gqqql,base,94753.54,10.292,10.354,12.458,31252,6,0.0
+broad,parse,many-small-operations / gqqql,types,93831.695,10.167,10.271,13.896,30840,6,-0.973
+broad,parse,many-small-operations / graphql.web,adaptive,105605.471,9.063,9.209,10.146,34869,6,-0.329
+broad,parse,many-small-operations / graphql.web,base,105953.776,9.083,9.166,11.333,34742,6,0.0
+broad,parse,many-small-operations / graphql.web,types,106111.911,9.125,9.208,9.729,34273,6,0.149
+broad,parse,many-small-operations / graphql 16,adaptive,54221.504,17.771,17.916,21.958,17910,6,-3.995
+broad,parse,many-small-operations / graphql 16,base,56477.547,16.958,17.083,22.458,18633,6,0.0
+broad,parse,many-small-operations / graphql 16,types,55862.049,16.937,17.063,24.353,18133,6,-1.09
+broad,parse,many-small-operations / graphql 17,adaptive,52782.522,17.959,18.187,24.605,17436,6,-4.466
+broad,parse,many-small-operations / graphql 17,base,55250.235,17.354,17.521,23.792,18116,6,0.0
+broad,parse,many-small-operations / graphql 17,types,55163.201,17.479,17.604,21.208,18062,6,-0.158
+broad,print,kitchen-sink / gqqql,adaptive,508618.609,1.875,1.917,2.396,167252,6,-0.762
+broad,print,kitchen-sink / gqqql,base,512523.339,1.875,1.896,2.229,168458,6,0.0
+broad,print,kitchen-sink / gqqql,types,505263.728,1.875,1.916,2.646,167247,6,-1.416
+broad,print,kitchen-sink / graphql.web,adaptive,423121.126,2.25,2.271,3.062,138957,6,-1.25
+broad,print,kitchen-sink / graphql.web,base,428479.221,2.25,2.271,2.5,140627,6,0.0
+broad,print,kitchen-sink / graphql.web,types,429506.488,2.25,2.25,2.5,141300,6,0.24
+broad,print,kitchen-sink / graphql 16,adaptive,60886.64,16.083,16.187,19.521,19866,6,1.414
+broad,print,kitchen-sink / graphql 16,base,60037.64,16.042,16.147,22.437,19716,6,0.0
+broad,print,kitchen-sink / graphql 16,types,61489.506,15.791,15.896,19.605,20212,6,2.418
+broad,print,kitchen-sink / graphql 17,adaptive,58840.384,16.167,16.354,22.792,19375,6,-3.266
+broad,print,kitchen-sink / graphql 17,base,60826.718,16.125,16.291,17.937,19959,6,0.0
+broad,print,kitchen-sink / graphql 17,types,60373.519,16.105,16.23,22.229,19841,6,-0.745
+broad,print,introspection / gqqql,adaptive,617599.335,1.5,1.542,1.917,204005,6,2.824
+broad,print,introspection / gqqql,base,600640.18,1.542,1.563,2.188,195752,6,0.0
+broad,print,introspection / gqqql,types,631470.821,1.5,1.5,1.708,208312,6,5.133
+broad,print,introspection / graphql.web,adaptive,419082.016,2.292,2.333,2.5,137994,6,2.24
+broad,print,introspection / graphql.web,base,409900.087,2.292,2.334,2.855,135957,6,0.0
+broad,print,introspection / graphql.web,types,405452.429,2.292,2.334,3.313,134520,6,-1.085
+broad,print,introspection / graphql 16,adaptive,43108.178,22.75,22.854,29.249,14186,6,1.211
+broad,print,introspection / graphql 16,base,42592.412,22.812,23.021,31.083,13787,6,0.0
+broad,print,introspection / graphql 16,types,44036.647,22.375,22.5,23.0,14494,6,3.391
+broad,print,introspection / graphql 17,adaptive,45160.921,21.813,21.917,22.833,14904,6,2.424
+broad,print,introspection / graphql 17,base,44092.311,22.146,22.271,25.25,14411,6,0.0
+broad,print,introspection / graphql 17,types,45159.68,21.583,21.708,27.229,14890,6,2.421
+broad,print,order-dashboard / gqqql,adaptive,211691.727,4.458,4.521,5.958,69123,6,-1.103
+broad,print,order-dashboard / gqqql,base,214053.679,4.479,4.521,4.834,70890,6,0.0
+broad,print,order-dashboard / gqqql,types,217121.104,4.417,4.458,4.834,71312,6,1.433
+broad,print,order-dashboard / graphql.web,adaptive,142487.831,6.833,6.875,7.188,45959,6,2.039
+broad,print,order-dashboard / graphql.web,base,139640.779,6.854,6.917,9.667,46069,6,0.0
+broad,print,order-dashboard / graphql.web,types,139596.883,6.937,7.021,7.437,45765,6,-0.031
+broad,print,order-dashboard / graphql 16,adaptive,15218.055,63.0,63.25,86.729,5035,6,-3.013
+broad,print,order-dashboard / graphql 16,base,15690.791,62.75,62.895,78.854,5157,6,0.0
+broad,print,order-dashboard / graphql 16,types,15784.505,61.938,62.167,80.646,5189,6,0.597
+broad,print,order-dashboard / graphql 17,adaptive,15912.519,61.48,61.666,77.792,5260,6,-0.926
+broad,print,order-dashboard / graphql 17,base,16061.215,61.374,61.541,75.021,5271,6,0.0
+broad,print,order-dashboard / graphql 17,types,16232.281,60.334,60.646,79.771,5345,6,1.065
+broad,print,many-small-operations / gqqql,adaptive,126488.31,7.729,7.771,9.041,40997,6,0.012
+broad,print,many-small-operations / gqqql,base,126473.733,7.708,7.791,8.229,41486,6,0.0
+broad,print,many-small-operations / gqqql,types,126132.511,7.521,7.604,10.646,41860,6,-0.27
+broad,print,many-small-operations / graphql.web,adaptive,119631.278,8.063,8.146,10.042,39576,6,-4.445
+broad,print,many-small-operations / graphql.web,base,125195.631,7.729,7.812,8.313,41251,6,0.0
+broad,print,many-small-operations / graphql.web,types,125531.379,7.75,7.833,8.271,41315,6,0.268
+broad,print,many-small-operations / graphql 16,adaptive,13133.0,74.958,75.145,101.021,4322,6,-0.692
+broad,print,many-small-operations / graphql 16,base,13224.579,74.333,74.583,156.875,4338,6,0.0
+broad,print,many-small-operations / graphql 16,types,13241.664,73.937,74.166,146.125,4362,6,0.129
+broad,print,many-small-operations / graphql 17,adaptive,13486.751,72.646,72.917,158.291,4440,6,2.572
+broad,print,many-small-operations / graphql 17,base,13148.513,73.541,73.938,152.583,4328,6,0.0
+broad,print,many-small-operations / graphql 17,types,13303.366,73.646,73.834,163.375,4403,6,1.178
+broad,parser-hot-path,comments short / gqqql,adaptive,397813.834,2.416,2.459,3.312,131029,6,44.555
+broad,parser-hot-path,comments short / gqqql,base,275198.554,3.542,3.604,4.021,90172,6,0.0
+broad,parser-hot-path,comments short / gqqql,types,396730.94,2.396,2.459,3.062,131295,6,44.162
+broad,parser-hot-path,comments long / gqqql,adaptive,18684.729,52.709,52.771,61.125,6206,6,93.258
+broad,parser-hot-path,comments long / gqqql,base,9668.282,101.541,101.729,128.125,3189,6,0.0
+broad,parser-hot-path,comments long / gqqql,types,19060.385,52.125,52.208,56.604,6261,6,97.143
+broad,parser-hot-path,whitespace / gqqql,adaptive,89869.705,10.917,10.959,14.75,29521,6,59.043
+broad,parser-hot-path,whitespace / gqqql,base,56506.649,17.5,17.625,18.792,18011,6,0.0
+broad,parser-hot-path,whitespace / gqqql,types,90115.961,10.916,10.958,13.791,29554,6,59.479
+broad,parser-hot-path,unicode escapes / gqqql,adaptive,80352.071,12.125,12.291,15.958,26409,6,39.674
+broad,parser-hot-path,unicode escapes / gqqql,base,57528.367,17.103,17.229,21.958,18920,6,0.0
+broad,parser-hot-path,unicode escapes / gqqql,types,79405.038,12.166,12.437,14.23,26202,6,38.028
+broad,parser-hot-path,single-line block strings / gqqql,adaptive,137376.509,7.042,7.125,7.729,45145,6,38.256
+broad,parser-hot-path,single-line block strings / gqqql,base,99363.656,9.646,9.77,12.75,33110,6,0.0
+broad,parser-hot-path,single-line block strings / gqqql,types,133355.446,7.104,7.5,8.729,43989,6,34.209
+broad,parser-hot-path,multiline block strings / gqqql,adaptive,73893.593,13.125,13.292,14.604,24288,6,19.508
+broad,parser-hot-path,multiline block strings / gqqql,base,61831.502,15.5,15.772,19.23,20478,6,0.0
+broad,parser-hot-path,multiline block strings / gqqql,types,73395.329,13.229,13.375,14.916,24234,6,18.702
+broad,parser-hot-path,deep selections / gqqql,adaptive,168731.602,5.667,5.792,6.708,55617,6,37.724
+broad,parser-hot-path,deep selections / gqqql,base,122514.141,7.833,7.959,10.688,40299,6,0.0
+broad,parser-hot-path,deep selections / gqqql,types,165096.006,5.75,6.0,7.23,54776,6,34.757
+broad,parser-hot-path,malformed / gqqql,adaptive,620368.663,1.583,1.584,1.729,204080,6,2.4
+broad,parser-hot-path,malformed / gqqql,base,605830.769,1.604,1.605,1.896,199706,6,0.0
+broad,parser-hot-path,malformed / gqqql,types,619444.228,1.583,1.584,1.854,203246,6,2.247
+broad,parser-hot-path,numeric literals / gqqql,adaptive,138852.437,7.0,7.042,7.855,45436,6,49.158
+broad,parser-hot-path,numeric literals / gqqql,base,93090.683,10.542,10.667,11.479,30723,6,0.0
+broad,parser-hot-path,numeric literals / gqqql,types,136948.27,7.105,7.167,8.937,44766,6,47.113
+broad,printer-hot-path,deep selections / gqqql,adaptive,254688.882,3.709,3.771,4.125,85813,6,-2.866
+broad,printer-hot-path,deep selections / gqqql,base,262204.092,3.584,3.667,4.167,85604,6,0.0
+broad,printer-hot-path,deep selections / gqqql,types,276866.189,3.375,3.417,3.771,90716,6,5.592
+broad,printer-hot-path,deep selections / gqqql UTF-8,adaptive,26862.647,36.5,36.895,41.771,8874,6,0.475
+broad,printer-hot-path,deep selections / gqqql UTF-8,base,26735.613,36.687,37.021,44.396,8841,6,0.0
+broad,printer-hot-path,deep selections / gqqql UTF-8,types,27315.318,35.833,36.25,42.541,8972,6,2.168
+broad,printer-hot-path,quoted and block strings / gqqql,adaptive,27003.16,35.771,36.021,43.709,8918,6,-1.976
+broad,printer-hot-path,quoted and block strings / gqqql,base,27547.412,35.375,35.645,44.709,9065,6,0.0
+broad,printer-hot-path,quoted and block strings / gqqql,types,27945.832,35.021,35.25,40.854,9175,6,1.446
+broad,printer-hot-path,quoted and block strings / gqqql UTF-8,adaptive,24390.031,40.313,40.583,52.98,7946,6,-1.967
+broad,printer-hot-path,quoted and block strings / gqqql UTF-8,base,24879.296,39.334,39.625,50.271,8200,6,0.0
+broad,printer-hot-path,quoted and block strings / gqqql UTF-8,types,25283.277,38.834,39.041,44.124,8322,6,1.624
+broad,printer-hot-path,SDL definitions / gqqql,adaptive,40993.563,23.729,23.937,30.979,13567,6,3.643
+broad,printer-hot-path,SDL definitions / gqqql,base,39552.61,24.5,24.792,32.167,13058,6,0.0
+broad,printer-hot-path,SDL definitions / gqqql,types,40330.469,23.958,24.146,28.104,13341,6,1.967
+broad,printer-hot-path,SDL definitions / gqqql UTF-8,adaptive,34464.161,28.271,28.458,32.75,11366,6,4.216
+broad,printer-hot-path,SDL definitions / gqqql UTF-8,base,33069.806,29.792,29.958,33.104,10827,6,0.0
+broad,printer-hot-path,SDL definitions / gqqql UTF-8,types,33810.267,28.729,29.0,33.396,11168,6,2.239
+broad,validate,wide / all rules,adaptive,16565.328,56.062,57.187,81.041,5492,6,0.204
+broad,validate,wide / all rules,base,16531.601,56.792,57.75,77.916,5391,6,0.0
+broad,validate,wide / all rules,types,16699.689,55.791,56.854,82.188,5532,6,1.017
+broad,validate,wide / graphql-js 17,adaptive,8248.116,116.458,118.333,245.146,2712,6,2.138
+broad,validate,wide / graphql-js 17,base,8075.438,118.813,120.125,222.479,2652,6,0.0
+broad,validate,wide / graphql-js 17,types,8021.904,119.188,120.251,236.771,2643,6,-0.663
+broad,validate,wide / graphql-js 16,adaptive,8291.667,117.417,117.937,227.729,2730,6,1.221
+broad,validate,wide / graphql-js 16,base,8191.672,118.812,119.937,211.354,2675,6,0.0
+broad,validate,wide / graphql-js 16,types,8213.501,118.104,119.062,228.25,2700,6,0.266
+broad,validate,deep / all rules,adaptive,10032.23,97.376,98.375,128.312,3283,6,4.402
+broad,validate,deep / all rules,base,9609.222,96.979,98.896,140.271,3188,6,0.0
+broad,validate,deep / all rules,types,9833.753,97.146,99.563,142.834,3246,6,2.337
+broad,validate,deep / graphql-js 17,adaptive,6513.695,147.542,148.521,251.729,2160,6,2.753
+broad,validate,deep / graphql-js 17,base,6339.194,151.229,152.687,256.229,2091,6,0.0
+broad,validate,deep / graphql-js 17,types,6486.783,149.771,151.396,265.5,2146,6,2.328
+broad,validate,deep / graphql-js 16,adaptive,6141.561,159.396,159.959,266.417,2026,6,5.599
+broad,validate,deep / graphql-js 16,base,5815.926,164.145,169.146,277.084,1920,6,0.0
+broad,validate,deep / graphql-js 16,types,6071.442,160.729,161.833,267.354,2006,6,4.393
+broad,validate,invalid selections / all rules,adaptive,16344.117,55.542,56.271,83.063,5400,6,-5.225
+broad,validate,invalid selections / all rules,base,17245.233,54.751,55.376,69.271,5699,6,0.0
+broad,validate,invalid selections / all rules,types,16477.241,54.479,55.229,72.709,5491,6,-4.453
+broad,validate,invalid selections / graphql-js 17,adaptive,846.046,1133.375,1158.125,1599.771,282,6,-0.827
+broad,validate,invalid selections / graphql-js 17,base,853.106,1136.812,1151.979,1631.313,284,6,0.0
+broad,validate,invalid selections / graphql-js 17,types,831.724,1141.312,1177.395,1624.5,277,6,-2.506
+broad,validate,invalid selections / graphql-js 16,adaptive,859.548,1125.813,1145.375,1506.875,285,6,-0.162
+broad,validate,invalid selections / graphql-js 16,base,860.945,1127.937,1144.979,1467.083,285,6,0.0
+broad,validate,invalid selections / graphql-js 16,types,860.953,1122.167,1139.187,1401.937,288,6,0.001
+broad,validate,directives and input objects / all rules,adaptive,2696.063,366.042,368.187,481.854,890,6,1.96
+broad,validate,directives and input objects / all rules,base,2644.227,368.5,372.583,498.958,877,6,0.0
+broad,validate,directives and input objects / all rules,types,2627.955,366.855,388.625,508.479,863,6,-0.615
+broad,validate,directives and input objects / graphql-js 17,adaptive,1718.7,558.229,563.979,770.709,573,6,-0.718
+broad,validate,directives and input objects / graphql-js 17,base,1731.129,554.104,565.375,766.958,578,6,0.0
+broad,validate,directives and input objects / graphql-js 17,types,1727.214,562.333,584.687,728.291,567,6,-0.226
+broad,validate,directives and input objects / graphql-js 16,adaptive,1687.085,576.084,580.479,743.709,562,6,-1.136
+broad,validate,directives and input objects / graphql-js 16,base,1706.473,570.812,579.396,745.458,567,6,0.0
+broad,validate,directives and input objects / graphql-js 16,types,1699.815,571.167,581.249,782.167,560,6,-0.39
+broad,validate,overlapping fragments / all rules,adaptive,4534.922,216.438,218.354,315.146,1474,6,-1.503
+broad,validate,overlapping fragments / all rules,base,4604.103,211.645,214.271,283.834,1522,6,0.0
+broad,validate,overlapping fragments / all rules,types,4462.213,214.958,223.584,298.062,1472,6,-3.082
+broad,validate,overlapping fragments / field merging,adaptive,20408.936,46.084,46.771,67.438,6735,6,-3.258
+broad,validate,overlapping fragments / field merging,base,21096.289,45.334,45.709,59.125,6954,6,0.0
+broad,validate,overlapping fragments / field merging,types,21265.792,45.354,45.709,56.73,6969,6,0.803
+broad,validate,overlapping fragments / graphql-js 17,adaptive,2451.74,387.146,422.042,604.104,815,6,-4.267
+broad,validate,overlapping fragments / graphql-js 17,base,2561.019,380.583,384.792,549.396,842,6,0.0
+broad,validate,overlapping fragments / graphql-js 17,types,2548.429,380.437,386.479,534.771,841,6,-0.492
+broad,validate,overlapping fragments / graphql-js 16,adaptive,2568.217,364.708,396.771,549.042,857,6,-5.69
+broad,validate,overlapping fragments / graphql-js 16,base,2723.153,355.896,359.562,519.479,903,6,0.0
+broad,validate,overlapping fragments / graphql-js 16,types,2757.887,352.979,356.209,492.375,906,6,1.276
+broad,validate,variables across fragments / all rules,adaptive,3542.037,275.875,277.813,470.251,1152,6,-0.614
+broad,validate,variables across fragments / all rules,base,3563.937,271.792,275.313,641.854,1171,6,0.0
+broad,validate,variables across fragments / all rules,types,3545.215,273.896,275.896,500.584,1150,6,-0.525
+broad,validate,variables across fragments / graphql-js 17,adaptive,2157.816,445.875,450.917,605.708,716,6,0.916
+broad,validate,variables across fragments / graphql-js 17,base,2138.234,448.979,460.604,641.104,708,6,0.0
+broad,validate,variables across fragments / graphql-js 17,types,2134.766,452.729,465.188,621.23,700,6,-0.162
+broad,validate,variables across fragments / graphql-js 16,adaptive,2141.233,454.709,458.854,621.479,707,6,1.054
+broad,validate,variables across fragments / graphql-js 16,base,2118.899,456.875,461.645,647.896,699,6,0.0
+broad,validate,variables across fragments / graphql-js 16,types,2137.817,452.5,462.73,619.167,703,6,0.893
+broad,coerce,nested variables / compiled plan,adaptive,26257.905,37.313,37.584,44.563,8491,6,0.291
+broad,coerce,nested variables / compiled plan,base,26181.753,37.0,37.25,47.27,8635,6,0.0
+broad,coerce,nested variables / compiled plan,types,25977.458,36.875,37.666,47.375,8546,6,-0.78
+broad,coerce,nested variables / compile and run,adaptive,24646.905,38.666,39.25,54.5,8053,6,1.014
+broad,coerce,nested variables / compile and run,base,24399.381,38.646,39.605,58.333,8131,6,0.0
+broad,coerce,nested variables / compile and run,types,25076.697,38.188,38.938,57.062,8179,6,2.776
+broad,coerce,nested variables / graphql-js 17,adaptive,17067.788,57.417,57.792,82.083,5569,6,5.74
+broad,coerce,nested variables / graphql-js 17,base,16141.233,57.334,57.75,265.688,5263,6,0.0
+broad,coerce,nested variables / graphql-js 17,types,17405.594,56.021,56.771,73.146,5738,6,7.833
+broad,coerce,nested variables / graphql-js 16,adaptive,6364.262,154.959,155.5,244.708,2103,6,2.283
+broad,coerce,nested variables / graphql-js 16,base,6222.232,155.479,156.063,270.479,2062,6,0.0
+broad,coerce,nested variables / graphql-js 16,types,6348.141,152.125,154.25,253.167,2096,6,2.024
+broad,execution-hot-path,flat 1000 / native,adaptive,3449.56,273.208,275.416,479.438,1134,6,0.245
+broad,execution-hot-path,flat 1000 / native,base,3441.136,270.374,276.625,498.562,1126,6,0.0
+broad,execution-hot-path,flat 1000 / native,types,4554.709,205.251,206.667,350.021,1510,6,32.361
+broad,execution-hot-path,flat 1000 / method,adaptive,2499.085,380.541,383.666,570.959,825,6,1.592
+broad,execution-hot-path,flat 1000 / method,base,2459.915,379.313,391.042,597.916,815,6,0.0
+broad,execution-hot-path,flat 1000 / method,types,3003.562,315.271,317.667,529.855,995,6,22.1
+broad,execution-hot-path,flat 1000 / path and signal,adaptive,1958.145,484.104,498.063,683.417,647,6,0.743
+broad,execution-hot-path,flat 1000 / path and signal,base,1943.702,483.979,490.854,664.479,644,6,0.0
+broad,execution-hot-path,flat 1000 / path and signal,types,2257.306,410.354,416.75,630.77,746,6,16.134
+broad,execution-hot-path,flat 1000 / async resolver,adaptive,1935.681,478.708,492.042,729.917,643,6,1.254
+broad,execution-hot-path,flat 1000 / async resolver,base,1911.712,479.458,488.354,799.77,632,6,0.0
+broad,execution-hot-path,flat 1000 / async resolver,types,2174.027,414.979,442.396,752.0,720,6,13.721
+broad,execution-hot-path,flat 1000 / batch resolver,adaptive,2883.418,273.77,282.563,1066.667,937,6,-0.12
+broad,execution-hot-path,flat 1000 / batch resolver,base,2886.889,271.667,275.0,1181.708,924,6,0.0
+broad,execution-hot-path,flat 1000 / batch resolver,types,3466.656,208.833,210.813,1136.188,1154,6,20.083
+broad,execution-hot-path,lazy list 1000 / native,adaptive,2497.171,374.333,379.063,678.125,824,6,-0.823
+broad,execution-hot-path,lazy list 1000 / native,base,2517.898,370.542,376.458,639.292,833,6,0.0
+broad,execution-hot-path,lazy list 1000 / native,types,2928.241,315.625,319.583,610.271,969,6,16.297
+broad,execution-hot-path,deep narrow 18 / native,adaptive,61866.95,15.125,15.333,19.187,20609,6,11.764
+broad,execution-hot-path,deep narrow 18 / native,base,55354.831,17.354,17.521,21.521,18179,6,0.0
+broad,execution-hot-path,deep narrow 18 / native,types,58683.896,15.979,16.146,16.958,19440,6,6.014
+broad,execution-hot-path,introspection / native,adaptive,53374.617,17.687,17.896,21.666,17662,6,3.56
+broad,execution-hot-path,introspection / native,base,51539.739,18.542,18.75,24.895,16966,6,0.0
+broad,execution-hot-path,introspection / native,types,56892.085,16.667,16.855,21.646,18738,6,10.385
+broad,execution-planning,conditional abstract selection / reused document,adaptive,31448.928,46.5,48.479,61.979,10404,6,-7.118
+broad,execution-planning,conditional abstract selection / reused document,base,33858.837,45.271,46.354,58.896,11157,6,0.0
+broad,execution-planning,conditional abstract selection / reused document,types,35853.17,43.0,44.166,53.292,11829,6,5.89
+broad,execution-planning,conditional abstract selection / fresh document,adaptive,14199.553,73.895,77.875,1177.541,4768,6,-4.762
+broad,execution-planning,conditional abstract selection / fresh document,base,14909.571,72.355,74.562,1192.979,4966,6,0.0
+broad,execution-planning,conditional abstract selection / fresh document,types,15649.649,70.23,72.437,983.541,5194,6,4.964
+broad,introspection,schema metadata / native,adaptive,177335.845,5.27,5.5,5.979,57722,6,0.776
+broad,introspection,schema metadata / native,base,175969.93,5.375,5.479,6.374,58142,6,0.0
+broad,introspection,schema metadata / native,types,181869.077,5.146,5.27,5.771,60572,6,3.352
+broad,introspection,mixed introspection / native,adaptive,154569.192,6.167,6.292,6.791,50178,6,3.758
+broad,introspection,mixed introspection / native,base,148971.156,6.417,6.521,7.042,49366,6,0.0
+broad,introspection,mixed introspection / native,types,153785.613,6.145,6.25,6.812,50925,6,3.232
+broad,subscription,128 events / native,adaptive,6280.616,149.979,150.791,289.438,2077,6,11.792
+broad,subscription,128 events / native,base,5618.112,168.0,169.104,306.104,1847,6,0.0
+broad,subscription,128 events / native,types,5511.337,169.521,170.416,311.125,1818,6,-1.901
+broad,subscription,128 overlapping events / native,adaptive,3750.375,250.854,253.354,383.896,1243,6,7.936
+broad,subscription,128 overlapping events / native,base,3474.63,273.105,276.271,423.812,1147,6,0.0
+broad,subscription,128 overlapping events / native,types,3494.133,269.625,273.375,410.854,1155,6,0.561
+broad,subscription,cancel pending pull / native,adaptive,230810.919,4.021,4.146,5.166,76697,6,-1.082
+broad,subscription,cancel pending pull / native,base,233334.853,4.021,4.124,5.167,76905,6,0.0
+broad,subscription,cancel pending pull / native,types,228841.766,4.125,4.229,4.771,75387,6,-1.926
+broad,incremental,nested defers / consume stages,adaptive,55808.316,16.833,17.02,21.625,18529,6,-2.83
+broad,incremental,nested defers / consume stages,base,57433.736,16.791,16.98,22.292,18931,6,0.0
+broad,incremental,nested defers / consume stages,types,70701.218,13.333,13.542,16.021,23317,6,23.101
+broad,incremental,nested defers / initial and cancel,adaptive,175946.907,5.333,5.437,7.292,57910,6,3.479
+broad,incremental,nested defers / initial and cancel,base,170031.676,5.542,5.646,7.417,56028,6,0.0
+broad,incremental,nested defers / initial and cancel,types,175734.014,5.355,5.459,6.208,57791,6,3.354
+broad,incremental,overlapping defer / consume stages,adaptive,132747.51,7.125,7.25,8.146,44288,6,0.262
+broad,incremental,overlapping defer / consume stages,base,132401.102,7.25,7.354,8.251,43387,6,0.0
+broad,incremental,overlapping defer / consume stages,types,133489.289,7.146,7.251,8.75,43960,6,0.822
+broad,incremental,overlapping defer / initial and cancel,adaptive,138285.173,6.833,6.938,8.896,45857,6,-1.101
+broad,incremental,overlapping defer / initial and cancel,base,139825.032,6.875,6.979,7.833,45979,6,0.0
+broad,incremental,overlapping defer / initial and cancel,types,139978.652,6.833,6.937,8.208,45966,6,0.11
+broad,incremental,wide streams / consume stages,adaptive,5475.631,170.063,171.125,338.999,1809,6,1.21
+broad,incremental,wide streams / consume stages,base,5410.194,169.395,172.396,349.209,1786,6,0.0
+broad,incremental,wide streams / consume stages,types,5553.325,165.833,167.042,325.625,1846,6,2.646
+broad,incremental,wide streams / initial and cancel,adaptive,44158.236,21.375,21.604,25.437,14622,6,0.55
+broad,incremental,wide streams / initial and cancel,base,43916.519,21.583,21.813,26.166,14511,6,0.0
+broad,incremental,wide streams / initial and cancel,types,47517.752,19.896,20.187,25.084,15694,6,8.2
+broad,incremental,sync stream / consume stages,adaptive,8767.478,105.708,106.5,240.541,2914,6,-2.135
+broad,incremental,sync stream / consume stages,base,8958.749,105.5,106.313,214.896,2966,6,0.0
+broad,incremental,sync stream / consume stages,types,8846.593,104.896,105.625,238.709,2922,6,-1.252
+broad,incremental,sync stream / initial and cancel,adaptive,168850.683,5.625,5.75,6.833,55694,6,4.977
+broad,incremental,sync stream / initial and cancel,base,160845.921,5.917,6.021,7.708,53229,6,0.0
+broad,incremental,sync stream / initial and cancel,types,161690.599,5.833,5.937,8.021,53221,6,0.525
+broad,incremental,sync stream / SSE,adaptive,5271.269,178.354,179.791,318.958,1744,6,-1.084
+broad,incremental,sync stream / SSE,base,5329.042,176.874,178.271,314.313,1775,6,0.0
+broad,incremental,sync stream / SSE,types,5256.117,176.646,180.042,358.125,1747,6,-1.368
+broad,incremental,sync stream / multipart,adaptive,5093.328,188.145,189.25,313.458,1684,6,1.647
+broad,incremental,sync stream / multipart,base,5010.792,190.437,192.229,311.708,1647,6,0.0
+broad,incremental,sync stream / multipart,types,4997.504,186.875,188.354,355.146,1666,6,-0.265
+broad,incremental,object stream / consume stages,adaptive,14417.995,64.812,65.272,223.646,4639,6,5.169
+broad,incremental,object stream / consume stages,base,13709.367,68.417,68.791,171.5,4550,6,0.0
+broad,incremental,object stream / consume stages,types,14183.489,66.916,67.563,177.188,4669,6,3.458
+broad,incremental,object stream / initial and cancel,adaptive,133679.766,7.062,7.187,9.062,44473,6,0.17
+broad,incremental,object stream / initial and cancel,base,133453.167,7.145,7.291,9.271,43976,6,0.0
+broad,incremental,object stream / initial and cancel,types,137687.311,6.896,7.021,8.209,45035,6,3.173
+broad,incremental,async stream / consume stages,adaptive,7587.895,121.083,122.646,275.542,2527,6,-0.42
+broad,incremental,async stream / consume stages,base,7619.931,121.812,124.021,258.313,2561,6,0.0
+broad,incremental,async stream / consume stages,types,7820.038,120.875,121.646,235.895,2586,6,2.626
+broad,incremental,async stream / initial and cancel,adaptive,142911.899,6.666,6.791,8.917,47011,6,5.637
+broad,incremental,async stream / initial and cancel,base,135285.717,6.979,7.104,9.354,44518,6,0.0
+broad,incremental,async stream / initial and cancel,types,141681.724,6.73,6.854,7.646,46416,6,4.728
+broad,runner,GET simple query / gqqql runner,adaptive,122232.504,7.792,7.938,9.334,36272,6,2.266
+broad,runner,GET simple query / gqqql runner,base,119524.565,7.999,8.166,10.958,35431,6,0.0
+broad,runner,GET simple query / gqqql runner,types,121815.323,7.896,8.042,10.417,35838,6,1.917
+broad,runner,GET simple query / Yoga,adaptive,43981.073,20.979,22.542,38.73,14533,6,1.596
+broad,runner,GET simple query / Yoga,base,43290.063,21.021,22.875,40.313,14499,6,0.0
+broad,runner,GET simple query / Yoga,types,45132.726,20.395,22.166,39.438,14622,6,4.257
+broad,runner,POST variables and async list / gqqql runner,adaptive,64672.888,14.563,14.979,22.063,20735,6,6.189
+broad,runner,POST variables and async list / gqqql runner,base,60903.397,15.396,15.875,21.458,20046,6,0.0
+broad,runner,POST variables and async list / gqqql runner,types,62783.202,14.813,15.229,21.791,20219,6,3.087
+broad,runner,POST variables and async list / Yoga,adaptive,22454.036,38.979,41.23,95.416,7453,6,1.412
+broad,runner,POST variables and async list / Yoga,base,22141.48,41.479,42.771,82.854,7534,6,0.0
+broad,runner,POST variables and async list / Yoga,types,23197.796,39.833,41.875,87.5,7399,6,4.771
+broad,runner,validation cache hit / gqqql runner,adaptive,36600.462,26.104,26.646,33.854,12186,6,0.901
+broad,runner,validation cache hit / gqqql runner,base,36273.756,26.041,26.646,37.562,11892,6,0.0
+broad,runner,validation cache hit / gqqql runner,types,35622.983,26.854,27.312,36.521,11861,6,-1.794
+broad,http-json,wide JSON 32 rows / gqqql runner,adaptive,25074.974,38.604,38.937,46.875,8286,6,0.854
+broad,http-json,wide JSON 32 rows / gqqql runner,base,24862.563,38.604,38.896,48.27,8255,6,0.0
+broad,http-json,wide JSON 32 rows / gqqql runner,types,28686.664,33.896,34.271,42.333,9478,6,15.381
+broad,http-json,wide JSON 1024 rows / gqqql runner,adaptive,1039.451,912.291,924.271,1223.813,347,6,-0.952
+broad,http-json,wide JSON 1024 rows / gqqql runner,base,1049.443,905.979,913.396,1181.604,348,6,0.0
+broad,http-json,wide JSON 1024 rows / gqqql runner,types,1265.998,760.209,766.708,966.541,419,6,20.635
+broad,shim-engine,GET simple query / graphql-js,adaptive,236507.586,3.979,4.083,4.604,78637,6,-1.879
+broad,shim-engine,GET simple query / graphql-js,base,241036.8,3.937,4.042,4.792,79330,6,0.0
+broad,shim-engine,GET simple query / graphql-js,types,239414.588,3.937,4.042,5.459,79008,6,-0.673
+broad,shim-engine,POST variables and async list / graphql-js,adaptive,193215.738,4.187,4.271,5.667,62185,6,1.366
+broad,shim-engine,POST variables and async list / graphql-js,base,190611.43,4.146,4.251,5.854,60203,6,0.0
+broad,shim-engine,POST variables and async list / graphql-js,types,183740.616,4.104,4.25,7.459,60626,6,-3.605
+broad,shim-boundary,shim AST conversion / native to editable document,adaptive,589113.484,1.604,1.625,1.854,194245,6,1.801
+broad,shim-boundary,shim AST conversion / native to editable document,base,578693.204,1.625,1.625,1.959,189765,6,0.0
+broad,shim-boundary,shim AST conversion / native to editable document,types,569805.445,1.646,1.667,2.084,188703,6,-1.536
+broad,shim-boundary,shim AST conversion / editable document to native,adaptive,1068761.204,0.875,0.875,1.042,352677,6,1.371
+broad,shim-boundary,shim AST conversion / editable document to native,base,1054306.291,0.875,0.916,1.042,349812,6,0.0
+broad,shim-boundary,shim AST conversion / editable document to native,types,1073761.908,0.875,0.875,1.02,348135,6,1.845
+broad,shim-boundary,shim AST conversion / lazy document to cached native,adaptive,18492972.727,0.041,0.042,0.042,6097973,6,0.5
+broad,shim-boundary,shim AST conversion / lazy document to cached native,base,18400881.818,0.041,0.042,0.042,5994596,6,0.0
+broad,shim-boundary,shim AST conversion / lazy document to cached native,types,18678490.909,0.041,0.042,0.042,6116428,6,1.509
+broad,shim-boundary,shim schema conversion / wrap new schema identity and read a field,adaptive,151262.434,4.563,4.709,6.562,48520,6,0.134
+broad,shim-boundary,shim schema conversion / wrap new schema identity and read a field,base,151059.264,4.542,4.646,6.5,49843,6,0.0
+broad,shim-boundary,shim schema conversion / wrap new schema identity and read a field,types,143367.92,4.584,4.749,6.146,47420,6,-5.092
+broad,shim-boundary,shim schema conversion / read a cached view of an existing schema,adaptive,12297586.222,0.042,0.042,0.084,4046152,6,6.968
+broad,shim-boundary,shim schema conversion / read a cached view of an existing schema,base,11496486.592,0.042,0.083,0.084,3841128,6,0.0
+broad,shim-boundary,shim schema conversion / read a cached view of an existing schema,types,12673427.273,0.042,0.042,0.084,4066413,6,10.237
+broad,shim-boundary,shim error construction / GraphQLError view,adaptive,213841.648,4.459,4.541,5.771,70648,6,-0.028
+broad,shim-boundary,shim error construction / GraphQLError view,base,213901.261,4.396,4.437,5.708,70165,6,0.0
+broad,shim-boundary,shim error construction / GraphQLError view,types,214434.207,4.458,4.521,5.854,69321,6,0.249
+broad,shim-boundary,shim error construction / format a cached GraphQLError,adaptive,13780018.182,0.042,0.042,0.084,4471331,6,2.745
+broad,shim-boundary,shim error construction / format a cached GraphQLError,base,13411840.317,0.042,0.042,0.084,4344736,6,0.0
+broad,shim-boundary,shim error construction / format a cached GraphQLError,types,13690831.283,0.042,0.042,0.084,4452813,6,2.08
+broad,shim-boundary,shim resolver info access / warm execution with default property access,adaptive,337905.241,2.771,2.875,3.417,111464,6,8.335
+broad,shim-boundary,shim resolver info access / warm execution with default property access,base,311908.185,2.958,3.041,4.022,103783,6,0.0
+broad,shim-boundary,shim resolver info access / warm execution with default property access,types,334195.686,2.792,2.875,3.813,110223,6,7.146
+broad,shim-boundary,shim resolver info access / warm execution with resolver info reads,adaptive,143992.934,6.625,6.771,8.666,46708,6,5.177
+broad,shim-boundary,shim resolver info access / warm execution with resolver info reads,base,136905.736,7.0,7.125,9.187,45207,6,0.0
+broad,shim-boundary,shim resolver info access / warm execution with resolver info reads,types,146140.591,6.625,6.73,7.937,47847,6,6.745
+broad,trusted,repeated trusted document / ordinary warm caches,adaptive,72702.723,13.146,13.375,17.021,23594,6,7.07
+broad,trusted,repeated trusted document / ordinary warm caches,base,67901.844,13.375,13.709,18.104,22329,6,0.0
+broad,trusted,repeated trusted document / ordinary warm caches,types,70249.302,13.355,13.604,18.375,23240,6,3.457
+broad,trusted,repeated trusted document / ordinary uncached,adaptive,22926.999,38.229,38.896,58.458,7524,6,-0.268
+broad,trusted,repeated trusted document / ordinary uncached,base,22988.578,37.834,38.812,56.791,7578,6,0.0
+broad,trusted,repeated trusted document / ordinary uncached,types,23516.989,38.416,38.833,49.958,7774,6,2.299
+broad,trusted,repeated trusted document / registered identifier,adaptive,76007.218,12.479,12.666,15.813,25058,6,2.304
+broad,trusted,repeated trusted document / registered identifier,base,74295.423,12.667,12.875,16.583,24348,6,0.0
+broad,trusted,repeated trusted document / registered identifier,types,73527.254,12.854,13.042,15.688,24212,6,-1.034
+broad,trusted,repeated trusted document / register one document,adaptive,39725.589,22.354,22.791,30.916,12977,6,0.239
+broad,trusted,repeated trusted document / register one document,base,39630.96,22.562,23.021,31.333,12714,6,0.0
+broad,trusted,repeated trusted document / register one document,types,39329.342,22.542,22.895,31.521,13055,6,-0.761
+broad,trusted,repeated trusted document / register SHA-256 and consume first response,adaptive,16276.164,54.916,55.958,109.5,5367,6,1.814
+broad,trusted,repeated trusted document / register SHA-256 and consume first response,base,15986.18,54.52,55.833,146.395,5211,6,0.0
+broad,trusted,repeated trusted document / register SHA-256 and consume first response,types,15106.845,55.625,57.229,177.375,4924,6,-5.501
+broad,document-identity,kitchen-sink / walk AST + FNV-1a/64,adaptive,28949.918,34.208,34.292,38.604,9536,6,3.414
+broad,document-identity,kitchen-sink / walk AST + FNV-1a/64,base,27994.222,34.312,34.833,47.271,9304,6,0.0
+broad,document-identity,kitchen-sink / walk AST + FNV-1a/64,types,28968.244,33.854,34.146,38.688,9578,6,3.479
+broad,document-identity,kitchen-sink / print + FNV-1a/64,adaptive,64976.741,14.729,15.333,17.959,21275,6,1.276
+broad,document-identity,kitchen-sink / print + FNV-1a/64,base,64158.338,14.77,15.125,19.208,21529,6,0.0
+broad,document-identity,kitchen-sink / print + FNV-1a/64,types,67584.688,14.417,14.583,17.125,21941,6,5.34
+broad,document-identity,kitchen-sink / print + SHA-256,adaptive,337459.435,2.875,2.875,3.187,111146,6,3.079
+broad,document-identity,kitchen-sink / print + SHA-256,base,327378.065,2.938,2.979,3.604,106820,6,0.0
+broad,document-identity,kitchen-sink / print + SHA-256,types,334301.116,2.875,2.896,3.229,109765,6,2.115
+broad,document-identity,introspection / walk AST + FNV-1a/64,adaptive,18775.796,52.916,53.02,57.875,6076,6,-0.3
+broad,document-identity,introspection / walk AST + FNV-1a/64,base,18832.291,52.854,53.042,57.209,6188,6,0.0
+broad,document-identity,introspection / walk AST + FNV-1a/64,types,18816.442,52.896,53.063,60.375,6208,6,-0.084
+broad,document-identity,introspection / print + FNV-1a/64,adaptive,43694.971,22.687,23.417,26.604,14566,6,-5.537
+broad,document-identity,introspection / print + FNV-1a/64,base,46256.378,21.229,21.271,25.812,15322,6,0.0
+broad,document-identity,introspection / print + FNV-1a/64,types,46890.906,20.917,20.979,27.813,15471,6,1.372
+broad,document-identity,introspection / print + SHA-256,adaptive,331004.796,2.896,2.937,3.417,107179,6,0.812
+broad,document-identity,introspection / print + SHA-256,base,328339.106,2.916,2.938,3.292,108062,6,0.0
+broad,document-identity,introspection / print + SHA-256,types,329941.331,2.875,2.917,3.292,108518,6,0.488
+broad,document-identity,order-dashboard / walk AST + FNV-1a/64,adaptive,7110.573,138.021,138.354,163.854,2358,6,-0.673
+broad,document-identity,order-dashboard / walk AST + FNV-1a/64,base,7158.723,137.313,138.0,175.146,2370,6,0.0
+broad,document-identity,order-dashboard / walk AST + FNV-1a/64,types,7255.115,136.666,137.854,149.604,2405,6,1.347
+broad,document-identity,order-dashboard / print + FNV-1a/64,adaptive,17584.407,56.479,57.229,62.5,5638,6,1.215
+broad,document-identity,order-dashboard / print + FNV-1a/64,base,17373.24,57.104,57.271,61.354,5719,6,0.0
+broad,document-identity,order-dashboard / print + FNV-1a/64,types,17774.095,55.583,55.771,61.833,5833,6,2.307
+broad,document-identity,order-dashboard / print + SHA-256,adaptive,122598.282,7.916,8.0,8.521,40226,6,0.831
+broad,document-identity,order-dashboard / print + SHA-256,base,121587.663,7.958,8.041,8.417,40103,6,0.0
+broad,document-identity,order-dashboard / print + SHA-256,types,121348.393,7.896,7.98,8.479,40053,6,-0.197
+broad,document-identity,many-small-operations / walk AST + FNV-1a/64,adaptive,7296.46,135.167,135.395,156.416,2412,6,0.373
+broad,document-identity,many-small-operations / walk AST + FNV-1a/64,base,7269.371,137.417,137.812,147.792,2405,6,0.0
+broad,document-identity,many-small-operations / walk AST + FNV-1a/64,types,7414.812,133.937,135.292,143.041,2440,6,2.001
+broad,document-identity,many-small-operations / print + FNV-1a/64,adaptive,23452.108,41.042,42.813,54.937,7892,6,-6.682
+broad,document-identity,many-small-operations / print + FNV-1a/64,base,25131.305,39.375,39.541,43.52,8238,6,0.0
+broad,document-identity,many-small-operations / print + FNV-1a/64,types,25341.773,38.334,38.833,47.396,8294,6,0.837
+broad,document-identity,many-small-operations / print + SHA-256,adaptive,98274.264,9.855,9.938,12.896,32121,6,-0.999
+broad,document-identity,many-small-operations / print + SHA-256,base,99265.565,9.687,9.792,10.333,32842,6,0.0
+broad,document-identity,many-small-operations / print + SHA-256,types,100253.688,9.625,9.709,10.708,33075,6,0.995
+node,node,GET,adaptive,18826.376,51.292,54.354,107.896,23519,8,-0.761
+node,node,GET,base,18970.731,50.833,53.583,110.0,23571,8,0.0
+node,node,GET,types,19097.51,50.667,53.229,108.791,23626,8,0.668
+node,node,POST,adaptive,17476.943,55.604,58.146,87.166,22277,8,-0.488
+node,node,POST,base,17562.647,55.313,58.166,89.355,22339,8,0.0
+node,node,POST,types,16883.926,56.438,59.875,96.562,21943,8,-3.865
+node,node,POST with Fetch context,adaptive,15232.167,63.938,66.167,99.75,19106,8,-0.148
+node,node,POST with Fetch context,base,15254.774,63.5,64.584,105.584,19286,8,0.0
+node,node,POST with Fetch context,types,15096.03,64.166,65.958,106.125,18868,8,-1.041
+node,node,Custom Fetch,adaptive,16888.892,56.313,59.291,110.146,21167,8,0.455
+node,node,Custom Fetch,base,16812.337,57.187,60.001,91.417,21187,8,0.0
+node,node,Custom Fetch,types,16767.197,56.688,60.521,108.313,21123,8,-0.268
+node,node,SSE subscription,adaptive,14040.69,69.541,72.937,105.937,17806,8,-0.51
+node,node,SSE subscription,base,14112.676,68.604,72.77,98.75,18016,8,0.0
+node,node,SSE subscription,types,13797.954,70.834,73.771,95.313,17575,8,-2.23
+node,node,Multipart stream,adaptive,11307.525,85.374,89.792,143.75,14483,8,0.604
+node,node,Multipart stream,base,11239.691,86.458,89.771,135.437,14288,8,0.0
+node,node,Multipart stream,types,11370.254,85.271,88.813,129.104,14442,8,1.162
+split-isolated,execution,flat 1000 / sync object warm,base,2120.77,448.604,453.521,620.604,3178,6,0.0
+split-isolated,execution,flat 1000 / sync object warm,split,2089.576,461.771,466.729,608.584,3143,6,-1.471
+split-isolated,execution,flat 1000 / sync object fresh plan,base,2106.475,449.771,463.771,667.521,3158,6,0.0
+split-isolated,execution,flat 1000 / sync object fresh plan,split,2117.97,451.187,456.667,612.416,3169,6,0.546
+split-isolated,execution,flat 10000 / sync object warm,base,189.091,5207.625,5440.271,6210.916,286,6,0.0
+split-isolated,execution,flat 10000 / sync object warm,split,182.314,5562.875,5639.375,6364.875,277,6,-3.584
+split-isolated,execution,flat 10000 / sync object fresh plan,base,179.838,5453.104,5780.958,6709.708,273,6,0.0
+split-isolated,execution,flat 10000 / sync object fresh plan,split,182.877,5490.479,5622.145,6475.812,277,6,1.69
+split-isolated,execution,lazy list 1000 / sync object warm,base,2657.45,360.771,373.396,619.917,3937,6,0.0
+split-isolated,execution,lazy list 1000 / sync object warm,split,2878.098,331.271,338.937,470.25,4284,6,8.303
+split-isolated,execution,lazy list 1000 / sync object fresh plan,base,2774.913,349.104,359.354,592.417,4171,6,0.0
+split-isolated,execution,lazy list 1000 / sync object fresh plan,split,2990.664,318.75,325.375,461.979,4479,6,7.775
+split-isolated,execution,deep narrow 18 / sync object warm,base,47013.636,20.562,20.75,28.563,68590,6,0.0
+split-isolated,execution,deep narrow 18 / sync object warm,split,50329.827,19.125,19.313,26.583,75336,6,7.054
+split-isolated,execution,deep narrow 18 / sync object fresh plan,base,30847.746,26.896,27.209,63.958,46202,6,0.0
+split-isolated,execution,deep narrow 18 / sync object fresh plan,split,32411.208,25.563,25.855,55.916,48509,6,5.068
+split-batch,execution,flat 1 / sync batch warm,base,337332.229,2.021,2.083,4.23,418973,6,0.0
+split-batch,execution,flat 1 / sync batch warm,split,375802.19,1.834,1.875,3.604,473443,6,11.404
+split-batch,execution,flat 1000 / sync batch warm,base,2828.493,263.687,266.416,1296.312,3541,6,0.0
+split-batch,execution,flat 1000 / sync batch warm,split,2900.307,256.916,259.521,1260.25,3653,6,2.539
+split-batch,execution,flat 10000 / sync batch warm,base,284.407,3396.646,3511.501,5490.229,361,6,0.0
+split-batch,execution,flat 10000 / sync batch warm,split,289.808,3341.875,3427.021,5390.208,366,6,1.899
+split-batch,execution,lazy list 1000 / sync batch warm,base,3017.621,251.917,255.729,1169.604,3820,6,0.0
+split-batch,execution,lazy list 1000 / sync batch warm,split,3055.545,247.355,251.917,1149.5,3821,6,1.257
+split-batch,execution,deep narrow 18 / sync batch warm,base,30811.4,25.417,25.667,90.667,38836,6,0.0
+split-batch,execution,deep narrow 18 / sync batch warm,split,32329.723,23.896,24.167,55.334,40860,6,4.928
