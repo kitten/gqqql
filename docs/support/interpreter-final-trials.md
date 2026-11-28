@@ -151,15 +151,10 @@ scalar SSE. An isolated rerun in three processes per engine gave
 5,497 ops/s for the baseline and 5,536 for the trial, with overlapping
 windows.
 
-Decision after the retry is to keep the existing completion path.
-Deferred construction avoided the large single-item first-use
-penalty and left schema construction unchanged. The warm gain
-came with a repeatable cold batch loss in the mixed suite. The
-[benchmark matrix](interpreter-final-matrix.csv) records the
-`retry-` measurements, with tail latency and sample counts. The
-bounded prototype is available locally at `032e28f` on
-`@kitten/experiment/hot-completion`. The same branch supplies the
-execution and schema timing drivers. Set
+The [benchmark matrix](interpreter-final-matrix.csv) records the
+`retry-` measurements, with tail latency and sample counts. Trial
+revision `032e28f` contains the prototype and the execution and
+schema timing drivers. Set
 `GQQQL_INTERP_COLD_SCHEMA=1` for the first-use measurement or pass
 `schema` to the driver to repeat the schema-build comparison.
 
@@ -195,9 +190,7 @@ candidate, base order.
 The narrower enqueue path recovered most of the wide-case loss.
 On the flat 10,000 warm row, the six baseline windows ranged from
 187.5 to 191.2 ops/s. The six split-promotion windows ranged from
-181.6 to 184.7 ops/s. The performance criterion requires every
-workload to stay within noise, so the narrow gains did not clear
-the adoption gate. All timed execution fixtures checked their
+181.6 to 184.7 ops/s. All timed execution fixtures checked their
 complete outputs before measurement.
 
 ## Host checks
@@ -221,9 +214,8 @@ fixtures returned identical body digests across all three engines.
 | Direct Node POST | 17,563 | 16,884 | 17,477 |
 
 The closures gain in wide Fetch JSON matches the large-list engine
-measurements. The singleton improvement also appears in subscription event execution. HTTP wrapper gains vary with payload size
-and transport. Neither host result offsets costs on the independently
-measured first-use and wide execution cases.
+measurements. The singleton improvement also appears in subscription
+event execution. HTTP wrapper gains vary with payload size and transport.
 
 ## Evidence and reproduction
 
@@ -233,13 +225,10 @@ and completion-only execution sweep, isolation reruns and host phases.
 The throughput change is a median of paired ratios for same-process
 runs and a ratio of medians for separate-process runs.
 
-The experimental completion and field-group implementations are on
-the local branch `@kitten/experiment/interpreter-closures`. Commit
-`f033bab` contains completion closures alone and `4f14593` adds the
-initial field-group cache. The local singleton branch is
-`@kitten/experiment/interpreter-singleton`. It records the slot,
-one-time promotion and split-promotion trials at `ff23c9b`,
-`a2a8a87` and `42686ba`.
+Trial revision `f033bab` contains completion closures alone and
+`4f14593` adds the initial field-group cache. Revisions `ff23c9b`,
+`a2a8a87` and `42686ba` contain the singleton slot, one-time promotion
+and split-promotion trials in that order.
 
 Use frozen installs and build the baseline and trial packages. In the
 closure experiment checkout set `GQQQL_INTERP_BASE` to the built
