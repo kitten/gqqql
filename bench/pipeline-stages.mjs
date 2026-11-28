@@ -50,15 +50,18 @@ const hook = registerHooks({
     assert(url.endsWith('/dist/index.js'), 'Build the ESM execution package before profiling.');
     const before = 'compiled.variables.coerce(request.variables)';
     const leaf = 'write(position, this.coercion.leaf(leaf, value));';
+    const leafPrefix = 'record.data[key] = this.coercion.leaf(leaf, value);';
     const source = loaded.source.toString();
     assert.equal(source.split(before).length, 2, 'Variable coercion profile anchor changed.');
     assert.equal(source.split(leaf).length, 2, 'Primitive completion profile anchor changed.');
+    assert.equal(source.split(leafPrefix).length, 2, 'Property prefix profile anchor changed.');
     attached = true;
     return {
       ...loaded,
       source: source
         .replace(before, 'pipelineProbe.variables(() => ' + before + ')')
-        .replace(leaf, 'pipelineProbe.primitiveLeaf(() => { ' + leaf + ' });') + `
+        .replace(leaf, 'pipelineProbe.primitiveLeaf(() => { ' + leaf + ' });')
+        .replace(leafPrefix, 'pipelineProbe.primitiveLeaf(() => { ' + leafPrefix + ' });') + `
 const pipelineProbe = globalThis[Symbol.for('gqqql.bench.pipeline-stages')];
 const pipelineComplete = Engine.prototype.complete;
 if (typeof pipelineComplete !== 'function') throw new Error('Completion profile anchor changed.');

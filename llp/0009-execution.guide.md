@@ -402,6 +402,55 @@ per build. Catalog 72×48 changed 369.4 → 364.7 ops/s, and warm
 flat 1,000 changed 5,132 → 5,152 ops/s, both within the observed
 ranges. Keep the existing leaf coercer lookup.
 
+### Cached root dispatch and primitive property completion
+
+The Mercurius native diagnostic puts 4.0% of active sampled `hello`
+CPU in field merging and 2.8% in engine construction. On the wide
+query, per-object dispatch accounts for 24.5%, field-position creation
+and writes account for 22.0%, and object and object-array completion
+account for 11.5%. Native leaf coercer dispatch accounts for 3.0%.
+The dispatch and position sites determined the order of the trials.
+
+Cache a single known, directive-free root field per operation. Admit
+ordinary root work directly, allocating the depth queue if child work
+becomes ready. Retain the root loader drain before the next ready depth.
+Mutation roots retain their serial entry. Bound fragment scopes and
+staged execution retain their collectors. Resolver lookup stays live at
+dispatch so a native resolver can update a later native callback.
+
+For a default-property scalar or enum column with at least eight
+parents, complete the initial primitive values without a field position
+when there is no active delivery or request abort signal. The first
+method, object, or required null enters the ordinary loop with its
+already-read value. A throwing getter or coercer materializes the error
+position. Nullable null is written directly. Required null and
+non-primitive values use the ordinary completion and settlement rules.
+The optimization preserves value validation and the order of property
+reads, output keys and errors.
+
+The independent sweeps used pairs of built processes in mirrored order
+on Node 22.23.5 and an Apple M3 Ultra. HTTP rows are req/s. Direct rows
+are ops/s with six 320 ms laps across the pair.
+
+| Trial and fixture | Control | Trial | Decision |
+|---|---:|---:|---|
+| All-scope direct schedules, packed hello | 51,324 | 53,779 | Reject on native controls |
+| All-scope direct schedules, warm flat 1,000 property reads | 6,699 (6,647–6,826) | 5,613 (5,408–5,686) | 16.2% loss |
+| Standalone scalar success-record removal, packed wide | 5,363 | 5,380 | Reject on throughput |
+| Standalone scalar success-record removal, warm flat 1,000 property reads | 6,699 (6,647–6,826) | 6,170 (5,503–6,753) | Gain did not replicate |
+| Position-free primitive prefix, packed wide | 5,363 (5,359–5,367) | 5,956 (5,941–5,972) | Keep the narrower, signal-free path |
+| Position-free primitive prefix, warm flat 1,000 property reads | 6,699 (6,647–6,826) | 8,326 (8,119–8,388) | 24.3% gain |
+| Position-free primitive prefix, catalog 144×96 | 146.5 (144.5–150.5) | 157.4 (151.3–159.7) | 7.4% gain |
+| Root-only schedule, packed hello | 51,853 (51,629–52,077) | 53,901 (53,689–54,113) | Keep |
+| Root-only schedule, native diagnostic hello | 64,455 (64,321–64,588) | 68,026 (67,791–68,262) | 5.5% gain |
+
+The isolated prefix trial excluded incremental delivery. The integrated
+build also excludes requests with an abort signal to preserve the
+ordinary method path if a property getter aborts the operation. The
+narrower root variant leaves all deeper field collection unchanged.
+Refer to [LLP 0013](0013-benchmark-harness.guide.md#native-dispatch-and-completion-through-mercurius)
+for the combined comparison, feature guards, and remaining cost.
+
 ### Concrete fragment routing
 
 The lazy concrete selection schedule records only inline fragments and

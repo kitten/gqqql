@@ -144,6 +144,39 @@ it('keeps ordered own response keys on null-prototype records', async () => {
   expect(JSON.stringify(result)).toBe('{"data":{"items":[{"__proto__":"value","first":"value"}]}}');
 });
 
+it('drains lazy root values before the next ready depth', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { child: Child, label: String } type Child { name: String }'));
+  const calls: string[] = [];
+  const load = (keys: readonly string[]) => { calls.push('load'); return keys; };
+  const result = execute({
+    schema,
+    document: parse('{ child { name } label }'),
+    root: {
+      child: { get name() { calls.push('child'); return 'item'; } },
+      label: lazy(load, 'ready'),
+    },
+  });
+  expect(result).toEqual({ data: { child: { name: 'item' }, label: 'ready' } });
+  expect(calls).toEqual(['load', 'child']);
+});
+
+it('keeps wide leaf property reads ordered through a failure and a thenable', async () => {
+  const reads: number[] = [];
+  const items = Array.from({ length: 12 }, (_, index) => ({
+    get id() {
+      reads.push(index);
+      if (index === 1) throw new Error('Unreadable ID');
+      return index === 3 ? Promise.resolve(index) : index;
+    },
+  }));
+  const result = await execute({ schema, document: parse('{ items { alias: id } }'), root: { items } });
+  expect(result).toMatchObject({
+    data: { items: items.map((_, index) => index === 1 ? null : { alias: String(index) }) },
+    errors: [{ message: 'Unreadable ID', path: ['items', 1, 'alias'] }],
+  });
+  expect(reads).toEqual(items.map((_, index) => index));
+});
+
 it('uses an array’s custom iterator and closes it when a required object item is null', () => {
   const schema = schemaFromSDL(parseSchema('type Query { items: [Item!] } type Item { id: ID! }'));
   const items: ({ id: string } | null)[] = [{ id: 'ignored' }];

@@ -4,7 +4,7 @@ import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from '@gqqql/response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
 import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
-import { collectFields, collectIncrementalFields, FragmentArgumentError, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
@@ -118,7 +118,7 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
 export type CollectedFields = Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>;
 
 export class Engine<Context> {
-  private readonly queue = new Map<number, Wave>();
+  private queue: Map<number, Wave> | undefined;
   private lastEnqueued: Work | undefined;
   private fields: CollectedFields = new Map();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
@@ -162,10 +162,9 @@ export class Engine<Context> {
         if (!(error instanceof FragmentArgumentError)) throw error;
         this.failCollection(root.position, error);
       }
-    } else {
-      this.enqueue(this.plan.root, this.plan.rootType, root);
+      return this.start();
     }
-    return this.start();
+    return this.start(root);
   }
 
   runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
@@ -187,9 +186,18 @@ export class Engine<Context> {
     return this.start();
   }
 
-  private start(): PromiseOrValue<ExecutionResult> {
+  private start(root?: Target): PromiseOrValue<ExecutionResult> {
     const signal = this.options.signal;
     if (signal?.aborted) this.abort();
+    if (root) {
+      const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
+      if (field) {
+        this.resolveField(field, [root]);
+      } else {
+        this.resolveRecord({ depth: 0, scope: this.plan.root, type: this.plan.rootType, records: [root] });
+      }
+      if (this.lazyQueue.size) this.drainLoaders();
+    }
     const result = this.drain();
     if (result) return result;
     return new Promise(resolve => {
@@ -221,12 +229,13 @@ export class Engine<Context> {
   }
 
   private drain(): ExecutionResult | undefined {
-    while (this.queue.size || this.lazyQueue.size || this.canAdvanceMutation()) {
-      if (this.queue.size) {
+    while (this.queue?.size || this.lazyQueue.size || this.canAdvanceMutation()) {
+      const queue = this.queue;
+      if (queue?.size) {
         let depth = Infinity;
-        for (const readyDepth of this.queue.keys()) if (readyDepth < depth) depth = readyDepth;
-        const wave = this.queue.get(depth)!;
-        this.queue.delete(depth);
+        for (const readyDepth of queue.keys()) if (readyDepth < depth) depth = readyDepth;
+        const wave = queue.get(depth)!;
+        queue.delete(depth);
         if (this.lastEnqueued?.depth === depth) this.lastEnqueued = undefined;
         if (wave instanceof Map) {
           for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
@@ -235,7 +244,7 @@ export class Engine<Context> {
         }
       }
       if (this.lazyQueue.size) this.drainLoaders();
-      if (!this.queue.size && !this.lazyQueue.size && this.canAdvanceMutation()) {
+      if (!this.queue?.size && !this.lazyQueue.size && this.canAdvanceMutation()) {
         const serial = this.serial!;
         const next = serial.fields[serial.index++];
         this.resolveField(next, [serial.target]);
@@ -260,10 +269,11 @@ export class Engine<Context> {
       last.records.push(target);
       return;
     }
-    let wave = this.queue.get(depth);
+    const queue = this.queue ??= new Map();
+    let wave = queue.get(depth);
     if (!wave) {
       const entry = { depth, scope, type, records: [target] };
-      this.queue.set(depth, entry);
+      queue.set(depth, entry);
       this.lastEnqueued = entry;
       return;
     }
@@ -278,7 +288,7 @@ export class Engine<Context> {
       types.set(first.type, first);
       wave = new Map();
       wave.set(first.scope, types);
-      this.queue.set(depth, wave);
+      queue.set(depth, wave);
     }
     let concrete = wave.get(scope);
     if (!concrete) wave.set(scope, concrete = new Map());
@@ -466,6 +476,30 @@ export class Engine<Context> {
     return view;
   }
 
+  private completePropertyLeafPrefix(
+    field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
+  ): readonly [index: number, property: unknown] | undefined {
+    const key = field.responseKey;
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      try {
+        const value = readFieldProperty(record.source, field.name);
+        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+        if (value == null) {
+          if (!field.nullable) return [index, value];
+          record.data[key] = null;
+        } else if (typeof value === 'object' || typeof value === 'function') {
+          return [index, value];
+        } else {
+          record.data[key] = this.coercion.leaf(leaf, value);
+        }
+      } catch (cause) {
+        this.fail(this.fieldPosition(field, record), field, cause);
+      }
+    }
+  }
+
   private resolvePerObject(
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments,
   ): void {
@@ -478,9 +512,15 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
+    let prefetched: readonly [number, unknown] | undefined;
+    if (leaf && useProperty && !plain && !resolve && records.length >= 8 && !this.delivery && !this.options.signal) {
+      prefetched = this.completePropertyLeafPrefix(field, records, leaf);
+      if (!prefetched) return;
+    }
     let pendingCount = 0;
     let column: PendingColumn | undefined;
-    for (const record of records) {
+    for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
+      const record = records[index];
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       const position = this.fieldPosition(field, record);
       const parent = record.source;
@@ -491,7 +531,7 @@ export class Engine<Context> {
         } else if (resolve) {
           value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
         } else if (useProperty) {
-          const property = readFieldProperty(parent, field.name);
+          const property = prefetched?.[0] === index ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
             const view = this.resolverFieldAt(field, valueArgs, position);
             const adapter = (this.options as ResolverOptions<Context> & {

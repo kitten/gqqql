@@ -262,6 +262,23 @@ function mergeGroups(
   });
 }
 
+const rootSchedules = new WeakMap<OperationPlan, FieldPlan | null>();
+
+export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
+  if (operation.bindings) return undefined;
+  const cached = rootSchedules.get(operation);
+  if (cached !== undefined) return cached ?? undefined;
+  const set = operation.operation.selectionSet;
+  const node = set.selections[0];
+  let field: FieldPlan | null = null;
+  if (set.selections.length === 1 && node?.kind === Kind.Field && node.directives.length === 0) {
+    const selected = selections(operation, operation.root, operation.rootType, set)[0];
+    if ('field' in selected) field = selected.field;
+  }
+  rootSchedules.set(operation, field);
+  return field ?? undefined;
+}
+
 export function collectFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
   requireKnownFields = false,
