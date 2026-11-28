@@ -1,5 +1,5 @@
 import { Kind } from '@gqqql/ast';
-import type { Directive, Document, ExecutableDefinition, Node, Operation, StringValue, TypeSystemDefinition } from '@gqqql/ast';
+import type { Directive, Document, ExecutableDefinition, Field, Node, Operation, SelectionSet, StringValue, TypeSystemDefinition } from '@gqqql/ast';
 
 /** Print an executable node, type-system node, or schema coordinate. */
 export function print(node: Node): string {
@@ -7,12 +7,29 @@ export function print(node: Node): string {
 }
 
 function join(nodes: readonly Node[], separator: string, indent: string): string {
-  let text = '';
-  for (let i = 0; i < nodes.length; i++) {
-    if (i) text += separator;
-    text += render(nodes[i], indent);
-  }
+  if (!nodes.length) return '';
+  let text = render(nodes[0], indent);
+  for (let i = 1; i < nodes.length; i++) text += separator + render(nodes[i], indent);
   return text;
+}
+
+function renderField(node: Field, indent: string): string {
+  return (node.alias === null ? '' : node.alias + ': ') + node.name +
+    parens(node.arguments, indent) + directives(node.directives, indent) +
+    (node.selectionSet === null ? '' : ' ' + renderSelections(node.selectionSet, indent));
+}
+
+function renderSelections(node: SelectionSet, indent: string): string {
+  const { selections } = node;
+  if (!selections.length) return '{}';
+  const inner = indent + '  ';
+  const separator = '\n' + inner;
+  let text = '{';
+  for (let i = 0; i < selections.length; i++) {
+    const selection = selections[i];
+    text += separator + (selection.kind === Kind.Field ? renderField(selection, inner) : render(selection, inner));
+  }
+  return text + '\n' + indent + '}';
 }
 
 function parens(nodes: readonly Node[], indent: string): string {
@@ -56,22 +73,28 @@ function printString(node: StringValue, indent: string): string {
   if (!node.block || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(value)) return quoted(value);
   if (!value) return blockDelimiter + blockDelimiter;
 
+  if (!value.includes('\n')) {
+    if (!nonblank.test(value)) return quoted(value);
+    const end = /["\\]$/.test(value) ? '\n' + indent : '';
+    return blockDelimiter + value.replace(/"""/g, '\\"""') + end + blockDelimiter;
+  }
+
   // Spec §2.10.4 excludes the first physical line when measuring common indent.
   const lines = value.split('\n');
   const first = lines[0];
   const last = lines[lines.length - 1];
   if (!nonblank.test(first) || !nonblank.test(last)) return quoted(value);
-
-  const escaped = value.replace(/"""/g, '\\"""');
-  if (lines.length === 1) {
-    const end = /["\\]$/.test(value) ? '\n' + indent : '';
-    return blockDelimiter + escaped + end + blockDelimiter;
+  let laterLineSetsIndent = false;
+  for (let index = 1; index < lines.length; index++) {
+    if (unindented.test(lines[index])) {
+      laterLineSetsIndent = true;
+      break;
+    }
   }
-
-  const laterLineSetsIndent = lines.slice(1).some(line => unindented.test(line));
   if (!laterLineSetsIndent && !unindented.test(first)) return quoted(value);
   const newline = '\n' + indent;
   const start = laterLineSetsIndent ? '' : newline;
+  const escaped = value.replace(/"""/g, '\\"""');
   return blockDelimiter + start + escaped.replaceAll('\n', newline) + newline + blockDelimiter;
 }
 
@@ -102,11 +125,11 @@ function renderDocument(document: Document<ExecutableDefinition | TypeSystemDefi
 function renderOperation(node: Operation, indent: string, explicit = false): string {
   if (!explicit && node.operation === 'query' && node.name === null && node.description === null &&
       !node.variables.length && !node.directives.length) {
-    return render(node.selectionSet, indent);
+    return renderSelections(node.selectionSet, indent);
   }
   return description(node.description, indent) + node.operation +
     (node.name === null ? '' : ' ' + node.name) + parens(node.variables, indent) +
-    directives(node.directives, indent) + ' ' + render(node.selectionSet, indent);
+    directives(node.directives, indent) + ' ' + renderSelections(node.selectionSet, indent);
 }
 
 function render(node: Node, indent: string): string {
@@ -125,11 +148,9 @@ function render(node: Node, indent: string): string {
       return description(node.description, indent) + '$' + node.name + ': ' +
         render(node.type, indent) + defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
     case Kind.SelectionSet:
-      return braces(node.selections, indent);
+      return renderSelections(node, indent);
     case Kind.Field:
-      return (node.alias === null ? '' : node.alias + ': ') + node.name +
-        parens(node.arguments, indent) + directives(node.directives, indent) +
-        (node.selectionSet === null ? '' : ' ' + render(node.selectionSet, indent));
+      return renderField(node, indent);
     case Kind.FragmentSpread:
       return '...' + node.name + parens(node.arguments, indent) + directives(node.directives, indent);
     case Kind.InlineFragment:

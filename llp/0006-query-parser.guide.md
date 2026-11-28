@@ -68,7 +68,12 @@ needed for now; the source commit is recorded in the graphql.web notes.
   skip and break, after `ComposedVisitor`. Transforms use a `Folder` that
   builds a new tree; the visitor never takes replacement nodes.
 - Printer prints executable and type system nodes; block strings per
-  Spec §2.10.4.
+  Spec §2.10.4. It renders field selections directly, with generic
+  rendering for other selection kinds and SDL. Block-string rendering
+  avoids allocating a line list for a single line and scans the later
+  lines in place when checking indentation. The
+  [printer trials](../docs/support/performance-audit.md#dedicated-trials)
+  measure rendering independently of UTF-8 output consumption.
 - The executable parser accepts only executable documents. The SDL parser
   and schema coordinate resolution belong to LLP 0007. Numeric literals
   retain their spelling and are coerced by the values layer, not the parser.
