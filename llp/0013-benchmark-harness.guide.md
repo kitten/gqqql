@@ -878,6 +878,24 @@ Each build ran six 850 ms laps with exact-byte preflight.
 Ranges overlap for all three workloads. Retain the guards used for
 staged delivery, cancellation and bound fragment variables.
 
+## Argument coercion at scale
+
+Run the existing nested variable workload and the wider argument
+fixtures with `pnpm --filter ./bench run bench:measure coerce,argument-scale <report.json>`.
+The new fixtures use 16 and 192 aliases of a resolver that consumes
+all of its coerced arguments. They exercise nested input objects,
+OneOf, enum and input-field defaults, singleton list promotion, and
+mixed literals and variable references inside a list. The mixed
+query also reuses a coerced input object at every alias. Warm runs
+reuse the document and schema. Pipeline runs parse and validate a new
+document before executing. Both compare authored result bytes with
+the GraphQL.js 17 reference.
+
+The packed Mercurius driver uses the same shapes at 64 aliases under
+`literal-arguments` and `wide-arguments`. Pair these with the existing
+`variables` workload and small query control. Run stock interpreter,
+stock JIT, packed shim, and native diagnostic in serial order.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of

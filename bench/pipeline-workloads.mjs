@@ -7,6 +7,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import * as graphql from 'graphql';
 import { parse as parseWeb } from '@0no-co/graphql.web';
+import { argumentFieldSDL, argumentInputSDL, argumentWorkload, summarize } from './compat/argument-workloads.mjs';
 import { executionWorkloads, flat, tree } from './execution-workloads.ts';
 
 function catalog(groups, breadth) {
@@ -77,6 +78,31 @@ export function scaledDocuments() {
     flat(10_000), flat(50_000), tree(216), tree(24, 512),
     fragmentDocument(128), fragmentDocument(1024), wideDocument(1024), wideDocument(8192),
   ];
+}
+
+export function argumentScaleCases() {
+  const sdl = `type Query { ${argumentFieldSDL} } ${argumentInputSDL}`;
+  const resolvers = { 'Query.summarize': summarize };
+  return [16, 192].flatMap(width => [false, true].map(mixed => {
+    const { query, variables, data: expected } = argumentWorkload(width, mixed);
+    const name = (mixed ? 'mixed arguments ' : 'literal arguments ') + width;
+    const fixture = { name, sdl, query, variables, expected, resolvers };
+    const [{ cases }] = pipelineCases(undefined, [fixture]);
+    const { schema, reference, expectedBytes } = prepare(fixture);
+    const document = parse(query);
+    const referenceDocument = graphql.parse(query, { noLocation: true });
+    const run = () => serialize(execute({ schema, document, variables, resolvers }));
+    const runReference = () => JSON.stringify(graphql.executeSync({
+      schema: reference, document: referenceDocument, variableValues: variables,
+    }));
+    assert.equal(run(), expectedBytes, name);
+    assert.equal(runReference(), expectedBytes, name);
+    return { workload: name, cases: [
+      ...cases.filter(({ name }) => name.endsWith('pipeline')),
+      { name: 'gqqql warm', run },
+      { name: 'graphql-js 17 warm', run: runReference },
+    ] };
+  }));
 }
 
 function asyncFixture(fixture, fields, name) {

@@ -42,6 +42,10 @@ ${types.join('\n')}`);
     const { asyncPipelineCases } = await import('./pipeline-workloads.mjs');
     for await (const fixture of asyncPipelineCases()) yield { phase, ...fixture };
   }
+  if (phase === 'argument-scale') {
+    const { argumentScaleCases } = await import('./pipeline-workloads.mjs');
+    for (const fixture of argumentScaleCases()) yield { phase, ...fixture };
+  }
   if (phase === 'pipeline' || phase === 'pipeline-scale') {
     const { pipelineCases, scaledDocuments } = await import('./pipeline-workloads.mjs');
     const fixtures = phase === 'pipeline-scale' ? scaledDocuments() : undefined;

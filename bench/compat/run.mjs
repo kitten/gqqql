@@ -89,7 +89,7 @@ mkdirSync(join(fixture, 'bench'));
 for (const file of ['measure.mjs', 'profile.mjs', 'workload-matrix.mjs', 'runner.bench.ts', 'runner-workloads.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
   copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
 }
-for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs', 'mercurius-workloads.mjs', 'mercurius-bench.mjs']) {
+for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs', 'argument-workloads.mjs', 'mercurius-workloads.mjs', 'mercurius-bench.mjs']) {
   copyFileSync(join(root, 'bench/compat', file), join(fixture, file));
 }
 if (mode === 'shim') {
