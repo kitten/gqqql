@@ -1,7 +1,7 @@
 # LLP 0017: Feature profiles
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** Parser, Schema, Validation, Values, Execution, Shim, Runner\
 **Related:** LLP 0000, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0013, LLP 0015, LLP 0016
 
@@ -49,10 +49,16 @@ The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
 `createGraphQL` accepts schemas built by that profile and imports unbound
 schemas once per runtime from their source. It rejects schemas built by a
-different profile. Both module formats share the profile metadata key. The ordinary and staged execution entry points
-can keep distinct result types. The packed shim retains GraphQL.js
-compatibility names as boundary translations, with no separate native
-policy. Trusted documents validate and plan against the effective profile.
+different profile. Both module formats share the profile metadata key.
+The ordinary and staged execution entry points have distinct result
+types. The packed shim retains GraphQL.js compatibility names as
+boundary translations. Trusted documents validate and plan against the
+effective profile.
+
+The bound `execute` entry selects the ordinary engine for documents with
+no incremental directives. It inlines annotated documents under an
+enabled profile. Explicit staging and enabled runner inline delivery
+retain the async-list behaviour in LLP 0010.
 
 ## Fragment argument semantics
 
@@ -114,3 +120,101 @@ the default or disabled hot path merely to carry a flag.
   construct has no baseline counterpart, report it separately. Require
   no hot-path overhead and no confirmed regression from disabling a
   feature. Run the existing conformance, model and packed consumer gates.
+
+### Verification commands
+
+The runtime suite exercises all eight profiles, with dedicated cases for
+fragment argument failures during collection, OneOf introspection and
+imports, HTTP and WebSocket staging, the trusted registry, and the shim.
+
+Run LLP 0013's built-entry-point harness with `feature-profiles` as the
+phase. Set `GQQQL_PROFILE_BASELINE` to a built checkout of the revision
+being compared. Use `bench:measure` for throughput and `bench:profile`
+for sampled allocated bytes per operation. The common fixture has an
+ordinary input object, a fragment spread and a variable directive, and
+its pipeline serializes results with 1 and 250 rows. The separate fragment
+argument fixture has no pre-profile counterpart.
+
+### Measured profiles
+
+Built ESM packages on Apple M3 Ultra, Node 22.23.5, arm64 Darwin 27.0.0.
+The pre-profile build is `cda98df`. The feature build is `5b47d10`.
+Three sequential recordings used three interleaved 220 ms laps per case
+in each process. Parentheses show the observed minimum and maximum
+operations per second. The allocation column comes from a separate
+Inspector sampling run.
+
+| Workload | Pre-profile ops/s | All off ops/s | Off change | Default ops/s | All on ops/s | Sampled bytes/op pre-profile → off |
+|---|---:|---:|---:|---:|---:|---:|
+| single input choice | 3,175,791 (2,952,118–3,314,143) | 3,789,076 (3,332,110–3,938,210) | +19.3% | 3,154,550 | 3,173,951 | 749 → 702 |
+| cold schema construction | 6,167 (5,024–6,203) | 6,335 (5,583–6,451) | +2.7% | 6,191 | 5,833 | 319,218 → 307,463 |
+| catalog parse | 1,428,369 (1,354,410–1,497,846) | 1,410,198 (1,275,510–1,530,735) | -1.3% | 1,415,971 | 1,371,876 | 2,775 → 2,763 |
+| catalog validate | 99,881 (95,024–111,898) | 107,243 (53,864–110,758) | +7.4% | 103,502 | 102,522 | 25,858 → 26,237 |
+| catalog variables | 3,196,058 (2,430,963–3,322,155) | 3,201,262 (2,830,749–3,410,513) | +0.2% | 3,198,953 | 3,208,517 | 747 → 745 |
+| warm execution 1 | 561,266 (433,977–577,649) | 541,137 (450,762–564,450) | -3.6% | 533,616 | 525,252 | 8,884 → 8,864 |
+| pipeline 1 | 47,548 (38,266–49,938) | 49,363 (39,741–50,316) | +3.8% | 47,684 | 48,776 | 49,229 → 49,437 |
+| warm execution 250 | 21,022 (20,656–21,375) | 20,878 (20,266–21,333) | -0.7% | 20,931 | 21,069 | 190,938 → 189,808 |
+| pipeline 250 | 10,218 (8,478–10,529) | 10,406 (9,402–10,831) | +1.8% | 10,308 | 10,345 | 254,834 → 256,546 |
+
+The single-choice fixture submits the same object to a marked OneOf type
+in the baseline and enabled profiles, and an ordinary input type with
+OneOf off. Its outputs are identical.
+
+The all-off pipelines gained 3.8% at one row and 1.8% at 250 rows.
+The warm one-row median was 3.6% lower in the mixed sweep and 0.2%
+lower in a focused comparison. Both ranges overlap the baseline.
+The other common-input ranges also overlap. None of the measured
+decreases separated from the baseline range. The single-choice gain
+separated from the baseline range.
+
+An earlier all-on implementation sent every request through incremental
+setup. Even with ordinary documents it achieved 54,227 ops/s at one warm
+row and 16,874 ops/s at 250 rows against 607,877 and 23,413 in that
+session. The bound execution entry now inspects document requirements once
+and uses ordinary execution for documents without the directives.
+Performance decided this selection boundary. The scoped validator keeps
+fragment-only helper allocation out of ordinary requests.
+
+The fragment-argument pipeline with 250 rows achieved **9,248 ops/s**
+(8,732–10,162). The pre-profile build has no executable counterpart.
+
+Staged cases use the existing LLP 0013 fixtures and check each version's
+payloads before timing.
+
+| Staged workload | Pre-profile ops/s | Enabled ops/s | Change | Sampled bytes/op pre-profile → enabled |
+|---|---:|---:|---:|---:|
+| nested defers | 72,741 (69,011–75,169) | 73,612 (73,145–75,086) | +1.2% | 53,681 → 53,558 |
+| overlapping defer | 138,232 (123,635–145,175) | 134,371 (131,136–140,201) | -2.8% | 15,769 → 15,957 |
+| wide streams | 5,733 (5,458–5,951) | 5,905 (5,645–6,154) | +3.0% | 1,220,961 → 1,226,800 |
+| sync stream | 9,241 (8,262–9,751) | 9,021 (8,438–9,439) | -2.4% | 836,727 → 832,036 |
+| object stream | 15,799 (14,742–16,457) | 15,765 (14,734–16,345) | -0.2% | 418,589 → 413,056 |
+| async stream | 7,930 (7,544–8,127) | 7,987 (7,489–8,195) | +0.7% | 920,623 → 918,981 |
+
+Separate-process staged trials showed baseline drift between the first and
+last sessions, so the table uses the interleaved results.
+
+### Small-operation trials
+
+The one-row warm case exposed the cost of adding fragment error handling
+to every work-group dispatch. The retained implementation installs the
+collection error handler only for a request with fragment bindings.
+Performance decided the boundary. A targeted run measured
+491,952 → 490,968 ops/s on the one-row case. Its 250-row control measured
+18,984 → 18,820 and its one-row full pipeline 45,538 → 44,681 ops/s.
+All three observed ranges overlapped.
+
+The following trials were discarded. Each row compares the pre-profile
+build with the trial's all-off profile. The figures are medians over four
+interleaved recordings per trial.
+
+| Trial | Warm one-row ops/s | Control |
+|---|---:|---|
+| Inline the catch around ordinary dispatch | 573,720 → 562,667 | Warm 250 rows 21,147 → 20,949 |
+| Add a direct per-field argument-plan cache | 583,915 → 562,686 | One-row pipeline 51,305 → 50,190 |
+| Move the executable-document check to the cold plan | 581,406 → 567,943 | One-row pipeline 52,584 → 51,118 |
+
+The clean checkout passed the frozen install, package builds, 1,957 tests,
+type and repository checks, 222 spec cases, strict kit and trusted runner
+verification, full TLA+ models, and the benchmark suite. The packed
+baseline and shim consumers passed, including the new wrapped-profile
+probe in both module formats, and the Node and WebSocket entry probes.

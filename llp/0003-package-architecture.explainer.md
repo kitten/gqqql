@@ -68,6 +68,8 @@ graph BT
   runtime --> schema-parser
   runtime --> query-parser
   runtime --> ast
+  runtime --> errors
+  runtime --> response
   runner --> execution
   runner --> response
   runner --> query-parser
