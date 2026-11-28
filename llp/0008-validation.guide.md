@@ -192,6 +192,32 @@ keys. After stopping already-rejected sets, the same shape reported
 single built runs. Both default validation and `maxErrors: 1` reject
 the fixture with the same first diagnostic.
 
+#### Exact bindings across fragment homes
+
+Two operations can reuse the same authored field pair under `Home` and
+`Target` with different incoming bindings. One side reaches `Target`
+again through the matched response path. The first operation reconstructs
+the same binding and merges. The second reconstructs a different binding
+and reports the field argument conflict, even after the first operation
+has visited the pair. The lexical caller chain matters when relay fragments
+forward arguments to `Target`.
+
+The [deterministic cases and generator](../packages/validation/src/fragment-binding-identity.test.ts)
+check 360 generated documents, 144 valid and 216 conflicting. They vary
+response depth, relay count, selection order and operation order. Inputs
+cover literal values, operation variables, ordered lists inside unordered
+objects, and omitted versus explicit defaults. Current and pre-refinement
+validation at `b1d8e9b` agreed on every verdict. Replacing the final
+matched-path decision in `relativeMode` with unconditional relative reuse
+failed both deterministic cases and the generator. This change only
+adds coverage.
+
+The timing controls used the same built fixtures and the original depth
+order. In three fresh Node 22.23.5 processes on an M3 Ultra, the medians
+for the depth-eight paired graph were 0.413–0.420 ms against the earlier
+0.42 ms. The depth-twelve invalid probe took 3.19–3.26 ms against
+3.5 ms and returned 32 diagnostics in each process.
+
 ### Traversal and scheduling inventory
 
 - [Dispatch](../packages/validation/src/index.ts) uses one AST walk for
