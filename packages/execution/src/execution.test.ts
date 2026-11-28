@@ -2,7 +2,7 @@ import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
-import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type ResolverField, type ResponsePath } from './index';
+import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { items: [Item], item: Item }
@@ -125,6 +125,38 @@ it('completes a metadata-free leaf root once across sync, async and failure outc
     errors: [{ message: 'failed', path: ['__proto__'], extensions: { coordinate: 'Query.value' } }],
   });
   expect(resolver).toHaveBeenCalledTimes(4);
+});
+
+it('reads the live plain resolver registry on a prepared root entry', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { value: Int! }'));
+  const document = parse('{ value }');
+  const resolver = vi.fn((_root: unknown, _args: Readonly<Record<string, unknown>>, context: number) => context);
+  const load = vi.fn<() => PlainFieldResolver<number>>(() => resolver);
+  const plainResolvers = { get 'Query.value'() { return load(); } };
+  expect(execute({ schema, document, plainResolvers, context: 1 })).toEqual({ data: { value: 1 } });
+  const replacement = vi.fn(() => Promise.resolve(2));
+  load.mockReturnValueOnce(replacement);
+  expect(await execute({ schema, document, plainResolvers, context: 3 })).toEqual({ data: { value: 2 } });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(resolver).toHaveBeenCalledTimes(1);
+  expect(replacement).toHaveBeenCalledTimes(1);
+  expect(execute({ schema, document, plainResolvers, resolvers: { 'Query.value': () => 4 } }))
+    .toEqual({ data: { value: 4 } });
+});
+
+it('keeps variable and scalar coercion on the prepared entry boundary', () => {
+  const schema = schemaFromSDL(parseSchema('scalar Value type Query { value: Value! }'));
+  const document = parse('{ value }');
+  const plainResolvers = { 'Query.value': vi.fn(() => 1) };
+  const custom = (value: string) => new Map([['Value', { coerceResult: () => value }]]);
+  expect(execute({ schema, document, plainResolvers })).toMatchObject({ data: null, errors: [{ path: ['value'] }] });
+  expect(execute({ schema, document, plainResolvers, scalars: custom('first') })).toEqual({ data: { value: 'first' } });
+  expect(execute({ schema, document, plainResolvers, scalars: custom('second') })).toEqual({ data: { value: 'second' } });
+  const required = parse('query($required: Int!) { value }');
+  expect(execute({ schema, document: required, plainResolvers })).toMatchObject({
+    errors: [{ extensions: { inputPath: ['required'] } }],
+  });
+  expect(plainResolvers['Query.value']).toHaveBeenCalledTimes(3);
 });
 
 it('keeps retained field paths and signals usable after returning the result', async () => {

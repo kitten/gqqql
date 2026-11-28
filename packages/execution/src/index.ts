@@ -48,7 +48,7 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
 }
 
-function prepare<Context>(request: ExecutionRequest<Context>) {
+function checkedPlan<Context>(request: ExecutionRequest<Context>): OperationPlan | RequestError {
   if (request.document.definitions.some(definition => definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment)) {
     throw requestProblem('A request document may contain only executable definitions.');
   }
@@ -56,8 +56,12 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
     const errors = validate(request.schema, request.document, request.validate === true ? undefined : request.validate);
     if (errors.length) return requestError(errors);
   }
-  const template = plan(request.schema, request.document, request.operationName);
-  const hooks = request.scalars;
+  return plan(request.schema, request.document, request.operationName);
+}
+
+function prepareOperation<Context>(
+  request: ExecutionRequest<Context>, template: OperationPlan, hooks: ReadonlyMap<string, ScalarHooks> | undefined,
+) {
   const scalars = hooks ?? defaultScalars;
   let options = coercionPlans.get(template);
   if (!options) coercionPlans.set(template, options = new WeakMap());
@@ -110,45 +114,83 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   return { operation, variables, coercion };
 }
 
-function executePlainRoot<Context>(
-  request: ExecutionRequest<Context>, operation: OperationPlan, variables: Arguments, coercion: Coercion,
-): PromiseOrValue<GraphQLResult> | undefined {
-  if (!request.plainResolvers || request.resolvers || request.batchResolvers || request.fallbackResolver ||
-    request.signal || operation.operation.operation !== 'query') return;
+function prepare<Context>(request: ExecutionRequest<Context>) {
+  const template = checkedPlan(request);
+  return 'errors' in template ? template : prepareOperation(request, template, request.scalars);
+}
+
+type PlainRootEntry = <Context>(
+  request: ExecutionRequest<Context>,
+  prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
+) => PromiseOrValue<GraphQLResult> | undefined;
+
+const plainRootEntries = new WeakMap<OperationPlan, PlainRootEntry | null>();
+
+function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
+  if (operation.hasFragmentArguments) return null;
   const field = rootFieldSchedule(operation);
-  if (!field?.coordinate || field.definition.arguments.length !== 0) return;
+  if (!field?.coordinate || field.definition.arguments.length !== 0) return null;
   const type = field.definition.type;
   const leaf = field.namedReturnType;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
-    leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return;
-  const resolver = lookup(request.plainResolvers, field.coordinate);
-  if (!resolver) return;
-
-  let value: unknown;
-  try {
-    value = resolver(request.root, EMPTY_VALUES, request.context as Context);
-    if (value != null && typeof value !== 'object' && typeof value !== 'function') {
-      const data = Object.create(null) as Record<string, unknown>;
-      data[field.responseKey] = coercion.leaf(leaf, value);
-      return { data };
+    leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return null;
+  const { coordinate, responseKey } = field;
+  const coerce = compileLeafResultCoercion(leaf);
+  const empty = { ok: true, value: EMPTY_VALUES } as const;
+  const defaultCoercion: Coercion = {
+    arguments: () => empty,
+    leaf(_type, value) {
+      const result = coerce.coerce(value);
+      if (!result.ok) throw result.error;
+      return result.value;
+    },
+  };
+  return (request, prepared) => {
+    const resolver = lookup(request.plainResolvers, coordinate);
+    if (!resolver) return;
+    const coercion = prepared?.coercion ?? defaultCoercion;
+    let value: unknown;
+    try {
+      value = resolver(request.root, EMPTY_VALUES, request.context!);
+      if (value != null && typeof value !== 'object' && typeof value !== 'function') {
+        const data = Object.create(null) as Record<string, unknown>;
+        data[responseKey] = coercion.leaf(leaf, value);
+        return { data };
+      }
+    } catch (cause) {
+      value = fieldFailure(cause);
     }
-  } catch (cause) {
-    value = fieldFailure(cause);
-  }
-  return new Engine(operation, request, variables, coercion).runRootValue(field, value);
+    return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion).runRootValue(field, value);
+  };
+}
+
+function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: OperationPlan): PlainRootEntry | null {
+  if (!request.plainResolvers || request.resolvers || request.batchResolvers || request.fallbackResolver ||
+    request.signal || operation.operation.operation !== 'query') return null;
+  let entry = plainRootEntries.get(operation);
+  if (entry === undefined) plainRootEntries.set(operation, entry = bindPlainRoot(operation));
+  return entry;
 }
 
 export function execute<Context>(
   request: ExecutionRequest<Context>,
 ): PromiseOrValue<GraphQLResult> {
   try {
-    const prepared = prepare(request);
+    const template = checkedPlan(request);
+    if ('errors' in template) return template;
+    const hooks = request.scalars;
+    const direct = template.operation.variables.length === 0 && hooks === undefined;
+    if (direct) {
+      const result = plainRootEntry(request, template)?.(request);
+      if (result !== undefined) return result;
+    }
+    const prepared = prepareOperation(request, template, hooks);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') {
       throw requestProblem('Subscriptions use subscribe().');
     }
-    return executePlainRoot(request, operation, variables, coercion) ??
+    return (!direct && !operation.bindings ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
       new Engine(operation, request, variables, coercion).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
