@@ -127,6 +127,26 @@ it('completes a metadata-free leaf root once across sync, async and failure outc
   expect(resolver).toHaveBeenCalledTimes(4);
 });
 
+it('keeps retained field paths and signals usable after returning the result', async () => {
+  const views: ResolverField[] = [];
+  const result = await execute({
+    schema, document: parse('{ alias: items { label } }'),
+    root: { items: [{ label: 'first' }, { label: 'second' }] },
+    resolvers: { 'Item.label': (parent, _args, _context, field) => {
+      views.push(field);
+      return Promise.resolve((parent as { label: string }).label);
+    } },
+  });
+  expect(result).toEqual({ data: { alias: [{ label: 'first' }, { label: 'second' }] } });
+  const [first, second] = views;
+  const { path, signalAt } = first;
+  expect(path()).toEqual(['alias', 0, 'label']);
+  expect(second.path()).toEqual(['alias', 1, 'label']);
+  expect(signalAt(0)).toBe(first.signal);
+  expect(first.signal).not.toBe(second.signal);
+  expect(first.signal.aborted).toBe(false);
+});
+
 it('batches synchronous lazy values and treats application objects as ordinary fields', () => {
   const load = vi.fn((ids: readonly unknown[]) => ids.map(id => 'Item ' + id));
   const result = execute({

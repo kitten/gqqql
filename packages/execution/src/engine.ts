@@ -96,6 +96,25 @@ function path(position: Position): Key[] {
   return keys.reverse();
 }
 
+function fullPath(position: Position, basePath: ResponsePath | undefined): ResponsePath {
+  const tail = path(position);
+  return basePath ? [...basePath, ...tail] : tail;
+}
+
+function signalFor(
+  positions: readonly Position[], owned: SignalScope[], signals: Set<SignalScope>, deliverySignal?: AbortSignal,
+): AbortSignal {
+  const controller = new AbortController();
+  if (positions.some(isAlive)) {
+    const scope = { controller, positions };
+    signals.add(scope);
+    owned.push(scope);
+  } else {
+    controller.abort();
+  }
+  return deliverySignal ? AbortSignal.any([controller.signal, deliverySignal]) : controller.signal;
+}
+
 function createPosition(
   parent: Position | undefined, key: Key, required: boolean, target: Data | unknown[], slot = key,
 ): Position {
@@ -129,6 +148,7 @@ export class Engine<Context> {
   private readonly lazyQueue = new Map<Loader<unknown, Context>, Deferred<Context>[]>();
   private readonly errors: ErrorRecord[] = [];
   private readonly context: Context;
+  private readonly deliverySignal: AbortSignal | undefined;
   private readonly rootPosition: Position;
   private readonly result: { data: Data | null } = { data: Object.create(null) as Data };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
@@ -150,6 +170,7 @@ export class Engine<Context> {
       this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
     }
     this.context = options.context as Context;
+    this.deliverySignal = delivery?.signal;
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
   }
 
@@ -277,7 +298,9 @@ export class Engine<Context> {
     this.finished = true;
     this.options.signal?.removeEventListener('abort', this.abort);
     this.signals.clear();
-    return this.errors.length ? { data: this.result.data, errors: this.errors.map(formatError) } : { data: this.result.data };
+    const data = this.result.data;
+    this.result.data = null;
+    return this.errors.length ? { data, errors: this.errors.map(formatError) } : { data };
   }
 
   private canAdvanceMutation(): boolean {
@@ -358,8 +381,7 @@ export class Engine<Context> {
   }
 
   private responsePath(position: Position): ResponsePath {
-    const tail = path(position);
-    return this.basePath ? [...this.basePath, ...tail] : tail;
+    return fullPath(position, this.basePath);
   }
 
   private boundaryPath(position: Position): ResponsePath {
@@ -369,15 +391,7 @@ export class Engine<Context> {
   }
 
   private signalFor(positions: readonly Position[], owned: SignalScope[]): AbortSignal {
-    const controller = new AbortController();
-    if (positions.some(isAlive)) {
-      const scope = { controller, positions };
-      this.signals.add(scope);
-      owned.push(scope);
-    } else {
-      controller.abort();
-    }
-    return this.delivery ? AbortSignal.any([controller.signal, this.delivery.signal]) : controller.signal;
+    return signalFor(positions, owned, this.signals, this.deliverySignal);
   }
 
   private releaseSignals(owned: readonly SignalScope[]): void {
@@ -479,6 +493,9 @@ export class Engine<Context> {
   }
 
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
+    const basePath = this.basePath;
+    const signals = this.signals;
+    const deliverySignal = this.deliverySignal;
     let batch: AbortSignal | undefined;
     let signal: AbortSignal | undefined;
     let otherSignals: Map<number, AbortSignal> | undefined;
@@ -492,16 +509,16 @@ export class Engine<Context> {
     view.path = (index = 0) => {
       const selected = index === 0 ? position : [position][index];
       if (!selected) throw new RangeError('Invalid resolver batch index.');
-      return this.responsePath(selected);
+      return fullPath(selected, basePath);
     };
     view.signalAt = (index: number) => {
-      if (index === -1) return batch ??= this.signalFor([position], position.ownedSignals ??= []);
-      if (index === 0) return signal ??= this.signalFor([position], position.ownedSignals ??= []);
+      if (index === -1) return batch ??= signalFor([position], position.ownedSignals ??= [], signals, deliverySignal);
+      if (index === 0) return signal ??= signalFor([position], position.ownedSignals ??= [], signals, deliverySignal);
       const selected = [position][index];
       if (!selected) throw new RangeError('Invalid resolver batch index.');
-      const signals = otherSignals ??= new Map();
-      let result = signals.get(index);
-      if (!result) signals.set(index, result = this.signalFor([selected], position.ownedSignals ??= []));
+      const extra = otherSignals ??= new Map();
+      let result = extra.get(index);
+      if (!result) extra.set(index, result = signalFor([selected], position.ownedSignals ??= [], signals, deliverySignal));
       return result;
     };
     return view;
