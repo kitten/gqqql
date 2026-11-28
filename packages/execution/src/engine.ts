@@ -528,14 +528,11 @@ export class Engine<Context> {
         return;
       }
       if (isLazy<Context>(value)) {
-        let list = this.lazyQueue.get(value.loader);
-        if (!list) this.lazyQueue.set(value.loader, list = []);
-        list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue) });
+        this.completeLazy(type, position, value, field, args, fieldValue);
         return;
       }
       if (pending(value)) {
-        this.settle(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
-          cause => this.fail(position, field, cause));
+        this.completePending(type, position, value, field, args, fieldValue);
         return;
       }
       if (value == null) {
@@ -548,13 +545,26 @@ export class Engine<Context> {
         if (this.delivery && this.completeIncrementalList(type.type, position, value, field, args, fieldValue)) return;
         if (!isIterable(value)) throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
+        const required = itemType.kind === Kind.NonNullType;
+        const named = (required ? itemType.type : itemType).kind === Kind.NamedType
+          ? field.namedReturnType : undefined;
+        if (named && Array.isArray(value)) {
+          if (named.kind === Kind.ObjectType) {
+            this.completeObjectArray(itemType, required, position, value, field, args, named);
+            return;
+          }
+          if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
+            this.completeLeafArray(itemType, required, position, value, field, args, named);
+            return;
+          }
+        }
         const result: unknown[] = [];
         write(position, result);
         for (const entry of value) {
           if (!isAlive(position)) break;
           const index = result.length;
           result.push(null);
-          const child = createPosition(position, index, itemType.kind === Kind.NonNullType, result);
+          const child = createPosition(position, index, required, result);
           this.complete(itemType, child, entry, field, args, false);
         }
         return;
@@ -588,6 +598,73 @@ export class Engine<Context> {
       }
     } catch (cause) {
       this.fail(position, field, cause);
+    }
+  }
+
+  private completeLazy(
+    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+  ): void {
+    let list = this.lazyQueue.get(value.loader);
+    if (!list) this.lazyQueue.set(value.loader, list = []);
+    list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue) });
+  }
+
+  private completePending(
+    type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+  ): void {
+    this.settle(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
+      cause => this.fail(position, field, cause));
+  }
+
+  private completeObjectArray(
+    type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
+    args: Arguments, object: ObjectType,
+  ): void {
+    const result: unknown[] = [];
+    const scope = field.children;
+    write(position, result);
+    for (const entry of entries) {
+      if (!isAlive(position)) break;
+      const index = result.length;
+      result.push(null);
+      const child = createPosition(position, index, required, result);
+      try {
+        if (entry == null) {
+          if (required) this.complete(type, child, entry, field, args, false);
+        } else if (isFieldFailure(entry)) {
+          this.fail(child, field, entry.cause);
+        } else if (isLazy<Context>(entry)) {
+          this.completeLazy(type, child, entry, field, args, false);
+        } else if (pending(entry)) {
+          this.completePending(type, child, entry, field, args, false);
+        } else {
+          this.completeObject(child, entry, object, scope);
+        }
+      } catch (cause) {
+        this.fail(child, field, cause);
+      }
+    }
+  }
+
+  private completeLeafArray(
+    type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
+    args: Arguments, leaf: Parameters<Coercion['leaf']>[0],
+  ): void {
+    const result: unknown[] = [];
+    write(position, result);
+    for (const entry of entries) {
+      if (!isAlive(position)) break;
+      const index = result.length;
+      result.push(null);
+      if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
+        try {
+          result[index] = this.coercion.leaf(leaf, entry);
+        } catch (cause) {
+          this.fail(createPosition(position, index, required, result), field, cause);
+        }
+      } else {
+        this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+      }
     }
   }
 
