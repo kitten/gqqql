@@ -71,6 +71,23 @@ function isList(child: Node | readonly Node[]): child is readonly Node[] {
   return Array.isArray(child);
 }
 
+export function visitAll(
+  node: Node,
+  visitor: { enter(node: Node): void; leave(node: Node): void },
+): void {
+  visitor.enter(node);
+  for (const key of children[node.kind]) {
+    const child = childAt(node, key);
+    if (child === null) continue;
+    if (isList(child)) {
+      for (let index = 0; index < child.length; index++) visitAll(child[index], visitor);
+    } else {
+      visitAll(child, visitor);
+    }
+  }
+  visitor.leave(node);
+}
+
 const compositions = new WeakMap<Visitor, readonly Visitor[]>();
 
 export function compose(...visitors: Visitor[]): Visitor {

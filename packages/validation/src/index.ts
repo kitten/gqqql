@@ -2,7 +2,7 @@
 import { EMPTY, Kind, type Document, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { withIncrementalDirectives, type Schema } from '@gqqql/schema';
-import { Next, compose, visit, type Visitor } from '@gqqql/visitor';
+import { Next, compose, visit, visitAll } from '@gqqql/visitor';
 import { createContext, type BuiltInValidationRule, type ValidationRule } from './context';
 import { incrementalDelivery } from './incremental';
 import { checkFieldMerging, mayMergeFields } from './merge';
@@ -130,6 +130,7 @@ const standardSchedule = schedule(standardRoutes, false);
 const incrementalSchedule = schedule(incrementalRoutes, false);
 const standardMergeGate = schedule(standardRoutes, true);
 const incrementalMergeGate = schedule(incrementalRoutes, true);
+const defaultVisitInfo = { path: EMPTY };
 
 export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
@@ -157,19 +158,17 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
       if (references) rulesInOrder.unshift(references);
       visit(document, compose(enter, ...rulesInOrder, leave));
     } else {
-      const scheduled: Visitor = {
-        enter(node, info) {
-          enter.enter!(node, info);
-          if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter!(node, info);
-          for (const index of defaults.enter[node.kind]) rulesInOrder[index].enter!(node, info);
-          return Next;
+      visitAll(document, {
+        enter(node) {
+          enter.enter!(node, defaultVisitInfo);
+          if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter!(node, defaultVisitInfo);
+          for (const index of defaults.enter[node.kind]) rulesInOrder[index].enter!(node, defaultVisitInfo);
         },
-        leave(node, info) {
-          for (const index of defaults.leave[node.kind]) rulesInOrder[index].leave!(node, info);
-          return leave.leave!(node, info);
+        leave(node) {
+          for (const index of defaults.leave[node.kind]) rulesInOrder[index].leave!(node, defaultVisitInfo);
+          leave.leave!(node, defaultVisitInfo);
         },
-      };
-      visit(document, scheduled);
+      });
     }
   } catch (error) {
     if (error !== limit) throw error;

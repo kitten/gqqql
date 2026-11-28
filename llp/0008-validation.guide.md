@@ -148,9 +148,10 @@ allocations and repeated schema lookups when no pair can exist.
 
 - [Dispatch](../packages/validation/src/index.ts) uses one AST walk for
   default rules. Precomputed enter and leave routes restrict each node
-  to applicable rules and preserve diagnostic order. Configured rules
-  compose per-rule traversal control. `maxErrors` stops either walk
-  at the reported error limit.
+  to applicable rules and preserve diagnostic order. Built-in hooks
+  use an ordered walk without path or visitor-control bookkeeping.
+  Configured rules compose per-rule traversal control. `maxErrors`
+  stops either walk at the reported error limit.
 - [Context](../packages/validation/src/context.ts) indexes named
   fragments first and advances one schema cursor per executable
   definition. Rules read the current context frame, so they share the
@@ -175,6 +176,13 @@ still need per-operation reachability. The optimized guard keeps rule
 order and frame lifetimes. It improved wide validation by 4.6% and
 invalid selections by 6.8%. Tie-breakers: correctness, then performance.
 [Scheduling measures](../docs/support/breadth-trial-measurements.md#validation-reference-scheduling).
+
+The ordered walk shares the generic visitor's AST child-key table
+and executes the same enter and leave sequence. The specialized trial
+improved deep validation by 10.4% and overlapping fragments by
+10.7%. Configured rules still receive paths and implement independent
+`Skip` and `Break`. Tie-breakers: correctness, then performance.
+[Walk measures](../docs/support/breadth-trial-measurements.md#specialized-visitor-calls).
 
 ### Traversal state inventory
 
