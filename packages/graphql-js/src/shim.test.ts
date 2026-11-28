@@ -104,6 +104,50 @@ test('shares variable syntax without sharing adapted wrappers or OneOf list valu
   expect(executeSync(invalid)).toMatchObject({ errors: [{ extensions: { inputPath: ['input', 0, 'colors', 0] } }] });
 });
 
+test('checks scalar variables and literal arguments before resolver adaptation', () => {
+  const schema = buildSchema('type Query { value(input: Int!): Int }');
+  const resolve = vi.fn((_source, { input }) => input);
+  schema.getQueryType()!.getFields().value.resolve = resolve;
+  const document = parse('query($n: Int!) { value(input: $n) }');
+  expect(executeSync({ schema, document, variableValues: { n: 3 } })).toEqual({ data: { value: 3 } });
+  expect(executeSync({ schema, document, variableValues: { n: true } })).toMatchObject({
+    errors: [{ extensions: { inputPath: ['n'] } }],
+  });
+  const literal = parse('{ alias: value(input: "3") }');
+  expect(executeSync({ schema, document: literal })).toMatchObject({
+    data: { alias: null },
+    errors: [{ path: ['alias'], extensions: { inputPath: ['input'] } }],
+  });
+  expect(resolve).toHaveBeenCalledTimes(1);
+});
+
+test('preserves custom parseLiteral results and argument error paths', () => {
+  const parseLiteral = vi.fn((node: { readonly kind: string; readonly value?: unknown }) => {
+    if (node.kind !== Kind.STRING) throw new Error('Expected a string token');
+    return node.value;
+  });
+  const token = new GraphQLScalarType({ name: 'InputToken', parseLiteral });
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({
+      name: 'Query',
+      fields: { value: {
+        type: GraphQLString,
+        args: { input: { type: token } },
+        resolve: (_source, { input }) => input,
+      } },
+    }),
+  });
+  const document = parse('{ value(input: "token") }');
+  expect(executeSync({ schema, document })).toEqual({ data: { value: 'token' } });
+  expect(executeSync({ schema, document })).toEqual({ data: { value: 'token' } });
+  const invalid = parse('{ alias: value(input: 3) }');
+  expect(executeSync({ schema, document: invalid })).toMatchObject({
+    data: { alias: null },
+    errors: [{ path: ['alias'], extensions: { inputPath: ['input'] } }],
+  });
+  expect(parseLiteral).toHaveBeenCalledTimes(2);
+});
+
 test('retains concrete ancestor types through streamed items and nested deferred fields', async () => {
   const schema = buildSchema(`
     interface Node { value: Int }
