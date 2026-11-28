@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parse } from '@gqqql/query-parser';
+import { parse, parseValue } from '@gqqql/query-parser';
 
 export const parserFixtures = [
   { name: 'comments short', source: '{\n' + '# id\n  id\n'.repeat(48) + '}', fields: 48 },
@@ -21,7 +21,7 @@ export const parserFixtures = [
 ];
 
 export function parserCases() {
-  return parserFixtures.map(({ name, source, fields }) => {
+  const documents = parserFixtures.map(({ name, source, fields }) => {
     function run() {
       if (fields) return parse(source);
       try {
@@ -52,4 +52,12 @@ export function parserCases() {
 
     return { workload: name, cases: [{ name: 'gqqql', run }] };
   });
+  const numbers = ['0', '-2147483648', '43.25', '-0.25e-42', '42E+60'];
+  const source = '[' + (numbers.join(' ') + ' ').repeat(48) + ']';
+  const run = () => parseValue(source);
+  const value = run();
+  assert('items' in value);
+  assert.deepEqual(value.items.map(item => 'value' in item && item.value),
+    Array.from({ length: 48 }, () => numbers).flat());
+  return [...documents, { workload: 'numeric literals', cases: [{ name: 'gqqql', run }] }];
 }

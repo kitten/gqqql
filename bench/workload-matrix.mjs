@@ -11,6 +11,10 @@ export async function* workloads(phase) {
     const { parserCases } = await import('./parser-hot-path.ts');
     for (const fixture of parserCases()) yield { phase: 'parser-hot-path', ...fixture };
   }
+  if (phase === 'all' || phase === 'printer-hot-path') {
+    const { printerCases } = await import('./printer-hot-path.ts');
+    for (const fixture of printerCases()) yield { phase: 'printer-hot-path', ...fixture };
+  }
   if (phase === 'all' || phase === 'validate') {
     const { validationCases, validationReferences } = await import('./validation-workloads.ts');
     for (const fixture of [...validationCases(), ...validationReferences()]) yield { phase: 'validate', ...fixture };
@@ -55,11 +59,16 @@ export async function* workloads(phase) {
     }
   }
   if (phase === 'all' || phase === 'subscription') {
-    const { consume, eventCount, expected } = await import('./subscription-workload.ts');
-    const results = [];
-    assert.equal(await consume(event => results.push(event)), eventCount);
-    assert.deepEqual(JSON.parse(JSON.stringify(results)), expected);
-    yield { phase: 'subscription', workload: '128 events', cases: [{ name: 'native', run: consume, asynchronous: true }] };
+    const { consume, consumeOverlapping, cancelPending, eventCount, expected } = await import('./subscription-workload.ts');
+    for (const [workload, run] of [['128 events', consume], ['128 overlapping events', consumeOverlapping]]) {
+      const results = [];
+      assert.equal(await run(event => results.push(event)), eventCount);
+      assert.deepEqual(JSON.parse(JSON.stringify(results)), expected);
+      yield { phase: 'subscription', workload, cases: [{ name: 'native', run, asynchronous: true }] };
+    }
+    assert.equal(await cancelPending(), true);
+    yield { phase: 'subscription', workload: 'cancel pending pull',
+      cases: [{ name: 'native', run: cancelPending, asynchronous: true }] };
   }
   if (phase === 'all' || phase === 'incremental') {
     const { incrementalCases } = await import('./incremental-workloads.ts');
@@ -89,6 +98,14 @@ export async function* workloads(phase) {
   }
   if (phase === 'all' || phase === 'trusted') {
     const { trustedDocumentCases } = await import('./trusted-document-workload.ts');
-    for (const fixture of trustedDocumentCases()) yield { phase: 'trusted', ...fixture };
+    for (const fixture of trustedDocumentCases()) {
+      for (const { response } of fixture.cases) {
+        if (!response) continue;
+        const result = await response();
+        assert.equal(result.status, 200);
+        assert.equal(await result.text(), '{"data":{"item":{"title":"Document","id":"1"}}}');
+      }
+      yield { phase: 'trusted', ...fixture };
+    }
   }
 }

@@ -18,6 +18,15 @@ async function* source() {
 
 const request = { schema, document, subscribeResolvers: { 'Subscription.tick': source } };
 
+const overlapping = {
+  ...request,
+  resolvers: { async 'Tick.count'(event: unknown) {
+    const { count } = event as { count: number };
+    if (count % 2 === 0) await Promise.resolve();
+    return count;
+  } },
+};
+
 export async function consume(onEvent?: (event: ExecutionResult) => void): Promise<number> {
   const stream = await subscribe(request);
   if ('errors' in stream) throw new Error('Benchmark subscription failed to start', { cause: stream.errors });
@@ -27,4 +36,39 @@ export async function consume(onEvent?: (event: ExecutionResult) => void): Promi
     count++;
   }
   return count;
+}
+
+export async function consumeOverlapping(onEvent?: (event: ExecutionResult) => void): Promise<number> {
+  const stream = await subscribe(overlapping);
+  if ('errors' in stream) throw new Error('Benchmark subscription failed to start', { cause: stream.errors });
+  let count = 0;
+  for (;;) {
+    const next = await Promise.all([stream.next(), stream.next(), stream.next(), stream.next()]);
+    for (const event of next) {
+      if (event.done) return count;
+      onEvent?.(event.value);
+      count++;
+    }
+  }
+}
+
+export async function cancelPending(): Promise<boolean> {
+  let started = false;
+  let closed = 0;
+  const stream = await subscribe({
+    ...request,
+    subscribeResolvers: { 'Subscription.tick': () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => { started = true; return new Promise<IteratorResult<unknown>>(() => {}); },
+          async return() { closed++; return { done: true, value: undefined }; },
+        };
+      },
+    }) },
+  });
+  if ('errors' in stream) throw new Error('Benchmark subscription failed to start', { cause: stream.errors });
+  const pending = stream.next();
+  await Promise.resolve();
+  await stream.return?.();
+  return started && closed === 1 && (await pending).done === true;
 }
