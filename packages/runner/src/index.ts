@@ -54,10 +54,13 @@ function headers(contentType: string, allowed?: string): HeadersInit {
   return fields;
 }
 
+const modernContentType = modern + '; charset=utf-8';
+const okJSON = { status: 200, headers: headers(modernContentType) };
+
 const fetchReply: Reply<Response> = (status, type, body, signal, allowed) =>
-  new Response(typeof body === 'string' ? body : streamBody(body, signal), {
-    status, headers: headers(type, allowed),
-  });
+  new Response(typeof body === 'string' ? body : streamBody(body, signal),
+    status === 200 && type === modernContentType && allowed === undefined
+      ? okJSON : { status, headers: headers(type, allowed) });
 
 function plain<Output>(reply: Reply<Output>, status: number, message: string, signal: AbortSignal, allowed?: string): Output {
   return reply(status, 'text/plain; charset=utf-8', message, signal, allowed);

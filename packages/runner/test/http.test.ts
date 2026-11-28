@@ -301,3 +301,13 @@ test('shares validation caches across runners without crossing validation profil
   expect(await rejected.text()).toContain('@stream requires a list field');
   expect(parseCache.size).toBe(1);
 });
+
+test('default JSON replies have independent Fetch headers', async () => {
+  const run = createRunner({ schema, root: { greeting: 'Hello' } });
+  const params = { query: '{ greeting }' };
+  const first = await run(get(params));
+  first.headers.set('cache-control', 'public');
+  const second = await run(get(params));
+  expect(second.headers.get('cache-control')).toBe('no-store');
+  expect(await second.text()).toBe('{"data":{"greeting":"Hello"}}');
+});

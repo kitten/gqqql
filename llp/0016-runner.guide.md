@@ -54,7 +54,8 @@ libraries (LLP 0011).
 - An absent Accept header or exact modern JSON media type takes the default
   representation directly. Parameterized, weighted and combined ranges use
   the common negotiation rules. Response headers are supplied to the Fetch
-  constructor once. Tie-breaker: performance.
+  constructor once. Default JSON successes reuse their response initializer,
+  with separate headers owned by each response. Tie-breaker: performance.
   [Measured Fetch comparisons](../docs/support/core-performance-second-pass.md#fetch-runner)
 - SSE subscriptions and incremental transports require an explicit positive
   media range. For a query with no pending work the handler uses an accepted
