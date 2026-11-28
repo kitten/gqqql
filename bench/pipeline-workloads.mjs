@@ -10,6 +10,8 @@ import { parse as parseWeb } from '@0no-co/graphql.web';
 import { argumentFieldSDL, argumentInputSDL, argumentWorkload, summarize } from './compat/argument-workloads.mjs';
 import { executionWorkloads, flat, tree } from './execution-workloads.ts';
 
+const noLocation = { noLocation: true };
+
 function catalog(groups, breadth) {
   const products = Array.from({ length: breadth }, (_, index) => ({
     id: String(index), title: 'Product ' + index, stock: index % 5, prices: [index, index + 1],
@@ -199,7 +201,8 @@ export function pipelineCases(measure = direct, fixtures = documents, referenceM
         { name: 'gqqql pipeline', run },
         { name: 'graphql-js 17 pipeline', run: runReference },
         { name: 'gqqql parse', run: () => parse(query) },
-        { name: 'graphql.web parse', run: () => parseWeb(query) },
+        { name: 'graphql.web parse', run: () => parseWeb(query, noLocation) },
+        { name: 'graphql-js 17 parse', run: () => graphql.parse(query, noLocation) },
       ],
     };
   });
