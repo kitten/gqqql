@@ -1,9 +1,9 @@
 import {
-  EMPTY, Kind, type Directive, type DirectiveDefinition, type EnumValueDefinition,
+  EMPTY, Kind, type Directive, type DirectiveDefinition, type EnumValueDefinition, type FeatureProfile,
   type FieldDefinition, type InputValueDefinition, type OperationKind, type TypeRef,
 } from '@gqqql/ast';
 import { parseConstValue } from '@gqqql/query-parser';
-import { schemaFromConfig } from './build';
+import { profileSchemaFromConfig } from './build';
 import { scalarNames, string } from './builtins';
 import type { Schema, TypeDefinition } from './model';
 
@@ -142,13 +142,18 @@ function directive(node: IntrospectionDirective): DirectiveDefinition {
 }
 
 export function schemaFromIntrospection(result: IntrospectionResult): Schema {
+  return profileSchemaFromIntrospection(result);
+}
+
+/** @internal */
+export function profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): Schema {
   const data = result.__schema;
   const roots: Partial<Record<OperationKind, string>> = { query: data.queryType.name };
   if (data.mutationType) roots.mutation = data.mutationType.name;
   if (data.subscriptionType) roots.subscription = data.subscriptionType.name;
-  return schemaFromConfig({
+  return profileSchemaFromConfig({
     roots, description: data.description,
     types: data.types.filter(item => !item.name.startsWith('__') && !builtins.has(item.name)).map(type),
     directives: data.directives.map(directive),
-  });
+  }, profile);
 }

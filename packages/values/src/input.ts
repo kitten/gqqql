@@ -73,7 +73,7 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
 
     const fields = new Map<string, Coerce>();
     let slots: [string, Coerce][];
-    const oneOf = type.directives.some(directive => directive.name === 'oneOf');
+    const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
     const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
     const coerce: Coerce = (raw, variables) => {

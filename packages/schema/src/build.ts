@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-model
 import {
-  EMPTY, Kind, type DirectiveDefinition, type OperationKind, type FieldDefinition,
-  type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
+  EMPTY, Kind, resolveFeatures, type DirectiveDefinition, type FeatureProfile, type OperationKind, type FieldDefinition,
+  type Node, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
 } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, string } from './builtins';
 import {
@@ -12,6 +12,53 @@ import {
 const defaultRoots = { query: 'Query', mutation: 'Mutation', subscription: 'Subscription' } as const;
 const operations = Object.keys(defaultRoots) as OperationKind[];
 const builtinNames = new Set<string>(builtinScalars.map(type => type.name));
+const profileKey = Symbol('gqqql.featureProfile');
+type ProfiledSchema = Schema & { readonly [profileKey]?: FeatureProfile };
+
+export function schemaProfile(schema: Schema): FeatureProfile | undefined {
+  return (schema as ProfiledSchema)[profileKey];
+}
+
+const ordinaryDirectives = builtinDirectives.filter(directive => directive.name !== 'oneOf');
+const ordinaryIntrospection = introspectionTypes.map(type =>
+  type.kind === Kind.ObjectType && type.name === '__Type'
+    ? { ...type, fields: type.fields.filter(field => field.name !== 'isOneOf') }
+    : type,
+);
+
+function disabledDirective(name: string, profile: FeatureProfile | undefined): boolean {
+  return profile !== undefined && (
+    (!profile.oneOf && name === 'oneOf') ||
+    (!profile.incrementalDelivery && (name === 'defer' || name === 'stream'))
+  );
+}
+
+function assertProfileDirectives(node: Node, profile: FeatureProfile): void {
+  if ((node.kind === Kind.Directive || node.kind === Kind.DirectiveDefinition) &&
+      disabledDirective(node.name, profile)) {
+    throw new TypeError('The @' + node.name + ' directive is disabled.');
+  }
+  switch (node.kind) {
+    case Kind.SchemaDocument:
+      for (const definition of node.definitions) assertProfileDirectives(definition, profile);
+      break;
+    case Kind.ObjectType:
+    case Kind.InterfaceType:
+    case Kind.InputObjectType:
+      for (const field of node.fields) assertProfileDirectives(field, profile);
+      break;
+    case Kind.EnumType:
+      for (const value of node.values) assertProfileDirectives(value, profile);
+      break;
+    case Kind.DirectiveDefinition:
+    case Kind.FieldDefinition:
+      for (const argument of node.arguments) assertProfileDirectives(argument, profile);
+      break;
+  }
+  if ('directives' in node) {
+    for (const directive of node.directives) assertProfileDirectives(directive, profile);
+  }
+}
 
 function immutableCopy<T>(value: T): T {
   if (Array.isArray(value)) return (value.length ? Object.freeze(value.map(immutableCopy)) : EMPTY) as T;
@@ -80,7 +127,8 @@ function finalizeType(type: TypeDefinition): NamedType {
       return Object.freeze({ ...type, fields, fieldMap: nameIndex(fields) });
     }
     case Kind.InputObjectType:
-      return Object.freeze({ ...type, fieldMap: nameIndex(type.fields) });
+      return Object.freeze({ ...type, fieldMap: nameIndex(type.fields),
+        isOneOf: type.directives.some(directive => directive.name === 'oneOf') });
     case Kind.EnumType:
       return Object.freeze({ ...type, valueMap: nameIndex(type.values) });
     default:
@@ -114,15 +162,30 @@ function makeDefinitions(config: SchemaConfig): readonly TypeSystemDefinition[] 
 }
 
 export function schemaFromConfig(config: SchemaConfig): Schema {
-  return schemaFromSDL({ kind: Kind.SchemaDocument, definitions: makeDefinitions(config) });
+  return profileSchemaFromConfig(config);
+}
+
+/** @internal */
+export function profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): Schema {
+  return profileSchemaFromSDL({ kind: Kind.SchemaDocument, definitions: makeDefinitions(config) }, profile);
 }
 
 export function schemaFromSDL(input: SchemaDocument): Schema {
+  return profileSchemaFromSDL(input);
+}
+
+/** @internal */
+export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile): Schema {
+  if (profile && (!profile.oneOf || !profile.incrementalDelivery)) assertProfileDirectives(input, profile);
   const source = immutableCopy(input);
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
   const implicitScalars = new Map<string, TypeDefinition>(builtinScalars.map(type => [type.name, type]));
-  const implicitDirectives = new Map(builtinDirectives.map(directive => [directive.name, directive]));
+  const implicitDirectives = new Map((profile?.oneOf === false ? ordinaryDirectives : builtinDirectives)
+    .map(directive => [directive.name, directive]));
+  if (profile?.incrementalDelivery) {
+    for (const directive of incrementalDirectiveDefinitions) implicitDirectives.set(directive.name, directive);
+  }
   const buildErrors: SchemaError[] = [];
   const report = (code: string, message: string, coordinate?: string) => {
     buildErrors.push(Object.freeze({ code, message, ...(coordinate === undefined ? {} : { coordinate }) }));
@@ -241,7 +304,7 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
     if (node.kind === Kind.DirectiveDefinition) directives.set(node.name, finalizeDirective(node, implicitDirectives.has(node.name)));
     else if (node.kind !== Kind.Schema) types.set(node.name, finalizeType(node));
   }
-  for (const type of [...implicitScalars.values(), ...introspectionTypes]) {
+  for (const type of [...implicitScalars.values(), ...(profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes)]) {
     if (!types.has(type.name)) types.set(type.name, finalizeType(immutableCopy(type)));
   }
   for (const directive of implicitDirectives.values()) {
@@ -271,6 +334,7 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
   }
 
   return Object.freeze({
+    [profileKey]: profile,
     description: mergedSchema.description?.value ?? null,
     roots: Object.freeze(roots),
     types: readonlyIndex(types),
@@ -287,19 +351,45 @@ const incrementalSchemas = new WeakMap<Schema, Schema>();
 
 // @ref LLP 0010#scope
 export function withIncrementalDirectives(schema: Schema): Schema {
+  const profile = schemaProfile(schema);
+  if (profile?.incrementalDelivery) return schema;
+  if (profile) throw new TypeError('Incremental delivery is disabled.');
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
     const directives = new Map(schema.directives);
     for (const definition of incrementalDirectiveDefinitions) {
       directives.set(definition.name, finalizeDirective(immutableCopy(definition), true));
     }
-    variant = Object.freeze({ ...schema, directives: readonlyIndex(directives) });
+    variant = Object.freeze({
+      ...schema, [profileKey]: resolveFeatures({ incrementalDelivery: true }), directives: readonlyIndex(directives),
+    });
     incrementalSchemas.set(schema, variant);
     incrementalSchemas.set(variant, variant);
   }
   return variant;
 }
 
+const subscriptionSchemas = new WeakMap<Schema, Schema>();
+
+/** @internal */
+export function withoutIncrementalDirectives(schema: Schema): Schema {
+  const profile = schemaProfile(schema);
+  if (!profile?.incrementalDelivery) return schema;
+  let variant = subscriptionSchemas.get(schema);
+  if (!variant) {
+    const directives = new Map(schema.directives);
+    directives.delete('defer');
+    directives.delete('stream');
+    variant = Object.freeze({
+      ...schema, [profileKey]: resolveFeatures({ ...profile, incrementalDelivery: false }), directives: readonlyIndex(directives),
+    });
+    subscriptionSchemas.set(schema, variant);
+  }
+  return variant;
+}
+
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {
-  return schemaFromSDL({ kind: Kind.SchemaDocument, definitions: [...schema.source.definitions, ...extension.definitions] });
+  return profileSchemaFromSDL(
+    { kind: Kind.SchemaDocument, definitions: [...schema.source.definitions, ...extension.definitions] }, schemaProfile(schema),
+  );
 }

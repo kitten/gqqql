@@ -126,7 +126,7 @@ function context(schema: Schema) {
         case 'specifiedByURL':
           return record.kind === Kind.ScalarType && !scalarSet.has(record.name) ?
             stringArgument(record, 'specifiedBy', 'url') ?? null : null;
-        case 'isOneOf': return record.kind === Kind.InputObjectType ? hasDirective(record, 'oneOf') : null;
+        case 'isOneOf': return record.kind === Kind.InputObjectType ? record.isOneOf : null;
         case 'ofType': return null;
         case 'interfaces':
           return record.kind === Kind.ObjectType || record.kind === Kind.InterfaceType ? record.interfaces.map(namedValue) : null;

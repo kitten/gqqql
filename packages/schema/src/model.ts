@@ -21,6 +21,7 @@ export type Interface = Omit<InterfaceType, 'fields'> & {
 };
 export type InputObject = InputObjectType & {
   readonly fieldMap: ReadonlyMap<string, InputValueDefinition>;
+  readonly isOneOf: boolean;
 };
 export type Enum = EnumType & {
   readonly valueMap: ReadonlyMap<string, EnumType['values'][number]>;
