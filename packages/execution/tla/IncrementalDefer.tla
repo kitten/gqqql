@@ -32,13 +32,16 @@ Outcome(f) ==
 
 DeliveryStages(f) == SelectSeq(wire, LAMBDA p : Field(f) \in DOMAIN p.patch)
 ErrorStages(f) == SelectSeq(wire, LAMBDA p : f \in {p.error, p.completedError})
+ErrorCount(f) == Len(SelectSeq(wire, LAMBDA p : p.error = f)) +
+                 Len(SelectSeq(wire, LAMBDA p : p.completedError = f))
 ErrorKind(f) ==
   LET reports == ErrorStages(f)
   IN IF Len(reports) = 0 THEN "none"
      ELSE CASE reports[1].unit = Initial -> "initial"
             [] reports[1].completedError = f -> "completed"
             [] OTHER -> "incremental"
-Failed == {u \in Fragments : \E i \in DOMAIN wire : u \in wire[i].completed /\ wire[i].completedError # ""}
+Failed == {u \in Fragments : Boundary(u, Result(u)) /\
+            (\E i \in DOMAIN wire : u \in wire[i].completed)}
 Task(u) == CASE u = active -> "running"
               [] u \in Failed -> "failed"
               [] Len(Stages(u)) > 0 -> "done"
@@ -56,7 +59,7 @@ Oracle == INSTANCE Defer WITH
   data <- [f \in Fields |-> Slot(data, Field(f))],
   deliveries <- [f \in Fields |-> Len(DeliveryStages(f))],
   deliveredWith <- [f \in Fields |-> IF Len(DeliveryStages(f)) = 0 THEN "none" ELSE DeliveryStages(f)[1].unit],
-  errorCount <- [f \in Fields |-> Len(ErrorStages(f))], errorKind <- [f \in Fields |-> ErrorKind(f)]
+  errorCount <- [f \in Fields |-> ErrorCount(f)], errorKind <- [f \in Fields |-> ErrorKind(f)]
 
 Safety ==
   /\ Oracle!fieldsOnlyUnderLiveParents

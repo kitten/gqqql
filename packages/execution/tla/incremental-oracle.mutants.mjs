@@ -8,6 +8,21 @@ export default [
   },
   {
     module: 'IncrementalDefer.tla',
+    name: 'omit the error from a failed fragment completion',
+    property: 'Safety',
+    find: 'completedError |-> completedError',
+    replace: 'completedError |-> ""',
+  },
+  {
+    module: 'IncrementalStream.tla',
+    scenario: 'nonNull',
+    name: 'report a boundary error in both payload channels',
+    property: 'Safety',
+    find: 'error |-> IF Boundary(u, result) THEN "" ELSE error',
+    replace: 'error |-> error',
+  },
+  {
+    module: 'IncrementalDefer.tla',
     name: 'leave an announced fragment permanently queued',
     property: 'Observations',
     find: 'demand /\\ u \\in queue',
