@@ -301,3 +301,24 @@ sink, 39,485 → 39,571 on many small operations, 21,616 → 21,912 on
 flat one, and 378,416 → 376,696 on catalog 12×24. The ordinary
 parse entry uses the release grammar and creates no proposal data.
 The proposal retry is only reachable through the opted-in entry.
+
+### Same-process parser follow-up
+
+On pre-audit main `c66596e`, instantiate both runtime profiles in the
+same process and feed them the four ordinary parser fixtures. Compare
+their ASTs before timing. Use two fresh Node 22.23.5 processes per
+traffic pattern, reversing the profile order and measuring four
+230 ms laps per profile and fixture. In the mixed pattern, an enabled
+proposal parse precedes each batch of 64 ordinary parses for either
+profile. Measure the ordinary batches separately from proposal work.
+
+| Ordinary fixture | Opt-in delta, ordinary traffic | Opt-in delta, mixed traffic |
+|---|---:|---:|
+| Kitchen sink | +0.94% | +0.61% |
+| Introspection | +0.69% | −0.44% |
+| Order dashboard | −0.05% | −0.19% |
+| Many small operations | +0.57% | −1.50% |
+
+The opt-in and opt-out ranges overlap for every pair. The matched
+same-process run found no clear slowdown for ordinary parsing with
+the opt-in, including when proposal parses share the process.
