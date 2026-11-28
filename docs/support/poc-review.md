@@ -78,3 +78,20 @@ The Node response hashes matched all corresponding baseline cases.
 
 The repeated-source WebSocket workload isolates document and plan reuse.
 The measured HTTP paths show no material slowdown.
+
+The same WebSocket benchmark with a unique query string on every operation
+exercised cache misses and eviction. Its measured ranges overlap.
+
+| Operations per connection | Baseline median (range) | Fixed median (range) |
+|---|---:|---:|
+| 1 | 70,371 (65,921–71,579) | 69,340 (68,369–70,089) |
+| 16 | 75,638 (73,140–76,526) | 73,923 (71,088–75,130) |
+
+### Clean verification
+
+At `00a9f62`, the frozen install, build, static checks, 1,898 tests, and
+222 published spec cases passed. The strict graphql-tla and trusted
+execution reports matched the committed reports, including the Q40 waiver.
+All TLA+ model checks, benchmark smoke tests, packed baseline and shim
+consumer probes, and built Fetch, Node and WebSocket entry-point checks
+passed. The detached checkout stayed clean.
