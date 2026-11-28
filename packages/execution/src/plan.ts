@@ -158,7 +158,7 @@ function allows(directives: readonly Directive[], variables: Readonly<Record<str
   for (const directive of directives) {
     if (directive.name !== 'skip' && directive.name !== 'include') continue;
     const value = literal(directive.arguments.find(arg => arg.name === 'if')?.value, variables);
-    if (directive.name === 'skip' ? value === true : value === false) return false;
+    if (directive.name === 'skip' ? value === true : value !== true) return false;
   }
   return true;
 }

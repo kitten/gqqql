@@ -51,6 +51,38 @@ test('GET decodes URL parameters and selects the named operation (HTTP §4.3)', 
   expect(await response.json()).toEqual({ data: { echo: 'Zoë + 李 & friends' } });
 });
 
+test.each([
+  { variables: { show: null }, includes: false, skip: false },
+  { variables: { show: false }, includes: false, skip: false },
+  { variables: { show: true }, includes: true, skip: true },
+  { variables: {}, includes: true, skip: true },
+])('collects fields and fragments using coerced directive variables ($variables)', async ({ variables, includes, skip }) => {
+  const greeting = vi.fn(() => 'Hello');
+  const run = createRunner({ schema, resolvers: { 'Query.greeting': greeting } });
+  const response = await run(post({
+    query: `
+      query Selection($show: Boolean = true) {
+        field: greeting @include(if: $show)
+        ... on Query @include(if: $show) { inline: greeting }
+        ...Spread @include(if: $show)
+        control: greeting @skip(if: $show)
+        literal: greeting @include(if: true) @skip(if: false)
+      }
+      fragment Spread on Query { spread: greeting }
+    `,
+    variables,
+  }, modern));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    data: {
+      ...(includes && { field: 'Hello', inline: 'Hello', spread: 'Hello' }),
+      ...(!skip && { control: 'Hello' }),
+      literal: 'Hello',
+    },
+  });
+  expect(greeting).toHaveBeenCalledTimes(1 + (includes ? 3 : 0) + (skip ? 0 : 1));
+});
+
 test('GET treats empty optional parameters as omitted (HTTP §4.1)', async () => {
   const run = createRunner({ schema, root: { greeting: 'Hello' } });
   const response = await run(get({ query: '{ greeting }', operationName: '', variables: '', extensions: '' }));

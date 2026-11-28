@@ -40,6 +40,19 @@ Planning is cached by schema, document and operation identity. Field plans
 are instantiated lazily per concrete type. They hold response keys, schema
 definitions, child scopes and nullability. Request field collection evaluates
 include/skip conditions and combines groups in first-seen response order.
+
+For `@include(if: $show)` and `@skip(if: $show)`, Spec §3.13.1–2 define
+`if: Boolean!`. Spec §5.8.5 still permits `$show: Boolean = true` at that
+location, and Spec §6.1.2 retains an explicitly supplied null. Spec §6.4.1
+would raise an execution error if `CoerceArgumentValues` were applied to a
+non-null field argument with that value. Its scope is field execution.
+Spec §6.3.2 instead reads the literal or coerced variable directly during field
+collection. An explicit null excludes a selection under `@include` and keeps
+it under `@skip`. This applies to fields, inline fragments and fragment spreads.
+An omitted variable uses its default. There is no extra coercion step for
+boolean literals. The pinned graphql-tla `docs/spec-gaps.md` records this as
+gap 30 and provides no graded fixture. The
+[HTTP regression tests](../packages/runner/test/http.test.ts) cover the reading.
 Variable, argument and leaf coercion plans are cached per operation and scalar
 registry. Argument plans prepare constants and resolve variable values at
 execution. Treat scalar registries as immutable while reusing a plan.
