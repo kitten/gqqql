@@ -56,3 +56,19 @@ An opted-in handler rejects query text and unknown IDs. It validates and
 plans the snapshot before serving, including exact UTF-8 digest verification
 for `sha256:` IDs. Create a new handler when replacing the schema or registry.
 See [LLP 0015](../../llp/0015-trusted-documents.guide.md).
+
+## WebSocket subscriptions
+
+The proposed `@gqqql/runner/websocket` entry implements
+`graphql-transport-ws`. Create an attach function with
+`createWebSocketHandler({ schema, subscribeResolvers })`. After the host
+accepts a WebSocket upgrade and negotiates the protocol, pass the attach
+function the socket's `protocol`, `send(text)` and `close(code, reason)`
+methods. Forward incoming text to `receive(text)` and call `closed()` on
+disconnect. If sending is asynchronous, return its promise from `send`
+so result streaming waits for the transport.
+
+Configure authorization and any connection context at the host's upgrade
+boundary. This entry has its own configuration, including when the host
+requires trusted documents on the HTTP endpoint. The API remains provisional
+pending Q41. See [LLP 0016](../../llp/0016-runner.guide.md#websocket-adapter).

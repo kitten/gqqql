@@ -142,6 +142,36 @@ test('delivers incremental results before complete', async () => {
   });
 });
 
+test('drops late results when a canceled operation ID is reused', async () => {
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  const { promise: late, resolve: settle } = Promise.withResolvers<string>();
+  const abort = vi.fn();
+  let calls = 0;
+  await withSocket({
+    resolvers: { 'Query.greeting': (_parent, _args, _context, field) => {
+      if (calls++ > 0) return 'replacement';
+      field.signal.addEventListener('abort', abort, { once: true });
+      start();
+      return late;
+    } },
+  }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'connection_init' });
+    expect(await read()).toEqual({ type: 'connection_ack' });
+    const operation = { type: 'subscribe', id: 'q', payload: { query: '{ greeting }' } };
+    send(operation);
+    await started;
+    send({ type: 'complete', id: 'q' });
+    send(operation);
+    expect(await read()).toEqual({ type: 'next', id: 'q', payload: { data: { greeting: 'replacement' } } });
+    expect(await read()).toEqual({ type: 'complete', id: 'q' });
+    expect(abort).toHaveBeenCalledTimes(1);
+    settle('late');
+    send({ type: 'ping' });
+    expect(await read()).toEqual({ type: 'pong' });
+  });
+});
+
 test.each([
   { code: 4400, frames: ['?'] },
   { code: 4401, frames: [{ type: 'subscribe', id: 'first', payload: { query: '{ greeting }' } }] },
