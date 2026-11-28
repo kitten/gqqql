@@ -1,10 +1,9 @@
 // @ref LLP 0017#boundaries-and-migration
 import { fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
-import {
-  profileSchemaFromSDL, schemaProfile, withFragmentArguments, withIncrementalDirectives, type Schema,
-} from '@gqqql/schema';
+import { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, type Schema } from '@gqqql/schema';
 import type { NativeDocument } from './language/index';
 
+const profileKey = Symbol.for('gqqql.schema.featureProfile');
 const fragmentSchemas = new WeakMap<Schema, Schema>();
 const incrementalFragmentSchemas = new WeakMap<Schema, Schema>();
 
@@ -19,7 +18,7 @@ export function compatibilitySchema(schema: Schema, document: NativeDocument, in
       ? profileSchemaFromSDL(schema.source, resolveFeatures({
         [fragmentArgumentsOption]: true, incrementalDelivery: true,
       }))
-      : withFragmentArguments(schema);
+      : Object.freeze({ ...schema, [profileKey]: resolveFeatures({ [fragmentArgumentsOption]: true }) });
     profiles.set(schema, variant);
   }
   return variant;
