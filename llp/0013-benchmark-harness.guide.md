@@ -1457,3 +1457,50 @@ this sample size.
 |---|---:|---:|---:|---:|
 | Hello | 59,594 | 52,461 | 38,681 | 59,661 |
 | 100-user wide query | 6,869 | 6,675 | 3,025 | 9,571 |
+
+## Runtime check audit
+
+The packed comparison pairs `c66596e` with `bdbde61` on Apple M3
+Ultra, Node 22.23.5 and Mercurius 16.13.0. Use the packed Mercurius
+driver at 64 connections, five seconds of warmup and ten seconds of
+measurement. The native control invokes the native execution boundary
+inside the same packed worker and HTTP stack. Use fresh workers,
+baseline–candidate–candidate–baseline ordering, and reverse the workload
+order for the second group of each build. Each mode returns identical
+authored response hashes across both builds. Rates are median req/s
+and the observed two-run range, with p99 in milliseconds.
+
+| Query | Mode | Before | After | Change | p99 before → after |
+|---|---|---:|---:|---:|---:|
+| hello | Native control | 59849 (58314–61383) | 58794 (58518–59071) | -1.76% | 2, 2 → 2, 2 |
+| hello | Packed shim | 50807 (50291–51324) | 50572 (49820–51324) | -0.46% | 2, 2 → 2, 2 |
+| wide | Native control | 6857 (6828–6887) | 6816 (6798–6834) | -0.60% | 18, 18 → 18, 18 |
+| wide | Packed shim | 6690 (6684–6695) | 6716 (6687–6745) | 0.40% | 18, 18 → 18, 18 |
+| mixed-192 | Native control | 3661 (3605–3717) | 3775 (3767–3783) | 3.11% | 33, 33 → 32, 32 |
+| mixed-192 | Packed shim | 1449 (1445–1452) | 1455 (1453–1457) | 0.44% | 83, 84 → 83, 84 |
+
+Both hello ranges and both wide ranges overlap. The narrower native
+mixed-192 p99 accompanies a separated 3.11% throughput gain. The packed
+mixed-192 shift is 0.44% with the same tail samples. The pre-audit main
+packed literal control (`literal-arguments`, 64 aliases) measured 24 ms
+p99 in both runs at 4,979 and 5,055 req/s. The 27–28 ms observed in the
+earlier folding run did not recur in these samples.
+
+For the direct mixed sweep, each side has six 220 ms laps in two
+processes. The table reports median ops/s and observed ranges. The
+two candidate repeat processes follow restoration of the visitor's
+original cardinality dispatch, documented in LLP 0008.
+
+| Direct workload | Before | After | Change |
+|---|---:|---:|---:|
+| argument-scale · mixed arguments 192 · gqqql pipeline | 865 (855–886) | 875 (845–893) | 1.11% |
+| argument-scale · mixed arguments 192 · gqqql warm | 6,114 (5,939–6,291) | 6,213 (6,097–6,526) | 1.62% |
+| mercurius-execute · hello · gqqql native | 8,712,907 (8,490,459–8,833,725) | 8,499,506 (7,967,276–8,839,880) | -2.45% |
+| mercurius-execute · wide · gqqql native | 11,089 (10,565–11,150) | 10,997 (10,837–11,048) | -0.83% |
+| coerce · nested variables · compiled plan | 24,225 (21,744–24,353) | 25,336 (23,349–25,909) | 4.59% |
+| coerce · nested variables · compile and run | 23,593 (23,102–23,901) | 25,575 (24,667–26,105) | 8.40% |
+
+The compile-and-coerce ranges separate. The retained parser, validator,
+pipeline and staged-delivery changes have overlapping throughput
+ranges in the mixed sweep. The same-process fragment profile
+follow-up is in [LLP 0017](0017-feature-profiles.guide.md#same-process-parser-follow-up).
