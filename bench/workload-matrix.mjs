@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
 export async function* workloads(phase) {
+  if (phase === 'mercurius-execute') {
+    const { mercuriusExecuteCases } = await import('./mercurius-execute-workloads.mjs');
+    for (const fixture of mercuriusExecuteCases()) yield { phase, ...fixture };
+  }
   if (phase === 'feature-profiles') {
     const { featureProfileCases } = await import('./feature-profiles.mjs');
     yield* featureProfileCases();

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { Session } from 'node:inspector/promises';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import process from 'node:process';
 import {
   checkMercuriusWorkload, mercuriusHeaders, mercuriusWorkloads, requestBody, startMercurius,
@@ -58,12 +61,30 @@ async function serve(mode) {
   }
 
   const { url, server } = await startMercurius({ jit });
-  process.on('message', () => process.send({ compiled }));
+  let profiler;
+  process.on('message', async command => {
+    if (command === 'stats') {
+      process.send({ compiled });
+    } else if (command === 'start-profile') {
+      profiler = new Session();
+      profiler.connect();
+      await profiler.post('HeapProfiler.startSampling', {
+        samplingInterval: 16384,
+        includeObjectsCollectedByMajorGC: true,
+        includeObjectsCollectedByMinorGC: true,
+      });
+      process.send({ profiling: true });
+    } else if (command === 'stop-profile') {
+      const { profile } = await profiler.post('HeapProfiler.stopSampling');
+      profiler.disconnect();
+      process.send({ profile });
+    }
+  });
   process.on('disconnect', () => server.close());
   process.send({ url });
 }
 
-async function measure(mode, name, smoke) {
+async function measure(mode, name, smoke, profileDirectory) {
   const workload = mercuriusWorkloads[name];
   assert(workload, 'Unknown Mercurius workload: ' + name);
   const worker = fork(new URL(import.meta.url), ['serve', mode], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
@@ -107,7 +128,21 @@ async function measure(mode, name, smoke) {
       }],
     };
     const warmup = await autocannon({ ...options, duration: 5 });
+    if (profileDirectory) {
+      const started = receive();
+      worker.send('start-profile');
+      assert((await started).profiling);
+    }
     const result = await autocannon({ ...options, duration: 10 });
+    if (profileDirectory) {
+      const stopped = receive();
+      worker.send('stop-profile');
+      const { profile } = await stopped;
+      await mkdir(profileDirectory, { recursive: true });
+      await writeFile(join(profileDirectory, mode + '-' + name + '.heapprofile'), JSON.stringify({
+        requests: result.requests.total, ...profile,
+      }));
+    }
     for (const sample of [warmup, result]) {
       assert.equal(sample.errors, 0);
       assert.equal(sample.timeouts, 0);
@@ -123,11 +158,11 @@ async function measure(mode, name, smoke) {
   }
 }
 
-const [command, mode, workload, check, ...extra] = process.argv.slice(2);
+const [command, mode, workload, option, output, ...extra] = process.argv.slice(2);
 assert(['stock', 'stock-jit', 'shim', 'shim-native-control'].includes(mode));
-assert(extra.length === 0 && (check === undefined || check === '--check'));
+assert(extra.length === 0 && (option === '--profile' ? output : !output && (option === undefined || option === '--check')));
 if (command === 'serve') await serve(mode);
 else {
   assert.equal(command, 'measure');
-  await measure(mode, workload, check === '--check');
+  await measure(mode, workload, option === '--check', output);
 }

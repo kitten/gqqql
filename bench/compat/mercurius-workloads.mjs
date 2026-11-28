@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { argumentFieldSDL, argumentInputSDL, argumentWorkload, summarize } from './argument-workloads.mjs';
 
-const schema = `
+export const mercuriusSchema = `
   type Query { hello: String! users(limit: Int! = 100): [User!]! ${argumentFieldSDL} }
   type User { id: ID! name: String! score: Int! active: Boolean! team: String! friends: [Friend!]! }
   type Friend { id: ID! name: String! }
@@ -21,6 +21,11 @@ const users = Array.from({ length: 100 }, (_, index) => ({
 }));
 const selection = '{ id name score active team friends { id name } }';
 const wide = '{ users ' + selection + ' }';
+export const mercuriusResolvers = {
+  hello: () => 'hello',
+  users: (_source, args) => users.slice(0, args.limit),
+  summarize,
+};
 
 export const mercuriusWorkloads = {
   hello: { query: '{ hello }', data: { hello: 'hello' } },
@@ -49,10 +54,8 @@ export async function startMercurius({ jit = 0 } = {}) {
   const { default: mercurius } = await import('mercurius');
   const server = fastify({ logger: false });
   try {
-    await server.register(mercurius, { schema, jit });
-    server.graphql.defineResolvers({
-      Query: { hello: () => 'hello', users: (_source, args) => users.slice(0, args.limit), summarize },
-    });
+    await server.register(mercurius, { schema: mercuriusSchema, jit });
+    server.graphql.defineResolvers({ Query: mercuriusResolvers });
     const url = await server.listen({ port: 0, host: '127.0.0.1' }) + '/graphql';
     return { server, url };
   } catch (error) {
