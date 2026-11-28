@@ -450,8 +450,8 @@ the trial stores unsettled positions together. A subtree failure
 converts surviving grouped positions to ordinary tickets before
 the engine uses its cancellation index.
 
-The first variant kept those groups in a second engine set. Its
-paired six-lap medians and ranges were:
+The first variant kept those groups in a second engine set. The
+comparison used six laps per build.
 
 | Pipeline or control | Baseline ops/s | Separate group set ops/s | GraphQL.js 17 ops/s |
 |---|---:|---:|---:|

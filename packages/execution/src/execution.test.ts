@@ -376,11 +376,11 @@ it('aborts a grouped column without waiting for abandoned thenables', async () =
   const waiting = Array.from({ length: 80 }, () => deferred<string>());
   let groupedSignal: AbortSignal | undefined;
   const result = execute({
-    schema, document: parse('{ items { label } }'), root: { items: waiting.map((_, index) => index) },
+    schema, document: parse('{ items { label } }'), root: { items: waiting.map((_, index) => ({ index })) },
     signal: controller.signal,
     resolvers: {
       'Item.label': (parent, _args, _context, field) => {
-        const index = parent as number;
+        const { index } = parent as { index: number };
         if (index === 79) groupedSignal = field.signal;
         return waiting[index].promise;
       },
