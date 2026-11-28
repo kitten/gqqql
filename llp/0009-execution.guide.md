@@ -30,6 +30,10 @@ from graphql-jit that need no code generation
   `extensions.coordinate` (Q39); they carry no
   `locations` (Q38, LLP 0000). Meta-fields have no coordinate.
 
+Response serialization uses the runtime's JSON encoder. The
+[plan-ordered JSON trials](../docs/support/core-shape-trials.md#plan-ordered-json)
+lost throughput on wide HTTP results.
+
 ## Field plans
 
 Planning is cached by schema, document and operation identity. Field plans

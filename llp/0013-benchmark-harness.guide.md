@@ -207,6 +207,11 @@ pnpm run bench runner.bench.ts --config bench/vitest.record.config.ts
 Set `GQQQL_BENCH_FULL=1` for the longer measurement window and use
 `--outputJson` to save results.
 
+The `http-json` measurement phase adds ordered wide-list responses at
+32 and 1,024 rows. It checks exact response text before timing full
+response consumption. See the
+[schema cursor, printer and JSON trials](../docs/support/core-shape-trials.md).
+
 ### Dependency boundary and separate Yoga mode
 
 Only [bench devDependencies](../bench/package.json) provide `graphql-yoga`,

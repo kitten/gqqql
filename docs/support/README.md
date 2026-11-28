@@ -32,3 +32,4 @@ tokens or machine-local paths in these files.
 - [performance-audit.md](performance-audit.md) records the core performance lessons, their decisions, and the CPU, allocation and benchmark evidence.
 - [compliance-baseline.md](compliance-baseline.md) records the strict kit, model and published example checks.
 - [shim-performance.md](shim-performance.md) records packed Yoga comparisons, shim boundary profiles, and the Fetch and Node transport trials.
+- [core-shape-trials.md](core-shape-trials.md) records the schema cursor, printer and ordered HTTP JSON experiments.
