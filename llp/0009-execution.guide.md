@@ -393,6 +393,29 @@ trial for field collection. Warm 384-fragment execution rose from
 1,930 (1,805–2,210). Cold overlap medians also fell. Keep the
 existing string set for per-request spread visitation.
 
+### Completion closures and fused records at scale
+
+Two independent retries used identical direct pipelines and
+GraphQL.js 17 controls. One moved closure construction to wide
+concrete-object field dispatch. The other combined a concrete
+list item's response position with its queued record. Both preserved
+authored bytes and the same response errors, resolver paths and input
+getter and iterator order. Rates below are from six 300 ms laps.
+
+| Fixture | Baseline ops/s | Column closure ops/s | Fused record ops/s |
+|---|---:|---:|---:|
+| Flat 50,000 | 38.35 (35.70–43.44) | 40.37 (39.89–44.39) | 41.38 (39.31–43.29) |
+| Tree 24×512 | 129.43 (121.72–145.66) | 137.86 (131.41–138.23) | 131.67 (120.70–145.09) |
+| Catalog 144×96 | 103.95 (96.93–111.08) | 115.19 (109.20–123.39) | 112.40 (106.23–117.22) |
+
+The unchanged reference moved by up to 12.2% between sessions.
+Median per-lap native/reference ratios on the tree were
+0.767, 0.788 and 0.746 in the same order as the table.
+The other ratios for the closure stayed near baseline. All three
+ratios fell for the fused record despite a 0.4–1.3% reduction in
+sampled allocation. Reject both on the measured throughput and
+observed variation. Keep the ordinary completion loop and records.
+
 ### Grouped promise settlement at scale
 
 The scaled settlement retrial keeps child dispatch ready as each
