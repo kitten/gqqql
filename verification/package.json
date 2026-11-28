@@ -12,6 +12,7 @@
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
+    "@gqqql/printer": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
     "@gqqql/response": "workspace:*",
     "@gqqql/runner": "workspace:*",

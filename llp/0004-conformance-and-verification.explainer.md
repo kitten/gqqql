@@ -98,7 +98,10 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 - Unit tests written from spec algorithms, per package.
 - Type tests (`*.test-d.ts`) for public types and shim type compatibility.
 - Property tests over generated documents and schemas to go beyond the
-  model checker's bounded fixtures.
+  model checker's bounded fixtures. [Generated execution cases](../verification/generated-execution.test.mjs)
+  cover schema and executable round trips, coordinates, invalid extensions
+  and selections, and independent expected data and null propagation in
+  batch and per-object modes. Test names include the deterministic seed.
 
 ## Conformance criteria
 

@@ -516,6 +516,9 @@ importers:
       '@gqqql/execution':
         specifier: workspace:*
         version: link:../packages/execution
+      '@gqqql/printer':
+        specifier: workspace:*
+        version: link:../packages/printer
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../packages/query-parser
