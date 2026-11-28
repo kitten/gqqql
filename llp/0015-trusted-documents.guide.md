@@ -1,14 +1,14 @@
 # LLP 0015: Trusted documents and document identity
 
 **Type:** Guide\
-**Status:** Deferred\
+**Status:** Active\
 **Systems:** Trusted documents, Document identity, Caching\
 **Related:** LLP 0003, LLP 0005, LLP 0006, LLP 0008, LLP 0009, LLP 0014, LLP 0016
 
 ## Intent and status
 
-This is a later goal, not an immediate concern. Trusted documents (persisted
-or allowlisted operations) are part of gqqql's performance design. They are
+Trusted documents (persisted or allowlisted operations) are part of
+gqqql's performance design. They are
 an opt-in, slottable feature, used on demand, like graphql-jit in
 envelop/yoga (LLP 0014): users choose it, and it is never mandatory.
 
@@ -64,6 +64,28 @@ recorded under "Decisions" below.
   This is a deliberate exception to "correctness first" for this opt-in
   slot. With 64 bits, a collision among n documents has probability of
   roughly n²/2⁶⁵.
+
+## Runner admission policy
+
+Kitt decided this policy on a 15-minute timeout. Phil still needs to confirm
+it. The runner option is `trustedDocuments?: ReadonlyMap<string, string>`,
+mapping host-supplied identifiers to exact GraphQL source. It is off by
+default. An opted-in runner accepts one registered `documentId` and rejects
+query text and unknown IDs. Text remains required for ordinary runners.
+
+The runner snapshots registrations at construction, validates each document
+under the profile required by its operations, and primes each operation
+plan. A replacement schema requires constructing a new runner and therefore
+fresh validation and planning. The ordinary immutable-schema contract also
+applies to the opted-in runner.
+
+IDs are case sensitive. A `sha256:` identifier must contain the lower-case
+hexadecimal SHA-256 of the exact UTF-8 source. The Fetch runner awaits all
+digest checks before serving any registered operation. A syntax or validation
+failure throws during construction. A failed asynchronous digest check
+prevents the registry from serving and produces a generic HTTP 500 for
+otherwise valid requests. No internal hash is used for registration or cache
+selection. Correctness determined admission and schema binding.
 
 ## Identity benchmark
 

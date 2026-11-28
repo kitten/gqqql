@@ -1,0 +1,54 @@
+// @ref LLP 0015#decisions-2026-11-27
+import { Kind, type Document } from '@gqqql/ast';
+import { plan } from '@gqqql/execution';
+import { parse } from '@gqqql/query-parser';
+import type { Schema } from '@gqqql/schema';
+import { validate } from '@gqqql/validation';
+
+const sha256Id = /^sha256:[0-9a-f]{64}$/;
+
+async function verifyDigest(id: string, source: string): Promise<void> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  if (id !== 'sha256:' + hex) throw new TypeError('Trusted document SHA-256 does not match its source.');
+}
+
+export function registerTrustedDocuments(
+  sources: ReadonlyMap<string, string>, schema: Schema, incrementalSchema: Schema, incremental: boolean,
+): { documents: ReadonlyMap<string, Document>; ready: Promise<void> | undefined } {
+  const documents = new Map<string, Document>();
+  const digests: [string, string][] = [];
+  for (const [id, source] of sources) {
+    if (typeof id !== 'string' || !id || typeof source !== 'string') {
+      throw new TypeError('Trusted documents require nonempty string identifiers and string sources.');
+    }
+    if (id.startsWith('sha256:')) {
+      if (!sha256Id.test(id)) throw new TypeError('Invalid trusted document SHA-256 identifier.');
+      digests.push([id, source]);
+    }
+    const document = parse(source);
+    const operations = document.definitions.filter(definition => definition.kind === Kind.Operation);
+    if (operations.length === 0) throw new TypeError('A trusted document requires at least one operation.');
+
+    let standardValidated = false;
+    let incrementalValidated = false;
+    for (const operation of operations) {
+      const useIncremental = incremental && operation.operation !== 'subscription';
+      const activeSchema = useIncremental ? incrementalSchema : schema;
+      if (useIncremental ? !incrementalValidated : !standardValidated) {
+        const issues = validate(activeSchema, document, { incremental: useIncremental });
+        if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
+        if (useIncremental) incrementalValidated = true;
+        else standardValidated = true;
+      }
+      plan(activeSchema, document, operation.name);
+    }
+    documents.set(id, document);
+  }
+
+  const ready = digests.length ? Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(() => {}) : undefined;
+  // A runner can be created before it receives a request. Observe rejection
+  // here while retaining it for the handler to await.
+  void ready?.catch(() => {});
+  return { documents, ready };
+}

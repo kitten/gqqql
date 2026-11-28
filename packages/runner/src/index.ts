@@ -12,6 +12,7 @@ import { validateSchema, withIncrementalDirectives, type Schema } from '@gqqql/s
 import { validate } from '@gqqql/validation';
 import { HTTPRequestError, readParameters } from './request';
 import { prepend, streamBody, subscriptionEvents } from './stream';
+import { registerTrustedDocuments } from './trusted-documents';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
@@ -23,6 +24,7 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
   readonly context?: (request: Request) => PromiseOrValue<Context>;
   readonly incremental?: boolean;
+  readonly trustedDocuments?: ReadonlyMap<string, string>;
   readonly parseCache?: Map<string, Document> | false;
   readonly validationCache?: ValidationCache | false;
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
@@ -66,6 +68,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
 
   const incrementalSchema = incremental ? withIncrementalDirectives(schema) : schema;
+  const trusted = options.trustedDocuments === undefined ? undefined :
+    registerTrustedDocuments(options.trustedDocuments, schema, incrementalSchema, incremental);
   const parseCache = options.parseCache ?? new Map<string, Document>();
   const ownParseCache = options.parseCache === undefined;
   const validationCache = options.validationCache ?? new WeakMap<Schema, WeakMap<Document, ValidationProfiles>>();
@@ -136,8 +140,16 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
 
     try {
-      const parameters = await readParameters(request);
-      const document = measured('parse', () => parseDocument(parameters.query));
+      const parameters = await readParameters(request, trusted !== undefined);
+      let document: Document;
+      if (trusted) {
+        if (trusted.ready) await trusted.ready;
+        const registered = trusted.documents.get(parameters.documentKey);
+        if (!registered) throw new HTTPRequestError(422, 'Unknown documentId.');
+        document = registered;
+      } else {
+        document = measured('parse', () => parseDocument(parameters.documentKey));
+      }
       const operation = getOperation(document, parameters.operationName);
       if (operation.operation === 'mutation' && method !== 'POST') {
         return single(errorResult('A mutation requires POST.'), 405, 'POST');
@@ -151,12 +163,12 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const useIncremental = incremental && !subscription;
       const activeSchema = useIncremental ? incrementalSchema : schema;
-      const issues = measured('validate', () => validateDocument(document, activeSchema, useIncremental));
+      const issues = trusted ? undefined : measured('validate', () => validateDocument(document, activeSchema, useIncremental));
       const events = (source: AsyncIterator<GraphQLResult>) => measured('serialise', () =>
         new Response(streamBody(subscriptionEvents(source), signal), {
           headers: headers(sse + '; charset=utf-8'),
         }));
-      if (issues.length) {
+      if (issues?.length) {
         const result = { errors: issues.map(formatError) };
         return subscription ? events(prepend(result)) : single(result);
       }

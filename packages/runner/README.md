@@ -42,3 +42,12 @@ result, while later payloads follow consumer demand.
 
 Hosts control routing, authentication, request limits and network timeouts.
 See [LLP 0016](../../llp/0016-runner.guide.md).
+
+## Trusted documents
+
+Pass `trustedDocuments` as a map from host-supplied IDs to GraphQL source to
+enable the allowlist. Send `documentId` instead of `query` on GET or POST.
+An opted-in handler rejects query text and unknown IDs. It validates and
+plans the snapshot before serving, including exact UTF-8 digest verification
+for `sha256:` IDs. Create a new handler when replacing the schema or registry.
+See [LLP 0015](../../llp/0015-trusted-documents.guide.md).

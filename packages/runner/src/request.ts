@@ -1,6 +1,6 @@
 // @ref LLP 0016#scope
 export interface RequestParameters {
-  readonly query: string;
+  readonly documentKey: string;
   readonly operationName?: string;
   readonly variables?: Readonly<Record<string, unknown>>;
 }
@@ -36,15 +36,18 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function assertParameters(value: unknown): RequestParameters {
-  if (!isObject(value) || typeof value.query !== 'string' ||
+function assertParameters(value: unknown, trusted: boolean): RequestParameters {
+  if (!isObject(value) ||
+      (trusted
+        ? Object.hasOwn(value, 'query') || typeof value.documentId !== 'string' || !value.documentId
+        : typeof value.query !== 'string') ||
       (value.operationName != null && typeof value.operationName !== 'string') ||
       (value.variables != null && !isObject(value.variables)) ||
       (value.extensions != null && !isObject(value.extensions))) {
     throw new HTTPRequestError(422, 'Invalid GraphQL request parameters.');
   }
   return {
-    query: value.query,
+    documentKey: (trusted ? value.documentId : value.query) as string,
     operationName: value.operationName ?? undefined,
     variables: value.variables ?? undefined,
   };
@@ -63,15 +66,18 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
-export async function readParameters(request: Request): Promise<RequestParameters> {
+export async function readParameters(request: Request, trusted = false): Promise<RequestParameters> {
   if (request.method !== 'POST') {
     const search = new URL(request.url).searchParams;
+    if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
+      throw new HTTPRequestError(422, 'Expected one documentId and no query.');
+    }
     return assertParameters({
-      query: search.get('query'),
+      ...(trusted ? { documentId: search.get('documentId') } : { query: search.get('query') }),
       operationName: search.get('operationName') || undefined,
       variables: getObject(search, 'variables'),
       extensions: getObject(search, 'extensions'),
-    });
+    }, trusted);
   }
 
   const encoding = request.headers.get('Content-Encoding');
@@ -85,5 +91,5 @@ export async function readParameters(request: Request): Promise<RequestParameter
   } catch {
     throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
   }
-  return assertParameters(value);
+  return assertParameters(value, trusted);
 }
