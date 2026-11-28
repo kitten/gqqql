@@ -184,8 +184,6 @@ for (const entry of readdirSync(packages, { withFileTypes: true })) {
   const directory = join(packages, entry.name, 'tla');
   if (existsSync(directory)) checked += await checkDirectory(directory);
 }
-// The published package supplies the scenario modules. Their original mutation
-// inputs live in the pinned source tree and are checked by its own runner.
 for (const name of ['Mutation', 'Subscription']) {
   if (!selected(name)) continue;
   const scratch = mkdtempSync(join(tmpdir(), 'gqqql-oracle-'));

@@ -32,7 +32,8 @@ inside the shim is gqqql's, not graphql-js's.
   `graphql/language/ast`. The Envelop integration with Apollo Server 3 uses
   `execute` and `defaultFieldResolver` through `graphql/execution`.
 - The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
-  is updated with changes to observable shim behaviour.
+  is updated with changes to observable shim behaviour. Add a packed consumer
+  probe when a change affects an end-to-end contract.
 - It is installed by override (`graphql: npm:@gqqql/graphql-js@…`), so one
   `graphql` exists per process and `instanceof` checks hold.
 
@@ -105,6 +106,16 @@ The built shim uses a shared CommonJS implementation behind the CommonJS
 and ESM entries, including deep imports. This preserves class and rule
 identity when a consumer process uses both loading modes. The declarations
 share their class definitions across both formats and entry points as well.
+
+The parser's token-driven entry handles mixed documents with experimental
+fragment arguments and remains available to parser subclasses. Native SDL
+parsing checks the contents of each token-delimited SDL production.
+Conversion layouts preserve the public visitor property order, with
+wrappers for names stored as strings on native nodes.
+
+Editable conversion retains the common shape traversal. Indexed layout
+iteration and reused list callbacks showed overlapping conversion results.
+[Measurements](../docs/support/performance-continuation.md#editable-shim-conversion).
 
 ## Verification and completion
 

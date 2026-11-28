@@ -11,7 +11,7 @@ This is the first plan. It turns the planning corpus into a working, empty
 monorepo in which every later plan can land code, tests, TLA+ specs and
 benchmarks. It adds no GraphQL behaviour. It sets up a proof of concept:
 publishing, CI workflows and repository process are deferred to the later
-phase ([requirements](../docs/support/requirements.md#later-phase)).
+phase (see [Later phase](#later-phase)).
 
 The root setup follows linn's structure plus what a pnpm monorepo needs
 ([linn structure](../docs/support/references/linn-llp-structure.md)).
@@ -151,3 +151,15 @@ are claimed; `pnpm run bench -- --run` completes. No package declares a
 dependency on `graphql` except `graphql-js` (shim, dev only for its surface
 check) and `bench`; `verification` receives it only transitively through
 graphql-tla's kit.
+
+## Later phase
+
+Deferred until the proof of concept stands. Nothing here blocks the plans
+above:
+
+- publishing, release tooling (changesets) and provenance (gql.tada's notes
+  are the starting point);
+- final package and scope names (`@gqqql/*` stays the placeholder);
+- CI workflows and gating details (required checks, labels for model checks,
+  benchmark runner);
+- contribution process, pull request rules and governance.

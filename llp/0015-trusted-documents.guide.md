@@ -86,6 +86,13 @@ prevents the registry from serving and produces a generic HTTP 500 for
 otherwise valid requests. No internal hash is used for registration or cache
 selection. Correctness determined admission and schema binding.
 
+Digest verification starts at construction. The runner observes rejection
+at that point and retains it for the Fetch request path to report.
+
+Retain the registration promise after successful digest verification.
+Clearing it for warm requests did not show a speedup.
+[Measurements](../docs/support/performance-continuation.md#sha-256-registration-barrier).
+
 ## Identity benchmark
 
 The measured 64-bit AST walker trailed both print-and-hash controls on all

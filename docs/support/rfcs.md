@@ -26,28 +26,16 @@ first released in September 2025 (per graphql-tla's `docs/kit/coordinate.md`).
 gqqql uses coordinates in place of `locations` on validation and execution
 errors, serialised as `extensions.coordinate` (Q39).
 
-## Policy
+## Draft tracking
 
-- Decided 2026-11-27: gqqql tracks the working draft
-  (https://spec.graphql.org/draft/). The September 2026 edition remains the
-  published-edition reference.
-- Changes merged into the draft are on by default when they are small
-  (editorial changes, clarifications, validation and coercion fixes). Large
-  additions, such as `@defer`/`@stream`, sit behind a flag even once merged.
-- An RFC not yet merged into the draft (stage 2 or earlier) is implemented
-  only behind an explicit, per-call option that defaults to off, and is
-  labelled experimental in the API and docs. Turning it off must give exactly
-  the tracked draft's behaviour.
-- Design for the RFCs below so that adopting one later is additive: no AST,
-  schema or executor shape should have to be broken to accept them.
-- Track a stage change by updating this file and the governing LLP.
+[LLP 0000](../../llp/0000-boundaries.explainer.md#spec-tracking) records gqqql’s draft-tracking policy.
 
 ## Relevant RFCs and how the design accommodates them
 
 | RFC | Stage | Affects | Design accommodation |
 |---|---|---|---|
 | [#1110](https://github.com/graphql/graphql-spec/pull/1110) Incremental Delivery (`@defer`/`@stream`) | 2 Draft | parser (directives only), validation, execution, response | Executor plans deferred/streamed work as first-class units; payload format `pending`/`incremental`/`completed`/`hasNext` (urql `mergeResultPatch` also reads the older `path`/`data`/`items` form). graphql-tla `Defer.tla`/`stream.ts` follow #1110 + graphql-js 17.1.0. See LLP 0010. |
-| [#1184](https://github.com/graphql/graphql-spec/pull/1184) Sibling errors should not be added after propagation | 2 Draft (next stage) | execution errors | The collector drops late errors at positions already nulled, as required by R6.6 and LLP 0009. The pinned oracle also models reporting those errors. |
+| [#1184](https://github.com/graphql/graphql-spec/pull/1184) Sibling errors should not be added after propagation | 2 Draft (next stage) | execution errors | The collector drops late errors at positions already nulled, as recorded in LLP 0009. The pinned oracle also models reporting those errors. |
 | [#1163](https://github.com/graphql/graphql-spec/pull/1163) Error behaviours (`onError: "NULL"` etc.) | 1 Proposal | execution, request | Error propagation as a strategy value in the execution plan, not hard-coded. graphql-tla has a `noPropagation` fixture and `errorPropagation` in its protocol. |
 | [#1081](https://github.com/graphql/graphql-spec/pull/1081) Fragment arguments / variables (also #1224, FragmentArguments) | 2 Draft | parser, AST, validation, execution | Parser option for fragment variable definitions and spread arguments; AST slots reserved; validation rules scoped per fragment. envelop has a `fragment-arguments` plugin that subclasses graphql-js's `Parser`, which is why the shim exposes a parser class. |
 | [#1058](https://github.com/graphql/graphql-spec/pull/1058) List coercion algorithm | 2 Draft | coercion | Coercion written as spec-shaped algorithms in one module so a rewrite of the algorithm maps 1:1. |

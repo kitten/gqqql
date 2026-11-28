@@ -27,15 +27,15 @@ parser edge cases, schema rules absent from the pinned kit, coercion,
 execution, the HTTP runner, and the shim. The reviewer used existing build
 artifacts and left the checkout unchanged.
 
-| Finding | Disposition | Evidence or reason |
+| Finding | Result | Evidence |
 |---|---|---|
-| HTTP runner accepted both fallback resolver options without forwarding them. | Fix. Forward both to native execution and subscriptions. | Fetch and loopback Node tests compare query and SSE outputs with fallback and explicitly configured resolvers. [Runner tests](../../packages/runner/test/node.test.ts) |
-| Default tests do not run the published specification examples. | Fix. Require the separate spec-example gate for conformance-sensitive changes and milestone verification. | The hash-checked fixture remains locally generated to preserve the MIT-only repository. [Contributor rules](../../AGENTS.md) · [Fixture instructions](../../verification/spec-examples/README.md) |
-| Each WebSocket operation reparsed and revalidated its document, preventing plan reuse. | Fix. Bound caches to 256 sources per WebSocket handler and reuse validation results separately for standard and incremental documents. | The same source can select a subscription or an incremental query, with different validation results. [WebSocket tests](../../packages/runner/test/websocket.test.ts) |
-| Requirements said there were no open questions. | Fix. Point to the current question list. | Q41 remains open. [Open questions](open-questions.md) |
-| The RFC snapshot described suppression of errors below a nulled position as switchable. | Fix. Record the actual LLP 0009 decision in the snapshot. | [RFC snapshot](rfcs.md) · [Execution LLP](../../llp/0009-execution.guide.md) |
-| The rejected JIT still shipped an empty workspace package, and a preliminary experiment distracted from the decision. | Fix. Remove the stub and archive the earlier measurement with the experiment evidence. | [JIT decision](../../llp/0014-optional-jit.guide.md) · [Experiment report](llp-0014-projection-completion.md) |
-| Error formatting retains a cause in a WeakMap for shim consumers. | Reject removal. The association preserves original errors for shim masking and diagnostics. | Writes occur on the error path. Normal execution adds no cause tracking or source positions, and Q37–Q39 stay intact. [Errors](../../packages/errors/src/index.ts) · [Shim LLP](../../llp/0011-graphql-js-shim.guide.md) |
+| HTTP runner accepted both fallback resolver options without forwarding them. | Fixed in the runner. | Fetch and loopback Node tests compare query and SSE outputs with fallback and explicitly configured resolvers. [Runner tests](../../packages/runner/test/node.test.ts) |
+| Default tests do not run the published specification examples. | The example gate is listed in [LLP 0004](../../llp/0004-conformance-and-verification.explainer.md#conformance-criteria). | The hash-checked fixture remains locally generated to preserve the MIT-only repository. [Contributor rules](../../AGENTS.md) · [Fixture instructions](../../verification/spec-examples/README.md) |
+| Each WebSocket operation reparsed and revalidated its document, preventing plan reuse. | Fixed in the WebSocket handler. | The same source can select a subscription or an incremental query, with different validation results. [WebSocket tests](../../packages/runner/test/websocket.test.ts) |
+| Requirements said there were no open questions. | Question index updated. | Q41 remains open. [Open questions](open-questions.md) |
+| The RFC snapshot described suppression of errors below a nulled position as switchable. | Updated the reference. | [RFC snapshot](rfcs.md) · [Execution LLP](../../llp/0009-execution.guide.md) |
+| The rejected JIT still shipped an empty workspace package, and a preliminary experiment distracted from the decision. | Removed the stub. | [JIT decision](../../llp/0014-optional-jit.guide.md) · [Experiment report](llp-0014-projection-completion.md) |
+| Error formatting retains a cause in a WeakMap for shim consumers. | The cause association remained. | Writes occur on the error path. Normal execution adds no cause tracking or source positions, and Q37–Q39 stay intact. [Errors](../../packages/errors/src/index.ts) · [Shim LLP](../../llp/0011-graphql-js-shim.guide.md) |
 
 ### Q41
 
@@ -43,10 +43,7 @@ The reviewer endorsed the separate `@gqqql/runner/websocket` entry, following
 `@gqqql/runner/node`. It noted that `createNodeHandler` adapts an existing Fetch
 handler, while `createWebSocketHandler` creates its own runner and returns a
 socket attach function. The reviewer suggested either adapting an existing
-runner or calling the dedicated factory `createWebSocketRunner`. Sharing
-HTTP runner options or changing either public name is out of scope for these
-fixes. The WebSocket implementation retains the provisional API pending Phil's
-decision. [Q41](open-questions.md)
+runner or calling the dedicated factory `createWebSocketRunner`. [Q41](../../llp/0016-runner.guide.md#websocket-adapter).
 
 ### Runner benchmark rerun
 
@@ -103,16 +100,16 @@ found no erosion of Q37–Q39. The deeper Node transport review found no
 defects in request normalization, response headers, backpressure or abort
 cleanup.
 
-| Finding | Disposition | Evidence or reason |
+| Finding | Result | Evidence |
 |---|---|---|
-| A null variable at `@include(if:)` kept the selection. | Fix. Apply the field-collection algorithm to the already-coerced variable. | The HTTP tests cover fields, inline fragments, fragment spreads, `@skip`, literal booleans and defaulted variables. The spec reading addresses graphql-tla gap 30 locally and records the difference from GraphQL.js 17.1. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
-| A client could receive a WebSocket acknowledgement before the host's send promise settled, then get closed with 4401. | Fix. Hold pending operations until the send settles and let cancellation remove them meanwhile. | Tests cover a host delivering the acknowledgement before settlement, operation cancellation, pre-init 4401 and duplicate init 4429. [WebSocket contract tests](../../packages/runner/test/websocket.test.ts) |
-| Streamed async iterable items bypassed enum serialization and object output adaptation in the shim. | Fix at the shim boundary. Keep item adaptation lazy and preserve per-item errors and cancellation. | The test streams internal enum values, checks the indexed error for an invalid value and cancels before reading the remaining item. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
-| A programmatic OneOf input with an undefined-valued second key was rejected. | Fix. Treat undefined as omitted when counting OneOf entries. | Tests distinguish omitted entries from explicit null and extra supplied fields. [Values tests](../../packages/values/src/values.test.ts) |
-| Ordinary shim execution does not consume async iterables as list values. | Out of scope for these fixes. Record it as a compatibility difference. | The standard spec does not require that JavaScript input representation. Incremental execution accepts async iterable lists. [Differences table](../../packages/graphql-js/README.md#differences-from-graphqljs-171) |
+| A null variable at `@include(if:)` kept the selection. | Fixed in field collection. | The HTTP tests cover fields, inline fragments, fragment spreads, `@skip`, literal booleans and defaulted variables. The spec reading addresses graphql-tla gap 30 locally and records the difference from GraphQL.js 17.1. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
+| A client could receive a WebSocket acknowledgement before the host's send promise settled, then get closed with 4401. | Fixed in the WebSocket handler. | Tests cover a host delivering the acknowledgement before settlement, operation cancellation, pre-init 4401 and duplicate init 4429. [WebSocket contract tests](../../packages/runner/test/websocket.test.ts) |
+| Streamed async iterable items bypassed enum serialization and object output adaptation in the shim. | Fixed in the shim. | The test streams internal enum values, checks the indexed error for an invalid value and cancels before reading the remaining item. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
+| A programmatic OneOf input with an undefined-valued second key was rejected. | Fixed in coercion. | Tests distinguish omitted entries from explicit null and extra supplied fields. [Values tests](../../packages/values/src/values.test.ts) |
+| Ordinary shim execution does not consume async iterables as list values. | Documented in the differences table. | Incremental execution tests exercise async iterable lists. [Differences table](../../packages/graphql-js/README.md#differences-from-graphqljs-171) |
 | The GC harness does not perform functional preflight, and the execution measure harness does not check sync settlement. | Out of scope. | The normal benchmark gate checks output and settlement. The GC harness samples timing and allocation as a separate diagnostic. [Benchmark preflight](../../bench/execution-preflight.ts) |
-| Trusted requests await a settled registration promise. The shim makes one closure per abstract type on each request. | Out of scope. | These are possible performance follow-ups without a correctness failure. Shaped timing changes require measurements before being adopted. |
-| LLP 0014 still mentioned a local branch and used Active for a rejected experiment. | Fix the local branch reference. Reject changing the status. | The LLP still governs future experiments, and LLP 0002 has no Rejected status. The operative JIT decision is explicit. [LLP 0014](../../llp/0014-optional-jit.guide.md) |
+| Trusted requests await a settled registration promise. The shim makes one closure per abstract type on each request. | Out of scope. | The [SHA-256 trial](performance-continuation.md#sha-256-registration-barrier) later measured the settled promise. |
+| LLP 0014 still mentioned a local branch and used Active for a rejected experiment. | Removed the branch reference. | The LLP retains its existing status. [LLP 0014](../../llp/0014-optional-jit.guide.md) |
 
 The second reviewer also noted the different context lifetimes of the HTTP
 and WebSocket APIs. The `createWebSocketRunner` alternative is now recorded
@@ -127,11 +124,11 @@ the recorded dispositions. Round 2 had invoked a sub-review despite the
 one-reviewer rule. This focused review used a single reviewer with no
 delegation.
 
-| Finding | Disposition | Evidence or reason |
+| Finding | Result | Evidence |
 |---|---|---|
-| The LLP omitted two relevant non-null argument passages, and the review record overstated the effect on the upstream gap. | Fix the documentation. | LLP 0009 now addresses Spec §3.12 and the §5.8.5 note. The gap stays open upstream. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
-| Ordinary input objects still reject unknown undefined-valued keys. | Out of scope for the OneOf fix. | OneOf counts supplied values before coercion. Ordinary objects continue to reject unknown field names. Changing that rule would expand the programmatic-input behavior beyond the requested fix. |
-| Streamed object `isTypeOf` checks lacked a persisted regression test. | Fix the test coverage. | The focused test checks lazy pulls, indexed error placement, and a later valid object. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
+| The LLP omitted two relevant non-null argument passages, and the review record overstated the effect on the upstream gap. | Updated LLP 0009. | LLP 0009 now addresses Spec §3.12 and the §5.8.5 note. The gap stays open upstream. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
+| Ordinary input objects still reject unknown undefined-valued keys. | Out of scope for the OneOf fix. | [Coercion contract](../../llp/0009-execution.guide.md#field-plans). |
+| Streamed object `isTypeOf` checks lacked a persisted regression test. | Added a regression test. | The focused test checks lazy pulls, indexed error placement, and a later valid object. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
 
 ### Round-2 benchmark reruns
 

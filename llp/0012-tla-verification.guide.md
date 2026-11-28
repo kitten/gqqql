@@ -100,6 +100,15 @@ the filters `Mutation` and `Subscription`. Those runs test the oracle's
 scenario models. The breadth and overlapping-event models cover gqqql's
 scheduling policies.
 
+The adapter submits intentionally unvalidated coercion vectors directly to
+execution. Trusted registration rejects those inputs, so its comparison
+uses the unvalidated execution answer for them. Its HTTP bridge retains
+original JSON number spellings, including inputs that would otherwise
+serialize as `null`. Execution adapter continuations are drained before
+the next externally controlled kit action. Each waivable finding is tied
+exclusively to the approved check IDs, and subscription scenario totals
+include both passes through each fixture.
+
 ## Verification and completion
 
 All specs pass with every property caught by a mutant; committed kit reports

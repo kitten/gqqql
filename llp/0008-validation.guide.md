@@ -96,6 +96,21 @@ Spec §5.8.5 Counter Example 198 uses a field omitted from the chapter's
 schema examples. The section test supplies its non-null list argument so the
 variable-usage rule can reject the nullable variable at that position.
 
+Field merging marks comparison pairs before following child scopes.
+An already-checked strict pair also subsumes an exclusive check. Each
+individual scope checks its own pairs, so merged child scopes compare
+the cross-scope pairs under the inherited exclusivity. Ordered spread-only
+scopes can reuse the same occurrences. Fragment-name uniqueness is a
+separate validation rule.
+
+Literal checks account for singleton coercion through nested list types.
+Unknown types are handled by the rules for the enclosing position.
+SDL-only custom scalar values have no known coercion implementation.
+
+The composed walk keeps consistent path semantics for built-in and
+configured rules. The pathless built-in variant showed no mixed-sweep
+gain. [Measurements](../docs/support/performance-continuation.md#pathless-default-validation-walk).
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

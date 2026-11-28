@@ -30,14 +30,12 @@ it.each(kit.specExamplesLeftOut)('checks the isolated rule for §5 example $exam
     vector.rule[0].toLowerCase() + vector.rule.slice(1);
   let source = kit.schemas[vector.example === 'oneOfWithTwoFields' ? 'examplesOneOf' : 'examples'];
   if (vector.example === 'interfaceWithInterface') {
-    // The example assumes an object in the intersection of the two interfaces.
     source += '\ntype WebResource implements Node & Resource { id: ID! url: String }';
   }
   const schema = schemaFor(source);
   const rule = specifiedRules[key];
   expect(rule).toBeTypeOf('function');
   const errors = validate(schema, parseDocument(vector.document), { rules: [rule] });
-  // The full document is rejected because no operation uses either fragment.
   const valid = vector.example === 'interfaceWithInterface' ? true : vector.valid;
   expect(errors.length === 0).toBe(valid);
 });

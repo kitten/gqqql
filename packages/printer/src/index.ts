@@ -1,7 +1,6 @@
 import { Kind } from '@gqqql/ast';
 import type { Directive, Document, ExecutableDefinition, Field, Node, Operation, SelectionSet, StringValue, TypeSystemDefinition } from '@gqqql/ast';
 
-/** Print an executable node, type-system node, or schema coordinate. */
 export function print(node: Node): string {
   return render(node, '');
 }
@@ -81,7 +80,6 @@ function printString(node: StringValue, indent: string): string {
     return blockDelimiter + value.replace(/"""/g, '\\"""') + end + blockDelimiter;
   }
 
-  // Spec §2.10.4 excludes the first physical line when measuring common indent.
   const lines = value.split('\n');
   const first = lines[0];
   const last = lines[lines.length - 1];

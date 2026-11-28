@@ -62,7 +62,7 @@ function orderedData(schema, query, expected, root, validateRequest = true) {
 }
 
 function fragmentOrder(query, response) {
-  // This field collection illustration is deliberately isolated from document validation.
+  // @ref LLP 0004#published-example-readings
   expect(validate(orderedRoot, parse(query))).toContainEqual({
     message: 'Unknown fragment condition type UnknownType.',
   });
@@ -199,7 +199,6 @@ specCases('3', {
     'Required argument nonNullArg must have a non-null value.'),
   90: ({ code }) => invalidDocument(nonNull, code, 'Query.fieldWithNonNullArg(nonNullArg:)',
     'Required argument nonNullArg must have a non-null value.'),
-  // This block is labeled Example, but the surrounding text explicitly requires rejection.
   91: ({ code }) => {
     expect(validate(nonNull, parse(code))).toContainEqual(expect.objectContaining({
       coordinate: 'Query.fieldWithNonNullArg(nonNullArg:)',

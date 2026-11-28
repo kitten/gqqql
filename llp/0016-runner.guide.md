@@ -80,6 +80,22 @@ libraries (LLP 0011).
   endpoint routing, transport limits and request-level authorization. The
   runner never stores response data across requests.
 
+Direct Node handling discards unread uploads without destroying the socket
+carrying the reply. A corked write can flush without emitting `drain`.
+The write callback also marks when borrowed response buffers are reusable.
+An optional Fetch context sees an already-consumed body for parsed POST
+parameters. The shared transport symbol recognizes the exact runner
+handler across ESM and CommonJS. Callable wrappers, including proxies,
+use the Fetch entry. That path also accepts callables that block reflection.
+
+In SSE framing, the terminal EventSource event includes an empty data line.
+This dispatches the named event without adding another JSON payload to
+urql's Fetch stream.
+
+Keep request-origin parsing uncached. The one-entry Host and scheme
+memo showed overlapping loopback results even with a stable Host.
+[Measurements](../docs/support/performance-continuation.md#node-request-origin-memo).
+
 ## WebSocket adapter
 
 Open question Q41 asks Phil to confirm the proposed `@gqqql/runner/websocket` subpath and
@@ -87,7 +103,10 @@ Open question Q41 asks Phil to confirm the proposed `@gqqql/runner/websocket` su
 those names provisionally. A separate entry is recommended because the
 Fetch handler, Node HTTP adapter and SSE path can load and run without any
 WebSocket code. The adapter accepts sockets after the host handles the
-upgrade and negotiates `graphql-transport-ws`.
+upgrade and negotiates `graphql-transport-ws`. The review alternative is
+`createWebSocketRunner`, since this factory takes its own options and
+returns a socket attach function. Other transports take a runnable Fetch
+handler. Q41 remains open for Phil.
 
 The handler attaches to a socket with its selected protocol and send and
 close functions. The host forwards decoded text to `receive` and calls
@@ -99,6 +118,13 @@ and flagged incremental delivery with the native executor. WebSocket
 configuration is independent of HTTP configuration. In particular, a host
 that requires HTTP trusted-document admission controls whether to expose
 the separate WebSocket endpoint.
+
+When the host returns a promise from `send`, the adapter waits for it
+before pulling another result or completing the operation. A host whose
+write finishes synchronously can return `void` and continue without a
+microtask hop. A client can receive the acknowledgement before the host’s promise settles.
+Queued operations start after settlement and can be cancelled in the meantime. See
+[the paired measurements](../docs/support/performance-continuation.md#websocket-result-writes).
 
 ## Not in scope
 

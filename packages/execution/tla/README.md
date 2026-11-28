@@ -41,8 +41,7 @@ upstream operators and the shared scheduler directly. Run
 `pnpm run verify:specs Breadth` with the frozen dependencies installed.
 The runner stages the installed oracle modules in a temporary directory.
 It checks both scheduler mutants on `lists`, premature mutation dispatch
-on `mutationRoot`, and omitted response errors on `leaves`. Each mutant
-must fail its individual property and pass with the other properties enabled.
+on `mutationRoot`, and omitted response errors on `leaves`. [LLP 0012](../../../llp/0012-tla-verification.guide.md) defines mutant isolation.
 
 ## Cancellation and iterator return
 

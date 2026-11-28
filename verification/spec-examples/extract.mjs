@@ -12,7 +12,6 @@ export function extract(html) {
   assert.equal(sha256(html), htmlSha256, 'Published HTML SHA-256');
   const sections = [];
   const cases = [];
-  // Scan the pinned HTML's section and sample blocks in document order.
   const blocks = /<section\b[^>]*>|<\/section>|<pre\b[^>]*\bclass="spec-(?:counter-)?example"[^>]*>[\s\S]*?<\/pre>/g;
   for (const [block] of html.toString('utf8').matchAll(blocks)) {
     if (block.startsWith('<section')) {

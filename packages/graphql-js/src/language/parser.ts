@@ -65,8 +65,6 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   if (options?.lexer) return new Parser(input, options).parseDocument();
   checkSourceLength(input, options);
   if (options?.experimentalFragmentArguments) {
-    // The executable grammar has the flag today. The token-driven path handles
-    // mixed documents until the native mixed parser exposes the same flag.
     const tokenCount = checkTokens(input, options);
     try {
       return viewNativeDocument(nativeQuery(input.body, { experimental: { fragmentArguments: true } }), tokenCount);
@@ -125,7 +123,6 @@ export function parseSchemaCoordinate(source: string | Source): SchemaCoordinate
   return viewNativeNode(readNative(asSource(source), nativeCoordinate)) as SchemaCoordinateNode;
 }
 
-/** Token-driven entry points for consumers that extend the executable grammar or supply a lexer. */
 export class Parser {
   protected _options: Omit<ParseOptions, 'lexer'>;
   protected _lexer: LexerInterface;
@@ -442,8 +439,6 @@ export class Parser {
   }
 
   private readTypeSystemDefinition(): DefinitionNode {
-    // Find the production's extent in the lexer. Native SDL parsing owns its
-    // grammar and validates the contents of each delimited body.
     const start = this._lexer.token.start;
     this.parseDescription();
     this.expectOptionalKeyword('extend');

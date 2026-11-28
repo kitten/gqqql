@@ -102,7 +102,6 @@ export function typesOverlap(schema: Schema, first: CompositeType, second: Compo
   return left.some(type => right.includes(type));
 }
 
-// Expose an index without the mutation methods of Map, including to JS callers.
 export function readonlyIndex<K, V>(map: Map<K, V>): ReadonlyMap<K, V> {
   const index: ReadonlyMap<K, V> = {
     get size() { return map.size; },

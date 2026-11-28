@@ -114,13 +114,4 @@ At `graphql-hive/graphql-yoga@d450b6e`:
   operations swap the parse result (`setParsedDocument`) and optionally skip
   validation.
 
-## How gqqql uses these references
-
-- An opt-in slot, never on the default path. gqqql's phase functions must
-  already accept a pre-parsed, pre-validated document and a precomputed plan
-  (`plan()`, LLP 0003), which is what these plugins rely on.
-- Decided 2026-11-27 (LLP 0015): trust uses only the client- or
-  store-provided identifier. A fast AST hash of at least 64 bits serves
-  internal cache keys only, if benchmarks favour it. There is no
-  normalised-print hash, and no normalised printing until a spec or RFC
-  defines one.
+Project design: [LLP 0015](../../../llp/0015-trusted-documents.guide.md).

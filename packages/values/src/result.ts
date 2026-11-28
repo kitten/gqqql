@@ -16,7 +16,6 @@ export function failure(message: string): CoercionFailure {
   return { ok: false, error: { message } };
 }
 
-// An input path describes the rejected input, independently of the response path.
 export function atInput(result: CoercionFailure, segment: string | number): CoercionFailure {
   const { error } = result;
   const path = error.extensions?.inputPath as readonly (string | number)[] | undefined;

@@ -21,14 +21,12 @@ caller supplies response paths and schema coordinates when applicable.
 JavaScript `undefined` represents an omitted value. Coerced maps omit those
 entries and retain explicit `null`. An omitted list item occupies its position
 as `null` when its element type permits it. Coerced maps have a null prototype.
-The package freezes the maps and lists it constructs because plans can share
-coerced defaults and constant arguments across executions.
+[Coercion contract](../../llp/0009-execution.guide.md#field-plans).
 
 Pass custom scalar hooks through `options.scalars`, a map keyed by scalar
 name. `coerceInput` gets a runtime value, `coerceLiteral` gets the AST and the
 coerced variable map, and `coerceResult` gets the resolver's internal value.
-Hooks are synchronous and should return immutable values when used for
-constants or defaults. A missing hook, an undefined return, or a throw yields
+[Scalar hook contract](../../llp/0009-execution.guide.md#field-plans). A missing hook, an undefined return, or a throw yields
 a failure. A thrown value is available as the error's `cause`. Enum internal
 values are their declared names.
 

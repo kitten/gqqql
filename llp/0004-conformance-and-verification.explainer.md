@@ -105,8 +105,7 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 
 ## Conformance criteria
 
-The table in [requirements](../docs/support/requirements.md#conformance-criteria)
-lists, per spec section, the evidence that counts as passing. gqqql is fully
+The table lists the evidence for each spec section. gqqql is fully
 spec-compliant when every row passes. SHOULD-level checks pass too unless an
 LLP records why not. One such record exists: errors outside the parser have
 no `locations` (Q38, LLP 0000), which affects graphql-tla's execution checks
@@ -120,8 +119,38 @@ require the hash-checked local fixture, generated as described in the
 `pnpm run test:spec-examples` for conformance-sensitive changes and
 milestone verification.
 
+| Spec | Requirement | Evidence |
+|---|---|---|
+| §2 Language, Appendix C | Accept exactly the executable and type system grammars | Kit `parse` (incl. `parse-sdl`) zero failures |
+| §2.14 Schema Coordinates | Parse and resolve coordinates | Kit `coordinate` zero failures |
+| §3 Type System, §3.1 Extensions | Accept exactly valid schemas; apply extensions in order | Kit `schema` (with `schema-extensions`) zero failures; gqqql SDL-to-schema spec |
+| §3.5, §3.9–§3.12, §6.1.2, §6.4.1 | Input coercion | Kit `coerce` zero failures |
+| §4 Introspection | Introspection result for any schema | Kit `introspect` zero failures |
+| §5 Validation | Every rule, no over-strictness | Kit `validate` zero failures except vectors marked `unspecified`, each with a recorded reading |
+| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures outside `errorLocationsPresent` and `errorLocationsAccurate` (Q40 waiver for Q38); breadth model refines `GraphQLResponse.tla` |
+| §6.2.2, §6.3.4 | Serial mutations | Kit `RootFieldsAreSerial` |
+| §6.2.3 Subscription | Source and response streams, unsubscribe | Kit subscription scenarios; gqqql overlapping-event model |
+| §6.4.4, §7.1.4–§7.1.6 | Error placement and propagation | Kit execution checks |
+| §7.2 Serialization | Ordered maps, JSON | gqqql unit tests from spec examples |
+| Appendix A Conformance | MUST/SHOULD requirements | Spec examples as vitest cases, one file per section; `locations` in non-parser error examples are not compared (Q38) |
+| Spec examples | Every example (153) and counter-example (65) in the published HTML, counted 2026-11-27 (`spec-example`, `spec-counter-example` classes; same counts in the working draft) | Extracted into vitest cases tagged with their section; counter-examples must be rejected |
+
 A kit vector marked `unspecified` is answered and its reading recorded in
 the governing LLP.
+
+## Published example readings
+
+- The nullable inline-fragment directive variable in the language example
+  is a validation error. The execution test also supplies a non-null
+  default to demonstrate the field-collection result separately.
+- The block-string style counter-example remains syntactically valid.
+- Fragment ordering examples are checked for their stated ordering with
+  validation bypassed after independently asserting the invalid condition.
+- A fragment-only example illustrates the named validation rule. Other
+  rules can reject the whole document, including unused fragments.
+
+The generator validates the inventory against its committed hashes. Update
+the inventory only for a deliberate change of the published edition.
 
 ## Disagreements
 

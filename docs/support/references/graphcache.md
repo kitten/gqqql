@@ -38,9 +38,4 @@ the reasons attached are gqqql's reading, not documented by urql.
 8. **Deferred and batched work** (`defer` flag, `gc` set, `persist` set,
    `storage` batch adapter in `InMemoryData`).
 
-## How gqqql applies them
-
-Executor, validator and coercion hot loops follow 1–5; error codes and
-dev-only messages follow 7; schema and document caches follow 4 and 6.
-Every such optimisation needs a benchmark that shows it (LLP 0005); the
-style is not a licence for unmeasured micro-optimisation.
+Project design: [LLP 0005](../../../llp/0005-performance-and-benchmarks.explainer.md).

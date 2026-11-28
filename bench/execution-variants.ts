@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import * as graphql16 from 'graphql16';
 import type { ExecutionWorkload } from './execution-workloads.js';
 
-// Load both from the same module system so JIT and the schema share GraphQL types.
+// NOTE(@kitten): Load graphql and graphql-jit through the same module loader.
 const require = createRequire(import.meta.url);
 const graphql: typeof import('graphql') = require('graphql');
 const { compileQuery, isCompiledQuery }: typeof import('graphql-jit') = require('graphql-jit');

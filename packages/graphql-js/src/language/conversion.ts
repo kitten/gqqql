@@ -30,8 +30,6 @@ const rootOperations = ['operationTypes', 'nodes', 'operations'] as const;
 const definition = { extension: false };
 const extension = { extension: true, description: null };
 
-// The order here is the public traversal order. Names, variables and named types
-// sometimes wrap a string that is stored directly on their native parent.
 const layouts: Record<Exclude<Kind, typeof Kind.NAME>, Layout> = {
   [Kind.DOCUMENT]: [NativeKind.Document, [['definitions', 'nodes']]],
   [Kind.OPERATION_DEFINITION]: [NativeKind.Operation, [description, operation, name, variables, directives, selectionSet]],
@@ -291,7 +289,6 @@ export function toNativeDocument(document: DocumentNode): NativeDocument {
   };
 }
 
-/** Used by the parser. Explicit converters produce ordinary, editable AST objects. */
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {
   return fromNative(document, true, undefined, tokenCount) as DocumentNode;
 }

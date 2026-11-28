@@ -87,21 +87,15 @@ export function checkValidationExample({ number, section, source, counterExample
     const executable = document.definitions.filter(node => node.kind === Kind.Fragment);
     document = { ...document, definitions: executable };
 
-    // The prose assumes a concrete object in the intersection. The formal
-    // possible-object test also covers the case where that object is absent.
     const interfaces = extendSchema(schema, { kind: Kind.SchemaDocument, definitions });
     expect(validateSchema(interfaces)).toEqual([]);
     expect(validate(interfaces, document, { rules: [specifiedRules.fragmentSpreadIsPossible] })).toHaveLength(1);
     schema = extend(interfaces, 'type WebResource implements Node & Resource { id: ID! url: String }');
   }
   if (number === 198) {
-    // This field is used by the counter-example and omitted from example 144.
     schema = extend(schema, 'extend type Arguments { nonNullBooleanListField(nonNullBooleanListArg: [Boolean]!): Boolean }');
   }
 
-  // In this chapter, fragment-only examples illustrate individual rules.
-  // Validate the rule under discussion even when the fragment is unreferenced
-  // or the example also violates a second rule.
   const rule = rulesBySection[section];
   expect(rule).toBeTypeOf('function');
   expect(validate(schema, document, { rules: [rule] }).length > 0).toBe(counterExample);

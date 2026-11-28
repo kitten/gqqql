@@ -128,7 +128,7 @@ export function schemaFromSDL(input: SchemaDocument): Schema {
     buildErrors.push(Object.freeze({ code, message, ...(coordinate === undefined ? {} : { coordinate }) }));
   };
 
-  // Index definitions before applying any extensions, including forward targets.
+  // NOTE(@kitten): Reserve forward extension targets in the same pass.
   let schemaDefinition: SchemaDefinition | undefined;
   for (const node of source.definitions) {
     if (node.extension) continue;

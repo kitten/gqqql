@@ -95,7 +95,6 @@ function collectFields(scope: Scope, fragments: ReadonlyMap<string, Scope>, root
   if (scope.spreads.length === 0) return scope.direct;
   if (scope.fields) return scope.fields;
   let shared: SpreadIndex | undefined;
-  // Identical ordered named spreads reach the same occurrences when there are no local fields.
   if (scope.direct.size === 0) {
     shared = root;
     for (const spread of scope.spreads) {
@@ -160,7 +159,6 @@ export function checkFieldMerging(
       addScope(definition.selectionSet, rootType(schema, definition.operation));
     } else if (definition.kind === Kind.Fragment) {
       const scope = addScope(definition.selectionSet, condition(definition.typeCondition));
-      // Fragment name validation handles duplicate definitions.
       if (!fragments.has(definition.name)) fragments.set(definition.name, scope);
     }
   }
@@ -203,7 +201,7 @@ export function checkFieldMerging(
     );
     const compared = left.compared ??= new Map();
     const previous = compared.get(right.id);
-    // A strict comparison covers both modes. Mark the pair before visiting its children.
+    // NOTE(@kitten): Mark the pair before visiting its children.
     if (previous === Comparison.Full || (previous === Comparison.ShapeOnly && exclusive)) return;
     compared.set(right.id, exclusive ? Comparison.ShapeOnly : Comparison.Full);
 
@@ -239,8 +237,6 @@ export function checkFieldMerging(
         for (let other = 0; other < index; other++) compare(name, group[other], group[index], false);
       }
     }
-    // Pairs within either child scope are checked by the scope loop. Only the
-    // cross-scope pairs are new, and enclosing exclusivity still applies to them.
     let pair: (typeof pending)[number] | undefined;
     while ((pair = pending.pop())) {
       const { left, right, exclusive } = pair;

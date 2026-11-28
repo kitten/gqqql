@@ -22,9 +22,9 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
   const type = nullable(position.type);
   if (type.kind === Kind.ListType && node.kind === Kind.List) return true;
 
-  // An unwrapped literal can coerce as a singleton at each list wrapping.
+  // NOTE(@kitten): Unwrap each singleton list layer.
   const named = inputType(context.schema, singletonType(type));
-  if (!named) return true; // The enclosing position's type is checked elsewhere.
+  if (!named) return true;
   if (named.kind === Kind.EnumType) return node.kind === Kind.Enum && named.valueMap.has(node.value);
   if (named.kind === Kind.InputObjectType) {
     if (node.kind !== Kind.Object) return false;
@@ -41,7 +41,7 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
     case 'String': return node.kind === Kind.String;
     case 'Boolean': return node.kind === Kind.Boolean;
     case 'ID': return node.kind === Kind.Int || node.kind === Kind.String;
-    default: return true; // SDL-only custom scalar behavior is opaque.
+    default: return true;
   }
 }
 

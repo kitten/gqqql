@@ -48,19 +48,4 @@ on demand ("slow and precise"), `info.schemaPath` is the cheap alternative;
 interpreted resolvers "may produce different results for situations designed
 around a depth-based execution flow".
 
-## What gqqql takes / changes
-
-- Adopt: per-level, per-selection field records; bottom-up planning; synchronous
-  settled-value fast path; lazy queue drained synchronously; lazy paths.
-- Own instead of graphql-js: parsing, schema, coercion are gqqql packages.
-- Must add: subscriptions (§6.2.3), `@defer`/`@stream` (RFC #1110), async
-  abstract type resolution, serial mutation root fields (§6.2.2, §6.3.4).
-- Must prove: the breadth schedule produces only responses the spec allows.
-  graphql-tla's `Reference.tla` accepts any valid settle order, so it already
-  grades responses; gqqql adds a model of its schedule that refines
-  `GraphQLResponse.tla` (LLP 0012).
-- Address the deep-narrow regression with a depth-first fast path when every
-  level has one object (decide by measurement, LLP 0005).
-- Two resolver styles: per-object (graphql-js-compatible, used by the shim and
-  most users) and batch (breadth-native). Per-object resolvers are adapted the
-  way `interpretSchema` does.
+Project design: [LLP 0009](../../../llp/0009-execution.guide.md).

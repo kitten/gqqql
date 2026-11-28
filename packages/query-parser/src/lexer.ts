@@ -12,7 +12,6 @@ const bracedHex = /[0-9a-fA-F]+/y;
 const indentation = / +/y;
 
 export function start(input: string): void {
-  // A code-unit scan lets engines reject this range immediately on Latin-1 input.
   if (surrogateCodeUnit.test(input)) {
     const invalid = input.search(loneSurrogate);
     if (invalid !== -1) throw syntaxError(input, invalid, 'Invalid Unicode source character.');
@@ -43,7 +42,7 @@ export function peek(): number {
 }
 
 export function isNameStart(code: number): boolean {
-  // Fold ASCII case, then let the unsigned comparison reject codes below 'a' too.
+  // NOTE(@kitten): Folding the ASCII case leaves one unsigned range test.
   return (((code | 32) - 97) >>> 0) < 26 || code === 95;
 }
 

@@ -55,33 +55,18 @@ Delivery and GraphQL over SSE RFC documents, not from the draft. For gqqql,
 `application/graphql-response+json` is the only stable response encoding;
 `multipart/mixed` and `text/event-stream` encoders are experimental, like
 `@defer`/`@stream` themselves. The draft's status codes apply to the initial
-response of any stream: HTTP hosts pick the status before the first payload,
-so they can only reflect the initial result. Decided 2026-11-27: `httpStatus`
-uses the initial result and hosts decide the rest (LLP 0010).
+response of any stream. See [LLP 0010](../../../llp/0010-incremental-delivery.guide.md) for the response and encoder contract.
 
 ## Status in the spec
 
 September 2026 has no `@defer`/`@stream` (§3.13 lists `@skip`, `@include`,
 `@deprecated`, `@specifiedBy`, `@oneOf`). Incremental delivery is RFC 2
-(#1110). gqqql implements it behind an opt-in option (see [../rfcs.md](../rfcs.md#policy)).
+(#1110). gqqql implements it behind an opt-in option (see [LLP 0010](../../../llp/0010-incremental-delivery.guide.md)).
 graphql-tla models one operation each for `@defer` and `@stream` and lists
 properties (`dataIsNeverRetracted`, `fieldsArriveOnce`, `completedWereAnnounced`,
 `hasNextIsHonest`, `abandonedIteratorIsClosed`, …) that gqqql's executor must keep.
 
-## What gqqql needs
-
-- Executor output as an async iterable of `{ data?, errors?, pending?, incremental?, completed?, hasNext, extensions? }`
-  payloads, with an initial result first.
-- A transport-neutral serialiser package (`@gqqql/response`) with an encoder for
-  `application/graphql-response+json` (HTTP §3.1, §5.1) and a helper that maps
-  a result to the HTTP §5.4 status code; experimental encoders for
-  `multipart/mixed` and `text/event-stream`, framed exactly as above. HTTP
-  hosting, including GET/POST handling (HTTP §4), is done by gqqql's runner
-  (LLP 0016) or by other servers (yoga etc.).
-- A legacy-format option only if a target consumer needs it (open question).
-- Cancellation: client disconnect must call `return()` on source iterators and
-  abort pending resolvers (graphql-tla `abandonedIteratorIsClosed`; graphql-js#5003
-  shows the failure mode).
+Project design: [LLP 0010](../../../llp/0010-incremental-delivery.guide.md).
 
 ## July 2026 draft reading
 

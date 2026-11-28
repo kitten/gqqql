@@ -6,8 +6,7 @@ import { parse } from '@gqqql/query-parser';
 type AstValue = string | number | boolean | null | readonly AstValue[] |
   { readonly [key: string]: AstValue };
 
-// FNV-1a/64. Keep the two 32-bit words separate so each update uses exact
-// integer arithmetic. UTF-16 code units contribute two little-endian bytes.
+// NOTE(@kitten): FNV-1a/64 mixes two little-endian bytes per UTF-16 code unit.
 class Fnv64 {
   private low = 0x84222325;
   private high = 0xcbf29ce4;
@@ -56,7 +55,6 @@ function walk(value: AstValue, hash: Fnv64): void {
     hash.word(value.length);
     for (const item of value) walk(item, hash);
   } else {
-    // Parser-produced nodes have fixed property order for each numeric kind.
     const fields = Object.values(value) as AstValue[];
     hash.word(6);
     hash.word(fields.length);

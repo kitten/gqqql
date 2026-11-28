@@ -1,4 +1,3 @@
-// Spec §2 examples from the draft snapshot indexed in docs/support/spec-sections.md.
 import { Kind } from '@gqqql/ast';
 import { expect, it } from 'vitest';
 import { parse, parseSchemaCoordinate, parseValue } from '../index';
@@ -48,7 +47,6 @@ it.each(documents)('%s parses as an executable document', (_name, source) => {
 });
 
 it.each(standaloneStrings)('%s parses as a standalone string', (_name, source) => {
-  // The counter-example in §2.10.4 illustrates readability. It is syntactically valid.
   expect(parseValue(source)).toMatchObject({ kind: Kind.String, block: true });
 });
 

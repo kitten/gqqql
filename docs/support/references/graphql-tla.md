@@ -60,8 +60,7 @@ execution "follows graphql-js 17.1.0" because the RFC does not specify it yet.
 ### Trust limits (their `## Trust`)
 
 - References were checked differentially against graphql-js only. A misreading
-  shared with graphql-js would pass. gqqql must not treat a pass as more than
-  that (see [../requirements.md](../requirements.md#risks)).
+  shared with graphql-js would pass (see [LLP 0004](../../../llp/0004-conformance-and-verification.explainer.md#disagreements)).
 - Vector generators use graphql-js to parse and print documents (not for verdicts).
 
 ## How to run (translated to pnpm)
@@ -151,14 +150,4 @@ errors omit `locations`. `errorLocationsAccurate` has no supplied locations
 to grade. The gate keeps `--strict` and permits only those two check ids to
 fail (Q40, LLP 0012).
 
-## What gqqql takes
-
-- Reuse the kit and references as-is; add a gqqql adapter. Do not copy or
-  re-derive anything graphql-tla already checks.
-- Mirror the spec-beside-code layout, generated-file rule and mutant-coverage
-  rule for gqqql's own specs (LLP 0004, LLP 0012).
-- gqqql's own specs cover what graphql-tla does not: its breadth-first
-  executor schedule refining `GraphQLResponse.tla`, batching/lazy queues,
-  cancellation, general incremental delivery, overlapping subscription events,
-  SDL-to-schema building, and the composed single-pass validator's
-  equivalence to per-rule results.
+Project design: [LLP 0012](../../../llp/0012-tla-verification.guide.md).

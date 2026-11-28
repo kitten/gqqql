@@ -333,7 +333,7 @@ export function parseSchemaCoordinate(source: string): SchemaCoordinate {
 }
 
 // @ref LLP 0006#design-notes
-/** @internal Productions for schema-parser. Readers run inside a single parse session. */
+/** @internal */
 export const schemaGrammar = {
   parse<T>(source: string, read: () => T): T {
     fragmentArguments = false;

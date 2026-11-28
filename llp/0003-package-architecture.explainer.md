@@ -8,7 +8,7 @@
 ## Packages
 
 Scope `@gqqql/` is a placeholder; final names are a later-phase decision
-([requirements](../docs/support/requirements.md#later-phase)).
+([requirements](./0001-project-setup.guide.md#later-phase)).
 
 | Package | Owns | Spec |
 |---|---|---|
@@ -38,7 +38,7 @@ performance, rather than graphql-js's abstractions. No package except
 (`DocumentNode` with `NameNode`s and `Location`s, `TypeInfo`,
 `GraphQLSchema` classes, `GraphQLError`, `GraphQLResolveInfo`,
 `buildClientSchema`, `getOperationAST`, `valueFromAST` and similar). Table:
-[requirements](../docs/support/requirements.md#graphql-query-rs-principles-not-graphql-js-shapes).
+[requirements](./0000-boundaries.explainer.md#internal-shapes-follow-graphql-query-rs).
 
 ## Dependency graph
 

@@ -62,6 +62,12 @@ with no graded fixture. The local reading leaves the upstream gap open.
 The [HTTP regression tests](../packages/runner/test/http.test.ts) cover the
 reading.
 
+A concrete field plan resolves the named return type once, including
+the type at the end of any list and non-null wrappers. `FieldPlan` and
+its resolver view expose the reference as `namedReturnType`. Completion
+uses it for every value of that field. Tie-breaker: performance.
+[Paired measurements](../docs/support/performance-continuation.md#named-return-type-on-the-field-plan)
+
 Variable, argument and leaf coercion plans are cached per operation and scalar
 registry. Argument plans prepare constants and resolve variable values at
 execution. Treat scalar registries as immutable while reusing a plan.
@@ -69,6 +75,19 @@ Input object coercers keep a name index for supplied-field checks and
 reuse an ordered list of compiled slots when coercing values. Singleton
 list promotion allocates the frozen result list directly.
 [Coercion measurements](../docs/support/performance-audit.md#dedicated-trials)
+
+Input coercion emits frozen, null-prototype maps and frozen lists. Plans
+can share constants and defaults, so scalar hooks for those values return
+immutable results. JavaScript `undefined` denotes an omitted value, including
+when counting supplied OneOf keys. Explicit null is supplied. An ordinary
+input object still rejects unknown keys, and list slots preserve position.
+
+Keep the ordinary execution entry and ordered slot traversal. Binding
+a prepared operation did not reliably help small requests even with
+preparation free. Direct tuple indexing did not reproduce its initial
+coercion gain after reversing the pair order.
+[Prepared entry](../docs/support/performance-continuation.md#prepared-operation-entry-point)
+· [Slot traversal](../docs/support/performance-continuation.md#indexed-coercion-slots).
 
 Precomputed completion closures and cross-request static field groups
 were evaluated after LLP 0014. The interpreter keeps its existing

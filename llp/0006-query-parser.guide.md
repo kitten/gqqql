@@ -99,6 +99,15 @@ selection set therefore needs no backing-store growth, and additional
 selections use the same ordered append path. This is an allocation and speed
 decision measured on the built parser. [Interpreted hotspots](../docs/support/interpreted-hotspots.md)
 
+The SDL parser reuses internal executable grammar productions inside one
+synchronous parse session. A visitor's path is borrowed for the callback
+duration. A caller that retains it copies it. The folder shares unchanged
+branches and accepts a replacement from a bottom-up hook.
+
+The name-continuation path keeps ASCII range checks. A byte lookup table
+was flat on the main documents and slowed single-line block strings.
+[Measurements](../docs/support/performance-continuation.md#ascii-name-continuation-table).
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

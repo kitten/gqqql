@@ -3,7 +3,7 @@
 Snapshot taken 2026-11-27. Scope: what the `graphql-js` shim package must export
 so that libraries expecting `graphql` keep working. This file is the only place
 gqqql uses graphql-js as input; it says nothing about how gqqql works
-internally (see [requirements.md](requirements.md#graphql-js-boundary)).
+internally (see [requirements.md](../../llp/0000-boundaries.explainer.md#sources-of-correctness)).
 
 Decided 2026-11-27: the shim need not export everything listed here. It
 provides the exports of graphql-yoga (with envelop) and apollo-server first;

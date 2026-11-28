@@ -47,8 +47,6 @@ export function registerTrustedDocuments(
   }
 
   const ready = digests.length ? Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(() => {}) : undefined;
-  // A runner can be created before it receives a request. Observe rejection
-  // here while retaining it for the handler to await.
   void ready?.catch(() => {});
   return { documents, ready };
 }

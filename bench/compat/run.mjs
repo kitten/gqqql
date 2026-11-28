@@ -41,7 +41,6 @@ if (mode === 'shim') {
     if (overrides[name]) return overrides[name];
     const directory = join(packages, name.slice('@gqqql/'.length));
     const manifest = readManifest(directory);
-    // Build is explicit, so this also accepts artifacts from a different local checkout.
     accessSync(join(directory, manifest.main));
     accessSync(join(directory, manifest.module));
     const filename = name.slice('@gqqql/'.length) + '.tgz';

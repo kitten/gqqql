@@ -2,7 +2,7 @@
 
 Verified 2026-11-28 from a clean checkout of `e301934`, using Node 22.23.5,
 pnpm 12.14.0, graphql-tla 0.1.0 and tla-ts 0.0.10. The GraphQL September
-2026 edition supplies the examples. The [conformance criteria](requirements.md#conformance-criteria)
+2026 edition supplies the examples. The [conformance criteria](../../llp/0004-conformance-and-verification.explainer.md#conformance-criteria)
 describe what the gates cover.
 
 ## Strict kit

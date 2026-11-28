@@ -6,8 +6,7 @@ function fetchRegistered(options, source, accept, wire) {
   const documentId = 'kit-operation';
   const handle = createRunner({ ...options, trustedDocuments: new Map([[documentId, source]]) });
   const parameters = { documentId, operationName: options.operationName };
-  // The coercion kit supplies the original JSON number spellings. Preserve
-  // them so JSON encoded from Infinity cannot become an explicit null.
+  // NOTE(@kitten): Forward the original JSON number spellings from the kit.
   const body = wire
     ? JSON.stringify(parameters).slice(0, -1) + ',"variables":' + wire.variables +
       (wire.extensions === undefined ? '' : ',"extensions":' + wire.extensions) + '}'
@@ -34,7 +33,6 @@ async function subscribe(options, source, wire) {
     [Symbol.asyncIterator]() { return this; },
     async next() {
       if (closed) return { done: true };
-      // The in-process Fetch response delivers one encoded event per chunk.
       const chunk = await reader.read();
       if (chunk.done || closed) return { done: true };
       const event = decoder.decode(chunk.value);

@@ -11,7 +11,6 @@ interface Workload {
   definitions: readonly string[];
 }
 
-// Authored for this suite using syntax shared by all the parser baselines.
 const documents: readonly Workload[] = [
   {
     name: 'kitchen-sink',
@@ -264,7 +263,6 @@ function implementation<Document>(
       const printed = print(document);
       assert.equal(print(document), printed, `${name}: unstable print for ${workload.name}`);
       check?.(document, printed, workload);
-      // All printers receive their own pre-parsed document.
       return phase === 'parse' ? () => parse(source) : () => print(document);
     },
   };

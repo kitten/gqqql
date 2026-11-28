@@ -15,7 +15,6 @@ export function printSchema(schema: Schema): string {
     if (node.kind === Kind.Schema) return !implicitRoots || node.description !== null || node.directives.length > 0;
     return true;
   });
-  // Built-in definitions are implicit, but their explicit extensions belong in SDL.
   for (const node of schema.source.definitions) {
     if (node.kind === Kind.ScalarType && node.extension && builtins.has(node.name)) {
       definitions.push(node);

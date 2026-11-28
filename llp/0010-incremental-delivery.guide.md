@@ -93,6 +93,13 @@ directly into one frame. Return wakes a blocked read and closes its input.
 Multipart retains its boundary generator. The [performance comparison](../docs/support/core-performance-second-pass.md#isolated-sse-encoder)
 records why the change is isolated to response framing.
 
+Cleanup failures cannot replace the originating field error. The framing
+iterator keeps one active input read.
+
+The cursor retains the shared settlement code. A synchronous-step
+specialization did not show a stream-consumption improvement beyond the
+observed noise. [Measurements](../docs/support/performance-continuation.md#cursor-settlement-on-incremental-lists).
+
 ## Verification and completion
 
 - `pnpm run verify:specs` checks the mixed-delivery model and isolated

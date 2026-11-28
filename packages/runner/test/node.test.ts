@@ -153,7 +153,6 @@ test('aborts a partial upload and cancels a response returned after disconnect',
     try {
       await reader.read();
     } catch {
-      // The incomplete upload errors when Node closes its side of the connection.
     } finally {
       reader.releaseLock();
     }

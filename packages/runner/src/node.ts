@@ -13,7 +13,6 @@ function requestBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
       else controller.enqueue(chunk.value);
     },
     cancel() {
-      // Discard an upload without destroying the socket carrying the reply.
       incoming.resume();
       void chunks.return?.().catch(() => {});
     },
@@ -125,8 +124,7 @@ function writeChunk(outgoing: ServerResponse, chunk: Uint8Array, signal: AbortSi
       return;
     }
     signal.addEventListener('abort', abort, { once: true });
-    // A corked write can report backpressure and then flush without emitting
-    // drain. The write callback also releases borrowed Fetch buffers safely.
+    // NOTE(@kitten): A corked write can flush without emitting drain.
     try {
       if (!outgoing.write(chunk, finish) && !borrowed) outgoing.once('drain', drain);
     } catch (cause) {
@@ -210,7 +208,6 @@ export function createNodeHandler(
           },
           arrayBuffer: () => hasBody ? readBody(incoming) : Promise.resolve(empty),
         }, nodeReply, async () => {
-          // POST parameters have already consumed the upload when context runs.
           const consumed = hasBody && method === 'POST';
           const request = fetchRequest(incoming, url, method, signal, hasBody, consumed);
           if (consumed) await request.arrayBuffer();

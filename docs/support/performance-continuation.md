@@ -7,7 +7,7 @@ request guarantees or observable results are excluded from comparisons.
 
 ## SHA-256 registration barrier
 
-Rejected. The candidate cleared the registration promise only after every
+The candidate cleared the registration promise only after every
 digest succeeded. A rejection kept the barrier in place, and all seven
 trusted-document tests passed. The digest and the first request still had
 to finish before timing the warmed requests.
@@ -28,7 +28,7 @@ does not establish a win for maintaining a mutable registration barrier.
 
 ## Pathless default validation walk
 
-Rejected. The candidate added an opt-in visitor mode without path tracking
+The candidate added an opt-in visitor mode without path tracking
 and used it only for built-in validation rules. Custom rules continued to
 receive the full path. The edit targeted the shared walk, which sampled
 48.0% of CPU time on wide validation.
@@ -45,7 +45,7 @@ support adding an opt-out API.
 
 ## ASCII name continuation table
 
-Rejected. A 128-byte lookup table replaced the ASCII range checks after
+A 128-byte lookup table replaced the ASCII range checks after
 the first byte of a name. Name starts, grammar and AST shapes stayed
 unchanged. All parser and SDL parser tests passed. Name scanning had
 accounted for 13.8% of sampled kitchen-sink CPU time.
@@ -62,7 +62,7 @@ There was no representative parse win to carry into an allocation run.
 
 ## Prepared operation entry point
 
-Rejected. The experimental `prepareExecution` factory bound a validated
+The experimental `prepareExecution` factory bound a validated
 operation and scalar-coercion cache and returned a callable taking variables,
 root and resolver options. It bypassed document, operation and coercion-cache
 lookups on subsequent executions. Its ordinary execution entry shared the
@@ -93,7 +93,7 @@ even with preparation free. No API was added.
 
 ## Node request-origin memo
 
-Rejected. The trial retained the most recent successfully parsed Host
+The trial retained the most recent successfully parsed Host
 and scheme on each Node handler. It kept the request-target checks
 and constructed a Fetch Request only at the existing boundary. All
 Node adapter tests passed. The loopback harness verified matching
@@ -113,3 +113,104 @@ and 16,070–20,732 ops/s. Its sampled allocation changed from 34.4 to 34.0
 kB/request. For POST with Fetch context, sampled allocation changed from
 59.2 to 58.5 kB/request. The stable Host workload favors the cache and
 still shows no throughput win outside noise.
+
+## WebSocket result writes
+
+The candidate returned synchronously on a host send returning `void`
+and awaited a promise-backed send. [LLP 0016](../../llp/0016-runner.guide.md#websocket-adapter).
+
+| WebSocket workload | Baseline ops/s | Candidate ops/s | Change |
+|---|---:|---:|---:|
+| In-process, synchronous sends, 1 query per connection | 302,372 | 325,048 | +7.5% |
+| In-process, synchronous sends, 16 queries per connection | 390,979 | 418,640 | +7.1% |
+| In-process, promise-backed sends, 1 query per connection | 301,317 | 309,210 | +2.6% |
+| In-process, promise-backed sends, 16 queries per connection | 392,660 | 398,778 | +1.6% |
+| Loopback, synchronous sends, query | 30,129 | 30,742 | +2.0% |
+| Loopback, synchronous sends, 16-event subscription | 8,238 | 9,007 | +9.3% |
+| Loopback, promise-backed sends, query | 28,464 | 31,111 | +9.3% |
+| Loopback, promise-backed sends, 16-event subscription | 8,294 | 8,279 | −0.2% |
+
+In-process results use eight 300 ms windows per variant. The 16-query
+synchronous ranges were 367,744–395,930 and 405,180–421,517 ops/s.
+Loopback results use six 350 ms windows per variant. The loopback client
+asserts each acknowledgement, result payload and completion frame.
+Loopback subscription throughput counts complete subscriptions, not
+individual frames. The promise-backed subscription ranges of
+8,114–8,312 and 7,819–8,434 ops/s overlap, and that result is within
+noise. Run the loopback cases against built packages with
+`pnpm --filter ./bench run bench:websocket /tmp/websocket.json`.
+
+## Named return type on the field plan
+
+The two builds differ in whether concrete field planning resolves the
+named return type once or completion looks it up for every result. The
+initial six-sample mixed sweep covered 158 cases and had a median
+change of +5.2%. Fifteen cases measured more than 3% below the original
+median, all with overlapping sample ranges. The focused rerun used six
+620 ms timings per variant in candidate/baseline/baseline/candidate order.
+
+| Workload | Baseline ops/s | Candidate ops/s | Change |
+|---|---:|---:|---:|
+| Flat 1,000 sync batch | 2,754 | 3,133 | +13.8% |
+| Flat 1,000 async batch | 2,720 | 3,146 | +15.7% |
+| Flat 1 sync batch | 335,195 | 336,027 | +0.2% |
+| Flat 1 async batch | 290,641 | 294,836 | +1.4% |
+| Fresh conditional abstract document, including plan construction | 17,175 | 17,619 | +2.6% |
+| Object stream, all stages | 13,568 | 14,054 | +3.6% |
+| Async stream, all stages | 7,795 | 8,250 | +5.8% |
+| Native Fetch GET | 122,484 | 125,814 | +2.7% |
+| Native Fetch POST | 65,448 | 66,424 | +1.5% |
+
+The async batch 1,000 ranges were 2,617–2,838 and 2,980–3,162 ops/s.
+Deep narrow batch at depths 2–6 ranged from −1.6% to +1.4%, with
+overlapping samples. The unchanged-transport Node controls measured
+GET +0.8%, POST +5.2%, SSE +1.0% and multipart +2.8%, with overlapping
+ranges and matching response hashes.
+
+Separate 350 ms CPU and heap profiles sampled 1.14 → 0.75 MB per sync
+batch 1,000 and 1.14 → 0.76 MB per async batch 1,000. Sampled allocation
+for the fresh abstract-plan fixture was 179.6 → 180.2 kB/request.
+[LLP 0009](../../llp/0009-execution.guide.md#field-plans) records the plan
+shape.
+
+## Cursor settlement on incremental lists
+
+The candidate moved the accept closure to a method called directly on
+synchronous iterator steps. Asynchronous steps kept a continuation.
+Six 300 ms windows per variant covered 14 incremental cases, three
+subscription controls and Fetch GET and POST. Synchronous stream
+consumption measured 9,301 → 9,372 ops/s (+0.8%), scalar SSE 5,575 →
+5,590 (+0.3%), object streams 14,651 → 14,687 (+0.2%), and async
+streams 8,034 → 7,976 (−0.7%). Nested defers measured 64,720 →
+62,316 (−3.7%) with overlapping ranges. All 132 focused tests passed.
+[LLP 0010](../../llp/0010-incremental-delivery.guide.md).
+
+## Editable shim conversion
+
+The candidate reused projection callbacks for editable lists and indexed
+the layout tuples instead of destructuring a layout iterator. Six
+300 ms windows measured native-to-editable conversion at 568,418 →
+583,570 ops/s (+2.7%), with overlapping ranges (485,819–587,885 and
+565,044–593,072). Reverse conversion moved −0.4%, warm resolver-info
+reads moved −0.5%, and the unchanged error-construction control
+moved −2.4%. [LLP 0011](../../llp/0011-graphql-js-shim.guide.md).
+
+## Indexed coercion slots
+
+The candidate indexed each ordered input slot directly. The first six
+430 ms windows per variant included a drifting baseline:
+compiled plans improved 17.6%, compile and run 13.5%, and the warm GET
+that submits no nested variables moved +16.8%. The reversed-order
+rerun used six 570 ms windows per variant.
+
+| Workload | Baseline ops/s | Candidate ops/s | Rerun change |
+|---|---:|---:|---:|
+| Compiled nested input plan | 26,283 | 25,767 | −2.0% |
+| Compile and coerce nested input | 25,302 | 25,402 | +0.4% |
+| Warm Fetch GET control | 130,846 | 132,663 | +1.4% |
+| Warm Fetch POST | 71,469 | 70,794 | −0.9% |
+| Fresh conditional abstract document | 18,057 | 17,954 | −0.6% |
+
+The reference coercer controls moved +0.1% and +0.3%. Warm compiled
+ranges overlapped at 25,821–26,436 and 24,458–26,372 ops/s.
+[LLP 0009](../../llp/0009-execution.guide.md#field-plans).

@@ -9,7 +9,6 @@ import { validate } from '@gqqql/validation';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
 
-/** The host owns the RFC 6455 upgrade and text-frame decoding. */
 export interface GraphQLWebSocket {
   readonly protocol: string;
   send(text: string): void | Promise<void>;
@@ -176,7 +175,7 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
     async function receive(text: string) {
       if (disconnected) return;
       let message: unknown;
-      try { message = JSON.parse(text); } catch { /* Close through the common validation path. */ }
+      try { message = JSON.parse(text); } catch { }
       if (!record(message)) return close(4400, 'Invalid message');
 
       try {
@@ -187,7 +186,7 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
           if (type === 'pong') return;
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
-          // A host may deliver the frame before its send promise settles.
+          // NOTE(@kitten): Frame delivery and completion of the host send can occur on different turns.
           acknowledgement = Promise.resolve().then(() => send({ type: 'connection_ack' })).then(() => {
             acknowledged = true;
           });

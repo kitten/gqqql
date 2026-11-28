@@ -221,7 +221,21 @@ Preflights compare the complete response to the Fetch handler. Timed runs
 consume the body and sampling records allocation separately.
 [Direct Node measurements](../docs/support/node-direct.md)
 
+### Built WebSocket adapter
+
+`pnpm --filter ./bench run bench:websocket websocket.json` measures
+queries and complete 16-event subscriptions over one loopback connection
+per host send mode. The client checks exact acknowledgement, result and
+completion frames. Hosts returning `void` and hosts returning the
+`ws.send` completion promise are measured independently.
+[Paired results](../docs/support/performance-continuation.md#websocket-result-writes)
+
 ### Dependency boundary and separate Yoga mode
+
+The packed probe adapts GraphQL 17's initial-and-subsequent incremental
+result into the single async iterable Yoga's encoder expects. Both the
+reference and packed engines load their matching schema and JIT dependencies
+from the same module system when exercising their respective workloads.
 
 Only [bench devDependencies](../bench/package.json) provide `graphql-yoga`,
 its `graphql` 17.1.0 peer, and the workspace dependency on `@gqqql/runner`.

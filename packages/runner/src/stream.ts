@@ -84,8 +84,7 @@ export function subscriptionEvents(source: AsyncIterator<GraphQLResult>): AsyncI
       if (closed) return done;
       if (complete) {
         closed = true;
-        // Empty data dispatches the named event in EventSource without
-        // appearing as another JSON value to urql's Fetch client.
+        // NOTE(@kitten): The empty data line dispatches the named EventSource event.
         return { done: false, value: encoder.encode('event: complete\ndata:\n\n') };
       }
       let result: IteratorResult<GraphQLResult>;

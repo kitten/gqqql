@@ -8,8 +8,7 @@ override without publishing it.
 
 ## Differences from GraphQL.js 17.1
 
-Update this table in any change that alters the shim's observable differences.
-Add a packed consumer probe when a change affects an end-to-end contract.
+[LLP 0011](../../llp/0011-graphql-js-shim.guide.md#scope-decided) governs the compatibility boundary.
 
 | Surface | GraphQL.js 17.1 | gqqql shim |
 |---|---|---|

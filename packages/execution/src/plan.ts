@@ -252,8 +252,6 @@ export function collectIncrementalFields(
     if (!group.size) continue;
     for (const key of group.keys()) {
       if (keys.has(key)) {
-        // Inline overlapping groups so each merged field resolves once, including
-        // any sub-selections supplied only by a deferred fragment.
         return { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
       }
       keys.add(key);

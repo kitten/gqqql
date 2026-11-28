@@ -6,14 +6,11 @@ export type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
 export const { Next, Skip, Break } = VisitFlow;
 
 export interface VisitInfo {
-  /** Property names and list indices from the root. Copy this path to retain it. */
   readonly path: readonly (string | number)[];
 }
 
 export interface Visitor {
-  /** Skip bypasses descendants and leave. Break ends this visitor's walk. */
   enter?(node: Node, info: VisitInfo): VisitFlow;
-  /** Break ends this visitor's walk. Skip has no effect on leave. */
   leave?(node: Node, info: VisitInfo): VisitFlow;
 }
 
@@ -76,7 +73,6 @@ function isList(child: Node | readonly Node[]): child is readonly Node[] {
 
 const compositions = new WeakMap<Visitor, readonly Visitor[]>();
 
-/** Run the visitors in order on each node of a shared traversal. */
 export function compose(...visitors: Visitor[]): Visitor {
   const composed: Visitor = {};
   compositions.set(composed, visitors.flatMap(visitor => compositions.get(visitor) ?? [visitor]));
@@ -138,12 +134,10 @@ export function visit(root: Node, visitor: Visitor): void {
   if (remaining) walk(root, 1);
 }
 
-/** Bottom-up hooks. Returning undefined keeps the node with its folded children. */
 export type Folder = {
   [K in Kind]?: (node: NodeByKind[K]) => NodeByKind[K] | undefined;
 };
 
-/** Rebuild the changed branches and share the rest of the tree. */
 export function fold<K extends Kind>(root: Node & { readonly kind: K }, folder: Folder): NodeByKind[K];
 export function fold(root: Node, folder: Folder): Node {
   function transform(node: Node): Node {
@@ -159,7 +153,6 @@ export function fold(root: Node, folder: Folder): Node {
     }
 
     const result = copy ?? node;
-    // Dispatch by the same kind used to index the hook.
     const hook = folder[result.kind] as ((node: Node) => Node | undefined) | undefined;
     return hook?.(result) ?? result;
   }

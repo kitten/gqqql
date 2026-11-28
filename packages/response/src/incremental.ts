@@ -133,7 +133,7 @@ async function* multipart(
   let first = true;
   for await (const payload of payloads) {
     const last = !('hasNext' in payload) || !payload.hasNext;
-    // Include the following delimiter so the current part can be parsed immediately.
+    // NOTE(@kitten): Emit the next boundary with the current part.
     yield encoder.encode(
       `${first ? delimiter : ''}${headers}${JSON.stringify(payload)}\r\n${delimiter}${last ? '--\r\n' : ''}`,
     );
@@ -149,7 +149,7 @@ export function encodeEventStream(
   const input = interruptibleSource(payloads);
   let encoder: TextEncoder | undefined;
   let stopped = false;
-  // Only the active turn can own the cancelable input read.
+  // NOTE(@kitten): The active turn owns the input read.
   let queued: Promise<unknown> = Promise.resolve();
 
   return {

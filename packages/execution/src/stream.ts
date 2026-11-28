@@ -81,8 +81,6 @@ export function responseStream(
         const value = await execute(result.value, controller.signal);
         return stopped ? done : { done: false, value } as const;
       });
-      // Start event work as soon as the source yields, and keep response
-      // delivery in source order even when a later event settles first.
       const outcome = event.then(value => ({ value } as const), error => ({ error } as const));
       const ordered = deliveries.then(async () => {
         const result = await outcome;

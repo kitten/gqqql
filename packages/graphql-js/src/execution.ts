@@ -235,8 +235,6 @@ interface InfoState {
 const infoState = Symbol('resolver info state');
 type StatefulInfo = GraphQLResolveInfo & { readonly [infoState]: InfoState };
 
-// Sharing these descriptors retains own, enumerable accessors without
-// allocating five additional closures for every resolver call.
 const infoAccessors = {
   [infoState]: { enumerable: false, writable: false, configurable: false },
   fieldNodes: {

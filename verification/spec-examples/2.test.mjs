@@ -128,7 +128,7 @@ specCases('2', {
     expect(validate(schema, parse(code))).toContainEqual(expect.objectContaining({
       coordinate: '@include(if:)', message: expect.stringContaining('Variable $expandedInfo'),
     }));
-    // Supply a non-null default to isolate the example’s inline-fragment behavior.
+    // @ref LLP 0004#published-example-readings
     const document = code.replace('$expandedInfo: Boolean', '$expandedInfo: Boolean = false');
     expect(run(document, { expandedInfo: false }).user).toEqual({ id: 4, name: user.name });
     expect(run(document, { expandedInfo: true }).user).toEqual({
@@ -140,7 +140,6 @@ specCases('2', {
   27: ({ code }) => {
     expect(parseValue(code)).toMatchObject({ kind: Kind.String, block: true, value: code.split('\n').slice(1, 3).join('\n') });
   },
-  // The surrounding prose recommends a style. Both spellings are legal StringValues.
   28: ({ code }) => {
     expect(parseValue(code)).toMatchObject({ kind: Kind.String, block: true, value: code.trim().slice(3, -3) });
   },

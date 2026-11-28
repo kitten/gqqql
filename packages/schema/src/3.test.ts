@@ -1,4 +1,3 @@
-// SDL examples from the Spec §3 snapshot indexed in docs/support/spec-sections.md.
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
 import { schemaFromSDL, validateSchema } from './index';

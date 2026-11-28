@@ -1,20 +1,17 @@
 #!/usr/bin/env node
-// Validates gqqql's LLP references. Port of linn's scripts/check_llp_refs.py
-// with the same rules (see LLP 0002):
-// - numbered LLPs exist and numbers are unique;
-// - `@ref LLP NNNN#anchor` in source points at an existing LLP and heading slug;
-// - LLP prose has no external URLs or machine-local paths (inline code exempt);
-// - Markdown link targets in LLPs exist inside the repository.
-// One deliberate difference: headings inside fenced code blocks are not anchors.
+// @ref LLP 0002#documentation-authority
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, resolve, dirname, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { commentIssues, markdownIssues } from './check-documentation.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LLP_DIR = join(ROOT, 'llp');
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', 'llp']);
+const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs']);
 const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.tla', '.cfg', '.json', '.yaml', '.yml', '.sh']);
-const SKIP_FILES = new Set(['scripts/check-llp-refs.mjs']);
+const REFERENCE_CHECKERS = new Set(['scripts/check-llp-refs.mjs', 'scripts/check-documentation.mjs']);
+const MARKDOWN_METADATA = new Set(['AGENTS.md', 'LICENSE.md']);
 
 const REF_RE = /@ref\s+LLP\s+(\d{4})(?:#([A-Za-z0-9._-]+))?/g;
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*$/;
@@ -96,7 +93,7 @@ function* scanFiles(dir) {
     const stat = statSync(path);
     if (stat.isDirectory()) {
       if (!SKIP_DIRS.has(name)) yield* scanFiles(path);
-    } else if (TEXT_EXTENSIONS.has(extname(name)) && !SKIP_FILES.has(toPosix(relative(ROOT, path)))) {
+    } else if ((TEXT_EXTENSIONS.has(extname(name)) || extname(name) === '.md')) {
       yield path;
     }
   }
@@ -108,7 +105,20 @@ function main() {
   validateBoundary(documents, errors);
   for (const path of scanFiles(ROOT)) {
     const rel = toPosix(relative(ROOT, path));
-    readFileSync(path, 'utf8').split(/\r?\n/).forEach((line, index) => {
+    const source = readFileSync(path, 'utf8');
+    if (extname(path) === '.md') {
+      if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source)) {
+        errors.push(`${rel}:${line}: record rules, justifications and exceptions in an LLP or TLA+ model`);
+      }
+      continue;
+    }
+    if (SOURCE_EXTENSIONS.has(extname(path)) && !rel.split('/').includes('tla')) {
+      for (const { line } of commentIssues(rel, source)) {
+        errors.push(`${rel}:${line}: use an LLP reference or a NOTE(@kitten) about non-obvious local intent`);
+      }
+    }
+    if (REFERENCE_CHECKERS.has(rel)) continue;
+    source.split(/\r?\n/).forEach((line, index) => {
       if (!line.includes('@ref')) return;
       const matches = [...line.matchAll(REF_RE)];
       if (matches.length === 0) {

@@ -1,0 +1,61 @@
+import ts from 'typescript';
+
+const ruleHeading = /^\s{0,3}#{1,6}\s+(?:\p{L}+[ -]+){0,4}(?:rules|policy|exceptions|requirements|rationale|decisions)(?:\s|$)/iu;
+const projectRule = /\b(?:gqqql|the (?:project|repository)|contributors|agents)\s+(?:must|shall|should|may only|never)\b/i;
+const instruction = /^\s*(?:[-*+]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:must|never|do not)\b|(?:tie-breaker|required exception|decision):)/i;
+const notePolicy = /\b(?:must|shall|should|never|except(?:ion)?|unless|because|workaround)\b|\b(?:so that|in order to)\b/i;
+const note = /^NOTE\(@kitten\):\s+\S/;
+const reference = /^@ref\s+LLP\s+\d{4}(?:#[a-zA-Z0-9._-]+)?$/;
+const annotation = /^(?:@ts-(?:expect-error|ignore|nocheck)(?:\s|$)|@internal$|[@#]__PURE__$|\/\s*<reference\s)/;
+
+export function markdownIssues(text) {
+  const issues = [];
+  let fence;
+  let previous = '';
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      previous = '';
+      continue;
+    }
+    if (fence || /^\s*>/.test(line)) {
+      previous = '';
+      continue;
+    }
+    const prose = line.replace(/`[^`]*`/g, '').replace(/\]\([^)]*\)/g, ']');
+    const wrappedRule = !projectRule.test(previous) && projectRule.test(previous + ' ' + prose);
+    if (ruleHeading.test(prose) || projectRule.test(prose) || wrappedRule || instruction.test(prose)) {
+      issues.push(index + 1);
+    }
+    previous = prose.trim();
+  }
+  return issues;
+}
+
+export function sourceComments(path, text) {
+  const comments = new Map();
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false);
+  function add(ranges) {
+    for (const range of ranges ?? []) comments.set(range.pos, range);
+  }
+  function visit(node) {
+    add(ts.getLeadingCommentRanges(text, node.pos));
+    add(ts.getTrailingCommentRanges(text, node.pos));
+    add(ts.getTrailingCommentRanges(text, node.end));
+    for (const child of node.getChildren(file)) visit(child);
+  }
+  visit(file);
+  return [...comments.values()].sort((left, right) => left.pos - right.pos).map(range => {
+    const raw = text.slice(range.pos, range.end);
+    const body = (raw.startsWith('//') ? raw.slice(2) : raw.slice(2, -2))
+      .replace(/^\s*\*+\s?/gm, '').trim();
+    return { ...range, raw, body, line: file.getLineAndCharacterOfPosition(range.pos).line + 1 };
+  });
+}
+
+export function commentIssues(path, text) {
+  return sourceComments(path, text).filter(({ body }) =>
+    !reference.test(body) && !annotation.test(body) && (!note.test(body) || notePolicy.test(body)));
+}

@@ -31,22 +31,7 @@ Plugins that reach past the seam (`graphql-jit`, `fragment-arguments`
 subclassing `graphql/language/parser.js`'s `Parser`, `extended-validation`
 with `TypeInfo`/`visitWithTypeInfo`) need the shim's graphql-js objects.
 
-## What gqqql takes
-
-- A zero-dependency contract package at the bottom of the graph
-  (`@gqqql/ast` holds AST types and `Kind`; it plays the role of
-  `@envelop/types`).
-- One package per concern, each usable alone; composition happens in a thin
-  top layer, not inside packages.
-- Caching (parse, validation) as a layer above the pure functions, like
-  `parser-cache`/`validation-cache`, rather than inside the parser.
-- envelop passes graphql-js shapes (`DocumentNode`, `ExecutionArgs`,
-  `GraphQLError`) through every hook. gqqql's internals do not use those
-  shapes (requirements, "graphql-query-rs principles, not graphql-js
-  shapes"), so `useEngine` uses the shim's functions.
-- Decided 2026-11-27: envelop is inspiration for package structure only, and
-  otherwise relevant only for shim compatibility. gqqql has no engine
-  package, hooks or orchestration (LLP 0003).
+Project design: [LLP 0003 and LLP 0011](../../../llp/0003-package-architecture.explainer.md).
 
 ## Unit mapping
 

@@ -10,7 +10,7 @@ export interface ErrorRecord {
 export interface SyntaxErrorRecord extends ErrorRecord {
   readonly kind: 'syntax';
   readonly source: string;
-  /** Zero-based UTF-16 offset in source. */
+  // NOTE(@kitten): Zero-based UTF-16 offset in source.
   readonly offset: number;
 }
 

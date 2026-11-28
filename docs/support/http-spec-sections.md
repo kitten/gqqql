@@ -1,8 +1,7 @@
 # GraphQL over HTTP (Current Working Draft): section index
 
 Source: https://http-spec.graphql.org/draft/, fetched 2026-11-27 (HTTP 200 on the first attempt), titled "GraphQL over HTTP — Current Working Draft".
-It extends, and defers to, the GraphQL spec; it is not normative for gqqql's core packages but defines what `@gqqql/response`, gqqql's runner (LLP 0016) and other HTTP hosts using gqqql must produce.
-LLPs cite it as `HTTP §N.N`. Regenerate rather than hand-edit; the draft changes without edition numbers, so record the fetch date when citing.
+The draft extends the GraphQL spec for HTTP transport. LLP citations use `HTTP §N.N`.
 
 | § | Title | Link |
 |---|---|---|
@@ -33,7 +32,7 @@ LLPs cite it as `HTTP §N.N`. Regenerate rather than hand-edit; the draft change
 | 6.2.4 | &nbsp;&nbsp;&nbsp;&nbsp;Other resources | [sec-Other-resources](https://http-spec.graphql.org/draft/#sec-Other-resources) |
 | 6.3 | &nbsp;&nbsp;Future compatibility | [sec-Future-compatibility](https://http-spec.graphql.org/draft/#sec-Future-compatibility) |
 
-## Rules gqqql relies on
+## Draft requirement excerpts
 
 Quoted or closely paraphrased from the draft as fetched.
 
@@ -56,7 +55,7 @@ Quoted or closely paraphrased from the draft as fetched.
 
 ## Relation to incremental delivery
 
-The draft does not define incremental delivery, `multipart/mixed`, `text/event-stream` or `@defer`/`@stream` (none of those terms appear in it; checked 2026-11-27). Those formats are separate RFC documents in the graphql-over-http repository (Incremental Delivery, GraphQL over SSE; see [rfcs.md](rfcs.md#graphql-over-http-and-related)) and are therefore "formats not described by this specification" under HTTP §6.3. gqqql treats them as experimental, alongside RFC #1110, and keeps `application/graphql-response+json` as the only non-experimental response encoding.
+The draft does not define incremental delivery, `multipart/mixed`, `text/event-stream` or `@defer`/`@stream` (none of those terms appear in it; checked 2026-11-27). Those formats are separate RFC documents in the graphql-over-http repository (Incremental Delivery, GraphQL over SSE; see [rfcs.md](rfcs.md#graphql-over-http-and-related)) and are therefore "formats not described by this specification" under HTTP §6.3. [LLP 0010](../../llp/0010-incremental-delivery.guide.md) specifies gqqql’s encoders.
 
 ## Endpoint conformance checklist
 
@@ -64,7 +63,7 @@ The draft does not define incremental delivery, `multipart/mixed`, `text/event-s
 runner with Fetch requests. [Wire tests](../../packages/runner/test/http-wire.test.ts)
 exercise the mounted Node endpoint over loopback. [HTTP validation tests](../../verification/http-validation.test.mjs)
 exercise rule families through the runner using pinned negative vectors. The
-checklist uses the normative status rules when examples in §5.4.1 differ.
+status-code reading is recorded in [LLP 0016](../../llp/0016-runner.guide.md).
 
 | HTTP § | Requirement | Test or scope |
 |---|---|---|

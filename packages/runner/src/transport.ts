@@ -4,7 +4,6 @@ export interface RunnerRequest {
   readonly url: string | URL;
   readonly headers: Pick<Headers, 'get'>;
   readonly signal: AbortSignal;
-  // A Node upload can provide a byte view instead of copying its buffer.
   arrayBuffer(): Promise<AllowSharedBufferSource>;
 }
 
@@ -25,12 +24,10 @@ export function attachTransport<Handler extends FetchHandler>(handler: Handler, 
 }
 
 export function transportFor(handler: FetchHandler): Run | undefined {
-  // Separate ESM and CJS entry points share the key. Only the exact runner
-  // handler can use its transport, including when a wrapper is a Proxy.
+  // NOTE(@kitten): The Node and Fetch builds share this symbol.
   try {
     const entry = Object.getOwnPropertyDescriptor(handler, transport)?.value;
     if (entry?.handler === handler) return entry.run;
   } catch {
-    // A custom callable can restrict reflection.
   }
 }

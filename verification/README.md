@@ -22,18 +22,12 @@ passes.
   calls below the root and arguments received by subscription source resolvers.
   It uses the unvalidated execution entry points and the standard JSON parser.
 - execution lets the kit settle real resolver promises and list items, then
-  records the responses and subscription lifecycle. The strict report can
-  fail only the error location checks waived by LLP 0000. The experimental
-  propagation-off fixture is outside the claimed spec profile.
+  records the responses and subscription lifecycle. [LLP 0012](../llp/0012-tla-verification.guide.md) records the claimed profile and strict gate.
 
 The pinned kit has no `@defer` or `@stream` operation protocol.
 The incremental model bridge runs the upstream properties directly with
 `pnpm run verify:specs Incremental`.
 
-Syntax rejections and missing coordinate containers are normal results.
-Unexpected exceptions and malformed responses fail the run. The kit report
-gate requires the full pinned corpus and handshake capabilities across all
-seven areas, the pinned negative controls, and the mutation and subscription
-evidence described in LLP 0009.
+[Gate and report contract](../llp/0012-tla-verification.guide.md).
 
 Run adapter tests with pnpm run test --project verification.

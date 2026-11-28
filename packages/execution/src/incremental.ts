@@ -51,7 +51,6 @@ export class ListCursor {
       const result = this.source.return?.();
       if (pending(result)) void Promise.resolve(result).catch(() => undefined);
     } catch {
-      // Cleanup cannot replace the error that abandoned this position.
     }
   }
 }
@@ -262,7 +261,6 @@ export class IncrementalDelivery<Context> {
         this.remove(id, work);
         completed.push({ id, ...(outcome.errors && { errors: outcome.errors }) });
       } else {
-        // Rotate streams so a long list cannot starve other announced work.
         this.work.delete(id);
         this.work.set(id, work);
       }

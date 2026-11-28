@@ -213,8 +213,6 @@ async function execute(args) {
   }
   const result = await graphql.experimentalExecuteIncrementally(args);
   if (!('initialResult' in result)) return result;
-  // Yoga encodes async iterables. The GraphQL 17 API returns the initial
-  // result and its subsequent results separately.
   return (async function* () {
     try {
       yield result.initialResult;

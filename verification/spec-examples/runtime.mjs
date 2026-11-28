@@ -117,8 +117,6 @@ function compareError(actual, expected) {
 
 const nameError = 'Name for character with ID 1002 could not be fetched.';
 
-// The dispatcher receives the same section-tagged examples as the language and
-// schema tests. Cross-references use the numbers printed by the edition.
 export const runtimeExamples = {
   async 203(source) {
     expect(await messageEvent(source)).toEqual({

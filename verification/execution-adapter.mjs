@@ -207,8 +207,6 @@ export function executionActor(send, runtime) {
         default: throw new Error('Unknown execution message.');
       }
     }
-    // All external progress comes from the kit. Drain promise continuations
-    // before asking it for the next action.
     await new Promise(resolve => setImmediate(resolve));
     run.emit('idle');
   };

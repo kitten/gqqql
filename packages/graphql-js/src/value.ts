@@ -137,8 +137,6 @@ function variablePlan(schema: GraphQLSchema, nodes: readonly VariableDefinitionN
 
   const definitions = owned ?? nodes.map(node => toNativeNode(node) as NativeVariable);
   const result = compileVariableCoercion(toNativeSchema(schema), definitions, { scalars: scalarHooks(schema) });
-  // A compiled plan retains coerced defaults. Custom coercion can change
-  // between calls, so only cache plans for specified scalar types.
   if (owned && owned.every(definition => {
     let type = definition.type;
     while (type.kind !== NativeKind.NamedType) type = type.type;

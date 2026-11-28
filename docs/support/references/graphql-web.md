@@ -2,7 +2,7 @@
 
 Source: https://github.com/0no-co/graphql.web, read at `b0376b3` (2026-08-21).
 `@0no-co/graphql.web@1.3.4`, MIT. Role for gqqql: basis for `@gqqql/query-parser`
-(copy for now, then extend), plus printer and visitor.
+and a reference for printer and visitor techniques.
 
 ## Facts
 
@@ -28,22 +28,4 @@ Source: https://github.com/0no-co/graphql.web, read at `b0376b3` (2026-08-21).
   performance". The brief says "much, much faster". Neither is measured here;
   LLP 0005 requires measuring it before relying on it (`UNVERIFIED`).
 
-## Work needed for gqqql
-
-- Keep the techniques, not the node shapes. graphql.web builds
-  graphql-js-compatible nodes (`NameNode`s, string `Kind`, optional `loc`) so
-  that it can stand in for graphql-js on clients. gqqql's parser builds
-  gqqql's AST (LLP 0003); graphql-js shapes come only from the shim.
-- Decided 2026-11-27: copy the techniques, no third-party license notice for
-  now (gqqql is MIT only). This note records the source commit.
-
-- Bring grammar to September 2026: full Unicode source text and `\u{…}`
-  escapes, no lone surrogates (§2.1, §2.10.4), descriptions on executable
-  definitions (§2.2), empty selection sets (§2.5), schema coordinates (§2.14,
-  separate entry point; graphql.web has [src/coordinateAst.ts](https://github.com/0no-co/graphql.web/blob/b0376b36f056a71f1fcdad3c26ee1bbcf299e40d/src/coordinateAst.ts) types).
-- Precise error positions (line/column) without slowing the success path:
-  compute line/column only when an error is thrown.
-- Verify against graphql-tla `parse` area and `Lexer.tla`/`Parser.tla`.
-- Keep the module-state technique but make it re-entrant-safe (a nested parse
-  from a callback must not corrupt state; graphql.web has no callbacks so this is
-  only a rule for future extension points).
+Project design: [LLP 0006](../../../llp/0006-query-parser.guide.md).

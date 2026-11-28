@@ -31,13 +31,4 @@ package that stands in for `graphql` and stays compatible.
   validation, `GraphQLError` without locations/stack). gqqql's shim must keep
   an equivalent table.
 
-## What gqqql takes for the shim
-
-- Generate the export map from the real graphql package version(s) the shim
-  targets, so missing names fail the build instead of failing at a user's import.
-- Keep graphql's directory layout for deep imports.
-- Unlike graphql-web-lite (client-only, drops schema/execution), the gqqql
-  shim is aimed at servers: `execute`, `subscribe`, `validate`,
-  `GraphQLSchema` and type classes must be backed by gqqql, not removed.
-- A written differences table, and a test that runs consumer test suites
-  (yoga, apollo-server, graphql-tools) with `graphql` overridden to the shim.
+Project design: [LLP 0011](../../../llp/0011-graphql-js-shim.guide.md).

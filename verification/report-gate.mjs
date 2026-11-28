@@ -13,7 +13,6 @@ const negativeControls = {
   validate: 15, coerce: 38540, execution: 87,
 };
 const allowedFailures = new Set(['errorLocationsPresent', 'errorLocationsAccurate']);
-// These statuses describe limits of the pinned kit and the claimed profiles.
 const untested = {
   schema: ['directiveLocationsDefined', 'schemaExtensionDefined'],
   introspect: ['deprecationReasonOmitted', 'builtinEdition'],
@@ -73,7 +72,6 @@ function coversVectors(area, report, checks) {
 }
 
 function coversStreams(checks) {
-  // The driver runs every stream scenario twice per subscription fixture.
   const repetitions = 2 * executionFixtures.filter(fixture => fixture.operationType === 'subscription').length;
   const scenarios = kitModules.drive.STREAM_SCENARIOS;
   const total = repetitions * scenarios.length;
@@ -140,7 +138,6 @@ export function acceptsKitReport(area, status, report) {
   if (!expectedChecks[area].every(({ id, level }) => acceptsCheck(area, checks.get(id), level))) return false;
 
   const failures = report.checks.filter(check => check.status === 'fail');
-  // Findings can use the location waiver only when every check they cite is waived.
   if (report.findings.some(finding => finding?.kind === 'crash' || !Array.isArray(finding?.checks) ||
       !finding.checks.length || finding.checks.some(id => checks.get(id)?.status !== 'fail'))) return false;
   if (failures.some(check => !report.findings.some(finding => finding.checks.includes(check.id)))) return false;

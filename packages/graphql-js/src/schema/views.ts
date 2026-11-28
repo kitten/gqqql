@@ -116,7 +116,6 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
 
   function interfaces(names: readonly string[]) { return names.map(type).filter(isInterfaceType); }
 
-  // The metadata object lives behind getters so AST conversion is independent of type materialization.
   function config<T extends object, Node, Extension>(base: T, name: string): T & {
     readonly astNode: Node | undefined;
     readonly extensionASTNodes: readonly Extension[];

@@ -22,7 +22,7 @@ which also records how the draft differs from the edition. Changes merged into
 the draft are on by default when they are small (editorial changes,
 clarifications, validation and coercion fixes). Large additions, such as
 `@defer`/`@stream`, sit behind a flag. Proposals not yet in the draft are
-opt-in and experimental ([RFC policy](../docs/support/rfcs.md#policy)).
+opt-in and experimental. The [RFC snapshot](../docs/support/rfcs.md) records proposal status.
 Conformance criteria trace to spec sections (LLP 0004).
 
 ## Top goals
@@ -56,7 +56,7 @@ limited in scope:
 
 - Outside parser errors, response errors have no `locations`. Spec §7.1.6
   makes `locations` a SHOULD, so this is a conscious SHOULD-level departure
-  (Q38; [requirements](../docs/support/requirements.md#error-positions-and-schema-coordinates)).
+  (Q38). LLP 0004 records the conformance gate, and LLP 0003 defines the error record.
 - In the opt-in trusted-documents slot only, AST-hash cache keys accept
   collision risk (Q33, LLP 0015).
 
@@ -74,8 +74,7 @@ verification: there gqqql reuses graphql-tla and does not duplicate it
 graphql-js is not a source of design, algorithms, tests or verdicts. It is
 read only to define the compatibility surface of the `graphql-js` shim
 package, which exists only so that libraries expecting graphql-js work with
-gqqql (LLP 0011). Evidence and the boundary in full:
-[requirements](../docs/support/requirements.md#graphql-js-boundary).
+gqqql (LLP 0011). The [consumer import snapshot](../docs/support/compat-surface.md) records the evidence.
 
 ## Internal shapes follow graphql-query-rs
 
@@ -94,9 +93,7 @@ follows them:
 - immutable name-keyed schema metadata.
 
 Only `@gqqql/graphql-js` exposes graphql-js shapes, and only where its
-consumers need them (LLP 0003, LLP 0011). The table of internal versus
-shim-only shapes:
-[requirements](../docs/support/requirements.md#graphql-query-rs-principles-not-graphql-js-shapes).
+consumers need them (LLP 0003, LLP 0011).
 
 ## Structure
 
@@ -120,13 +117,20 @@ HTTP with gqqql's packages directly. It is prioritised over the shim.
 - Matching graphql-js where it differs from the spec.
 - Code generation on the default path.
 
-Details and reasons: [requirements](../docs/support/requirements.md#non-goals).
-
 ## Later phase
 
 Publishing, provenance, final package names, CI gating details,
-contribution process and governance are deferred to a later phase
-([requirements](../docs/support/requirements.md#later-phase)).
+contribution process and governance are deferred to a later phase (LLP 0001).
+
+## Roadmap
+
+The proof of concept proceeded through project setup (LLP 0001), executable
+parsing (LLP 0006), schema (LLP 0007), validation (LLP 0008), execution
+(LLP 0009), and incremental delivery (LLP 0010). Model verification and
+benchmarks accompanied these stages (LLP 0012 and LLP 0013). The Fetch runner
+and transport adapters (LLP 0016) preceded the compatibility shim (LLP 0011).
+Trusted documents are opt-in (LLP 0015). The optional JIT was evaluated
+after the interpreter passes, with the decision recorded in LLP 0014.
 
 ## Documentation layout
 

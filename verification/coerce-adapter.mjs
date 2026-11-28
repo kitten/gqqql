@@ -43,8 +43,6 @@ export async function coerceAnswer({ schema: sdl, document: source, variables, o
     }),
   };
 
-  // Route subscriptions by the selected operation. Selection errors still go through
-  // the executor’s normal request checks.
   let operation;
   try {
     operation = getOperation(document, operationName);
@@ -52,8 +50,6 @@ export async function coerceAnswer({ schema: sdl, document: source, variables, o
     if (!isRequestProblem(error)) throw error;
   }
 
-  // The kit also deliberately submits unvalidated input. Registration
-  // rejects those documents, so keep those vectors on the unvalidated lane.
   const registered = runtime && validateSchema(schema).length === 0 &&
     document.definitions.some(definition => definition.kind === Kind.Operation) &&
     validate(schema, document).length === 0;

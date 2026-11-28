@@ -74,7 +74,7 @@ sampled bytes per AST operation and 72 per schema operation in the
 initial pass. The packed happy-path profiles give no reason to change
 editable conversion or real errors.
 
-## Shim decisions
+## Shim measurements
 
 | Hot spot | Measurement and decision |
 |---|---|

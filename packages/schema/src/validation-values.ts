@@ -50,7 +50,6 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
     case 'ID':
       return value.kind === Kind.String || value.kind === Kind.Int;
     default:
-      // SDL supplies no coercion implementation for custom scalars.
       return true;
   }
 }
@@ -77,7 +76,6 @@ export function* uninhabitableInputs(schema: Schema): Iterable<InputObject> {
         hasLeaf = true;
       }
     }
-    // An ordinary input needs every required singular child; OneOf needs any choice.
     const remaining = oneOf ? Number(!hasLeaf) : dependencies;
     pending.set(type, remaining);
     if (remaining === 0) ready.push(type);

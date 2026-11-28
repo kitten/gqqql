@@ -1,7 +1,12 @@
 # gqqql rules
 
-The LLP corpus is the specification. Read the governing LLP before
-implementation. `packages/README.md` is the LLP map. These documents describe
+The sources of truth are the GraphQL specifications, LLPs and TLA+ models.
+Read the governing LLP before implementation. Record project rules, design
+justifications and exceptions only in an LLP or model. Keep other Markdown
+for pointers, examples and attributed reference material or measurements.
+In code, use sparse `@ref LLP NNNN#anchor` references and `NOTE(@kitten):`
+only for non-obvious local intent. Keep rules, justifications and exceptions
+out of comments. `pnpm run check:llp` checks both boundaries. `packages/README.md` is the LLP map. These documents describe
 what a proof of concept builds towards.
 
 The final goal is a fully spec-compliant GraphQL implementation in TypeScript
@@ -66,7 +71,7 @@ before the shim.
   declare a dependency on `graphql`.
 - Small changes merged into the working draft are on by default. Large
   additions (`@defer`/`@stream`) and proposals not in the draft are behind
-  flags (`docs/support/rfcs.md`).
+  flags (LLP 0000).
 - Generated `.tla`/`.cfg` files are committed and never hand-edited. Every
   property needs a mutant that only it catches.
 - During the proof of concept, record benchmark numbers when claiming a gain
@@ -79,7 +84,7 @@ before the shim.
   readings) goes in `docs/support/`.
 - No credentials, tokens or machine-local paths in the repository. Do not
   push or publish; publishing and repository process belong to the later
-  phase (`docs/support/requirements.md`, "Later phase").
+  phase (LLP 0001, "Later phase").
 - Checks for every change: `pnpm run check`, `pnpm run test`,
   `pnpm run check:llp`, `pnpm run check:graph`, `pnpm run verify:kit`,
   `pnpm run build`; `pnpm run verify:specs` for changed specs; full model

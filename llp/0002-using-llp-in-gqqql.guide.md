@@ -46,11 +46,30 @@ vendored into the repository.
 
 Run `pnpm run check:llp` to validate references.
 
-## Supporting material
+## Documentation authority
 
-When a decision, spec detail or reference material is not suitable for an
-LLP, add it under `docs/support/` ([README](../docs/support/README.md)): reference
-notes, measurements, RFC snapshots, spec-gap readings and open questions. Date
-each note and mark unverified claims `UNVERIFIED`. When supporting material
-turns into a decision, write the decision into the governing LLP and keep the
-evidence in `docs/support/`.
+The GraphQL specifications define external behaviour. LLPs record project
+rules, design justifications and exceptions. TLA+ models specify behaviour
+over their modelled inputs and schedules. Models, specifications and LLPs
+are the sources of truth. Keep decisions and their reasons together in the
+governing LLP. Record model assumptions with the model when they affect
+what it proves.
+
+Use READMEs for navigation, API examples and commands. Use support documents
+for attributed source material, measurements and observations from reviews.
+Index questions there and keep proposed decisions and their status in their
+governing LLP. Summarise external normative text only with clear attribution
+to its source.
+
+Source comments are sparse `@ref LLP NNNN#anchor` references, required
+tool annotations, or `NOTE(@kitten):` descriptions of local intent that
+is hard to see from the code. Do not put rationale, policy or exceptions in
+comments. This applies to production code, tests and scripts. TLA+ model
+sources may record model assumptions.
+
+`pnpm run check:llp` checks LLP references and documentation boundaries.
+It rejects rule and exception headings and common repository-voice
+normative statements outside governing Markdown. It checks comment syntax
+and rejects common rationale and exception markers in notes. Semantic
+review still owns distinctions that a lexical check cannot make, such as
+a measurement versus a decision phrased as an observation.

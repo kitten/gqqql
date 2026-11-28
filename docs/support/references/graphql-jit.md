@@ -27,9 +27,4 @@ optional; gqqql's default path must be fast without code generation.
 | Schema-aware JSON serialiser | `customJSONSerializer` | Optional; measure against `JSON.stringify`. |
 | Turn off stack capture for errors | `disablingCapturingStackErrors` | Option on the executor. |
 
-## Rules for any gqqql JIT
-
-Separate optional package (`@gqqql/jit`), never imported by default
-packages; same results as the interpreter on graphql-tla's kit; no `new
-Function` anywhere else (CSP and edge runtimes may forbid it); deferred until
-the interpreter's benchmarks are in (LLP 0014).
+Project design: [LLP 0014](../../../llp/0014-optional-jit.guide.md).

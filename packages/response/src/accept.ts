@@ -55,7 +55,6 @@ function parseRanges(accept: string): MediaRange[] {
 export interface MediaOffer<T extends string> {
   readonly mediaType: T;
   readonly parameters?: Readonly<Record<string, string>>;
-  /** Require an explicit range before selecting an experimental representation. */
   readonly explicit?: boolean;
 }
 
@@ -87,7 +86,6 @@ export function negotiateMediaType<T extends string>(
       }
       if (!parametersMatch) continue;
       const rank = (typeMatch ? 1 : 0) + (subtypeMatch ? 1 : 0);
-      // A more specific media range determines quality even when its weight is zero.
       const previousParameters = order === Infinity ? -1 : ranges[order].parameters.size;
       if (rank > specificity || (rank === specificity && range.parameters.size > previousParameters)) {
         specificity = rank;

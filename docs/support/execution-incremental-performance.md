@@ -205,7 +205,7 @@ p50/p75/p99 latencies were 38.7/40.4/68.4 and 40.1/41.1/67.2 µs, over
 12,323 and 11,991 samples. These are single-session controls for behaviour
 already in use.
 
-## Audit decisions
+## Audit observations
 
 | Lesson | Decision and evidence |
 |---|---|
