@@ -165,6 +165,15 @@ overlapping ranges. Warm 1,000-row property execution went from 4,607 to
 result by itself cannot attribute a win to the schema index, since the
 two changes affect different parts of the same request.
 
+The same [schema build workloads](../bench/workload-matrix.mjs) run on
+the interpreter baseline and candidate. Build both checkouts and use
+separate Node processes in ABBA order.
+
+```sh
+GQQQL_MEASURE_MS=310 pnpm --filter ./bench run bench:measure schema-build schema-build.json
+GQQQL_PROFILE_MS=300 pnpm --filter ./bench run bench:profile schema-build schema-allocation.json
+```
+
 ## Verification and completion
 
 Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
