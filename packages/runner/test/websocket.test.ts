@@ -76,22 +76,60 @@ test('acknowledges, echoes ping payload, executes requests and sends terminal er
   });
 });
 
-test.each([
-  { frame: { type: 'subscribe', id: 'early', payload: { query: '{ greeting }' } }, code: 4401 },
-  { frame: { type: 'connection_init' }, code: 4429 },
-])('closes with $code while the acknowledgement is pending', async ({ frame, code }) => {
+test('orders result frames after a delivered acknowledgement with pending backpressure', async () => {
   const ack = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  const completed = Promise.withResolvers<void>();
+  const frames: string[] = [];
   const close = vi.fn();
   const greeting = vi.fn(() => 'hello');
-  const send = vi.fn(() => ack.promise);
   const attach = createWebSocketHandler({ schema, resolvers: { 'Query.greeting': greeting } });
-  const connection = attach({ protocol: graphqlTransportWs, send, close });
+  const connection = attach({
+    protocol: graphqlTransportWs,
+    send(text) {
+      const { type } = JSON.parse(text);
+      frames.push(type);
+      if (type === 'connection_ack') {
+        delivered.resolve();
+        return ack.promise;
+      }
+      if (type === 'complete') completed.resolve();
+    },
+    close,
+  });
   const pending = connection.receive(JSON.stringify({ type: 'connection_init' }));
+  const operation = (id: string) => JSON.stringify({ type: 'subscribe', id, payload: { query: '{ greeting }' } });
   try {
-    expect(send).toHaveBeenCalledWith(JSON.stringify({ type: 'connection_ack' }));
-    await connection.receive(JSON.stringify(frame));
-    expect(close).toHaveBeenCalledWith(code, expect.any(String));
+    await delivered.promise;
+    await connection.receive(operation('canceled'));
+    await connection.receive(JSON.stringify({ type: 'complete', id: 'canceled' }));
+    await connection.receive(operation('kept'));
     expect(greeting).not.toHaveBeenCalled();
+    expect(frames).toEqual(['connection_ack']);
+    ack.resolve();
+    await completed.promise;
+    expect(close).not.toHaveBeenCalled();
+    expect(greeting).toHaveBeenCalledTimes(1);
+    expect(frames).toEqual(['connection_ack', 'next', 'complete']);
+  } finally {
+    connection.closed();
+    ack.resolve();
+    await pending;
+  }
+});
+
+test('rejects duplicate initialization while acknowledgement is pending', async () => {
+  const ack = Promise.withResolvers<void>();
+  const close = vi.fn();
+  const send = vi.fn(() => ack.promise);
+  const connection = createWebSocketHandler({ schema })({ protocol: graphqlTransportWs, send, close });
+  const init = JSON.stringify({ type: 'connection_init' });
+  const pending = connection.receive(init);
+  try {
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledWith(JSON.stringify({ type: 'connection_ack' }));
+    await connection.receive(init);
+    expect(close).toHaveBeenCalledWith(4429, expect.any(String));
     expect(send).toHaveBeenCalledTimes(1);
   } finally {
     ack.resolve();

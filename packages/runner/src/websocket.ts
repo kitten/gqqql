@@ -63,7 +63,8 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
     const active = new Map<string, Operation>();
-    let initialisation: 'waiting' | 'sending' | 'acknowledged' = 'waiting';
+    let acknowledgement: Promise<void> | undefined;
+    let acknowledged = false;
     let disconnected = false;
 
     function cancel(operation: Operation) {
@@ -111,6 +112,10 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
       }
 
       try {
+        if (!acknowledged) {
+          await acknowledgement;
+          if (!current()) return;
+        }
         const entry = readDocument(payload.query);
         const { document } = entry;
         const selected = getOperation(document, payload.operationName);
@@ -173,12 +178,13 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
           if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
           if (type === 'ping') return await send({ type: 'pong', ...(payload !== undefined && { payload }) });
           if (type === 'pong') return;
-          if (initialisation !== 'waiting') return close(4429, 'Too many initialisation requests');
-          initialisation = 'sending';
+          if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
-          await send({ type: 'connection_ack' });
-          initialisation = 'acknowledged';
-          return;
+          // A host may deliver the frame before its send promise settles.
+          acknowledgement = Promise.resolve().then(() => send({ type: 'connection_ack' })).then(() => {
+            acknowledged = true;
+          });
+          return await acknowledgement;
         }
         if (typeof id !== 'string') return close(4400, 'Invalid operation ID');
         if (type === 'complete') {
@@ -193,7 +199,7 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
             (payload.operationName != null && typeof payload.operationName !== 'string') ||
             (payload.variables != null && !record(payload.variables)) ||
             (payload.extensions != null && !record(payload.extensions))) return close(4400, 'Invalid message');
-        if (initialisation !== 'acknowledged') return close(4401, 'Unauthorized');
+        if (!acknowledgement) return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
         const operation = { controller: new AbortController() };
         active.set(id, operation);
