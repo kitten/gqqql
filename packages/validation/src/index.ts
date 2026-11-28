@@ -2,8 +2,8 @@
 import { EMPTY, Kind, type Document, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { withIncrementalDirectives, type Schema } from '@gqqql/schema';
-import { Next, compose, visit } from '@gqqql/visitor';
-import { createContext, type ValidationRule } from './context';
+import { Next, compose, visit, type Visitor } from '@gqqql/visitor';
+import { createContext, type BuiltInValidationRule, type ValidationRule } from './context';
 import { incrementalDelivery } from './incremental';
 import { checkFieldMerging } from './merge';
 import {
@@ -30,55 +30,86 @@ export interface ValidationOptions {
   readonly incremental?: boolean;
 }
 
-const fieldSelectionMerging: ValidationRule = context => ({
+const fieldSelectionMerging: BuiltInValidationRule = context => ({
   leave(node) {
     if (node.kind === Kind.Document) checkFieldMerging(context.schema, context.executableDocument, context.report);
     return Next;
   },
 });
 
-export const specifiedRules = Object.freeze({
-  executableDefinitions,
-  operationTypeExistence,
-  operationNameUniqueness,
-  loneAnonymousOperation,
-  singleRootField,
-  fieldSelections,
-  fieldSelectionMerging,
-  leafFieldSelections,
-  argumentNames,
-  argumentUniqueness,
-  requiredArguments,
-  fragmentNameUniqueness,
-  fragmentSpreadTypeExistence,
-  fragmentsOnCompositeTypes,
-  fragmentsMustBeUsed,
-  fragmentSpreadTargetDefined,
-  fragmentSpreadsMustNotFormCycles,
-  fragmentSpreadIsPossible,
-  valuesOfCorrectType,
-  inputObjectFieldNames,
-  inputObjectFieldUniqueness,
-  inputObjectRequiredFields,
-  directivesAreDefined,
-  directivesAreInValidLocations,
-  directivesAreUniquePerLocation,
-  variableUniqueness,
-  variablesAreInputTypes,
-  allVariableUsesDefined,
-  allVariablesUsed,
-  allVariableUsagesAreAllowed,
-});
+interface RuleRoute {
+  readonly rule: BuiltInValidationRule;
+  readonly enter?: readonly Kind[];
+  readonly leave?: readonly Kind[];
+}
 
-const defaultRules = Object.values(specifiedRules);
-const incrementalRules = [...defaultRules, incrementalDelivery];
+const entering = (rule: BuiltInValidationRule, ...enter: Kind[]): RuleRoute => ({ rule, enter });
+const leavingDocument = (rule: BuiltInValidationRule): RuleRoute => ({ rule, leave: [Kind.Document] });
+
+const registrations = {
+  executableDefinitions: entering(executableDefinitions, Kind.Document),
+  operationTypeExistence: entering(operationTypeExistence, Kind.Operation),
+  operationNameUniqueness: entering(operationNameUniqueness, Kind.Operation),
+  loneAnonymousOperation: entering(loneAnonymousOperation, Kind.Document),
+  singleRootField: entering(singleRootField, Kind.Operation),
+  fieldSelections: entering(fieldSelections, Kind.Field),
+  fieldSelectionMerging: leavingDocument(fieldSelectionMerging),
+  leafFieldSelections: entering(leafFieldSelections, Kind.Field),
+  argumentNames: entering(argumentNames, Kind.Argument),
+  argumentUniqueness: entering(argumentUniqueness, Kind.Field, Kind.Directive, Kind.FragmentSpread),
+  requiredArguments: entering(requiredArguments, Kind.Field, Kind.Directive),
+  fragmentNameUniqueness: entering(fragmentNameUniqueness, Kind.Fragment),
+  fragmentSpreadTypeExistence: entering(fragmentSpreadTypeExistence, Kind.Fragment, Kind.InlineFragment),
+  fragmentsOnCompositeTypes: entering(fragmentsOnCompositeTypes, Kind.Fragment, Kind.InlineFragment),
+  fragmentsMustBeUsed: leavingDocument(fragmentsMustBeUsed),
+  fragmentSpreadTargetDefined: entering(fragmentSpreadTargetDefined, Kind.FragmentSpread),
+  fragmentSpreadsMustNotFormCycles: leavingDocument(fragmentSpreadsMustNotFormCycles),
+  fragmentSpreadIsPossible: entering(fragmentSpreadIsPossible, Kind.FragmentSpread, Kind.InlineFragment),
+  valuesOfCorrectType: entering(valuesOfCorrectType, Kind.Int, Kind.Float, Kind.String, Kind.Boolean,
+    Kind.Null, Kind.Enum, Kind.List, Kind.Object),
+  inputObjectFieldNames: entering(inputObjectFieldNames, Kind.Object),
+  inputObjectFieldUniqueness: entering(inputObjectFieldUniqueness, Kind.Object),
+  inputObjectRequiredFields: entering(inputObjectRequiredFields, Kind.Object),
+  directivesAreDefined: entering(directivesAreDefined, Kind.Directive),
+  directivesAreInValidLocations: entering(directivesAreInValidLocations, Kind.Directive),
+  directivesAreUniquePerLocation: entering(directivesAreUniquePerLocation, Kind.Operation, Kind.VariableDefinition,
+    Kind.Field, Kind.Fragment, Kind.FragmentSpread, Kind.InlineFragment),
+  variableUniqueness: entering(variableUniqueness, Kind.Operation, Kind.Fragment),
+  variablesAreInputTypes: entering(variablesAreInputTypes, Kind.VariableDefinition),
+  allVariableUsesDefined: leavingDocument(allVariableUsesDefined),
+  allVariablesUsed: leavingDocument(allVariablesUsed),
+  allVariableUsagesAreAllowed: leavingDocument(allVariableUsagesAreAllowed),
+};
+
+export const specifiedRules = Object.freeze(Object.fromEntries(
+  Object.entries(registrations).map(([name, { rule }]) => [name, rule]),
+)) as Readonly<Record<keyof typeof registrations, ValidationRule>>;
+
+function schedule(routes: readonly RuleRoute[]) {
+  const enter: number[][] = [];
+  const leave: number[][] = [];
+  for (const kind of Object.values(Kind)) {
+    enter[kind] = [];
+    leave[kind] = [];
+  }
+  for (let index = 0; index < routes.length; index++) {
+    for (const kind of routes[index].enter ?? EMPTY) enter[kind].push(index);
+    for (const kind of routes[index].leave ?? EMPTY) leave[kind].push(index);
+  }
+  return { enter, leave, rules: routes.map(route => route.rule) };
+}
+
+const standardRoutes = Object.values(registrations);
+const standardSchedule = schedule(standardRoutes);
+const incrementalSchedule = schedule([...standardRoutes, entering(incrementalDelivery, Kind.Operation, Kind.Directive)]);
 
 export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
   }
-  const rules = options?.rules ?? (options?.incremental ? incrementalRules : defaultRules);
+  const defaults = options?.incremental ? incrementalSchedule : standardSchedule;
+  const rules = options?.rules ?? defaults.rules;
   if (!maxErrors || !rules.length) return EMPTY;
 
   const errors: ErrorRecord[] = [];
@@ -91,8 +122,24 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   try {
     const rulesInOrder = rules.map(rule => rule(context));
     const references = recordReferences(context);
-    if (references) rulesInOrder.unshift(references);
-    visit(document, compose(enter, ...rulesInOrder, leave));
+    if (options?.rules) {
+      if (references) rulesInOrder.unshift(references);
+      visit(document, compose(enter, ...rulesInOrder, leave));
+    } else {
+      const scheduled: Visitor = {
+        enter(node, info) {
+          enter.enter!(node, info);
+          if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter!(node, info);
+          for (const index of defaults.enter[node.kind]) rulesInOrder[index].enter!(node, info);
+          return Next;
+        },
+        leave(node, info) {
+          for (const index of defaults.leave[node.kind]) rulesInOrder[index].leave!(node, info);
+          return leave.leave!(node, info);
+        },
+      };
+      visit(document, scheduled);
+    }
   } catch (error) {
     if (error !== limit) throw error;
   }

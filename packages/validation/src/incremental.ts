@@ -1,13 +1,13 @@
 // @ref LLP 0010#scope
 import { Kind, type SelectionSet, type Directive, type Value } from '@gqqql/ast';
 import { Next } from '@gqqql/visitor';
-import type { ValidationRule } from './context';
+import type { BuiltInValidationRule } from './context';
 
 function argument(directive: Directive, name: string): Value | undefined {
   return directive.arguments.find(arg => arg.name === name)?.value;
 }
 
-export const incrementalDelivery: ValidationRule = context => {
+export const incrementalDelivery: BuiltInValidationRule = context => {
   const labels = new Set<string>();
 
   function checkOperation(root: SelectionSet, subscription: boolean): void {

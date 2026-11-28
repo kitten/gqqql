@@ -111,6 +111,17 @@ The composed walk keeps consistent path semantics for built-in and
 configured rules. The pathless built-in variant showed no mixed-sweep
 gain. [Measurements](../docs/support/performance-continuation.md#pathless-default-validation-walk).
 
+### Dispatch for default rules
+
+Compose the default rule schedule once by AST kind, keeping the registration
+order on both entry and exit. Default rule hooks return `Next`; the schema
+context still wraps the entire traversal and reference collection runs before
+rules at variable uses and fragment spreads. Caller-supplied visitors retain
+the general `compose` traversal and its independent control flow.
+The registration table also builds `specifiedRules`, preserving factory
+identity and diagnostic order. The paired results favor scheduled dispatch
+for performance. [Pipeline measurements](../docs/support/direct-pipeline-performance.md).
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

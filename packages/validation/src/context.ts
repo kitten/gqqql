@@ -38,6 +38,10 @@ export interface RuleContext {
 
 export type ValidationRule = (context: RuleContext) => Visitor;
 
+type RuleHook = NonNullable<Visitor['enter']>;
+type BuiltInVisitor = { [K in keyof Visitor]: (...args: Parameters<RuleHook>) => typeof Next };
+export type BuiltInValidationRule = (context: RuleContext) => BuiltInVisitor;
+
 export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, argument: Argument, owner: string | undefined) {
   const input = args.get(argument.name);
   return input === undefined ? undefined : {

@@ -1,7 +1,7 @@
 import { Kind, type ObjectValue, type Value } from '@gqqql/ast';
 import { inputType, type InputObject } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
-import { nullable, singletonType, type InputPosition, type RuleContext, type ValidationRule } from './context';
+import { nullable, singletonType, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
 
 function inputObject(context: RuleContext): InputObject | undefined {
   const expected = context.frame.input;
@@ -45,7 +45,7 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
   }
 }
 
-export const valuesOfCorrectType: ValidationRule = context => ({
+export const valuesOfCorrectType: BuiltInValidationRule = context => ({
   enter(node) {
     switch (node.kind) {
       case Kind.Int:
@@ -67,7 +67,7 @@ export const valuesOfCorrectType: ValidationRule = context => ({
   },
 });
 
-export const inputObjectFieldNames: ValidationRule = context => ({
+export const inputObjectFieldNames: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Object) {
       const type = inputObject(context);
@@ -81,7 +81,7 @@ export const inputObjectFieldNames: ValidationRule = context => ({
   },
 });
 
-export const inputObjectFieldUniqueness: ValidationRule = context => ({
+export const inputObjectFieldUniqueness: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Object && node.fields.length > 1) {
       const seen = new Set<string>();
@@ -98,7 +98,7 @@ export const inputObjectFieldUniqueness: ValidationRule = context => ({
   },
 });
 
-export const inputObjectRequiredFields: ValidationRule = context => ({
+export const inputObjectRequiredFields: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Object) {
       const type = inputObject(context);

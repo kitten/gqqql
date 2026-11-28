@@ -63,3 +63,16 @@ it('keeps strict and singleton variable rules opt-in', () => {
   expect(validate(schema, list)).toHaveLength(1);
   expect(validate(schema, list, { rules: [singletonListVariableUsages] })).toHaveLength(0);
 });
+
+it('keeps routed default diagnostics in the composed visitor order', () => {
+  const document = parse('query A($x: String, $x: Int) { item { name @missing id id: name missing } ' +
+    'value(arg: $undefined) value(arg: "wrong") ...Absent } ' +
+    'fragment Unused on Item { id }');
+  const rules = Object.values(specifiedRules);
+  const expected = validate(schema, document, { rules });
+  expect(expected.length).toBeGreaterThan(8);
+  expect(validate(schema, document)).toEqual(expected);
+  for (const maxErrors of [1, 2, 5, 8]) {
+    expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
+  }
+});

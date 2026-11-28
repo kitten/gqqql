@@ -4,7 +4,7 @@ import {
 } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
-import { type RuleContext, type ValidationRule } from './context';
+import { type RuleContext, type BuiltInValidationRule } from './context';
 
 type Named = { readonly name: string };
 type WithDirectives = { readonly directives: readonly AppliedDirective[] };
@@ -18,7 +18,7 @@ function uniqueItems<T extends Named>(context: RuleContext, items: readonly T[],
   }
 }
 
-export const executableDefinitions: ValidationRule = context => ({
+export const executableDefinitions: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Document && node.definitions.some(
       item => item.kind !== Kind.Operation && item.kind !== Kind.Fragment,
@@ -27,7 +27,7 @@ export const executableDefinitions: ValidationRule = context => ({
   },
 });
 
-export const operationTypeExistence: ValidationRule = context => ({
+export const operationTypeExistence: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Operation && !rootType(context.schema, node.operation)) {
       context.report('The schema has no ' + node.operation + ' root.');
@@ -36,7 +36,7 @@ export const operationTypeExistence: ValidationRule = context => ({
   },
 });
 
-export const operationNameUniqueness: ValidationRule = context => {
+export const operationNameUniqueness: BuiltInValidationRule = context => {
   const names = new Set<string>();
   return { enter(node) {
     if (node.kind === Kind.Operation && node.name !== null) {
@@ -47,7 +47,7 @@ export const operationNameUniqueness: ValidationRule = context => {
   } };
 };
 
-export const loneAnonymousOperation: ValidationRule = context => ({
+export const loneAnonymousOperation: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Document) {
       const operations = node.definitions.filter(item => item.kind === Kind.Operation);
@@ -59,7 +59,7 @@ export const loneAnonymousOperation: ValidationRule = context => ({
   },
 });
 
-export const singleRootField: ValidationRule = context => ({
+export const singleRootField: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Operation && node.operation === 'subscription') {
       const root = rootType(context.schema, 'subscription');
@@ -101,7 +101,7 @@ export const singleRootField: ValidationRule = context => ({
   },
 });
 
-export const fieldSelections: ValidationRule = context => ({
+export const fieldSelections: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field && context.frame.parentType && !context.frame.field) {
       const parent = context.frame.parentType;
@@ -111,7 +111,7 @@ export const fieldSelections: ValidationRule = context => ({
   },
 });
 
-export const leafFieldSelections: ValidationRule = context => ({
+export const leafFieldSelections: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field && context.frame.field) {
       const type = context.schema.types.get(unwrapType(context.frame.field.type));
@@ -127,7 +127,7 @@ export const leafFieldSelections: ValidationRule = context => ({
   },
 });
 
-export const argumentNames: ValidationRule = context => ({
+export const argumentNames: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Argument) {
       const parent = context.parent;
@@ -140,7 +140,7 @@ export const argumentNames: ValidationRule = context => ({
   },
 });
 
-export const argumentUniqueness: ValidationRule = context => ({
+export const argumentUniqueness: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field || node.kind === Kind.Directive || node.kind === Kind.FragmentSpread) {
       uniqueItems(context, node.arguments, 'argument', context.frame.owner);
@@ -149,7 +149,7 @@ export const argumentUniqueness: ValidationRule = context => ({
   },
 });
 
-export const requiredArguments: ValidationRule = context => ({
+export const requiredArguments: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field || node.kind === Kind.Directive) {
       const owner = context.frame.field ?? context.frame.directive;
@@ -181,7 +181,7 @@ function location(node: Node): string | undefined {
   }
 }
 
-export const directivesAreDefined: ValidationRule = context => ({
+export const directivesAreDefined: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Directive && location(context.parent!.node) && !context.frame.directive) {
       context.report('Unknown directive @' + node.name + '.');
@@ -190,7 +190,7 @@ export const directivesAreDefined: ValidationRule = context => ({
   },
 });
 
-export const directivesAreInValidLocations: ValidationRule = context => ({
+export const directivesAreInValidLocations: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Directive && context.frame.directive) {
       const site = context.parent && location(context.parent.node);
@@ -202,7 +202,7 @@ export const directivesAreInValidLocations: ValidationRule = context => ({
   },
 });
 
-export const directivesAreUniquePerLocation: ValidationRule = context => ({
+export const directivesAreUniquePerLocation: BuiltInValidationRule = context => ({
   enter(node) {
     if (!location(node)) return Next;
     const { directives } = node as Node & WithDirectives;
@@ -218,7 +218,7 @@ export const directivesAreUniquePerLocation: ValidationRule = context => ({
   },
 });
 
-export const variableUniqueness: ValidationRule = context => ({
+export const variableUniqueness: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Operation || node.kind === Kind.Fragment) {
       uniqueItems(context, node.variables, 'variable');

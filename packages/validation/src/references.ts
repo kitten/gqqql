@@ -1,7 +1,7 @@
 import { Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
 import { inputType, introspectType, isCompositeType, possibleTypes } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
-import { nullable, type InputPosition, type RuleContext, type ValidationRule } from './context';
+import { nullable, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
 
 interface References {
   readonly spreads: string[];
@@ -77,7 +77,7 @@ export function recordReferences(context: RuleContext): import('@gqqql/visitor')
   };
 }
 
-export const fragmentNameUniqueness: ValidationRule = context => {
+export const fragmentNameUniqueness: BuiltInValidationRule = context => {
   const names = new Set<string>();
   return {
     enter(node) {
@@ -90,7 +90,7 @@ export const fragmentNameUniqueness: ValidationRule = context => {
   };
 };
 
-export const fragmentSpreadTypeExistence: ValidationRule = context => ({
+export const fragmentSpreadTypeExistence: BuiltInValidationRule = context => ({
   enter(node) {
     if ((node.kind === Kind.Fragment || node.kind === Kind.InlineFragment) &&
         node.typeCondition !== null && !introspectType(context.schema, node.typeCondition)) {
@@ -100,7 +100,7 @@ export const fragmentSpreadTypeExistence: ValidationRule = context => ({
   },
 });
 
-export const fragmentsOnCompositeTypes: ValidationRule = context => ({
+export const fragmentsOnCompositeTypes: BuiltInValidationRule = context => ({
   enter(node) {
     if ((node.kind === Kind.Fragment || node.kind === Kind.InlineFragment) && node.typeCondition !== null) {
       const type = context.schema.types.get(node.typeCondition);
@@ -110,7 +110,7 @@ export const fragmentsOnCompositeTypes: ValidationRule = context => ({
   },
 });
 
-export const fragmentSpreadTargetDefined: ValidationRule = context => ({
+export const fragmentSpreadTargetDefined: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.FragmentSpread && !context.fragments.has(node.name)) {
       context.report('Unknown fragment ' + node.name + '.');
@@ -119,7 +119,7 @@ export const fragmentSpreadTargetDefined: ValidationRule = context => ({
   },
 });
 
-export const fragmentsMustBeUsed: ValidationRule = context => {
+export const fragmentsMustBeUsed: BuiltInValidationRule = context => {
   const graph = analysis(context);
   return {
     leave(node) {
@@ -137,7 +137,7 @@ export const fragmentsMustBeUsed: ValidationRule = context => {
   };
 };
 
-export const fragmentSpreadsMustNotFormCycles: ValidationRule = context => {
+export const fragmentSpreadsMustNotFormCycles: BuiltInValidationRule = context => {
   const graph = analysis(context);
   return {
     leave(node) {
@@ -173,7 +173,7 @@ export const fragmentSpreadsMustNotFormCycles: ValidationRule = context => {
   };
 };
 
-export const fragmentSpreadIsPossible: ValidationRule = context => ({
+export const fragmentSpreadIsPossible: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind !== Kind.FragmentSpread && node.kind !== Kind.InlineFragment) return Next;
     const parent = context.frame.parentType;
@@ -192,7 +192,7 @@ export const fragmentSpreadIsPossible: ValidationRule = context => ({
   },
 });
 
-export const variablesAreInputTypes: ValidationRule = context => ({
+export const variablesAreInputTypes: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.VariableDefinition) {
       const type = inputType(context.schema, node.type);
@@ -204,7 +204,7 @@ export const variablesAreInputTypes: ValidationRule = context => ({
   },
 });
 
-function operations(context: RuleContext, check: (operation: Operation, graph: ReturnType<typeof references>) => void) {
+function operations(context: RuleContext, check: (operation: Operation, graph: ReturnType<typeof references>) => void): ReturnType<BuiltInValidationRule> {
   const graph = analysis(context);
   return {
     leave(node: import('@gqqql/ast').Node) {
@@ -218,7 +218,7 @@ function operations(context: RuleContext, check: (operation: Operation, graph: R
   };
 }
 
-export const allVariableUsesDefined: ValidationRule = context => operations(context, (operation, graph) => {
+export const allVariableUsesDefined: BuiltInValidationRule = context => operations(context, (operation, graph) => {
   const defined = new Set(operation.variables.map(variable => variable.name));
   const reported = new Set<string>();
   for (const { name } of graph.usages(operation)) {
@@ -229,7 +229,7 @@ export const allVariableUsesDefined: ValidationRule = context => operations(cont
   }
 });
 
-export const allVariablesUsed: ValidationRule = context => operations(context, (operation, graph) => {
+export const allVariablesUsed: BuiltInValidationRule = context => operations(context, (operation, graph) => {
   const used = new Set(Array.from(graph.usages(operation), usage => usage.name));
   for (const { name } of operation.variables) {
     if (!used.has(name)) context.report('Variable $' + name + ' is not used by this operation.');
@@ -261,7 +261,7 @@ function allowed(variable: VariableDefinition, position: InputPosition, mode: Co
   return compatible(actual, expected, mode);
 }
 
-function usageRule(mode: Compatibility): ValidationRule {
+function usageRule(mode: Compatibility): BuiltInValidationRule {
   return context => operations(context, (operation, graph) => {
     const definitions = new Map(operation.variables.map(variable => [variable.name, variable]));
     for (const { name, position } of graph.usages(operation)) {
