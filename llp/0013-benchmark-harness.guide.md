@@ -1443,3 +1443,17 @@ and their measurements belong with the governing
 [validation](0008-validation.guide.md),
 [execution](0009-execution.guide.md),
 [schema](0007-schema.guide.md) and [JIT](0014-optional-jit.guide.md) LLPs.
+
+## Pre-fragment-arguments Mercurius baseline
+
+Packed and native controls at `044a503`, on Apple M3 Ultra and Node
+22.23.5. Each case used 64 connections, five seconds of warmup and ten
+seconds of measurement through Mercurius 16.13.0. The packed driver
+checked identical response hashes before timing. This was one fresh
+serial session, so differences near one percent represent parity at
+this sample size.
+
+| Workload | Native req/s | Packed shim req/s | Stock GraphQL.js 17 req/s | Stock `jit: 1` req/s |
+|---|---:|---:|---:|---:|
+| Hello | 59,594 | 52,461 | 38,681 | 59,661 |
+| 100-user wide query | 6,869 | 6,675 | 3,025 | 9,571 |
