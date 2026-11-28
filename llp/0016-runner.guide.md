@@ -51,6 +51,11 @@ libraries (LLP 0011).
   acceptable, uses the legacy JSON fallback in HTTP §5.1, and sends a
   bodyless HEAD response with the corresponding GET status and headers.
   Mutation requests via GET or HEAD stop before execution.
+- An absent Accept header or exact modern JSON media type takes the default
+  representation directly. Parameterized, weighted and combined ranges use
+  the common negotiation rules. Response headers are supplied to the Fetch
+  constructor once. Tie-breaker: performance.
+  [Measured Fetch comparisons](../docs/support/core-performance-second-pass.md#fetch-runner)
 - SSE subscriptions and incremental transports require an explicit positive
   media range. For a query with no pending work the handler uses an accepted
   JSON representation when available. A JSON-only request to an

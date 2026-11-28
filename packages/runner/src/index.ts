@@ -47,9 +47,9 @@ const allow = 'GET, HEAD, POST';
 
 type Representation = GraphQLMediaType | typeof sse | typeof multipart;
 
-function headers(contentType: string, allowed?: string): Headers {
-  const fields = new Headers({ 'Content-Type': contentType, Vary: 'Accept', 'Cache-Control': 'no-store' });
-  if (allowed !== undefined) fields.set('Allow', allowed);
+function headers(contentType: string, allowed?: string): HeadersInit {
+  const fields: Record<string, string> = { 'Content-Type': contentType, Vary: 'Accept', 'Cache-Control': 'no-store' };
+  if (allowed !== undefined) fields.Allow = allowed;
   return fields;
 }
 
@@ -112,7 +112,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     const { method, signal } = request;
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(405, 'Method not allowed.', allow);
     const accept = request.headers.get('Accept') ?? undefined;
-    const choice = negotiateMediaType(accept, offers);
+    const choice = accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
     if (!choice) return plain(406, 'No acceptable GraphQL response media type.');
     let selected: Representation = choice;
     const json = selected === legacy || selected === modern ? selected : mediaType(accept);
