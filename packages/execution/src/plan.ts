@@ -132,6 +132,10 @@ function fieldPlan(operation: OperationPlan, type: ObjectType, node: Field, defi
   };
 }
 
+function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
+  return condition === null || condition === type.name || schema.possibleTypes.get(condition)?.includes(type) === true;
+}
+
 function selections(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, set: SelectionSet,
 ): readonly CompiledSelection[] {
@@ -149,14 +153,18 @@ function selections(
       }
       list.push({ field: fieldPlan(operation, type, node, definition), directives: node.directives });
     } else if (node.kind === Kind.InlineFragment) {
-      list.push({ directives: node.directives, branch: {
-        set: node.selectionSet, condition: node.typeCondition, fragment: undefined,
-      } });
+      if (appliesTo(operation.schema, type, node.typeCondition)) {
+        list.push({ directives: node.directives, branch: {
+          set: node.selectionSet, condition: node.typeCondition, fragment: undefined,
+        } });
+      }
     } else {
       const fragment = operation.fragments.get(node.name);
-      if (fragment) list.push({ directives: node.directives, branch: {
-        set: fragment.selectionSet, condition: fragment.typeCondition, fragment: node.name,
-      } });
+      if (fragment && appliesTo(operation.schema, type, fragment.typeCondition)) {
+        list.push({ directives: node.directives, branch: {
+          set: fragment.selectionSet, condition: fragment.typeCondition, fragment: node.name,
+        } });
+      }
     }
   }
   sets.set(set, list);
@@ -210,10 +218,8 @@ function collect(
     } else if ('unknownField' in item) {
       if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
     } else {
-      const { set, condition, fragment } = item.branch;
+      const { set, fragment } = item.branch;
       if (fragment !== undefined && visited.has(fragment)) continue;
-      if (condition !== null && condition !== type.name &&
-          !operation.schema.possibleTypes.get(condition)?.includes(type)) continue;
       const defer = deferred && item.directives.find(directive => directive.name === 'defer');
       if (defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, variables) !== false) {
         if (visitedDefers!.has(defer)) continue;

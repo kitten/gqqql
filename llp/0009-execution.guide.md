@@ -350,6 +350,39 @@ per build. Catalog 72×48 changed 369.4 → 364.7 ops/s, and warm
 flat 1,000 changed 5,132 → 5,152 ops/s, both within the observed
 ranges. Keep the existing leaf coercer lookup.
 
+### Concrete fragment routing
+
+The lazy concrete selection schedule records only inline fragments and
+fragment spreads applicable to its concrete type. The document and type
+are fixed for that schedule. Directive conditions, first-use spread
+deduplication, response order and staged delivery remain request work.
+Fragment-argument scopes keep their separate collection path. The
+existing plan types and compatibility boundary stay intact.
+
+The [routing workloads](../bench/fragment-routing-workloads.mjs) use
+duplicate spreads across interfaces, a union and two concrete types,
+with variables that alternate response key order. They check both
+authored result byte sequences before timing. The cold case parses and
+executes a fresh AST identity. Neither timing path includes validation
+or serialization. The observed ranges span six 310 ms laps per build.
+
+| Fixture | Interpreter baseline ops/s | Static routing ops/s |
+|---|---:|---:|
+| 6 fragments, warm | 186,113 (175,573–192,099) | 216,891 (203,476–228,017) |
+| 384 fragments, warm | 5,672 (5,352–5,879) | 7,071 (6,642–7,427) |
+| 384 fragments, cold | 1,535 (1,433–1,653) | 1,585 (1,477–1,689) |
+
+Performance decided on the 16.5–24.7% warm wins. The large
+fixture sampled 8.1% fewer bytes per operation, warm and cold.
+The cold timing ranges overlapped.
+
+The validation merge bitmap also inspired a dense fragment visitation
+trial for field collection. Warm 384-fragment execution rose from
+6,254 (6,153–6,495) to 7,037 (6,538–7,249) ops/s, but the cold
+128-fragment pipeline median fell from 2,126 (1,978–2,225) to
+1,930 (1,805–2,210). Cold overlap medians also fell. Keep the
+existing string set for per-request spread visitation.
+
 ### Grouped promise settlement at scale
 
 The scaled settlement retrial keeps child dispatch ready as each
