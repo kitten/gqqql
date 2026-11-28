@@ -90,7 +90,11 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 ## Tests that are not model checking
 
 - Spec examples and counter-examples (153 and 65 in both the September 2026 edition and the working draft on 2026-11-27; regenerated with the index) as
-  vitest cases, one file per section, named by section number.
+  vitest cases, one file per section, named by section number. The
+  [published example inventory](../verification/spec-examples/README.md) records
+  block identities and hashes, and the fixture generator verifies the pinned
+  edition. Spec §A blocks 217 and 218 illustrate typography using prose and
+  have no runtime assertion.
 - Unit tests written from spec algorithms, per package.
 - Type tests (`*.test-d.ts`) for public types and shim type compatibility.
 - Property tests over generated documents and schemas to go beyond the

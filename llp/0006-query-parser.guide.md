@@ -90,4 +90,7 @@ also checks the parsed form and names against the pinned coordinate vectors.
 The language, parser and coordinate TLA+ references come from graphql-tla
 (LLP 0012). The schema grammar and coordinate resolution capabilities remain
 unclaimed until LLP 0007. The block-string readability counter-example in
-Spec §2.10.4 is syntactically valid and is tested as a standalone value.
+Spec §2.10.4 is syntactically valid and is tested as a standalone value. The
+Spec §2.9.2 inline-fragment example uses a nullable variable at a non-null
+directive argument. The example suite checks its validation error first, then
+adds a non-null default to test field inclusion.

@@ -45,3 +45,9 @@ export function specCases(section, assertions, exceptions = {}) {
     }
   });
 }
+
+export function specFixture(number) {
+  const item = loadFixtures().at(number - 1);
+  assert.equal(item?.number, number, 'Unknown spec example number');
+  return item.code;
+}

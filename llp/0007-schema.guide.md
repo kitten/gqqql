@@ -150,3 +150,9 @@ The pinned kit passed all 2,847 parse vectors, 501 schema vectors,
 schema vectors unspecified. The SDL build model and its direct comparison with
 the pinned TypeSystem reference are documented in
 [the schema model notes](../packages/schema/tla/README.md).
+
+The published example suite isolates Spec §3.6 example 56 from request
+validation to check ordered field collection. The original document fails
+validation because its fragment names an undefined type. In Spec §3.12,
+example 91 must fail variable usage validation as stated in the surrounding
+prose despite the positive example label.
