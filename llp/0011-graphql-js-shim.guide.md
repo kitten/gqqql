@@ -279,6 +279,23 @@ Editable conversion retains the common shape traversal. Indexed layout
 iteration and reused list callbacks showed overlapping conversion results.
 [Measurements](../docs/support/performance-continuation.md#editable-shim-conversion).
 
+### Runtime checks
+
+Reuse the routing and path discriminants, the selected resolver or method,
+and the narrowed native error list. Resolver argument adaptation already has
+a field definition. In AST views, handle an absent native field before
+choosing eager or lazy conversion.
+
+Correctness governs checks on public source, AST and schema shapes, writable
+field definitions and hooks, and user values such as source properties,
+thenables, iterables, thrown causes and scalar results. Keep checks that
+distinguish missing input from explicit null, validate coercion and OneOf
+values, preserve ownership of argument keys, or apply enum and `isTypeOf`
+adaptation. Operation and path planning still checks eligibility for concrete
+routing, and cached bindings still compare current hook and field identities.
+Keep profile and feature selection, iterator completion, error classification,
+and validation limits as execution decisions.
+
 ## Verification and completion
 
 Type tests show the shim's declarations accept code written against graphql's

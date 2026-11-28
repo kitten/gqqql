@@ -259,10 +259,11 @@ function fieldRouting(schema: GraphQLSchema, routes: SchemaRouting, coordinate: 
     const name = coordinate.slice(dot + 1);
     const fields = parent.getFields();
     const named = getNamedType(fields[name]?.type);
-    const composite = named instanceof GraphQLObjectType || named instanceof GraphQLInterfaceType || named instanceof GraphQLUnionType;
+    const object = named instanceof GraphQLObjectType ? named : undefined;
+    const composite = !!object || named instanceof GraphQLInterfaceType || named instanceof GraphQLUnionType;
     route = routes.fields[coordinate] = {
       coordinate, parent, name, fields, composite,
-      object: named instanceof GraphQLObjectType ? named : undefined, enumOutput: named instanceof GraphQLEnumType,
+      object, enumOutput: named instanceof GraphQLEnumType,
     };
   }
   return route;
@@ -343,9 +344,11 @@ function operationRouting(
   }
 
   const operation = document.definitions[0];
-  const root = document.definitions.length === 1 && operation?.kind === Kind.Operation && operation.directives.length === 0
-    ? rootType(native, operation.operation) : undefined;
-  const paths = root && operation?.kind === Kind.Operation ? concretePaths(root, operation.selectionSet) : undefined;
+  let paths: OperationRouting['paths'];
+  if (document.definitions.length === 1 && operation?.kind === Kind.Operation && operation.directives.length === 0) {
+    const root = rootType(native, operation.operation);
+    if (root) paths = concretePaths(root, operation.selectionSet);
+  }
   if (!paths) {
     byCoordinate.clear();
     const names = new Set<string>();
@@ -469,12 +472,14 @@ class ExecutionAdapter {
     let recipe = this.concrete;
     for (let index = 0; index <= last; index++) {
       const key = keys[index];
-      const step = typeof key === 'string' ? recipe?.get(key) : undefined;
-      if (typeof key === 'string') recipe = step?.children;
+      const isField = typeof key === 'string';
+      const step = isField ? recipe?.get(key) : undefined;
+      if (isField) recipe = step?.children;
       let entry = entries.get(key);
       if (!entry) {
-        const typename = typeof key === 'number' ? undefined
-          : step?.typename ?? (index === last ? parent.name : index === 0 ? this.schema.getQueryType()?.name : undefined);
+        const typename = isField
+          ? step?.typename ?? (index === last ? parent.name : index === 0 ? this.schema.getQueryType()?.name : undefined)
+          : undefined;
         entry = { path: { prev, key, typename }, children: undefined };
         entries.set(key, entry);
       }
@@ -531,26 +536,28 @@ class ExecutionAdapter {
     const adaptOutput = !subscription && (enumOutput || !!check);
     const type = definition.type;
     const path = composite && !this.concrete ? this.recordPath(field, parent, (this.paths ??= {}).roots ??= new Map()) : undefined;
-    let value: unknown = method;
-    if (!resolver && !method && source !== null && (typeof source === 'object' || typeof source === 'function')) {
-      value = (source as Record<string, unknown>)[name];
+    let callback = resolver || method;
+    let property: unknown;
+    if (!callback && source !== null && (typeof source === 'object' || typeof source === 'function')) {
+      property = (source as Record<string, unknown>)[name];
+      if (typeof property === 'function') callback = property;
     }
-    if (!resolver && typeof value !== 'function') {
-      if (!adaptOutput) return value;
+    if (!callback) {
+      if (!adaptOutput) return property;
       let resolverInfo: GraphQLResolveInfo | undefined;
-      return adaptedResult(type, value, this.contextValue, () => resolverInfo ??= this.info(field, parent, type, path), check);
+      return adaptedResult(type, property, this.contextValue, () => resolverInfo ??= this.info(field, parent, type, path), check);
     }
 
     const argsMap = Object.create(null) as Record<string, unknown>;
     if (field.definition.arguments.length) {
       Object.assign(argsMap, coerced);
-      if (definition) for (const argument of definition.args) {
+      for (const argument of definition.args) {
         if (Object.hasOwn(argsMap, argument.name)) argsMap[argument.name] = inputValue(argument.type, argsMap[argument.name]);
       }
     }
     const resolverInfo = this.info(field, parent, type, path);
-    if (resolver) value = resolver(source, argsMap, this.contextValue, resolverInfo);
-    else if (typeof value === 'function') value = value.call(source, argsMap, this.contextValue, resolverInfo);
+    const value: unknown = resolver ? resolver(source, argsMap, this.contextValue, resolverInfo)
+      : callback.call(source, argsMap, this.contextValue, resolverInfo);
     return adaptOutput ? adaptedResult(type, value, this.contextValue, () => resolverInfo, check) : value;
   }
 
@@ -611,7 +618,7 @@ function resultView(result: GraphQLResult): ExecutionResult {
   if (!result.errors) return result as ExecutionResult;
   const { errors: records, ...data } = result;
   const requestFailed = !('data' in result);
-  return records ? {
+  return {
     ...data,
     errors: records.map(record => {
       const error = fromResponseError(record);
@@ -620,7 +627,7 @@ function resultView(result: GraphQLResult): ExecutionResult {
       }
       return error;
     }),
-  } : data;
+  };
 }
 
 export function execute(args: ExecutionArgs): PromiseOrValue<ExecutionResult> {

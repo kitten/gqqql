@@ -151,8 +151,7 @@ function publicWrapper(kind: typeof Kind.NAMED_TYPE | typeof Kind.VARIABLE, name
   return Object.freeze(node);
 }
 
-function fromField(value: unknown, shape: Shape, lazy: boolean): unknown {
-  if (value == null) return undefined;
+function fromField(value: NonNullable<unknown>, shape: Shape, lazy: boolean): unknown {
   switch (shape) {
     case 'scalar': return value;
     case 'node': return fromNative(value as Node, lazy);
@@ -196,7 +195,9 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   for (const [key, shape, nativeKey = key] of layouts[kind][1]) {
     const stored = source[nativeKey];
     const field = Array.isArray(stored) && !stored.length && isOptionalList(kind, key) ? undefined : stored;
-    if (lazy && shape !== 'scalar' && field != null) {
+    if (field == null) {
+      node[key] = undefined;
+    } else if (lazy && shape !== 'scalar') {
       defineLazy(node, key, () => {
         const value = fromField(field, shape, true);
         if (key === 'variableDefinitions') {
