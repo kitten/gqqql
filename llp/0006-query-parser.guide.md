@@ -361,6 +361,40 @@ preserves node and error order. The combined candidate matched
 43,833 exact AST or syntax records across parser entries and 12
 scaled ASTs.
 
+A following spread-name trial shared the tail scanner and validated an
+optional spread name directly from its existing lookahead. In ABBA
+runs with three 380 ms laps, catalog moved from 4,154
+(3,914–4,210) to 4,175 (3,974–4,200) ops/s and fan-out from
+2,727 (2,680–2,773) to 2,720 (2,682–2,743). Keep the simpler
+name reader. Performance decides.
+
+The complete parser, measured in separate primary and scaled
+phases with two ABBA processes and six laps per revision, gained
+on both target workloads. graphql.web 1.3.4 parsed location-free
+documents beside each build.
+
+| Workload | gqqql before ops/s (range) | gqqql after ops/s (range) | graphql.web after ops/s (range) |
+|---|---:|---:|---:|
+| Catalog 768×1 | 3,669 (3,640–3,742) | 4,137 (4,117–4,166) | 4,333 (4,230–4,376) |
+| Fragment fan-out 1,024 | 2,256 (2,241–2,343) | 2,695 (2,587–2,766) | 2,635 (2,508–2,663) |
+| Wide document 8,192 | 1,168 (1,054–1,230) | 1,208 (1,205–1,212) | 1,140 (1,124–1,159) |
+| Deep narrow 216 | 25,688 (25,075–25,957) | 29,949 (29,419–30,250) | 31,870 (31,640–32,464) |
+
+The four primary parsers gained 1.6–2.5% by median in the
+phase-isolated repeat. Fan-out reached the reference. Catalog's
+remaining gap varies with warmup. Its final median was 4.5%
+behind and it overlapped the reference in two other repeats.
+The optional-name and selection-dispatch results above did not
+support further changes.
+
+A follow-up seeded two nodes only for an exactly two-item list
+and restored one-item growth for longer lists. It moved the
+8,192-field standalone median from 1,200 to 1,213 ops/s while its
+graphql.web control rose 2.6%. In the mixed proposal follow-up
+it lowered fan-out from 3,207 to 2,539 ops/s and wide from 1,450
+to 1,442 with the flag off. Keep the shared loop.
+[Profile controls](0017-feature-profiles.guide.md#fragment-traffic-after-the-scaled-parser-trials).
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

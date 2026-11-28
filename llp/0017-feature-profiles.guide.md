@@ -321,6 +321,35 @@ The opt-in and opt-out ranges overlap for every pair. The matched
 same-process run found no clear slowdown for ordinary parsing with
 the opt-in, including when proposal parses share the process.
 
+### Fragment traffic after the scaled parser trials
+
+The [scaled parser trial](0006-query-parser.guide.md#selection-and-fragment-keyword-trials)
+keeps the flag-off profile bound to the ordinary parser. The
+opted-in parser retries through the proposal grammar only when
+an ordinary syntax error points to an opening parenthesis. Both profiles produced
+the same ordinary ASTs. An enabled proposal parse preceded each
+batch of 24 ordinary parses for either profile. Each revision used
+two fresh processes and six 220 ms laps per mode, with profile order
+reversed.
+
+| Ordinary mixed-traffic fixture | Final flag-off ops/s | Final flag-on ops/s |
+|---|---:|---:|
+| Catalog 768×1 | 4,910 | 4,931 |
+| Fragment fan-out 1,024 | 3,062 | 3,053 |
+| Deep narrow 216 | 41,397 | 40,850 |
+| Wide document 8,192 | 1,392 | 1,384 |
+
+The flag-off ordinary parser gained 7.3% on fan-out and 7.1%
+on deep narrow from baseline. The four primary documents
+gained 1.3–2.9% by median. Wide gained in the ordinary
+phase-isolated comparison but its mixed-traffic median initially
+fell 3.4% off and 3.7% on. The narrower mixed repeats moved
+between −2.6% and −0.3%, with overlapping ranges. A separate
+short-list-only allocation trial did not improve mixed wide
+throughput and lost 20.8% on fan-out, so the retained parser
+uses the common selection loop. The flags introduce no distinct
+slowdown in these mixed repeats.
+
 ### OneOf and incremental delivery stripped controls
 
 Use identical ordinary documents, variables, results, and disabled
