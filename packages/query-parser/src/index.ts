@@ -308,7 +308,6 @@ function readConstValue(): ConstValue {
 }
 
 export function parse(source: string): Document {
-  fragmentArguments = false;
   return parseOne(source, readDocument);
 }
 
@@ -342,7 +341,6 @@ export function parseSchemaCoordinate(source: string): SchemaCoordinate {
 /** @internal */
 export const schemaGrammar = {
   parse<T>(source: string, read: () => T): T {
-    fragmentArguments = false;
     return parseOne(source, read);
   },
   atEnd, eat, expect, fail, name, peek, position,
