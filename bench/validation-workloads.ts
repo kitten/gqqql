@@ -9,6 +9,12 @@ import * as graphql16 from 'graphql16';
 
 const items = Array.from({ length: 64 }, (_, index) => 'f' + index);
 
+const sharedFragmentOperations = items.map((_, index) =>
+  'query Read' + index + '($limit: Int!) { item { ...Shared0 } }');
+const sharedFragments = items.map((name, index) =>
+  'fragment Shared' + index + ' on Item { ' + name + ': title(limit: $limit) ' +
+  (index + 1 < items.length ? '...Shared' + (index + 1) : '') + ' }');
+
 export const validationFixtures = [
   { name: 'wide', source: '{ ' + items.join(' ') + ' }' },
   { name: 'deep', source: '{ item ' + '{ child '.repeat(64) + '{ id }' + '}'.repeat(65) },
@@ -31,6 +37,10 @@ export const validationFixtures = [
     name: 'variables across fragments',
     source: 'query Values(' + items.map(name => '$' + name + ': Int!').join(', ') + ') { item { ...Values } }' +
       'fragment Values on Item { ' + items.map(name => name + ': title(limit: $' + name + ')').join(' ') + ' }',
+  },
+  {
+    name: 'operations sharing fragments',
+    source: [...sharedFragmentOperations, ...sharedFragments].join('\n'),
   },
 ];
 
