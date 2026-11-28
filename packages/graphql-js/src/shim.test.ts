@@ -8,6 +8,77 @@ import {
 } from './index';
 import { validateExecutionArgs } from './execution';
 
+test('keeps isolated scalar resolver info and hook snapshots per execution', async () => {
+  const schema = buildSchema('type Query { value: String!, other: String }');
+  const definition = schema.getQueryType()!.getFields().value;
+  const document = parse('query Single { alias: value }');
+  const held: GraphQLResolveInfo[] = [];
+  let resolveOld: ((value: string) => void) | undefined;
+  const rootValue = { value: 'root' };
+  definition.resolve = (root, args, context, info) => {
+    expect(root).toBe(rootValue);
+    expect(context).toBe('first');
+    expect(Object.getPrototypeOf(args)).toBeNull();
+    held.push(info);
+    return new Promise<string>(resolve => { resolveOld = resolve; });
+  };
+  const pending = execute({ schema, document, rootValue, contextValue: 'first' });
+  definition.resolve = (_root, _args, _context, ...[info]) => {
+    held.push(info);
+    return 'new';
+  };
+  expect(executeSync({ schema, document })).toEqual({ data: { alias: 'new' } });
+  resolveOld?.('old');
+  expect(await pending).toEqual({ data: { alias: 'old' } });
+  const [first, second] = held;
+  expect(first.path).toEqual({ prev: undefined, key: 'alias', typename: 'Query' });
+  expect(first.path).toBe(first.path);
+  expect(first.path).not.toBe(second.path);
+  expect(first.getAbortSignal()).toBe(first.getAbortSignal());
+  expect(first.getAbortSignal()).not.toBe(second.getAbortSignal());
+  expect(first.getAbortSignal()?.aborted).toBe(false);
+  expect(first.fieldNodes[0].alias?.value).toBe('alias');
+  expect(first.operation.name?.value).toBe('Single');
+  expect(first.operation).toBe(document.definitions[0]);
+  expect(first.rootValue).toBe(rootValue);
+  expect(first.fieldNodes).not.toBe(second.fieldNodes);
+  expect(first.fragments).not.toBe(second.fragments);
+  expect(first.variableValues).toEqual({ sources: {}, coerced: {} });
+  expect(first.variableValues.coerced).not.toBe(second.variableValues.coerced);
+  expect(Object.keys(first)).toEqual(Object.keys(second));
+
+  definition.resolve = () => { throw new Error('resolver failure'); };
+  expect(executeSync({ schema, document })).toMatchObject({
+    data: null, errors: [{ message: 'resolver failure', path: ['alias'] }],
+  });
+
+  const controller = new AbortController();
+  let resolverSignal: AbortSignal | undefined;
+  let standardInfo: GraphQLResolveInfo | undefined;
+  definition.resolve = (_root, _args, _context, info) => {
+    standardInfo = info;
+    resolverSignal = info.getAbortSignal();
+    return new Promise(() => {});
+  };
+  const aborted = execute({ schema, document, abortSignal: controller.signal });
+  expect(standardInfo && Object.keys(standardInfo)).toEqual(Object.keys(first));
+  expect(resolverSignal?.aborted).toBe(false);
+  controller.abort();
+  expect(await aborted).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(resolverSignal?.aborted).toBe(true);
+
+  definition.resolve = undefined;
+  const methodRoot = {
+    value(_args: unknown, _context: unknown, info: GraphQLResolveInfo) {
+      expect(this).toBe(methodRoot);
+      return String(info.path.key);
+    },
+  };
+  expect(executeSync({ schema, document, rootValue: methodRoot })).toEqual({ data: { alias: 'alias' } });
+  expect(executeSync({ schema, document, rootValue: methodRoot, fieldResolver: () => 'fallback' }))
+    .toEqual({ data: { alias: 'fallback' } });
+});
+
 test('keeps fragment locals separate across aliases and cached shim executions', () => {
   const schema = buildSchema('type Query { value(n: Int!): Int! }');
   schema.getQueryType()!.getFields().value.resolve = (_source, args) => args.n;

@@ -178,6 +178,28 @@ wide with variables from 5,910 to 5,960 req/s. Unchanged wide
 ranges overlapped at 6,004 and 5,982 req/s. The final adapter
 also calls finish and path reset as shared methods.
 
+#### Isolated scalar root info
+
+For a parser-owned query with one unconditional scalar root field,
+no variable or argument definitions, and no request abort signal,
+the shim binds the selected hook to the existing native plain-resolver
+entry. The plan supplies the known public operation and field view.
+Each call builds ordinary enumerable info properties, a fresh response
+path, a field-node array, argument and fragment maps, and empty variable
+metadata maps. Core execution still owns completion, error mapping and
+serialization inputs. The shim reads the public field definition and
+resolver at entry so a replacement between requests takes effect.
+
+With a single scalar position and no request signal, the resolver's
+signal has no sibling, descendant or external cancellation source.
+Create it on first use and retain it for that invocation. Requests
+with an external signal use the existing position-bound metadata path.
+Default source methods still receive ordinary shim metadata and their
+original receiver. Preserve request-local async helpers, context and
+error paths. Correctness decides eligibility. The separate native
+request shape keeps the ordinary resolver dispatch layout for wider
+operations. See [the packed measurements](0013-benchmark-harness.guide.md#closing-the-packed-hello-gap).
+
 ### Variable and argument adaptation
 
 Mercurius checks the result of `validateExecutionArgs` for errors and
@@ -235,7 +257,7 @@ mixed arguments. The wider cache offered no measured reason to keep it.
 
 The removed Proxy was the only production Proxy in the shim or resolver
 boundary. The shim passes source objects directly and uses a hidden symbol
-for lazy resolver-info state. Resolver info remains a plain object with
+for the general lazy resolver-info state. Resolver info remains a plain object with
 own enumerable fields, including when a caller chooses to wrap it.
 
 Apollo installs its user-field wrappers before calling the executor.

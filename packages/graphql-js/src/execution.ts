@@ -3,7 +3,7 @@ import { Kind, type Field as NativeField, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
 import {
   fieldFailure, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
-  type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,
+  type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
 import { compatibilitySchema } from './feature-schema';
@@ -12,7 +12,7 @@ import {
   getOperationAST, toNativeDocument, type DocumentNode, type NativeDocument,
   type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
 } from './language/index';
-import { viewNativeNode } from './language/conversion';
+import { nativeDocumentView, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
   getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
@@ -211,7 +211,20 @@ interface PathRecipe {
 interface OperationRouting {
   readonly paths?: ReadonlyMap<string, PathRecipe>;
   readonly fields: readonly FieldRouting[];
+  readonly scalarRoot?: ScalarRoot;
   bindings?: ResolverBindings;
+}
+
+interface ScalarRoot {
+  readonly route: FieldRouting;
+  readonly node: NativeField;
+  readonly operation: OperationDefinitionNode;
+  publicNode?: FieldNode;
+  binding?: {
+    readonly definition: GraphQLField;
+    readonly hook: GraphQLFieldResolver<unknown, unknown>;
+    readonly table: Record<string, PlainFieldResolver<ExecutionAdapter>>;
+  };
 }
 
 interface BoundField {
@@ -315,7 +328,7 @@ const infoAccessors = {
 };
 
 function operationRouting(
-  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting,
+  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean,
 ): OperationRouting {
   const existing = routes.documents.get(document);
   if (existing) return existing;
@@ -345,9 +358,24 @@ function operationRouting(
 
   const operation = document.definitions[0];
   let paths: OperationRouting['paths'];
+  let scalarRoot: ScalarRoot | undefined;
   if (document.definitions.length === 1 && operation?.kind === Kind.Operation && operation.directives.length === 0) {
     const root = rootType(native, operation.operation);
-    if (root) paths = concretePaths(root, operation.selectionSet);
+    if (root) {
+      paths = concretePaths(root, operation.selectionSet);
+      const selections = operation.selectionSet.selections;
+      const node = selections[0];
+      if (owned && paths && operation.operation === 'query' && operation.variables.length === 0 &&
+          selections.length === 1 && node.kind === Kind.Field && node.arguments.length === 0) {
+        const field = root.fieldMap.get(node.name);
+        const type = field?.type.kind === Kind.NonNullType ? field.type.type : field?.type;
+        if (field?.arguments.length === 0 && type?.kind === Kind.NamedType &&
+            native.types.get(type.name)?.kind === Kind.ScalarType) {
+          const route = byCoordinate.get(root.name + '.' + node.name);
+          if (route) scalarRoot = { route, node, operation: viewNativeNode(operation) as OperationDefinitionNode };
+        }
+      }
+    }
   }
   if (!paths) {
     byCoordinate.clear();
@@ -368,9 +396,22 @@ function operationRouting(
       for (const name of names) if (type.fieldMap.has(name)) add(type, name);
     }
   }
-  const routing = { paths, fields: [...byCoordinate.values()] };
+  const routing = { paths, fields: [...byCoordinate.values()], scalarRoot };
   routes.documents.set(document, routing);
   return routing;
+}
+
+function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver']) {
+  const { route } = root;
+  const definition = route.fields[route.name];
+  const hook = definition.resolve ?? fallback;
+  if (!hook) return undefined;
+  const prior = root.binding;
+  if (prior?.definition === definition && prior.hook === hook) return prior.table;
+  const table: Record<string, PlainFieldResolver<ExecutionAdapter>> = Object.create(null);
+  table[route.coordinate] = (source, _args, adapter) => adapter.resolveScalarRoot(source, root, definition, hook);
+  if (!fallback) root.binding = { definition, hook, table };
+  return table;
 }
 
 function bindResolvers(
@@ -503,6 +544,28 @@ class ExecutionAdapter {
     );
   }
 
+  resolveScalarRoot(
+    source: unknown, root: ScalarRoot, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
+  ): unknown {
+    const { node, route: { parent } } = root;
+    let signal: AbortSignal | undefined;
+    const info: GraphQLResolveInfo = {
+      fieldName: node.name,
+      fieldNodes: [root.publicNode ??= viewNativeNode(node) as FieldNode],
+      returnType: definition.type,
+      parentType: parent,
+      path: { prev: undefined, key: node.alias ?? node.name, typename: parent.name },
+      schema: this.schema,
+      rootValue: this.rootValue,
+      fragments: Object.create(null),
+      operation: root.operation,
+      variableValues: { sources: Object.create(null), coerced: Object.create(null) },
+      getAbortSignal: () => signal ??= new AbortController().signal,
+      getAsyncHelpers: this.asyncHelpers ??= this.getAsyncHelpers.bind(this),
+    };
+    return hook(source, Object.create(null), this.contextValue, info);
+  }
+
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
@@ -580,13 +643,29 @@ class ExecutionAdapter {
 
 function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental' = 'execute'): Adapted {
   const { schema, document, contextValue, rootValue, variableValues } = args;
-  const nativeDocument = toNativeDocument(document);
+  const abortSignal = args.abortSignal ?? undefined;
+  const owned = nativeDocumentView(document);
+  const nativeDocument = owned ?? toNativeDocument(document);
   const native = toNativeSchema(schema);
   const nativeSchema = compatibilitySchema(native, nativeDocument, mode === 'incremental');
   const routes = routing(schema, native);
-  const planned = operationRouting(schema, native, nativeDocument, routes);
+  const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined);
   const concrete = mode !== 'incremental' ? planned.paths : undefined;
   const adapter = new ExecutionAdapter(args, routes, concrete, schema, document, contextValue, rootValue, variableValues);
+  const scalarRoot = mode === 'execute' && !abortSignal ? planned.scalarRoot : undefined;
+  if (scalarRoot) {
+    const scalars = scalarHooks(schema);
+    return {
+      adapter,
+      request: {
+        schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
+        root: rootValue, context: adapter, variables: variableValues ?? undefined,
+        scalars: scalars.size ? scalars : undefined,
+        plainResolvers: bindScalarRoot(scalarRoot, args.fieldResolver),
+        [defaultMethod]: adaptMethod,
+      } as ExecutionRequest<ExecutionAdapter>,
+    };
+  }
   const { resolvers, subscribeResolvers } = bindResolvers(planned, !!concrete,
     mode === 'subscribe' ? schema.getSubscriptionType() : undefined, args.fieldResolver,
     mode === 'subscribe' ? args.subscribeFieldResolver : undefined);
@@ -607,7 +686,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     request: {
       schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
       root: rootValue, context: adapter, variables: variableValues ?? undefined,
-      scalars: scalars.size ? scalars : undefined, signal: args.abortSignal ?? undefined,
+      scalars: scalars.size ? scalars : undefined, signal: abortSignal,
       resolvers, subscribeResolvers, abstractResolvers,
       [defaultMethod]: adaptMethod,
     } as ExecutionRequest<ExecutionAdapter>,
