@@ -416,6 +416,32 @@ ratios fell for the fused record despite a 0.4–1.3% reduction in
 sampled allocation. Reject both on the measured throughput and
 observed variation. Keep the ordinary completion loop and records.
 
+### Bound operation entry at scale
+
+The prepared entry trial bound a validated document, schema, selected
+operation and compiled plan for one scalar registry. Each invocation
+still supplied its own root, variables, context, resolvers and signal.
+The comparison reused the same liveness interpreter and response
+serialization. Both paths paid for serialization, and parse and
+validation were outside the timed region. A fresh plan used a new AST
+identity on both paths. Exact response bytes held for all 74 cases.
+
+| Fixture and preparation charge | Ordinary interpreter ops/s | Bound entry ops/s |
+|---|---:|---:|
+| 1,024 fragments, warm | 2,635 (2,555–2,820) | 2,674 (2,523–2,843) |
+| 1,024 fragments, fresh and one execution | 1,263 (1,220–1,363) | 1,320 (1,266–1,409) |
+| 1,024 fragments, fresh and 32 executions | 78.6 (75.6–84.0) | 79.8 (75.1–84.9) |
+| 8,192 selections, warm | 462 (438–473) | 445 (419–486) |
+| 8,192 selections, fresh and 32 executions | 14.04 (13.37–14.55) | 14.19 (13.75–14.58) |
+| Flat 1, fresh and one execution | 186,463 (171,618–199,036) | 217,127 (211,114–235,221) |
+
+The table gives six 270 ms laps per case. The units for a
+32-execution case are batches per second. Keep ordinary execute
+and its document caches. The small fresh-plan win is real under
+these timings, but the largest cases did not separate even with
+32 reuses. It does not warrant adopting a second public entry
+for scaled operations. Performance decided.
+
 ### Grouped promise settlement at scale
 
 The scaled settlement retrial keeps child dispatch ready as each
