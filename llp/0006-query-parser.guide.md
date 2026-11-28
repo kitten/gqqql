@@ -341,6 +341,26 @@ fan-out by 9.5% in the mixed screen and by 2.4% in the scaled
 repeat. The final combined comparison isolates the primary parser
 phase from the scaled pipeline warmup.
 
+After retaining the argument and keyword changes, a second array
+trial seeded a two-item selection directly when a second selection
+exists. A singleton still gets one slot, and longer lists grow from
+the first two nodes. The paired trial used three 290 ms laps in each
+of two ABBA processes per revision.
+
+| Scaled workload | Argument and keyword ops/s | Also seed two selections ops/s |
+|---|---:|---:|
+| Catalog 768×1 | 4,173 (4,017–4,287) | 4,177 (4,131–4,201) |
+| Fragment fan-out 1,024 | 2,348 (2,277–2,416) | 2,732 (2,678–2,770) |
+| Deep narrow 216 | 25,574 (23,541–26,394) | 29,824 (29,577–30,187) |
+| Wide document 8,192 | 1,216 (1,188–1,228) | 1,206 (1,157–1,216) |
+
+The paired graphql.web reference was 2,630 ops/s on fan-out
+and 4,228 on catalog. Keep first-argument and first-two-selection
+arrays. Performance decides the allocation shape and correctness
+preserves node and error order. The combined candidate matched
+43,833 exact AST or syntax records across parser entries and 12
+scaled ASTs.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

@@ -95,13 +95,15 @@ function readArguments(constant: true): readonly Argument<ConstValue>[];
 function readArguments(constant: boolean): readonly Argument[];
 function readArguments(constant: boolean): readonly Argument[] {
   if (!eat(Punctuator.LeftParen)) return EMPTY;
-  const args: Argument[] = [];
-  do {
-    const argument = name();
-    expect(Punctuator.Colon);
-    args.push({ kind: Kind.Argument, name: argument, value: readValue(constant) });
-  } while (!eat(Punctuator.RightParen));
+  const args = [readArgument(constant)];
+  while (!eat(Punctuator.RightParen)) args.push(readArgument(constant));
   return args;
+}
+
+function readArgument(constant: boolean): Argument {
+  const argument = name();
+  expect(Punctuator.Colon);
+  return { kind: Kind.Argument, name: argument, value: readValue(constant) };
 }
 
 function readDirectives(constant: true): readonly Directive<ConstValue>[];
@@ -226,7 +228,9 @@ function readSelectionSet(): SelectionSet {
 
 function readSelections(): SelectionSet {
   if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: EMPTY };
-  const selections = [readSelection()];
+  const first = readSelection();
+  if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: [first] };
+  const selections = [first, readSelection()];
   while (!eat(Punctuator.RightBrace)) selections.push(readSelection());
   return { kind: Kind.SelectionSet, selections };
 }
