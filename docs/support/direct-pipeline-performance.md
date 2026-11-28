@@ -134,6 +134,17 @@ appear in the throughput comparisons.
 The completion probe has a visible cost on large trees. The baseline
 flat 1,000 total was 708 µs with probes and 597 µs with probes off.
 
+### Largest measured stages by fixture
+
+Shares below divide each stage median by the corresponding instrumented
+total median. They describe the stage probe output.
+
+| Fixture | Largest | Second | Third |
+|---|---|---|---|
+| Flat 1 after rule dispatch | Validation 52.9% | Other execution 32.1% | Serialization 4.8% |
+| Catalog 192×1 after rule dispatch | Other execution 52.9% | Validation 20.0% | Completion 15.8% |
+| Catalog 72×48 after rule dispatch | Completion 44.8% | Other execution 33.5% | Serialization 17.5% |
+
 ## Input key-shape trial
 
 The candidate remembered the most recent accepted key sequence for each
