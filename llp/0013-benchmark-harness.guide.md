@@ -878,6 +878,143 @@ Each build ran six 850 ms laps with exact-byte preflight.
 Ranges overlap for all three workloads. Retain the guards used for
 staged delivery, cancellation and bound fragment variables.
 
+## Compiled execution Stage 0
+
+Run `pnpm --filter ./bench run bench:measure mercurius-execute <report.json>`
+against built packages. This uses the same schema, document, resolver and
+100-user fixture as the Mercurius wide request. The native control uses
+the same metadata-free root callback as the packed HTTP diagnostic.
+Parsing, validation, JIT compilation, JSON serialization and transport
+are outside the measured calls. All three engines must complete
+synchronously and match the authored response bytes before timing.
+
+Three standalone Node 22.23.5 processes on Apple M3 Ultra ran
+the `6baa65a` executor with three 750 ms laps per process and
+alternating case order. Figures are median µs/request from lap
+throughput with full observed ranges.
+
+| Exact query | Native | GraphQL.js 17 | graphql-jit |
+|---|---:|---:|---:|
+| Wide | 71.4 (71.0–72.9) | 209.7 (205.5–216.7) | 32.2 (29.7–35.2) |
+| Wide with variables | 71.7 (71.5–72.3) | 208.6 (205.0–212.7) | 33.7 (31.4–34.3) |
+
+The compiled reference sets a roughly 32 µs warm execution target
+for this wide fixture. The native median has 39.2 µs to recover.
+Two final processes repeated the same case after the argument
+changes. Wide measured 72.5 µs (71.3–82.1) natively and 33.7 µs
+(33.2–40.9) compiled, a 38.8 µs gap with the same response bytes.
+
+For the independent packed heap diagnostic, prepare the compatibility
+fixture and run `pnpm exec node mercurius-bench.mjs measure shim wide --profile <directory>`
+inside it. Repeat for `shim-native-control`. The server worker samples
+allocations at a 16 KiB interval after warmup, including objects collected
+by minor and major GC. Divide the summed sample sizes by the measured
+request count. Use uninstrumented laps for timing comparisons.
+
+The compiled reference is graphql-jit 0.10.1 on GraphQL.js 17.1.0.
+The wide fixture is synchronous and reads ordinary data properties.
+It does not exercise known reference gaps. In separate probes the
+compiled reference passed a function-valued default property into
+Int coercion without calling it, and passed a nested promised leaf into
+Int coercion without awaiting it. A nullable Int list whose first item
+rejected produced a hole at the failed index and an extra trailing
+slot. Its successful plain-data timing establishes a target for that
+workload. It does not relax gqqql's behavior on those inputs.
+
+### Wide allocation and collection
+
+An instrumented warm native request hit 702 position constructors
+(including the response root), created 601 targets (including the
+root), and performed 1,500 leaf coercions. The success-record
+constructor ran 1,501 times including the empty variable result.
+These are source-level constructor counts. The optimizing compiler
+can avoid materializing some objects on the heap.
+
+The packed wide worker allocated an estimated 314,578 bytes per
+request. The native control allocated 311,714. Object-list completion
+accounted for 145,682 and 146,253 bytes respectively. The primitive
+property completion loop accounted for another 64,070 and 63,939.
+Together the two completion sites explain about two thirds of both
+workers' sampled bytes. Node writes and Fastify response encoding
+dominated the remaining large sites. The shim resolver adapter's
+self allocation was about 1,979 bytes per request.
+
+Separate CPU profiles put GC at 11.3% of active samples in the packed
+wide worker and 3.8% in the native control. In an independent mirrored
+run using Node's GC performance entries, minor collections averaged
+0.67–0.70 ms in the packed worker versus 0.14 ms in the native
+control. Each packed ten-second window also had 45 major collections.
+The two native windows had none. Total observed GC duration per
+request was 16.4–17.0 µs packed versus 2.74–2.76 µs native.
+The larger GC share tracks more expensive collections while allocated
+bytes per request rose by only 0.9%.
+
+A separate V8 trace located the cost in young-generation survival
+and promotion. The packed worker promoted about 57.5 kB per
+request through minor collections, compared with 142 bytes in the
+native control. Packed minor pauses had a 0.6 ms median and the
+trace again saw 45 major collections. The native minor median
+was 0.1 ms and it had no major collections. The samples identify
+where allocations originate. They do not identify which objects
+survived long enough for promotion.
+
+The packed CJS diagnostic also called each executor directly, with
+six 500 ms laps per case and no JSON serialization or HTTP. Hello
+was 1.335 µs (1.328–1.364) packed versus 0.114 µs (0.112–0.114)
+native. The measured shim increment was 1.22 µs in process. Wide
+was 84.70 µs (82.82–87.41) packed versus 81.02 µs (80.64–82.95)
+native. This run includes the shim's native-boundary costs and
+excludes Fastify, so its difference cannot be inferred from HTTP
+throughput.
+
+### Stage 0 warm argument results
+
+The baseline is `6baa65a` with the same benchmark entry points.
+Node 22.23.5 on Apple M3 Ultra ran two processes per variant in
+ABBA order, three 400 ms laps per process. Each pipeline
+serializes its result and passes an authored-byte preflight. Throughput
+is median ops/s with observed ranges. The GraphQL.js column uses
+the laps interleaved with the candidate.
+
+| Workload | Prior gqqql | Selected gqqql | GraphQL.js 17 |
+|---|---:|---:|---:|
+| Mixed 192, warm | 4,125 (4,071–4,159) | 6,015 (5,780–6,092) | 5,331 (5,026–5,390) |
+| Mixed 192, cold | 853 (840–867) | 885 (869–905) | 343 (336–352) |
+| Literal 192, warm | 7,062 (6,959–7,574) | 9,412 (9,084–9,529) | 3,042 (2,851–3,067) |
+| Literal 192, cold | 634 (627–647) | 671 (668–678) | 304 (297–311) |
+| Mixed 16, warm | 47,839 (46,959–48,332) | 71,520 (70,381–72,737) | 48,796 (47,795–49,283) |
+
+Mixed 192 gained 45.8% warm and 3.8% cold. Its warm trough
+exceeded the previous round's 5,381 ops/s reference median.
+The sampled warm allocations moved from 594,475 to 414,921
+bytes/op for mixed 192 and from 384,851 to 294,041 for literal
+192, in separate inspector runs. Before the change, mixed
+argument evaluation accounted for 14.0% of CPU, dispatch for
+7.9%, and resolver view construction for 6.6%.
+
+Indexed map filling and reusable wide-root collection alone
+screened at 4,745 ops/s warm against the 5,371 ops/s reference.
+Adding fast-property maps and node-first argument-plan lookup
+screened at 6,108 against 5,634 ops/s. See
+[LLP 0009](0009-execution.guide.md#warm-wide-argument-execution)
+for the selected behavior.
+
+The initial eight-pipeline control sweep showed a noisy flat-1
+median of 105,173 versus 115,237 ops/s before the change. A
+focused mirrored repeat gave 119,002 (109,692–120,397) versus
+107,755 (97,060–125,199) ops/s. An arguments-only variant tested in
+that repeat reached 5,427 (5,408–5,468) ops/s on warm mixed 192.
+The selected version reached 6,111 (5,799–6,288). Retain the
+root-schedule change for its wider warm margin. The small control
+showed no reproducible loss.
+
+The all-off feature guard control removed the fragment-binding and
+incremental-delivery checks from the new wide-root admission in a
+diagnostic build. At 1, 32 and 192 aliases, production medians were
+1,296,208, 81,272 and 11,880 ops/s. Stripped medians were 1,301,196,
+81,052 and 11,982. Six 450 ms laps per build overlapped at every
+width, with identical authored response bytes.
+
 ## Argument coercion at scale
 
 Run the existing nested variable workload and the wider argument
