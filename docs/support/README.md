@@ -29,3 +29,4 @@ tokens or machine-local paths in these files.
 - [compat-surface.md](compat-surface.md): graphql-js exports that server wrappers import, for the shim only.
 - [open-questions.md](open-questions.md): decisions waiting on the maintainer.
 - [references/](references/): one note per reference project, plus [trusted-documents.md](references/trusted-documents.md) (persisted documents, document identity; later goal).
+- [performance-audit.md](performance-audit.md) maps the performance references to the current implementation and proposes measurements.
