@@ -160,6 +160,9 @@ chain retains its incoming identity. When whole-fragment reachability
 finds such a chain, check whether the pair can reach it through matched
 response keys and argument-bearing comparisons. A call under an
 unrelated child cannot make the parent pair depend on its bindings.
+Propagate that dependency from observed argument comparisons back
+through matched keys, since a shape-only chain can share keys without
+ever comparing a binding.
 
 This avoids recursively copying fragment invocations under unrelated
 child keys. In seven built Node 22.23.5 runs on an M3 Ultra, validating
@@ -177,6 +180,9 @@ In a focused follow-up, a constant call under an unshared child made
 whole-fragment reachability retain unrelated bindings. At depth 14 the
 matched-response-key refinement reduced that case from 131.6 ms to
 2.4 ms in single runs. The 32-level case took 5.6 ms.
+Adding a matching but argument-free chain reproduced the growth until
+the backward dependency check. The 14-level probe went from 131.0 ms
+to 3.5 ms, and the 32-level probe took 5.7 ms in single runs.
 
 ### Traversal and scheduling inventory
 

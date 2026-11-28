@@ -362,6 +362,12 @@ interface StructuralMembers {
   readonly arguments: Set<string>;
 }
 
+interface MatchedSites {
+  readonly left: ScopedSite;
+  readonly right: ScopedSite;
+  readonly parents: MatchedSites[];
+}
+
 function spreadArguments(args: readonly Argument[], locals: Locals): { key: string; usesLocal: boolean } {
   let usesLocal = false;
   function valueKey(value: Value): unknown {
@@ -555,31 +561,35 @@ function checkScopedFieldMerging(
     if (saved) return saved;
     const leftTargets = new Set<string>();
     const rightTargets = new Set<string>();
-    const pending = [[left, right] as const];
-    const seen = new Set([root]);
+    const pair = { left, right, parents: [] };
+    const pending: MatchedSites[] = [pair];
+    const seen = new Map<number, MatchedSites>([[root, pair]]);
+    const observed = new Set<MatchedSites>();
     for (let index = 0; index < pending.length; index++) {
-      const [a, b] = pending[index];
-      const first = structuralMembers(a);
-      const second = structuralMembers(b);
-      let sharesBinding = false;
-      for (const target of first.spreads) if (second.spreads.has(target)) sharesBinding = true;
-      for (const name of first.arguments) if (second.fields.has(name)) sharesBinding = true;
-      for (const name of second.arguments) if (first.fields.has(name)) sharesBinding = true;
+      const current = pending[index];
+      const first = structuralMembers(current.left);
+      const second = structuralMembers(current.right);
+      for (const target of first.spreads) if (second.spreads.has(target)) observed.add(current);
+      for (const name of first.arguments) if (second.fields.has(name)) observed.add(current);
+      for (const name of second.arguments) if (first.fields.has(name)) observed.add(current);
       for (const [name, firstChildren] of first.children) {
         const secondChildren = second.children.get(name);
         if (!secondChildren) continue;
-        sharesBinding = true;
         for (const x of firstChildren) for (const y of secondChildren) {
           const key = x.id * sites.length + y.id;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          pending.push([x, y]);
+          let child = seen.get(key);
+          if (!child) {
+            seen.set(key, child = { left: x, right: y, parents: [] });
+            pending.push(child);
+          }
+          child.parents.push(current);
         }
       }
-      if (sharesBinding) {
-        for (const target of first.spreads) leftTargets.add(target);
-        for (const target of second.spreads) rightTargets.add(target);
-      }
+    }
+    for (const current of observed) {
+      for (const parent of current.parents) observed.add(parent);
+      for (const target of structuralMembers(current.left).spreads) leftTargets.add(target);
+      for (const target of structuralMembers(current.right).spreads) rightTargets.add(target);
     }
     const result = [leftTargets, rightTargets] as const;
     paired.set(root, result);

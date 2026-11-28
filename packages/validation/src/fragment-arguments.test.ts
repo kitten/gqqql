@@ -33,9 +33,13 @@ describe('fragment arguments', () => {
           ${i < depth ? `
             left: child { ...${prefix}${i + 1}(a: $a, b: $b) }
             right: child { ...${prefix}${i + 1}(a: $b, b: $a) }
-            ${!paired ? '' : prefix === 'F' ? 'extra: child { ...G0(a: 2, b: 1) }' : 'extra: child { __typename }'}
+            ${!paired ? '' : prefix === 'F' ? 'extra: child { ...G0(a: 2, b: 1) }' : 'extra: child { ...H0 }'}
           ` : ''}
         }`));
+    if (paired) for (let i = 0; i <= depth; i++) {
+      const selections = i === depth ? '__typename' : `left: child { ...H${i + 1} }`;
+      fragments.push(`fragment H${i} on Query { ${selections} }`);
+    }
     const document = parseWithFragmentArguments(`
       { ...F0(a: 1, b: 2) ${paired ? '...G0(a: 2, b: 1)' : ''} }
       ${fragments.join('\n')}
