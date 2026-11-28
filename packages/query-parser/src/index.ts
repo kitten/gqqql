@@ -7,7 +7,7 @@ import {
 import { isSyntaxError } from '@gqqql/errors';
 import { fragmentGrammar } from './fragment-grammar';
 import {
-  atEnd, consumePunctuator, eat, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
+  atEnd, consumePunctuator, eat, eatKeyword, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
   rawName, skipIgnored, spread, start, stringValue, take,
 } from './lexer';
 
@@ -26,6 +26,9 @@ const enum Punctuator {
   LeftBrace = 123,
   RightBrace = 125,
 }
+
+const lowerF = 102;
+const lowerO = 111;
 
 function readDescription(): StringValue | null {
   return peek() === Punctuator.Quote ? stringValue() : null;
@@ -145,8 +148,11 @@ function readFragment(description: StringValue | null): Fragment {
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
   const variables = EMPTY;
-  const condition = position();
-  if (name() !== 'on') fail('"on"', condition);
+  if (!eatKeyword('on')) {
+    const condition = position();
+    name();
+    fail('"on"', condition);
+  }
   return {
     kind: Kind.Fragment,
     name: fragment,
@@ -173,6 +179,7 @@ function readShorthandOperation(): Operation {
 function readDefinition(): ExecutableDefinition {
   if (peek() === Punctuator.LeftBrace) return readShorthandOperation();
   const description = readDescription();
+  if (peek() === lowerF && eatKeyword('fragment')) return readFragment(description);
   const startKeyword = position();
   return readExecutableDefinition(name(), description, startKeyword);
 }
@@ -193,17 +200,16 @@ function readExecutableDefinition(keyword: string, description: StringValue | nu
 function readSpread(): Selection {
   spread();
   let typeCondition = null;
-  if (isNameStart(peek())) {
-    const target = name();
-    if (target !== 'on') {
-      return {
-        kind: Kind.FragmentSpread,
-        name: target,
-        arguments: EMPTY,
-        directives: readDirectives(false),
-      };
-    }
+  const code = peek();
+  if (code === lowerO && eatKeyword('on')) {
     typeCondition = name();
+  } else if (isNameStart(code)) {
+    return {
+      kind: Kind.FragmentSpread,
+      name: name(),
+      arguments: EMPTY,
+      directives: readDirectives(false),
+    };
   }
   return {
     kind: Kind.InlineFragment,

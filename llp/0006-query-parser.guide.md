@@ -312,6 +312,35 @@ overlapped on all three. The earlier small-operation increase
 changed by more than native across the two builds. Performance
 decides.
 
+### Selection and fragment keyword trials
+
+The pinned [graphql.web parser](../docs/support/references/graphql-web.md)
+dispatches fields and spreads inside its selection loop. It checks
+the inline fragment marker by prefix and advances known punctuation
+before parsing arguments. It scans definition keywords as names and
+switches on the resulting strings. Its name scanner slices the name
+and starts a separate ignored-token scan. gqqql carries the name
+terminator into the ignored-token scan and retains a separate first
+character check.
+
+Recognizing `fragment` and `on` at full name boundaries avoids
+materializing keyword strings. The fallback still distinguishes a
+malformed name from an unexpected keyword and preserves the error
+offset. A selection-loop variant passed the existing lookahead to
+selection dispatch. In its mixed screen, catalog changed from
+3,278 to 3,277 ops/s, fan-out from 1,632 to 1,661, and the
+8,192-field control from 1,001 to 970. Reject that dispatch variant.
+Performance decides.
+
+Seeding the argument array with its first parsed argument avoids
+growing an empty array for a single argument. The trial retains
+the production's existing rejection of empty argument lists.
+Catalog moved from 3,574 (2,837–3,796) to 4,173 (4,059–4,189)
+ops/s in the scaled screen. The keyword variant alone improved
+fan-out by 9.5% in the mixed screen and by 2.4% in the scaled
+repeat. The final combined comparison isolates the primary parser
+phase from the scaled pipeline warmup.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

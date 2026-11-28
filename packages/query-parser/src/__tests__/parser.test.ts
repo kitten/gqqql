@@ -46,6 +46,17 @@ it('reads aliased fields with arguments, directives and a nested selection befor
   ]);
 });
 
+it('recognizes fragment keywords only at full name boundaries', () => {
+  const { selectionSet } = parse('{ ...on2 ...on_Type ... on T { value } }').definitions[0];
+  expect(selectionSet.selections).toMatchObject([
+    { kind: Kind.FragmentSpread, name: 'on2' },
+    { kind: Kind.FragmentSpread, name: 'on_Type' },
+    { kind: Kind.InlineFragment, typeCondition: 'T' },
+  ]);
+  expect(() => parse('fragment2 F on T {}')).toThrow(expect.objectContaining({ offset: 0 }));
+  expect(() => parse('fragment F on_Type T {}')).toThrow(expect.objectContaining({ offset: 11 }));
+});
+
 it('keeps the RFC fragment argument grammar opt-in for each parse', () => {
   const source = 'query Q($v: Int) { ...F(a: $v) } fragment F($a: Int = 0) on T { f(a: $a) }';
   expect(() => parse(source)).toThrow();

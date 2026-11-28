@@ -112,6 +112,15 @@ export function name(): string {
   return readName(true);
 }
 
+export function eatKeyword(keyword: string): boolean {
+  if (!source.startsWith(keyword, offset)) return false;
+  const end = offset + keyword.length;
+  const code = source.charCodeAt(end) | 0;
+  if (isNameStart(code) || isDigit(code)) return false;
+  afterIgnored(end, code);
+  return true;
+}
+
 export function take(code: number): boolean {
   if (source.charCodeAt(offset) !== code) return false;
   offset++;
