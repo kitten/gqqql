@@ -85,6 +85,15 @@ describe('coercion plans', () => {
     expect(input.coerceLiteral(parseValue('{ color: RED, color: BLUE }')).ok).toBe(false);
   });
 
+  it('treats undefined OneOf entries as omitted without treating null as omitted', () => {
+    const input = compileInputCoercion(schema, parseType('Choice'));
+    expect(value(input.coerceInput({ color: 'RED', point: undefined, unknown: undefined })))
+      .toEqual({ color: 'RED' });
+    expect(input.coerceInput({ color: undefined, point: undefined }).ok).toBe(false);
+    expect(input.coerceInput({ color: 'RED', point: null }).ok).toBe(false);
+    expect(input.coerceInput({ color: 'RED', unknown: 1 }).ok).toBe(false);
+  });
+
   it('reads only own input properties and retains GraphQL names used by JavaScript prototypes', () => {
     const input = compileInputCoercion(schema, parseType('Keys'));
     expect(value(input.coerceInput({}))).toEqual({});

@@ -95,12 +95,22 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
       }
 
       const keys = Object.keys(input);
-      if (oneOf && (keys.length !== 1 || (variables === undefined
-        ? input[keys[0]] == null
-        : (input[keys[0]] as Value).kind === Kind.Null))) return oneOfError();
-
-      for (const key of keys) {
-        if (!fields.has(key)) return atInput(failure(`Unknown field of input ${display}.`), key);
+      let selected: string | undefined;
+      if (oneOf) {
+        for (const key of keys) {
+          const value = input[key];
+          if (variables === undefined && value === undefined) continue;
+          if (selected !== undefined || (variables === undefined ? value === null : (value as Value).kind === Kind.Null)) {
+            return oneOfError();
+          }
+          selected = key;
+        }
+        if (selected === undefined) return oneOfError();
+        if (!fields.has(selected)) return atInput(failure(`Unknown field of input ${display}.`), selected);
+      } else {
+        for (const key of keys) {
+          if (!fields.has(key)) return atInput(failure(`Unknown field of input ${display}.`), key);
+        }
       }
       const values = map();
       for (let index = 0; index < slots.length; index++) {
@@ -109,8 +119,8 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
         if (!result.ok) return atInput(result, name);
         if (result.value !== undefined) values[name] = result.value;
       }
-      if (oneOf && (values[keys[0]] == null || Object.keys(values).length !== 1)) {
-        return atInput(oneOfError(), keys[0]);
+      if (selected !== undefined && (values[selected] == null || Object.keys(values).length !== 1)) {
+        return atInput(oneOfError(), selected);
       }
       return success(Object.freeze(values));
     };
