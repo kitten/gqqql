@@ -30,12 +30,14 @@ needed for now; the source commit is recorded in the graphql.web notes.
 - Schema coordinates as a separate entry point (Spec §2.14, Appendix C.5).
 - Experimental, off by default: fragment arguments (RFC #1081, LLP 0017).
 
-Named fragments and named spreads consult the proposal setting only
-when their name is followed by `(`. The parser shares the variable and
-argument productions with operations and fields. Keep the token test
-first so ordinary names retain the optimized parse path even when the
-same process parses proposal documents. See the stripped-build
-comparison in LLP 0017.
+Use the September 2026 executable grammar unchanged for ordinary input.
+The opt-in first uses that same entry and retries with the proposal
+grammar when it finds a syntax error at `(`, the token that introduces
+fragment variables or spread arguments. The two selection walkers share
+the lexer and the existing argument, variable, directive and value
+productions. Isolate the walkers because a token-gated branch inside
+their shared implementation still inhibited ordinary parsing after
+mixed-pipeline warmup. Performance evidence is in LLP 0017.
 
 ## Design notes
 

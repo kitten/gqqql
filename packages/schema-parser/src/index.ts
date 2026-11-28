@@ -9,7 +9,7 @@ import { schemaGrammar } from '@gqqql/query-parser';
 
 const {
   atEnd, eat, expect, fail, name, peek, position, readDescription, readConstValue,
-  readDirectives, readType, readExecutableDefinition, readShorthandOperation,
+  readDirectives, readType,
 } = schemaGrammar;
 
 const enum Punctuator {
@@ -223,7 +223,11 @@ export function parseSchemaExtension(source: string): SchemaDocument {
   return schemaGrammar.parse(source, () => readSchema(source, true));
 }
 
-function readDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
+function readDocument(
+  source: string,
+  { readExecutableDefinition, readShorthandOperation }:
+    Pick<typeof schemaGrammar, 'readExecutableDefinition' | 'readShorthandOperation'> = schemaGrammar,
+): Document<ExecutableDefinition | TypeSystemDefinition> {
   const definitions: (ExecutableDefinition | TypeSystemDefinition)[] = [];
   do {
     if (peek() === Punctuator.LeftBrace) {
@@ -253,5 +257,7 @@ export function parseDocument(source: string): Document<ExecutableDefinition | T
 
 /** @internal */
 export function parseDocumentWithFragmentArguments(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
-  return schemaGrammar.parseWithFragmentArguments(source, () => readDocument(source));
+  return schemaGrammar.parseWithFragmentArguments(
+    source, () => readDocument(source), () => readDocument(source, schemaGrammar.proposalGrammar),
+  );
 }

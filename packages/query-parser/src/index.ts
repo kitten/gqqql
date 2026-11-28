@@ -4,12 +4,12 @@ import {
   type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
   type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
 } from '@gqqql/ast';
+import { isSyntaxError } from '@gqqql/errors';
+import { fragmentGrammar } from './fragment-grammar';
 import {
   atEnd, eat, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
   rawName, skipIgnored, spread, start, stringValue, take,
 } from './lexer';
-
-let fragmentArguments = false;
 
 const enum Punctuator {
   Bang = 33,
@@ -144,7 +144,7 @@ function readFragment(description: StringValue | null): Fragment {
   const startName = position();
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
-  const variables = peek() === Punctuator.LeftParen && fragmentArguments ? readVariables() : EMPTY;
+  const variables = EMPTY;
   const condition = position();
   if (name() !== 'on') fail('"on"', condition);
   return {
@@ -199,7 +199,7 @@ function readSpread(): Selection {
       return {
         kind: Kind.FragmentSpread,
         name: target,
-        arguments: peek() === Punctuator.LeftParen && fragmentArguments ? readArguments(false) : EMPTY,
+        arguments: EMPTY,
         directives: readDirectives(false),
       };
     }
@@ -313,15 +313,17 @@ export function parse(source: string): Document {
 
 /** @internal */
 export function parseWithFragmentArguments(source: string): Document {
-  return parseProposed(source, readDocument);
+  return parseProposed(source, readDocument, proposalGrammar.readDocument);
 }
 
-function parseProposed<T>(source: string, read: () => T): T {
-  fragmentArguments = true;
+const proposalGrammar = fragmentGrammar({ readArguments, readDescription, readDirectives, readVariables });
+
+function parseProposed<T>(source: string, read: () => T, readExperimental: () => T): T {
   try {
     return parseOne(source, read);
-  } finally {
-    fragmentArguments = false;
+  } catch (cause) {
+    if (!isSyntaxError(cause) || source.charCodeAt(cause.offset) !== Punctuator.LeftParen) throw cause;
+    return parseOne(source, readExperimental);
   }
 }
 
@@ -348,6 +350,7 @@ export const schemaGrammar = {
     return parseOne(source, read);
   },
   parseWithFragmentArguments: parseProposed,
+  proposalGrammar,
   atEnd, eat, expect, fail, name, peek, position,
   readDescription, readConstValue, readDirectives, readType,
   readExecutableDefinition, readShorthandOperation,
