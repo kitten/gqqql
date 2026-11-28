@@ -65,9 +65,9 @@ try {
     if (phase === 'document-identity') {
       fixtures = (await import('./document-identity.ts')).identityCases(workloads);
     } else if (phase === 'parser-hot-path') {
-      const { parserCases, parserFixtures } = await import('./parser-hot-path.ts');
+      const { numericLiteralFixture, parserCases, parserFixtures } = await import('./parser-hot-path.ts');
       fixtures = parserCases();
-      digestWorkloads = parserFixtures;
+      digestWorkloads = [...parserFixtures, numericLiteralFixture];
     } else if (phase === 'validation') {
       const { validationCases, validationFixtures } = await import('./validation-workloads.ts');
       fixtures = validationCases();

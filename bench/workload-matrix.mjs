@@ -108,4 +108,9 @@ export async function* workloads(phase) {
       yield { phase: 'trusted', ...fixture };
     }
   }
+  if (phase === 'all' || phase === 'document-identity') {
+    const { identityCases } = await import('./document-identity.ts');
+    const { workloads: documents } = await import('./workloads.ts');
+    for (const fixture of identityCases(documents)) yield { phase: 'document-identity', ...fixture };
+  }
 }

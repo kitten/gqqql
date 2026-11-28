@@ -4,6 +4,7 @@ import { parse } from '@gqqql/query-parser';
 import { parseSchema } from '@gqqql/schema-parser';
 
 export function printerCases() {
+  const encoder = new TextEncoder();
   const fixtures = [
     { workload: 'deep selections', parse, source: '{ node '.repeat(128) + '}'.repeat(128) },
     { workload: 'quoted and block strings', parse, source: '{ ' +
@@ -18,6 +19,9 @@ export function printerCases() {
     const document = parse(source);
     const run = () => print(document);
     assert.deepEqual(parse(run()), document, workload);
-    return { workload, cases: [{ name: 'gqqql', run }] };
+    return { workload, cases: [
+      { name: 'gqqql', run },
+      { name: 'gqqql UTF-8', run: () => encoder.encode(run()) },
+    ] };
   });
 }

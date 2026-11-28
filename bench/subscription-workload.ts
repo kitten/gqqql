@@ -18,15 +18,6 @@ async function* source() {
 
 const request = { schema, document, subscribeResolvers: { 'Subscription.tick': source } };
 
-const overlapping = {
-  ...request,
-  resolvers: { async 'Tick.count'(event: unknown) {
-    const { count } = event as { count: number };
-    if (count % 2 === 0) await Promise.resolve();
-    return count;
-  } },
-};
-
 export async function consume(onEvent?: (event: ExecutionResult) => void): Promise<number> {
   const stream = await subscribe(request);
   if ('errors' in stream) throw new Error('Benchmark subscription failed to start', { cause: stream.errors });
@@ -39,13 +30,28 @@ export async function consume(onEvent?: (event: ExecutionResult) => void): Promi
 }
 
 export async function consumeOverlapping(onEvent?: (event: ExecutionResult) => void): Promise<number> {
-  const stream = await subscribe(overlapping);
+  let earlyPending = false;
+  let overlapped = false;
+  const stream = await subscribe({
+    ...request,
+    resolvers: { async 'Tick.count'(event: unknown) {
+      const { count } = event as { count: number };
+      if (count % 2) {
+        overlapped ||= earlyPending;
+      } else {
+        earlyPending = true;
+        for (let hop = 0; hop < 12; hop++) await Promise.resolve();
+        earlyPending = false;
+      }
+      return count;
+    } },
+  });
   if ('errors' in stream) throw new Error('Benchmark subscription failed to start', { cause: stream.errors });
   let count = 0;
   for (;;) {
     const next = await Promise.all([stream.next(), stream.next(), stream.next(), stream.next()]);
     for (const event of next) {
-      if (event.done) return count;
+      if (event.done) return overlapped ? count : -1;
       onEvent?.(event.value);
       count++;
     }
