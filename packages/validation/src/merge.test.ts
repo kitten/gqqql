@@ -2,6 +2,7 @@ import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
+import { specifiedRules, validate } from './index';
 import { checkFieldMerging } from './merge';
 
 const schema = schemaFromSDL(parseSchema(`
@@ -23,6 +24,26 @@ function conflicts(source: string, against = schema) {
 }
 
 describe('Spec §5.3.2', () => {
+  it.each([
+    ['{ box { title: name other: name child { count } } }', 0],
+    ['{ box { x: name x: label } }', 1],
+    ['{ box { child { name label x: count x: name } } }', 1],
+    ['{ box { child { ...A ...B } } } fragment A on Box { x: name } fragment B on Box { x: label }', 1],
+    ['{ box { x: name ... { x: label } } }', 1],
+    ['{ box { name } } fragment Bad on Box { x: name x: label }', 1],
+    ['{ missing box { x: name x: label y: name y: count } } fragment Cycle on Box { ...Cycle }', 2],
+  ])('keeps the default and configured merge diagnostics in order for %s', (source, conflictCount) => {
+    const document = parse(source);
+    const rules = Object.values(specifiedRules);
+    const expected = validate(schema, document, { rules });
+    expect(expected.filter(error => error.message.startsWith('Fields with response name'))).toHaveLength(conflictCount);
+    expect(validate(schema, document)).toEqual(expected);
+    expect(validate(schema, document, { incremental: true })).toEqual(expected);
+    for (let maxErrors = 1; maxErrors < expected.length; maxErrors++) {
+      expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
+    }
+  });
+
   it('checks unused fragments and reports a concrete field coordinate', () => {
     expect(conflicts('query { box { name } } fragment Bad on Box { key: name key: label }')).toEqual([
       {

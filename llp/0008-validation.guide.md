@@ -122,6 +122,25 @@ The registration table also builds `specifiedRules`, preserving factory
 identity and diagnostic order. The paired results favor scheduled dispatch
 for performance. [Pipeline measurements](../docs/support/direct-pipeline-performance.md).
 
+### Field merging eligibility in the default walk
+
+Spec §5.3.2 compares fields grouped by response key, including those
+introduced by spreads and by merging child selections. If every selection
+set contains only fields with distinct response keys, there is no pair
+to compare anywhere in the document. The default walk checks this at
+selection-set entry. A spread or a repeated response key stops the scan
+and enables the full merger at its usual document-exit position.
+Standalone and configured rules continue to read the executable document
+at exit, when preceding custom hooks have run.
+
+The pinned Rust visitor collects fragment-cycle data during entry and
+uses it at document exit. The default merge gate uses the same separation
+of collection and reporting, while schema lookups for merge pairs stay
+in the existing merger. Correctness determines the conservative gate
+and unchanged reporting order. The performance hypothesis is that
+documents without merge pairs can avoid allocating scope and occurrence
+records and repeating schema lookups.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

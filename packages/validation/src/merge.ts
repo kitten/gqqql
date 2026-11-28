@@ -5,6 +5,29 @@ import { getField, isCompositeType, outputType, rootType, type CompositeType, ty
 type Group = Occurrence | Occurrence[];
 type ResponseGroups = Map<string, Group>;
 
+export function mayMergeFields({ selections }: SelectionSet): boolean {
+  if (selections.length === 0) return false;
+  const first = selections[0];
+  if (first.kind !== Kind.Field) return true;
+  if (selections.length === 1) return false;
+  const second = selections[1];
+  if (second.kind !== Kind.Field) return true;
+  const firstKey = first.alias ?? first.name;
+  const secondKey = second.alias ?? second.name;
+  if (firstKey === secondKey) return true;
+  if (selections.length === 2) return false;
+
+  const keys = new Set([firstKey, secondKey]);
+  for (let index = 2; index < selections.length; index++) {
+    const selection = selections[index];
+    if (selection.kind !== Kind.Field) return true;
+    const key = selection.alias ?? selection.name;
+    if (keys.has(key)) return true;
+    keys.add(key);
+  }
+  return false;
+}
+
 function addGroup(groups: ResponseGroups, name: string, incoming: Group): void {
   const current = groups.get(name);
   if (current === undefined) {

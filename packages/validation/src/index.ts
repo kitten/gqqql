@@ -5,7 +5,7 @@ import { withIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { Next, compose, visit, type Visitor } from '@gqqql/visitor';
 import { createContext, type BuiltInValidationRule, type ValidationRule } from './context';
 import { incrementalDelivery } from './incremental';
-import { checkFieldMerging } from './merge';
+import { checkFieldMerging, mayMergeFields } from './merge';
 import {
   allVariableUsagesAreAllowed, allVariableUsesDefined, allVariablesUsed, fragmentNameUniqueness,
   fragmentSpreadIsPossible, fragmentSpreadTargetDefined, fragmentSpreadTypeExistence,
@@ -37,8 +37,25 @@ const fieldSelectionMerging: BuiltInValidationRule = context => ({
   },
 });
 
+const scheduledFieldSelectionMerging: BuiltInValidationRule = context => {
+  let needsMerge = false;
+  return {
+    enter(node) {
+      if (!needsMerge && node.kind === Kind.SelectionSet) needsMerge = mayMergeFields(node);
+      return Next;
+    },
+    leave(node) {
+      if (needsMerge && node.kind === Kind.Document) {
+        checkFieldMerging(context.schema, context.executableDocument, context.report);
+      }
+      return Next;
+    },
+  };
+};
+
 interface RuleRoute {
   readonly rule: BuiltInValidationRule;
+  readonly scheduledRule?: BuiltInValidationRule;
   readonly enter?: readonly Kind[];
   readonly leave?: readonly Kind[];
 }
@@ -53,7 +70,12 @@ const registrations = {
   loneAnonymousOperation: entering(loneAnonymousOperation, Kind.Document),
   singleRootField: entering(singleRootField, Kind.Operation),
   fieldSelections: entering(fieldSelections, Kind.Field),
-  fieldSelectionMerging: leavingDocument(fieldSelectionMerging),
+  fieldSelectionMerging: {
+    rule: fieldSelectionMerging,
+    scheduledRule: scheduledFieldSelectionMerging,
+    enter: [Kind.SelectionSet],
+    leave: [Kind.Document],
+  },
   leafFieldSelections: entering(leafFieldSelections, Kind.Field),
   argumentNames: entering(argumentNames, Kind.Argument),
   argumentUniqueness: entering(argumentUniqueness, Kind.Field, Kind.Directive, Kind.FragmentSpread),
@@ -96,7 +118,7 @@ function schedule(routes: readonly RuleRoute[]) {
     for (const kind of routes[index].enter ?? EMPTY) enter[kind].push(index);
     for (const kind of routes[index].leave ?? EMPTY) leave[kind].push(index);
   }
-  return { enter, leave, rules: routes.map(route => route.rule) };
+  return { enter, leave, rules: routes.map(route => route.scheduledRule ?? route.rule) };
 }
 
 const standardRoutes = Object.values(registrations);
