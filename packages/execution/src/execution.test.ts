@@ -782,3 +782,62 @@ it('keeps per-object field views bound while sibling resolvers overlap', async (
   release.resolve();
   expect(await result).toEqual({ data: { items: [{ label: 'items.0.label' }, { label: 'items.1.label' }] } });
 });
+
+it('keeps implicit type reads live and settles abstract thenables independently', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row] }
+    interface Row { id: Int }
+    type Item implements Row { id: Int }
+    type Unrelated { id: Int }
+  `));
+  const trace: string[] = [];
+  const late = deferred<string>();
+  const hooked = deferred<string>();
+  const lateChild = deferred<void>();
+  const abstractResolvers: NonNullable<Parameters<typeof execute>[0]['abstractResolvers']> = {};
+  const rows = [
+    { id: 0, get __typename() {
+      trace.push('read 0');
+      Object.defineProperty(abstractResolvers, 'Row', { configurable: true, value: () => {
+        trace.push('hook 1');
+        Reflect.deleteProperty(abstractResolvers, 'Row');
+        return hooked.promise;
+      } });
+      return 'Item';
+    } },
+    { id: 1, get __typename(): string { throw new Error('Unexpected implicit read'); } },
+    new Proxy({ id: 2, __typename: { then: late.promise.then.bind(late.promise) } }, {
+      has(target, key) {
+        if (key === '__typename') trace.push('has 2');
+        return Reflect.has(target, key);
+      },
+      get(target, key, receiver) {
+        if (key === '__typename') trace.push('read 2');
+        return Reflect.get(target, key, receiver);
+      },
+    }),
+    { id: 3, get __typename() { trace.push('read 3'); return 'Unrelated'; } },
+  ];
+  const result = execute({
+    schema, document: parse('{ rows { id } }'), root: { rows }, abstractResolvers,
+    resolvers: { 'Item.id': parent => {
+      const { id } = parent as { id: number };
+      trace.push('id ' + id);
+      if (id === 2) lateChild.resolve();
+      return id;
+    } },
+  });
+  expect(trace).toEqual(['read 0', 'hook 1', 'has 2', 'read 2', 'read 3', 'id 0']);
+  late.resolve('Item');
+  await lateChild.promise;
+  expect(trace.at(-1)).toBe('id 2');
+  hooked.resolve('Item');
+  expect(await result).toEqual({
+    data: { rows: [{ id: 0 }, { id: 1 }, { id: 2 }, null] },
+    errors: [{
+      message: 'Abstract type Row must resolve to one of its possible object types.',
+      path: ['rows', 3], extensions: { coordinate: 'Query.rows' },
+    }],
+  });
+  expect(trace.at(-1)).toBe('id 1');
+});

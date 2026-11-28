@@ -696,18 +696,21 @@ export class Engine<Context> {
         this.completeObject(position, value, schemaType, field.children);
       } else if (schemaType.kind === Kind.InterfaceType || schemaType.kind === Kind.UnionType) {
         const resolve = lookup(this.options.abstractResolvers, schemaType.name);
-        const abstractSignals: SignalScope[] = [];
-        const named = resolve ? resolve(value, this.context, this.resolverField(field, args, [position], abstractSignals)) :
-          typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
-        this.settle(named, [position], name => {
-          this.releaseSignals(abstractSignals);
-          if (this.errors.length !== 0 && !isAlive(position)) return;
-          const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
-          if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(schemaType.name)?.includes(object)) {
-            this.fail(position, field, 'Abstract type ' + schemaType.name + ' must resolve to one of its possible object types.');
+        if (!resolve) {
+          const name = typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
+          if (typeof name === 'string') {
+            this.completeAbstract(position, value, field, schemaType.name, name);
             return;
           }
-          this.completeObject(position, value, object, field.children);
+          this.settle(name, [position], name => this.completeAbstract(position, value, field, schemaType.name, name),
+            cause => this.fail(position, field, cause));
+          return;
+        }
+        const abstractSignals: SignalScope[] = [];
+        const named = resolve(value, this.context, this.resolverField(field, args, [position], abstractSignals));
+        this.settle(named, [position], name => {
+          this.releaseSignals(abstractSignals);
+          this.completeAbstract(position, value, field, schemaType.name, name);
         }, cause => {
           this.releaseSignals(abstractSignals);
           this.fail(position, field, cause);
@@ -718,6 +721,16 @@ export class Engine<Context> {
     } catch (cause) {
       this.fail(position, field, cause);
     }
+  }
+
+  private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
+    if (this.errors.length !== 0 && !isAlive(position)) return;
+    const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
+    if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(abstractName)?.includes(object)) {
+      this.fail(position, field, 'Abstract type ' + abstractName + ' must resolve to one of its possible object types.');
+      return;
+    }
+    this.completeObject(position, value, object, field.children);
   }
 
   private completeLazy(
