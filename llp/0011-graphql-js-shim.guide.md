@@ -118,6 +118,57 @@ arguments through a rest parameter, a defaulted parameter, or
 declared arity. Native callers can choose the explicit metadata-free
 registry in LLP 0009.
 
+#### Schema-scoped binding trial
+
+The coordinated trial reused field bindings between document plans when
+the schema coordinate, field definition, resolver and output check
+matched. Each plan retained the resolver table and response-key tree.
+In two serial packed runs per build, unique documents measured 5,072
+(5,062–5,083) with plan-local bindings and 5,053 (5,045–5,061) req/s
+with sharing. The cached hello control measured 53,427
+(52,391–54,463) and 54,860 (54,585–55,135) req/s. Cached wide with
+variables measured 5,958 (5,930–5,987) and 5,911 (5,910–5,911) req/s.
+The warm cache checks remain the same in this variant. The change did
+not improve the document-miss case it was designed to accelerate.
+
+A second variant cached whole-schema tables per execution mode and
+revalidated every field's hook snapshot at request entry. The response
+key tree remained document-local. On the packed Mercurius fixtures,
+unique documents measured 5,057 req/s in both builds. Cached hello
+measured 53,869 (53,808–53,930) with the document table and 53,136
+(52,726–53,546) with the schema table. A packed direct test of a reused
+hello document on a schema with 128 additional fields measured
+709,074 (681,984–725,334) and 303,464 (288,549–317,904) ops/s across
+eight 400 ms laps. Both variants were around 702,000 ops/s on the
+one-field schema. Verify the hook snapshot only for coordinates used
+by the document. That preserves between-request replacements and
+keeps unrelated schema fields out of the cached request path.
+
+#### Resolver-info construction trial
+
+Keep the captured path reader with the shared getter descriptors.
+Storing the parent, path and path scope directly in the sidecar removed
+one closure but reduced packed hello from 54,506 (54,320–54,691)
+to 53,942 (53,936–53,949) req/s. The wide control measured 5,966
+(5,948–5,985) and 5,994 (5,981–6,006) req/s across the same two
+short runs per build.
+
+The receiver-based literal-accessor trial cut standalone construction
+from about 1.04 to 0.54 microseconds. Packed hello moved from 54,256
+to 54,810 req/s and cached wide with variables moved from 5,916 to
+5,867 req/s. Keep the shared own-property accessors for the mixed
+workloads.
+
+Use one request-local adapter with shared methods for resolver
+dispatch, path construction and lazy metadata reads. Each info object
+retains its own field and path scope. The async helpers remain one
+detachable callback per request. Arguments remain fresh mutable
+objects for user callbacks. The short packed screen changed hello
+from 53,744 (53,610–53,878) to 55,040 (55,037–55,043) req/s and
+wide with variables from 5,910 to 5,960 req/s. Unchanged wide
+ranges overlapped at 6,004 and 5,982 req/s. The final adapter
+also calls finish and path reset as shared methods.
+
 ### Retired Envelop-specific paths
 
 - Remove the resolver Proxy and its per-column lookup of newly installed

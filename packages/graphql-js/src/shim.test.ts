@@ -336,6 +336,39 @@ test('applies custom compatibility validation alongside native constraints', () 
   expect(errors[0].message).toBe('Private field');
 });
 
+test('shares async helpers within a request and finishes after tracked work', async () => {
+  const schema = buildSchema('type Query { left: Int! right: Int! }');
+  const fields = schema.getQueryType()!.getFields();
+  const retained: GraphQLResolveInfo['getAsyncHelpers'][] = [];
+  let settle!: () => void;
+  const tracked = new Promise<void>(resolve => { settle = resolve; });
+  fields.left.resolve = (_source, _args, _context, info) => {
+    const getHelpers = info.getAsyncHelpers;
+    retained.push(getHelpers);
+    getHelpers().track([tracked]);
+    return 1;
+  };
+  fields.right.resolve = (_source, _args, _context, info) => {
+    retained.push(info.getAsyncHelpers);
+    return 2;
+  };
+  const document = parse('{ left right }');
+  let finished = false;
+  const notified = new Promise<void>(resolve => {
+    const result = executeSync({
+      schema, document, hooks: { asyncWorkFinished() { finished = true; resolve(); } },
+    });
+    expect(result).toEqual({ data: { left: 1, right: 2 } });
+  });
+  await Promise.resolve();
+  expect(finished).toBe(false);
+  expect(retained[0]).toBe(retained[1]);
+  expect(retained[0]()).toBe(retained[1]());
+  settle();
+  await notified;
+  expect(finished).toBe(true);
+});
+
 test('maps subscription source results and returns the underlying iterator', async () => {
   const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
   const root = schema.getSubscriptionType();

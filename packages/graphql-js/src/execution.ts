@@ -182,9 +182,8 @@ function adaptedResult(
 }
 
 interface Adapted {
-  readonly request: ExecutionRequest<ResolveInRequest>;
-  readonly finish: () => void;
-  readonly resetPaths: () => void;
+  readonly request: ExecutionRequest<ExecutionAdapter>;
+  readonly adapter: ExecutionAdapter;
 }
 
 interface PathEntry {
@@ -223,17 +222,12 @@ interface BoundField {
   readonly check: GraphQLIsTypeOfFn<unknown, unknown> | undefined;
 }
 
-type ResolveInRequest = (
-  source: unknown, args: Readonly<Record<string, unknown>>, field: ResolverField,
-  binding?: BoundField, subscription?: boolean, method?: Function,
-) => unknown;
-
 interface ResolverBindings {
   readonly fields: readonly BoundField[];
   readonly subscriptionType: GraphQLObjectType | undefined;
   readonly concrete: boolean;
-  readonly resolvers?: Record<string, FieldResolver<ResolveInRequest>>;
-  readonly subscribeResolvers?: Record<string, FieldResolver<ResolveInRequest>>;
+  readonly resolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
+  readonly subscribeResolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
 }
 
 interface SchemaRouting {
@@ -276,10 +270,10 @@ function fieldRouting(schema: GraphQLSchema, routes: SchemaRouting, coordinate: 
 
 interface InfoState {
   readonly field: ResolverField;
-  readonly readPath: () => ResponsePath;
-  readonly readFragments: () => Record<string, FragmentDefinitionNode>;
-  readonly readOperation: () => OperationDefinitionNode;
-  readonly readVariables: (info: GraphQLResolveInfo, field: ResolverField) => VariableValues;
+  readonly adapter: ExecutionAdapter;
+  readonly scope: PathScope;
+  readonly parent: GraphQLObjectType;
+  path: ResponsePath | undefined;
   nodes?: readonly FieldNode[];
 }
 
@@ -297,21 +291,24 @@ const infoAccessors = {
   },
   path: {
     enumerable: true, configurable: true,
-    get(this: StatefulInfo) { return this[infoState].readPath(); },
+    get(this: StatefulInfo) {
+      const state = this[infoState];
+      return state.path ??= state.adapter.recordPath(state.field, state.parent, state.scope.roots ??= new Map());
+    },
   },
   fragments: {
     enumerable: true, configurable: true,
-    get(this: StatefulInfo) { return this[infoState].readFragments(); },
+    get(this: StatefulInfo) { return this[infoState].adapter.readFragments(); },
   },
   operation: {
     enumerable: true, configurable: true,
-    get(this: StatefulInfo) { return this[infoState].readOperation(); },
+    get(this: StatefulInfo) { return this[infoState].adapter.readOperation(); },
   },
   variableValues: {
     enumerable: true, configurable: true,
     get(this: StatefulInfo) {
       const state = this[infoState];
-      return state.readVariables(this, state.field);
+      return state.adapter.readVariables(this, state.field);
     },
   },
 };
@@ -404,13 +401,13 @@ function bindResolvers(
     };
     fields.push(binding);
     if (binding.hook || binding.check || route.enumOutput || route.composite && !concrete) {
-      const bound: FieldResolver<ResolveInRequest> = (source, args, resolve, field) =>
-        resolve(source, args, field, binding);
+      const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
+        resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
     }
     if (isSource) {
-      const bound: FieldResolver<ResolveInRequest> = (source, args, resolve, field) =>
-        resolve(source, args, field, binding, true);
+      const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
+        resolve.resolve(source, args, field, binding, true);
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }
   }
@@ -420,9 +417,156 @@ function bindResolvers(
 }
 
 function adaptMethod(
-  method: Function, source: unknown, args: Readonly<Record<string, unknown>>, resolve: ResolveInRequest, field: ResolverField,
+  method: Function, source: unknown, args: Readonly<Record<string, unknown>>, resolve: ExecutionAdapter, field: ResolverField,
 ): unknown {
-  return resolve(source, args, field, undefined, false, method);
+  return resolve.resolve(source, args, field, undefined, false, method);
+}
+
+class ExecutionAdapter {
+  private operation: OperationDefinitionNode | null | undefined;
+  private fragments: Record<string, FragmentDefinitionNode> | undefined;
+  private variables: VariableValues | undefined;
+  private paths: PathScope | undefined;
+  private tracked: Set<Promise<unknown>> | undefined;
+  private helpers: GraphQLResolveInfoHelpers | undefined;
+  private asyncHelpers: GraphQLResolveInfo['getAsyncHelpers'] | undefined;
+
+  constructor(
+    private readonly args: ExecutionArgs,
+    private readonly routes: SchemaRouting,
+    private readonly concrete: OperationRouting['paths'],
+    private readonly schema: GraphQLSchema,
+    private readonly document: DocumentNode,
+    private readonly contextValue: unknown,
+    private readonly rootValue: unknown,
+    private readonly variableValues: ExecutionArgs['variableValues'],
+  ) {}
+
+  private getAsyncHelpers(): GraphQLResolveInfoHelpers {
+    return this.helpers ??= {
+      promiseAll: values => {
+        const result = Promise.all(values);
+        if (this.args.hooks?.asyncWorkFinished) this.getAsyncHelpers().track(values);
+        return result;
+      },
+      track: promises => {
+        for (const task of promises) {
+          if (!pending(task)) continue;
+          const work = Promise.resolve(task);
+          const active = this.tracked ??= new Set();
+          active.add(work);
+          void work.then(() => active.delete(work), () => active.delete(work));
+        }
+      },
+    };
+  }
+
+  recordPath(field: ResolverField, parent: GraphQLObjectType, roots: PathIndex): ResponsePath {
+    const keys = field.path();
+    const last = keys.length - 1;
+    let prev: ResponsePath | undefined;
+    let entries = roots;
+    let recipe = this.concrete;
+    for (let index = 0; index <= last; index++) {
+      const key = keys[index];
+      const step = typeof key === 'string' ? recipe?.get(key) : undefined;
+      if (typeof key === 'string') recipe = step?.children;
+      let entry = entries.get(key);
+      if (!entry) {
+        const typename = typeof key === 'number' ? undefined
+          : step?.typename ?? (index === last ? parent.name : index === 0 ? this.schema.getQueryType()?.name : undefined);
+        entry = { path: { prev, key, typename }, children: undefined };
+        entries.set(key, entry);
+      }
+      prev = entry.path;
+      if (index < last) entries = entry.children ??= new Map();
+    }
+    return prev!;
+  }
+
+  readFragments(): Record<string, FragmentDefinitionNode> {
+    return this.fragments ??= fragmentsOf(this.document);
+  }
+
+  readOperation(): OperationDefinitionNode {
+    return (this.operation ??= getOperationAST(this.document, this.args.operationName))!;
+  }
+
+  readVariables(target: GraphQLResolveInfo, field: ResolverField): VariableValues {
+    return this.variables ??= variableMetadata(target.operation, this.variableValues, field.variables, this.schema);
+  }
+
+  info(
+    field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
+  ): GraphQLResolveInfo {
+    const state: InfoState = { field, adapter: this, scope: this.paths ??= {}, parent, path };
+    return Object.defineProperties({
+      fieldName: field.name,
+      fieldNodes: undefined,
+      returnType: type,
+      parentType: parent,
+      path: undefined,
+      schema: this.schema,
+      rootValue: this.rootValue,
+      fragments: undefined,
+      operation: undefined,
+      variableValues: undefined,
+      getAbortSignal: () => field.signal,
+      getAsyncHelpers: this.asyncHelpers ??= this.getAsyncHelpers.bind(this),
+      [infoState]: state,
+    }, infoAccessors) as unknown as GraphQLResolveInfo;
+  }
+
+  resolve(
+    source: unknown, coerced: Readonly<Record<string, unknown>>, field: ResolverField,
+    binding?: BoundField, subscription = false, method?: Function,
+  ): unknown {
+    const route = binding?.route ?? this.routes.fields[field.coordinate!]!;
+    const definition = binding?.definition ?? route.fields[route.name];
+    const resolver = subscription ? binding?.subscribe : binding?.hook;
+    const check = binding?.check;
+    const { parent, name, composite, enumOutput } = route;
+    const adaptOutput = !subscription && (enumOutput || !!check);
+    const type = definition.type;
+    const path = composite && !this.concrete ? this.recordPath(field, parent, (this.paths ??= {}).roots ??= new Map()) : undefined;
+    let value: unknown = method;
+    if (!resolver && !method && source !== null && (typeof source === 'object' || typeof source === 'function')) {
+      value = (source as Record<string, unknown>)[name];
+    }
+    if (!resolver && typeof value !== 'function') {
+      if (!adaptOutput) return value;
+      let resolverInfo: GraphQLResolveInfo | undefined;
+      return adaptedResult(type, value, this.contextValue, () => resolverInfo ??= this.info(field, parent, type, path), check);
+    }
+
+    const argsMap = Object.create(null) as Record<string, unknown>;
+    if (field.definition.arguments.length) {
+      Object.assign(argsMap, coerced);
+      if (definition) for (const argument of definition.args) {
+        if (Object.hasOwn(argsMap, argument.name)) argsMap[argument.name] = inputValue(argument.type, argsMap[argument.name]);
+      }
+    }
+    const resolverInfo = this.info(field, parent, type, path);
+    if (resolver) value = resolver(source, argsMap, this.contextValue, resolverInfo);
+    else if (typeof value === 'function') value = value.call(source, argsMap, this.contextValue, resolverInfo);
+    return adaptOutput ? adaptedResult(type, value, this.contextValue, () => resolverInfo, check) : value;
+  }
+
+  resetPaths(): void {
+    this.paths = undefined;
+  }
+
+  finish(): void {
+    const callback = this.args.hooks?.asyncWorkFinished;
+    if (!callback) return;
+    const notify = () => {
+      const validated = validateExecutionArgs(this.args);
+      if ('operation' in validated) callback({ validatedExecutionArgs: validated });
+    };
+    const tracked = this.tracked;
+    if (tracked?.size) void Promise.allSettled([...tracked]).then(notify);
+    else queueMicrotask(notify);
+  }
 }
 
 function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental' = 'execute'): Adapted {
@@ -433,156 +577,30 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const routes = routing(schema, native);
   const planned = operationRouting(schema, native, nativeDocument, routes);
   const concrete = mode !== 'incremental' ? planned.paths : undefined;
-  let operation: OperationDefinitionNode | null | undefined;
-  let fragments: Record<string, FragmentDefinitionNode> | undefined;
-  let variables: VariableValues | undefined;
-  let paths: PathScope | undefined;
-  let tracked: Set<Promise<unknown>> | undefined;
-  let helpers: GraphQLResolveInfoHelpers | undefined;
-
-  function getAsyncHelpers(): GraphQLResolveInfoHelpers {
-    return helpers ??= {
-      promiseAll(values) {
-        const result = Promise.all(values);
-        if (args.hooks?.asyncWorkFinished) getAsyncHelpers().track(values);
-        return result;
-      },
-      track(promises) {
-        for (const task of promises) {
-          if (!pending(task)) continue;
-          const work = Promise.resolve(task);
-          const active = tracked ??= new Set();
-          active.add(work);
-          void work.then(() => active.delete(work), () => active.delete(work));
-        }
-      },
-    };
-  }
-
-  function recordPath(field: ResolverField, parent: GraphQLObjectType, roots: PathIndex): ResponsePath {
-    const keys = field.path();
-    const last = keys.length - 1;
-    let prev: ResponsePath | undefined;
-    let entries = roots;
-    let recipe = concrete;
-    for (let index = 0; index <= last; index++) {
-      const key = keys[index];
-      const step = typeof key === 'string' ? recipe?.get(key) : undefined;
-      if (typeof key === 'string') recipe = step?.children;
-      let entry = entries.get(key);
-      if (!entry) {
-        const typename = typeof key === 'number' ? undefined
-          : step?.typename ?? (index === last ? parent.name : index === 0 ? schema.getQueryType()?.name : undefined);
-        entry = { path: { prev, key, typename }, children: undefined };
-        entries.set(key, entry);
-      }
-      prev = entry.path;
-      if (index < last) entries = entry.children ??= new Map();
-    }
-    return prev!;
-  }
-
-  const readFragments = () => fragments ??= fragmentsOf(document);
-  const readOperation = () => (operation ??= getOperationAST(document, args.operationName))!;
-  const readVariables = (target: GraphQLResolveInfo, field: ResolverField) =>
-    variables ??= variableMetadata(target.operation, variableValues, field.variables, schema);
-
-  function info(
-    field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
-  ): GraphQLResolveInfo {
-    const scope = paths ??= {};
-    const state: InfoState = {
-      field,
-      readPath: () => path ??= recordPath(field, parent, scope.roots ??= new Map()),
-      readFragments,
-      readOperation,
-      readVariables,
-    };
-    return Object.defineProperties({
-      fieldName: field.name,
-      fieldNodes: undefined,
-      returnType: type,
-      parentType: parent,
-      path: undefined,
-      schema,
-      rootValue,
-      fragments: undefined,
-      operation: undefined,
-      variableValues: undefined,
-      getAbortSignal: () => field.signal,
-      getAsyncHelpers,
-      [infoState]: state,
-    }, infoAccessors) as unknown as GraphQLResolveInfo;
-  }
-
-  function resolve(
-    source: unknown, coerced: Readonly<Record<string, unknown>>, field: ResolverField,
-    binding?: BoundField, subscription = false, method?: Function,
-  ): unknown {
-    const route = binding?.route ?? routes.fields[field.coordinate!]!;
-    const definition = binding?.definition ?? route.fields[route.name];
-    const resolver = subscription ? binding?.subscribe : binding?.hook;
-    const check = binding?.check;
-    const { parent, name, composite, enumOutput } = route;
-    const adaptOutput = !subscription && (enumOutput || !!check);
-    const type = definition.type;
-    const path = composite && !concrete ? recordPath(field, parent, (paths ??= {}).roots ??= new Map()) : undefined;
-    let value: unknown = method;
-    if (!resolver && !method && source !== null && (typeof source === 'object' || typeof source === 'function')) {
-      value = (source as Record<string, unknown>)[name];
-    }
-    if (!resolver && typeof value !== 'function') {
-      if (!adaptOutput) return value;
-      let resolverInfo: GraphQLResolveInfo | undefined;
-      return adaptedResult(type, value, contextValue, () => resolverInfo ??= info(field, parent, type, path), check);
-    }
-
-    const argsMap = Object.create(null) as Record<string, unknown>;
-    if (field.definition.arguments.length) {
-      Object.assign(argsMap, coerced);
-      if (definition) for (const argument of definition.args) {
-        if (Object.hasOwn(argsMap, argument.name)) argsMap[argument.name] = inputValue(argument.type, argsMap[argument.name]);
-      }
-    }
-    const resolverInfo = info(field, parent, type, path);
-    if (resolver) value = resolver(source, argsMap, contextValue, resolverInfo);
-    else if (typeof value === 'function') value = value.call(source, argsMap, contextValue, resolverInfo);
-    return adaptOutput ? adaptedResult(type, value, contextValue, () => resolverInfo, check) : value;
-  }
-
+  const adapter = new ExecutionAdapter(args, routes, concrete, schema, document, contextValue, rootValue, variableValues);
   const { resolvers, subscribeResolvers } = bindResolvers(planned, !!concrete,
     mode === 'subscribe' ? schema.getSubscriptionType() : undefined, args.fieldResolver,
     mode === 'subscribe' ? args.subscribeFieldResolver : undefined);
-  const abstractResolvers: Record<string, NonNullable<ExecutionRequest<ResolveInRequest>['abstractResolvers']>[string]> | undefined =
+  const abstractResolvers: Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]> | undefined =
     !concrete && routes.abstract.length ? Object.create(null) : undefined;
   if (abstractResolvers) for (const name of routes.abstract) {
     const type = schema.getType(name) as GraphQLAbstractType;
     const resolveType = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
     abstractResolvers[name] = (value, _resolve, field) => {
       const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
-      return resolveType(value, contextValue, info(field, parent, parent.getFields()[field.name].type, undefined), type);
+      return resolveType(value, contextValue, adapter.info(field, parent, parent.getFields()[field.name].type, undefined), type);
     };
   }
 
   return {
-    resetPaths: () => { paths = undefined; },
-    finish() {
-      const callback = args.hooks?.asyncWorkFinished;
-      if (!callback) return;
-      const notify = () => {
-        const validated = validateExecutionArgs(args);
-        if ('operation' in validated) callback({ validatedExecutionArgs: validated });
-      };
-      if (tracked?.size) void Promise.allSettled([...tracked]).then(notify);
-      else queueMicrotask(notify);
-    },
+    adapter,
     request: {
       schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
-      root: rootValue, context: resolve, variables: variableValues ?? undefined,
+      root: rootValue, context: adapter, variables: variableValues ?? undefined,
       scalars: scalarHooks(schema), signal: args.abortSignal ?? undefined,
       resolvers, subscribeResolvers, abstractResolvers,
       [defaultMethod]: adaptMethod,
-    } as ExecutionRequest<ResolveInRequest>,
+    } as ExecutionRequest<ExecutionAdapter>,
   };
 }
 
@@ -605,7 +623,7 @@ function resultView(result: GraphQLResult): ExecutionResult {
 export function execute(args: ExecutionArgs): PromiseOrValue<ExecutionResult> {
   const adapted = adapt(args);
   return map(executeNative(adapted.request), result => {
-    adapted.finish();
+    adapted.adapter.finish();
     return resultView(result);
   });
 }
@@ -649,8 +667,8 @@ export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<Ex
   const adapted = adapt(args, 'subscribe');
   return map(subscribeNative(adapted.request), result => 'next' in result
     ? mapStream(result, event => {
-      adapted.finish();
-      adapted.resetPaths();
+      adapted.adapter.finish();
+      adapted.adapter.resetPaths();
       return resultView(event);
     }, true)
     : resultView(result));
@@ -712,11 +730,11 @@ export function experimentalExecuteIncrementally(args: ExecutionArgs): PromiseOr
   const adapted = adapt(args, 'incremental');
   const { request } = adapted;
   return map(executeNativeIncrementally({ ...request, validate: false }), result => {
-    if (!('next' in result)) { adapted.finish(); return resultView(result); }
+    if (!('next' in result)) { adapted.adapter.finish(); return resultView(result); }
     return result.next().then(initial => ({
       initialResult: incrementalView(initial.value) as InitialIncrementalExecutionResult,
       subsequentResults: mapStream(result, item => {
-        if (!item.hasNext) adapted.finish();
+        if (!item.hasNext) adapted.adapter.finish();
         return incrementalView(item) as SubsequentIncrementalExecutionResult;
       }),
     }));
