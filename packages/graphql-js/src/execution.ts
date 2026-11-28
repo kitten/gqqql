@@ -1,11 +1,10 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { Kind, type Field as NativeField } from '@gqqql/ast';
+import { Kind, type Field as NativeField, type SelectionSet } from '@gqqql/ast';
 import type { Schema } from '@gqqql/schema';
 import {
   fieldFailure, execute as executeNative, executeIncrementally as executeNativeIncrementally, openSubscription, subscribe as subscribeNative,
   type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
-import { visit, VisitFlow } from '@gqqql/visitor';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
@@ -266,20 +265,26 @@ const infoAccessors = {
 };
 
 const introspectionDocuments = new WeakMap<NativeDocument, boolean>();
+
+function hasIntrospectionSelection(set: SelectionSet): boolean {
+  for (const selection of set.selections) {
+    if (selection.kind === Kind.FragmentSpread) continue;
+    if (selection.kind === Kind.Field && (selection.name === '__schema' || selection.name === '__type')) return true;
+    if (selection.selectionSet && hasIntrospectionSelection(selection.selectionSet)) return true;
+  }
+  return false;
+}
+
 function usesIntrospection(document: NativeDocument): boolean {
   const cached = introspectionDocuments.get(document);
   if (cached !== undefined) return cached;
   let found = false;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment) continue;
-    visit(definition.selectionSet, { enter(node) {
-      if (node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {
-        found = true;
-        return VisitFlow.Break;
-      }
-      return VisitFlow.Next;
-    } });
-    if (found) break;
+    if (hasIntrospectionSelection(definition.selectionSet)) {
+      found = true;
+      break;
+    }
   }
   introspectionDocuments.set(document, found);
   return found;

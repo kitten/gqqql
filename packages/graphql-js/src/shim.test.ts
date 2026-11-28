@@ -187,10 +187,12 @@ test('honors wrappers on introspection fields without intercepting meta-fields',
   const wrapper = vi.fn((...args: Parameters<typeof original>) => original(...args));
   field.resolve = wrapper;
   try {
-    expect(executeSync({ schema, document: parse('{ __schema { root: queryType { name } } }') }))
-      .toEqual({ data: { __schema: { root: { name: 'Query' } } } });
-    expect(wrapper).toHaveBeenCalledTimes(1);
-    expect(responsePathAsArray(wrapper.mock.calls[0][3].path)).toEqual(['__schema', 'root']);
+    const document = parse('{ ...Root } fragment Root on Query { ... on Query { meta: __schema { root: queryType { name } } } }');
+    for (let run = 0; run < 2; run++) {
+      expect(executeSync({ schema, document })).toEqual({ data: { meta: { root: { name: 'Query' } } } });
+    }
+    expect(wrapper).toHaveBeenCalledTimes(2);
+    expect(responsePathAsArray(wrapper.mock.calls[0][3].path)).toEqual(['meta', 'root']);
   } finally {
     field.resolve = original;
   }

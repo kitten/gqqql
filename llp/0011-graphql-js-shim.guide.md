@@ -120,6 +120,20 @@ Editable conversion retains the common shape traversal. Indexed layout
 iteration and reused list callbacks showed overlapping conversion results.
 [Measurements](../docs/support/performance-continuation.md#editable-shim-conversion).
 
+### Introspection routing
+
+The resolver routing check walks only selections on a document identity
+cache miss. It tests field names before descending into field and inline
+fragment selection sets. It scans operation and fragment definitions in
+document order, so fragment spreads need no resolution and cycles add no
+work. Aliases and directives do not affect this syntactic check. The
+check ends at the first matching field and caches either result.
+Performance motivates restricting the traversal to the only edges that
+can reach a matching field. This removes argument and directive traversal,
+path tracking and visitor dispatch from the check. Cold late introspection
+improved 46.2%. Warm shim cases had overlapping ranges.
+[Introspection scan measures](../docs/support/breadth-trial-measurements.md#shim-introspection-scan).
+
 ## Verification and completion
 
 Type tests show the shim's declarations accept code written against graphql's
