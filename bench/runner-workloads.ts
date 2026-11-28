@@ -22,12 +22,14 @@ const selectItems = async (_parent: unknown, args: Readonly<Record<string, unkno
 export const mediaType = 'application/graphql-response+json';
 const endpoint = 'http://localhost/graphql';
 const headers = { accept: mediaType };
-const getURL = endpoint + '?' + new URLSearchParams({ query: '{ greeting }' });
-const postBody = JSON.stringify({
+const getQuery = '{ greeting }';
+const getURL = endpoint + '?' + new URLSearchParams({ query: getQuery });
+const post = {
   query: 'query Items($limit: Int!) { results: items(limit: $limit) { id label } }',
   operationName: 'Items',
   variables: { limit: 2 },
-});
+};
+const postBody = JSON.stringify(post);
 
 export const workloads = [
   {
@@ -51,19 +53,38 @@ export const workloads = [
 
 type Handler = (request: Request) => Response | Promise<Response>;
 
-const shim = process.env.GQQQL_BENCH_SHIM === '1'
+const packedShim = process.env.GQQQL_BENCH_SHIM === '1';
+const explicitEngine = process.env.GQQQL_BENCH_ENGINE === undefined
+  ? packedShim
+  : process.env.GQQQL_BENCH_ENGINE === '1';
+const engine = explicitEngine
   ? (await import('@envelop/core')).useEngine(await import('graphql'))
   : undefined;
+const schema = createSchema({ typeDefs: sdl, resolvers: { Query: { greeting, items: selectItems } } });
 const yoga = createYoga({
-  schema: createSchema({ typeDefs: sdl, resolvers: { Query: { greeting, items: selectItems } } }),
+  schema,
   fetchAPI: { Request, Response, Headers, ReadableStream, TransformStream },
   logging: false,
-  ...(shim && { plugins: [shim] }),
+  ...(engine && { plugins: [engine] }),
 });
 
 export const handlers: { name: string; handle: Handler }[] = [
-  { name: shim ? 'Yoga + shim' : 'Yoga', handle: request => yoga.fetch(request) },
+  { name: packedShim ? 'Yoga + shim' : 'Yoga', handle: request => yoga.fetch(request) },
 ];
+
+export async function engineCases() {
+  const { execute, parse } = await import('graphql');
+  const getArgs = { schema, document: parse(getQuery) };
+  const postArgs = { schema, document: parse(post.query), operationName: post.operationName,
+    variableValues: post.variables };
+  const name = packedShim ? 'packed shim' : 'graphql-js';
+  return [
+    { workload: workloads[0].name, expected: workloads[0].expected,
+      cases: [{ name, asynchronous: false, run: () => execute(getArgs) }] },
+    { workload: workloads[1].name, expected: workloads[1].expected,
+      cases: [{ name, asynchronous: true, run: () => execute(postArgs) }] },
+  ];
+}
 
 if (process.env.GQQQL_BENCH_YOGA_ONLY !== '1') {
   const { createRunner } = await import('@gqqql/runner');

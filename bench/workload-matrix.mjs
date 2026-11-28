@@ -96,6 +96,21 @@ export async function* workloads(phase) {
     yield { phase: 'runner', workload: 'validation cache hit',
       cases: [{ name: 'gqqql runner', run: await warmValidationRequest(), asynchronous: true }] };
   }
+  if (phase === 'shim-engine') {
+    const { engineCases } = await import('./runner-workloads.ts');
+    for (const { workload, cases, expected } of await engineCases()) {
+      for (const { run, asynchronous } of cases) {
+        const result = run();
+        assert.equal(typeof result?.then === 'function', asynchronous);
+        assert.deepEqual(JSON.parse(JSON.stringify(await result)), expected);
+      }
+      yield { phase, workload, cases };
+    }
+  }
+  if (phase === 'shim-boundary') {
+    const { shimBoundaryCases } = await import('./shim-boundary-workloads.ts');
+    for (const fixture of shimBoundaryCases) yield { phase, ...fixture };
+  }
   if (phase === 'all' || phase === 'trusted') {
     const { trustedDocumentCases } = await import('./trusted-document-workload.ts');
     for (const fixture of trustedDocumentCases()) {
