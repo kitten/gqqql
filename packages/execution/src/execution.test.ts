@@ -128,6 +128,61 @@ it('keeps a reused selection in separate batches at different response depths', 
   });
 });
 
+it('keeps ordered own response keys on null-prototype records', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { items: [Item!]! } type Item { name: String! }'));
+  const result = await execute({
+    schema, document: parse('{ items { __proto__: name first: name } }'),
+    root: { items: [{ name: 'value' }] },
+  });
+  const data = result.data!;
+  const items = data.items as Record<string, unknown>[];
+  expect(Object.getPrototypeOf(data)).toBeNull();
+  expect(Object.getPrototypeOf(items[0])).toBeNull();
+  expect(Object.getOwnPropertyDescriptor(items[0], '__proto__')).toEqual({
+    value: 'value', writable: true, enumerable: true, configurable: true,
+  });
+  expect(JSON.stringify(result)).toBe('{"data":{"items":[{"__proto__":"value","first":"value"}]}}');
+});
+
+it('uses an array’s custom iterator and closes it when a required object item is null', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { items: [Item!] } type Item { id: ID! }'));
+  const items: ({ id: string } | null)[] = [{ id: 'ignored' }];
+  const trace: string[] = [];
+  items[Symbol.iterator] = function* (): Generator<{ id: string } | null, undefined> {
+    try {
+      yield { id: 'queued' };
+      yield null;
+      trace.push('next');
+      yield { id: 'unreachable' };
+    } finally {
+      trace.push('closed');
+    }
+    return undefined;
+  };
+  const resolve = vi.fn(() => 'dispatched');
+  expect(execute({
+    schema, document: parse('{ items { id } }'), root: { items }, plainResolvers: { 'Item.id': resolve },
+  })).toEqual({
+    data: { items: null },
+    errors: [{
+      message: 'Cannot return null for non-nullable field Query.items.',
+      path: ['items', 1], extensions: { coordinate: 'Query.items' },
+    }],
+  });
+  expect(trace).toEqual(['next', 'closed']);
+  expect(resolve).not.toHaveBeenCalled();
+});
+
+it('completes leaf arrays with thenables, sparse slots and indexed errors', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { values: [Int] }'));
+  const then = vi.fn((resolve: (value: number) => void) => resolve(2));
+  const values = [1, { then }, , 'invalid', lazy(() => [4], 'key')];
+  const result = await execute({ schema, document: parse('{ values }'), root: { values } });
+  expect(result.data).toEqual({ values: [1, 2, null, null, 4] });
+  expect(result.errors).toMatchObject([{ path: ['values', 3], extensions: { coordinate: 'Query.values' } }]);
+  expect(then).toHaveBeenCalledTimes(1);
+});
+
 it('dispatches sibling scopes and their concrete types in insertion order', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { items: [Entry] }

@@ -363,27 +363,28 @@ export class Engine<Context> {
   }
 
   private resolveField(field: FieldPlan, records: readonly Target[]): void {
-    const positions: Position[] = [];
-    const parents: unknown[] = [];
-    for (const record of records) {
-      if (!isAlive(record.position)) continue;
-      const key = field.responseKey;
-      record.data[key] = null;
-      positions.push(createPosition(record.position, key, !field.nullable, record.data));
-      parents.push(record.source);
-    }
-    if (!positions.length) return;
+    if (!records.some(record => isAlive(record.position))) return;
 
     let args = field.definition.arguments.length === 0 ? emptyArguments : this.argumentsCache.get(field);
     if (!args) this.argumentsCache.set(field, args = this.coercion.arguments(field));
     if (!args.ok) {
-      for (const position of positions) this.fail(position, field, args.error);
+      for (const record of records) {
+        if (isAlive(record.position)) this.fail(this.fieldPosition(field, record), field, args.error);
+      }
       return;
     }
 
     const coordinates = field.coordinate;
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
     if (batch) {
+      const positions: Position[] = [];
+      const parents: unknown[] = [];
+      for (const record of records) {
+        if (!isAlive(record.position)) continue;
+        positions.push(this.fieldPosition(field, record));
+        parents.push(record.source);
+      }
+      if (!positions.length) return;
       const signals: SignalScope[] = [];
       const access = this.resolverField(field, args.value, positions, signals);
       try {
@@ -414,7 +415,13 @@ export class Engine<Context> {
       return;
     }
 
-    this.resolvePerObject(field, positions, parents, args.value);
+    this.resolvePerObject(field, records, args.value);
+  }
+
+  private fieldPosition(field: FieldPlan, record: Target): Position {
+    const key = field.responseKey;
+    record.data[key] = null;
+    return createPosition(record.position, key, !field.nullable, record.data);
   }
 
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position, owned: SignalScope[]): ResolverField {
@@ -447,7 +454,7 @@ export class Engine<Context> {
   }
 
   private resolvePerObject(
-    field: FieldPlan, positions: readonly Position[], parents: readonly unknown[], valueArgs: Arguments,
+    field: FieldPlan, records: readonly Target[], valueArgs: Arguments,
   ): void {
     const coordinates = field.coordinate;
     const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
@@ -458,10 +465,10 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
-    for (let i = 0; i < positions.length; i++) {
-      const position = positions[i];
-      if (!isAlive(position)) continue;
-      const parent = parents[i];
+    for (const record of records) {
+      if (!isAlive(record.position)) continue;
+      const position = this.fieldPosition(field, record);
+      const parent = record.source;
       let signals: SignalScope[] | undefined;
       try {
         let value: unknown;
