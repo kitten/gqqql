@@ -56,10 +56,13 @@ export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, a
 export function createContext(schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments = false) {
   const fragments = new Map<string, Fragment>();
   let mixed = false;
+  let operations = 0;
   for (const definition of document.definitions) {
     if (definition.kind === Kind.Fragment) {
       if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
-    } else if (definition.kind !== Kind.Operation) {
+    } else if (definition.kind === Kind.Operation) {
+      operations++;
+    } else {
       mixed = true;
     }
   }
@@ -175,7 +178,7 @@ export function createContext(schema: Schema, document: RuleContext['document'],
       return Next;
     },
   };
-  return { context, enter, leave };
+  return { context, enter, leave, operations };
 }
 
 export function nullable(type: TypeRef): Exclude<TypeRef, { kind: typeof Kind.NonNullType }> {

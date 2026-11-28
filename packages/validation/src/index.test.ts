@@ -118,3 +118,24 @@ it('keeps routed default diagnostics in the composed visitor order', () => {
     expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
   }
 });
+
+it('preserves reference diagnostic order across operations sharing a cyclic fragment closure', () => {
+  const document = parse(
+    'query A($v: String) { value(arg: $a) ...Shared } ' +
+    'query B($v: String) { ...Shared } ' +
+    'fragment Shared on Query { value(arg: $v) ...Left ...Right } ' +
+    'fragment Left on Query { value(arg: $left) ...Tail } ' +
+    'fragment Right on Query { value(arg: $right) ...Tail } ' +
+    'fragment Tail on Query { value(arg: $tail) ...Shared }',
+  );
+  const rules = Object.values(specifiedRules);
+  const expected = validate(schema, document, { rules });
+  expect(expected.filter(error => error.message.includes('not defined by this operation')).map(error => error.message)).toEqual(
+    ['a', 'left', 'tail', 'right', 'left', 'tail', 'right']
+      .map(name => 'Variable $' + name + ' is not defined by this operation.'),
+  );
+  expect(validate(schema, document)).toEqual(expected);
+  for (let maxErrors = 1; maxErrors <= expected.length; maxErrors++) {
+    expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
+  }
+});

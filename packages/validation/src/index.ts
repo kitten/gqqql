@@ -146,7 +146,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   }
   const errors: ErrorRecord[] = [];
   const limit = {};
-  const { context, enter, leave } = createContext(schema, document, (message, coordinate) => {
+  const { context, enter, leave, operations } = createContext(schema, document, (message, coordinate) => {
     errors.push(Object.freeze({ message, ...(coordinate === undefined ? {} : { coordinate }) }));
     if (errors.length >= maxErrors) throw limit;
   }, fragmentArguments);
@@ -156,7 +156,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const rules = customRules ?? defaults.rules;
   try {
     const rulesInOrder = rules.map(rule => rule(context));
-    const references = recordReferences(context);
+    const references = recordReferences(context, customRules === undefined && !fragmentArguments && operations > 1);
     if (customRules) {
       if (references) rulesInOrder.unshift(references);
       visit(document, compose(enter, ...rulesInOrder, leave));

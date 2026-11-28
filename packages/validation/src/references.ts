@@ -28,7 +28,7 @@ function references(context: RuleContext) {
     }
     return found;
   }
-  function reachable(root: ExecutableDefinition): ReadonlySet<ExecutableDefinition> {
+  function closure(root: ExecutableDefinition): ReadonlySet<ExecutableDefinition> {
     const cached = closures.get(root);
     if (cached) return cached;
     const seen = new Set<ExecutableDefinition>();
@@ -47,15 +47,47 @@ function references(context: RuleContext) {
     closures.set(root, seen);
     return seen;
   }
+  function sharedFragment(operation: Operation): Fragment | undefined {
+    if (!graph.shareFragmentClosures) return undefined;
+    const spreads = facts.get(operation)?.spreads;
+    return spreads?.length === 1 ? context.fragments.get(spreads[0]) : undefined;
+  }
+  function reachable(operation: Operation): Iterable<ExecutableDefinition> {
+    const fragment = sharedFragment(operation);
+    return fragment ? withOperation(operation, closure(fragment)) : closure(operation);
+  }
+  function* withOperation(operation: Operation, fragments: ReadonlySet<ExecutableDefinition>) {
+    yield operation;
+    yield* fragments;
+  }
   function* usages(operation: Operation) {
     for (const definition of reachable(operation)) {
       yield* facts.get(definition)?.usages ?? [];
     }
   }
-  const relevantUsages = context.fragmentArguments ? function* (operation: Operation, includeLocal = false) {
-    for (const usage of usages(operation)) if (includeLocal || !usage.local) yield usage;
-  } : usages;
-  return { add, reachable, usages: relevantUsages, facts, hasUsages: false };
+  let fragmentUsages: Map<Fragment, readonly Usage[]> | undefined;
+  function sharedUsages(operation: Operation): Iterable<Usage> {
+    const fragment = sharedFragment(operation);
+    if (!fragment || facts.get(operation)?.usages.length) return usages(operation);
+    const cache = fragmentUsages ??= new Map();
+    let flattened = cache.get(fragment);
+    if (!flattened) {
+      const entries: Usage[] = [];
+      for (const definition of closure(fragment)) {
+        const uses = facts.get(definition)?.usages;
+        if (uses) for (const usage of uses) entries.push(usage);
+      }
+      cache.set(fragment, flattened = entries);
+    }
+    return flattened;
+  }
+  const relevantUsages: (operation: Operation, includeLocal?: boolean) => Iterable<Usage> = context.fragmentArguments
+    ? function* (operation, includeLocal = false) {
+      for (const usage of usages(operation)) if (includeLocal || !usage.local) yield usage;
+    }
+    : operation => graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
+  const graph = { add, reachable, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false };
+  return graph;
 }
 
 function analysis(context: RuleContext) {
@@ -67,9 +99,10 @@ function analysis(context: RuleContext) {
   return value;
 }
 
-export function recordReferences(context: RuleContext): Required<Pick<Visitor, 'enter'>> | undefined {
+export function recordReferences(context: RuleContext, shareFragmentClosures: boolean): Required<Pick<Visitor, 'enter'>> | undefined {
   const graph = analyses.get(context);
   if (!graph) return undefined;
+  graph.shareFragmentClosures = shareFragmentClosures;
   const enter: NonNullable<Visitor['enter']> = context.fragmentArguments
     ? node => {
       const definition = context.definition;
