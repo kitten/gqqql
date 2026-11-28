@@ -667,7 +667,7 @@ throughput change does not depend on an allocation reduction.
 
 ### Transfer matrix
 
-The cells map each technique to existing code, a transfer to test, or
+The cells map each technique to existing code, a measured transfer, or
 the stage property that removes its opportunity. Request-time trials use
 the scaled and original sweeps. Schema-time trials also measure build
 throughput and allocated bytes per schema with corresponding feature
@@ -676,11 +676,11 @@ profiles.
 | Technique | Parse | Validate | Plan | Argument prep | Execute | Complete | Serialize | Shim |
 |---|---|---|---|---|---|---|---|---|
 | Cursor | Lexer offset follows grammar | Cursor follows output type, frame reuse rejected | Resolved type on field plans | Coercer follows input type | Stable resolver views retain their position | Position follows each output slot | Native serializer walks constructed values | TypeInfo follows caller's visitor |
-| Breadth groups and waves | Preserve source order | Group hooks by kind inside one walk | Group by response key | Share a group's coerced arguments | Dispatch shallowest ready group, compare grouped tickets | Trial column completion | Trial repeated shapes and ordered keys | Adapt calls independently for resolver order |
+| Breadth groups and waves | Preserve source order | Group hooks by kind inside one walk | Group by response key | Share a group's coerced arguments | Dispatch shallowest ready group, settlement trials in LLP 0009 | Column elision gains did not survive the controls | Cached shape encoding lost on large catalogs | Adapt calls independently for resolver order |
 | Specialised walker | Grammar-specific selection reader | Default fast walk with scheduled rules | Direct selection collection | Compiled input slots | Dispatch by field plan | Dedicated list loops | Native JSON traversal baseline | Selection-only introspection scan |
-| Typed bitmaps | Grammar flags have a fixed domain | Dense merge-scope bitmap | Type membership candidate where schema IDs pay off | Presence checks require supplied key names | Group IDs depend on request scopes | Nullable boundaries must retain parents | Output fields need ordered string keys | Public AST and schema identities remain objects |
+| Typed bitmaps | Grammar flags have a fixed domain | Dense merge bitmap, wide abstract overlap uses schema membership sets | Dense spread visitation lost on cold pipelines | Presence checks require supplied key names | Group IDs depend on request scopes | Nullable boundaries must retain parents | Output fields need ordered string keys | Public AST and schema identities remain objects |
 | Cancellation indexing | Synchronous input | Synchronous input | Synchronous input | Synchronous input | Lazy index for pending tickets by ancestor | Skip ancestor scans until first failure | No pending work in ordinary JSON | Forward cancellation through native execution |
-| Once-per-plan work | Per-source lex and parse | Schema type transitions shared | Schema/document cache, trial prepared entry | Compile slots per template and scalar registry | Reuse plans across executions | Move type strategy upstream if it pays | Trial shape and key preparation | Cache native conversions and resolver routing |
+| Once-per-plan work | Per-source lex and parse | Schema type transitions shared, input index trials in LLP 0007 | Route applicable fragments once for each concrete schedule | Compile slots per template and scalar registry | Reuse plans across executions | Schema terminal lookup and leaf binder rejected | Precompiled key fragments lost on large lists | Cache native conversions and resolver routing |
 | Primitive fast path | Numeric kind dispatch | Skip irrelevant merging for unique direct fields | Know the named return type | Share the empty argument result | Synchronous resolver values skip settlement | Primitive leaves and list items | Whole-response stringify | Apply scalar adaptation at the boundary |
 
 Implementation anchors are the [selection parser](../packages/query-parser/src/index.ts),
