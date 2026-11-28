@@ -1,15 +1,16 @@
 import { Kind } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { execute, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
-import { outputType } from '@gqqql/schema';
+import { outputType, validateSchema } from '@gqqql/schema';
 import { parseDocument } from '@gqqql/schema-parser';
+import { validate } from '@gqqql/validation';
 import { fieldResolvers, schemaFor } from './schema-adapter.mjs';
 
 export const coerceCapabilities = Object.freeze([
   'coerce', 'absent-vs-null', 'unvalidated', 'nested-fields', 'subscription-source', 'request-extensions',
 ]);
 
-export async function coerceAnswer({ schema: sdl, document: source, variables, operationName, subscribe: behavior, extensions }) {
+export async function coerceAnswer({ schema: sdl, document: source, variables, operationName, subscribe: behavior, extensions }, runtime) {
   const calls = [];
   const sourceCalls = [];
   let document;
@@ -51,9 +52,14 @@ export async function coerceAnswer({ schema: sdl, document: source, variables, o
     if (!isRequestProblem(error)) throw error;
   }
 
+  // The kit also deliberately submits unvalidated input. Registration
+  // rejects those documents, so keep those vectors on the unvalidated lane.
+  const registered = runtime && validateSchema(schema).length === 0 &&
+    document.definitions.some(definition => definition.kind === Kind.Operation) &&
+    validate(schema, document).length === 0;
   let response;
   if (operation?.operation === 'subscription') {
-    const stream = await subscribe(request);
+    const stream = await (registered ? runtime.subscribe(request, source, { variables, extensions }) : subscribe(request));
     if (Symbol.asyncIterator in stream) {
       try {
         const first = await stream.next();
@@ -66,7 +72,7 @@ export async function coerceAnswer({ schema: sdl, document: source, variables, o
       response = stream;
     }
   } else {
-    response = await execute(request);
+    response = await (registered ? runtime.execute(request, source, { variables, extensions }) : execute(request));
   }
   return { response, calls, sourceCalls };
 }

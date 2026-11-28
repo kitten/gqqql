@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "trusted": "pnpm --filter '@gqqql/runner...' --filter '@gqqql/schema-parser...' run build && node kit.mjs --trusted",
     "kit": "pnpm --filter '@gqqql/execution...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
     "specs": "node specs.mjs"
   },
@@ -13,6 +14,7 @@
     "@gqqql/execution": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
     "@gqqql/response": "workspace:*",
+    "@gqqql/runner": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",

@@ -78,8 +78,9 @@ class Execution {
   ended = false;
   controller = new AbortController();
 
-  constructor(message, send) {
+  constructor(message, send, runtime) {
     this.message = message;
+    this.runtime = runtime;
     this.send = send;
     this.schema = schemaFor(message.schema);
     if (!documents.has(message.document)) documents.set(message.document, parse(message.document));
@@ -147,7 +148,7 @@ class Execution {
 
     if (operationType !== 'subscription') {
       try {
-        this.emit('response', { response: await execute(request) });
+        this.emit('response', { response: await (this.runtime ? this.runtime.execute(request, this.message.document) : execute(request)) });
       } catch (error) {
         this.emit('no-response', { message: errorMessage(error) });
       }
@@ -156,10 +157,8 @@ class Execution {
 
     this.source = stream ? controlledSource(() => this.emit('source-cancelled')) :
       (async function* () { yield { token: event }; })();
-    const result = await subscribe({
-      ...request,
-      subscribeResolvers: fieldResolvers(this.schema, () => this.source),
-    });
+    const subscription = { ...request, subscribeResolvers: fieldResolvers(this.schema, () => this.source) };
+    const result = await (this.runtime ? this.runtime.subscribe(subscription, this.message.document) : subscribe(subscription));
     if (!(Symbol.asyncIterator in result)) {
       this.emit('response', { response: result });
       return;
@@ -183,14 +182,14 @@ class Execution {
   }
 }
 
-export function executionActor(send) {
+export function executionActor(send, runtime) {
   const runs = new Map();
   return async message => {
     const { id, type } = message;
     let run = runs.get(id);
     if (type === 'execute') {
       if (run) throw new Error('Duplicate execution ' + id + '.');
-      run = new Execution(message, send);
+      run = new Execution(message, send, runtime);
       runs.set(id, run);
       void run.run().catch(error => run.emit('error', { message: errorMessage(error) }));
     } else {

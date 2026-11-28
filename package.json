@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "verify:trusted": "pnpm --filter ./verification run trusted",
     "check": "tsc",
     "test": "vitest run --passWithNoTests",
     "test:types": "vitest run --typecheck.only --passWithNoTests",

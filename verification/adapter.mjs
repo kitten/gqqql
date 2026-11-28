@@ -13,7 +13,7 @@ import { coordinateAnswer, introspectionAnswer, parseSDL, schemaAnswer, schemaFo
 
 export const capabilities = Object.freeze(['parse', 'parse-sdl', 'coordinate', 'schema', 'schema-extensions', 'introspect', 'custom-directives', 'validate', 'custom-scalar-literals', ...coerceCapabilities, ...executionCapabilities]);
 
-export function answer(request, binding = executable) {
+export function answer(request, binding = executable, { runtime, introspect = introspectionAnswer } = {}) {
   const { id, type, source, grammar } = request;
   try {
     switch (type) {
@@ -30,11 +30,16 @@ export function answer(request, binding = executable) {
         return { type: 'result', id, valid: errors.length === 0, errors: errors.map(formatError) };
       }
       case 'coerce':
-        return coerceAnswer(request).then(
+        return coerceAnswer(request, runtime).then(
           fields => ({ type: 'result', id, ...fields }),
           error => ({ type: 'error', id, message: errorMessage(error) }),
         );
-      case 'introspect': return { type: 'result', id, response: introspectionAnswer(request) };
+      case 'introspect':
+        if (introspect === introspectionAnswer) return { type: 'result', id, response: introspect(request) };
+        return Promise.resolve(introspect(request)).then(
+          response => ({ type: 'result', id, response }),
+          error => ({ type: 'error', id, message: errorMessage(error) }),
+        );
       default: throw new TypeError('Unexpected kit request.');
     }
   } catch (error) {
@@ -42,11 +47,11 @@ export function answer(request, binding = executable) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export async function runAdapter({ runtime, introspect = introspectionAnswer } = {}) {
   const send = message => process.stdout.write(stringifyLine(message));
   send({ type: 'hello', protocol: 1, name: 'gqqql', capabilities });
 
-  const act = executionActor(send);
+  const act = executionActor(send, runtime);
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   try {
     for await (const line of input) {
@@ -61,7 +66,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           send({ type: 'error', id: request.id, message: errorMessage(error) });
         }
       } else {
-        send(await answer(request));
+        send(await answer(request, executable, { runtime, introspect }));
       }
     }
   } catch (error) {
@@ -71,3 +76,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   }
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await runAdapter();

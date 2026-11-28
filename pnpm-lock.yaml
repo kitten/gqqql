@@ -516,6 +516,9 @@ importers:
       '@gqqql/response':
         specifier: workspace:*
         version: link:../packages/response
+      '@gqqql/runner':
+        specifier: workspace:*
+        version: link:../packages/runner
       '@gqqql/schema':
         specifier: workspace:*
         version: link:../packages/schema
