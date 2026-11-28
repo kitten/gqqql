@@ -62,6 +62,12 @@ no incremental directives. It inlines annotated documents under an
 enabled profile. Explicit staging and enabled runner inline delivery
 retain the async-list behaviour in LLP 0010.
 
+Runtime schema binding distinguishes an unbound schema from an already
+bound schema and checks profile equality across ESM and CommonJS copies.
+The copies can have equivalent profile values with distinct identities.
+SDL and extension inputs accept either text or schema documents, so the
+runtime selects their entry by the input variant.
+
 ## Fragment argument semantics
 
 Use graphql-spec #1081 at `dfd847524d25b27c210186e10c58a08977f856eb` and

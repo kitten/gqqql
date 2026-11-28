@@ -132,6 +132,23 @@ A plugin system, routing beyond the GraphQL endpoint, federation, and
 graphql-js compatibility. Hosts that need graphql-js plugins use yoga with
 the shim.
 
+## Runtime checks at transport boundaries
+
+Decode POST JSON into an unknown value and narrow the document key,
+operation name, variables and extensions before forming request parameters.
+On GET and HEAD, the URL search API supplies string or null values and
+the JSON decoder already checks the object parameters. Construct the same
+internal request parameters directly from those results.
+
+Keep the distinction between absent and empty search values, the trusted
+identifier registry and query-text prohibition, and the Fetch and Node URL
+and body variants. The Node adapter selects the transport protocol from
+a public handler and a Fetch response can supply a reader instead of a native
+iterator. Body consumption, iterator completion, cancellation and network
+errors are runtime states. The HTTP and WebSocket adapters also distinguish
+execution results, streams and missing initial payloads when selecting
+status, framing and cleanup. Correctness decides those guards.
+
 ## Verification and completion
 
 - The [HTTP checklist](../docs/support/http-spec-sections.md#endpoint-conformance-checklist)

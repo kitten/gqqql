@@ -55,8 +55,9 @@ export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrement
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
+type CloseableIterator<T> = AsyncIterableIterator<T> & { return(): Promise<typeof done> };
 
-function interruptibleSource<T>(source: AsyncIterable<T>): AsyncIterableIterator<T> {
+function interruptibleSource<T>(source: AsyncIterable<T>): CloseableIterator<T> {
   const input = source[Symbol.asyncIterator]();
   let closed = false;
   let cancelRead: (() => void) | undefined;
@@ -93,7 +94,7 @@ function interruptibleSource<T>(source: AsyncIterable<T>): AsyncIterableIterator
 
 function interruptibleChunks<T>(
   source: AsyncIterable<T>,
-  encode: (values: AsyncIterable<T>) => AsyncIterableIterator<Chunk>,
+  encode: (values: AsyncIterable<T>) => AsyncGenerator<Chunk, void, unknown>,
 ): AsyncIterableIterator<Chunk> {
   const input = interruptibleSource(source);
   const output = encode(input);
@@ -107,7 +108,7 @@ function interruptibleChunks<T>(
     },
     async return() {
       stopped = true;
-      await Promise.all([input.return?.(), output.return?.()]);
+      await Promise.all([input.return(), output.return()]);
       return done;
     },
   };
@@ -122,7 +123,7 @@ export function encodeMultipart(
 
 async function* multipart(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary: string,
-): AsyncIterableIterator<Chunk> {
+): AsyncGenerator<Chunk, void, unknown> {
   if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) ||
     boundary.endsWith(' ')) {
     throw new TypeError('Invalid multipart boundary');
@@ -164,7 +165,7 @@ export function encodeEventStream(
           const value = (encoder ??= new TextEncoder()).encode(`data: ${JSON.stringify(result.value)}\n\n`);
           return stopped ? done : { value, done: false } as const;
         } catch (error) {
-          await input.return?.().catch(() => undefined);
+          await input.return().catch(() => undefined);
           throw error;
         }
       });
@@ -173,7 +174,7 @@ export function encodeEventStream(
     },
     async return() {
       stopped = true;
-      await input.return?.();
+      await input.return();
       return done;
     },
   };

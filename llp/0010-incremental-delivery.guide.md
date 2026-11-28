@@ -124,6 +124,11 @@ non-negative initial count, stage eligibility, iterator exhaustion and
 position liveness govern which items can be published. Cancellation and
 boundary invalidation also apply after an asynchronous read.
 
+The response encoders hold their own closeable iterator and multipart
+generator, so their close paths call `return()` directly. Caller-supplied
+async iterables may omit that method. Stream completion and cancellation
+remain separate states even when the wrapper always has a close method.
+
 ## Verification and completion
 
 - `pnpm run verify:specs` checks the mixed-delivery model and isolated

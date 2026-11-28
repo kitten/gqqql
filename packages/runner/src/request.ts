@@ -39,19 +39,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function assertParameters(value: unknown, trusted: boolean): RequestParameters {
-  if (!isObject(value) ||
-      (trusted
-        ? Object.hasOwn(value, 'query') || typeof value.documentId !== 'string' || !value.documentId
-        : typeof value.query !== 'string') ||
-      (value.operationName != null && typeof value.operationName !== 'string') ||
-      (value.variables != null && !isObject(value.variables)) ||
-      (value.extensions != null && !isObject(value.extensions))) {
+  if (!isObject(value)) throw new HTTPRequestError(422, 'Invalid GraphQL request parameters.');
+  const documentKey = trusted ? value.documentId : value.query;
+  const { operationName, variables, extensions } = value;
+  if (typeof documentKey !== 'string' || (trusted && (!documentKey || Object.hasOwn(value, 'query'))) ||
+      (operationName != null && typeof operationName !== 'string') ||
+      (variables != null && !isObject(variables)) ||
+      (extensions != null && !isObject(extensions))) {
     throw new HTTPRequestError(422, 'Invalid GraphQL request parameters.');
   }
   return {
-    documentKey: (trusted ? value.documentId : value.query) as string,
-    operationName: value.operationName ?? undefined,
-    variables: value.variables ?? undefined,
+    documentKey,
+    operationName: operationName ?? undefined,
+    variables: variables ?? undefined,
   };
 }
 
@@ -75,12 +75,14 @@ export async function readParameters(request: RunnerRequest, trusted = false): P
     if (trusted && (search.has('query') || search.getAll('documentId').length !== 1)) {
       throw new HTTPRequestError(422, 'Expected one documentId and no query.');
     }
-    return assertParameters({
-      ...(trusted ? { documentId: search.get('documentId') } : { query: search.get('query') }),
-      operationName: search.get('operationName') || undefined,
-      variables: getObject(search, 'variables'),
-      extensions: getObject(search, 'extensions'),
-    }, trusted);
+    const documentKey = search.get(trusted ? 'documentId' : 'query');
+    const operationName = search.get('operationName') || undefined;
+    const variables = getObject(search, 'variables');
+    getObject(search, 'extensions');
+    if (documentKey === null || (trusted && !documentKey)) {
+      throw new HTTPRequestError(422, 'Invalid GraphQL request parameters.');
+    }
+    return { documentKey, operationName, variables };
   }
 
   const encoding = request.headers.get('Content-Encoding');
