@@ -656,6 +656,113 @@ positions for errors and cancellation. The result is a measured floor
 for this routing approach. The fixture uses the same response bytes
 for all modes.
 
+## Native dispatch and completion through Mercurius
+
+Measure the isolated changes in LLP 0009 and the selected combination
+with built packages on an Apple M3 Ultra and Node 22.23.5. Use the same
+Mercurius harness and byte preflights as the preceding round. Run fresh
+stock `jit: 0` and `jit: 1`, the prior and current native diagnostic,
+and the packed shim. Reverse the sequence for the second lap. Measure
+the eight original, twelve scaled and four async GraphQL.js 17 pipeline
+comparisons in separate built processes in the same session. Each
+direct process supplies three 320 ms laps.
+
+### Mercurius end-to-end results
+
+Values are median requests per second with the range of the two serial
+runs. Each process used 64 connections, five seconds of warmup, and ten
+seconds of measurement. The native diagnostic uses the same Mercurius
+HTTP route with execution adaptation bypassed. The packed shim runs
+the ordinary consumer path.
+
+| Workload | Prior native | Current native | Packed shim | Stock `jit: 0` | Stock `jit: 1` |
+|---|---:|---:|---:|---:|---:|
+| Hello | 63,671 (63,184–64,157) | 66,921 (66,058–67,785) | 54,132 (54,102–54,163) | 44,663 (43,990–45,337) | 71,881 (71,834–71,927) |
+| Wide list | 6,153 (6,121–6,186) | 6,857 (6,790–6,924) | 6,000 (5,981–6,018) | 3,035 (3,033–3,037) | 9,733 (9,731–9,736) |
+| Wide list with variables | 6,068 (6,063–6,073) | 6,779 (6,735–6,824) | 5,923 (5,915–5,932) | 3,027 (3,026–3,028) | 9,502 (9,291–9,712) |
+| Unique documents | — | — | 4,997 (4,967–5,027) | 2,486 (2,479–2,494) | 2,463 (2,456–2,470) |
+
+Native throughput rose 5.1%, 11.4%, and 11.7% on the three cached
+queries. The remaining native gaps to JIT are 6.9%, 29.6%, and 28.7%.
+The packed shim trails JIT by 24.7%, 38.4%, and 37.7%. Its wide p99
+was 17–19 ms without variables and 20 ms with variables, from 40 ms
+for both stock interpreter cases. The JIT compiled each cached query
+once and compiled zero unique documents. Response hashes matched
+across configurations for each workload.
+
+### Remaining execution cost
+
+In fresh native worker profiles, `mergeGroups` fell out of the hot
+sites for `hello`. Engine construction accounts for 2.9% of active
+samples, and the top sites are socket writes (15.6%), Node's next-tick
+queue (11.5%), and HTTP JSON decoding (6.1%). The native diagnostic
+still constructs a request engine and performs generic field completion
+for a single field. The difference between it and the packed path also
+includes shim setup for the ordinary request.
+
+On the wide query, the named position creation and write sites fell
+from 22.0% to 5.7% of active sampled CPU. The primitive property loop
+and generic per-object dispatch together account for 29.1%. Concrete
+object and object-array completion account for 25.8%. Shares describe
+the remaining sample distribution, which also depends on V8 inlining.
+A separate warm flat 1,000 default-property probe cut sampled JavaScript
+heap allocation from 492,916 to 328,177 bytes per operation (33.4%).
+The stock JIT profile assigns 37.6% to three generated object and list
+handlers. Those handlers know the response structure when they run.
+Native dispatch still traverses the lists, completes objects and
+coerces values while retaining positions where errors or cancellation
+can observe them. The retained paths reduce the measured floor while
+preserving those guarantees. LLP 0009 records the broader dispatch and
+scalar trials that did not improve the mixed workload.
+
+### Direct GraphQL.js 17 comparison
+
+The mixed pipeline sweep timed parse, validate, execute and serialize
+after exact-byte preflights. All 24 original, scaled and async comparisons
+were rerun. The table gives median ops/s and observed ranges for the
+targeted gains and the controls that warranted a longer repeat. The
+repeat ran two processes per version in ABBA order, with three 650 ms
+laps per process.
+
+| Pipeline fixture | Prior gqqql | Current gqqql | Current GraphQL.js 17 |
+|---|---:|---:|---:|
+| Flat 1 | 99,725 (93,999–117,559) | 119,866 (108,559–121,364) | 16,793 (16,156–17,537) |
+| Catalog 72×48 | 531 (517–553) | 586 (559–613) | 264 (258–272) |
+| Scaled catalog 144×96 | 141.5 (138.9–151.8) | 156.1 (138.1–162.5) | 67.6 (64.4–71.1) |
+| Flat 1,000, repeat | 2,756 (2,321–2,806) | 2,793 (2,767–2,806) | 2,325 (2,277–2,416) |
+| Nested arrays, repeat | 3,279 (2,898–3,335) | 3,269 (3,079–3,305) | 2,612 (2,579–2,622) |
+| Scaled catalog 192×1, repeat | 939 (923–964) | 962 (923–976) | 546 (541–561) |
+| Flat 50,000, repeat | 48.66 (48.33–49.05) | 48.24 (47.91–49.31) | 47.88 (47.55–48.11) |
+
+No negative result separated from its native baseline range. The
+repeat of flat 1,000 and nested arrays did not reproduce the 3–4%
+median losses from the broad sweep. Flat 50,000 remained around
+parity with GraphQL.js 17. Its gqqql median was flat in the broad
+sweep and 0.9% lower in the repeat, with overlapping ranges. The
+relative movement in that fixture includes a faster reference
+process. The all-off, default, and all-on warm 250-row fixtures
+improved 28.9–29.9%. Cold 250-row pipelines gained 13.5–15.1%.
+Async stream consumption and pending subscription cancellation had
+overlapping before and after ranges.
+
+### All-off eligibility guards
+
+The branch-removal diagnostic uses the same combined source with only
+the new delivery and signal eligibility tests removed. Both builds
+execute the two cached fixture documents with all three user-facing
+features off. Each build has two processes with three 850 ms laps,
+with execution timed after byte preflight.
+
+| Native fixture | Guarded ops/s | Eligibility tests removed ops/s |
+|---|---:|---:|
+| Hello | 3,872,834 (3,843,372–3,961,921) | 3,829,879 (3,749,036–3,977,981) |
+| Wide | 13,853 (13,262–14,071) | 13,554 (13,229–13,962) |
+
+The ranges overlap. The guarded build shows no observed cost on either
+all-off fixture. The branch-removal build serves as a diagnostic for
+ordinary execution. Active delivery and cancellation retain their
+eligibility checks.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of
