@@ -13,6 +13,7 @@ const negativeControls = {
   validate: 15, coerce: 38540, execution: 88,
 };
 const allowedFailures = new Set(['errorLocationsPresent', 'errorLocationsAccurate']);
+const fragmentLocationWarning = 'with fragment arguments, errorLocationsPresent: execution errors raised at a field have no locations';
 const untested = {
   schema: ['directiveLocationsDefined', 'schemaExtensionDefined'],
   introspect: ['deprecationReasonOmitted', 'builtinEdition'],
@@ -93,6 +94,7 @@ function coversExecution(report, checks) {
   const byId = new Map(fixtures.map(fixture => [fixture?.id, fixture]));
   let submitted = 0;
   let fragmentCases = 0;
+  let fragmentWarnings = 0;
   for (const { id, requires } of executionFixtures) {
     const fixture = byId.get(id);
     if (!fixture || !Number.isSafeInteger(fixture.cases) || !Number.isSafeInteger(fixture.failing) ||
@@ -102,15 +104,20 @@ function coversExecution(report, checks) {
           fixture.reason !== 'needs error-propagation-off') return false;
     } else if (fixture.cases <= provenance.random ||
         fixture.status !== (fixture.failing ? 'fail' : 'pass') ||
-        Boolean(fixture.failing) !== report.findings.some(finding => finding.fixtures?.[id] > 0)) return false;
+        Boolean(fixture.failing) !== report.findings.some(finding =>
+          !finding.checks.includes('fragmentArguments') && finding.fixtures?.[id] > 0)) return false;
     submitted += fixture.cases;
     if (requires?.includes('fragment-arguments')) {
-      if (fixture.failing !== 0 || fixture.informational !== 0) return false;
+      const warnings = report.findings.filter(finding => finding.checks.includes('fragmentArguments'))
+        .reduce((count, finding) => count + (finding.fixtures?.[id] ?? 0), 0);
+      if (fixture.failing !== 0 || !Number.isSafeInteger(warnings) ||
+          warnings < 0 || warnings > fixture.cases || fixture.informational !== warnings) return false;
       fragmentCases += fixture.cases;
+      fragmentWarnings += warnings;
     }
   }
   const fragmentArguments = checks.get('fragmentArguments');
-  return fragmentCases > 0 && fragmentArguments?.status === 'pass' && fragmentArguments.cases === fragmentCases &&
+  return fragmentCases > 0 && fragmentArguments.cases === fragmentCases && fragmentArguments.failing === fragmentWarnings &&
     submitted === report.cases.submitted && coversStreams(checks);
 }
 
@@ -118,7 +125,8 @@ function acceptsCheck(area, check, level) {
   if (!check || (level !== undefined && check.level !== level) || !Number.isSafeInteger(check.cases) || check.cases < 0 ||
       !Number.isSafeInteger(check.failing) || check.failing < 0 || check.failing > check.cases) return false;
   if (check.status === 'fail') {
-    return check.failing > 0 && area === 'execution' && level === 'SHOULD' && allowedFailures.has(check.id);
+    return check.failing > 0 && area === 'execution' &&
+      (level === 'SHOULD' && allowedFailures.has(check.id) || level === 'INFO' && check.id === 'fragmentArguments');
   }
   if (check.failing) return false;
   if (check.status === 'untested') return check.cases === 0 && untested[area]?.includes(check.id);
@@ -147,8 +155,13 @@ export function acceptsKitReport(area, status, report) {
   const failures = report.checks.filter(check => check.status === 'fail');
   if (report.findings.some(finding => finding?.kind === 'crash' || !Array.isArray(finding?.checks) ||
       !finding.checks.length || finding.checks.some(id => checks.get(id)?.status !== 'fail'))) return false;
+  const proposalFindings = report.findings.filter(finding => finding.checks.includes('fragmentArguments'));
+  if (proposalFindings.length > 1 || proposalFindings.some(finding =>
+    finding.checks.length !== 1 || finding.summary !== fragmentLocationWarning ||
+    finding.cases !== checks.get('fragmentArguments').failing)) return false;
   if (failures.some(check => !report.findings.some(finding => finding.checks.includes(check.id)))) return false;
 
   if (area === 'execution' ? !coversExecution(report, checks) : !coversVectors(area, report, checks)) return false;
-  return failures.length ? status === 1 && report.ok === false : status === 0 && report.ok === true;
+  return failures.some(check => check.level !== 'INFO')
+    ? status === 1 && report.ok === false : status === 0 && report.ok === true;
 }

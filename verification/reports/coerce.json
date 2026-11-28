@@ -11,6 +11,7 @@
     "custom-scalar-results",
     "deferred-items",
     "execution",
+    "fragment-arguments",
     "idle",
     "introspect",
     "invalid-results",

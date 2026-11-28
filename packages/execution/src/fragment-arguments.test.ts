@@ -1,4 +1,4 @@
-import { resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
 import { parseWithFragmentArguments as parse } from '@gqqql/query-parser';
 import { profileSchemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -12,7 +12,7 @@ const schema = profileSchemaFromSDL(parseSchema(`
   type Mutation { item: Item, other: String }
   type Subscription { item(n: Int): Item }
   type Item { echo(n: Int = 9): Int, token(value: Token): String }
-`), resolveFeatures({ fragmentArguments: true, incrementalDelivery: true }));
+`), resolveFeatures({ [fragmentArgumentsOption]: true, incrementalDelivery: true }));
 
 it('collects each merged field detail with its own variables and spread visits', async () => {
   const item = vi.fn((_source: unknown, _args: Arguments) => ({}));

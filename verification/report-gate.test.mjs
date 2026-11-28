@@ -67,6 +67,13 @@ it('requires the pinned execution fixture identities and outcome coverage', () =
   expect(acceptsKitReport('execution', 1, report)).toBe(false);
 });
 
+it('rejects a proposal response mismatch graded as informational', () => {
+  const report = readReport('execution');
+  const finding = report.findings.find(item => item.checks.includes('fragmentArguments'));
+  finding.summary = 'with fragment arguments, breaks DataMatches';
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+});
+
 it('requires conclusive serial mutation and subscription scenario evidence', () => {
   const report = readReport('execution');
   const serial = report.checks.find(check => check.id === 'calledSerially');

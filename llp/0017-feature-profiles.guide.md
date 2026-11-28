@@ -9,7 +9,9 @@
 
 Centralise feature control, implement fragment arguments, make OneOf input
 objects optional, and migrate incremental delivery. Phil approved the public
-names in Q42. Source inputs are in the [RFC and prior art notes](../docs/support/references/feature-profiles.md).
+names in Q42. The pinned fragment-argument milestone provisionally uses
+`experimentalFragmentArguments` in place of Q42's original key, pending
+Phil's confirmation. Source inputs are in the [RFC and prior art notes](../docs/support/references/feature-profiles.md).
 
 ## Control surface (Q42)
 
@@ -23,7 +25,7 @@ only at a construction boundary. They do not expose separate feature knobs.
 
 | Key | Default | Disabled behavior |
 |---|---|---|
-| `fragmentArguments` | Off | The parser rejects fragment declarations and spreads that use the extension. Validation or planning rejects equivalent externally supplied ASTs, including when execution skips ordinary validation. |
+| `experimentalFragmentArguments` (provisional) | Off | The parser rejects fragment declarations and spreads that use the extension. Validation or planning rejects equivalent externally supplied ASTs, including when execution skips ordinary validation. |
 | `oneOf` | On | No built-in `@oneOf`, OneOf schema semantics, coercion or introspection field. Reject declarations and applications of the reserved directive name and imports explicitly marked OneOf. |
 | `incrementalDelivery` | Off | No `@defer` or `@stream` schema directives or staged execution. An incompatible transport request cannot enable the feature. Ordinary subscription SSE remains available. |
 
@@ -62,9 +64,10 @@ retain the async-list behaviour in LLP 0010.
 
 ## Fragment argument semantics
 
-Use the successor draft of the original RFC, #1081, at revision
-`c7a6b837e9164e4ee504f323db283882d255174e` for the initial implementation.
-Record later spec movement before changing behavior.
+Use graphql-spec #1081 at `dfd847524d25b27c210186e10c58a08977f856eb` and
+graphql-tla PR 9 at `0b85aa11c6661816b15dfc36581019f5ea848801`.
+Record later spec movement before changing behavior. Correctness against
+this reading takes precedence over matching GraphQL.js 17.1.
 A spread evaluates inputs in the caller scope. The callee sees its own
 declared fragment variables and operation variables, with local
 declarations shadowing operation variables. Caller's other locals do not
@@ -80,14 +83,24 @@ with different enclosing scopes. Do not treat a shared AST field node
 as a unique argument-cache entry when its bindings differ. Preserve
 field order, null propagation and incremental behavior. Argument coercion
 failures raised during selection collection use the parent response
-position, or null root data and a pathless error during root collection.
+position. A query or mutation root collection failure returns null data
+and a pathless error before any root resolver runs. A subscription root
+collection failure is a request error before its source is opened.
 
 The fragment argument collector is selected for documents that contain
 fragment inputs. It keeps bindings on request-local selection scopes and
 does not change the public resolver metadata or AST. The merger assigns
 synthetic variable names to distinct lexical instances, then uses the
 same field comparisons as for ordinary documents. A separate spread check
-compares the binding identities even for mutually exclusive types.
+compares the binding identities across merged child selection sets,
+including mutually exclusive types. Each collected field detail has its
+own visited-fragment set because it may carry different bindings.
+An operation's variables count only references in that operation and the
+fragments it reaches. Directives on fragment variable definitions use
+the `VARIABLE_DEFINITION` location. Directives on the fragment definition
+do not make its local variables used. A spread argument position may use
+its own definition's default for variable compatibility, but nested
+input positions use their own defaults.
 Correctness decides where the draft makes binding identity observable.
 
 ## Performance and completion
