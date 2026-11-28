@@ -28,7 +28,7 @@ passes.
 
 The pinned kit has no `@defer` or `@stream` operation protocol.
 The incremental model bridge runs the upstream properties directly with
-`pnpm exec node packages/execution/tla/check-incremental.mjs`.
+`pnpm run verify:specs Incremental`.
 
 Syntax rejections and missing coordinate containers are normal results.
 Unexpected exceptions and malformed responses fail the run. The kit report

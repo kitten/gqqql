@@ -85,7 +85,7 @@ emitted data stays intact. Stream patches include the item index in
 - `pnpm run verify:specs` checks the mixed-delivery model and isolated
   mutants for nested and multiple deferred fragments and streams under
   nulled parents. See the [model bounds](../packages/execution/tla/README.md).
-- `pnpm exec node packages/execution/tla/check-incremental.mjs` checks the
+- `pnpm run verify:specs Incremental` checks the
   pinned graphql-tla defer and stream properties directly. The pinned kit
   has no incremental operation protocol.
 - `pnpm run test` checks runtime demand, payloads, errors and cancellation,

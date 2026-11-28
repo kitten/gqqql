@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs';
+
+export default oracle => ({
+  'BreadthConformance.tla': {
+    imports: ['Fixtures', 'GraphQLResponse', 'Reference'],
+    scenarios: Object.fromEntries(
+      [...readFileSync(new URL('Fixtures.tla', oracle), 'utf8').matchAll(/^  (\w+) \|-> \[$/gm)]
+        .map(([, name]) => [name, `CONSTANT FixtureName = "${name}"`]),
+    ),
+  },
+  'IncrementalDefer.tla': {
+    imports: ['Defer'],
+    scenarios: { defer: 'CONSTANTS Scenario = "defer" NonNullItems = TRUE' },
+  },
+  'IncrementalStream.tla': {
+    imports: ['Stream'],
+    scenarios: {
+      nonNull: 'CONSTANTS Scenario = "stream" NonNullItems = TRUE',
+      nullable: 'CONSTANTS Scenario = "stream" NonNullItems = FALSE',
+    },
+  },
+});

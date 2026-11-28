@@ -37,21 +37,12 @@ values, microtask timing, loader internals, a single-parent fast path, and
 runtime equivalence are outside the model.
 
 The scheduler and both drivers are hand-written TLA+ so the bridge can use
-upstream operators and the shared scheduler directly. Run both checks from
-the repository root with the frozen dependencies installed:
-
-```sh
-pnpm run verify:specs
-pnpm exec node packages/execution/tla/check-breadth.mjs
-```
-
-The second command stages symlinks to the installed oracle modules in a
-temporary directory. Optional fixture names restrict baseline checks. The
-bridge always checks the two scheduler mutants on `lists` and an omitted
-response error on `leaves`. Each mutant must fail its individual property
-and pass with the other properties enabled. With tla-ts 0.0.10, the 27
-fixture runs visited 13,225 distinct states in total, with 3,647 for `lists`,
-the largest run.
+upstream operators and the shared scheduler directly. Run
+`pnpm run verify:specs Breadth` with the frozen dependencies installed.
+The runner stages the installed oracle modules in a temporary directory.
+It checks both scheduler mutants on `lists`, premature mutation dispatch
+on `mutationRoot`, and omitted response errors on `leaves`. Each mutant
+must fail its individual property and pass with the other properties enabled.
 
 ## Cancellation and iterator return
 
@@ -115,18 +106,11 @@ cancellation and cleanup of a source acquired during an initial stage.
 Initial list exhaustion, initial null propagation and later source errors
 are separate outcomes.
 
-From the repository root with frozen dependencies installed:
-
-```sh
-pnpm run verify:specs Incremental
-pnpm exec node packages/execution/tla/check-incremental.mjs
-```
-
-The first command runs the mixed model and its isolated mutants through
-the regular spec gate. The second stages the installed
-`@0no-co/graphql-tla@0.1.0` modules in a temporary directory and checks the
-three oracle configurations. The pinned kit has no incremental area, so
-these model checks supply coverage for the staged policy.
+Run `pnpm run verify:specs Incremental` with the frozen dependencies
+installed. This checks the mixed model and all three oracle configurations.
+The bridge asserts each upstream operator through the `Safety` and
+`Observations` properties. Its local mutants isolate those two configured
+properties. The pinned kit has no incremental area.
 
 The models verify symbolic stage outcomes and payload observations. They
 assume fair progress by a consuming client and settling stages for

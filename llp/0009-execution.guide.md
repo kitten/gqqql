@@ -92,7 +92,7 @@ scenario totals for source completion, failure and unsubscribe, including
 `nothingAfterCancel`.
 
 Run `pnpm run verify:specs` and
-`pnpm exec node packages/execution/tla/check-breadth.mjs`. The breadth
+`pnpm run verify:specs Breadth`. The breadth
 schedule refines graphql-tla's `GraphQLResponse.tla` over its fixtures.
 The [execution models](../packages/execution/tla/README.md) also cover
 cancellation, subscription overlap and unsubscribe.

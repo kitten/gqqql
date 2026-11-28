@@ -81,11 +81,23 @@ LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
 [composition model](../packages/validation/tla/README.md) checks independent
 rule control during a shared traversal.
 
-LLP 0010 runs `Incremental.tla` and its mutants through the regular spec
-gate. The pinned kit has no incremental protocol. Run
-`pnpm exec node packages/execution/tla/check-incremental.mjs` to project
-the same scheduler into the pinned `Defer` and `Stream` property operators.
-See the [execution models](../packages/execution/tla/README.md#incremental-delivery).
+The full spec gate stages installed oracle modules beside the breadth,
+incremental and SDL bridge models. It runs all declared scenarios, checks
+each local mutant against its named property in the scenario that exposes
+it, then checks the remaining properties in that scenario. The pinned kit
+has no incremental protocol. The separate Defer and Stream projections
+exercise the upstream operators through safety and temporal conjunctions
+(LLP 0010). Correctness decides this setup: the shared gate must exercise
+the direct comparisons and reject a filter that selects no models.
+
+The gate also checks all configured properties of the installed Mutation
+and Subscription scenario modules. The package publishes their TLA+
+modules but omits source mutants and configs. The checked-in configs select
+the upstream properties. To run the native upstream mutants, use the
+pinned source tree's `scripts/check.mjs` with its checker dependencies and
+the filters `Mutation` and `Subscription`. Those runs test the oracle's
+scenario models. The breadth and overlapping-event models cover gqqql's
+scheduling policies.
 
 ## Verification and completion
 
