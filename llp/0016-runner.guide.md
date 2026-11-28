@@ -82,7 +82,7 @@ libraries (LLP 0011).
 
 ## WebSocket adapter
 
-Open for Phil: confirm the proposed `@gqqql/runner/websocket` subpath and
+Open question Q41 asks Phil to confirm the proposed `@gqqql/runner/websocket` subpath and
 `createWebSocketHandler(options)` name and shape. The implementation uses
 those names provisionally. A separate entry is recommended because the
 Fetch handler, Node HTTP adapter and SSE path can load and run without any
@@ -108,8 +108,12 @@ the shim.
 
 ## Verification and completion
 
-- HTTP behaviour is tested against every MUST and SHOULD in the GraphQL over
-  HTTP draft ([HTTP index](../docs/support/http-spec-sections.md)).
+- The [HTTP checklist](../docs/support/http-spec-sections.md#endpoint-conformance-checklist)
+  maps the draft's MUST and SHOULD requirements to end-to-end tests or
+  records the applicable boundary or gap.
+- [WebSocket contract tests](../packages/runner/test/websocket.test.ts)
+  cover handshake, operations, streaming, close codes and cancellation over
+  loopback.
 - Test `packages/runner/test/urql-fetch-source.test.ts` (vitest) sends
   operations through urql's `makeFetchSource` (exported from
   `@urql/core/internal`) against the runner's Fetch API handler. It checks

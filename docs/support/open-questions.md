@@ -1,12 +1,12 @@
 # Open questions for the maintainer
 
-Snapshot 2026-11-27, after the maintainer's decisions of the same day. A new
-question gets the next free number (Q41 onwards), a proposed default and the
-LLP it affects. When one is decided, record the decision in the named LLP and
-move the entry to the table below.
+A new question gets the next free number (Q42 onwards), a proposed default
+and the LLP it affects. When one is decided, record the decision in the named
+LLP and move the entry to the table below.
 
-There are no open questions. Every question raised so far has been decided;
-see the table below.
+| # | Open question and recommendation | LLP |
+|---|---|---|
+| Q41 | Confirm the proposed `@gqqql/runner/websocket` and `createWebSocketHandler(options)` API. Keep the protocol adapter in a separate entry with upgrade handling owned by the host. | LLP 0016 |
 
 ## Decided on 2026-11-27
 

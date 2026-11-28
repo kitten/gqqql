@@ -1,10 +1,9 @@
 # Subscription transports (for the runner, LLP 0016)
 
-Snapshot 2026-11-27. Governs: LLP 0016 (deferred). Decided 2026-11-27: the
-runner serves SSE first, in graphql-sse's distinct connections mode.
-WebSocket with `graphql-transport-ws` is a later item, deferred and not
-dropped. Single connection mode is not planned. Neither is part of the GraphQL spec or the
-GraphQL over HTTP draft; the draft puts subscriptions out of scope (HTTP §1).
+LLP 0016 serves SSE in graphql-sse's distinct connections mode. A separate
+adapter implements `graphql-transport-ws`; the proposed public entry and
+handler are open for Phil (Q41). SSE single connection mode is outside the
+plan. The GraphQL over HTTP draft puts subscriptions out of scope (HTTP §1).
 
 | Protocol | Source, read at | Facts |
 |---|---|---|

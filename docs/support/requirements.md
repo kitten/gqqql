@@ -272,7 +272,7 @@ during implementation.
 | urql `fetchSource.ts`: https://github.com/urql-graphql/urql/blob/main/packages/core/src/internal/fetchSource.ts | `70626db` | Incremental delivery wire formats a client consumes | — | [references/incremental-delivery.md](references/incremental-delivery.md) |
 | urql core document keys (`keyDocument`, `stringifyDocument`, `phash`): https://github.com/urql-graphql/urql/blob/main/packages/core/src/utils/request.ts | `70626db` | Prior art for document keys (LLP 0015, later) | — | [references/trusted-documents.md](references/trusted-documents.md) |
 | gql.tada: https://github.com/0no-co/gql.tada | `074ae3f` | Per-package setup: build, tsconfig, exports, vitest (changesets and CI notes kept for the later phase) | Root setup (linn plus pnpm) | [references/gql-tada.md](references/gql-tada.md) |
-| graphql-tools, graphql-ws, graphql-http, mercurius: https://github.com/ardatan/graphql-tools, https://github.com/enisdenjo/graphql-ws, https://github.com/graphql/graphql-http, https://github.com/mercurius-js/mercurius | `feb5c4b`, `98b3e23`, `2c70d95`, `757b24d` | Shim compatibility consumers, added as they are tried; graphql-ws's protocol for the runner's later WebSocket transport | Design of gqqql internals | [compat-surface.md](compat-surface.md), [references/subscription-transports.md](references/subscription-transports.md) |
+| graphql-tools, graphql-ws, graphql-http, mercurius: https://github.com/ardatan/graphql-tools, https://github.com/enisdenjo/graphql-ws, https://github.com/graphql/graphql-http, https://github.com/mercurius-js/mercurius | `feb5c4b`, `98b3e23`, `2c70d95`, `757b24d` | Shim compatibility consumers, added as they are tried; graphql-ws's protocol for the runner's separate WebSocket transport | Design of gqqql internals | [compat-surface.md](compat-surface.md), [references/subscription-transports.md](references/subscription-transports.md) |
 | graphql-sse: https://github.com/enisdenjo/graphql-sse | `c798fa5` | SSE subscription protocol for the runner (LLP 0016), distinct connections mode first | — | [references/subscription-transports.md](references/subscription-transports.md) |
 | graphql-js: https://github.com/graphql/graphql-js | `32e9bf1` (17.1.0 surface) | **Shim compatibility surface only**: export names, signatures, types, class identity, observable shapes; speed baseline in benchmarks | Design, algorithms, data shapes, utilities, tests, expected results | [compat-surface.md](compat-surface.md) |
 
@@ -520,7 +520,8 @@ An optional slot. Nothing in R1–R10 depends on it.
 - R12.3 Scope: GraphQL over HTTP (GET/POST, media types, status codes), parse
   and validation caches, incremental delivery behind its flag, phase-level
   instrumentation, and subscriptions over SSE first (graphql-sse distinct
-  connections mode), with WebSocket (`graphql-transport-ws`) as a later item.
+  connections mode). The separate WebSocket adapter implements
+  `graphql-transport-ws`, with its proposed API open for Phil (Q41).
   No plugin system.
 
 ## Conformance criteria
