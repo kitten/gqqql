@@ -189,6 +189,56 @@ shim fixtures invoke the ordinary metadata-bearing native resolver.
 
 [LLP 0009](../../llp/0009-execution.guide.md#metadata-free-per-object-resolvers).
 
+## Resolver view construction
+
+The accessor-literal trial built the normal resolver view as one object
+literal, with an own `signal` accessor. The baseline used a shared getter
+descriptor and assigned the per-position methods separately. Both builds
+derived paths and abort signals on demand. Each variant ran six 210 ms
+windows in baseline/trial/trial/baseline order.
+
+| Workload | Baseline ops/s (range) | Accessor literal ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Flat 1,000 pipeline, metadata ignored | 1,760 (1,747–1,777) | 823 (788–846) | −53.3% |
+| Flat 1,000, method resolver | 2,870 (2,826–2,907) | 1,414 (1,186–1,455) | −50.7% |
+| Flat 1,000, path and signal read | 2,222 (2,197–2,243) | 988 (832–1,059) | −55.5% |
+| Flat 1,000, async resolver | 2,227 (2,084–2,252) | 1,113 (997–1,237) | −50.0% |
+| Flat 1,000, property access | 4,186 (4,029–4,265) | 4,245 (3,769–4,320) | +1.4% |
+| Shim, resolver info read | 146,609 (143,345–150,260) | 121,126 (105,872–123,762) | −17.4% |
+
+The shared-descriptor trial put a placeholder for `signal` into the
+initial view and replaced it with the baseline getter descriptor.
+It included the per-position methods in the initial object. It used
+the same six-window schedule in a separate session.
+
+| Workload | Baseline ops/s (range) | Shared descriptor ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Flat 1,000 pipeline, metadata ignored | 1,766 (1,737–1,771) | 1,004 (986–1,017) | −43.2% |
+| Flat 1,000, method resolver | 2,898 (2,789–2,918) | 1,778 (1,711–1,793) | −38.7% |
+| Flat 1,000, path and signal read | 2,194 (2,004–2,222) | 1,460 (1,402–1,475) | −33.5% |
+| Flat 1,000, async resolver | 2,239 (2,222–2,261) | 1,355 (1,336–1,379) | −39.5% |
+| Flat 1,000, property access | 4,209 (4,046–4,285) | 4,234 (4,208–4,317) | +0.6% |
+| Shim, resolver info read | 145,803 (134,976–150,882) | 145,941 (141,376–149,032) | +0.1% |
+
+The fork trial allocated one frozen prototype per field group on its
+first resolver call. The prototype held the plan, arguments and
+variables. Each callback received a distinct object with its own
+position-bound path and cancellation methods. Plan and request data
+were inherited, so an object spread omitted them. Six 230 ms windows
+per variant ran in trial/baseline/baseline/trial order.
+
+| Workload | Baseline ops/s (range) | Forked view ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Flat 1 pipeline | 87,453 (81,523–93,478) | 76,236 (75,837–77,855) | −12.8% |
+| Flat 1,000 pipeline, metadata ignored | 1,729 (1,722–1,737) | 1,803 (1,744–1,843) | +4.3% |
+| Deep narrow 18 pipeline | 15,940 (15,607–16,227) | 10,456 (10,379–10,555) | −34.4% |
+| Nested arrays pipeline | 2,040 (2,020–2,061) | 1,865 (1,783–1,985) | −8.6% |
+| Flat 1,000, path and signal read | 2,193 (2,144–2,221) | 2,182 (2,166–2,218) | −0.5% |
+| Flat 1,000, property access | 4,217 (4,162–4,342) | 4,196 (4,092–4,229) | −0.5% |
+| Shim, resolver info read | 147,840 (146,683–150,424) | 80,813 (79,848–83,970) | −45.3% |
+
+[LLP 0009](../../llp/0009-execution.guide.md#metadata-free-per-object-resolvers).
+
 ## Mixed sweep
 
 The [523-case matrix](direct-pipeline-matrix.csv) extends the earlier

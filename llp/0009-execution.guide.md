@@ -200,6 +200,24 @@ fourth argument via defaults, rest parameters or `arguments`, so
 the executor does not infer metadata use from declared arity.
 [Lazy proxy measurements](../docs/support/direct-pipeline-performance.md#transparent-lazy-resolver-metadata).
 
+Graphcache updates one mutable context during its synchronous cache walk.
+Server resolvers can keep their field view across a yield while sibling
+callbacks run, so a view stays bound to the original response position.
+Share field-plan and request data and derive paths and signals from that
+binding. A cursor reused as the fourth argument would change what earlier
+callbacks observe after a later callback starts. Tie-breaker: correctness.
+[Graphcache reference](../docs/support/references/graphcache.md#resolver-info).
+
+The standard view keeps its shared getter descriptor. Building the view
+with an accessor literal and building it with an existing getter applied
+to a placeholder slot both lost throughput on per-object calls.
+Forking position-bound views from a frozen field-group prototype helped
+flat lists but slowed deep execution and shim resolvers. It also removed
+inherited plan and request data from object spreads. Reject that fork.
+Tie-breaker: performance. Ordinary callbacks can continue to ignore
+metadata without adopting a second signature. Property-only resolution
+already skips the field view entirely.
+[View construction measurements](../docs/support/direct-pipeline-performance.md#resolver-view-construction).
 
 ## Verification and completion
 

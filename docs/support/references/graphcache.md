@@ -39,3 +39,15 @@ the reasons attached are gqqql's reading, not documented by urql.
    `storage` batch adapter in `InMemoryData`).
 
 Project design: [LLP 0005](../../../llp/0005-performance-and-benchmarks.explainer.md).
+
+## Resolver info
+
+Graphcache's cache reader creates a context for a query traversal.
+`updateContext` changes the parent data, type name, entity key, field key,
+and field name before the resolver call. The resolver receives that same
+object as its fourth argument. The cache reader uses the return value in
+the same synchronous traversal. The error lookup joins the path only when
+an error map exists.
+
+[Context creation and updates](https://github.com/urql-graphql/urql/blob/70626db68cd9bb04e7b3eced1fe7686b7df1f779/exchanges/graphcache/src/operations/shared.ts#L63-L122)
+· [Resolver call](https://github.com/urql-graphql/urql/blob/70626db68cd9bb04e7b3eced1fe7686b7df1f779/exchanges/graphcache/src/operations/query.ts)

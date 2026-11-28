@@ -293,3 +293,26 @@ it('locates errors thrown by plain resolvers', () => {
     errors: [{ message: 'Broken', path: ['item', 'label'], extensions: { coordinate: 'Item.label' } }],
   });
 });
+
+it('keeps per-object field views bound while sibling resolvers overlap', async () => {
+  const release = deferred<void>();
+  const views: ResolverField[] = [];
+  const result = execute({
+    schema,
+    document: parse('{ items { label } }'),
+    root: { items: [{}, {}] },
+    resolvers: {
+      async 'Item.label'(_parent, _args, _context, field) {
+        views.push(field);
+        const readPath = field.path;
+        await release.promise;
+        return readPath().join('.');
+      },
+    },
+  });
+  expect(views).toHaveLength(2);
+  expect(views[0]).not.toBe(views[1]);
+  expect(Object.keys(views[0])).toContain('signal');
+  release.resolve();
+  expect(await result).toEqual({ data: { items: [{ label: 'items.0.label' }, { label: 'items.1.label' }] } });
+});
