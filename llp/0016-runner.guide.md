@@ -96,6 +96,137 @@ Keep request-origin parsing uncached. The one-entry Host and scheme
 memo showed overlapping loopback results even with a stable Host.
 [Measurements](../docs/support/performance-continuation.md#node-request-origin-memo).
 
+## Fastify and Mercurius transport trials
+
+The [reference sources](../docs/support/references/fastify-mercurius.md)
+cover Fastify 5.12.8 and Mercurius 16.13.0. Their route dispatch selects
+a method, parser and schema before the GraphQL handler runs. In gqqql
+the host already routes to a handler whose schema is fixed at
+construction. Adding host routing here would duplicate that work.
+
+The Fastify body path accumulates raw bytes and decodes after reading
+the upload. The direct Node path already keeps the first buffer and
+concatenates only when multiple buffers arrive. Body consumption and
+validation still precede resolver execution. The response path uses
+one terminal write for a buffered string and a separate backpressured
+path for a stream. The trials below distinguish framing from response
+serialization.
+
+The existing caches already give repeated source strings the same
+parsed document, validation result and execution plan. Mercurius's
+threshold and adaptive JIT reuse a compiled operation after cache
+hits. The runner uses the interpreter's existing operation cache.
+The [execution and serializer evidence](0009-execution.guide.md#v8-feedback-in-wide-execution-and-serialization)
+and [JIT trials](0014-optional-jit.guide.md) cover those costs independently.
+
+### Node POST URL and upload
+
+The direct-path trial used an ASCII host and port check to skip
+constructing a URL for an origin-form POST. Other targets used the
+original URL checks, and the Fetch context still received a real,
+normalized Request. The upload trial used a readable-event collector
+for fresh incoming streams. Like the existing iterator path, it
+kept one buffer as-is and aggregated only when more arrived. It
+waited for completion and retained the iterator for streams already
+in use by middleware.
+
+The combined screen changed Node POST from 16,794 to 16,391 req/s
+and sampled allocation from 39,821 to 36,160 bytes per request.
+Unchanged custom Fetch and streaming controls varied by more than
+23%, so the screen did not establish a throughput effect. The
+split repeat used two fresh processes per revision in mirrored
+order, with four 360 ms laps each and exact response preflights.
+
+| Node case | Baseline req/s (range) | URL-only req/s (range) | Upload-only req/s (range) |
+|---|---:|---:|---:|
+| GET | 27,066 (26,160–27,685) | 27,174 (26,739–27,553) | 26,478 (24,649–27,762) |
+| POST | 23,778 (23,484–24,190) | 23,942 (23,384–24,452) | 24,229 (22,561–24,801) |
+| POST with Fetch context | 20,137 (19,751–20,254) | 19,433 (18,387–20,398) | 20,595 (20,335–20,888) |
+
+The URL-only POST median rose 0.7%, while the context median fell
+3.5%. Keep the existing URL parser. The upload candidate cut
+sampled POST allocation from 40,051 to 37,000 bytes per request.
+A 32-connection repeat confirmed the allocation reduction
+(39,113 to 36,220 bytes) but did not establish a throughput gain.
+POST went from 26,609 (22,447–29,456) to 23,766 (17,382–26,486)
+req/s and the unchanged GET path fell 14.9%. Keep the iterator
+and its existing single-buffer path. Performance decides both trials.
+
+### Content-Type dispatch
+
+Fastify caches normalization and parser selection for configurable
+media types. This runner selects one JSON parser, so the trial used
+exact comparisons for the bare JSON type and its UTF-8 form. The
+existing parser handled other spellings, parameters and errors.
+All 15,600 differential header cases matched.
+
+The built transports ran four 430 ms laps per process in two ABBA
+processes per revision. The mixed fixture rotated bare JSON, exact
+UTF-8 JSON, mixed-case quoted UTF-8, and a parameterized type.
+Each form checked exact authored bytes before timing.
+
+| POST case | Baseline ops/s (range) | Exact-dispatch ops/s (range) |
+|---|---:|---:|
+| Fetch, exact | 90,610 (89,486–91,362) | 90,620 (86,932–91,633) |
+| Fetch, mixed | 88,156 (84,556–89,827) | 88,132 (83,825–89,067) |
+| Node, exact | 17,290 (17,068–17,622) | 17,339 (16,786–17,380) |
+| Node, mixed | 17,308 (17,098–17,407) | 17,311 (16,827–17,491) |
+
+The largest median gain was 0.28%, within the observed ranges.
+Keep one parser without a header cache or exact-dispatch branch.
+Performance decides.
+
+### Immediate execution result and Fetch initializer
+
+The shared runner trial skipped an await when execution returned a
+completed value. With 280 ms laps in serial ABBA order, Fetch GET
+went from 145,683 to 147,043 ops/s and async POST from 75,038 to
+77,253. The 1,024-row Fetch JSON case went from 2,066 to 2,238
+ops/s with overlapping ranges. On repeat it went from 1,997 to
+1,969. Fetch GET moved from 135,468 to 124,558 while the unchanged
+Yoga control fell 6.3%. Node GET's baseline spread in the repeat
+was 1,467–19,372 ops/s, and Node POST fell from 17,140 to 16,329.
+Keep the shared await because the first gains did not repeat
+against controls. Performance decides.
+
+A cached `Headers` instance in the Fetch success initializer
+raised the GET median from 139,792 (131,580–149,567) to 150,593
+(149,007–152,843) ops/s. The unchanged Yoga control moved from
+58,094 to 63,226, a larger relative change. POST rose 1.8% with
+overlapping ranges, while the POST control rose 10.3%. Keep the
+existing reusable record initializer. Performance decides.
+
+### Cancellation and buffered Node replies
+
+Fastify creates its request signal on first access. The direct
+runner needs the signal during request processing, including before
+execution if the request fails or a context is installed. A lazy
+controller and listener still produced 100 controllers and 100
+`close` listeners for 100 normal GETs, and the same counts for an
+independent 100 syntax failures. Controller and signal constructors
+were 0.15% of self samples in the mixed loopback profile. Keep the
+existing disconnect handling because the trial saved no allocations
+in either observed class. Correctness decides when the signal
+becomes available.
+
+The buffered response trial supplied UTF-8 Content-Length before
+the existing `end(body)` call. At fixed counts, both revisions
+performed one socket write batch per buffered reply. Content-Length
+reduced the batch from five entries to two. The trial respected
+host-supplied framing and left HEAD, SSE, multipart and custom Fetch
+body streams on their current paths.
+
+The first loopback comparison moved GET from 19,959 to 20,819
+req/s and POST from 17,181 to 18,803, with overlapping ranges.
+The 425 ms repeat moved GET from 21,004 to 21,210 and POST from
+15,407 to 18,783. The unaffected SSE control rose from 12,437
+to 14,565 in that repeat. A 36 KiB UTF-8 GET moved from
+5,723 (5,503–5,790) to 5,707 (5,424–5,786), while sampled
+allocation rose from 80,806 to 130,359 bytes per reply. Keep
+the current buffered writer and its generated framing. The
+small-request gains did not separate from the controls, and the
+large-body allocation increased. Performance decides.
+
 ## WebSocket adapter
 
 Open question Q41 asks Phil to confirm the proposed `@gqqql/runner/websocket` subpath and

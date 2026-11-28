@@ -1082,6 +1082,20 @@ The double-array encode improved 14.7% in isolation. All three
 end-to-end ranges overlap and every execute-only median fell. Keep
 the existing completion loop. Performance decides.
 
+### Buffered HTTP output
+
+[Fastify and Mercurius transport evidence](0016-runner.guide.md#fastify-and-mercurius-transport-trials)
+separates native JSON serialization from the write that frames its
+UTF-8 bytes. The earlier comparison supplied for the transport round
+put Fastify's schema serializer and graphql-jit's stringify path
+30–42% below native JSON throughput. This round keeps the same
+runtime encoder and does not retest those alternatives. In the
+current Fetch CPU profiles, serialization was 4.2% of warm GET
+samples and 3.3% of async POST samples, including response
+consumption. HTTP framing cannot remove execution or JSON work.
+Performance decides the encoder and exact response bytes decide
+transport equivalence.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
