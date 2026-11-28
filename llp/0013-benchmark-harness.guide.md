@@ -139,6 +139,32 @@ measured iterations. Use `-t` to measure selected case names and
 cover parse and print. Use smoke runs to verify behavior and follow LLP 0005
 for throughput comparisons.
 
+## Execution and incremental delivery analysis
+
+The [resolver metadata](../bench/execution-hot-path.bench.ts) and
+[planning](../bench/execution-planning.bench.ts) benchmarks isolate property,
+method, async and batch dispatch, resolver paths and signals, and conditional
+abstract selection through fresh and reused plans. The
+[incremental benchmark](../bench/incremental.bench.ts) checks stage counts
+and backpressure before timing complete consumption, first payload plus
+cancellation, and SSE and multipart encoding. Report latency for a full
+operation or explicitly name the phase. A full-stream result can be
+converted to payloads per second using the preflight's fixed count.
+
+```sh
+pnpm run build
+GQQQL_BENCH_FULL=1 pnpm run bench execution-hot-path.bench.ts execution-planning.bench.ts incremental.bench.ts --config bench/vitest.record.config.ts
+pnpm --filter ./bench run bench:gc execution-hot-path
+pnpm --filter ./bench run bench:gc execution-planning
+pnpm --filter ./bench run bench:gc incremental
+```
+
+The [introspection trial](../bench/introspection.bench.ts) isolates metadata
+reads with and without data fields. Its allocation selector is
+`introspection`.
+
+[Paired measurements and decisions](../docs/support/execution-incremental-performance.md)
+
 ## LLP 0016 Fetch runner
 
 [The Fetch benchmark](../bench/runner.bench.ts) compares `createRunner` with
@@ -254,8 +280,10 @@ before hashing. It runs over the four parser workloads, with parsing kept
 outside the timed loop. It measures a 64-bit FNV-1a walker, printing with the
 same hash, and printing with Node's one-shot SHA-256 as a separate control.
 See the [identity measurements](../docs/support/llp-0015-identity-benchmarks.md)
-for the recorded costs. Repeated operation measurements require the opt-in
-slot to be present.
+for the recorded costs. The [runner benchmark](../bench/trusted-documents.bench.ts)
+times full repeated requests with a registered identifier, with ordinary
+warm caches, and with caches disabled. Registration cost is measured on
+its own. The GC runner accepts `trusted-documents`.
 
 ## Steps
 

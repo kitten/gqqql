@@ -4,7 +4,8 @@ import { performance, PerformanceObserver } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { benchmarkCases, workloads } from './workloads.ts';
 
-const iterations = 10_000;
+const phaseOption = process.argv[2];
+const iterations = ['execution-hot-path', 'execution-planning', 'incremental', 'trusted-documents'].includes(phaseOption) ? 1_000 : 10_000;
 const warmupIterations = 1_000;
 const samplingInterval = 4096;
 
@@ -12,7 +13,11 @@ function repeat(run, count) {
   for (let i = 0; i < count; i++) run();
 }
 
-async function measureGc(run) {
+async function repeatAsync(run, count) {
+  for (let i = 0; i < count; i++) await run();
+}
+
+async function measureGc(run, asynchronous) {
   global.gc();
   await setImmediate();
 
@@ -20,7 +25,8 @@ async function measureGc(run) {
   const observer = new PerformanceObserver(list => entries.push(...list.getEntries()));
   observer.observe({ entryTypes: ['gc'] });
   const start = performance.now();
-  repeat(run, iterations);
+  if (asynchronous) await repeatAsync(run, iterations);
+  else repeat(run, iterations);
   const end = performance.now();
   await setImmediate();
   await setImmediate();
@@ -34,14 +40,15 @@ async function measureGc(run) {
   };
 }
 
-async function measureAllocation(session, run) {
+async function measureAllocation(session, run, asynchronous) {
   global.gc();
   await session.post('HeapProfiler.startSampling', {
     samplingInterval,
     includeObjectsCollectedByMajorGC: true,
     includeObjectsCollectedByMinorGC: true,
   });
-  repeat(run, iterations);
+  if (asynchronous) await repeatAsync(run, iterations);
+  else repeat(run, iterations);
   const { profile } = await session.post('HeapProfiler.stopSampling');
   return profile.samples.reduce((sum, sample) => sum + sample.size, 0);
 }
@@ -51,7 +58,6 @@ if (!global.gc) throw new Error('Run the GC harness with node --expose-gc.');
 const session = new Session();
 session.connect();
 const rows = [];
-const phaseOption = process.argv[2];
 let digestWorkloads = workloads;
 try {
   for (const phase of phaseOption ? [phaseOption] : ['parse', 'print']) {
@@ -66,16 +72,38 @@ try {
       const { validationCases, validationFixtures } = await import('./validation-workloads.ts');
       fixtures = validationCases();
       digestWorkloads = validationFixtures;
+    } else if (phase === 'execution-hot-path') {
+      const { executionHotCases } = await import('./execution-hot-path.ts');
+      const { executionWorkloads } = await import('./execution-workloads.ts');
+      fixtures = executionHotCases(executionWorkloads);
+      digestWorkloads = fixtures.map(({ workload: name, source }) => ({ name, source }));
+    } else if (phase === 'execution-planning') {
+      const { planningCases } = await import('./execution-hot-path.ts');
+      fixtures = planningCases();
+      digestWorkloads = fixtures.map(({ workload: name, source }) => ({ name, source }));
+    } else if (phase === 'incremental') {
+      const { incrementalCases } = await import('./incremental-workloads.ts');
+      fixtures = incrementalCases();
+      digestWorkloads = fixtures.map(({ workload: name, source }) => ({ name, source }));
+    } else if (phase === 'introspection') {
+      const { introspectionCases } = await import('./introspection-workloads.ts');
+      fixtures = introspectionCases();
+      digestWorkloads = fixtures.map(({ workload: name, source }) => ({ name, source }));
+    } else if (phase === 'trusted-documents') {
+      const { trustedDocumentCases } = await import('./trusted-document-workload.ts');
+      fixtures = trustedDocumentCases();
+      digestWorkloads = fixtures.map(({ workload: name, source }) => ({ name, source }));
     } else if (phase === 'parse' || phase === 'print') {
       fixtures = benchmarkCases(phase);
     } else {
       throw new Error('Unknown GC workload: ' + phase);
     }
     for (const { workload, cases } of fixtures) {
-      for (const { name, run } of cases) {
-        repeat(run, warmupIterations);
-        const gc = await measureGc(run);
-        const sampledAllocationBytes = await measureAllocation(session, run);
+      for (const { name, run, asynchronous = false } of cases) {
+        if (asynchronous) await repeatAsync(run, warmupIterations);
+        else repeat(run, warmupIterations);
+        const gc = await measureGc(run, asynchronous);
+        const sampledAllocationBytes = await measureAllocation(session, run, asynchronous);
         rows.push({ phase, workload, name, ...gc, sampledAllocationBytes });
       }
     }

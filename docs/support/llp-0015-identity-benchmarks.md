@@ -53,12 +53,17 @@ timing. Registration uses a host-assigned ID so it measures parse, validation,
 and planning without SHA-256 verification. The table gives the median across
 runs.
 
-| Workload | Ops/s | Median/p75/p99 (µs) | Samples |
-|---|---:|---:|---:|
-| Ordinary warm caches | 61,988 | 14.42 / 14.79 / 23.67 | 31,007 |
-| Ordinary without parse and validation caches | 16,779 | 51.83 / 53.00 / 101.79 | 8,390 |
-| Registered identifier | 63,962 | 13.83 / 14.42 / 21.21 | 31,981 |
-| Register one document | 26,723 | 33.92 / 35.04 / 49.08 | 13,363 |
+| Workload | Ops/s | Median/p75/p99 (µs) | Samples | Sampled MiB | GC ms |
+|---|---:|---:|---:|---:|---:|
+| Ordinary warm caches | 61,988 | 14.42 / 14.79 / 23.67 | 31,007 | 40.3 | 0.65 |
+| Ordinary without parse and validation caches | 16,779 | 51.83 / 53.00 / 101.79 | 8,390 | 82.7 | 9.26 |
+| Registered identifier | 63,962 | 13.83 / 14.42 / 21.21 | 31,981 | 38.4 | 0.24 |
+| Register one document | 26,723 | 33.92 / 35.04 / 49.08 | 13,363 | 39.4 | 1.49 |
+
+Sampled allocation and GC use separate runs of 1,000 iterations after
+1,000 warmups, sampling every 4,096 bytes. They use built runner and
+execution entry points from `207516e`. The runner source and registration
+policy are the same as in the throughput comparison.
 
 Registered requests ran about 3.8× as fast as requests without parse and
 validation caches. They were within 8% of ordinary warm caches in each
@@ -68,5 +73,6 @@ does not establish a throughput gain.
 ```sh
 pnpm run build
 GQQQL_BENCH_FULL=1 pnpm run bench trusted-documents.bench.ts --config bench/vitest.record.config.ts
+pnpm --filter ./bench run bench:gc trusted-documents
 pnpm run verify:trusted
 ```
