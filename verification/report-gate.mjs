@@ -10,7 +10,7 @@ const requiredCapabilities = [
 ];
 const negativeControls = {
   parse: 10, coordinate: 12, schema: 1015, introspect: 353,
-  validate: 15, coerce: 38540, execution: 87,
+  validate: 15, coerce: 38540, execution: 88,
 };
 const allowedFailures = new Set(['errorLocationsPresent', 'errorLocationsAccurate']);
 const untested = {
@@ -92,7 +92,8 @@ function coversExecution(report, checks) {
       fixtures.length !== executionFixtures.length) return false;
   const byId = new Map(fixtures.map(fixture => [fixture?.id, fixture]));
   let submitted = 0;
-  for (const { id } of executionFixtures) {
+  let fragmentCases = 0;
+  for (const { id, requires } of executionFixtures) {
     const fixture = byId.get(id);
     if (!fixture || !Number.isSafeInteger(fixture.cases) || !Number.isSafeInteger(fixture.failing) ||
         fixture.failing < 0 || fixture.failing > fixture.cases) return false;
@@ -103,8 +104,14 @@ function coversExecution(report, checks) {
         fixture.status !== (fixture.failing ? 'fail' : 'pass') ||
         Boolean(fixture.failing) !== report.findings.some(finding => finding.fixtures?.[id] > 0)) return false;
     submitted += fixture.cases;
+    if (requires?.includes('fragment-arguments')) {
+      if (fixture.failing !== 0 || fixture.informational !== 0) return false;
+      fragmentCases += fixture.cases;
+    }
   }
-  return submitted === report.cases.submitted && coversStreams(checks);
+  const fragmentArguments = checks.get('fragmentArguments');
+  return fragmentCases > 0 && fragmentArguments?.status === 'pass' && fragmentArguments.cases === fragmentCases &&
+    submitted === report.cases.submitted && coversStreams(checks);
 }
 
 function acceptsCheck(area, check, level) {

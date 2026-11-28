@@ -1,12 +1,15 @@
-import { Kind } from '@gqqql/ast';
+import { Kind, fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
+import { isSyntaxError } from '@gqqql/errors';
 import { execute, fieldFailure, subscribe } from '@gqqql/execution';
-import { parse } from '@gqqql/query-parser';
+import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { profileSchemaFromSDL } from '@gqqql/schema';
 import { errorMessage } from './parser-adapter.mjs';
 import { fieldResolvers, schemaFor } from './schema-adapter.mjs';
 
 export const executionCapabilities = Object.freeze([
   'execution', 'idle', 'deferred-items', 'mutation', 'subscription', 'subscription-stream',
   'parent-values', 'invalid-results', 'uncoercible-results', 'scalar-results', 'custom-scalar-results',
+  'fragment-arguments',
 ]);
 
 const leafValues = new Map([['Int', 1], ['Float', 1.5], ['Boolean', true]]);
@@ -14,6 +17,32 @@ const invalidLeaves = new Map([['Int', 1.2], ['Float', Infinity]]);
 const done = { done: true };
 const documents = new Map();
 const scalarHooks = new WeakMap();
+const fragmentSchemas = new WeakMap();
+const fragmentProfile = resolveFeatures({ [fragmentArgumentsOption]: true });
+
+function executionDocument(source) {
+  let document = documents.get(source);
+  if (document) return document;
+  try {
+    document = parse(source);
+  } catch (error) {
+    if (!isSyntaxError(error)) throw error;
+    document = parseWithFragmentArguments(source);
+  }
+  documents.set(source, document);
+  return document;
+}
+
+function executionSchema(source, document) {
+  const schema = schemaFor(source);
+  if (!requiresFragmentArguments(document)) return schema;
+  let optedIn = fragmentSchemas.get(schema);
+  if (!optedIn) {
+    optedIn = profileSchemaFromSDL(schema.source, fragmentProfile);
+    fragmentSchemas.set(schema, optedIn);
+  }
+  return optedIn;
+}
 
 function customScalars(schema) {
   let scalars = scalarHooks.get(schema);
@@ -82,9 +111,8 @@ class Execution {
     this.message = message;
     this.runtime = runtime;
     this.send = send;
-    this.schema = schemaFor(message.schema);
-    if (!documents.has(message.document)) documents.set(message.document, parse(message.document));
-    this.document = documents.get(message.document);
+    this.document = executionDocument(message.document);
+    this.schema = executionSchema(message.schema, this.document);
   }
 
   emit(type, fields) {
