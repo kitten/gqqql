@@ -321,6 +321,51 @@ request-local WeakMap for calls that needed signals. The large explicit
 resolver workload had no clear gain. The large default-property catalog
 also lost throughput in the same build.
 
+### Primitive column position elision
+
+The initial column variant deferred position allocation for default
+properties and metadata-free resolvers in non-singleton leaf groups.
+The same branch sat in the shared per-object loop. The narrow
+conditions still allowed successful primitive values to write directly
+while methods, thenables, errors and lazy results had normal positions.
+Two processes per build in ABBA order measured these medians and
+observed ranges in ops/s.
+
+| Fixture | Control | Column variant |
+|---|---:|---:|
+| catalog 144×96 | 121.7 (116.8–123.2) | 133.3 (127.3–134.9) |
+| flat 1 | 118,565 (114,676–121,907) | 108,873 (97,634–115,709) |
+| async flat 1,000, warm per-object | 1,660 (1,599–1,691) | 1,562 (1,425–1,651) |
+| flat 50,000, metadata-free diagnostic | 51.6 (50.9–52.7) | 75.4 (73.8–77.5) |
+| tree 24×512, metadata-free diagnostic | 212 (210–217) | 251 (241–253) |
+
+Reject the shared-loop variant on the small and async controls.
+
+### Cached shape serialization at scale
+
+The stitched encoder precompiled escaped field prefixes and reused list
+item encoders from the authored response. It walked the completed tree
+and returned UTF-8 bytes without changing the execution engine. The
+comparison used the same fresh parse, validate and execute pipeline.
+Both encoders checked exact authored bytes before timing. For the
+prototype, native JSON remained the path for errors, custom scalars and
+incremental frames. The closed fixtures guaranteed the key set and order.
+
+| Scaled pipeline | Native JSON ops/s | Cached shape JSON ops/s |
+|---|---:|---:|
+| catalog 72×48 | 467 (455–473) | 376 (368–386) |
+| catalog 144×96 | 121.6 (114.0–123.3) | 87.6 (85.1–88.4) |
+| flat 50,000 | 44.1 (43.4–44.3) | 37.4 (35.4–37.7) |
+| tree 24×512 | 144 (141–146) | 135 (133–138) |
+| wide document 8,192 | 147.2 (146.4–148.2) | 156.5 (152.4–159.0) |
+
+These are medians and observed ranges from six 270 ms laps per variant.
+The largest wide document gained 6.3% with its response shape already
+compiled. The larger list-heavy results lost up to 28.0%. Keep native
+JSON. The narrow wide-document win does not establish an end-to-end
+benefit after paying for shape preparation and ensuring eligibility on
+arbitrary responses.
+
 ## Extent of breadth in execution
 
 | Stage | Current grouping | Per-position work |
