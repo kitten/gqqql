@@ -31,6 +31,7 @@ export interface RuleContext {
   readonly executableDocument: Document;
   readonly fragments: ReadonlyMap<string, Fragment>;
   readonly definition: ExecutableDefinition | undefined;
+  readonly definitionChild: Node | undefined;
   readonly fragmentArguments: boolean;
   readonly frame: Readonly<Frame>;
   readonly parent: Readonly<Frame> | undefined;
@@ -78,6 +79,7 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     fragments,
     fragmentArguments,
     get definition() { return definition; },
+    get definitionChild() { return frames[2]?.node; },
     get frame() { return frames[frames.length - 1]; },
     get parent() { return frames[frames.length - 2]; },
     report,
@@ -105,7 +107,9 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     ? (node: Argument, parent: Frame | undefined) => {
       if (parent?.node.kind !== Kind.FragmentSpread) return argumentInput(node, parent);
       const variable = fragments.get(parent.node.name)?.variables.find(item => item.name === node.name);
-      if (variable) return { type: variable.type, defaultValue: variable.defaultValue };
+      if (variable && inputType(schema, variable.type)) {
+        return { type: variable.type, defaultValue: variable.defaultValue };
+      }
     }
     : argumentInput;
 
