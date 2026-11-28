@@ -30,6 +30,13 @@ needed for now; the source commit is recorded in the graphql.web notes.
 - Schema coordinates as a separate entry point (Spec §2.14, Appendix C.5).
 - Experimental, off by default: fragment arguments (RFC #1081, LLP 0017).
 
+Named fragments and named spreads consult the proposal setting only
+when their name is followed by `(`. The parser shares the variable and
+argument productions with operations and fields. Keep the token test
+first so ordinary names retain the optimized parse path even when the
+same process parses proposal documents. See the stripped-build
+comparison in LLP 0017.
+
 ## Design notes
 
 - Keep graphql.web's techniques: module-level cursor, `charCodeAt` loops,

@@ -144,7 +144,7 @@ function readFragment(description: StringValue | null): Fragment {
   const startName = position();
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
-  const variables = fragmentArguments ? readVariables() : EMPTY;
+  const variables = peek() === Punctuator.LeftParen && fragmentArguments ? readVariables() : EMPTY;
   const condition = position();
   if (name() !== 'on') fail('"on"', condition);
   return {
@@ -199,7 +199,7 @@ function readSpread(): Selection {
       return {
         kind: Kind.FragmentSpread,
         name: target,
-        arguments: fragmentArguments ? readArguments(false) : EMPTY,
+        arguments: peek() === Punctuator.LeftParen && fragmentArguments ? readArguments(false) : EMPTY,
         directives: readDirectives(false),
       };
     }
