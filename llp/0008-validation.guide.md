@@ -340,6 +340,35 @@ graph and 9,789.6 on directives and input objects. The wide and
 profile-control ranges overlap. All three builds passed the exact
 validation diagnostic preflight across default and configured rules.
 
+### Active links for configured composition
+
+Public visitation and configured rules use a per-walk chain of
+active callbacks. The walker detaches an entry that breaks and
+temporarily holds an entry that skips. At the end of a skipped
+subtree, restore its suspended entries in registration order.
+Each call still borrows the path for the duration of the hook.
+Default validation retains its kind-indexed schedule.
+
+React's linked hook state suggests following active state directly
+rather than checking every slot at every node. The state stays
+with each walk because visitor callbacks can call `visit` or
+`validate` themselves and can throw. The Graphcache-style module
+current pointer is safe only for a synchronous section without
+callback re-entry. Public composition has no such boundary.
+
+Compare built entry points after checking the same callbacks and
+paths as independent walks. In mirrored runs with three 200 ms
+configured-rule laps and three 230 ms visitor laps per process,
+the configured deep case measured 10,154 (10,052–10,232) →
+10,660 (10,338–10,745) ops/s and overlapping fragments measured
+4,765 (4,656–4,793) → 4,978 (4,863–5,023). In the 32-rule
+walk that gradually breaks callbacks, throughput rose from 4,668
+(4,608–4,748) to 9,224 (9,073–9,387). With no breaks it rose
+from 2,424 (2,382–2,468) to 2,812 (2,702–2,840).
+The single-visitor ranges overlap at 790,549 → 779,785 ops/s.
+Keep the links. Correctness decides state ownership and callback
+order. Performance decides to avoid walking absent entries.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

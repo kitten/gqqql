@@ -62,6 +62,35 @@ it('bounds diagnostics and leaves later validation calls independent', () => {
   expect(validate(schema, document)).toHaveLength(3);
 });
 
+it('resumes configured validation after nested rule hooks throw or hit the error cap', () => {
+  const document = parse('{ item { id } }');
+  const nested = parse('{ missing }');
+  const failure = new Error('nested rule failure');
+  const failing: ValidationRule = () => ({ enter() { throw failure; } });
+  const capped = { rules: [specifiedRules.fieldSelections], maxErrors: 1 };
+  const paths: (readonly (string | number)[])[] = [];
+  const outer: ValidationRule = context => ({
+    enter(node, { path }) {
+      if (node.kind === Kind.Field) {
+        paths.push([...path]);
+        if (node.name === 'item') {
+          const frame = context.frame;
+          expect(() => validate(schema, nested, { rules: [failing] })).toThrow(failure);
+          expect(validate(schema, nested, capped)).toHaveLength(1);
+          expect(context.frame).toBe(frame);
+          expect(path).toEqual(['definitions', 0, 'selectionSet', 'selections', 0]);
+        }
+      }
+      return Next;
+    },
+  });
+  expect(validate(schema, document, { rules: [outer, specifiedRules.fieldSelections] })).toEqual([]);
+  expect(paths).toEqual([
+    ['definitions', 0, 'selectionSet', 'selections', 0],
+    ['definitions', 0, 'selectionSet', 'selections', 0, 'selectionSet', 'selections', 0],
+  ]);
+});
+
 it('checks transitive variable usages separately for each operation', () => {
   const document = parse('query A($v: Int!) { ...Outer } query B($v: String) { ...Outer } ' +
     'fragment Outer on Query { ...Inner } fragment Inner on Query { value(arg: $v) }');

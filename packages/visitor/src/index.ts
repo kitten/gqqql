@@ -96,30 +96,47 @@ export function compose(...visitors: Visitor[]): Visitor {
   return composed;
 }
 
+interface VisitorLink {
+  next: ActiveVisitor | null;
+}
+
+interface ActiveVisitor extends VisitorLink {
+  readonly visitor: Visitor;
+  readonly index: number;
+}
+
 export function visit(root: Node, visitor: Visitor): void {
   // @ref LLP 0006#design-notes
   const visitors = compositions.get(visitor) ?? [visitor];
-  const suspended = visitors.map(() => 0);
+  const active: VisitorLink = { next: null };
+  for (let i = visitors.length - 1; i >= 0; i--) {
+    active.next = { visitor: visitors[i], index: i, next: active.next };
+  }
   let remaining = visitors.length;
   const path: (string | number)[] = [];
   const info: VisitInfo = { path };
 
-  function walk(node: Node, depth: number): void {
-    let descend = false;
-    for (let i = 0; i < visitors.length; i++) {
-      if (suspended[i] !== 0) continue;
-      const flow = visitors[i].enter?.(node, info);
+  function walk(node: Node): void {
+    let previous = active;
+    let skipped: ActiveVisitor | null = null;
+    let lastSkipped: ActiveVisitor | null = null;
+    for (let current = active.next; current; current = previous.next) {
+      const flow = current.visitor.enter?.(node, info);
       if (flow === Break) {
-        suspended[i] = -1;
+        previous.next = current.next;
         remaining--;
       } else if (flow === Skip) {
-        suspended[i] = depth;
+        previous.next = current.next;
+        current.next = null;
+        if (lastSkipped) lastSkipped.next = current;
+        else skipped = current;
+        lastSkipped = current;
       } else {
-        descend = true;
+        previous = current;
       }
     }
 
-    if (descend) {
+    if (active.next) {
       for (const key of children[node.kind]) {
         const child = childAt(node, key);
         if (child === null) continue;
@@ -127,28 +144,39 @@ export function visit(root: Node, visitor: Visitor): void {
         if (isList(child)) {
           for (let i = 0; i < child.length && remaining; i++) {
             path.push(i);
-            walk(child[i], depth + 1);
+            walk(child[i]);
             path.pop();
           }
         } else {
-          walk(child, depth + 1);
+          walk(child);
         }
         path.pop();
         if (!remaining) return;
       }
     }
 
-    for (let i = 0; i < visitors.length; i++) {
-      if (suspended[i] === depth) {
-        suspended[i] = 0;
-      } else if (suspended[i] === 0 && visitors[i].leave?.(node, info) === Break) {
-        suspended[i] = -1;
+    previous = active;
+    for (let current = active.next; current; current = previous.next) {
+      if (current.visitor.leave?.(node, info) === Break) {
+        previous.next = current.next;
         remaining--;
+      } else {
+        previous = current;
       }
+    }
+
+    previous = active;
+    while (skipped) {
+      while (previous.next && previous.next.index < skipped.index) previous = previous.next;
+      const next = skipped.next;
+      skipped.next = previous.next;
+      previous.next = skipped;
+      previous = skipped;
+      skipped = next;
     }
   }
 
-  if (remaining) walk(root, 1);
+  if (active.next) walk(root);
 }
 
 export type Folder = {

@@ -78,6 +78,32 @@ test('all visitors can skip or break without reading any child edge', () => {
   visit(node, compose());
 });
 
+test('restores skipped visitors in order after the last active visitor breaks inside a subtree', () => {
+  const events: string[] = [];
+  function skipBranch(name: string): Visitor {
+    return {
+      enter(node) {
+        if (node.kind === Kind.Field) events.push(name + ' enters ' + node.name);
+        return node === branch ? Skip : Next;
+      },
+      leave(node) {
+        if (node.kind === Kind.Field) events.push(name + ' leaves ' + node.name);
+        return Next;
+      },
+    };
+  }
+  visit(root, compose(skipBranch('first'), {
+    enter(node) {
+      if (node.kind === Kind.Field) events.push('stop enters ' + node.name);
+      return node === inner ? Break : Next;
+    },
+  }, skipBranch('last')));
+  expect(events).toEqual([
+    'first enters branch', 'stop enters branch', 'last enters branch', 'stop enters inner',
+    'first enters sibling', 'last enters sibling', 'first leaves sibling', 'last leaves sibling',
+  ]);
+});
+
 test('nested traversals have independent composition state and read each edge once per walk', () => {
   let reads = 0;
   let enters = 0;
