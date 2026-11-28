@@ -24,24 +24,18 @@ function loadFixtures() {
   return fixtures = cases;
 }
 
-export function specCases(section, assertions, exceptions = {}) {
+export function specCases(section, assertions) {
   const cases = loadFixtures().filter(item => item.section.split('.')[0] === section);
   assert.ok(cases.length, `Unknown section ${section}`);
   const expected = cases.map(item => String(item.number)).sort();
-  const declared = [...Object.keys(assertions), ...Object.keys(exceptions)].sort();
-  assert.deepEqual(declared, expected, `Spec §${section} example coverage (assertion or documented exception)`);
+  const declared = Object.keys(assertions).sort();
+  assert.deepEqual(declared, expected, `Spec §${section} example coverage`);
   describe(`Spec §${section}`, () => {
     for (const item of cases) {
       const name = `§${item.section} ${item.kind} ${item.number} (#${item.id})`;
       const check = assertions[item.number];
-      if (Object.hasOwn(exceptions, item.number)) {
-        const reason = exceptions[item.number];
-        assert.ok(typeof reason === 'string' && reason.trim(), `Missing reason for ${name}`);
-        it.skip(`${name} — ${reason}`, () => {});
-      } else {
-        assert.equal(typeof check, 'function', `Missing assertion for ${name}`);
-        it(name, () => check(item));
-      }
+      assert.equal(typeof check, 'function', `Missing assertion for ${name}`);
+      it(name, () => check(item));
     }
   });
 }

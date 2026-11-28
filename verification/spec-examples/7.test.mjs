@@ -2,7 +2,14 @@ import { expect, it } from 'vitest';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { serialize } from '@gqqql/response';
-import { buildSchema } from './runtime.mjs';
+import { specCases, specFixture } from './helpers.mjs';
+import { buildSchema, runtimeExamples } from './runtime.mjs';
+
+function check({ number, code }) {
+  return runtimeExamples[number](code, specFixture);
+}
+
+specCases('7', Object.fromEntries([211, 212, 213, 214, 215, 216].map(number => [number, check])));
 
 it('Spec §7.2.1 maps GraphQL values to JSON values', async () => {
   const schema = buildSchema(`

@@ -18,12 +18,14 @@ manifest. Use `--write-manifest` only when intentionally recording the inventory
 for a pinned source. Vitest verifies the local inventory and each fixture hash.
 
 Each numbered section has its own test file. Call
-`specCases(section, assertions, exceptions)` with assertions keyed by the
+`specCases(section, assertions)` with assertions keyed by the
 printed example number. Each callback receives the manifest entry plus
-`code`. The helper requires exactly one assertion or explicit exception per
-block in that section. Use enclosing context for excerpts. Document any
-legitimate exception per block so the test report identifies it. Expected
-results and rejection reasons come from the surrounding spec text.
+`code`. The helper requires exactly one assertion per block in that section. Use enclosing context for
+excerpts. Expected results and rejection reasons come from the surrounding
+spec text. Appendix A blocks 217 and 218 demonstrate the publication's
+non-normative prose markup. Those cases check their classification and the
+separate Appendix A runtime case checks that the experimental `@defer`
+directive requires opt-in.
 
 The full run checks that every section in the manifest has a test file. To run
 an individual section while editing it, pass its filename, for example
