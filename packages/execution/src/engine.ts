@@ -18,7 +18,8 @@ interface Position {
   readonly key: Key;
   readonly depth: number;
   readonly required: boolean;
-  readonly set: (value: unknown) => void;
+  readonly target: Data | unknown[];
+  readonly slot: Key;
   dead: boolean;
 }
 
@@ -67,8 +68,14 @@ function path(position: Position): Key[] {
   return keys.reverse();
 }
 
-function createPosition(parent: Position | undefined, key: Key, required: boolean, set: Position['set']): Position {
-  return { parent, key, depth: parent ? parent.depth + 1 : 0, required, set, dead: false };
+function createPosition(
+  parent: Position | undefined, key: Key, required: boolean, target: Data | unknown[], slot = key,
+): Position {
+  return { parent, key, depth: parent ? parent.depth + 1 : 0, required, target, slot, dead: false };
+}
+
+function write(position: Position, value: unknown): void {
+  (position.target as Data)[position.slot] = value;
 }
 
 function isIterable(value: unknown): value is Iterable<unknown> {
@@ -90,7 +97,7 @@ export class Engine<Context> {
   private readonly errors: ErrorRecord[] = [];
   private readonly context: Context;
   private readonly rootPosition: Position;
-  private data: Data | null = Object.create(null) as Data;
+  private readonly result: { data: Data | null } = { data: Object.create(null) as Data };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
   private completion: ((result: ExecutionResult) => void) | undefined;
   private scheduled = false;
@@ -106,11 +113,11 @@ export class Engine<Context> {
     private readonly baseBoundary?: ResponsePath,
   ) {
     this.context = options.context as Context;
-    this.rootPosition = createPosition(undefined, 'data', false, value => { this.data = value as Data | null; });
+    this.rootPosition = createPosition(undefined, 'data', false, this.result);
   }
 
   run(source: unknown): PromiseOrValue<ExecutionResult> {
-    const root = { position: this.rootPosition, source, data: this.data! };
+    const root = { position: this.rootPosition, source, data: this.result.data! };
     if (this.plan.operation.operation === 'mutation') {
       this.serial = { fields: this.fieldsFor(this.plan.root, this.plan.rootType), target: root, index: 0 };
     } else {
@@ -120,13 +127,13 @@ export class Engine<Context> {
   }
 
   runScope(source: unknown, scope: SelectionScope, type: ObjectType): PromiseOrValue<ExecutionResult> {
-    this.enqueue(scope, type, { position: this.rootPosition, source, data: this.data! });
+    this.enqueue(scope, type, { position: this.rootPosition, source, data: this.result.data! });
     return this.start();
   }
 
   runItem(field: FieldPlan, type: TypeRef, index: number, source: unknown): PromiseOrValue<ExecutionResult> {
-    const data = this.data!;
-    const item = createPosition(this.rootPosition, index, type.kind === Kind.NonNullType, value => { data.item = value; });
+    const data = this.result.data!;
+    const item = createPosition(this.rootPosition, index, type.kind === Kind.NonNullType, data, 'item');
     const args = this.coercion.arguments(field);
     if (args.ok) this.complete(type, item, source, field, args.value, false);
     else this.fail(item, field, args.error);
@@ -150,7 +157,7 @@ export class Engine<Context> {
     if (isAlive(this.rootPosition)) {
       this.errors.push({ message: 'Execution was aborted.', cause: this.options.signal?.reason });
       this.rootPosition.dead = true;
-      this.rootPosition.set(null);
+      write(this.rootPosition, null);
       this.cancelDeadWork();
     }
     if (this.completion) this.requestDrain();
@@ -186,7 +193,7 @@ export class Engine<Context> {
     this.finished = true;
     this.options.signal?.removeEventListener('abort', this.abort);
     this.signals.clear();
-    return this.errors.length ? { data: this.data, errors: this.errors.map(formatError) } : { data: this.data };
+    return this.errors.length ? { data: this.result.data, errors: this.errors.map(formatError) } : { data: this.result.data };
   }
 
   private canAdvanceMutation(): boolean {
@@ -290,7 +297,7 @@ export class Engine<Context> {
       if (!isAlive(record.position)) continue;
       const key = field.responseKey;
       record.data[key] = null;
-      positions.push(createPosition(record.position, key, !field.nullable, value => { record.data[key] = value; }));
+      positions.push(createPosition(record.position, key, !field.nullable, record.data));
       parents.push(record.source);
     }
     if (!positions.length) return;
@@ -403,7 +410,7 @@ export class Engine<Context> {
       }
       if (value == null) {
         if (position.required) this.fail(position, field, 'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.');
-        else position.set(null);
+        else write(position, null);
         return;
       }
       if (type.kind === Kind.NonNullType) type = type.type;
@@ -412,12 +419,12 @@ export class Engine<Context> {
         if (!isIterable(value)) throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
         const result: unknown[] = [];
-        position.set(result);
+        write(position, result);
         for (const entry of value) {
           if (!isAlive(position)) break;
           const index = result.length;
           result.push(null);
-          const child = createPosition(position, index, itemType.kind === Kind.NonNullType, value => { result[index] = value; });
+          const child = createPosition(position, index, itemType.kind === Kind.NonNullType, result);
           this.complete(itemType, child, entry, field, args, false);
         }
         return;
@@ -425,7 +432,7 @@ export class Engine<Context> {
       const schemaType = this.plan.schema.types.get(type.name);
       if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
-        position.set(this.coercion.leaf(schemaType, value));
+        write(position, this.coercion.leaf(schemaType, value));
       } else if (schemaType.kind === Kind.ObjectType) {
         this.completeObject(position, value, schemaType, field.children);
       } else if (schemaType.kind === Kind.InterfaceType || schemaType.kind === Kind.UnionType) {
@@ -462,14 +469,14 @@ export class Engine<Context> {
     const cursor = delivery.source(value, () => isAlive(position), stream !== undefined);
     if (!cursor) return false;
     const result: unknown[] = [];
-    position.set(result);
+    write(position, result);
     const limit = stream?.initialCount ?? Infinity;
 
     const add = (item: IteratorResult<unknown>) => {
       if (item.done || !isAlive(position)) return;
       const index = result.length;
       result.push(null);
-      const child = createPosition(position, index, type.kind === Kind.NonNullType, value => { result[index] = value; });
+      const child = createPosition(position, index, type.kind === Kind.NonNullType, result);
       this.complete(type, child, item.value, field, args, false);
     };
     const read = (): PromiseOrValue<void> => {
@@ -499,7 +506,7 @@ export class Engine<Context> {
 
   private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
     const data = Object.create(null) as Data;
-    position.set(data);
+    write(position, data);
     if (scope) this.enqueue(scope, type, { position, source, data });
   }
 
@@ -539,7 +546,7 @@ export class Engine<Context> {
     let nullable = position;
     while (nullable.required && nullable.parent) nullable = nullable.parent;
     nullable.dead = true;
-    nullable.set(null);
+    write(nullable, null);
     this.cancelDeadWork();
   }
 
