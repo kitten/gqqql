@@ -105,7 +105,7 @@ cleanup.
 
 | Finding | Disposition | Evidence or reason |
 |---|---|---|
-| A null variable at `@include(if:)` kept the selection. | Fix. Apply the field-collection algorithm to the already-coerced variable. | The HTTP tests cover fields, inline fragments, fragment spreads, `@skip`, literal booleans and defaulted variables. The spec reading resolves graphql-tla gap 30 and records the difference from GraphQL.js 17.1. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
+| A null variable at `@include(if:)` kept the selection. | Fix. Apply the field-collection algorithm to the already-coerced variable. | The HTTP tests cover fields, inline fragments, fragment spreads, `@skip`, literal booleans and defaulted variables. The spec reading addresses graphql-tla gap 30 locally and records the difference from GraphQL.js 17.1. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
 | A client could receive a WebSocket acknowledgement before the host's send promise settled, then get closed with 4401. | Fix. Hold pending operations until the send settles and let cancellation remove them meanwhile. | Tests cover a host delivering the acknowledgement before settlement, operation cancellation, pre-init 4401 and duplicate init 4429. [WebSocket contract tests](../../packages/runner/test/websocket.test.ts) |
 | Streamed async iterable items bypassed enum serialization and object output adaptation in the shim. | Fix at the shim boundary. Keep item adaptation lazy and preserve per-item errors and cancellation. | The test streams internal enum values, checks the indexed error for an invalid value and cancels before reading the remaining item. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |
 | A programmatic OneOf input with an undefined-valued second key was rejected. | Fix. Treat undefined as omitted when counting OneOf entries. | Tests distinguish omitted entries from explicit null and extra supplied fields. [Values tests](../../packages/values/src/values.test.ts) |
@@ -117,3 +117,18 @@ cleanup.
 The second reviewer also noted the different context lifetimes of the HTTP
 and WebSocket APIs. The `createWebSocketRunner` alternative is now recorded
 for Phil in [Q41](open-questions.md). The provisional names remain in use.
+
+## Focused follow-up
+
+Claude Opus 5.5 reviewed `9ed02ff` alone and found no milestone-blocking
+code defects in the round-2 fixes. The reviewer checked the directive
+reading, OneOf coercion, pending WebSocket operations, shim streaming and
+the recorded dispositions. Round 2 had invoked a sub-review despite the
+one-reviewer rule. This focused review used a single reviewer with no
+delegation.
+
+| Finding | Disposition | Evidence or reason |
+|---|---|---|
+| The LLP omitted two relevant non-null argument passages, and the review record overstated the effect on the upstream gap. | Fix the documentation. | LLP 0009 now addresses Spec §3.12 and the §5.8.5 note. The gap stays open upstream. [LLP 0009](../../llp/0009-execution.guide.md#field-plans) |
+| Ordinary input objects still reject unknown undefined-valued keys. | Out of scope for the OneOf fix. | OneOf counts supplied values before coercion. Ordinary objects continue to reject unknown field names. Changing that rule would expand the programmatic-input behavior beyond the requested fix. |
+| Streamed object `isTypeOf` checks lacked a persisted regression test. | Fix the test coverage. | The focused test checks lazy pulls, indexed error placement, and a later valid object. [Shim tests](../../packages/graphql-js/src/shim.test.ts) |

@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import {
-  GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
+  GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
@@ -113,6 +113,35 @@ test('adapts enum values lazily across async stream pulls and keeps per-item err
   await result.subsequentResults.return();
   expect(returned).toHaveBeenCalledTimes(1);
   expect(pulled).toHaveBeenCalledTimes(2);
+});
+
+test('checks streamed object types as items are pulled', async () => {
+  const isTypeOf = vi.fn((value: { id: number }) => value.id !== 2);
+  const Item = new GraphQLObjectType({
+    name: 'Item', fields: { id: { type: GraphQLInt } }, isTypeOf,
+  });
+  const Query = new GraphQLObjectType({
+    name: 'Query',
+    fields: { items: {
+      type: new GraphQLList(Item),
+      async *resolve() { yield { id: 1 }; yield { id: 2 }; yield { id: 3 }; },
+    } },
+  });
+  const result = await experimentalExecuteIncrementally({
+    schema: new GraphQLSchema({ query: Query }),
+    document: parse('{ items @stream(initialCount: 1) { id } }'),
+  });
+  if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+  expect(result.initialResult).toMatchObject({ data: { items: [{ id: 1 }] } });
+  expect(isTypeOf).toHaveBeenCalledTimes(1);
+  expect(await result.subsequentResults.next()).toMatchObject({
+    value: { incremental: [{ items: [null], errors: [{ path: ['items', 1] }] }] },
+  });
+  expect(await result.subsequentResults.next()).toMatchObject({
+    value: { incremental: [{ items: [{ id: 3 }] }] },
+  });
+  expect(isTypeOf).toHaveBeenCalledTimes(3);
+  await result.subsequentResults.return();
 });
 
 test('resolves through wrappers with lazy field info and original request context', () => {

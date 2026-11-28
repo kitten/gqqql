@@ -43,16 +43,25 @@ include/skip conditions and combines groups in first-seen response order.
 
 For `@include(if: $show)` and `@skip(if: $show)`, Spec §3.13.1–2 define
 `if: Boolean!`. Spec §5.8.5 still permits `$show: Boolean = true` at that
-location, and Spec §6.1.2 retains an explicitly supplied null. Spec §6.4.1
-would raise an execution error if `CoerceArgumentValues` were applied to a
-non-null field argument with that value. Its scope is field execution.
-Spec §6.3.2 instead reads the literal or coerced variable directly during field
-collection. An explicit null excludes a selection under `@include` and keeps
-it under `@skip`. This applies to fields, inline fragments and fragment spreads.
-An omitted variable uses its default. There is no extra coercion step for
-boolean literals. The pinned graphql-tla `docs/spec-gaps.md` records this as
-gap 30 and provides no graded fixture. The
-[HTTP regression tests](../packages/runner/test/http.test.ts) cover the reading.
+location, and Spec §6.1.2 retains an explicitly supplied null.
+
+Spec §3.12 Input Coercion calls for a request error when a non-null
+argument receives a null variable value. The explanatory note in Spec
+§5.8.5 calls for an execution error for a non-null argument receiving null.
+Spec §6.4.1 raises that error in `CoerceArgumentValues` during field
+execution. For these directives, gqqql follows the specific field
+collection algorithm in Spec §6.3.2. It reads the literal or already-coerced
+variable directly, without calling argument coercion for these conditions.
+An explicit null excludes a selection under `@include` and keeps it under
+`@skip`, for fields, inline fragments and fragment spreads alike. An
+omitted variable uses its default. Boolean literals take the same comparison
+path as before. Tie-breaker: correctness.
+
+The pinned graphql-tla `docs/spec-gaps.md` records the conflict as gap 30,
+with no graded fixture. The local reading leaves the upstream gap open.
+The [HTTP regression tests](../packages/runner/test/http.test.ts) cover the
+reading.
+
 Variable, argument and leaf coercion plans are cached per operation and scalar
 registry. Argument plans prepare constants and resolve variable values at
 execution. Treat scalar registries as immutable while reusing a plan.
