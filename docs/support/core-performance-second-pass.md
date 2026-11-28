@@ -258,3 +258,86 @@ measurement because both handlers consume the same inputs and outputs.
 Removing them from the benchmark would measure another API. The cache-hit
 fixture still checks document and validation-result identity outside the
 timed callback.
+
+## Head-to-head reference results
+
+The [413-case throughput matrix](core-performance-head-to-head.json)
+records three counter-rotated 100 ms windows with a 50 ms warmup for each
+case. It includes every resolver mode of all 34 execution shapes. Each
+row preserves individual samples-per-window counts and p50, p75 and p99.
+The [final CPU and allocation matrix](core-performance-final-profiles.json)
+covers both Fetch methods on the native and Yoga reference runners, the
+packed shim, the warm validation-cache case, trusted-document requests,
+and incremental consumption and encoding. The baseline matrix covers the
+remaining core and reference workload profiles.
+
+| Operation (ops/s) | gqqql | graphql.web | graphql-js 16 | graphql-js 17 |
+|---|---:|---:|---:|---:|
+| Parse kitchen sink | 147,422 | 260,645 | 190,768 | 186,745 |
+| Parse introspection | 113,844 | 176,415 | 158,007 | 157,721 |
+| Parse order dashboard | 46,624 | 73,219 | 59,380 | 58,701 |
+| Parse many small operations | 45,309 | 100,933 | 55,487 | 54,711 |
+| Print kitchen sink | 420,081 | 408,957 | 60,678 | 59,699 |
+| Print many small operations | 109,096 | 123,645 | 12,942 | 13,523 |
+| Validate wide selections | 15,869 | — | 8,216 | 8,100 |
+| Validate overlapping fragments | 4,195 | — | 2,745 | 2,546 |
+| Coerce nested variables | 25,594 | — | 6,395 | 17,079 |
+
+The core parser allocated fewer sampled bytes than the references even
+where it lost throughput. For example, kitchen-sink parsing sampled
+10.1 kB per document in gqqql, 11.9 kB in graphql.web, and 25.6 kB in
+graphql-js 17. The remaining costs in the gqqql profiles are name scans,
+ignored-token checks, and selection assembly. The fixture-wide character
+reuse trial only materially helped the short-comment specialist case.
+This recording alternates implementations through the same timing loop.
+Its rates differ from the earlier focused Vitest runs, including the
+gqqql-only control, so the older parity number does not transfer to this
+session. The grammar and the reference outputs were unchanged during
+the trial. The faster graphql.web print cases track time spent in
+gqqql's nested rendering and string joins. Warm coercion reuses a
+compiled type plan and the compared references perform their normal
+variable-coercion entry point each time.
+
+| Execution shape, synchronous per-object (ops/s) | gqqql | graphql-js 17 | graphql-jit |
+|---|---:|---:|---:|
+| Flat 1,000 | 883 | 4,146 | 9,796 |
+| Deep narrow 18 | 24,648 | 79,570 | 423,965 |
+| Introspection | 26,387 | 57,807 | 226,178 |
+| Few resolvers | 63,646 | 91,954 | 1,248,330 |
+| Many resolvers | 42,269 | 95,319 | 661,149 |
+| Nested arrays | 1,097 | 5,109 | 12,014 |
+
+Across the 33 directly comparable workloads, the median gqqql-to-graphql-js
+17 throughput ratio was 0.43 synchronously and 0.67 asynchronously.
+The respective ratios to warmed graphql-jit were 0.055 and 0.103. On the
+synchronous 1,000-object list, sampled allocation was 4.8 MB/op for native
+per-object execution, 1.4 MB/op for graphql-js 17, and 1.0 MB/op for
+graphql-jit. The native profile spends most on resolver metadata and
+generic completion. The graphql-js profile concentrates on dispatch and
+completion with much lower allocation on that fixture. graphql-jit
+samples a generated list handler and avoids much of the interpreter's
+per-position work. Its compilation is outside the measurement window.
+The sustained gaps identify specialized projection and completion for
+reused operations as concrete places to test a future JIT. A decision
+would still need compile cost, cold-request break-even, retained code
+size, and cancellation and error parity.
+
+The identical 128-item reference stream query yielded 127 later items
+from graphql-js 17's experimental executor in two patches across three
+payloads. gqqql's fixture emits 127 later item patches across 129 payloads.
+Both produce the same values. Their publication schedules and framing
+work differ, so the matrix keeps these throughput phases separate.
+graphql.web has no execution API. Batch and lazy-loader modes use the
+native resolver contract.
+
+In the rotating Fetch comparison, gqqql achieved 99,592 GET and 57,804
+POST requests/s against Yoga's 54,375 and 25,848. The separately packed
+Yoga + shim run measured 41,445 and 21,201 ops/s. Its GET profile sampled
+63.4 kB/op and is dominated by host cache and plugin dispatch. Its async
+POST sampled 123.7 kB/op, with native field dispatch, promises, and Yoga
+plugin work prominent. Those are separate host and conversion costs.
+The native runner sampled 24.2 and 43.0 kB/op in its final GET and POST.
+The warm validation-cache hit confirms that execution and serialization
+dominate the wide response once validation is reused. The packed
+comparison exercises the real override and remains independent of the
+direct core measurements.
