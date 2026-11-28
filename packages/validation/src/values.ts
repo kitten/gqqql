@@ -29,7 +29,7 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
   if (named.kind === Kind.InputObjectType) {
     if (node.kind !== Kind.Object) return false;
     if (node.fields.some(field => !named.fieldMap.has(field.name)) || missingFields(node, named).length) return false;
-    if (!named.directives.some(directive => directive.name === 'oneOf')) return true;
+    if (!named.isOneOf) return true;
     return node.fields.length === 1 && node.fields[0].value.kind !== Kind.Null;
   }
 
