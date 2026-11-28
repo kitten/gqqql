@@ -11,6 +11,13 @@ const variants = [
   ['all off', { fragmentArguments: false, oneOf: false, incrementalDelivery: false }],
   ['all on', { fragmentArguments: true, oneOf: true, incrementalDelivery: true }],
 ];
+const otherVariants = [
+  ['fragment arguments only', { fragmentArguments: true, oneOf: false }],
+  ['incremental delivery only', { oneOf: false, incrementalDelivery: true }],
+  ['fragment arguments and OneOf', { fragmentArguments: true }],
+  ['OneOf and incremental delivery', { incrementalDelivery: true }],
+  ['fragment arguments and incremental delivery', { fragmentArguments: true, oneOf: false, incrementalDelivery: true }],
+];
 const rows = Array.from({ length: 250 }, (_, index) => ({ id: String(index), name: 'Row ' + index }));
 const variables = { filter: { offset: 0 }, names: true };
 const query = 'query($filter: Filter!, $names: Boolean!) { rows(filter: $filter) { ...R } } fragment R on Row { id name @include(if: $names) }';
@@ -30,9 +37,21 @@ async function builtPhases(checkout) {
 export async function* featureProfileCases() {
   const { createGraphQL } = await import('@gqqql/runtime');
   const { compileVariableCoercion } = await import('@gqqql/values');
-  const profiles = variants.map(([name, features]) => [name, {
-    ...createGraphQL({ features }), compileVariableCoercion,
-  }]);
+  const reference = process.env.GQQQL_FEATURE_PROFILE_REFERENCE;
+  let profiles;
+  if (reference) {
+    const root = pathToFileURL(reference + '/');
+    const [runtime, values] = await Promise.all([
+      import(new URL('packages/runtime/dist/index.js', root)),
+      import(new URL('packages/values/dist/index.js', root)),
+    ]);
+    profiles = [...variants, ...otherVariants].flatMap(([name, features]) => [
+      ['baseline ' + name, { ...runtime.createGraphQL({ features }), compileVariableCoercion: values.compileVariableCoercion }],
+      [name, { ...createGraphQL({ features }), compileVariableCoercion }],
+    ]);
+  } else {
+    profiles = variants.map(([name, features]) => [name, { ...createGraphQL({ features }), compileVariableCoercion }]);
+  }
   const baseline = process.env.GQQQL_PROFILE_BASELINE;
   if (baseline) profiles.unshift(['pre-profile', await builtPhases(baseline)]);
   const fixtures = new Map();
@@ -44,7 +63,7 @@ export async function* featureProfileCases() {
   }
 
   for (const [name, api] of profiles) {
-    const ordinaryInput = name === 'all off';
+    const ordinaryInput = api.features?.oneOf === false;
     const choiceSchema = api.schemaFromSDL(
       'input Choice ' + (ordinaryInput ? '' : '@oneOf ') +
       '{ number: Int text: String } type Query { select(choice: Choice): Int }',
@@ -78,21 +97,24 @@ export async function* featureProfileCases() {
     }
   }
 
-  const fragment = createGraphQL({ features: { fragmentArguments: true } });
-  const schema = fragment.schemaFromSDL(sdl);
   const source = 'query($filter: Filter!) { rows(filter: $filter) { ...R(names: true) } } fragment R($names: Boolean!) on Row { id name @include(if: $names) }';
-  add('fragment arguments pipeline 250', 'enabled construct', () => {
-    const document = fragment.parse(source);
-    assert.equal(fragment.validate(schema, document).length, 0);
-    return JSON.stringify(fragment.execute({ schema, document, root: { rows }, variables }));
-  }, JSON.stringify({ data: { rows } }));
+  const fragmentProfiles = reference ? profiles.filter(([, api]) => api.features?.fragmentArguments) :
+    [['enabled construct', createGraphQL({ features: { fragmentArguments: true } })]];
+  for (const [name, fragment] of fragmentProfiles) {
+    const schema = fragment.schemaFromSDL(sdl);
+    add('fragment arguments pipeline 250', name, () => {
+      const document = fragment.parse(source);
+      assert.equal(fragment.validate(schema, document).length, 0);
+      return JSON.stringify(fragment.execute({ schema, document, root: { rows }, variables }));
+    }, JSON.stringify({ data: { rows } }));
+  }
 
   for (const [workload, cases] of fixtures) yield { phase: 'feature-profiles', workload, cases };
 
   const local = await import('./incremental-workloads.ts');
   const staged = [['enabled', local.incrementalCases()]];
-  if (baseline) {
-    const path = new URL('bench/incremental-workloads.ts', pathToFileURL(baseline + '/'));
+  if (reference || baseline) {
+    const path = new URL('bench/incremental-workloads.ts', pathToFileURL((reference ?? baseline) + '/'));
     const base = await import(path);
     staged.unshift(['pre-profile', base.incrementalCases()]);
   }
