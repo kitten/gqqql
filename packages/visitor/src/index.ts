@@ -105,9 +105,48 @@ interface ActiveVisitor extends VisitorLink {
   readonly index: number;
 }
 
+function visitSingle(root: Node, visitor: Visitor): void {
+  const path: (string | number)[] = [];
+  const info: VisitInfo = { path };
+
+  function walk(node: Node): boolean {
+    const flow = visitor.enter?.(node, info);
+    if (flow === Break) return false;
+    if (flow === Skip) return true;
+
+    for (const key of children[node.kind]) {
+      const child = childAt(node, key);
+      if (child === null) continue;
+      path.push(key);
+      if (isList(child)) {
+        for (let i = 0; i < child.length; i++) {
+          path.push(i);
+          const more = walk(child[i]);
+          path.pop();
+          if (!more) {
+            path.pop();
+            return false;
+          }
+        }
+      } else if (!walk(child)) {
+        path.pop();
+        return false;
+      }
+      path.pop();
+    }
+    return visitor.leave?.(node, info) !== Break;
+  }
+
+  walk(root);
+}
+
 export function visit(root: Node, visitor: Visitor): void {
   // @ref LLP 0006#design-notes
-  const visitors = compositions.get(visitor) ?? [visitor];
+  const visitors = compositions.get(visitor);
+  if (!visitors || visitors.length === 1) {
+    visitSingle(root, visitors?.[0] ?? visitor);
+    return;
+  }
   const active: VisitorLink = { next: null };
   for (let i = visitors.length - 1; i >= 0; i--) {
     active.next = { visitor: visitors[i], index: i, next: active.next };

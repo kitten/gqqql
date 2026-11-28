@@ -78,6 +78,25 @@ test('all visitors can skip or break without reading any child edge', () => {
   visit(node, compose());
 });
 
+test('a single visitor skips the subtree and stops at a leave break', () => {
+  const events: string[] = [];
+  const rule: Visitor = {
+    enter(node, { path }) {
+      events.push('enter ' + path.join('.'));
+      return node === branch ? Skip : Next;
+    },
+    leave(node, { path }) {
+      events.push('leave ' + path.join('.'));
+      return node === sibling ? Break : Next;
+    },
+  };
+  for (const visitor of [rule, compose(rule)]) {
+    events.length = 0;
+    visit(root, visitor);
+    expect(events).toEqual(['enter ', 'enter selections.0', 'enter selections.1', 'leave selections.1']);
+  }
+});
+
 test('restores skipped visitors in order after the last active visitor breaks inside a subtree', () => {
   const events: string[] = [];
   function skipBranch(name: string): Visitor {

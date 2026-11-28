@@ -369,6 +369,21 @@ The single-visitor ranges overlap at 790,549 → 779,785 ops/s.
 Keep the links. Correctness decides state ownership and callback
 order. Performance decides to avoid walking absent entries.
 
+The combined repeat showed a single-rule cost when it still
+allocated a link, at 808,703 → 773,639 ops/s with separated
+ranges. Keep a direct walker for one visitor, including a
+one-rule composition. It needs no suspension or active list.
+The focused repeat measured 802,954 (776,131–819,352) for the
+baseline, 766,589 (745,813–775,325) when it allocated a link,
+and 913,536 (833,951–932,673) for direct visitation. The
+32-rule shrinking traversal measured 4,744 → 9,589 with
+both paths present. The direct path preserves borrowed paths
+and the same early subtree and traversal exits.
+
+The literal validator also reads the finalized schema's OneOf
+marker instead of scanning directives. See
+[the stripped-profile comparison](0017-feature-profiles.guide.md#oneof-and-incremental-delivery-stripped-controls).
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each
