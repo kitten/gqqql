@@ -84,7 +84,12 @@ execution. Treat scalar registries as immutable while reusing a plan.
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
 zero failures after the two location-check waivers in LLP 0004. The kit's
 propagation-off fixture requires an experimental capability that the
-non-incremental executor leaves off.
+non-incremental executor leaves off. The pinned kit reports serial mutation
+evidence under `calledSerially` using stamped traces (the execution
+conformance model calls its temporal property `RootFieldsAreSerial`).
+The gate requires a conclusive serial verdict and checks the lifecycle
+scenario totals for source completion, failure and unsubscribe, including
+`nothingAfterCancel`.
 
 Run `pnpm run verify:specs` and
 `pnpm exec node packages/execution/tla/check-breadth.mjs`. The breadth

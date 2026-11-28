@@ -23,7 +23,7 @@ package plan. Run commands and pitfalls:
 
 1. Pin `@0no-co/graphql-tla` and `tla-ts` in `verification/`. Scripts:
    `kit` runs `pnpm exec graphql-tla run <area> --adapter "node adapter.mjs" --strict --report reports/<area>.json`
-   for each claimed area; `specs` runs a port of graphql-tla's
+   for all seven areas, using the kit's protocol handshake in each subprocess; `specs` runs a port of graphql-tla's
    `scripts/check.mjs` over every `packages/*/tla/` directory (compile,
    model-check, mutants, mutant coverage).
    Because `--strict` makes the kit exit non-zero on any SHOULD failure and
@@ -31,7 +31,11 @@ package plan. Run commands and pitfalls:
    the exit code. It passes only if the only checks with `status: "fail"`
    are `errorLocationsPresent` and `errorLocationsAccurate` in the
    `execution` area (Q38, Q40). Any other failing check, crash, adapter
-   problem or failed self-test fails the gate.
+   problem or failed self-test fails the gate. Check inventory, vector totals,
+   fixture identities and the lifecycle scenario inventory come from the
+   pinned kit. Require the pinned negative control counts, conclusive checks
+   where the kit has evidence, and well-formed observations for all
+   unspecified validation readings.
 2. Adapter: NDJSON over stdio, `hello` with capabilities for claimed areas;
    execution installs one resolver on every field that reports `call` and
    settles on `settle`, as graphql-tla's protocol requires; escape U+2028 and
@@ -53,8 +57,7 @@ package plan. Run commands and pitfalls:
    change; a script warns when files listed in a spec header change without
    the spec changing. Full model checks run on a schedule or on request.
 
-The LLP 0001 skeleton probes the adapter handshake even with no claimed
-areas. The spec runner discovers package models and checks committed generated
+The spec runner discovers package models and checks committed generated
 artifacts against tla-ts output before model checking. Each mutant runs with
 only its named property enabled in a temporary copy of its model directory.
 A second run with the remaining properties enabled confirms they pass.
@@ -63,6 +66,16 @@ LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The
 adapter claims `parse` in strict runs. The coordinate syntax stage reuses the
 pinned vectors and records a separate report until LLP 0007 adds resolution.
 No project-specific models duplicate the upstream language references.
+
+The report leaves `inputObjectFieldNames` and `inputObjectRequiredFields`
+subsumed by `valuesOfCorrectType`. The SDL schema report cannot isolate a
+directive with no locations because the grammar disallows writing one, and
+its schema-extension definition check has only unspecified counter-vectors.
+The introspection report leaves two older-profile checks untested. Coercion
+checks that require an integrated validation step have no cases in the
+unvalidated coercion profile. Execution has no extension payload cases,
+and the propagation-off fixture requires a capability outside LLP 0009.
+Error location shape and accuracy have no cases under Q38.
 
 LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
 [composition model](../packages/validation/tla/README.md) checks independent

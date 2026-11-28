@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { AREAS } from './kit-metadata.mjs';
+import { acceptsKitReport } from './report-gate.mjs';
+
+function readReport(area) {
+  return JSON.parse(readFileSync(new URL(`./reports/${area}.json`, import.meta.url), 'utf8'));
+}
+
+it.each(AREAS)('accepts the pinned %s report and rejects missing checks or controls', area => {
+  const report = readReport(area);
+  const status = report.ok ? 0 : 1;
+  expect(acceptsKitReport(area, status, report)).toBe(true);
+  expect(acceptsKitReport(area, status, { ...report, checks: report.checks.slice(1) })).toBe(false);
+  expect(acceptsKitReport(area, status, { ...report, checkerSelfTest: 'failed' })).toBe(false);
+  expect(acceptsKitReport(area, status, { ...report, checkerSelfTest: 'passed (1 negative controls)' })).toBe(false);
+  expect(acceptsKitReport(area, status, { ...report, adapterProblems: 1 })).toBe(false);
+  expect(acceptsKitReport(area, status, { ...report, cases: { ...report.cases, crashed: 1 } })).toBe(false);
+});
+
+it('requires SDL, schema extensions, and the current introspection profile', () => {
+  for (const [area, capability] of [['parse', 'parse-sdl'], ['schema', 'schema-extensions']]) {
+    const report = readReport(area);
+    report.capabilities = report.capabilities.filter(value => value !== capability);
+    expect(acceptsKitReport(area, 0, report)).toBe(false);
+  }
+  const report = readReport('introspect');
+  expect(acceptsKitReport('introspect', 0, { ...report, profile: 'September2025' })).toBe(false);
+  expect(acceptsKitReport('introspect', 0, { ...report, missingFields: ['isOneOf'] })).toBe(false);
+});
+
+it('rejects consistent-looking totals for an incomplete corpus', () => {
+  const report = readReport('parse');
+  report.provenance.vectors--;
+  report.cases.submitted--;
+  expect(acceptsKitReport('parse', 0, report)).toBe(false);
+});
+
+it.each(['crashed', 'malformed'])('rejects an unspecified validation answer recorded as %s', label => {
+  const report = readReport('validate');
+  const reading = report.checks.find(check => check.id === 'oneOfVariableReading');
+  reading.observed = { [label]: reading.cases };
+  expect(acceptsKitReport('validate', 0, report)).toBe(false);
+});
+
+it('retains only the two execution location waivers', () => {
+  const report = readReport('execution');
+  expect(acceptsKitReport('execution', 2, report)).toBe(false);
+  const waived = report.checks.find(check => check.id === 'errorLocationsPresent');
+  waived.level = 'MUST';
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+  waived.level = 'SHOULD';
+  const other = report.checks.find(check => check.id === 'errorEntries');
+  other.status = 'fail';
+  other.failing = 1;
+  report.findings[0].checks.push(other.id);
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+});
+
+it('requires the pinned execution fixture identities and outcome coverage', () => {
+  const report = readReport('execution');
+  const mutation = report.fixtures.find(fixture => fixture.id === 'mutation');
+  mutation.id = 'fakeMutation';
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+  mutation.id = 'mutation';
+  report.provenance.skipped = { 'withheld outcome': 1 };
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+});
+
+it('requires conclusive serial mutation and subscription scenario evidence', () => {
+  const report = readReport('execution');
+  const serial = report.checks.find(check => check.id === 'calledSerially');
+  serial.status = 'inconclusive';
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+  serial.status = 'pass';
+  const cancel = report.checks.find(check => check.id === 'nothingAfterCancel');
+  cancel.cases--;
+  expect(acceptsKitReport('execution', 1, report)).toBe(false);
+});
