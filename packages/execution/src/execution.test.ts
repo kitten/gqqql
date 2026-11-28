@@ -2,7 +2,7 @@ import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
-import { execute, fieldFailure, lazy, plan, subscribe } from './index';
+import { execute, fieldFailure, lazy, plan, subscribe, type ResolverField } from './index';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { items: [Item], item: Item }
@@ -48,6 +48,29 @@ it('batches synchronous lazy values and treats application objects as ordinary f
   });
   expect(result).toEqual({ data: { items: [{ id: '1', label: 'Item 1' }, { id: '2', label: 'Item 2' }] } });
   expect(load).toHaveBeenCalledExactlyOnceWith(['1', '2'], undefined, expect.any(AbortSignal));
+});
+
+it('reads a default property once and passes metadata to a returned method', () => {
+  const context = { name: 'ctx' };
+  const item = {
+    id: 'first',
+    get label() {
+      reads++;
+      return function(this: { id: string }, args: Readonly<Record<string, unknown>>, actual: unknown, field: ResolverField) {
+        expect(actual).toBe(context);
+        expect(field.path()).toEqual(['items', 0, 'label']);
+        expect(field.signal).toBe(field.signalAt(0));
+        return String(args.prefix) + this.id;
+      };
+    },
+  };
+  let reads = 0;
+  const unreadable = { get label(): string { throw Error('unreadable'); } };
+  expect(execute({ schema, document: parse('{ items { label } }'), root: { items: [item, unreadable] }, context })).toEqual({
+    data: { items: [{ label: '!first' }, { label: null }] },
+    errors: [{ message: 'unreadable', path: ['items', 1, 'label'], extensions: { coordinate: 'Item.label' } }],
+  });
+  expect(reads).toBe(1);
 });
 
 it('keeps a reused selection in separate batches at different response depths', () => {

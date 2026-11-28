@@ -65,9 +65,13 @@ export function lookup<T>(registry: ResolverRegistry<T> | undefined, key: string
   return registry && Object.hasOwn(registry, key) ? registry[key] : undefined;
 }
 
-export function defaultField<Context>(parent: unknown, args: Arguments, context: Context, field: ResolverField): unknown {
+export function readFieldProperty(parent: unknown, name: string): unknown {
   if (parent === null || (typeof parent !== 'object' && typeof parent !== 'function')) return undefined;
-  const property = (parent as Record<string, unknown>)[field.name];
+  return (parent as Record<string, unknown>)[name];
+}
+
+export function defaultField<Context>(parent: unknown, args: Arguments, context: Context, field: ResolverField): unknown {
+  const property = readFieldProperty(parent, field.name);
   return typeof property === 'function' ? property.call(parent, args, context, field) : property;
 }
 

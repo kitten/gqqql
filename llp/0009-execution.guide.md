@@ -59,6 +59,10 @@ execution. Treat scalar registries as immutable while reusing a plan.
 - Depth-first fast path when a level holds one object, if measurement shows
   it wins (LLP 0005).
 - Paths built only when an error or a resolver asks for them.
+- Native resolver field metadata is built when calling an application
+  resolver or method. Plain property reads and built-in meta-fields
+  complete without it, and per-position signal caches are allocated on
+  first use.
 - No `info` object in the native path; the field plan carries what a resolver
   needs. The shim builds `info` lazily from it.
 - Mutation root fields run serially and stop as the spec allows.
