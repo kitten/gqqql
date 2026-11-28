@@ -88,3 +88,21 @@ at 1 KiB intervals, including objects collected during each run.
 | 69 scopes, all rules | 854,527 | 775,280 | 922,660 | — |
 
 [Traversal state inventory](../../llp/0008-validation.guide.md#traversal-state-inventory).
+
+## Validation reference scheduling
+
+The validator trial ran 51 initial cases and 14 focused cases.
+The focused measurements used six 190 ms windows per build in
+candidate/baseline/baseline/candidate order.
+
+| Workload | Baseline ops/s (range) | Trial ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Wide validation | 42,610 (40,872–43,826) | 44,552 (44,067–46,249) | +4.6% |
+| Deep validation | 34,380 (32,966–34,812) | 35,634 (35,020–36,243) | +3.6% |
+| Directives and input objects | 8,572 (8,475–8,606) | 8,981 (8,713–9,102) | +4.8% |
+| Invalid selections | 39,920 (39,045–40,246) | 42,641 (41,480–42,751) | +6.8% |
+| Overlapping fragments | 11,803 (11,440–12,201) | 11,855 (11,495–12,212) | +0.4% |
+| Flat 1 direct pipeline | 95,488 (90,503–96,609) | 100,772 (80,924–108,824) | +5.5% |
+| Catalog 72×48 direct pipeline | 327 (319–334) | 334 (315–335) | +2.0% |
+
+[LLP 0008](../../llp/0008-validation.guide.md#traversal-and-scheduling-inventory).

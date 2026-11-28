@@ -164,6 +164,18 @@ allocations and repeated schema lookups when no pair can exist.
   compares response-key groups outside the main walk. The default
   eligibility check can avoid that work on simple documents.
 
+Empty fragment indexes skip fragment-only document-exit checks.
+The recorder tracks whether it saw any variable usages, so empty
+inputs avoid reachability and allocation work. The same guard still
+reports declared variables as unused and validates reachable uses
+even when their operation declares none. Grouping checks by operation
+would change the diagnostic prefix at `maxErrors`. A single global
+fragment visit can serve the unused-fragment check, but variable rules
+still need per-operation reachability. The optimized guard keeps rule
+order and frame lifetimes. It improved wide validation by 4.6% and
+invalid selections by 6.8%. Tie-breakers: correctness, then performance.
+[Scheduling measures](../docs/support/breadth-trial-measurements.md#validation-reference-scheduling).
+
 ### Traversal state inventory
 
 | State | Current representation | Domain |

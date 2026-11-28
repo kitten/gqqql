@@ -1,3 +1,4 @@
+// @ref LLP 0008#empty-reference-inputs-at-document-exit
 import { Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
 import { inputType, introspectType, isCompositeType, possibleTypes } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
@@ -49,7 +50,7 @@ function references(context: RuleContext) {
       yield* facts.get(definition)?.usages ?? [];
     }
   }
-  return { add, reachable, usages, facts };
+  return { add, reachable, usages, facts, hasUsages: false };
 }
 
 function analysis(context: RuleContext) {
@@ -69,6 +70,7 @@ export function recordReferences(context: RuleContext): import('@gqqql/visitor')
       if (context.definition) {
         if (node.kind === Kind.FragmentSpread) graph.add(context.definition).spreads.push(node.name);
         if (node.kind === Kind.Variable) {
+          graph.hasUsages = true;
           graph.add(context.definition).usages.push({ name: node.name, position: context.frame.input });
         }
       }
@@ -123,7 +125,7 @@ export const fragmentsMustBeUsed: BuiltInValidationRule = context => {
   const graph = analysis(context);
   return {
     leave(node) {
-      if (node.kind !== Kind.Document) return Next;
+      if (node.kind !== Kind.Document || context.fragments.size === 0) return Next;
       const used = new Set<ExecutableDefinition>();
       for (const definition of node.definitions) {
         if (definition.kind !== Kind.Operation) continue;
@@ -141,7 +143,7 @@ export const fragmentSpreadsMustNotFormCycles: BuiltInValidationRule = context =
   const graph = analysis(context);
   return {
     leave(node) {
-      if (node.kind !== Kind.Document) return Next;
+      if (node.kind !== Kind.Document || context.fragments.size === 0) return Next;
       const visited = new Set<Fragment>();
       const active = new Set<Fragment>();
       const stack: { fragment: Fragment; index: number }[] = [];
@@ -219,6 +221,7 @@ function operations(context: RuleContext, check: (operation: Operation, graph: R
 }
 
 export const allVariableUsesDefined: BuiltInValidationRule = context => operations(context, (operation, graph) => {
+  if (!graph.hasUsages) return;
   const defined = new Set(operation.variables.map(variable => variable.name));
   const reported = new Set<string>();
   for (const { name } of graph.usages(operation)) {
@@ -230,9 +233,10 @@ export const allVariableUsesDefined: BuiltInValidationRule = context => operatio
 });
 
 export const allVariablesUsed: BuiltInValidationRule = context => operations(context, (operation, graph) => {
-  const used = new Set(Array.from(graph.usages(operation), usage => usage.name));
+  if (operation.variables.length === 0) return;
+  const used = graph.hasUsages ? new Set(Array.from(graph.usages(operation), usage => usage.name)) : undefined;
   for (const { name } of operation.variables) {
-    if (!used.has(name)) context.report('Variable $' + name + ' is not used by this operation.');
+    if (!used?.has(name)) context.report('Variable $' + name + ' is not used by this operation.');
   }
 });
 
@@ -263,6 +267,7 @@ function allowed(variable: VariableDefinition, position: InputPosition, mode: Co
 
 function usageRule(mode: Compatibility): BuiltInValidationRule {
   return context => operations(context, (operation, graph) => {
+    if (!graph.hasUsages || operation.variables.length === 0) return;
     const definitions = new Map(operation.variables.map(variable => [variable.name, variable]));
     for (const { name, position } of graph.usages(operation)) {
       const variable = definitions.get(name);

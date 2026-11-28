@@ -55,6 +55,33 @@ it('checks transitive variable usages separately for each operation', () => {
   ]);
 });
 
+it('reports unused definitions in order when there are no variable usages', () => {
+  const document = parse('query A($first: Int, $second: Int) { ...Shared } ' +
+    'query B($third: Int) { ...Shared } fragment Shared on Query { item { id } } ' +
+    'fragment Unused on Query { item { id } }');
+  const expected = [
+    { message: 'Fragment Unused is not used by an operation.' },
+    { message: 'Variable $first is not used by this operation.' },
+    { message: 'Variable $second is not used by this operation.' },
+    { message: 'Variable $third is not used by this operation.' },
+  ];
+  expect(validate(schema, document)).toEqual(expected);
+  expect(validate(schema, document, { rules: Object.values(specifiedRules) })).toEqual(expected);
+  expect(validate(schema, document, { maxErrors: 2 })).toEqual(expected.slice(0, 2));
+});
+
+it('reports fragment variable uses even when an operation defines no variables', () => {
+  const document = parse('query A { ...Shared } query B($v: String) { ...Shared } ' +
+    'fragment Shared on Query { value(arg: $v) }');
+  const expected = [
+    { message: 'Variable $v is not defined by this operation.' },
+    { message: 'Variable $v is not compatible with its input position.', coordinate: 'Query.value(arg:)' },
+  ];
+  expect(validate(schema, document)).toEqual(expected);
+  expect(validate(schema, document, { rules: Object.values(specifiedRules) })).toEqual(expected);
+  expect(validate(schema, document, { maxErrors: 1 })).toEqual(expected.slice(0, 1));
+});
+
 it('keeps strict and singleton variable rules opt-in', () => {
   const withDefault = parse('query Q($v: Int = 1) { value(arg: $v) }');
   const list = parse('query Q($v: Int) { items(list: $v) }');
