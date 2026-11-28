@@ -7,9 +7,7 @@ let offset = 0;
 
 const surrogateCodeUnit = /[\uD800-\uDFFF]/;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
-const numberToken = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const quotedText = /[^"\\\r\n]+/y;
-const fixedHex = /[0-9a-fA-F]{4}/y;
 const bracedHex = /[0-9a-fA-F]+/y;
 const indentation = / +/y;
 
@@ -145,15 +143,46 @@ function match(pattern: RegExp): string | undefined {
 
 export function numericValue(): LeafValue {
   const start = offset;
-  const value = match(numberToken);
-  const next = peek();
-  if (value === undefined || next === 46 || isDigit(next) || isNameStart(next)) {
+  let cursor = start;
+  let code = source.charCodeAt(cursor);
+  if (code === 45) code = source.charCodeAt(++cursor);
+  if (!isDigit(code)) fail('a complete numeric literal', start);
+  if (code === 48) code = source.charCodeAt(++cursor);
+  else do { code = source.charCodeAt(++cursor); } while (isDigit(code));
+
+  let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
+  if (code === 46) {
+    kind = Kind.Float;
+    code = source.charCodeAt(++cursor);
+    if (!isDigit(code)) fail('a complete numeric literal', start);
+    do { code = source.charCodeAt(++cursor); } while (isDigit(code));
+  }
+  if (code === 69 || code === 101) {
+    kind = Kind.Float;
+    code = source.charCodeAt(++cursor);
+    if (code === 43 || code === 45) code = source.charCodeAt(++cursor);
+    if (!isDigit(code)) fail('a complete numeric literal', start);
+    do { code = source.charCodeAt(++cursor); } while (isDigit(code));
+  }
+  if (code === 46 || isDigit(code) || isNameStart(code)) {
     fail('a complete numeric literal', start);
   }
-  skipIgnored();
-  return value.includes('.') || value.includes('e') || value.includes('E')
-    ? { kind: Kind.Float, value }
-    : { kind: Kind.Int, value };
+  offset = afterIgnored(cursor, code | 0);
+  return { kind, value: source.slice(start, cursor) };
+}
+
+function hexCode(): number {
+  let value = 0;
+  for (let count = 0; count < 4; count++) {
+    const code = source.charCodeAt(offset + count) | 0;
+    const digit = code - 48;
+    const letter = (code | 32) - 97;
+    if ((digit >>> 0) < 10) value = value * 16 + digit;
+    else if ((letter >>> 0) < 6) value = value * 16 + letter + 10;
+    else return -1;
+  }
+  offset += 4;
+  return value;
 }
 
 function unicodeEscape(start: number): string {
@@ -167,16 +196,13 @@ function unicodeEscape(start: number): string {
     return String.fromCodePoint(code);
   }
 
-  const hex = match(fixedHex);
-  if (hex === undefined) fail('four hexadecimal digits', start);
-  const code = Number.parseInt(hex, 16);
+  const code = hexCode();
+  if (code === -1) fail('four hexadecimal digits', start);
   if (code < 0xd800 || code > 0xdfff) return String.fromCharCode(code);
   if (code >= 0xdc00 || !source.startsWith('\\u', offset)) fail('a Unicode scalar value', start);
 
   offset += 2;
-  const trailing = match(fixedHex);
-  if (trailing === undefined) fail('an escaped low surrogate', start);
-  const low = Number.parseInt(trailing, 16);
+  const low = hexCode();
   if (low < 0xdc00 || low > 0xdfff) fail('an escaped low surrogate', start);
   return String.fromCharCode(code, low);
 }

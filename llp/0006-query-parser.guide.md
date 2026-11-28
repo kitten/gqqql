@@ -40,6 +40,11 @@ needed for now; the source commit is recorded in the graphql.web notes.
   the same name scanner with ignored-token skipping disabled.
 - Performance decided to scan consecutive ASCII spaces after a line break
   with a sticky regex. Other ignored tokens use the character scanner.
+- Numbers classify their kind during the digit scan and reuse the
+  terminating character for ignored-token scanning. Fixed-width Unicode
+  escapes decode code units directly. Both retain exact token spelling or
+  syntax-error offsets where applicable. Performance decided these changes
+  in the [lexer trials](../docs/support/performance-audit.md#dedicated-trials).
 - Performance decided to search block strings for triple quotes with
   `indexOf`, then check each match for an escape. Executable and SDL
   strings share this scan and the same indentation normalization.
