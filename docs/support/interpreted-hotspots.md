@@ -149,6 +149,16 @@ The follow-up differences stayed within the observed control variation.
 The paired parser, validation, execution and boundary runs found no
 repeatable regression beyond that variation.
 
+The nine shim-boundary cases and both packed Yoga cases were also run
+on the before and after builds. Three alternating pairs used the LLP 0013
+500 ms Vitest configuration. Native-to-editable, editable-to-native and
+cached AST conversion moved by -0.3%, -2.1% and -1.3% in median paired
+throughput, with mixed directions across the laps. The schema and error
+case medians moved between +1.7% and +4.8%. Warm shim execution with
+property access improved by 57.8%, and the resolver-info workload by
+16.9%. Packed Yoga GET and async POST improved by 2.3% and 1.6%. The
+shim source was identical in both builds.
+
 ## Refreshed reference matrix
 
 The [499-case matrix](interpreted-hotspots-head-to-head.json) records all
