@@ -341,6 +341,16 @@ observed ranges in ops/s.
 
 Reject the shared-loop variant on the small and async controls.
 
+A follow-up routed eligible columns into their own loop and left
+the ordinary resolver loop intact. Against the liveness interpreter,
+catalog 144×96 changed 122.9 (113.4–132.8) → 133.8 (131.7–136.1)
+ops/s. With metadata-free resolvers the 50,000-row list changed
+72.7 (72.1–73.5) → 79.6 (78.6–80.4) ops/s. Cancellation during a
+pending subscription pull fell from 202,482 (182,275–212,142) to
+179,072 (167,242–190,523), a median loss of 11.6%. The isolation
+trial preserved the ordinary single-row rate but did not clear the
+cancellation control. Keep the existing position allocation.
+
 The isolated leaf-array coercion trial resolved the active scalar
 registry's coercer on the first primitive item and reused it for later
 items in the same array. After removing the accompanying schema index
