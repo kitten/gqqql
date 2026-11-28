@@ -73,6 +73,31 @@ describe('fragment arguments', () => {
     ]);
   });
 
+  it('stops a rejected response set before repeating conflicts in merged children', () => {
+    const recursiveSchema = profileSchemaFromSDL(
+      parseSchema('type Query { value(a: Int, b: Int): Int child: Query }'),
+      resolveFeatures({ [fragmentArgumentsOption]: true }),
+    );
+    const depth = 12;
+    const fragments = Array.from({ length: depth }, (_, i) => {
+      const target = 'F' + (i + 1);
+      return `fragment F${i}($a: Int, $b: Int) on Query {
+        child { value } child { ...${target}(a: $a, b: $b) }
+        child { ...${target}(a: $b, b: $a) }
+        ...${target}(a: $b, b: $a)
+      }`;
+    });
+    const document = parseWithFragmentArguments(`
+      { ...F0(a: 1, b: 2) }
+      ${fragments.join('\n')}
+      fragment F${depth}($a: Int, $b: Int) on Query { child { value result: value(a: $a, b: $b) } }
+    `);
+    const errors = validate(recursiveSchema, document);
+    expect(errors[0]?.message).toMatch(/Spreads of fragment F\d+ conflict/);
+    expect(errors.length).toBeLessThanOrEqual(depth * 3);
+    expect(validate(recursiveSchema, document, { maxErrors: 1 })).toEqual(errors.slice(0, 1));
+  });
+
   it('checks fragment-definition directive variables without counting them as fragment selection usages', () => {
     const source = `
       { box { ...F } }

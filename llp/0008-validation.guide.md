@@ -150,9 +150,10 @@ The fragment-aware check indexes the authored selection sets once. It
 validates each independently and follows actual lexical bindings only
 in one response scope or across fields with matching response keys.
 Intern a fragment invocation by its name and canonical argument syntax
-with local variable identities. Report distinct invocations of the same
-spread name in a comparison before revisiting its body, whose shape is
-the same. Use site identity for shape-only comparisons. For acyclic
+with local variable identities. Finish checking an authored response set
+at its first decisive merge conflict, including incompatible invocations
+of the same spread in merged child sets. Check other authored sets
+independently. Use site identity for shape-only comparisons. For acyclic
 fragment homes, reuse full comparisons when the two incoming bindings
 have the same equality relationship and neither side can reconstruct
 the other's incoming binding from below. A reachable lexical caller
@@ -183,6 +184,13 @@ matched-response-key refinement reduced that case from 131.6 ms to
 Adding a matching but argument-free chain reproduced the growth until
 the backward dependency check. The 14-level probe went from 131.0 ms
 to 3.5 ms, and the 32-level probe took 5.7 ms in single runs.
+
+The second review reproduced 264,361 diagnostics at depth 12 on an
+invalid document with swapped spread bindings under repeated child
+keys. After stopping already-rejected sets, the same shape reported
+32 diagnostics in 3.5 ms, and 32 levels reported 92 in 14.9 ms in
+single built runs. Both default validation and `maxErrors: 1` reject
+the fixture with the same first diagnostic.
 
 ### Traversal and scheduling inventory
 

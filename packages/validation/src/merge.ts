@@ -353,6 +353,7 @@ interface ScopedOccurrence {
 interface ScopedMembers {
   readonly fields: ResponseGroups<ScopedOccurrence>;
   readonly spreads: Map<string, string>;
+  readonly conflicted: boolean;
 }
 
 interface StructuralMembers {
@@ -483,7 +484,10 @@ function checkScopedFieldMerging(
           const { key, usesLocal } = spreadArguments(node.arguments, binding.locals);
           const prior = spreads.get(node.name);
           if (prior !== undefined) {
-            if (prior !== key) report(spreadConflict(node.name));
+            if (prior !== key) {
+              report(spreadConflict(node.name));
+              return input.collected = { fields, spreads, conflicted: true };
+            }
             continue;
           }
           spreads.set(node.name, key);
@@ -497,7 +501,7 @@ function checkScopedFieldMerging(
         }
       }
     }
-    return input.collected = { fields, spreads };
+    return input.collected = { fields, spreads, conflicted: false };
   }
 
   const compared = new Map<ScopedView, Set<ScopedView>>();
@@ -613,7 +617,7 @@ function checkScopedFieldMerging(
       (rightMayMatch && mayReachBinding(left.binding, right.binding, rightTargets)) ? 0 : 4;
   }
 
-  function compare(name: string, left: ScopedOccurrence, right: ScopedOccurrence, inherited: boolean): void {
+  function compare(name: string, left: ScopedOccurrence, right: ScopedOccurrence, inherited: boolean): boolean {
     const exclusive = inherited || (
       left.parent?.kind === Kind.ObjectType && right.parent?.kind === Kind.ObjectType && left.parent !== right.parent
     );
@@ -624,19 +628,26 @@ function checkScopedFieldMerging(
     if (conflict) {
       report('Fields with response name "' + name + '" conflict because ' + conflict + '.',
         coordinate(left) ?? coordinate(right));
-    } else if (left.children && right.children && left.children !== right.children) {
+      return false;
+    }
+    if (left.children && right.children && left.children !== right.children) {
       pending.push({ left: left.children, right: right.children, exclusive });
     }
+    return true;
   }
 
-  for (const site of sites) {
+  site: for (const site of sites) {
+    pending.length = 0;
     let binding = roots.get(site.home);
     if (!binding) roots.set(site.home, binding = makeBinding(site.home));
-    const { fields } = collect(view(site, binding));
+    const { fields, conflicted } = collect(view(site, binding));
+    if (conflicted) continue;
     for (const [name, group] of fields) {
       if (!Array.isArray(group)) continue;
       for (let index = 1; index < group.length; index++) {
-        for (let other = 0; other < index; other++) compare(name, group[other], group[index], false);
+        for (let other = 0; other < index; other++) {
+          if (!compare(name, group[other], group[index], false)) continue site;
+        }
       }
     }
     let pair: (typeof pending)[number] | undefined;
@@ -644,10 +655,10 @@ function checkScopedFieldMerging(
       const { left, right, exclusive } = pair;
       const mode = relativeMode(left, right, exclusive);
       if (mode) {
-        const key = Math.min(left.site.id, right.site.id) * sites.length + Math.max(left.site.id, right.site.id);
-        const previous = relative.get(key) ?? 0;
+        const sitePair = Math.min(left.site.id, right.site.id) * sites.length + Math.max(left.site.id, right.site.id);
+        const previous = relative.get(sitePair) ?? 0;
         if (previous & mode) continue;
-        relative.set(key, previous | mode);
+        relative.set(sitePair, previous | mode);
       } else {
         let partners = compared.get(left);
         if (!partners) compared.set(left, partners = new Set());
@@ -655,16 +666,25 @@ function checkScopedFieldMerging(
         partners.add(right);
       }
       const leftMembers = collect(left);
+      if (leftMembers.conflicted) continue site;
       const rightMembers = collect(right);
-      if (!exclusive) for (const [name, key] of leftMembers.spreads) {
-        const other = rightMembers.spreads.get(name);
-        if (other !== undefined && other !== key) report(spreadConflict(name));
+      if (rightMembers.conflicted) continue site;
+      if (!exclusive) {
+        for (const [name, key] of leftMembers.spreads) {
+          const other = rightMembers.spreads.get(name);
+          if (other !== undefined && other !== key) {
+            report(spreadConflict(name));
+            continue site;
+          }
+        }
       }
       for (const [name, group] of leftMembers.fields) {
         const other = rightMembers.fields.get(name);
         if (!other) continue;
         for (const a of Array.isArray(group) ? group : [group]) {
-          for (const b of Array.isArray(other) ? other : [other]) compare(name, a, b, exclusive);
+          for (const b of Array.isArray(other) ? other : [other]) {
+            if (!compare(name, a, b, exclusive)) continue site;
+          }
         }
       }
     }
