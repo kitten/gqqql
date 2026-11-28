@@ -868,8 +868,10 @@ child work. Tie-breakers: correctness, then performance.
 Grouped settlement combined individual per-object tickets into one
 entry per field. It sped up asynchronous flat 10,000 by 25.9%, while
 asynchronous deep narrow lost 6.4% and the catalog 72×48 pipeline lost
-8.8%. The engine retains one settlement ticket per thenable and a
-shared ready-work drain. Tie-breaker: performance across shapes.
+8.8%. That trial kept individual tickets and the shared ready-work
+drain. The later large-column threshold applies only after a field
+has accumulated enough pending positions. Tie-breaker: performance
+across shapes.
 [Dispatch and completion measures](../docs/support/breadth-trial-measurements.md#dispatch-and-completion).
 
 The pending-ticket index accelerates repeated failures in disjoint
@@ -891,6 +893,77 @@ execution improved 7.8%. The catalog 72×48 rerun measured 294 → 302
 ops/s with overlapping ranges after a slower first screen.
 Tie-breakers: correctness for grouping, performance for storage.
 [Grouping measures](../docs/support/breadth-trial-measurements.md#dispatch-and-completion).
+
+### Remaining breadth work
+
+Coerce arguments when a live field dispatch needs them. Preparing
+the whole wave can invoke a custom scalar for a field that a previous
+failure cancels. Reusing an evaluated value across stream item
+engines can share an object from a custom scalar that would otherwise
+be produced independently per item. The argument-cache trial changes
+the storage for a dispatch result while preserving those evaluation
+points and error paths.
+
+Keep one application abstract-resolver call and independently settling
+result per position. An implicit typename getter can install the hook
+that the next item sees, and an asynchronous hook need not block
+another item's ready descendants. The implicit-string trial removes
+settlement bookkeeping only after reading the registry and the current
+value. It still verifies that the name identifies an allowed object.
+
+Null propagation marks and writes the nearest nullable boundary at the
+failure and runs cancellation in the same order. An abort listener can
+run before the next resolver, so wave-end cancellation would change
+what that resolver observes. The indexed-bucket trial removes bookkeeping
+for tickets already known to be under a failed boundary while retaining
+immediate null writes, signal dispatch and incremental cleanup.
+
+The serial screen used the renamed 8013f04 engine and shared
+`bench:measure` fixtures. Each build ran two fresh Node 22.23.5
+processes in mirrored order with three 205 ms laps per process.
+Rates are median ops/s with observed ranges.
+
+| Trial and workload | Baseline | Trial |
+|---|---:|---:|
+| Lazy singleton argument cache, 96 streamed items | 7,948 (7,881–8,148) | 8,022 (7,989–8,160) |
+| Lazy singleton argument cache, literal 16 cold pipeline | 7,103 (6,906–7,337) | 7,324 (7,082–7,588) |
+| Lazy singleton argument cache, flat 1,000 pipeline | 2,816 (2,794–2,825) | 2,654 (2,464–2,875) |
+| Detached bucket, 4,096 indexed tickets in one boundary | 579.4 (549.0–589.1) | 579.4 (573.6–591.2) |
+| Detached bucket, disjoint failures with signals | 1,691 (1,616–1,718) | 1,721 (1,645–1,743) |
+| Detached bucket, disjoint failures without signals | 11,108 (11,050–11,243) | 11,011 (10,558–11,403) |
+
+Reject the lazy singleton cache and detached bucket. The intended
+workloads show overlapping ranges or an unchanged median. The
+argument cache also has a lower flat 1,000 median. The profiles
+attribute most sampled time in the observed disjoint failures to
+abort reasons. Removing the watchers exposes cancellation bookkeeping
+and still gives no clear bucket benefit. Keep the existing storage
+and immediate propagation. Performance decides these storage trials,
+and correctness preserves when coercion and cancellation occur.
+
+Keep direct completion for a synchronous implicit string typename.
+In an ABBA follow-up with three 320 ms laps per process, the
+1,000-item implicit abstract workload moved from 5,561
+(5,308–5,833) to 5,905 (5,693–6,130) ops/s. The initial screen had a
+3.5% median gain and the follow-up gained 6.2%, with overlapping
+ranges. The explicit resolver control moved from 1,817
+(1,784–1,831) to 1,893 (1,872–1,918), and the asynchronous control
+from 1,525 (1,463–1,559) to 1,614 (1,570–1,627). Flat 1,000
+pipeline ranges overlap. The direct path preserves registry lookups
+and `__typename` reads in list order. Property values that can settle
+asynchronously retain the existing path. Tie-breakers are correctness
+for the dispatch and performance for synchronous completion.
+
+In the final single-workload serial repeat, with the validation
+changes also enabled, the implicit workload rose from 5,796
+(5,684–5,900) to 6,191 (5,972–6,447) ops/s. The validation-only
+revision measured 5,698 (5,482–5,811), isolating the completion
+change. The mixed 192-alias warm control moved from 6,262
+(6,178–6,396) to 6,226 (6,139–6,386), and nested arrays moved
+from 3,170 (3,103–3,198) to 3,177 (3,133–3,216). A longer
+sweep showed lower medians during a period of background
+CPU contention. The follow-up did not reproduce its large
+flat-list or nested-array losses.
 
 ## Verification and completion
 

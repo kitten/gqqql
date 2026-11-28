@@ -258,6 +258,88 @@ from 13,618 to 13,489. These ranges overlap. Keep the existing
 boundary. The compact trial had no clear win and would duplicate
 the generic walk's dispatch metadata.
 
+### Further default scheduling trials
+
+The default walk already visits the executable AST once. The fusion
+trial combines two field-entry hooks whose diagnostics are mutually
+exclusive. A missing field reports existence, while a known field can
+report selection shape. Configured visitors keep the independently
+selectable rules. The cursor trial reads the already resolved argument
+input position on the default path. Fragment arguments still require a
+name check if a declared variable has an invalid type.
+
+The fragment-closure trial shares an ordered closure when operations
+enter the same fragment through a single spread. Every operation still
+checks its own variables and their usages, and cycles retain their
+diagnostic order. The 64-operation shared graph spent 29.2% of sampled
+CPU in usage iteration and 13.9% computing reachability on the
+baseline.
+
+Cheaper rules may avoid work at their original schedule position.
+Moving a rule's diagnostics earlier can change the bounded error
+prefix. With both a response-key conflict and an unused fragment,
+moving the unused-fragment check before field merging changes the
+only error at `maxErrors: 1` and reverses both errors at cap 2 or
+without a cap. Correctness rules out that ordering.
+
+The serial 205 ms screen ran three laps in each of two fresh processes
+per build. Closure sharing alone reduced the shared-fragment median
+from 757.7 (748.2–772.9) to 729.7 (715.2–737.1) ops/s. It avoided
+rebuilding the closure but still iterated each fragment's usage
+list separately on each rule pass. Reject that version. Moving the
+unused-fragment rule earlier changed the overlapping-fragment rate
+from 13,095 (12,823–13,281) to 13,834 (13,405–13,909) ops/s,
+but it failed the diagnostic-prefix comparison. Reject that order.
+
+The 320 ms follow-up used the same Node version and two fresh processes
+per build. Each process ran three laps. Rates are median ops/s and
+observed ranges.
+
+| Trial and workload | Baseline | Trial |
+|---|---:|---:|
+| Fused field hooks, wide validation | 48,714 (47,966–49,969) | 54,010 (52,809–55,862) |
+| Fused field hooks, deep validation | 38,894 (35,585–39,471) | 43,654 (42,919–44,006) |
+| Fused field hooks, catalog 12×24 pipeline | 5,800 (5,698–5,838) | 5,515 (5,229–5,881) |
+| Fused field hooks, catalog 72×48 pipeline | 636.9 (630.1–648.5) | 603.8 (552.8–646.8) |
+| Shared cursor, directives and input objects | 9,350 (9,222–9,445) | 9,619 (9,480–9,683) |
+| Shared cursor, variables across fragments | 12,013 (11,837–12,095) | 12,324 (11,945–12,615) |
+| Shared flattened usages, 64 operations and fragments | 767.9 (758.1–780.7) | 1,320.9 (1,188.2–1,338.4) |
+
+Reject fusion. Its isolated gains reproduced but the catalog pipeline
+medians fell on both the screen and the follow-up. Their follow-up
+ranges overlap, so the result does not establish a net pipeline gain.
+Keep the cursor reuse. The argument-heavy validation gain reproduced,
+and the pipeline control ranges overlap.
+
+Keep the flattened usage lists for ordinary documents with multiple
+operations. Build the ordered list once per entry fragment when an
+operation has exactly one resolved spread and no variable uses in
+its own selection or directives. An operation that has its own usages keeps them
+ahead of the fragment closure. Each operation still checks usage
+positions against its own variable definitions. Configured rules
+and documents using fragment arguments keep the existing scope
+handling. The same diagnostic prefix holds at every error limit on
+the cyclic regression. Correctness determines these boundaries and
+performance determines when to share.
+
+The final repeat alternated three built revisions per workload in
+fresh processes, using three 205 ms laps per process and reversing the
+revision order. A prior long sweep had background CPU contention,
+and the same-process comparison was sensitive to which build ran first.
+
+| Workload | Renamed baseline ops/s | Final ops/s |
+|---|---:|---:|
+| Operations sharing fragments | 770.2 (757.0–783.2) | 1,388.6 (1,317.9–1,426.0) |
+| Directives and input objects | 9,364 (8,985–9,859) | 9,959 (9,700–10,138) |
+| Wide validation | 49,302 (45,397–50,383) | 48,225 (47,118–49,135) |
+| Catalog validation, all flags off | 109,038 (106,970–111,667) | 107,672 (106,635–109,047) |
+| Catalog validation, all flags on | 108,830 (102,763–110,153) | 108,548 (107,540–108,945) |
+
+The validation-only revision measured 1,386.3 ops/s on the shared
+graph and 9,789.6 on directives and input objects. The wide and
+profile-control ranges overlap. All three builds passed the exact
+validation diagnostic preflight across default and configured rules.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each
