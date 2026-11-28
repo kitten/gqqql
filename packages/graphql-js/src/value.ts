@@ -111,7 +111,8 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
 
 export function inputValue(type: GraphQLInputType, value: unknown): unknown {
   if (value == null) return value;
-  if (type instanceof GraphQLNonNull) return inputValue(type.ofType, value);
+  while (type instanceof GraphQLNonNull) type = type.ofType;
+  if (type instanceof GraphQLScalarType) return value;
   if (type instanceof GraphQLList && Array.isArray(value)) return value.map(item => inputValue(type.ofType, item));
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (type instanceof GraphQLInputObjectType && typeof value === 'object') {
@@ -121,6 +122,62 @@ export function inputValue(type: GraphQLInputType, value: unknown): unknown {
     return result;
   }
   return value;
+}
+
+interface VariableLayout {
+  readonly name: string;
+  readonly typeName: string;
+  readonly wrappers: readonly ('ListType' | 'NonNullType')[];
+}
+
+const variableLayouts = new WeakMap<readonly VariableDefinitionNode[], readonly VariableLayout[]>();
+
+function variableLayout(nodes: readonly VariableDefinitionNode[]): readonly VariableLayout[] | undefined {
+  const existing = variableLayouts.get(nodes);
+  if (existing || !nativeVariableDefinitions(nodes)) return existing;
+  const layout = nodes.map(node => {
+    const wrappers: VariableLayout['wrappers'][number][] = [];
+    let type = node.type;
+    while (type.kind !== 'NamedType') {
+      wrappers.push(type.kind);
+      type = type.type;
+    }
+    return { name: node.variable.name.value, typeName: type.name.value, wrappers: wrappers.reverse() };
+  });
+  variableLayouts.set(nodes, layout);
+  return layout;
+}
+
+function resolveVariableType(schema: GraphQLSchema, layout: VariableLayout): GraphQLType | undefined {
+  let type: GraphQLType | undefined = schema.getType(layout.typeName);
+  for (const wrapper of layout.wrappers) {
+    if (!type) return undefined;
+    type = wrapper === 'ListType' ? new GraphQLList(type)
+      : type instanceof GraphQLNonNull ? undefined : new GraphQLNonNull(type);
+  }
+  return type;
+}
+
+// @ref LLP 0011#variable-and-argument-adaptation
+export function variableMetadata(
+  schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined, values: ObjMap,
+): VariableValues {
+  const layout = variableLayout(nodes);
+  const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
+  const coerced = Object.create(null) as Record<string, unknown>;
+  let index = 0;
+  for (const node of nodes) {
+    const entry = layout?.[index++];
+    const name = entry ? entry.name : node.variable.name.value;
+    const type = entry ? resolveVariableType(schema, entry) : typeFromAST(schema, node.type);
+    if (!isInputType(type)) continue;
+    sources[name] = {
+      signature: { name, type, default: node.defaultValue && { literal: node.defaultValue } },
+      ...(inputs && Object.hasOwn(inputs, name) && { value: inputs[name] }),
+    };
+    if (Object.hasOwn(values, name)) coerced[name] = inputValue(type, values[name]);
+  }
+  return { sources, coerced };
 }
 
 type VariableResult =
@@ -155,19 +212,7 @@ export function getVariableValues(
   if (!nodes.length) return { variableValues: { sources: Object.create(null), coerced: Object.create(null) } };
   const result = variablePlan(schema, nodes).coerce(inputs);
   if (!result.ok) return { errors: [fromErrorRecord(result.error)] };
-  const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
-  const coerced = Object.create(null) as Record<string, unknown>;
-  for (const node of nodes) {
-    const name = node.variable.name.value;
-    const type = typeFromAST(schema, node.type);
-    if (!isInputType(type)) continue;
-    sources[name] = {
-      signature: { name, type, default: node.defaultValue && { literal: node.defaultValue } },
-      ...(Object.hasOwn(inputs, name) && { value: inputs[name] }),
-    };
-    if (Object.hasOwn(result.value, name)) coerced[name] = inputValue(type, result.value[name]);
-  }
-  return { variableValues: { sources, coerced } };
+  return { variableValues: variableMetadata(schema, nodes, inputs, result.value) };
 }
 
 export function getArgumentValues(

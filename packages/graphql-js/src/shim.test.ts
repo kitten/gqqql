@@ -5,6 +5,7 @@ import {
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
 } from './index';
+import { validateExecutionArgs } from './execution';
 
 test('serializes well-formed text at the shim boundary and keeps native scalar checks', () => {
   for (const scalar of [GraphQLString, GraphQLID]) {
@@ -45,6 +46,62 @@ test('re-evaluates custom scalar defaults through the current coercion hook', ()
   expect(getVariableValues(schema, nodes, {}).variableValues?.coerced.input).toBe('first');
   scalar.parseLiteral = () => 'second';
   expect(getVariableValues(schema, nodes, {}).variableValues?.coerced.input).toBe('second');
+});
+
+test('keeps validation and execution coercion independent for getter-backed variables', () => {
+  const parseValue = vi.fn((value: unknown) => ({ value }));
+  const scalar = new GraphQLScalarType({ name: 'Custom', parseValue });
+  const query = new GraphQLObjectType({
+    name: 'Query',
+    fields: { value: {
+      type: GraphQLInt,
+      args: { input: { type: scalar }, limit: { type: GraphQLInt, defaultValue: 7 } },
+      resolve(_source, args, _context, info) {
+        expect(args.input).toBe(info.variableValues.coerced.input);
+        expect(info.variableValues.sources.input.value).toBe(4);
+        expect(args.limit).toBe(7);
+        args.limit = 8;
+        return args.input.value;
+      },
+    } },
+  });
+  const schema = new GraphQLSchema({ query });
+  const document = parse('query Read($input: Custom) { value(input: $input) }');
+  let reads = 0;
+  const variableValues = { get input() { return ++reads; } };
+  const args = { schema, document, variableValues };
+  const validated = validateExecutionArgs(args);
+  expect(validated).toMatchObject({ variableValues: { coerced: { input: { value: 1 } }, sources: { input: { value: 2 } } } });
+  expect(executeSync(args)).toEqual({ data: { value: 3 } });
+  expect(parseValue.mock.calls).toEqual([[1], [3]]);
+  expect(reads).toBe(4);
+});
+
+test('shares variable syntax without sharing adapted wrappers or OneOf list values', () => {
+  const schema = buildSchema(`
+    enum Color { RED }
+    input Choice @oneOf { colors: [Color!] }
+    type Query { value(input: [Choice!]!): Int }
+  `);
+  const color = schema.getType('Color') as GraphQLEnumType;
+  color.getValue('RED')!.value = 42;
+  const document = parse('query Read($input: [Choice!]!) { value(input: $input) }');
+  const args = { schema, document, variableValues: { input: [{ colors: ['RED'] }] } };
+  const validated = validateExecutionArgs(args);
+  if (!('operation' in validated)) throw new Error('Expected validated variables');
+  schema.getQueryType()!.getFields().value.resolve = (_source, { input }, _context, info) => {
+    expect(input).toEqual([{ colors: [42] }]);
+    expect(Object.getPrototypeOf(input[0])).toBeNull();
+    expect(info.variableValues.coerced.input).toEqual(input);
+    expect(info.variableValues.sources.input.signature.type).not.toBe(validated.variableValues.sources.input.signature.type);
+    input[0].colors.push(43);
+    expect(validated.variableValues.coerced.input).toEqual([{ colors: [42] }]);
+    return 1;
+  };
+  expect(executeSync(args)).toEqual({ data: { value: 1 } });
+  const invalid = { ...args, variableValues: { input: [{ colors: ['BLUE'] }] } };
+  expect(validateExecutionArgs(invalid)).toMatchObject([{ extensions: { inputPath: ['input', 0, 'colors', 0] } }]);
+  expect(executeSync(invalid)).toMatchObject({ errors: [{ extensions: { inputPath: ['input', 0, 'colors', 0] } }] });
 });
 
 test('retains concrete ancestor types through streamed items and nested deferred fields', async () => {

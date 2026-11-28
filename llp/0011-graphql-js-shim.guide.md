@@ -172,6 +172,25 @@ wide with variables from 5,910 to 5,960 req/s. Unchanged wide
 ranges overlapped at 6,004 and 5,982 req/s. The final adapter
 also calls finish and path reset as shared methods.
 
+### Variable and argument adaptation
+
+Mercurius checks the result of `validateExecutionArgs` for errors and
+passes raw variables to `execute`. Its `preExecution` hook runs between
+the calls and can replace the schema, document or variables. Standalone
+validation and native execution each coerce their inputs. Correctness
+requires both reads because raw containers can change, property access
+can have effects, and custom scalar hooks can return fresh values or
+fail on either call. The validation result exposes shim enum values
+and writable containers, so it also cannot stand in for native variables.
+
+Share the variable metadata layout between validation and lazy
+resolver-info construction for parser-owned definition lists. Cache
+names and type syntax. Resolve the current public schema types and
+create fresh list and non-null type wrappers for each metadata map.
+Read editable definitions from their current AST each time. Scalar
+resolver arguments pass through as coerced, while list and input
+object containers are still copied and enum values translated.
+
 ### Retired Envelop-specific paths
 
 - Remove the resolver Proxy and its per-column lookup of newly installed

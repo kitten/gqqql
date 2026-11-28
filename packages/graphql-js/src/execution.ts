@@ -14,11 +14,11 @@ import {
 } from './language/index';
 import { viewNativeNode } from './language/conversion';
 import {
-  GraphQLEnumType, GraphQLList, GraphQLNonNull, isInputType, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
+  GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
   getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
 import { scalarHooks, toNativeSchema } from './schema/index';
-import { getVariableValues, inputValue, typeFromAST, type VariableValues } from './value';
+import { getVariableValues, inputValue, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
   readonly prev: ResponsePath | undefined;
@@ -493,7 +493,9 @@ class ExecutionAdapter {
   }
 
   readVariables(target: GraphQLResolveInfo, field: ResolverField): VariableValues {
-    return this.variables ??= variableMetadata(target.operation, this.variableValues, field.variables, this.schema);
+    return this.variables ??= variableMetadata(
+      this.schema, target.operation.variableDefinitions ?? [], this.variableValues, field.variables,
+    );
   }
 
   info(
@@ -673,22 +675,6 @@ export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<Ex
     }, true)
     : resultView(result));
 }
-
-function variableMetadata(operation: OperationDefinitionNode, raw: ExecutionArgs['variableValues'],
-  coerced: Readonly<Record<string, unknown>>, schema: GraphQLSchema): VariableValues {
-  const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
-  const values = Object.create(null) as Record<string, unknown>;
-  for (const node of operation.variableDefinitions ?? []) {
-    const name = node.variable.name.value;
-    const type = typeFromAST(schema, node.type);
-    if (!isInputType(type)) continue;
-    sources[name] = { signature: { name, type, default: node.defaultValue && { literal: node.defaultValue } },
-      ...(raw && Object.hasOwn(raw, name) && { value: raw[name] }) };
-    if (Object.hasOwn(coerced, name)) values[name] = inputValue(type, coerced[name]);
-  }
-  return { sources, coerced: values };
-}
-
 
 export function validateExecutionArgs(args: ExecutionArgs): readonly GraphQLError[] | ValidatedExecutionArgs {
   const operation = getOperationAST(args.document, args.operationName);
