@@ -96,6 +96,13 @@ export async function* workloads(phase) {
     yield { phase: 'runner', workload: 'validation cache hit',
       cases: [{ name: 'gqqql runner', run: await warmValidationRequest(), asynchronous: true }] };
   }
+  if (phase === 'all' || phase === 'http-json') {
+    const { httpJSONCases } = await import('./http-json-workloads.ts');
+    for (const { workload, cases, preflight } of httpJSONCases()) {
+      await preflight();
+      yield { phase: 'http-json', workload, cases };
+    }
+  }
   if (phase === 'shim-engine') {
     const { engineCases } = await import('./runner-workloads.ts');
     for (const { workload, cases, expected } of await engineCases()) {
