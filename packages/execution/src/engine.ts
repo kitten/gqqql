@@ -421,30 +421,29 @@ export class Engine<Context> {
     let batch: AbortSignal | undefined;
     let signal: AbortSignal | undefined;
     let otherSignals: Map<number, AbortSignal> | undefined;
-    const view = plan.mergedNodes ? { ...plan, args, variables: this.variables } : {
+    const view = (plan.mergedNodes ? { ...plan, args, variables: this.variables } : {
       name: plan.name, responseKey: plan.responseKey, definition: plan.definition, parentType: plan.parentType,
       namedReturnType: plan.namedReturnType, coordinate: plan.coordinate, nullable: plan.nullable,
       node: plan.node, children: plan.children,
       args, variables: this.variables,
-    };
-    Object.defineProperty(view, 'signal', singleSignal);
-    return Object.assign(view, {
-      path: (index = 0) => {
-        const selected = index === 0 ? position : [position][index];
-        if (!selected) throw new RangeError('Invalid resolver batch index.');
-        return this.responsePath(selected);
-      },
-      signalAt: (index: number) => {
-        if (index === -1) return batch ??= this.signalFor([position], owned);
-        if (index === 0) return signal ??= this.signalFor([position], owned);
-        const selected = [position][index];
-        if (!selected) throw new RangeError('Invalid resolver batch index.');
-        const signals = otherSignals ??= new Map();
-        let result = signals.get(index);
-        if (!result) signals.set(index, result = this.signalFor([selected], owned));
-        return result;
-      },
     }) as ResolverField;
+    Object.defineProperty(view, 'signal', singleSignal);
+    view.path = (index = 0) => {
+      const selected = index === 0 ? position : [position][index];
+      if (!selected) throw new RangeError('Invalid resolver batch index.');
+      return this.responsePath(selected);
+    };
+    view.signalAt = (index: number) => {
+      if (index === -1) return batch ??= this.signalFor([position], owned);
+      if (index === 0) return signal ??= this.signalFor([position], owned);
+      const selected = [position][index];
+      if (!selected) throw new RangeError('Invalid resolver batch index.');
+      const signals = otherSignals ??= new Map();
+      let result = signals.get(index);
+      if (!result) signals.set(index, result = this.signalFor([selected], owned));
+      return result;
+    };
+    return view;
   }
 
   private resolvePerObject(
