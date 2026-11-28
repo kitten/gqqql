@@ -188,6 +188,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         batchResolvers: options.batchResolvers,
         abstractResolvers: options.abstractResolvers,
         subscribeResolvers: options.subscribeResolvers,
+        fallbackResolver: options.fallbackResolver,
+        fallbackSubscribeResolver: options.fallbackSubscribeResolver,
         scalars: options.scalars,
         signal,
         validate: false,

@@ -214,6 +214,35 @@ async function read(url: string, options?: Parameters<typeof send>[1], body?: st
   return { status: response.statusCode, statusText: response.statusMessage, headers, body: Buffer.concat(chunks) };
 }
 
+test('uses configured fallbacks for missing field and subscription resolvers on Fetch and Node', async () => {
+  const fallbackSubscribeResolver = vi.fn(async function* () { yield { greeting: 'event' }; });
+  const handle = createRunner({
+    schema,
+    fallbackResolver: (parent, _args, _context, field) =>
+      field.coordinate === 'Subscription.greeting' ? (parent as { greeting: string }).greeting
+        : field.coordinate === 'Query.item' ? {} : 'fallback',
+    fallbackSubscribeResolver,
+    resolvers: { 'Query.greeting': () => 'explicit' },
+  });
+  const base = await listen(createNodeHandler(handle));
+  const selection = query('{ greeting item { label } }');
+  const fetchQuery = await handle(new Request(base + selection));
+  const nodeQuery = await read(base + selection);
+  expect(nodeQuery.status).toBe(200);
+  expect(JSON.parse(nodeQuery.body.toString())).toEqual({
+    data: { greeting: 'explicit', item: { label: 'fallback' } },
+  });
+  expect(await fetchQuery.text()).toBe(nodeQuery.body.toString());
+
+  const init = { headers: { accept: sse } };
+  const fetchStream = await handle(new Request(base + query(subscription), init));
+  const nodeStream = await read(base + query(subscription), init);
+  expect(nodeStream.status).toBe(200);
+  expect(nodeStream.body.toString()).toBe('event: next\ndata: {"data":{"greeting":"event"}}\n\nevent: complete\ndata:\n\n');
+  expect(await fetchStream.text()).toBe(nodeStream.body.toString());
+  expect(fallbackSubscribeResolver).toHaveBeenCalledTimes(2);
+});
+
 test('runs ordinary native GET and POST without constructing Fetch objects', async () => {
   const handle = createRunner({ schema, root });
   const base = await listen(createNodeHandler(handle));
