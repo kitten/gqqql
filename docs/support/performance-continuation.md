@@ -42,3 +42,20 @@ standalone field-merging control, whose code was identical, moved +2.4%.
 Warm Fetch POST moved +5.7%, even though warm requests reuse the validation
 result and bypass the edited path. Neither the mixed results nor the control
 support adding an opt-out API.
+
+## ASCII name continuation table
+
+Rejected. A 128-byte lookup table replaced the ASCII range checks after
+the first byte of a name. Name starts, grammar and AST shapes stayed
+unchanged. All parser and SDL parser tests passed. Name scanning had
+accounted for 13.8% of sampled kitchen-sink CPU time.
+
+Six 220 ms samples per variant put kitchen-sink parsing at 234,309 to
+233,283 ops/s (−0.4%), introspection at 182,886 to 180,958 (−1.1%),
+order-dashboard at 74,263 to 73,706 (−0.8%), and many small operations
+at 91,880 to 92,137 (+0.3%). Single-line block strings fell from
+109,232 to 105,234 (−3.7%), with non-overlapping ranges
+(108,749–109,975 versus 98,218–106,915). Long comments changed −1.3%,
+Unicode escapes −0.8%, numeric literals −0.6%, malformed input −1.9%,
+and warmed Fetch GET and POST changed +0.8% and −1.5% respectively.
+There was no representative parse win to carry into an allocation run.
