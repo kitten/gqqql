@@ -219,6 +219,19 @@ Argument coercion, planning and dispatch are part of the remaining
 execution stage. Use uninstrumented paired throughput for decisions.
 See the [stage and trial measurements](../docs/support/direct-pipeline-performance.md).
 
+### Scaled async execution
+
+The `pipeline-async` phase awaits the complete direct pipeline on both
+engines. The same per-object callbacks return promises for both selected
+fields on flat 10,000 and 50,000, and for ids and children on tree 24×512.
+The mixed flat 10,000 fixture resolves ids asynchronously and labels
+synchronously. Both engines check exact bytes against the authored fixture
+before sampling. The single-build process order below also applies here.
+
+```sh
+pnpm --filter ./bench run bench:measure pipeline-async /tmp/pipeline-async.json
+```
+
 ## Wide response pipeline sweep
 
 Run each built checkout in a separate Node process with the pinned

@@ -5,6 +5,10 @@ export async function* workloads(phase) {
     const { featureProfileCases } = await import('./feature-profiles.mjs');
     yield* featureProfileCases();
   }
+  if (phase === 'pipeline-async') {
+    const { asyncPipelineCases } = await import('./pipeline-workloads.mjs');
+    for await (const fixture of asyncPipelineCases()) yield { phase, ...fixture };
+  }
   if (phase === 'pipeline' || phase === 'pipeline-scale') {
     const { pipelineCases, scaledDocuments } = await import('./pipeline-workloads.mjs');
     const fixtures = phase === 'pipeline-scale' ? scaledDocuments() : undefined;

@@ -79,20 +79,70 @@ export function scaledDocuments() {
   ];
 }
 
+function asyncFixture(fixture, fields, name) {
+  const resolvers = { ...fixture.resolvers };
+  for (const field of fields) {
+    const read = resolvers[field];
+    resolvers[field] = async (parent, args) => read(parent, args);
+  }
+  return { ...fixture, name, resolvers };
+}
+
+export async function* asyncPipelineCases() {
+  const fixtures = [
+    ...[10_000, 50_000].map(size =>
+      asyncFixture(flat(size), ['Widget.id', 'Widget.label'], 'async flat ' + size)),
+    asyncFixture(flat(10_000), ['Widget.id'], 'mixed flat 10000'),
+    asyncFixture(tree(24, 512), ['Widget.id', 'Widget.child'], 'async tree 24x512'),
+  ];
+  for (const fixture of fixtures) {
+    const { schema, reference, expectedBytes } = prepare(fixture);
+    const { name, query, root, variables, resolvers } = fixture;
+    const run = async () => {
+      const document = parse(query);
+      const errors = validate(schema, document);
+      if (errors.length) throw new Error(JSON.stringify(errors));
+      const result = execute({ schema, document, root, variables,
+        ...(omitInfo ? { plainResolvers: resolvers } : { resolvers }) });
+      assert('then' in result, 'Expected asynchronous execution');
+      return serialize(await result);
+    };
+    const runReference = async () => {
+      const document = graphql.parse(query, { noLocation: true });
+      const errors = graphql.validate(reference, document);
+      if (errors.length) throw new Error(JSON.stringify(errors));
+      const result = graphql.execute({ schema: reference, document, rootValue: root, variableValues: variables });
+      assert('then' in result, 'Expected asynchronous reference execution');
+      return JSON.stringify(await result);
+    };
+    assert.equal(await run(), expectedBytes, name);
+    assert.equal(await runReference(), expectedBytes, name);
+    yield { workload: name, cases: [
+      { name: 'gqqql pipeline', run, asynchronous: true },
+      { name: 'graphql-js 17 pipeline', run: runReference, asynchronous: true },
+    ] };
+  }
+}
+
 const direct = (_stage, run) => run();
 const omitInfo = process.env.GQQQL_PLAIN_RESOLVERS === '1';
 
+function prepare({ sdl, resolvers, expected }) {
+  const schema = schemaFromSDL(parseSchema(sdl));
+  const reference = graphql.buildSchema(sdl);
+  for (const [coordinate, resolve] of Object.entries(resolvers)) {
+    const [object, field] = coordinate.split('.');
+    const type = reference.getType(object);
+    assert(graphql.isObjectType(type));
+    type.getFields()[field].resolve = resolve;
+  }
+  const expectedBytes = JSON.stringify({ data: expected });
+  return { schema, reference, expectedBytes };
+}
+
 export function pipelineCases(measure = direct, fixtures = documents, referenceMeasure) {
   return fixtures.map(({ name, sdl, query, root, variables, resolvers, expected }) => {
-    const schema = schemaFromSDL(parseSchema(sdl));
-    const reference = graphql.buildSchema(sdl);
-    for (const [coordinate, resolve] of Object.entries(resolvers)) {
-      const [object, field] = coordinate.split('.');
-      const type = reference.getType(object);
-      assert(graphql.isObjectType(type));
-      type.getFields()[field].resolve = resolve;
-    }
-    const expectedBytes = JSON.stringify({ data: expected });
+    const { schema, reference, expectedBytes } = prepare({ sdl, resolvers, expected });
     const run = () => {
       const document = measure('parse', () => parse(query));
       const errors = measure('validate', () => validate(schema, document));
