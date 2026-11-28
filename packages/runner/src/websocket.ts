@@ -92,13 +92,18 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
     const timer = timeout > 0 ? setTimeout(() => close(4408, 'Connection initialisation timeout'), timeout) : undefined;
     if (socket.protocol !== graphqlTransportWs) close(4406, 'Subprotocol not acceptable');
 
-    async function send(message: object) {
+    function sendFailed() {
+      close(1011, 'Unable to send GraphQL response');
+    }
+
+    function send(message: object) {
       if (disconnected) return;
       const text = JSON.stringify(message);
       try {
-        await socket.send(text);
+        const pending = socket.send(text);
+        return pending?.catch(sendFailed);
       } catch {
-        close(1011, 'Unable to send GraphQL response');
+        sendFailed();
       }
     }
 
@@ -146,14 +151,16 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
               operation.iterator = undefined;
               break;
             }
-            await send({ type: 'next', id, payload: step.value });
+            const sent = send({ type: 'next', id, payload: step.value });
+            if (sent) await sent;
           }
         } else if (current()) {
           if (!('data' in result)) {
             await terminal('error', result.errors);
             return;
           }
-          await send({ type: 'next', id, payload: result });
+          const sent = send({ type: 'next', id, payload: result });
+          if (sent) await sent;
         }
         await terminal('complete');
       } catch (cause) {

@@ -118,6 +118,53 @@ test('orders result frames after a delivered acknowledgement with pending backpr
   }
 });
 
+test('waits for promised result writes before pulling the next event', async () => {
+  const first = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const complete = Promise.withResolvers<void>();
+  const pulls: number[] = [];
+  const events: number[] = [];
+  const attach = createWebSocketHandler({
+    schema,
+    subscribeResolvers: {
+      'Subscription.number': async function* () {
+        for (const number of [1, 2]) {
+          pulls.push(number);
+          yield { number };
+        }
+      },
+    },
+  });
+  const connection = attach({
+    protocol: graphqlTransportWs,
+    send(text) {
+      const message = JSON.parse(text);
+      if (message.type === 'complete') complete.resolve();
+      if (message.type !== 'next') return;
+      const number = message.payload.data.number;
+      events.push(number);
+      if (number === 1) {
+        first.resolve();
+        return release.promise;
+      }
+    },
+    close: vi.fn(),
+  });
+  try {
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive('{"type":"subscribe","id":"a","payload":{"query":"subscription { number }"}}');
+    await first.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(pulls).toEqual([1]);
+    release.resolve();
+    await complete.promise;
+    expect(events).toEqual([1, 2]);
+  } finally {
+    release.resolve();
+    connection.closed();
+  }
+});
+
 test('rejects duplicate initialization while acknowledgement is pending', async () => {
   const ack = Promise.withResolvers<void>();
   const close = vi.fn();
