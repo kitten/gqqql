@@ -51,9 +51,13 @@ if (!global.gc) throw new Error('Run the GC harness with node --expose-gc.');
 const session = new Session();
 session.connect();
 const rows = [];
+const identity = process.argv[2] === 'document-identity';
 try {
-  for (const phase of ['parse', 'print']) {
-    for (const { workload, cases } of benchmarkCases(phase)) {
+  for (const phase of identity ? ['document-identity'] : ['parse', 'print']) {
+    const fixtures = identity
+      ? (await import('./document-identity.ts')).identityCases(workloads)
+      : benchmarkCases(phase);
+    for (const { workload, cases } of fixtures) {
       for (const { name, run } of cases) {
         repeat(run, warmupIterations);
         const gc = await measureGc(run);

@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Draft\
 **Systems:** Bench\
-**Related:** LLP 0001, LLP 0005, LLP 0009, LLP 0011, LLP 0016
+**Related:** LLP 0001, LLP 0005, LLP 0009, LLP 0011, LLP 0015, LLP 0016
 
 ## Intent and status
 
@@ -235,6 +235,17 @@ dispatch through Envelop's engine adapter. The workloads do not isolate
 their individual costs. Address shim performance after improving every
 other subsystem. Measure any future gain against both built entry points
 and keep the core design and correctness constraints.
+
+
+## LLP 0015 document identity
+
+The isolated identity benchmark compares an AST walk and ordinary printing
+before hashing. It runs over the four parser workloads, with parsing kept
+outside the timed loop. It measures a 64-bit FNV-1a walker, printing with the
+same hash, and printing with Node's one-shot SHA-256 as a separate control.
+See the [identity measurements](../docs/support/llp-0015-identity-benchmarks.md)
+for the recorded costs. Repeated operation measurements require the opt-in
+slot to be present.
 
 ## Steps
 

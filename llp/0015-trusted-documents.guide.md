@@ -65,6 +65,12 @@ recorded under "Decisions" below.
   slot. With 64 bits, a collision among n documents has probability of
   roughly n²/2⁶⁵.
 
+## Identity benchmark
+
+The measured 64-bit AST walker trailed both print-and-hash controls on all
+four fixtures. The results do not justify adopting that walker under Q28.
+See the [identity measurements](../docs/support/llp-0015-identity-benchmarks.md).
+
 ## Verification and completion
 
 - Results are identical with and without the slot on the graphql-tla kit
