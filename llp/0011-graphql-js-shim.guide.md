@@ -204,6 +204,14 @@ An empty shim scalar-hook registry uses the shared structural
 compiler from LLP 0009. Native coercion and public metadata adaptation
 keep their separate representations.
 
+Keep the existing admission rule for caching the full shim variable
+plan. Extending it to parser-owned nested definitions with no custom
+scalar hooks reduced packed mixed-argument throughput from 3,420
+(3,418–3,422) to 3,319 (3,225–3,414) req/s in the paired screen.
+The simple variables control moved from 5,954 to 5,938 req/s with
+overlapping ranges. The native diagnostic stayed near 6,745 req/s on
+mixed arguments. The wider cache offered no measured reason to keep it.
+
 ### Retired Envelop-specific paths
 
 - Remove the resolver Proxy and its per-column lookup of newly installed

@@ -896,6 +896,85 @@ The packed Mercurius driver uses the same shapes at 64 aliases under
 `variables` workload and small query control. Run stock interpreter,
 stock JIT, packed shim, and native diagnostic in serial order.
 
+### Combined folding, structural sharing and shim layout
+
+The paired runs used Node 22.23.5 on an Apple M3 Ultra. Each Mercurius
+worker ran at 64 connections with a five-second warmup and a ten-second
+measurement. The prior build is `ad36b74` with the same fixtures. The
+combined build is `cef1492`. Values are median req/s with the observed
+range of two runs. All accepted modes returned the same response bytes,
+and stock JIT compiled each cached document once.
+
+| Workload | Prior native | Combined native | Prior packed shim | Combined packed shim | Stock `jit: 0` | Stock `jit: 1` |
+|---|---:|---:|---:|---:|---:|---:|
+| Hello | 64,558 (59,418–69,699) | 64,469 (59,955–68,983) | 52,106 (49,747–54,465) | 51,395 (48,458–54,332) | 43,869 (43,423–44,316) | 72,012 (71,997–72,026) |
+| Wide list with variables | 6,812 (6,811–6,812) | 6,824 (6,821–6,827) | 5,921 (5,901–5,941) | 5,932 (5,904–5,960) | 3,036 (3,010–3,062) | 9,385 (9,201–9,570) |
+| Literal arguments | 12,024 (12,011–12,036) | 12,031 (12,019–12,043) | 4,249 (4,246–4,253) | 4,350 (4,301–4,399) | 6,259 (6,227–6,291) | 14,910 (14,874–14,946) |
+| Mixed arguments | 5,610 (5,578–5,642) | 6,662 (6,649–6,675) | 3,201 (3,196–3,206) | 3,447 (3,442–3,451) | 8,040 (7,983–8,097) | 11,560 (11,512–11,608) |
+
+Mixed arguments gained 18.8% natively and 7.7% through the packed
+shim. Native p99 moved from 21 to 14 ms and packed p99 from
+37–38 to 35 ms. The packed literal workload gained 2.4% throughput
+with p99 rising from 23 to 27–28 ms. The hello ranges overlap on both
+native and packed paths. The single-variable wide list changed by
+less than 0.2% at the median.
+
+### Direct coercion and pipeline results
+
+The direct sweep used two processes and six 350 ms laps per build.
+The cold pipelines include parse, validation, execution and result
+serialization. The warm executions start from prepared documents
+and run every resolver against the declared inputs. Values are
+median ops/s with observed ranges.
+
+| Workload | Prior gqqql | Combined gqqql | GraphQL.js 17 |
+|---|---:|---:|---:|
+| Nested variable plan | 23,332 (22,550–23,779) | 24,607 (23,836–24,904) | 17,203 (16,676–17,476) |
+| Compile and coerce nested variables | 22,227 (22,038–22,401) | 24,457 (24,031–24,770) | 17,203 (16,676–17,476) |
+| Literal 16, cold | 5,771 (5,536–5,981) | 6,988 (6,250–7,243) | 3,047 (2,693–3,164) |
+| Literal 192, cold | 515 (508–527) | 631 (598–644) | 307 (299–310) |
+| Mixed 192, cold | 657 (651–669) | 842 (792–848) | 341 (325–348) |
+| Mixed 192, warm | 3,890 (3,823–3,906) | 4,151 (4,086–4,173) | 5,381 (5,328–5,450) |
+
+The literal 16 pipeline recovered the isolated folding trial's
+cold loss once it used the shared structural compiler. The mixed
+192 warm case gained 6.7% and remained below GraphQL.js 17. Cold
+throughput on that case gained 28.0% and reached 2.47× the
+reference. The unchanged reference compiles and coerces variables
+through its public helper for both nested-variable rows.
+
+Separate 420 ms allocation samples measured 108,692 → 108,223
+bytes per nested variable operation and 600,630 → 590,450 bytes
+per warm mixed 192 operation. The literal 192 sample moved from
+384,224 to 385,160 bytes. All-off pipeline medians for 1 and 250
+rows rose from 51,214 to 55,098 and from 14,914 to 15,428 ops/s.
+
+A separate all-off check compared the production build with a
+build that removes the OneOf branches from structural input and
+constant argument compilation. Both builds produced identical
+responses for the 64-alias fixtures without OneOf types. The
+mirrored run used six 500 ms laps per build. Median production
+and stripped rates, respectively, were 28,238 and 27,578 ops/s
+for warm literal arguments, 3,907 and 3,872 for fresh literal
+arguments, 13,661 and 13,654 for warm mixed arguments, and
+4,678 and 4,671 for fresh mixed arguments. The observed ranges
+overlapped for all four comparisons.
+
+In the combined packed mixed profile, resolver-info construction
+accounts for 13.0% of active CPU, input adaptation for 11.2%, and
+variable metadata for 10.9%. In the native diagnostic,
+`compileVariableCoercion` moved from 11.3% of active samples to
+3.3% after structural sharing. That diagnostic retains the shim
+variable-check endpoint used by Mercurius.
+
+On hello, the packed worker spends 8.5% of active samples building
+resolver info, 1.3% in request adaptation, 1.3% in the native resolver
+view and 1.5% in engine construction. GC accounts for 5.1% in the
+packed worker and 1.5% in the native diagnostic. These percentages
+describe each worker's CPU sample distribution. The native
+diagnostic uses a metadata-free callback and a direct singleton
+path on this query.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of
