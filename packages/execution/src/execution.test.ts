@@ -2,7 +2,7 @@ import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
-import { execute, fieldFailure, lazy, plan, subscribe, type ResolverField } from './index';
+import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type ResolverField, type ResponsePath } from './index';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { items: [Item], item: Item }
@@ -126,6 +126,38 @@ it('keeps a reused selection in separate batches at different response depths', 
   expect(result).toEqual({
     data: { items: [item('first'), item('second')], item: item('shallow') },
   });
+});
+
+it('dispatches sibling scopes and their concrete types in insertion order', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { items: [Entry] }
+    interface Entry { label: String }
+    type First implements Entry { label: String }
+    type Second implements Entry { label: String }
+  `));
+  const items = [
+    { __typename: 'First', label: 'one' },
+    { __typename: 'Second', label: 'two' },
+    { __typename: 'First', label: 'three' },
+  ];
+  const batches: ResponsePath[][] = [];
+  const label: BatchResolver = (field, parents) => {
+    batches.push(parents.map((_, index) => field.path(index)));
+    return parents.map(parent => (parent as { label: string }).label);
+  };
+  const result = execute({
+    schema, document: parse('{ left: items { label } right: items { label } }'),
+    root: { items },
+    batchResolvers: { 'First.label': label, 'Second.label': label },
+  });
+  expect(batches).toEqual([
+    [['left', 0, 'label'], ['left', 2, 'label']],
+    [['left', 1, 'label']],
+    [['right', 0, 'label'], ['right', 2, 'label']],
+    [['right', 1, 'label']],
+  ]);
+  const labels = items.map(({ label }) => ({ label }));
+  expect(result).toEqual({ data: { left: labels, right: labels } });
 });
 
 it('dispatches late completions of the same group in a fresh wave', async () => {

@@ -22,6 +22,8 @@ build and candidate/baseline/baseline/candidate order.
 | Grouped settlement, catalog 72×48 pipeline | 303 (297–311) | 276 (270–279) | −8.8% |
 | Primitive leaf completion, flat 10,000 sync per-object | 198 (191–206) | 216 (210–219) | +8.9% |
 | Primitive leaf completion, implicit abstract result 1,000 | 3,317 (3,303–3,363) | 3,610 (3,572–3,630) | +8.8% |
+| Single-group wave, deep narrow 18 sync per-object | 45,375 (44,105–47,622) | 48,932 (48,303–49,184) | +7.8% |
+| Single-group wave, catalog 72×48 pipeline | 294 (291–308) | 302 (294–313) | +2.8% |
 
 ## Pending cancellation index
 

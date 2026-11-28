@@ -233,7 +233,7 @@ already skips the field view entirely.
 | Resolver scheduling | The queue dispatches the minimum ready depth. Within that wave it visits selection scopes and concrete types in insertion order, then resolves each field across live parents. Batch resolvers run once per field group. | Per-object thenables have individual settlement tickets. Ready callbacks request a shared drain in a microtask. A slow unrelated position need not settle first. |
 | Completion | Field dispatch supplies a column of positions and parents. The per-object loop classifies non-list scalar and enum fields once per column. Resolved objects enter the breadth queue for their child fields. | Synchronous primitive leaves complete in the column loop. Other results use generic completion. Application abstract resolvers receive one stable position per call. |
 | Null propagation and errors | A failure updates its nullable boundary immediately. After two scans with surviving work, the engine indexes single-position tickets by nullable ancestors. | Error order and paths follow individual failures. Stream cursor and signal cleanup remain immediate. Active multi-position tickets still check their members individually. |
-| Queue grouping | Matching depth, selection scope and concrete type share one work group, including equal scope identities reached through different paths. Consecutive enqueues can reuse the last pending group. | Each target carries its own response parent and output object. Equal-looking selections with distinct scope identities and different depths use separate groups. |
+| Queue grouping | Matching depth, selection scope and concrete type share one work group, including equal scope identities reached through different paths. A wave with one group stores it directly. Consecutive enqueues can reuse the last pending group. | Each target carries its own response parent and output object. Equal-looking selections with distinct scope identities and different depths use separate groups. |
 
 Argumentless fields skip the engine and coercion-plan caches at dispatch
 and streamed completion. The empty map has the same identity as before.
@@ -271,6 +271,15 @@ those effects to the end of a wave would let a later callback see
 work that should already be canceled. Tie-breakers: correctness,
 then performance.
 [Cancellation measures](../docs/support/breadth-trial-measurements.md#pending-cancellation-index).
+
+A depth with one group avoids a scope map and a concrete-type map.
+When a second distinct group arrives, promotion preserves scope and
+type insertion order. Separate scope identities or depths keep their
+own dispatch order and batch boundaries. Deep narrow synchronous
+execution improved 7.8%. The catalog 72×48 rerun measured 294 → 302
+ops/s with overlapping ranges after a slower first screen.
+Tie-breakers: correctness for grouping, performance for storage.
+[Grouping measures](../docs/support/breadth-trial-measurements.md#dispatch-and-completion).
 
 ## Verification and completion
 

@@ -43,6 +43,8 @@ interface Work {
   readonly records: Target[];
 }
 
+type Wave = Work | Map<SelectionScope, Map<ObjectType, Work>>;
+
 interface Pending {
   readonly positions: readonly Position[];
 }
@@ -103,7 +105,7 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
 export type CollectedFields = Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>;
 
 export class Engine<Context> {
-  private readonly queue = new Map<number, Map<SelectionScope, Map<ObjectType, Work>>>();
+  private readonly queue = new Map<number, Wave>();
   private lastEnqueued: Work | undefined;
   private fields: CollectedFields = new Map();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
@@ -204,7 +206,11 @@ export class Engine<Context> {
         const wave = this.queue.get(depth)!;
         this.queue.delete(depth);
         if (this.lastEnqueued?.depth === depth) this.lastEnqueued = undefined;
-        for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
+        if (wave instanceof Map) {
+          for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
+        } else {
+          this.resolveRecord(wave);
+        }
       }
       if (this.lazyQueue.size) this.drainLoaders();
       if (!this.queue.size && !this.lazyQueue.size && this.canAdvanceMutation()) {
@@ -233,7 +239,25 @@ export class Engine<Context> {
       return;
     }
     let wave = this.queue.get(depth);
-    if (!wave) this.queue.set(depth, wave = new Map());
+    if (!wave) {
+      const entry = { depth, scope, type, records: [target] };
+      this.queue.set(depth, entry);
+      this.lastEnqueued = entry;
+      return;
+    }
+    if (!(wave instanceof Map)) {
+      if (wave.scope === scope && wave.type === type) {
+        wave.records.push(target);
+        this.lastEnqueued = wave;
+        return;
+      }
+      const first = wave;
+      const types = new Map<ObjectType, Work>();
+      types.set(first.type, first);
+      wave = new Map();
+      wave.set(first.scope, types);
+      this.queue.set(depth, wave);
+    }
     let concrete = wave.get(scope);
     if (!concrete) wave.set(scope, concrete = new Map());
     let entry = concrete.get(type);
