@@ -164,6 +164,17 @@ allocations and repeated schema lookups when no pair can exist.
   compares response-key groups outside the main walk. The default
   eligibility check can avoid that work on simple documents.
 
+### Traversal state inventory
+
+| State | Current representation | Domain |
+|---|---|---|
+| [Parser cursor and options](../packages/query-parser/src/lexer.ts) | Integer offset and token probes. Fragment-argument mode is a boolean in the [parser](../packages/query-parser/src/index.ts). | Source length and a fixed set of parser options. |
+| [Validation schema context](../packages/validation/src/context.ts) | Frames and one schema cursor, with a map from names to fragment definitions. | AST depth and document-defined names. |
+| [Fragment and variable analysis](../packages/validation/src/references.ts) | Reachability sets, cycle active and visited sets, and variable name sets or maps for each operation. | Graph-local fragment or variable counts. Both can exceed 32. Names need lookup before an ordinal can index a mask. |
+| [Field-merge comparisons](../packages/validation/src/merge.ts) | Maps preserve response-key groups and compared pairs. A visited set tracks expanded scopes. | Arbitrary aliases and scope identities. |
+| [Directive inclusion](../packages/execution/src/plan.ts) | Predicates read literals or the request variables. Selection collection keeps visited fragment and deferred directive sets. | Directive predicates are flags. Visited identities grow with the document. |
+| [Execution nullability and completion](../packages/execution/src/engine.ts) | Positions keep required and dead booleans. Pending tickets and signal scopes are sets holding their associated positions. | Position flags are fixed. Active work, paths and signal scopes grow with execution. |
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each
