@@ -3,12 +3,13 @@ import ts from 'typescript';
 const ruleHeading = /^\s{0,3}#{1,6}\s+(?:\p{L}+[ -]+){0,4}(?:rules|policy|exceptions?|requirements|rationale|decisions?)(?:\s|$)/iu;
 const projectRule = /\b(?:gqqql|the (?:project|repository)|contributors|agents)\s+(?:must|shall|should|may only|never)\b/i;
 const instruction = /^\s*(?:[-*+]\s+|\d+\.\s+)?(?:\*\*)?(?:(?:must|never|do not)\b|(?:tie-breaker|(?:required )?exception|decision|rationale|policy):)/i;
+const supportDirective = /^\s*(?:[-*+]\s+|\d+\.\s+)?(?:\*\*)?(?:keep|retain|adopt|reject|revert)\s+(?:the|a|an|this|these|existing|current)\b/i;
 const notePolicy = /\b(?:must|shall|should|never|except(?:ion)?|unless|because|workaround)\b|\b(?:so that|in order to)\b/i;
 const note = /^NOTE\(@kitten\):\s+\S/;
 const reference = /^@ref\s+LLP\s+\d{4}(?:#[a-zA-Z0-9._-]+)?$/;
 const annotation = /^(?:@ts-(?:expect-error|ignore|nocheck)$|@internal$|[@#]__PURE__$|\/\s*<reference\s)/;
 
-export function markdownIssues(text) {
+export function markdownIssues(text, support = false) {
   const issues = [];
   let fence;
   let previous = '';
@@ -26,7 +27,7 @@ export function markdownIssues(text) {
     }
     const prose = line.replace(/`[^`]*`/g, '').replace(/\]\([^)]*\)/g, ']');
     const wrappedRule = !projectRule.test(previous) && projectRule.test(previous + ' ' + prose);
-    if (ruleHeading.test(prose) || projectRule.test(prose) || wrappedRule || instruction.test(prose)) {
+    if (ruleHeading.test(prose) || projectRule.test(prose) || wrappedRule || instruction.test(prose) || (support && supportDirective.test(prose))) {
       issues.push(index + 1);
     }
     previous = prose.trim();

@@ -16,8 +16,8 @@ Both use the same resolver invocation, lifecycle, positions, lazy loading,
 settlement, and error propagation as the existing breadth engine. Abstract
 completion uses the existing resolver. Incremental delivery keeps its
 partition, scheduler, and publication and can use specialised completion
-for fields whose types are known. Subscription source and publication
-keep the existing path. Generated code handles eligible event selections.
+for fields whose types are known. The prototype used the existing subscription
+source and publication path. Generated code handled eligible event selections.
 Variable-driven inclusion and documents failing full validation use the
 interpreter. Every timed execution fixture used generated projection.
 

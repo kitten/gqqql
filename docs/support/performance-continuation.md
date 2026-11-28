@@ -1,9 +1,8 @@
 # Continuous performance trials
 
 Baseline `22d3183`, built ESM on Apple M3 Ultra with Node 22.23.5. CPU and
-heap profiles use warm workloads from LLP 0013. Candidate decisions use
-paired runs in baseline/candidate/candidate/baseline order. Changes to
-request guarantees or observable results are excluded from comparisons.
+heap profiles use warm workloads from LLP 0013. Paired runs used
+baseline/candidate/candidate/baseline order.
 
 ## SHA-256 registration barrier
 
@@ -23,8 +22,8 @@ variant after warmup and workload-order rotation.
 | Host ID without digests | 144,033 (127,555–145,029) | 141,386 (136,829–144,631) | −1.8% |
 | Ordinary query control | 136,972 (118,283–139,604) | 136,033 (129,344–140,647) | −0.7% |
 
-The SHA-256 case and both untouched controls overlap substantially. That
-does not establish a win for maintaining a mutable registration barrier.
+The SHA-256 case and untouched controls had overlapping sample ranges.
+[LLP 0015](../../llp/0015-trusted-documents.guide.md#decisions-2026-11-27).
 
 ## Pathless default validation walk
 
@@ -58,7 +57,8 @@ at 91,880 to 92,137 (+0.3%). Single-line block strings fell from
 (108,749–109,975 versus 98,218–106,915). Long comments changed −1.3%,
 Unicode escapes −0.8%, numeric literals −0.6%, malformed input −1.9%,
 and warmed Fetch GET and POST changed +0.8% and −1.5% respectively.
-There was no representative parse win to carry into an allocation run.
+This trial contains throughput samples only.
+[LLP 0006](../../llp/0006-query-parser.guide.md#design-notes).
 
 ## Prepared operation entry point
 
@@ -84,12 +84,10 @@ the two entries from the same candidate build.
 | Deep narrow 18, sync batch | 28,982 | 29,501 | +1.8% |
 | Nested arrays, sync batch | 3,200 | 3,190 | −0.3% |
 
-The apparently larger flat 1,000 per-object medians (+11.7% sync,
-+19.8% async) came from overlapping ranges. The async ranges were
-925–1,468 and 933–1,471 ops/s, consistent with the two modes visiting
-the same completion bottleneck. The small requests had the most to
-gain from eliminating the lookups and showed no separated ranges,
-even with preparation free. No API was added.
+Flat 1,000 per-object medians changed by +11.7% sync and +19.8% async.
+The async ranges overlapped at 925–1,468 and 933–1,471 ops/s. The small
+request ranges also overlapped with preparation excluded.
+[LLP 0009](../../llp/0009-execution.guide.md#field-plans).
 
 ## Node request-origin memo
 
@@ -111,8 +109,8 @@ response hashes for direct, custom Fetch and streaming paths.
 Eight 190 ms timing windows per variant. GET ranges were 16,292–20,480
 and 16,070–20,732 ops/s. Its sampled allocation changed from 34.4 to 34.0
 kB/request. For POST with Fetch context, sampled allocation changed from
-59.2 to 58.5 kB/request. The stable Host workload favors the cache and
-still shows no throughput win outside noise.
+59.2 to 58.5 kB/request. Host was held constant in these runs.
+[LLP 0016](../../llp/0016-runner.guide.md#shape).
 
 ## WebSocket result writes
 

@@ -107,7 +107,7 @@ function main() {
     const rel = toPosix(relative(ROOT, path));
     const source = readFileSync(path, 'utf8');
     if (extname(path) === '.md') {
-      if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source)) {
+      if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source, rel.startsWith('docs/support/'))) {
         errors.push(`${rel}:${line}: record rules, justifications and exceptions in an LLP or TLA+ model`);
       }
       continue;

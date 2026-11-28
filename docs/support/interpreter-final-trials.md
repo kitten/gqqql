@@ -52,7 +52,7 @@ are excluded so their cost cannot hide a first-execution difference.
 
 ## Completion outcome
 
-Keep the existing completion path. The combined prototype gained a
+[Execution design](../../llp/0009-execution.guide.md#field-plans). The combined prototype gained a
 median 27.9% on synchronous batch workloads in the 12-shape screen,
 while its median fresh-plan asynchronous per-object throughput fell
 8.0%. The warm result mixes two effects. The decomposition shows
@@ -165,7 +165,7 @@ execution and schema timing drivers. Set
 
 ## Singleton outcome
 
-Keep the breadth queue. The adaptive slot sped up deep narrow 18 by
+[Breadth scheduler](../../llp/0009-execution.guide.md#executor). The adaptive slot sped up deep narrow 18 by
 6.7% warm and 7.6% with a fresh plan in the isolated sync per-object
 runs. Its warm flat 1,000 and flat 10,000 results were 11.5% and 11.7%
 slower. The narrow workload dropped from 94,985 sampled bytes per

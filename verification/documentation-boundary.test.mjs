@@ -34,3 +34,8 @@ test('rejects inline comment rationale without confusing it with literal text', 
   ].join('\n');
   expect(commentIssues('fixture.ts', code).map(issue => issue.line)).toEqual([4, 5]);
 });
+
+test('reports an imperative design disposition in a support document', () => {
+  const evidence = 'The candidate ran at 100 ops/s.\nKeep the current shape.';
+  expect(markdownIssues(evidence, true)).toEqual([2]);
+});
