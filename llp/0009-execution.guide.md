@@ -55,6 +55,13 @@ per-object fixture, but charging the first type bindings cost 17.1%
 on flat 1. Field-group caching also slowed the small fresh-plan cases.
 [Closure measurements](../docs/support/interpreter-final-trials.md#completion-decision)
 
+Deferring handler construction to the second high-fanout encounter
+recovered 13.9% on warm flat 1,000 async batch. The schema builder
+was unchanged and the single-item first request stayed within its
+timing spread. The cold tree-in-list batch workload still lost
+throughput in the mixed suite. The default retains generic completion.
+[Deferred-handler measurements](../docs/support/interpreter-final-trials.md#deferred-handler-construction-follow-up)
+
 ## Executor
 
 - Breadth-first: dispatch the shallowest ready depth, grouping ready objects

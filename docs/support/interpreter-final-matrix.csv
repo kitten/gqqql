@@ -1709,3 +1709,959 @@ split-batch,execution,lazy list 1000 / sync batch warm,base,3017.621,251.917,255
 split-batch,execution,lazy list 1000 / sync batch warm,split,3055.545,247.355,251.917,1149.5,3821,6,1.257
 split-batch,execution,deep narrow 18 / sync batch warm,base,30811.4,25.417,25.667,90.667,38836,6,0.0
 split-batch,execution,deep narrow 18 / sync batch warm,split,32329.723,23.896,24.167,55.334,40860,6,4.928
+retry-screen,execution,flat 1 / sync object warm,base,555626.657,1.708,1.729,2.334,400619,6,0.0
+retry-screen,execution,flat 1 / sync object warm,hot,552803.346,1.708,1.75,2.333,396867,6,-0.508
+retry-screen,execution,flat 1 / sync object warm,original,576389.462,1.666,1.667,1.917,207056,3,3.737
+retry-screen,execution,flat 1 / sync object fresh plan,base,251291.611,2.583,2.667,5.708,182489,6,0.0
+retry-screen,execution,flat 1 / sync object fresh plan,hot,249620.401,2.583,2.667,5.687,180256,6,-0.665
+retry-screen,execution,flat 1 / sync object fresh plan,original,254486.452,2.541,2.625,5.5,91956,3,1.271
+retry-screen,execution,flat 1 / async batch warm,base,293379.207,2.417,2.459,4.833,211585,6,0.0
+retry-screen,execution,flat 1 / async batch warm,hot,292090.145,2.375,2.417,4.854,209658,6,-0.439
+retry-screen,execution,flat 1 / async batch warm,original,297304.102,2.333,2.375,4.625,108022,3,1.338
+retry-screen,execution,flat 1000 / sync object warm,base,2012.163,475.146,479.896,641.854,1430,6,0.0
+retry-screen,execution,flat 1000 / sync object warm,hot,2314.626,414.542,420.624,556.583,1674,6,15.032
+retry-screen,execution,flat 1000 / sync object warm,original,2249.969,445.125,449.125,616.583,818,3,11.818
+retry-screen,execution,flat 1000 / sync object fresh plan,base,1993.483,479.125,484.75,655.855,1435,6,0.0
+retry-screen,execution,flat 1000 / sync object fresh plan,hot,2298.982,414.688,418.146,599.604,1653,6,15.325
+retry-screen,execution,flat 1000 / sync object fresh plan,original,2407.644,398.958,401.875,546.791,859,3,20.776
+retry-screen,execution,flat 1000 / async batch warm,base,2681.201,274.938,283.271,1371.396,1942,6,0.0
+retry-screen,execution,flat 1000 / async batch warm,hot,3098.507,228.729,231.354,1329.833,2232,6,15.564
+retry-screen,execution,flat 1000 / async batch warm,original,3199.034,220.375,222.541,1342.125,1152,3,19.313
+retry-screen,execution,lazy list 1000 / sync object warm,base,2654.119,363.208,367.021,493.146,1912,6,0.0
+retry-screen,execution,lazy list 1000 / sync object warm,hot,2861.358,330.187,335.0,534.479,2064,6,7.808
+retry-screen,execution,lazy list 1000 / sync object warm,original,2970.189,315.458,319.042,548.583,1078,3,11.909
+retry-screen,execution,lazy list 1000 / sync object fresh plan,base,2616.652,364.167,370.208,534.5,1892,6,0.0
+retry-screen,execution,lazy list 1000 / sync object fresh plan,hot,2782.459,333.104,347.0,579.958,2001,6,6.337
+retry-screen,execution,lazy list 1000 / sync object fresh plan,original,2995.815,314.958,318.667,518.5,1081,3,14.49
+retry-screen,execution,lazy list 1000 / async batch warm,base,2941.479,256.625,260.375,1222.896,2142,6,0.0
+retry-screen,execution,lazy list 1000 / async batch warm,hot,3272.328,221.792,227.813,1168.729,2365,6,11.248
+retry-screen,execution,lazy list 1000 / async batch warm,original,3562.731,204.833,209.25,1180.333,1294,3,21.12
+retry-screen,execution,deep narrow 18 / sync object warm,base,46717.561,20.542,20.709,27.791,33705,6,0.0
+retry-screen,execution,deep narrow 18 / sync object warm,hot,46049.276,20.771,20.979,27.48,32540,6,-1.43
+retry-screen,execution,deep narrow 18 / sync object warm,original,48198.996,19.958,20.166,27.875,17395,3,3.171
+retry-screen,execution,deep narrow 18 / sync object fresh plan,base,27743.537,27.208,27.5,92.458,19975,6,0.0
+retry-screen,execution,deep narrow 18 / sync object fresh plan,hot,27665.704,27.292,27.584,84.917,20117,6,-0.281
+retry-screen,execution,deep narrow 18 / sync object fresh plan,original,27973.679,26.708,26.958,99.625,10141,3,0.83
+retry-screen,execution,deep narrow 18 / async batch warm,base,26183.407,30.771,31.0,564.875,18819,6,0.0
+retry-screen,execution,deep narrow 18 / async batch warm,hot,25785.705,30.874,31.125,579.667,18545,6,-1.519
+retry-screen,execution,deep narrow 18 / async batch warm,original,26147.34,30.042,30.291,584.208,9463,3,-0.138
+retry-screen,execution,introspection / sync object warm,base,50729.431,18.75,19.02,25.5,36465,6,0.0
+retry-screen,execution,introspection / sync object warm,hot,51348.107,18.708,18.896,26.25,36613,6,1.22
+retry-screen,execution,introspection / sync object warm,original,56383.098,17.209,17.375,19.0,20275,3,11.145
+retry-screen,execution,introspection / sync object fresh plan,base,31842.783,24.167,24.48,54.229,23047,6,0.0
+retry-screen,execution,introspection / sync object fresh plan,hot,32118.051,24.229,24.541,48.0,23091,6,0.864
+retry-screen,execution,introspection / sync object fresh plan,original,34041.501,22.75,23.0,46.959,12209,3,6.905
+retry-screen,execution,introspection / async batch warm,base,43655.927,18.605,18.854,34.354,31074,6,0.0
+retry-screen,execution,introspection / async batch warm,hot,44015.738,18.583,18.75,33.458,31651,6,0.824
+retry-screen,execution,introspection / async batch warm,original,47305.196,17.209,17.417,30.5,16932,3,8.359
+retry-screen,execution,nested arrays / sync object warm,base,2502.133,382.709,388.458,552.5,1780,6,0.0
+retry-screen,execution,nested arrays / sync object warm,hot,2514.256,379.313,385.021,589.979,1819,6,0.485
+retry-screen,execution,nested arrays / sync object warm,original,2791.456,342.042,344.875,519.375,1006,3,11.563
+retry-screen,execution,nested arrays / sync object fresh plan,base,2431.065,387.271,389.958,614.73,1713,6,0.0
+retry-screen,execution,nested arrays / sync object fresh plan,hot,2625.672,361.084,363.958,569.187,1863,6,8.005
+retry-screen,execution,nested arrays / sync object fresh plan,original,2713.424,347.542,352.542,575.542,956,3,11.615
+retry-screen,execution,nested arrays / async batch warm,base,3191.205,247.646,250.021,1191.021,2292,6,0.0
+retry-screen,execution,nested arrays / async batch warm,hot,3397.023,227.709,229.854,1128.438,2452,6,6.45
+retry-screen,execution,nested arrays / async batch warm,original,3533.799,216.125,221.083,1181.416,1274,3,10.736
+retry-cold,execution,flat 1 / sync object fresh plan,base,252235.861,2.708,2.792,5.875,165102,6,0.0
+retry-cold,execution,flat 1 / sync object fresh plan,hot,234104.243,2.75,2.876,6.417,155630,6,-7.188
+retry-cold,execution,flat 1 / sync batch fresh plan,base,193050.465,3.062,3.166,7.333,127144,6,0.0
+retry-cold,execution,flat 1 / sync batch fresh plan,hot,193482.451,3.084,3.208,7.042,128659,6,0.224
+retry-cold,execution,flat 1 / async object fresh plan,base,232827.927,3.083,3.166,6.646,155099,6,0.0
+retry-cold,execution,flat 1 / async object fresh plan,hot,237152.76,3.042,3.146,6.646,157506,6,1.858
+retry-cold,execution,flat 1 / async batch fresh plan,base,180046.862,3.479,3.584,7.812,118387,6,0.0
+retry-cold,execution,flat 1 / async batch fresh plan,hot,177559.906,3.5,3.625,8.479,115426,6,-1.381
+retry-cold,execution,flat 1000 / sync object fresh plan,base,2064.506,460.438,463.979,653.938,1360,6,0.0
+retry-cold,execution,flat 1000 / sync object fresh plan,hot,2038.838,468.166,472.396,655.792,1347,6,-1.243
+retry-cold,execution,flat 1000 / sync batch fresh plan,base,2705.721,268.042,271.542,1448.979,1793,6,0.0
+retry-cold,execution,flat 1000 / sync batch fresh plan,hot,2740.101,269.938,274.145,1289.229,1811,6,1.271
+retry-cold,execution,flat 1000 / async object fresh plan,base,1398.317,661.792,694.021,973.125,925,6,0.0
+retry-cold,execution,flat 1000 / async object fresh plan,hot,1413.366,657.688,676.271,944.291,936,6,1.076
+retry-cold,execution,flat 1000 / async batch fresh plan,base,2765.185,268.688,273.041,1255.062,1826,6,0.0
+retry-cold,execution,flat 1000 / async batch fresh plan,hot,2788.547,270.292,273.854,1223.187,1843,6,0.845
+retry-cold,execution,deep narrow 18 / sync object fresh plan,base,28926.727,27.938,28.396,65.542,19324,6,0.0
+retry-cold,execution,deep narrow 18 / sync object fresh plan,hot,29577.613,27.792,28.188,61.645,19587,6,2.25
+retry-cold,execution,deep narrow 18 / sync batch fresh plan,base,22035.996,32.73,33.146,863.188,14504,6,0.0
+retry-cold,execution,deep narrow 18 / sync batch fresh plan,hot,21831.965,32.896,33.375,852.333,14185,6,-0.926
+retry-cold,execution,deep narrow 18 / async object fresh plan,base,26368.635,32.375,32.687,159.667,17319,6,0.0
+retry-cold,execution,deep narrow 18 / async object fresh plan,hot,26374.041,32.312,32.667,151.979,17433,6,0.021
+retry-cold,execution,deep narrow 18 / async batch fresh plan,base,19964.691,37.938,38.354,779.27,13163,6,0.0
+retry-cold,execution,deep narrow 18 / async batch fresh plan,hot,20054.342,37.959,38.416,760.438,13233,6,0.449
+retry-cold,execution,nested arrays / sync object fresh plan,base,2433.751,385.709,388.729,607.646,1615,6,0.0
+retry-cold,execution,nested arrays / sync object fresh plan,hot,2468.37,380.688,385.187,616.501,1625,6,1.422
+retry-cold,execution,nested arrays / sync batch fresh plan,base,3117.822,245.646,249.105,1256.312,2070,6,0.0
+retry-cold,execution,nested arrays / sync batch fresh plan,hot,3189.579,242.354,246.5,1218.001,2094,6,2.301
+retry-cold,execution,nested arrays / async object fresh plan,base,1744.656,535.229,542.792,788.0,1157,6,0.0
+retry-cold,execution,nested arrays / async object fresh plan,hot,1766.491,528.146,534.896,769.771,1153,6,1.252
+retry-cold,execution,nested arrays / async batch fresh plan,base,3110.384,250.521,254.646,1223.083,2013,6,0.0
+retry-cold,execution,nested arrays / async batch fresh plan,hot,3185.978,245.624,248.084,1169.041,2097,6,2.43
+retry-confirm,execution,flat 1 / sync object warm,base,562523.835,1.667,1.688,2.354,788406,6,0.0
+retry-confirm,execution,flat 1 / sync object warm,hot,557513.758,1.688,1.709,2.396,785339,6,-0.891
+retry-confirm,execution,flat 1 / async batch warm,base,295212.982,2.334,2.375,4.812,413096,6,0.0
+retry-confirm,execution,flat 1 / async batch warm,hot,295981.259,2.334,2.375,4.812,417110,6,0.26
+retry-confirm,execution,flat 1000 / sync object warm,base,2040.942,466.771,472.334,634.959,2884,6,0.0
+retry-confirm,execution,flat 1000 / sync object warm,hot,2361.355,406.688,414.479,544.438,3332,6,15.699
+retry-confirm,execution,flat 1000 / async batch warm,base,2746.643,268.354,273.541,1308.334,3881,6,0.0
+retry-confirm,execution,flat 1000 / async batch warm,hot,3129.726,224.188,226.813,1266.417,4416,6,13.947
+retry-confirm,execution,deep narrow 18 / sync object warm,base,47543.584,20.334,20.542,28.125,67135,6,0.0
+retry-confirm,execution,deep narrow 18 / sync object warm,hot,47148.067,20.541,20.75,28.334,66303,6,-0.832
+retry-confirm,execution,deep narrow 18 / async batch warm,base,26416.693,30.437,30.688,558.729,37350,6,0.0
+retry-confirm,execution,deep narrow 18 / async batch warm,hot,26280.02,30.542,30.792,567.937,36503,6,-0.517
+retry-confirm,execution,introspection / sync object warm,base,52728.849,18.375,18.542,25.167,74273,6,0.0
+retry-confirm,execution,introspection / sync object warm,hot,52409.864,18.5,18.728,25.104,74066,6,-0.605
+retry-confirm,execution,introspection / async batch warm,base,45158.121,18.208,18.396,32.458,63800,6,0.0
+retry-confirm,execution,introspection / async batch warm,hot,44753.104,18.333,18.521,33.312,62896,6,-0.897
+retry-schema,schema,small schema,base,6454.675,129.708,130.375,997.208,4832,3,0.0
+retry-schema,schema,small schema,control,6498.734,129.667,130.292,984.042,4867,3,0.779
+retry-schema,schema,small schema,hot,6409.136,130.292,131.083,1003.166,4708,3,-1.074
+retry-schema,schema,validation schema,base,3257.976,260.5,262.208,1112.333,2420,3,0.0
+retry-schema,schema,validation schema,control,3267.725,260.5,261.875,1077.042,2456,3,0.685
+retry-schema,schema,validation schema,hot,3256.815,261.334,262.75,1212.875,2437,3,-0.036
+retry-first,execution,flat 1 / sync object fresh plan,base,249448.914,2.375,2.458,5.625,1061615,9,0.0
+retry-first,execution,flat 1 / sync object fresh plan,hot,246339.552,2.375,2.459,5.5,1039653,9,-1.246
+retry-full,execution,flat 1 / sync object warm,base,561011.381,1.667,1.708,2.042,173297,6,0.0
+retry-full,execution,flat 1 / sync object warm,hot,423235.278,1.896,2.125,2.895,143000,6,-24.559
+retry-full,execution,flat 1 / sync object fresh plan,base,228346.802,2.792,2.958,6.313,63310,6,0.0
+retry-full,execution,flat 1 / sync object fresh plan,hot,188951.713,3.188,3.604,7.02,60514,6,-17.252
+retry-full,execution,flat 1 / sync batch warm,base,326781.489,2.0,2.042,3.0,96858,6,0.0
+retry-full,execution,flat 1 / sync batch warm,hot,266424.012,2.271,2.792,3.542,84388,6,-18.47
+retry-full,execution,flat 1 / sync batch fresh plan,base,164161.497,3.104,3.188,6.458,56424,6,0.0
+retry-full,execution,flat 1 / sync batch fresh plan,hot,169397.532,3.459,3.875,6.646,50962,6,3.19
+retry-full,execution,flat 1 / async object warm,base,465308.175,2.0,2.042,2.479,144717,6,0.0
+retry-full,execution,flat 1 / async object warm,hot,391606.782,2.272,2.583,3.208,123041,6,-15.839
+retry-full,execution,flat 1 / async object fresh plan,base,235283.871,3.146,3.27,4.438,68287,6,0.0
+retry-full,execution,flat 1 / async object fresh plan,hot,203994.372,3.542,4.062,5.75,65984,6,-13.299
+retry-full,execution,flat 1 / async batch warm,base,291294.487,2.396,2.417,3.292,90005,6,0.0
+retry-full,execution,flat 1 / async batch warm,hot,244105.017,2.667,3.104,4.083,80802,6,-16.2
+retry-full,execution,flat 1 / async batch fresh plan,base,182634.38,3.542,3.667,5.188,55265,6,0.0
+retry-full,execution,flat 1 / async batch fresh plan,hot,141891.01,4.292,4.479,7.98,46555,6,-22.309
+retry-full,execution,flat 10 / sync object warm,base,155267.556,6.104,6.208,7.771,48185,6,0.0
+retry-full,execution,flat 10 / sync object warm,hot,153279.586,6.125,6.25,8.23,46200,6,-1.28
+retry-full,execution,flat 10 / sync object fresh plan,base,118633.107,7.333,7.458,8.396,36802,6,0.0
+retry-full,execution,flat 10 / sync object fresh plan,hot,93459.339,8.125,8.417,12.459,29107,6,-21.22
+retry-full,execution,flat 10 / sync batch warm,base,158521.041,4.583,4.646,5.917,43967,6,0.0
+retry-full,execution,flat 10 / sync batch warm,hot,150949.5,4.542,4.625,5.917,45403,6,-4.776
+retry-full,execution,flat 10 / sync batch fresh plan,base,119173.71,5.73,5.937,8.209,33577,6,0.0
+retry-full,execution,flat 10 / sync batch fresh plan,hot,100084.8,6.333,6.5,11.271,30697,6,-16.018
+retry-full,execution,flat 10 / async object warm,base,103242.287,9.333,9.479,10.688,32557,6,0.0
+retry-full,execution,flat 10 / async object warm,hot,103390.515,9.063,9.292,11.479,32823,6,0.144
+retry-full,execution,flat 10 / async object fresh plan,base,85644.471,9.854,10.167,13.895,26978,6,0.0
+retry-full,execution,flat 10 / async object fresh plan,hot,77982.2,11.083,11.333,14.75,24797,6,-8.947
+retry-full,execution,flat 10 / async batch warm,base,148515.475,4.958,5.042,6.417,43833,6,0.0
+retry-full,execution,flat 10 / async batch warm,hot,130629.731,5.021,5.312,7.375,42187,6,-12.043
+retry-full,execution,flat 10 / async batch fresh plan,base,108621.205,6.208,6.375,9.125,33174,6,0.0
+retry-full,execution,flat 10 / async batch fresh plan,hot,91369.578,7.521,7.812,12.771,28932,6,-15.882
+retry-full,execution,flat 100 / sync object warm,base,19807.586,49.27,49.48,141.813,6156,6,0.0
+retry-full,execution,flat 100 / sync object warm,hot,21002.366,45.979,46.291,166.313,6300,6,6.032
+retry-full,execution,flat 100 / sync object fresh plan,base,18575.815,51.062,51.416,233.77,5779,6,0.0
+retry-full,execution,flat 100 / sync object fresh plan,hot,16616.091,58.333,59.937,286.709,5192,6,-10.55
+retry-full,execution,flat 100 / sync batch warm,base,25029.507,30.062,30.292,48.312,7107,6,0.0
+retry-full,execution,flat 100 / sync batch warm,hot,24155.151,26.771,27.125,89.187,7592,6,-3.493
+retry-full,execution,flat 100 / sync batch fresh plan,base,22810.772,31.749,32.062,528.605,6704,6,0.0
+retry-full,execution,flat 100 / sync batch fresh plan,hot,21102.726,33.25,33.709,170.605,6499,6,-7.488
+retry-full,execution,flat 100 / async object warm,base,13688.017,69.166,69.562,235.708,4259,6,0.0
+retry-full,execution,flat 100 / async object warm,hot,13534.491,67.458,68.146,287.084,4206,6,-1.122
+retry-full,execution,flat 100 / async object fresh plan,base,13140.059,70.813,71.292,286.313,4097,6,0.0
+retry-full,execution,flat 100 / async object fresh plan,hot,11923.101,74.562,81.438,364.375,3656,6,-9.261
+retry-full,execution,flat 100 / async batch warm,base,24697.885,30.667,30.959,52.437,7448,6,0.0
+retry-full,execution,flat 100 / async batch warm,hot,24090.623,28.834,30.375,90.75,7688,6,-2.459
+retry-full,execution,flat 100 / async batch fresh plan,base,22591.767,32.395,32.854,885.792,6979,6,0.0
+retry-full,execution,flat 100 / async batch fresh plan,hot,19466.923,37.0,38.105,923.375,6256,6,-13.832
+retry-full,execution,flat 1000 / sync object warm,base,2004.764,475.021,478.688,678.875,624,6,0.0
+retry-full,execution,flat 1000 / sync object warm,hot,2073.53,471.459,478.396,623.708,650,6,3.43
+retry-full,execution,flat 1000 / sync object fresh plan,base,1988.829,477.167,479.958,680.896,624,6,0.0
+retry-full,execution,flat 1000 / sync object fresh plan,hot,1781.076,554.312,575.875,818.208,552,6,-10.446
+retry-full,execution,flat 1000 / sync batch warm,base,2684.544,274.062,276.562,1279.562,782,6,0.0
+retry-full,execution,flat 1000 / sync batch warm,hot,2428.87,272.292,283.709,1483.042,803,6,-9.524
+retry-full,execution,flat 1000 / sync batch fresh plan,base,2600.983,279.166,290.396,1269.938,759,6,0.0
+retry-full,execution,flat 1000 / sync batch fresh plan,hot,2175.449,320.709,325.083,1421.583,693,6,-16.361
+retry-full,execution,flat 1000 / async object warm,base,1341.629,672.584,681.25,1069.209,420,6,0.0
+retry-full,execution,flat 1000 / async object warm,hot,1274.173,727.0,771.562,1102.229,405,6,-5.028
+retry-full,execution,flat 1000 / async object fresh plan,base,1352.618,671.896,684.145,1037.25,427,6,0.0
+retry-full,execution,flat 1000 / async object fresh plan,hot,1196.342,777.167,849.396,1213.208,377,6,-11.554
+retry-full,execution,flat 1000 / async batch warm,base,2730.99,273.855,277.77,1263.896,842,6,0.0
+retry-full,execution,flat 1000 / async batch warm,hot,2623.123,267.75,273.688,1445.917,850,6,-3.95
+retry-full,execution,flat 1000 / async batch fresh plan,base,2700.007,276.291,279.562,1246.792,827,6,0.0
+retry-full,execution,flat 1000 / async batch fresh plan,hot,2275.623,319.937,342.042,1466.708,739,6,-15.718
+retry-full,execution,flat 10000 / sync object warm,base,175.818,5437.666,5953.73,6011.104,59,6,0.0
+retry-full,execution,flat 10000 / sync object warm,hot,155.081,5719.771,6001.229,6092.542,56,6,-11.795
+retry-full,execution,flat 10000 / sync object fresh plan,base,172.202,5930.396,5988.333,6026.062,52,6,0.0
+retry-full,execution,flat 10000 / sync object fresh plan,hot,154.684,6404.791,6715.167,6947.042,53,6,-10.173
+retry-full,execution,flat 10000 / sync batch warm,base,270.923,3636.479,3695.521,3796.48,83,6,0.0
+retry-full,execution,flat 10000 / sync batch warm,hot,246.947,3554.854,3667.771,3959.021,86,6,-8.85
+retry-full,execution,flat 10000 / sync batch fresh plan,base,269.956,3678.854,3732.792,3882.645,89,6,0.0
+retry-full,execution,flat 10000 / sync batch fresh plan,hot,226.21,4042.125,4110.77,4167.667,79,6,-16.205
+retry-full,execution,flat 10000 / async object warm,base,93.082,10782.396,10948.854,10948.854,30,6,0.0
+retry-full,execution,flat 10000 / async object warm,hot,90.619,10602.916,11033.458,11033.458,30,6,-2.647
+retry-full,execution,flat 10000 / async object fresh plan,base,91.762,10859.729,11037.354,11037.354,30,6,0.0
+retry-full,execution,flat 10000 / async object fresh plan,hot,87.689,11105.333,11508.562,11508.562,30,6,-4.439
+retry-full,execution,flat 10000 / async batch warm,base,266.825,3618.375,3661.312,3854.104,88,6,0.0
+retry-full,execution,flat 10000 / async batch warm,hot,301.223,3231.833,3323.604,3605.479,97,6,12.892
+retry-full,execution,flat 10000 / async batch fresh plan,base,264.475,3674.833,3743.584,4159.583,85,6,0.0
+retry-full,execution,flat 10000 / async batch fresh plan,hot,276.202,3540.208,3607.354,3819.625,88,6,4.434
+retry-full,execution,tree in list 1x10 / sync object warm,base,241095.013,3.875,3.958,4.583,75453,6,0.0
+retry-full,execution,tree in list 1x10 / sync object warm,hot,251935.423,3.729,3.791,4.209,78374,6,4.496
+retry-full,execution,tree in list 1x10 / sync object fresh plan,base,168645.692,4.833,4.917,5.542,52831,6,0.0
+retry-full,execution,tree in list 1x10 / sync object fresh plan,hot,158174.427,5.166,5.271,6.25,48871,6,-6.209
+retry-full,execution,tree in list 1x10 / sync batch warm,base,222015.23,3.084,3.146,4.146,63371,6,0.0
+retry-full,execution,tree in list 1x10 / sync batch warm,hot,188381.357,3.062,3.145,5.208,60764,6,-15.149
+retry-full,execution,tree in list 1x10 / sync batch fresh plan,base,125357.624,4.042,4.166,8.479,44417,6,0.0
+retry-full,execution,tree in list 1x10 / sync batch fresh plan,hot,146987.692,4.375,4.5,5.437,41100,6,17.255
+retry-full,execution,tree in list 1x10 / async object warm,base,189233.195,5.042,5.125,5.563,58430,6,0.0
+retry-full,execution,tree in list 1x10 / async object warm,hot,186541.195,4.979,5.105,6.604,57967,6,-1.423
+retry-full,execution,tree in list 1x10 / async object fresh plan,base,138376.633,6.084,6.229,7.583,43139,6,0.0
+retry-full,execution,tree in list 1x10 / async object fresh plan,hot,125406.438,6.521,6.687,9.875,38372,6,-9.373
+retry-full,execution,tree in list 1x10 / async batch warm,base,202774.982,3.396,3.479,4.417,60406,6,0.0
+retry-full,execution,tree in list 1x10 / async batch warm,hot,210965.825,3.333,3.416,4.334,61558,6,4.039
+retry-full,execution,tree in list 1x10 / async batch fresh plan,base,144839.03,4.375,4.5,6.937,43990,6,0.0
+retry-full,execution,tree in list 1x10 / async batch fresh plan,hot,124843.602,4.917,5.187,8.541,38286,6,-13.805
+retry-full,execution,tree in list 1x100 / sync object warm,base,32506.302,29.125,29.416,38.791,10094,6,0.0
+retry-full,execution,tree in list 1x100 / sync object warm,hot,37231.779,25.313,25.542,32.876,11536,6,14.537
+retry-full,execution,tree in list 1x100 / sync object fresh plan,base,29971.877,30.292,30.646,39.188,9343,6,0.0
+retry-full,execution,tree in list 1x100 / sync object fresh plan,hot,29712.606,30.479,30.75,42.063,9060,6,-0.865
+retry-full,execution,tree in list 1x100 / sync batch warm,base,28266.647,19.062,19.292,35.937,10068,6,0.0
+retry-full,execution,tree in list 1x100 / sync batch warm,hot,38489.911,16.333,17.23,29.125,11101,6,36.167
+retry-full,execution,tree in list 1x100 / sync batch fresh plan,base,35264.578,20.292,20.563,28.417,10059,6,0.0
+retry-full,execution,tree in list 1x100 / sync batch fresh plan,hot,24446.877,20.834,21.145,56.042,8637,6,-30.676
+retry-full,execution,tree in list 1x100 / async object warm,base,24144.867,38.667,38.958,201.208,7532,6,0.0
+retry-full,execution,tree in list 1x100 / async object warm,hot,26417.391,35.501,35.874,154.562,8228,6,9.412
+retry-full,execution,tree in list 1x100 / async object fresh plan,base,23140.013,39.875,40.187,286.334,7181,6,0.0
+retry-full,execution,tree in list 1x100 / async object fresh plan,hot,22820.076,40.542,40.896,251.209,7038,6,-1.383
+retry-full,execution,tree in list 1x100 / async batch warm,base,33437.691,19.605,19.937,55.5,10622,6,0.0
+retry-full,execution,tree in list 1x100 / async batch warm,hot,39451.677,16.938,17.25,24.208,12024,6,17.986
+retry-full,execution,tree in list 1x100 / async batch fresh plan,base,33396.196,20.812,21.125,29.562,10350,6,0.0
+retry-full,execution,tree in list 1x100 / async batch fresh plan,hot,30300.218,21.271,21.583,69.853,9693,6,-9.27
+retry-full,execution,tree in list 6x10 / sync object warm,base,31883.236,30.271,30.458,39.646,9947,6,0.0
+retry-full,execution,tree in list 6x10 / sync object warm,hot,33431.831,28.438,28.687,32.916,10480,6,4.857
+retry-full,execution,tree in list 6x10 / sync object fresh plan,base,27323.438,33.333,33.584,42.021,8448,6,0.0
+retry-full,execution,tree in list 6x10 / sync object fresh plan,hot,26252.039,34.604,35.042,45.042,8126,6,-3.921
+retry-full,execution,tree in list 6x10 / sync batch warm,base,36349.835,21.042,21.333,26.626,10699,6,0.0
+retry-full,execution,tree in list 6x10 / sync batch warm,hot,32617.004,20.312,21.271,30.083,9900,6,-10.269
+retry-full,execution,tree in list 6x10 / sync batch fresh plan,base,29837.694,24.395,24.855,36.146,8441,6,0.0
+retry-full,execution,tree in list 6x10 / sync batch fresh plan,hot,28778.985,24.229,24.625,36.458,8698,6,-3.548
+retry-full,execution,tree in list 6x10 / async object warm,base,22442.904,42.459,42.771,162.063,6954,6,0.0
+retry-full,execution,tree in list 6x10 / async object warm,hot,21867.657,43.479,43.979,222.833,6770,6,-2.563
+retry-full,execution,tree in list 6x10 / async object fresh plan,base,19988.584,46.105,46.458,318.25,6238,6,0.0
+retry-full,execution,tree in list 6x10 / async object fresh plan,hot,17883.589,48.375,49.104,391.604,5720,6,-10.531
+retry-full,execution,tree in list 6x10 / async batch warm,base,33691.076,22.729,23.021,34.042,10275,6,0.0
+retry-full,execution,tree in list 6x10 / async batch warm,hot,30699.636,22.063,22.687,34.396,9778,6,-8.879
+retry-full,execution,tree in list 6x10 / async batch fresh plan,base,28135.255,26.104,26.375,43.105,8692,6,0.0
+retry-full,execution,tree in list 6x10 / async batch fresh plan,hot,24567.137,30.313,30.833,46.354,7872,6,-12.682
+retry-full,execution,tree in list 6x100 / sync object warm,base,3650.68,262.292,263.458,434.876,1147,6,0.0
+retry-full,execution,tree in list 6x100 / sync object warm,hot,3540.094,276.584,280.042,496.167,1108,6,-3.029
+retry-full,execution,tree in list 6x100 / sync object fresh plan,base,3516.801,264.167,267.0,527.479,1107,6,0.0
+retry-full,execution,tree in list 6x100 / sync object fresh plan,hot,3350.029,289.48,292.375,563.584,1047,6,-4.742
+retry-full,execution,tree in list 6x100 / sync batch warm,base,4992.9,147.02,150.333,1286.855,1463,6,0.0
+retry-full,execution,tree in list 6x100 / sync batch warm,hot,4539.17,144.999,149.187,1192.396,1450,6,-9.088
+retry-full,execution,tree in list 6x100 / sync batch fresh plan,base,4471.649,169.375,171.5,1382.979,1348,6,0.0
+retry-full,execution,tree in list 6x100 / sync batch fresh plan,hot,4191.979,166.208,170.25,1447.854,1245,6,-6.254
+retry-full,execution,tree in list 6x100 / async object warm,base,2452.093,375.583,395.833,622.208,770,6,0.0
+retry-full,execution,tree in list 6x100 / async object warm,hot,2327.127,414.646,421.27,643.479,738,6,-5.096
+retry-full,execution,tree in list 6x100 / async object fresh plan,base,2478.617,380.75,383.604,584.917,775,6,0.0
+retry-full,execution,tree in list 6x100 / async object fresh plan,hot,2198.562,424.937,448.604,721.854,704,6,-11.299
+retry-full,execution,tree in list 6x100 / async batch warm,base,5108.055,149.375,151.187,1149.729,1552,6,0.0
+retry-full,execution,tree in list 6x100 / async batch warm,hot,4684.406,153.5,164.771,1262.0,1532,6,-8.294
+retry-full,execution,tree in list 6x100 / async batch fresh plan,base,4707.705,154.605,156.958,1266.438,1486,6,0.0
+retry-full,execution,tree in list 6x100 / async batch fresh plan,hot,4600.577,163.666,166.854,1250.208,1446,6,-2.276
+retry-full,execution,tree in list 18x10 / sync object warm,base,8959.997,104.334,105.937,281.271,2800,6,0.0
+retry-full,execution,tree in list 18x10 / sync object warm,hot,8526.444,114.937,116.334,282.146,2697,6,-4.839
+retry-full,execution,tree in list 18x10 / sync object fresh plan,base,8027.771,113.125,115.188,474.375,2513,6,0.0
+retry-full,execution,tree in list 18x10 / sync object fresh plan,hot,7521.707,125.396,126.875,494.23,2378,6,-6.304
+retry-full,execution,tree in list 18x10 / sync batch warm,base,8972.068,75.583,76.292,996.979,2890,6,0.0
+retry-full,execution,tree in list 18x10 / sync batch warm,hot,8624.298,82.938,83.917,1004.979,2967,6,-3.876
+retry-full,execution,tree in list 18x10 / sync batch fresh plan,base,7595.965,92.292,96.208,1241.708,2402,6,0.0
+retry-full,execution,tree in list 18x10 / sync batch fresh plan,hot,7589.595,92.854,94.271,1125.313,2530,6,-0.084
+retry-full,execution,tree in list 18x10 / async object warm,base,5995.719,162.333,165.666,384.375,1875,6,0.0
+retry-full,execution,tree in list 18x10 / async object warm,hot,6163.214,160.208,162.0,313.521,1929,6,2.794
+retry-full,execution,tree in list 18x10 / async object fresh plan,base,5233.143,171.021,175.0,536.605,1677,6,0.0
+retry-full,execution,tree in list 18x10 / async object fresh plan,hot,5172.029,173.083,175.771,531.396,1694,6,-1.168
+retry-full,execution,tree in list 18x10 / async batch warm,base,9044.341,89.229,91.334,1053.729,2798,6,0.0
+retry-full,execution,tree in list 18x10 / async batch warm,hot,9239.454,86.395,89.458,1020.583,2872,6,2.157
+retry-full,execution,tree in list 18x10 / async batch fresh plan,base,8045.014,97.854,100.562,1185.396,2485,6,0.0
+retry-full,execution,tree in list 18x10 / async batch fresh plan,hot,8092.189,98.313,100.75,1167.688,2514,6,0.586
+retry-full,execution,tree in list 18x100 / sync object warm,base,940.794,1024.042,1040.562,1353.917,294,6,0.0
+retry-full,execution,tree in list 18x100 / sync object warm,hot,918.808,1045.334,1059.083,1400.166,293,6,-2.337
+retry-full,execution,tree in list 18x100 / sync object fresh plan,base,855.257,1038.0,1159.771,1614.604,275,6,0.0
+retry-full,execution,tree in list 18x100 / sync object fresh plan,hot,786.48,1064.729,1152.812,1605.271,266,6,-8.042
+retry-full,execution,tree in list 18x100 / sync batch warm,base,1214.439,659.166,692.833,1953.396,387,6,0.0
+retry-full,execution,tree in list 18x100 / sync batch warm,hot,1190.685,606.416,613.604,1880.646,405,6,-1.956
+retry-full,execution,tree in list 18x100 / sync batch fresh plan,base,1190.598,638.083,704.958,1995.771,381,6,0.0
+retry-full,execution,tree in list 18x100 / sync batch fresh plan,hot,1165.121,627.209,634.708,1843.562,394,6,-2.14
+retry-full,execution,tree in list 18x100 / async object warm,base,636.703,1454.563,1727.209,1855.896,201,6,0.0
+retry-full,execution,tree in list 18x100 / async object warm,hot,625.473,1505.271,1806.937,1934.792,200,6,-1.764
+retry-full,execution,tree in list 18x100 / async object fresh plan,base,623.225,1488.479,1791.125,1940.729,196,6,0.0
+retry-full,execution,tree in list 18x100 / async object fresh plan,hot,621.99,1515.146,1818.105,1949.959,196,6,-0.198
+retry-full,execution,tree in list 18x100 / async batch warm,base,1243.058,632.02,646.895,2056.396,399,6,0.0
+retry-full,execution,tree in list 18x100 / async batch warm,hot,1308.885,617.188,634.125,1757.125,413,6,5.296
+retry-full,execution,tree in list 18x100 / async batch fresh plan,base,1356.348,595.146,603.667,1655.875,419,6,0.0
+retry-full,execution,tree in list 18x100 / async batch fresh plan,hot,1270.926,638.125,668.062,1990.938,397,6,-6.298
+retry-full,execution,lazy list 1000 / sync object warm,base,2605.141,360.479,371.084,570.063,819,6,0.0
+retry-full,execution,lazy list 1000 / sync object warm,hot,2487.162,379.437,394.645,671.229,775,6,-4.529
+retry-full,execution,lazy list 1000 / sync object fresh plan,base,2599.583,359.875,368.229,591.062,815,6,0.0
+retry-full,execution,lazy list 1000 / sync object fresh plan,hot,2214.308,426.479,432.063,728.125,701,6,-14.821
+retry-full,execution,lazy list 1000 / sync batch warm,base,3019.532,252.083,254.896,1107.062,879,6,0.0
+retry-full,execution,lazy list 1000 / sync batch warm,hot,2605.117,262.187,271.979,1257.375,832,6,-13.725
+retry-full,execution,lazy list 1000 / sync batch fresh plan,base,2935.29,255.271,262.563,1105.521,876,6,0.0
+retry-full,execution,lazy list 1000 / sync batch fresh plan,hot,2356.161,298.333,303.438,1204.792,799,6,-19.73
+retry-full,execution,lazy list 1000 / async object warm,base,2525.247,362.667,374.75,654.75,793,6,0.0
+retry-full,execution,lazy list 1000 / async object warm,hot,2423.305,390.521,398.875,719.584,762,6,-4.037
+retry-full,execution,lazy list 1000 / async object fresh plan,base,2572.259,360.688,364.187,648.292,805,6,0.0
+retry-full,execution,lazy list 1000 / async object fresh plan,hot,2259.744,427.999,432.709,739.167,700,6,-12.149
+retry-full,execution,lazy list 1000 / async batch warm,base,2942.29,249.438,265.646,1179.334,912,6,0.0
+retry-full,execution,lazy list 1000 / async batch warm,hot,2756.942,260.0,266.771,1324.396,893,6,-6.299
+retry-full,execution,lazy list 1000 / async batch fresh plan,base,3133.046,239.875,244.333,1079.23,959,6,0.0
+retry-full,execution,lazy list 1000 / async batch fresh plan,hot,2648.757,290.187,295.729,1255.27,829,6,-15.457
+retry-full,execution,deep narrow 1 / sync object warm,base,729833.869,1.25,1.291,1.583,227113,6,0.0
+retry-full,execution,deep narrow 1 / sync object warm,hot,617042.835,1.583,1.604,1.978,193206,6,-15.454
+retry-full,execution,deep narrow 1 / sync object fresh plan,base,315213.325,2.125,2.229,3.27,88217,6,0.0
+retry-full,execution,deep narrow 1 / sync object fresh plan,hot,278792.548,2.646,2.729,3.437,85883,6,-11.554
+retry-full,execution,deep narrow 1 / sync batch warm,base,406631.899,1.438,1.459,2.438,129425,6,0.0
+retry-full,execution,deep narrow 1 / sync batch warm,hot,352432.205,1.791,1.813,2.833,118232,6,-13.329
+retry-full,execution,deep narrow 1 / sync batch fresh plan,base,229025.437,2.333,2.396,4.375,68012,6,0.0
+retry-full,execution,deep narrow 1 / sync batch fresh plan,hot,197405.538,2.876,3.0,4.75,61785,6,-13.806
+retry-full,execution,deep narrow 1 / async object warm,base,604532.085,1.5,1.5,1.896,188835,6,0.0
+retry-full,execution,deep narrow 1 / async object warm,hot,518379.428,1.875,1.917,2.291,162105,6,-14.251
+retry-full,execution,deep narrow 1 / async object fresh plan,base,276590.042,2.458,2.521,3.479,83836,6,0.0
+retry-full,execution,deep narrow 1 / async object fresh plan,hot,215234.797,3.042,3.187,5.667,71219,6,-22.183
+retry-full,execution,deep narrow 1 / async batch warm,base,390794.798,1.708,1.75,2.396,117432,6,0.0
+retry-full,execution,deep narrow 1 / async batch warm,hot,299135.75,2.27,2.5,3.125,90077,6,-23.455
+retry-full,execution,deep narrow 1 / async batch fresh plan,base,200052.778,2.729,2.896,5.708,62169,6,0.0
+retry-full,execution,deep narrow 1 / async batch fresh plan,hot,196445.423,3.0,3.375,4.979,58062,6,-1.803
+retry-full,execution,deep narrow 2 / sync object warm,base,413355.889,2.229,2.271,3.042,128609,6,0.0
+retry-full,execution,deep narrow 2 / sync object warm,hot,366417.573,2.354,2.417,3.334,112951,6,-11.355
+retry-full,execution,deep narrow 2 / sync object fresh plan,base,211568.716,3.52,3.604,4.333,56534,6,0.0
+retry-full,execution,deep narrow 2 / sync object fresh plan,hot,172081.016,3.917,4.146,6.979,49406,6,-18.664
+retry-full,execution,deep narrow 2 / sync batch warm,base,239406.856,2.708,2.75,4.646,75974,6,0.0
+retry-full,execution,deep narrow 2 / sync batch warm,hot,221462.224,3.188,3.25,4.229,58539,6,-7.495
+retry-full,execution,deep narrow 2 / sync batch fresh plan,base,143175.418,4.083,4.229,7.729,45478,6,0.0
+retry-full,execution,deep narrow 2 / sync batch fresh plan,hot,124784.578,4.271,4.5,7.145,41559,6,-12.845
+retry-full,execution,deep narrow 2 / async object warm,base,341650.581,2.709,2.771,3.188,106430,6,0.0
+retry-full,execution,deep narrow 2 / async object warm,hot,298009.597,3.042,3.125,4.125,93713,6,-12.774
+retry-full,execution,deep narrow 2 / async object fresh plan,base,184215.324,4.125,4.209,5.52,53608,6,0.0
+retry-full,execution,deep narrow 2 / async object fresh plan,hot,155286.646,4.459,4.729,7.667,47079,6,-15.704
+retry-full,execution,deep narrow 2 / async batch warm,base,223430.731,3.229,3.313,4.541,66126,6,0.0
+retry-full,execution,deep narrow 2 / async batch warm,hot,208095.227,3.375,3.479,5.042,62792,6,-6.864
+retry-full,execution,deep narrow 2 / async batch fresh plan,base,127104.934,4.75,4.938,9.688,39618,6,0.0
+retry-full,execution,deep narrow 2 / async batch fresh plan,hot,129542.016,4.833,5.0,6.771,40616,6,1.917
+retry-full,execution,deep narrow 3 / sync object warm,base,292768.878,3.209,3.291,3.708,90963,6,0.0
+retry-full,execution,deep narrow 3 / sync object warm,hot,274734.097,3.396,3.458,3.896,85193,6,-6.16
+retry-full,execution,deep narrow 3 / sync object fresh plan,base,149027.818,5.0,5.166,6.875,43185,6,0.0
+retry-full,execution,deep narrow 3 / sync object fresh plan,hot,141466.396,5.209,5.354,7.958,41880,6,-5.074
+retry-full,execution,deep narrow 3 / sync batch warm,base,160311.429,4.229,4.334,6.396,50381,6,0.0
+retry-full,execution,deep narrow 3 / sync batch warm,hot,163184.138,4.188,4.313,6.375,51197,6,1.792
+retry-full,execution,deep narrow 3 / sync batch fresh plan,base,90341.223,6.208,6.438,12.021,27884,6,0.0
+retry-full,execution,deep narrow 3 / sync batch fresh plan,hot,89572.66,6.417,6.666,9.042,28372,6,-0.851
+retry-full,execution,deep narrow 3 / async object warm,base,217102.615,4.27,4.354,5.667,68140,6,0.0
+retry-full,execution,deep narrow 3 / async object warm,hot,218485.347,4.23,4.312,5.833,67647,6,0.637
+retry-full,execution,deep narrow 3 / async object fresh plan,base,113142.729,6.291,6.583,9.833,35477,6,0.0
+retry-full,execution,deep narrow 3 / async object fresh plan,hot,115368.48,6.354,6.751,10.146,36279,6,1.967
+retry-full,execution,deep narrow 3 / async batch warm,base,147305.083,4.875,5.0,7.292,46131,6,0.0
+retry-full,execution,deep narrow 3 / async batch warm,hot,131475.315,5.312,5.458,8.52,40137,6,-10.746
+retry-full,execution,deep narrow 3 / async batch fresh plan,base,100632.671,6.729,6.875,9.166,30816,6,0.0
+retry-full,execution,deep narrow 3 / async batch fresh plan,hot,93556.255,7.125,7.375,10.625,28183,6,-7.032
+retry-full,execution,deep narrow 4 / sync object warm,base,219742.866,4.271,4.313,4.709,68195,6,0.0
+retry-full,execution,deep narrow 4 / sync object warm,hot,199866.469,4.73,4.834,6.083,61933,6,-9.045
+retry-full,execution,deep narrow 4 / sync object fresh plan,base,102899.206,7.208,7.438,10.855,30053,6,0.0
+retry-full,execution,deep narrow 4 / sync object fresh plan,hot,98394.617,7.604,7.833,11.083,28088,6,-4.378
+retry-full,execution,deep narrow 4 / sync batch warm,base,121391.567,5.479,5.833,8.73,36897,6,0.0
+retry-full,execution,deep narrow 4 / sync batch warm,hot,123975.434,5.688,5.854,8.583,36499,6,2.129
+retry-full,execution,deep narrow 4 / sync batch fresh plan,base,89747.349,7.688,7.897,11.0,26236,6,0.0
+retry-full,execution,deep narrow 4 / sync batch fresh plan,hot,83462.708,7.917,8.125,11.666,25207,6,-7.003
+retry-full,execution,deep narrow 4 / async object warm,base,175433.596,5.375,5.458,5.917,54034,6,0.0
+retry-full,execution,deep narrow 4 / async object warm,hot,167851.212,5.541,5.625,6.146,52262,6,-4.322
+retry-full,execution,deep narrow 4 / async object fresh plan,base,104874.032,7.667,7.833,10.854,32095,6,0.0
+retry-full,execution,deep narrow 4 / async object fresh plan,hot,101505.413,7.98,8.208,10.416,30587,6,-3.212
+retry-full,execution,deep narrow 4 / async batch warm,base,115217.788,6.562,6.73,8.541,34837,6,0.0
+retry-full,execution,deep narrow 4 / async batch warm,hot,110396.683,6.771,6.959,9.708,34474,6,-4.184
+retry-full,execution,deep narrow 4 / async batch fresh plan,base,77064.919,8.854,9.063,17.646,23970,6,0.0
+retry-full,execution,deep narrow 4 / async batch fresh plan,hot,72679.172,9.146,9.355,16.646,22986,6,-5.691
+retry-full,execution,deep narrow 5 / sync object warm,base,173638.193,5.375,5.458,6.187,54197,6,0.0
+retry-full,execution,deep narrow 5 / sync object warm,hot,167096.253,5.584,5.688,6.354,52485,6,-3.768
+retry-full,execution,deep narrow 5 / sync object fresh plan,base,98583.903,8.083,8.229,10.395,28943,6,0.0
+retry-full,execution,deep narrow 5 / sync object fresh plan,hot,94826.07,8.333,8.499,10.646,29638,6,-3.812
+retry-full,execution,deep narrow 5 / sync batch warm,base,104235.937,6.875,7.042,10.042,31057,6,0.0
+retry-full,execution,deep narrow 5 / sync batch warm,hot,107773.71,6.917,7.063,8.083,33927,6,3.394
+retry-full,execution,deep narrow 5 / sync batch fresh plan,base,65033.055,9.604,9.855,17.042,19626,6,0.0
+retry-full,execution,deep narrow 5 / sync batch fresh plan,hot,68254.22,9.791,10.062,14.333,19345,6,4.953
+retry-full,execution,deep narrow 5 / async object warm,base,138464.902,6.813,6.958,8.25,43104,6,0.0
+retry-full,execution,deep narrow 5 / async object warm,hot,127770.154,7.333,7.5,9.854,39925,6,-7.724
+retry-full,execution,deep narrow 5 / async object fresh plan,base,82506.973,9.541,9.833,13.688,25517,6,0.0
+retry-full,execution,deep narrow 5 / async object fresh plan,hot,76485.272,10.437,10.688,14.375,23982,6,-7.298
+retry-full,execution,deep narrow 5 / async batch warm,base,92196.066,8.313,8.542,11.812,27383,6,0.0
+retry-full,execution,deep narrow 5 / async batch warm,hot,87129.844,8.5,8.875,12.521,26094,6,-5.495
+retry-full,execution,deep narrow 5 / async batch fresh plan,base,63866.041,11.041,11.271,19.541,19506,6,0.0
+retry-full,execution,deep narrow 5 / async batch fresh plan,hot,57897.009,11.396,11.667,16.375,18286,6,-9.346
+retry-full,execution,deep narrow 6 / sync object warm,base,145309.769,6.458,6.542,8.313,44913,6,0.0
+retry-full,execution,deep narrow 6 / sync object warm,hot,142478.922,6.605,6.729,7.479,44408,6,-1.948
+retry-full,execution,deep narrow 6 / sync object fresh plan,base,84183.927,9.562,9.729,11.854,24778,6,0.0
+retry-full,execution,deep narrow 6 / sync object fresh plan,hot,78402.134,9.958,10.208,14.146,23205,6,-6.868
+retry-full,execution,deep narrow 6 / sync batch warm,base,91946.42,8.105,8.312,11.208,28421,6,0.0
+retry-full,execution,deep narrow 6 / sync batch warm,hot,90089.85,8.271,8.458,10.916,26859,6,-2.019
+retry-full,execution,deep narrow 6 / sync batch fresh plan,base,60951.378,11.354,11.708,20.501,17926,6,0.0
+retry-full,execution,deep narrow 6 / sync batch fresh plan,hot,55936.883,11.854,12.355,17.167,16698,6,-8.227
+retry-full,execution,deep narrow 6 / async object warm,base,117956.647,7.979,8.104,8.834,36602,6,0.0
+retry-full,execution,deep narrow 6 / async object warm,hot,108423.78,8.438,8.813,11.833,34137,6,-8.082
+retry-full,execution,deep narrow 6 / async object fresh plan,base,73183.36,11.188,11.376,13.709,22303,6,0.0
+retry-full,execution,deep narrow 6 / async object fresh plan,hot,63766.548,11.938,12.563,17.333,20204,6,-12.867
+retry-full,execution,deep narrow 6 / async batch warm,base,78643.763,9.772,9.938,11.562,24826,6,0.0
+retry-full,execution,deep narrow 6 / async batch warm,hot,68799.926,10.313,10.813,15.021,22232,6,-12.517
+retry-full,execution,deep narrow 6 / async batch fresh plan,base,55498.068,13.125,13.375,22.751,16750,6,0.0
+retry-full,execution,deep narrow 6 / async batch fresh plan,hot,49255.243,13.75,14.5,23.792,15428,6,-11.249
+retry-full,execution,deep narrow 7 / sync object warm,base,126684.39,7.375,7.5,8.271,39593,6,0.0
+retry-full,execution,deep narrow 7 / sync object warm,hot,116225.424,7.958,8.333,10.854,36581,6,-8.256
+retry-full,execution,deep narrow 7 / sync object fresh plan,base,73709.193,10.979,11.167,14.854,20530,6,0.0
+retry-full,execution,deep narrow 7 / sync object fresh plan,hot,62707.767,11.646,12.188,17.25,19350,6,-14.925
+retry-full,execution,deep narrow 7 / sync batch warm,base,80086.605,9.438,9.646,11.229,22741,6,0.0
+retry-full,execution,deep narrow 7 / sync batch warm,hot,74830.33,9.958,10.396,13.812,22420,6,-6.563
+retry-full,execution,deep narrow 7 / sync batch fresh plan,base,53053.214,13.063,13.334,17.958,16362,6,0.0
+retry-full,execution,deep narrow 7 / sync batch fresh plan,hot,45826.921,13.583,14.291,20.354,13643,6,-13.621
+retry-full,execution,deep narrow 7 / async object warm,base,98527.563,9.375,9.563,11.917,30710,6,0.0
+retry-full,execution,deep narrow 7 / async object warm,hot,92376.317,10.167,10.354,13.521,28843,6,-6.243
+retry-full,execution,deep narrow 7 / async object fresh plan,base,63070.751,13.021,13.312,16.813,18782,6,0.0
+retry-full,execution,deep narrow 7 / async object fresh plan,hot,54412.734,14.583,15.209,19.646,16857,6,-13.727
+retry-full,execution,deep narrow 7 / async batch warm,base,68769.124,11.479,11.708,13.812,20277,6,0.0
+retry-full,execution,deep narrow 7 / async batch warm,hot,61040.09,12.021,12.563,17.104,19521,6,-11.239
+retry-full,execution,deep narrow 7 / async batch fresh plan,base,47560.057,15.208,15.542,26.354,14466,6,0.0
+retry-full,execution,deep narrow 7 / async batch fresh plan,hot,43558.596,15.667,16.5,23.646,13781,6,-8.413
+retry-full,execution,deep narrow 8 / sync object warm,base,108655.901,8.604,8.75,9.271,34020,6,0.0
+retry-full,execution,deep narrow 8 / sync object warm,hot,106603.38,8.875,9.021,11.958,32951,6,-1.889
+retry-full,execution,deep narrow 8 / sync object fresh plan,base,64152.862,12.563,12.854,16.271,18752,6,0.0
+retry-full,execution,deep narrow 8 / sync object fresh plan,hot,56512.1,13.625,14.104,18.999,17465,6,-11.91
+retry-full,execution,deep narrow 8 / sync batch warm,base,69694.131,10.792,11.0,13.937,20293,6,0.0
+retry-full,execution,deep narrow 8 / sync batch warm,hot,67873.407,11.25,11.542,15.167,20213,6,-2.612
+retry-full,execution,deep narrow 8 / sync batch fresh plan,base,47810.189,14.938,15.229,21.188,13925,6,0.0
+retry-full,execution,deep narrow 8 / sync batch fresh plan,hot,45749.772,15.104,15.437,21.688,13184,6,-4.31
+retry-full,execution,deep narrow 8 / async object warm,base,87818.183,10.771,10.937,12.166,27381,6,0.0
+retry-full,execution,deep narrow 8 / async object warm,hot,85165.029,11.0,11.126,11.771,25921,6,-3.021
+retry-full,execution,deep narrow 8 / async object fresh plan,base,55957.763,14.75,15.021,18.125,16550,6,0.0
+retry-full,execution,deep narrow 8 / async object fresh plan,hot,48974.619,15.979,16.292,22.042,15617,6,-12.479
+retry-full,execution,deep narrow 8 / async batch warm,base,59102.557,13.209,13.458,18.063,17720,6,0.0
+retry-full,execution,deep narrow 8 / async batch warm,hot,59895.342,13.333,13.521,14.958,18163,6,1.341
+retry-full,execution,deep narrow 8 / async batch fresh plan,base,41094.616,17.479,17.792,30.271,12605,6,0.0
+retry-full,execution,deep narrow 8 / async batch fresh plan,hot,42658.388,17.417,17.729,21.875,12956,6,3.805
+retry-full,execution,deep narrow 9 / sync object warm,base,97571.284,9.729,9.855,12.104,30254,6,0.0
+retry-full,execution,deep narrow 9 / sync object warm,hot,90393.75,10.229,10.416,13.812,28405,6,-7.356
+retry-full,execution,deep narrow 9 / sync object fresh plan,base,57714.207,14.104,14.334,17.729,16840,6,0.0
+retry-full,execution,deep narrow 9 / sync object fresh plan,hot,52133.747,15.5,15.771,18.937,16216,6,-9.669
+retry-full,execution,deep narrow 9 / sync batch warm,base,61376.816,12.416,12.625,16.813,18196,6,0.0
+retry-full,execution,deep narrow 9 / sync batch warm,hot,54649.446,12.855,13.229,19.834,16026,6,-10.961
+retry-full,execution,deep narrow 9 / sync batch fresh plan,base,35190.305,17.167,18.146,31.854,11221,6,0.0
+retry-full,execution,deep narrow 9 / sync batch fresh plan,hot,39094.047,17.25,17.541,24.313,11460,6,11.093
+retry-full,execution,deep narrow 9 / async object warm,base,76002.575,12.312,12.5,14.98,23871,6,0.0
+retry-full,execution,deep narrow 9 / async object warm,hot,73461.226,12.854,13.021,15.334,23072,6,-3.344
+retry-full,execution,deep narrow 9 / async object fresh plan,base,50224.73,16.604,16.917,21.501,15279,6,0.0
+retry-full,execution,deep narrow 9 / async object fresh plan,hot,48639.96,17.209,17.75,22.355,14351,6,-3.155
+retry-full,execution,deep narrow 9 / async batch warm,base,49386.074,15.5,15.833,20.729,14848,6,0.0
+retry-full,execution,deep narrow 9 / async batch warm,hot,49826.569,15.375,15.833,26.187,15029,6,0.892
+retry-full,execution,deep narrow 9 / async batch fresh plan,base,37184.781,19.562,20.063,28.104,11278,6,0.0
+retry-full,execution,deep narrow 9 / async batch fresh plan,hot,36403.387,19.688,19.98,28.688,11311,6,-2.101
+retry-full,execution,deep narrow 10 / sync object warm,base,86048.569,10.938,11.146,14.812,26680,6,0.0
+retry-full,execution,deep narrow 10 / sync object warm,hot,82809.919,11.375,11.542,15.854,24893,6,-3.764
+retry-full,execution,deep narrow 10 / sync object fresh plan,base,48857.403,15.645,16.0,22.0,14721,6,0.0
+retry-full,execution,deep narrow 10 / sync object fresh plan,hot,45140.907,16.354,17.458,24.063,13128,6,-7.607
+retry-full,execution,deep narrow 10 / sync batch warm,base,56027.511,13.645,13.833,18.021,16176,6,0.0
+retry-full,execution,deep narrow 10 / sync batch warm,hot,53943.046,14.145,14.375,20.728,16069,6,-3.72
+retry-full,execution,deep narrow 10 / sync batch fresh plan,base,35839.963,18.521,18.771,32.896,11326,6,0.0
+retry-full,execution,deep narrow 10 / sync batch fresh plan,hot,37635.53,18.792,19.166,26.749,10733,6,5.01
+retry-full,execution,deep narrow 10 / async object warm,base,69436.713,13.563,13.729,14.771,21620,6,0.0
+retry-full,execution,deep narrow 10 / async object warm,hot,67968.379,13.875,14.041,15.0,21073,6,-2.115
+retry-full,execution,deep narrow 10 / async object fresh plan,base,45393.845,18.208,18.479,24.125,13796,6,0.0
+retry-full,execution,deep narrow 10 / async object fresh plan,hot,44011.712,18.813,19.042,23.271,13395,6,-3.045
+retry-full,execution,deep narrow 10 / async batch warm,base,43626.664,17.5,17.854,22.937,13848,6,0.0
+retry-full,execution,deep narrow 10 / async batch warm,hot,46253.297,16.938,17.208,24.146,14181,6,6.021
+retry-full,execution,deep narrow 10 / async batch fresh plan,base,34344.176,21.25,21.521,33.291,10705,6,0.0
+retry-full,execution,deep narrow 10 / async batch fresh plan,hot,34752.631,21.563,21.958,31.729,10450,6,1.189
+retry-full,execution,deep narrow 11 / sync object warm,base,71462.055,13.167,13.334,14.479,22819,6,0.0
+retry-full,execution,deep narrow 11 / sync object warm,hot,68568.558,13.917,14.104,15.958,21542,6,-4.049
+retry-full,execution,deep narrow 11 / sync object fresh plan,base,48130.988,17.187,17.5,23.396,14501,6,0.0
+retry-full,execution,deep narrow 11 / sync object fresh plan,hot,42426.508,18.25,19.271,25.875,12605,6,-11.852
+retry-full,execution,deep narrow 11 / sync batch warm,base,50594.512,15.083,15.333,19.334,14818,6,0.0
+retry-full,execution,deep narrow 11 / sync batch warm,hot,48889.472,15.646,15.854,20.708,14196,6,-3.37
+retry-full,execution,deep narrow 11 / sync batch fresh plan,base,30509.914,20.355,20.77,41.813,9470,6,0.0
+retry-full,execution,deep narrow 11 / sync batch fresh plan,hot,34215.7,20.75,21.125,29.501,10173,6,12.146
+retry-full,execution,deep narrow 11 / async object warm,base,62796.699,15.021,15.209,20.437,19563,6,0.0
+retry-full,execution,deep narrow 11 / async object warm,hot,61288.563,15.312,15.479,16.626,19167,6,-2.402
+retry-full,execution,deep narrow 11 / async object fresh plan,base,42504.875,20.083,20.292,24.083,13232,6,0.0
+retry-full,execution,deep narrow 11 / async object fresh plan,hot,40140.707,20.854,21.208,25.938,11953,6,-5.562
+retry-full,execution,deep narrow 11 / async batch warm,base,43696.725,18.25,18.48,23.042,13372,6,0.0
+retry-full,execution,deep narrow 11 / async batch warm,hot,43370.904,18.5,18.708,24.042,13536,6,-0.746
+retry-full,execution,deep narrow 11 / async batch fresh plan,base,31947.185,23.396,23.75,39.583,9609,6,0.0
+retry-full,execution,deep narrow 11 / async batch fresh plan,hot,31250.355,23.75,24.104,33.5,9611,6,-2.181
+retry-full,execution,deep narrow 12 / sync object warm,base,71089.806,13.146,13.313,18.458,22200,6,0.0
+retry-full,execution,deep narrow 12 / sync object warm,hot,69155.129,13.563,13.791,14.979,21757,6,-2.721
+retry-full,execution,deep narrow 12 / sync object fresh plan,base,45138.613,18.562,18.833,22.5,13607,6,0.0
+retry-full,execution,deep narrow 12 / sync object fresh plan,hot,42118.713,19.417,19.771,24.459,13080,6,-6.69
+retry-full,execution,deep narrow 12 / sync batch warm,base,46036.521,16.73,17.041,19.459,13245,6,0.0
+retry-full,execution,deep narrow 12 / sync batch warm,hot,44631.954,16.979,17.229,24.271,13174,6,-3.051
+retry-full,execution,deep narrow 12 / sync batch fresh plan,base,31112.987,22.376,22.708,44.354,8991,6,0.0
+retry-full,execution,deep narrow 12 / sync batch fresh plan,hot,28085.559,22.521,22.875,45.126,9071,6,-9.73
+retry-full,execution,deep narrow 12 / async object warm,base,57033.864,16.375,16.604,19.958,17675,6,0.0
+retry-full,execution,deep narrow 12 / async object warm,hot,55166.064,16.813,17.0,22.625,17319,6,-3.275
+retry-full,execution,deep narrow 12 / async object fresh plan,base,38401.448,21.709,21.979,30.125,11698,6,0.0
+retry-full,execution,deep narrow 12 / async object fresh plan,hot,34791.847,22.937,23.25,30.521,10873,6,-9.4
+retry-full,execution,deep narrow 12 / async batch warm,base,38647.279,19.979,20.251,27.105,11901,6,0.0
+retry-full,execution,deep narrow 12 / async batch warm,hot,38375.133,20.458,20.709,28.104,11422,6,-0.704
+retry-full,execution,deep narrow 12 / async batch fresh plan,base,27900.463,26.208,26.937,37.021,8382,6,0.0
+retry-full,execution,deep narrow 12 / async batch fresh plan,hot,27234.472,26.083,26.604,42.104,8419,6,-2.387
+retry-full,execution,deep narrow 13 / sync object warm,base,61206.921,15.187,15.875,19.729,19526,6,0.0
+retry-full,execution,deep narrow 13 / sync object warm,hot,64639.883,14.666,14.813,16.896,20072,6,5.609
+retry-full,execution,deep narrow 13 / sync object fresh plan,base,36108.315,21.541,22.042,29.792,10639,6,0.0
+retry-full,execution,deep narrow 13 / sync object fresh plan,hot,39211.931,20.833,21.104,26.667,11621,6,8.595
+retry-full,execution,deep narrow 13 / sync batch warm,base,38396.029,18.938,19.229,25.208,11604,6,0.0
+retry-full,execution,deep narrow 13 / sync batch warm,hot,42015.796,18.459,18.771,24.167,13077,6,9.427
+retry-full,execution,deep narrow 13 / sync batch fresh plan,base,29344.447,23.854,24.229,34.459,8335,6,0.0
+retry-full,execution,deep narrow 13 / sync batch fresh plan,hot,29570.047,24.604,25.041,33.917,8474,6,0.769
+retry-full,execution,deep narrow 13 / async object warm,base,52488.846,17.834,18.042,24.271,16328,6,0.0
+retry-full,execution,deep narrow 13 / async object warm,hot,50990.435,18.271,18.458,21.521,16015,6,-2.855
+retry-full,execution,deep narrow 13 / async object fresh plan,base,34612.161,23.875,24.271,34.708,10482,6,0.0
+retry-full,execution,deep narrow 13 / async object fresh plan,hot,33388.593,24.396,24.75,34.188,10310,6,-3.535
+retry-full,execution,deep narrow 13 / async batch warm,base,37502.161,21.397,21.688,29.855,11232,6,0.0
+retry-full,execution,deep narrow 13 / async batch warm,hot,36219.127,21.958,22.188,28.875,10940,6,-3.421
+retry-full,execution,deep narrow 13 / async batch fresh plan,base,26931.57,27.667,28.291,38.855,7955,6,0.0
+retry-full,execution,deep narrow 13 / async batch fresh plan,hot,26034.608,28.146,28.541,110.104,7998,6,-3.331
+retry-full,execution,deep narrow 14 / sync object warm,base,61438.187,15.417,15.605,19.187,19304,6,0.0
+retry-full,execution,deep narrow 14 / sync object warm,hot,58488.265,15.979,16.167,17.249,18392,6,-4.801
+retry-full,execution,deep narrow 14 / sync object fresh plan,base,37098.636,21.77,22.25,30.917,11191,6,0.0
+retry-full,execution,deep narrow 14 / sync object fresh plan,hot,36380.789,22.437,22.771,26.437,10242,6,-1.935
+retry-full,execution,deep narrow 14 / sync batch warm,base,38811.964,19.292,19.541,27.417,11660,6,0.0
+retry-full,execution,deep narrow 14 / sync batch warm,hot,38503.595,19.771,20.062,26.333,11712,6,-0.795
+retry-full,execution,deep narrow 14 / sync batch fresh plan,base,27611.764,25.854,26.604,43.938,8106,6,0.0
+retry-full,execution,deep narrow 14 / sync batch fresh plan,hot,26738.602,26.313,26.687,43.103,7765,6,-3.162
+retry-full,execution,deep narrow 14 / async object warm,base,50073.299,19.083,19.25,20.188,15626,6,0.0
+retry-full,execution,deep narrow 14 / async object warm,hot,49136.007,19.563,19.75,23.187,15384,6,-1.872
+retry-full,execution,deep narrow 14 / async object fresh plan,base,33325.56,25.292,25.687,33.687,10308,6,0.0
+retry-full,execution,deep narrow 14 / async object fresh plan,hot,31743.953,26.125,26.437,35.75,9723,6,-4.746
+retry-full,execution,deep narrow 14 / async batch warm,base,33572.359,23.417,23.666,31.792,10321,6,0.0
+retry-full,execution,deep narrow 14 / async batch warm,hot,33404.801,23.875,24.146,30.646,10069,6,-0.499
+retry-full,execution,deep narrow 14 / async batch fresh plan,base,25216.874,29.687,30.042,45.333,7583,6,0.0
+retry-full,execution,deep narrow 14 / async batch fresh plan,hot,24712.691,30.354,30.813,545.354,7427,6,-1.999
+retry-full,execution,deep narrow 15 / sync object warm,base,57208.788,16.542,16.729,21.646,17870,6,0.0
+retry-full,execution,deep narrow 15 / sync object warm,hot,54829.993,17.125,17.292,21.937,17158,6,-4.158
+retry-full,execution,deep narrow 15 / sync object fresh plan,base,36602.985,23.021,23.292,28.896,10697,6,0.0
+retry-full,execution,deep narrow 15 / sync object fresh plan,hot,34057.168,23.917,24.291,31.229,9938,6,-6.955
+retry-full,execution,deep narrow 15 / sync batch warm,base,37214.549,20.792,21.062,27.917,11397,6,0.0
+retry-full,execution,deep narrow 15 / sync batch warm,hot,35775.006,21.958,22.333,29.458,10900,6,-3.868
+retry-full,execution,deep narrow 15 / sync batch fresh plan,base,25883.918,27.626,28.229,116.438,7427,6,0.0
+retry-full,execution,deep narrow 15 / sync batch fresh plan,hot,25277.452,28.187,28.667,140.604,7405,6,-2.343
+retry-full,execution,deep narrow 15 / async object warm,base,45877.376,20.541,20.895,28.27,14361,6,0.0
+retry-full,execution,deep narrow 15 / async object warm,hot,44683.533,20.916,21.104,24.812,13987,6,-2.602
+retry-full,execution,deep narrow 15 / async object fresh plan,base,30710.707,27.333,27.688,36.854,9444,6,0.0
+retry-full,execution,deep narrow 15 / async object fresh plan,hot,30189.09,27.792,28.125,35.854,9466,6,-1.698
+retry-full,execution,deep narrow 15 / async batch warm,base,31246.543,25.25,25.48,35.229,9511,6,0.0
+retry-full,execution,deep narrow 15 / async batch warm,hot,31012.312,25.812,26.125,36.187,9710,6,-0.75
+retry-full,execution,deep narrow 15 / async batch fresh plan,base,22264.793,32.104,34.062,852.021,6999,6,0.0
+retry-full,execution,deep narrow 15 / async batch fresh plan,hot,23283.556,32.313,33.083,868.604,7000,6,4.576
+retry-full,execution,deep narrow 16 / sync object warm,base,52264.581,17.708,17.958,24.583,16223,6,0.0
+retry-full,execution,deep narrow 16 / sync object warm,hot,50732.775,18.437,18.625,23.333,15921,6,-2.931
+retry-full,execution,deep narrow 16 / sync object fresh plan,base,32877.427,25.063,25.5,34.208,9724,6,0.0
+retry-full,execution,deep narrow 16 / sync object fresh plan,hot,29969.572,26.021,26.542,37.104,9206,6,-8.845
+retry-full,execution,deep narrow 16 / sync batch warm,base,34285.508,22.375,22.687,31.938,9785,6,0.0
+retry-full,execution,deep narrow 16 / sync batch warm,hot,33686.81,22.833,23.166,33.25,10090,6,-1.746
+retry-full,execution,deep narrow 16 / sync batch fresh plan,base,22043.017,29.562,29.875,532.772,7158,6,0.0
+retry-full,execution,deep narrow 16 / sync batch fresh plan,hot,19943.358,32.354,33.708,1103.396,6272,6,-9.525
+retry-full,execution,deep narrow 16 / async object warm,base,42582.221,21.979,22.146,28.375,13160,6,0.0
+retry-full,execution,deep narrow 16 / async object warm,hot,38995.87,23.937,24.396,31.563,12135,6,-8.422
+retry-full,execution,deep narrow 16 / async object fresh plan,base,28544.826,29.084,29.52,40.542,8836,6,0.0
+retry-full,execution,deep narrow 16 / async object fresh plan,hot,28091.898,29.812,30.125,42.02,8607,6,-1.587
+retry-full,execution,deep narrow 16 / async batch warm,base,27622.112,27.374,27.958,53.896,8630,6,0.0
+retry-full,execution,deep narrow 16 / async batch warm,hot,28824.011,27.333,27.749,39.854,8769,6,4.351
+retry-full,execution,deep narrow 16 / async batch fresh plan,base,22357.753,34.042,34.667,861.292,6720,6,0.0
+retry-full,execution,deep narrow 16 / async batch fresh plan,hot,21083.827,34.521,34.917,896.979,6563,6,-5.698
+retry-full,execution,deep narrow 17 / sync object warm,base,49455.836,18.979,19.188,21.271,15527,6,0.0
+retry-full,execution,deep narrow 17 / sync object warm,hot,48813.36,19.625,19.77,23.938,15234,6,-1.299
+retry-full,execution,deep narrow 17 / sync object fresh plan,base,31487.54,26.375,26.687,37.25,9292,6,0.0
+retry-full,execution,deep narrow 17 / sync object fresh plan,hot,29808.426,27.5,27.937,34.834,8781,6,-5.333
+retry-full,execution,deep narrow 17 / sync batch warm,base,31906.81,24.0,24.27,34.208,9513,6,0.0
+retry-full,execution,deep narrow 17 / sync batch warm,hot,31208.775,24.75,25.042,35.395,8926,6,-2.188
+retry-full,execution,deep narrow 17 / sync batch fresh plan,base,23332.141,31.667,32.062,882.541,6608,6,0.0
+retry-full,execution,deep narrow 17 / sync batch fresh plan,hot,22122.795,32.459,32.813,975.687,6578,6,-5.183
+retry-full,execution,deep narrow 17 / async object warm,base,40206.891,23.625,23.833,28.979,12426,6,0.0
+retry-full,execution,deep narrow 17 / async object warm,hot,38986.234,24.022,24.25,29.855,12206,6,-3.036
+retry-full,execution,deep narrow 17 / async object fresh plan,base,27197.511,30.833,31.125,42.687,8489,6,0.0
+retry-full,execution,deep narrow 17 / async object fresh plan,hot,25704.857,31.833,32.396,81.021,7909,6,-5.488
+retry-full,execution,deep narrow 17 / async batch warm,base,27137.594,29.042,29.417,620.271,8372,6,0.0
+retry-full,execution,deep narrow 17 / async batch warm,hot,27978.396,29.188,29.459,579.979,8568,6,3.098
+retry-full,execution,deep narrow 17 / async batch fresh plan,base,19023.078,36.687,38.979,883.02,5994,6,0.0
+retry-full,execution,deep narrow 17 / async batch fresh plan,hot,18202.056,38.083,40.333,919.667,5677,6,-4.316
+retry-full,execution,deep narrow 18 / sync object warm,base,43068.584,22.333,22.5,27.083,13554,6,0.0
+retry-full,execution,deep narrow 18 / sync object warm,hot,42833.377,22.229,22.875,28.208,13475,6,-0.546
+retry-full,execution,deep narrow 18 / sync object fresh plan,base,29036.038,28.291,28.813,40.104,8691,6,0.0
+retry-full,execution,deep narrow 18 / sync object fresh plan,hot,26458.811,29.375,31.146,43.104,8444,6,-8.876
+retry-full,execution,deep narrow 18 / sync batch warm,base,29198.934,25.666,26.125,47.334,8677,6,0.0
+retry-full,execution,deep narrow 18 / sync batch warm,hot,28997.36,26.125,26.438,46.5,8324,6,-0.69
+retry-full,execution,deep narrow 18 / sync batch fresh plan,base,21407.253,33.25,33.792,923.792,6424,6,0.0
+retry-full,execution,deep narrow 18 / sync batch fresh plan,hot,21491.908,33.708,34.146,986.875,6080,6,0.395
+retry-full,execution,deep narrow 18 / async object warm,base,37398.425,24.876,25.104,33.729,11688,6,0.0
+retry-full,execution,deep narrow 18 / async object warm,hot,36255.263,25.646,25.854,33.042,11314,6,-3.057
+retry-full,execution,deep narrow 18 / async object fresh plan,base,25710.646,32.728,33.084,47.083,7718,6,0.0
+retry-full,execution,deep narrow 18 / async object fresh plan,hot,24546.318,33.854,34.479,51.125,7468,6,-4.529
+retry-full,execution,deep narrow 18 / async batch warm,base,25627.253,30.834,31.25,654.479,7768,6,0.0
+retry-full,execution,deep narrow 18 / async batch warm,hot,26183.462,31.0,31.27,623.083,8019,6,2.17
+retry-full,execution,deep narrow 18 / async batch fresh plan,base,18525.257,38.271,39.042,876.417,5816,6,0.0
+retry-full,execution,deep narrow 18 / async batch fresh plan,hot,19539.525,38.792,39.437,884.375,5967,6,5.475
+retry-full,execution,introspection / sync object warm,base,50894.963,18.479,18.667,24.812,15490,6,0.0
+retry-full,execution,introspection / sync object warm,hot,51009.982,18.542,18.729,23.249,15899,6,0.226
+retry-full,execution,introspection / sync object fresh plan,base,32351.586,25.104,25.646,45.938,9090,6,0.0
+retry-full,execution,introspection / sync object fresh plan,hot,31339.203,25.875,26.355,42.229,9350,6,-3.129
+retry-full,execution,introspection / sync batch warm,base,46126.549,17.916,18.104,23.104,13514,6,0.0
+retry-full,execution,introspection / sync batch warm,hot,43829.091,18.104,18.375,25.771,12475,6,-4.981
+retry-full,execution,introspection / sync batch fresh plan,base,30091.293,24.208,24.583,37.021,9018,6,0.0
+retry-full,execution,introspection / sync batch fresh plan,hot,29636.341,25.001,25.396,49.937,8667,6,-1.512
+retry-full,execution,introspection / async object warm,base,45191.563,20.416,20.688,27.334,14147,6,0.0
+retry-full,execution,introspection / async object warm,hot,46133.608,20.48,20.75,27.209,14390,6,2.085
+retry-full,execution,introspection / async object fresh plan,base,31204.851,26.375,26.792,37.104,9692,6,0.0
+retry-full,execution,introspection / async object fresh plan,hot,29503.692,27.146,27.646,38.709,9227,6,-5.452
+retry-full,execution,introspection / async batch warm,base,43316.809,18.521,18.771,24.75,13174,6,0.0
+retry-full,execution,introspection / async batch warm,hot,43699.753,18.687,18.896,25.209,13159,6,0.884
+retry-full,execution,introspection / async batch fresh plan,base,28258.652,25.25,25.833,44.646,8887,6,0.0
+retry-full,execution,introspection / async batch fresh plan,hot,29518.155,25.208,25.75,37.833,8921,6,4.457
+retry-full,execution,few resolvers / sync object warm,base,113495.52,8.417,8.542,9.354,35198,6,0.0
+retry-full,execution,few resolvers / sync object warm,hot,111404.603,8.375,8.521,10.854,34788,6,-1.842
+retry-full,execution,few resolvers / sync object fresh plan,base,60366.723,12.937,13.208,18.583,18100,6,0.0
+retry-full,execution,few resolvers / sync object fresh plan,hot,58069.792,13.395,13.729,16.979,16154,6,-3.805
+retry-full,execution,few resolvers / sync batch warm,base,88856.129,8.937,9.104,11.562,26225,6,0.0
+retry-full,execution,few resolvers / sync batch warm,hot,88534.621,8.834,9.021,11.729,25582,6,-0.362
+retry-full,execution,few resolvers / sync batch fresh plan,base,53515.849,13.459,13.791,17.874,15307,6,0.0
+retry-full,execution,few resolvers / sync batch fresh plan,hot,52235.031,14.021,14.374,19.688,14633,6,-2.393
+retry-full,execution,few resolvers / async object warm,base,104640.255,9.125,9.25,10.063,32154,6,0.0
+retry-full,execution,few resolvers / async object warm,hot,103786.885,9.187,9.312,9.958,32420,6,-0.816
+retry-full,execution,few resolvers / async object fresh plan,base,55143.33,13.875,14.562,20.229,16868,6,0.0
+retry-full,execution,few resolvers / async object fresh plan,hot,54692.645,14.25,14.605,20.187,16901,6,-0.817
+retry-full,execution,few resolvers / async batch warm,base,75229.023,10.0,10.291,15.542,23317,6,0.0
+retry-full,execution,few resolvers / async batch warm,hot,82292.776,9.562,9.751,12.354,25534,6,9.39
+retry-full,execution,few resolvers / async batch fresh plan,base,47603.456,15.0,15.395,21.125,15152,6,0.0
+retry-full,execution,few resolvers / async batch fresh plan,hot,49641.973,14.813,15.104,18.895,15008,6,4.282
+retry-full,execution,many resolvers / sync object warm,base,74808.448,12.855,13.0,15.312,23314,6,0.0
+retry-full,execution,many resolvers / sync object warm,hot,78231.197,12.042,12.188,14.021,24495,6,4.575
+retry-full,execution,many resolvers / sync object fresh plan,base,44767.431,17.604,17.937,22.667,14630,6,0.0
+retry-full,execution,many resolvers / sync object fresh plan,hot,47201.568,17.396,17.708,22.458,13226,6,5.437
+retry-full,execution,many resolvers / sync batch warm,base,55279.852,12.937,13.208,17.875,16683,6,0.0
+retry-full,execution,many resolvers / sync batch warm,hot,61934.918,12.312,12.625,18.896,18943,6,12.039
+retry-full,execution,many resolvers / sync batch fresh plan,base,38388.38,17.896,18.354,25.666,11820,6,0.0
+retry-full,execution,many resolvers / sync batch fresh plan,hot,40354.347,17.458,17.813,24.333,12038,6,5.121
+retry-full,execution,many resolvers / async object warm,base,56196.507,16.813,17.021,20.354,17655,6,0.0
+retry-full,execution,many resolvers / async object warm,hot,60001.588,15.958,16.167,20.354,18516,6,6.771
+retry-full,execution,many resolvers / async object fresh plan,base,37168.163,21.729,22.063,27.104,11830,6,0.0
+retry-full,execution,many resolvers / async object fresh plan,hot,39023.176,21.292,21.625,27.208,11970,6,4.991
+retry-full,execution,many resolvers / async batch warm,base,50014.24,15.062,15.312,20.771,15785,6,0.0
+retry-full,execution,many resolvers / async batch warm,hot,53332.183,14.375,14.75,20.542,16284,6,6.634
+retry-full,execution,many resolvers / async batch fresh plan,base,35065.8,20.042,20.562,28.979,11096,6,0.0
+retry-full,execution,many resolvers / async batch fresh plan,hot,37034.358,19.687,20.146,25.625,11188,6,5.614
+retry-full,execution,nested arrays / sync object warm,base,2319.834,407.291,410.709,662.145,732,6,0.0
+retry-full,execution,nested arrays / sync object warm,hot,2627.197,357.604,360.375,629.271,820,6,13.249
+retry-full,execution,nested arrays / sync object fresh plan,base,2243.403,414.146,425.541,723.812,706,6,0.0
+retry-full,execution,nested arrays / sync object fresh plan,hot,2430.869,384.354,387.397,678.875,759,6,8.356
+retry-full,execution,nested arrays / sync batch warm,base,2854.044,263.896,266.562,1291.187,845,6,0.0
+retry-full,execution,nested arrays / sync batch warm,hot,3353.351,226.0,227.479,1265.771,965,6,17.495
+retry-full,execution,nested arrays / sync batch fresh plan,base,2739.274,275.313,289.896,1406.542,811,6,0.0
+retry-full,execution,nested arrays / sync batch fresh plan,hot,3016.609,248.729,251.708,1260.937,882,6,10.124
+retry-full,execution,nested arrays / async object warm,base,1629.026,568.354,590.98,897.104,516,6,0.0
+retry-full,execution,nested arrays / async object warm,hot,1780.839,515.062,524.021,841.5,558,6,9.319
+retry-full,execution,nested arrays / async object fresh plan,base,1607.06,573.083,596.895,905.104,508,6,0.0
+retry-full,execution,nested arrays / async object fresh plan,hot,1689.871,537.396,542.166,899.042,530,6,5.153
+retry-full,execution,nested arrays / async batch warm,base,2972.964,267.458,270.855,1301.188,913,6,0.0
+retry-full,execution,nested arrays / async batch warm,hot,3168.606,229.625,236.979,1239.687,1005,6,6.581
+retry-full,execution,nested arrays / async batch fresh plan,base,2722.81,274.208,284.813,1385.479,871,6,0.0
+retry-full,execution,nested arrays / async batch fresh plan,hot,3024.522,252.209,256.25,1225.25,931,6,11.081
+retry-hosts,parse,kitchen-sink / gqqql,base,235724.272,4.104,4.146,5.145,73211,6,0.0
+retry-hosts,parse,kitchen-sink / gqqql,hot,221474.067,4.083,4.125,5.792,68324,6,-6.045
+retry-hosts,parse,kitchen-sink / graphql.web,base,261120.92,3.708,3.75,4.042,81185,6,0.0
+retry-hosts,parse,kitchen-sink / graphql.web,hot,260589.366,3.687,3.709,4.542,80965,6,-0.204
+retry-hosts,parse,kitchen-sink / graphql 16,base,184236.468,5.104,5.209,6.812,57600,6,0.0
+retry-hosts,parse,kitchen-sink / graphql 16,hot,191328.066,5.021,5.104,5.521,59214,6,3.849
+retry-hosts,parse,kitchen-sink / graphql 17,base,182585.515,5.208,5.291,6.354,56935,6,0.0
+retry-hosts,parse,kitchen-sink / graphql 17,hot,185581.506,5.125,5.209,6.063,57835,6,1.641
+retry-hosts,parse,introspection / gqqql,base,183864.873,5.312,5.354,5.771,57339,6,0.0
+retry-hosts,parse,introspection / gqqql,hot,184565.237,5.292,5.334,6.062,57010,6,0.381
+retry-hosts,parse,introspection / graphql.web,base,179351.853,5.5,5.542,5.834,55885,6,0.0
+retry-hosts,parse,introspection / graphql.web,hot,176665.58,5.542,5.583,5.958,54505,6,-1.498
+retry-hosts,parse,introspection / graphql 16,base,153557.644,6.292,6.375,6.896,47864,6,0.0
+retry-hosts,parse,introspection / graphql 16,hot,154076.294,6.187,6.25,7.958,47594,6,0.338
+retry-hosts,parse,introspection / graphql 17,base,152950.68,6.313,6.375,7.77,47580,6,0.0
+retry-hosts,parse,introspection / graphql 17,hot,149983.105,6.354,6.438,8.667,46126,6,-1.94
+retry-hosts,parse,order-dashboard / gqqql,base,75724.982,12.958,13.021,16.48,23514,6,0.0
+retry-hosts,parse,order-dashboard / gqqql,hot,74910.882,12.917,12.98,14.875,23241,6,-1.075
+retry-hosts,parse,order-dashboard / graphql.web,base,74437.816,13.166,13.209,13.646,23248,6,0.0
+retry-hosts,parse,order-dashboard / graphql.web,hot,73408.481,13.167,13.25,16.042,22669,6,-1.383
+retry-hosts,parse,order-dashboard / graphql 16,base,58192.378,16.52,16.646,20.437,18094,6,0.0
+retry-hosts,parse,order-dashboard / graphql 16,hot,59580.083,16.271,16.375,17.062,18499,6,2.385
+retry-hosts,parse,order-dashboard / graphql 17,base,58212.381,16.625,16.729,20.312,18128,6,0.0
+retry-hosts,parse,order-dashboard / graphql 17,hot,57975.018,16.666,16.834,17.73,18075,6,-0.408
+retry-hosts,parse,many-small-operations / gqqql,base,94701.919,10.208,10.25,11.667,29100,6,0.0
+retry-hosts,parse,many-small-operations / gqqql,hot,94377.868,10.458,10.542,10.833,29448,6,-0.342
+retry-hosts,parse,many-small-operations / graphql.web,base,106124.764,9.084,9.167,9.834,32665,6,0.0
+retry-hosts,parse,many-small-operations / graphql.web,hot,106119.993,9.083,9.166,10.521,32797,6,-0.004
+retry-hosts,parse,many-small-operations / graphql 16,base,55137.007,17.25,17.438,23.062,17327,6,0.0
+retry-hosts,parse,many-small-operations / graphql 16,hot,54186.862,17.542,17.687,24.938,16865,6,-1.723
+retry-hosts,parse,many-small-operations / graphql 17,base,51948.962,17.979,18.188,25.02,16463,6,0.0
+retry-hosts,parse,many-small-operations / graphql 17,hot,54671.369,17.499,17.708,22.813,17065,6,5.241
+retry-hosts,print,kitchen-sink / gqqql,base,503161.643,1.896,1.937,2.375,153977,6,0.0
+retry-hosts,print,kitchen-sink / gqqql,hot,507808.112,1.875,1.896,2.292,157911,6,0.923
+retry-hosts,print,kitchen-sink / graphql.web,base,416357.874,2.25,2.271,3.208,129312,6,0.0
+retry-hosts,print,kitchen-sink / graphql.web,hot,427136.013,2.25,2.27,2.563,132994,6,2.589
+retry-hosts,print,kitchen-sink / graphql 16,base,61782.331,15.896,15.999,18.479,18667,6,0.0
+retry-hosts,print,kitchen-sink / graphql 16,hot,60135.037,16.042,16.147,22.416,18756,6,-2.666
+retry-hosts,print,kitchen-sink / graphql 17,base,60313.736,15.979,16.375,21.979,18521,6,0.0
+retry-hosts,print,kitchen-sink / graphql 17,hot,59827.404,16.167,16.271,19.791,18553,6,-0.806
+retry-hosts,print,introspection / gqqql,base,612589.775,1.542,1.542,2.104,190619,6,0.0
+retry-hosts,print,introspection / gqqql,hot,631542.76,1.5,1.5,1.708,195303,6,3.094
+retry-hosts,print,introspection / graphql.web,base,410250.056,2.292,2.333,2.938,127799,6,0.0
+retry-hosts,print,introspection / graphql.web,hot,411103.714,2.312,2.333,2.854,127790,6,0.208
+retry-hosts,print,introspection / graphql 16,base,43403.619,22.416,22.521,29.958,13407,6,0.0
+retry-hosts,print,introspection / graphql 16,hot,43283.034,22.708,22.792,25.208,13389,6,-0.278
+retry-hosts,print,introspection / graphql 17,base,45123.546,21.646,21.77,29.479,13948,6,0.0
+retry-hosts,print,introspection / graphql 17,hot,44450.999,21.708,21.834,27.75,13871,6,-1.49
+retry-hosts,print,order-dashboard / gqqql,base,213233.665,4.458,4.521,5.667,66185,6,0.0
+retry-hosts,print,order-dashboard / gqqql,hot,214891.337,4.459,4.5,4.896,66597,6,0.777
+retry-hosts,print,order-dashboard / graphql.web,base,140985.182,6.812,6.875,8.063,43922,6,0.0
+retry-hosts,print,order-dashboard / graphql.web,hot,140741.026,6.937,6.979,7.292,43700,6,-0.173
+retry-hosts,print,order-dashboard / graphql 16,base,15597.465,62.709,62.979,76.916,4889,6,0.0
+retry-hosts,print,order-dashboard / graphql 16,hot,15680.635,62.501,62.688,80.541,4885,6,0.533
+retry-hosts,print,order-dashboard / graphql 17,base,15974.971,60.959,61.688,80.521,4964,6,0.0
+retry-hosts,print,order-dashboard / graphql 17,hot,15932.072,61.292,61.48,77.833,4955,6,-0.269
+retry-hosts,print,many-small-operations / gqqql,base,123367.684,7.77,7.895,10.625,37971,6,0.0
+retry-hosts,print,many-small-operations / gqqql,hot,127925.671,7.52,7.604,9.916,40030,6,3.695
+retry-hosts,print,many-small-operations / graphql.web,base,121795.894,7.917,8.083,9.584,37439,6,0.0
+retry-hosts,print,many-small-operations / graphql.web,hot,125429.327,7.687,7.73,10.167,39094,6,2.983
+retry-hosts,print,many-small-operations / graphql 16,base,13223.177,73.979,74.292,163.438,4048,6,0.0
+retry-hosts,print,many-small-operations / graphql 16,hot,13194.347,73.958,74.271,158.646,4126,6,-0.218
+retry-hosts,print,many-small-operations / graphql 17,base,13274.836,72.875,73.167,161.812,4097,6,0.0
+retry-hosts,print,many-small-operations / graphql 17,hot,13421.409,73.105,73.354,155.687,4166,6,1.104
+retry-hosts,parser-hot-path,comments short / gqqql,base,277148.582,3.5,3.542,4.021,86253,6,0.0
+retry-hosts,parser-hot-path,comments short / gqqql,hot,410062.631,2.375,2.375,2.583,127801,6,47.958
+retry-hosts,parser-hot-path,comments long / gqqql,base,9696.912,101.604,101.77,117.666,3020,6,0.0
+retry-hosts,parser-hot-path,comments long / gqqql,hot,18843.872,52.209,52.271,62.416,5889,6,94.329
+retry-hosts,parser-hot-path,whitespace / gqqql,base,56646.878,17.542,17.583,18.208,17649,6,0.0
+retry-hosts,parser-hot-path,whitespace / gqqql,hot,90262.572,10.917,10.959,12.021,27955,6,59.343
+retry-hosts,parser-hot-path,unicode escapes / gqqql,base,60341.971,16.146,16.292,17.812,18785,6,0.0
+retry-hosts,parser-hot-path,unicode escapes / gqqql,hot,80551.338,12.125,12.25,13.624,25127,6,33.491
+retry-hosts,parser-hot-path,single-line block strings / gqqql,base,104586.259,9.166,9.354,10.833,32744,6,0.0
+retry-hosts,parser-hot-path,single-line block strings / gqqql,hot,127831.555,7.5,7.584,9.708,40089,6,22.226
+retry-hosts,parser-hot-path,multiline block strings / gqqql,base,63629.8,15.312,15.416,17.208,19832,6,0.0
+retry-hosts,parser-hot-path,multiline block strings / gqqql,hot,73378.534,13.229,13.375,15.416,22693,6,15.321
+retry-hosts,parser-hot-path,deep selections / gqqql,base,123652.098,7.833,7.938,8.563,38546,6,0.0
+retry-hosts,parser-hot-path,deep selections / gqqql,hot,168056.004,5.667,5.834,6.834,52475,6,35.91
+retry-hosts,parser-hot-path,malformed / gqqql,base,614849.637,1.583,1.604,1.75,192028,6,0.0
+retry-hosts,parser-hot-path,malformed / gqqql,hot,614062.626,1.583,1.584,1.73,191199,6,-0.128
+retry-hosts,parser-hot-path,numeric literals / gqqql,base,92973.065,10.501,10.625,11.729,28894,6,0.0
+retry-hosts,parser-hot-path,numeric literals / gqqql,hot,136679.876,7.02,7.104,8.751,42550,6,47.01
+retry-hosts,printer-hot-path,deep selections / gqqql,base,275902.936,3.375,3.458,4.229,85886,6,0.0
+retry-hosts,printer-hot-path,deep selections / gqqql,hot,269059.973,3.459,3.563,3.979,84252,6,-2.48
+retry-hosts,printer-hot-path,deep selections / gqqql UTF-8,base,27494.018,35.646,35.98,44.854,8519,6,0.0
+retry-hosts,printer-hot-path,deep selections / gqqql UTF-8,hot,27019.703,36.146,36.499,48.625,8370,6,-1.725
+retry-hosts,printer-hot-path,quoted and block strings / gqqql,base,28050.115,35.104,35.27,40.042,8763,6,0.0
+retry-hosts,printer-hot-path,quoted and block strings / gqqql,hot,27638.034,35.375,35.562,38.895,8642,6,-1.469
+retry-hosts,printer-hot-path,quoted and block strings / gqqql UTF-8,base,25215.673,38.854,39.063,44.292,7892,6,0.0
+retry-hosts,printer-hot-path,quoted and block strings / gqqql UTF-8,hot,25275.311,38.771,39.0,47.166,7834,6,0.237
+retry-hosts,printer-hot-path,SDL definitions / gqqql,base,40873.368,24.021,24.146,29.937,12575,6,0.0
+retry-hosts,printer-hot-path,SDL definitions / gqqql,hot,41223.64,23.688,23.854,26.938,12852,6,0.857
+retry-hosts,printer-hot-path,SDL definitions / gqqql UTF-8,base,33745.47,28.959,29.166,38.417,10489,6,0.0
+retry-hosts,printer-hot-path,SDL definitions / gqqql UTF-8,hot,34232.992,28.438,28.625,31.896,10733,6,1.445
+retry-hosts,validate,wide / all rules,base,16920.647,55.708,56.167,87.75,5276,6,0.0
+retry-hosts,validate,wide / all rules,hot,17111.434,55.354,56.062,81.563,5318,6,1.128
+retry-hosts,validate,wide / graphql-js 17,base,8195.078,118.708,119.542,217.125,2536,6,0.0
+retry-hosts,validate,wide / graphql-js 17,hot,8155.688,118.834,119.792,230.542,2545,6,-0.481
+retry-hosts,validate,wide / graphql-js 16,base,8179.204,118.916,119.563,207.917,2542,6,0.0
+retry-hosts,validate,wide / graphql-js 16,hot,8296.623,117.479,118.042,217.688,2583,6,1.436
+retry-hosts,validate,deep / all rules,base,10006.058,97.354,98.208,128.562,3067,6,0.0
+retry-hosts,validate,deep / all rules,hot,9973.193,96.709,98.437,127.458,3107,6,-0.328
+retry-hosts,validate,deep / graphql-js 17,base,6415.753,150.333,152.167,252.896,1998,6,0.0
+retry-hosts,validate,deep / graphql-js 17,hot,6414.435,150.125,152.084,271.125,2011,6,-0.021
+retry-hosts,validate,deep / graphql-js 16,base,5971.324,162.562,163.083,263.958,1869,6,0.0
+retry-hosts,validate,deep / graphql-js 16,hot,6098.439,160.083,160.958,273.77,1894,6,2.129
+retry-hosts,validate,invalid selections / all rules,base,17205.997,53.75,54.479,75.562,5332,6,0.0
+retry-hosts,validate,invalid selections / all rules,hot,17093.666,54.666,55.521,70.083,5283,6,-0.653
+retry-hosts,validate,invalid selections / graphql-js 17,base,871.45,1126.375,1135.0,1357.792,269,6,0.0
+retry-hosts,validate,invalid selections / graphql-js 17,hot,844.676,1137.709,1159.854,1503.104,265,6,-3.072
+retry-hosts,validate,invalid selections / graphql-js 16,base,847.553,1141.854,1165.729,1466.791,269,6,0.0
+retry-hosts,validate,invalid selections / graphql-js 16,hot,851.589,1144.938,1166.584,1375.854,268,6,0.476
+retry-hosts,validate,directives and input objects / all rules,base,2678.689,367.646,369.833,466.959,837,6,0.0
+retry-hosts,validate,directives and input objects / all rules,hot,2662.013,366.416,372.458,559.333,810,6,-0.623
+retry-hosts,validate,directives and input objects / graphql-js 17,base,1714.898,556.083,572.98,761.126,542,6,0.0
+retry-hosts,validate,directives and input objects / graphql-js 17,hot,1702.507,554.812,573.938,788.584,533,6,-0.723
+retry-hosts,validate,directives and input objects / graphql-js 16,base,1728.125,570.125,573.333,718.479,536,6,0.0
+retry-hosts,validate,directives and input objects / graphql-js 16,hot,1694.883,567.417,579.083,759.52,531,6,-1.924
+retry-hosts,validate,overlapping fragments / all rules,base,4550.788,216.562,218.729,258.229,1425,6,0.0
+retry-hosts,validate,overlapping fragments / all rules,hot,4483.312,217.73,219.021,284.916,1387,6,-1.483
+retry-hosts,validate,overlapping fragments / field merging,base,21048.836,45.604,46.208,60.854,6529,6,0.0
+retry-hosts,validate,overlapping fragments / field merging,hot,21131.06,45.374,45.791,59.917,6558,6,0.391
+retry-hosts,validate,overlapping fragments / graphql-js 17,base,2566.997,378.25,382.834,520.52,806,6,0.0
+retry-hosts,validate,overlapping fragments / graphql-js 17,hot,2582.804,375.458,381.584,582.729,784,6,0.616
+retry-hosts,validate,overlapping fragments / graphql-js 16,base,2740.019,357.23,358.896,491.604,854,6,0.0
+retry-hosts,validate,overlapping fragments / graphql-js 16,hot,2736.621,354.271,357.271,523.375,831,6,-0.124
+retry-hosts,validate,variables across fragments / all rules,base,3564.353,273.438,275.25,512.833,1107,6,0.0
+retry-hosts,validate,variables across fragments / all rules,hot,3571.826,273.834,275.084,500.396,1111,6,0.21
+retry-hosts,validate,variables across fragments / graphql-js 17,base,2184.363,443.687,446.709,599.146,686,6,0.0
+retry-hosts,validate,variables across fragments / graphql-js 17,hot,2176.192,444.563,449.397,593.375,680,6,-0.374
+retry-hosts,validate,variables across fragments / graphql-js 16,base,2180.166,450.354,452.188,592.813,683,6,0.0
+retry-hosts,validate,variables across fragments / graphql-js 16,hot,2158.54,452.417,456.146,595.417,677,6,-0.992
+retry-hosts,coerce,nested variables / compiled plan,base,25524.724,37.374,37.813,68.771,7731,6,0.0
+retry-hosts,coerce,nested variables / compiled plan,hot,26183.753,36.896,37.229,52.479,8067,6,2.582
+retry-hosts,coerce,nested variables / compile and run,base,24667.609,38.459,39.958,57.333,7719,6,0.0
+retry-hosts,coerce,nested variables / compile and run,hot,25164.079,38.333,39.75,51.167,7901,6,2.013
+retry-hosts,coerce,nested variables / graphql-js 17,base,17107.601,56.896,57.291,86.417,5307,6,0.0
+retry-hosts,coerce,nested variables / graphql-js 17,hot,16936.194,57.583,58.0,78.646,5272,6,-1.002
+retry-hosts,coerce,nested variables / graphql-js 16,base,6002.697,159.041,165.937,275.291,1859,6,0.0
+retry-hosts,coerce,nested variables / graphql-js 16,hot,6367.983,153.854,154.605,248.688,1996,6,6.085
+retry-hosts,execution-hot-path,flat 1000 / native,base,3475.128,270.042,272.854,488.896,1074,6,0.0
+retry-hosts,execution-hot-path,flat 1000 / native,hot,4159.55,222.23,224.98,405.375,1305,6,19.695
+retry-hosts,execution-hot-path,flat 1000 / method,base,2466.764,381.417,385.729,593.313,772,6,0.0
+retry-hosts,execution-hot-path,flat 1000 / method,hot,2872.455,329.292,332.437,521.229,898,6,16.446
+retry-hosts,execution-hot-path,flat 1000 / path and signal,base,1992.6,481.125,486.208,649.333,619,6,0.0
+retry-hosts,execution-hot-path,flat 1000 / path and signal,hot,2167.051,428.729,435.105,630.146,680,6,8.755
+retry-hosts,execution-hot-path,flat 1000 / async resolver,base,1969.483,470.063,473.875,767.313,617,6,0.0
+retry-hosts,execution-hot-path,flat 1000 / async resolver,hot,2164.35,419.875,428.041,691.249,682,6,9.894
+retry-hosts,execution-hot-path,flat 1000 / batch resolver,base,2785.37,272.937,276.083,1226.937,885,6,0.0
+retry-hosts,execution-hot-path,flat 1000 / batch resolver,hot,3259.862,225.625,229.021,1111.749,1022,6,17.035
+retry-hosts,execution-hot-path,lazy list 1000 / native,base,2560.748,366.292,372.625,620.792,799,6,0.0
+retry-hosts,execution-hot-path,lazy list 1000 / native,hot,2730.03,338.771,348.021,596.229,856,6,6.611
+retry-hosts,execution-hot-path,deep narrow 18 / native,base,53991.654,17.709,17.938,22.584,16924,6,0.0
+retry-hosts,execution-hot-path,deep narrow 18 / native,hot,57300.756,16.604,16.813,19.333,17864,6,6.129
+retry-hosts,execution-hot-path,introspection / native,base,52299.289,18.396,18.604,21.77,16303,6,0.0
+retry-hosts,execution-hot-path,introspection / native,hot,53532.29,17.895,18.063,22.458,16722,6,2.358
+retry-hosts,execution-planning,conditional abstract selection / reused document,base,34047.136,45.354,46.355,55.917,10485,6,0.0
+retry-hosts,execution-planning,conditional abstract selection / reused document,hot,34716.993,43.458,44.438,62.313,10725,6,1.967
+retry-hosts,execution-planning,conditional abstract selection / fresh document,base,15138.291,72.542,74.812,1233.187,4708,6,0.0
+retry-hosts,execution-planning,conditional abstract selection / fresh document,hot,15789.665,70.687,72.313,1117.25,4884,6,4.303
+retry-hosts,introspection,schema metadata / native,base,180473.756,5.25,5.334,6.354,56050,6,0.0
+retry-hosts,introspection,schema metadata / native,hot,177324.444,5.333,5.417,5.938,55707,6,-1.745
+retry-hosts,introspection,mixed introspection / native,base,153418.195,6.229,6.333,6.895,47948,6,0.0
+retry-hosts,introspection,mixed introspection / native,hot,149161.766,6.375,6.479,7.042,46599,6,-2.774
+retry-hosts,subscription,128 events / native,base,5602.3,171.166,171.979,264.479,1743,6,0.0
+retry-hosts,subscription,128 events / native,hot,5436.378,173.208,174.125,309.979,1695,6,-2.962
+retry-hosts,subscription,128 overlapping events / native,base,3101.86,303.979,326.146,535.625,970,6,0.0
+retry-hosts,subscription,128 overlapping events / native,hot,3429.131,276.354,281.375,433.229,1069,6,10.551
+retry-hosts,subscription,cancel pending pull / native,base,219436.177,4.229,4.416,5.812,68300,6,0.0
+retry-hosts,subscription,cancel pending pull / native,hot,227018.84,4.083,4.208,5.75,70139,6,3.456
+retry-hosts,incremental,nested defers / consume stages,base,59398.724,16.187,16.374,21.479,18132,6,0.0
+retry-hosts,incremental,nested defers / consume stages,hot,66360.818,14.271,14.479,19.146,20721,6,11.721
+retry-hosts,incremental,nested defers / initial and cancel,base,173207.482,5.437,5.562,7.667,53849,6,0.0
+retry-hosts,incremental,nested defers / initial and cancel,hot,173156.528,5.5,5.625,6.938,53748,6,-0.029
+retry-hosts,incremental,overlapping defer / consume stages,base,132419.583,7.25,7.354,8.166,41159,6,0.0
+retry-hosts,incremental,overlapping defer / consume stages,hot,134094.837,7.145,7.271,8.104,41761,6,1.265
+retry-hosts,incremental,overlapping defer / initial and cancel,base,140483.688,6.834,6.958,7.708,43702,6,0.0
+retry-hosts,incremental,overlapping defer / initial and cancel,hot,140146.546,6.833,6.938,8.021,43619,6,-0.24
+retry-hosts,incremental,wide streams / consume stages,base,5605.234,167.52,169.291,284.209,1744,6,0.0
+retry-hosts,incremental,wide streams / consume stages,hot,5553.922,168.166,169.73,309.459,1739,6,-0.915
+retry-hosts,incremental,wide streams / initial and cancel,base,45610.755,21.001,21.251,24.917,14209,6,0.0
+retry-hosts,incremental,wide streams / initial and cancel,hot,46254.79,20.729,20.937,25.854,14329,6,1.412
+retry-hosts,incremental,sync stream / consume stages,base,8836.306,106.062,106.604,218.167,2757,6,0.0
+retry-hosts,incremental,sync stream / consume stages,hot,8918.423,106.041,106.646,232.313,2724,6,0.929
+retry-hosts,incremental,sync stream / initial and cancel,base,166185.088,5.75,5.834,6.729,51601,6,0.0
+retry-hosts,incremental,sync stream / initial and cancel,hot,161974.492,5.854,5.958,7.563,49712,6,-2.534
+retry-hosts,incremental,sync stream / SSE,base,5372.46,177.813,179.25,294.313,1672,6,0.0
+retry-hosts,incremental,sync stream / SSE,hot,5181.025,179.396,181.917,327.021,1592,6,-3.563
+retry-hosts,incremental,sync stream / multipart,base,5025.612,188.583,190.604,299.833,1575,6,0.0
+retry-hosts,incremental,sync stream / multipart,hot,5027.897,189.584,190.917,329.104,1555,6,0.045
+retry-hosts,incremental,object stream / consume stages,base,13932.155,68.333,68.688,172.521,4357,6,0.0
+retry-hosts,incremental,object stream / consume stages,hot,13738.524,68.542,69.042,202.417,4274,6,-1.39
+retry-hosts,incremental,object stream / initial and cancel,base,138105.197,6.938,7.063,8.187,42689,6,0.0
+retry-hosts,incremental,object stream / initial and cancel,hot,136934.552,6.938,7.062,8.104,42763,6,-0.848
+retry-hosts,incremental,async stream / consume stages,base,7697.727,121.979,122.792,248.271,2401,6,0.0
+retry-hosts,incremental,async stream / consume stages,hot,7650.796,122.979,124.021,256.084,2383,6,-0.61
+retry-hosts,incremental,async stream / initial and cancel,base,141229.962,6.75,6.875,7.916,44026,6,0.0
+retry-hosts,incremental,async stream / initial and cancel,hot,142218.948,6.708,6.792,7.583,44261,6,0.7
+retry-hosts,runner,GET simple query / gqqql runner,base,116744.471,7.98,8.459,11.041,33097,6,0.0
+retry-hosts,runner,GET simple query / gqqql runner,hot,117337.493,8.021,8.208,11.625,33240,6,0.508
+retry-hosts,runner,GET simple query / Yoga,base,44284.581,20.937,22.417,39.709,13530,6,0.0
+retry-hosts,runner,GET simple query / Yoga,hot,43965.495,21.021,22.5,38.521,13683,6,-0.721
+retry-hosts,runner,POST variables and async list / gqqql runner,base,62833.952,14.834,15.583,21.334,19173,6,0.0
+retry-hosts,runner,POST variables and async list / gqqql runner,hot,62511.536,14.917,15.625,22.042,18759,6,-0.513
+retry-hosts,runner,POST variables and async list / Yoga,base,22448.675,41.501,43.416,95.417,7005,6,0.0
+retry-hosts,runner,POST variables and async list / Yoga,hot,23416.885,39.333,41.416,85.541,7005,6,4.313
+retry-hosts,runner,validation cache hit / gqqql runner,base,36133.583,26.23,26.937,36.25,11285,6,0.0
+retry-hosts,runner,validation cache hit / gqqql runner,hot,36130.561,26.312,26.979,36.395,11286,6,-0.008
+retry-hosts,http-json,wide JSON 32 rows / gqqql runner,base,25382.521,38.5,38.77,46.459,7869,6,0.0
+retry-hosts,http-json,wide JSON 32 rows / gqqql runner,hot,26279.033,36.959,37.229,45.771,8145,6,3.532
+retry-hosts,http-json,wide JSON 1024 rows / gqqql runner,base,1043.04,911.646,924.604,1175.041,328,6,0.0
+retry-hosts,http-json,wide JSON 1024 rows / gqqql runner,hot,1130.67,850.916,857.104,1082.979,355,6,8.401
+retry-hosts,shim-engine,GET simple query / graphql-js,base,236313.665,4.0,4.083,4.626,73658,6,0.0
+retry-hosts,shim-engine,GET simple query / graphql-js,hot,241402.235,3.917,4.0,4.521,75054,6,2.153
+retry-hosts,shim-engine,POST variables and async list / graphql-js,base,178506.685,4.104,4.209,7.021,57268,6,0.0
+retry-hosts,shim-engine,POST variables and async list / graphql-js,hot,183634.494,4.084,4.229,6.708,57412,6,2.873
+retry-hosts,shim-boundary,shim AST conversion / native to editable document,base,585454.266,1.625,1.625,1.916,182293,6,0.0
+retry-hosts,shim-boundary,shim AST conversion / native to editable document,hot,583230.819,1.625,1.646,1.896,178276,6,-0.38
+retry-hosts,shim-boundary,shim AST conversion / editable document to native,base,1050707.348,0.875,0.896,1.083,328216,6,0.0
+retry-hosts,shim-boundary,shim AST conversion / editable document to native,hot,1058180.599,0.875,0.875,1.062,329573,6,0.711
+retry-hosts,shim-boundary,shim AST conversion / lazy document to cached native,base,18870607.777,0.041,0.042,0.042,5875383,6,0.0
+retry-hosts,shim-boundary,shim AST conversion / lazy document to cached native,hot,18628609.954,0.041,0.042,0.042,5785153,6,-1.282
+retry-hosts,shim-boundary,shim schema conversion / wrap new schema identity and read a field,base,146340.125,4.583,4.708,6.0,45475,6,0.0
+retry-hosts,shim-boundary,shim schema conversion / wrap new schema identity and read a field,hot,147812.484,4.562,4.687,6.541,46496,6,1.006
+retry-hosts,shim-boundary,shim schema conversion / read a cached view of an existing schema,base,12089038.536,0.042,0.083,0.084,3766592,6,0.0
+retry-hosts,shim-boundary,shim schema conversion / read a cached view of an existing schema,hot,12262259.444,0.042,0.083,0.084,3775680,6,1.433
+retry-hosts,shim-boundary,shim error construction / GraphQLError view,base,219346.024,4.375,4.416,4.979,67895,6,0.0
+retry-hosts,shim-boundary,shim error construction / GraphQLError view,hot,221003.496,4.375,4.416,5.25,68672,6,0.756
+retry-hosts,shim-boundary,shim error construction / format a cached GraphQLError,base,13491855.769,0.042,0.042,0.084,4234025,6,0.0
+retry-hosts,shim-boundary,shim error construction / format a cached GraphQLError,hot,13755196.357,0.042,0.042,0.084,4291092,6,1.952
+retry-hosts,shim-boundary,shim resolver info access / warm execution with default property access,base,334301.661,2.792,2.834,3.792,104941,6,0.0
+retry-hosts,shim-boundary,shim resolver info access / warm execution with default property access,hot,338501.475,2.812,2.854,3.437,105147,6,1.256
+retry-hosts,shim-boundary,shim resolver info access / warm execution with resolver info reads,base,146537.627,6.584,6.708,7.25,45708,6,0.0
+retry-hosts,shim-boundary,shim resolver info access / warm execution with resolver info reads,hot,145031.919,6.666,6.771,7.646,45349,6,-1.028
+retry-hosts,trusted,repeated trusted document / ordinary warm caches,base,70701.381,13.333,13.667,16.395,21668,6,0.0
+retry-hosts,trusted,repeated trusted document / ordinary warm caches,hot,72210.209,13.104,13.312,17.667,22239,6,2.134
+retry-hosts,trusted,repeated trusted document / ordinary uncached,base,23404.098,37.771,38.27,50.708,7198,6,0.0
+retry-hosts,trusted,repeated trusted document / ordinary uncached,hot,23576.891,38.146,38.583,55.188,7178,6,0.738
+retry-hosts,trusted,repeated trusted document / registered identifier,base,73972.411,12.729,12.938,16.333,23100,6,0.0
+retry-hosts,trusted,repeated trusted document / registered identifier,hot,75390.699,12.624,12.771,14.042,23305,6,1.917
+retry-hosts,trusted,repeated trusted document / register one document,base,39126.179,22.5,22.958,31.354,12277,6,0.0
+retry-hosts,trusted,repeated trusted document / register one document,hot,39912.294,22.5,22.791,29.896,12461,6,2.009
+retry-hosts,trusted,repeated trusted document / register SHA-256 and consume first response,base,16293.949,55.0,55.916,97.333,4762,6,0.0
+retry-hosts,trusted,repeated trusted document / register SHA-256 and consume first response,hot,16384.08,54.833,55.895,113.25,4944,6,0.553
+retry-hosts,document-identity,kitchen-sink / walk AST + FNV-1a/64,base,29072.723,34.229,34.312,38.375,9056,6,0.0
+retry-hosts,document-identity,kitchen-sink / walk AST + FNV-1a/64,hot,28663.447,34.459,34.708,40.229,8911,6,-1.408
+retry-hosts,document-identity,kitchen-sink / print + FNV-1a/64,base,68210.266,14.521,14.542,15.084,20719,6,0.0
+retry-hosts,document-identity,kitchen-sink / print + FNV-1a/64,hot,67657.176,14.354,14.396,19.188,20739,6,-0.811
+retry-hosts,document-identity,kitchen-sink / print + SHA-256,base,325602.469,2.896,2.917,3.75,101705,6,0.0
+retry-hosts,document-identity,kitchen-sink / print + SHA-256,hot,328491.716,2.917,2.938,3.355,101959,6,0.887
+retry-hosts,document-identity,introspection / walk AST + FNV-1a/64,base,18348.634,53.146,53.667,64.938,5715,6,0.0
+retry-hosts,document-identity,introspection / walk AST + FNV-1a/64,hot,18565.581,53.042,53.271,57.917,5825,6,1.182
+retry-hosts,document-identity,introspection / print + FNV-1a/64,base,47168.333,20.959,21.042,21.979,14630,6,0.0
+retry-hosts,document-identity,introspection / print + FNV-1a/64,hot,46837.549,20.937,21.042,23.188,14559,6,-0.701
+retry-hosts,document-identity,introspection / print + SHA-256,base,321466.012,2.937,3.0,3.688,100337,6,0.0
+retry-hosts,document-identity,introspection / print + SHA-256,hot,325030.028,2.917,2.938,3.355,101194,6,1.109
+retry-hosts,document-identity,order-dashboard / walk AST + FNV-1a/64,base,7089.763,139.437,140.459,183.937,2207,6,0.0
+retry-hosts,document-identity,order-dashboard / walk AST + FNV-1a/64,hot,7151.779,138.333,139.125,174.979,2219,6,0.875
+retry-hosts,document-identity,order-dashboard / print + FNV-1a/64,base,17254.209,57.105,57.251,68.458,5268,6,0.0
+retry-hosts,document-identity,order-dashboard / print + FNV-1a/64,hot,17684.791,55.583,55.75,69.666,5499,6,2.496
+retry-hosts,document-identity,order-dashboard / print + SHA-256,base,120516.228,7.917,8.021,9.666,37099,6,0.0
+retry-hosts,document-identity,order-dashboard / print + SHA-256,hot,120206.442,7.938,8.063,10.729,37306,6,-0.257
+retry-hosts,document-identity,many-small-operations / walk AST + FNV-1a/64,base,7417.82,134.105,134.271,143.5,2296,6,0.0
+retry-hosts,document-identity,many-small-operations / walk AST + FNV-1a/64,hot,7279.847,134.875,135.584,144.833,2284,6,-1.86
+retry-hosts,document-identity,many-small-operations / print + FNV-1a/64,base,25208.768,38.834,39.083,47.708,7876,6,0.0
+retry-hosts,document-identity,many-small-operations / print + FNV-1a/64,hot,24781.291,40.396,40.521,46.521,7667,6,-1.696
+retry-hosts,document-identity,many-small-operations / print + SHA-256,base,97652.971,9.75,9.834,13.375,30328,6,0.0
+retry-hosts,document-identity,many-small-operations / print + SHA-256,hot,98080.323,9.854,9.959,10.479,30846,6,0.438
+retry-node,node,GET,base,19035.79,50.729,53.667,106.166,23441,8,0.0
+retry-node,node,GET,hot,19077.765,50.791,53.458,103.354,23568,8,0.221
+retry-node,node,POST,base,16893.833,56.917,60.667,114.833,21772,8,0.0
+retry-node,node,POST,hot,17093.216,56.083,58.771,95.104,22064,8,1.18
+retry-node,node,POST with Fetch context,base,14942.173,64.084,65.937,118.292,18957,8,0.0
+retry-node,node,POST with Fetch context,hot,15225.706,63.563,65.771,101.146,19130,8,1.898
+retry-node,node,Custom Fetch,base,16756.051,57.166,59.938,103.229,20942,8,0.0
+retry-node,node,Custom Fetch,hot,16664.698,56.687,60.834,109.917,21007,8,-0.545
+retry-node,node,SSE subscription,base,14033.506,69.25,73.0,96.021,17849,8,0.0
+retry-node,node,SSE subscription,hot,13776.618,71.25,74.209,97.896,17500,8,-1.831
+retry-node,node,Multipart stream,base,11075.982,88.188,91.875,137.813,14155,8,0.0
+retry-node,node,Multipart stream,hot,11092.943,87.312,91.146,141.313,13846,8,0.153
+retry-recheck,execution,flat 10 / sync object fresh plan,base,119626.49,6.708,6.833,12.062,213731,6,0.0
+retry-recheck,execution,flat 10 / sync object fresh plan,hot,112806.246,7.0,7.209,12.166,206665,6,-5.701
+retry-recheck,execution,flat 10 / sync batch fresh plan,base,108422.516,5.605,6.208,13.563,197629,6,0.0
+retry-recheck,execution,flat 10 / sync batch fresh plan,hot,115411.44,5.376,5.521,11.313,211470,6,6.446
+retry-recheck,execution,flat 10 / async batch warm,base,143140.488,4.876,5.396,10.396,263103,6,0.0
+retry-recheck,execution,flat 10 / async batch warm,hot,165722.952,4.27,4.354,8.667,303405,6,15.776
+retry-recheck,execution,tree in list 1x100 / sync object fresh plan,base,34034.811,26.959,27.208,48.521,61533,6,0.0
+retry-recheck,execution,tree in list 1x100 / sync object fresh plan,hot,32238.555,28.167,28.459,50.437,58980,6,-5.278
+retry-recheck,execution,tree in list 1x100 / sync batch fresh plan,base,37767.786,17.75,18.021,66.896,68661,6,0.0
+retry-recheck,execution,tree in list 1x100 / sync batch fresh plan,hot,36484.45,18.146,18.375,71.125,66747,6,-3.398
+retry-recheck,execution,tree in list 1x100 / async batch warm,base,39557.133,17.354,17.646,38.729,72195,6,0.0
+retry-recheck,execution,tree in list 1x100 / async batch warm,hot,43544.712,14.396,15.25,63.751,79206,6,10.081
+retry-recheck,execution,deep narrow 1 / sync object fresh plan,base,305586.41,1.959,2.021,4.625,558218,6,0.0
+retry-recheck,execution,deep narrow 1 / sync object fresh plan,hot,303529.269,1.979,2.062,4.646,552998,6,-0.673
+retry-recheck,execution,deep narrow 1 / sync batch fresh plan,base,240659.534,2.146,2.23,5.354,442000,6,0.0
+retry-recheck,execution,deep narrow 1 / sync batch fresh plan,hot,239002.757,2.166,2.25,5.708,438923,6,-0.688
+retry-recheck,execution,deep narrow 1 / async batch warm,base,404190.812,1.646,1.667,3.479,733049,6,0.0
+retry-recheck,execution,deep narrow 1 / async batch warm,hot,402449.193,1.666,1.667,3.563,728340,6,-0.431
+retry-tree,execution,tree in list 1x100 / sync object fresh plan,base,36034.228,25.208,25.542,45.916,150659,9,0.0
+retry-tree,execution,tree in list 1x100 / sync object fresh plan,hot,35634.992,25.25,25.583,47.25,150518,9,-1.108
+retry-sse,incremental,sync stream,base,5497.396,171.875,175.75,250.417,23109,9,0.0
+retry-sse,incremental,sync stream,hot,5535.735,171.792,173.708,251.708,23300,9,0.697

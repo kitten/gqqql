@@ -85,6 +85,84 @@ started empty. The extra schema and type cache entries and closure
 construction are paid before the first result can use them. The
 warm large-list gains did not justify that default-path cost.
 
+### Deferred handler construction follow-up
+
+The bounded follow-up used the same host and built interpreter at
+`2183ae8`. It tested demand-based construction. A type qualifies
+after at least eight live field positions or eight consumed list
+items. The first qualifying encounter records the type, and the
+second builds a schema-scoped completion closure. The closures cover
+named scalar, enum and object results. The interpreter still
+handles list iteration, abstract types, errors, lazy values and
+cancellation. Narrow requests skip the handler cache. This trial
+keeps the existing field-group collection.
+
+No work transfers into schema construction. The baseline and trial
+schema ESM builds have identical hashes. LLP 0013's timing driver
+measured the schema builder with prepared SDL trees and a duplicate
+baseline, in three 250 ms windows.
+
+| Schema build | Baseline median p50 | Trial median p50 |
+|---|---:|---:|
+| Small execution fixture | 129.71 µs | 130.29 µs |
+| Validation fixture | 260.50 µs | 261.33 µs |
+
+The warm flat 1,000 async batch confirmation gained 13.9%. The old
+eager-on-first-use code gained 17.6% in the same initial screen,
+compared with 13.9% for the deferred trial. On the warm flat 1,000
+async batch profile, sampled allocation rose from 1,140,393 to
+1,165,970 bytes per operation. The compiled `finish` frame was
+present in the sample. The previous trial's allocation reduction
+did not carry over.
+
+In the single-item first-request check, each execution gets a fresh
+schema and document identity. Three processes per variant ran three
+470 ms windows, with only that fixture loaded. Baseline throughput
+was 249,449 ops/s and the deferred trial measured 246,340 ops/s
+(−1.2%). The individual windows overlapped. The new guard avoids
+constructing type handlers on this fixture and removes the large
+first-use penalty measured in the previous trial.
+
+The full execution sweep covered all 34 shapes in four resolver
+modes with both warm and fresh schema and document identities.
+Each engine ran in two independent processes, in baseline, trial,
+trial, baseline order. Each case had three 52 ms windows per
+process. This retains the mix of plans, resolver modes and output
+types from LLP 0013. Runner, subscription, incremental and
+remaining phases and the six direct Node workloads ran in the
+same process order.
+
+The cold tree in list 1 × 100 sync batch row dropped from 35,265 to
+24,447 ops/s (−30.7%) in the full sweep. The two baseline process
+medians were 35,503 and 35,252 ops/s. The trial medians were
+25,359 and 23,535. A smaller three-shape rerun with longer windows
+reduced the batch shortfall to 3.4%. The isolated per-object
+version was 1.1% slower and its windows overlapped. The slower
+batch result therefore depends on the execution mix. The first
+request can still pay for cache enrolment on a wide result, and
+all requests pass through the added completion dispatch. The
+measurements do not isolate which part of the dispatch change
+caused the mixed-workload loss.
+
+Wide Fetch JSON with 1,024 rows improved 8.4%, and ordinary Fetch
+GET and POST stayed within 0.5%. The native Node cases returned
+the same body digests. The full host sweep showed a 3.6% dip on
+scalar SSE. An isolated rerun in three processes per engine gave
+5,497 ops/s for the baseline and 5,536 for the trial, with overlapping
+windows.
+
+Decision after the retry is to keep the existing completion path.
+Deferred construction avoided the large single-item first-use
+penalty and left schema construction unchanged. The warm gain
+came with a repeatable cold batch loss in the mixed suite. The
+[benchmark matrix](interpreter-final-matrix.csv) records the
+`retry-` measurements, with tail latency and sample counts. The
+bounded prototype is available locally at `032e28f` on
+`@kitten/experiment/hot-completion`. The same branch supplies the
+execution and schema timing drivers. Set
+`GQQQL_INTERP_COLD_SCHEMA=1` for the first-use measurement or pass
+`schema` to the driver to repeat the schema-build comparison.
+
 ## Singleton decision
 
 Keep the breadth queue. The adaptive slot sped up deep narrow 18 by
