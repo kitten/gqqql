@@ -124,3 +124,83 @@ branches, each with a 128-item literal list.
 | Shim operation separation, argument-heavy | 4,182 (3,730–4,261) | 157,125 (152,810–158,419) |
 | Shim spread collection, small | 211,655 (205,004–214,237) | 1,407,773 (1,363,033–1,434,135) |
 | Shim spread collection, argument-heavy | 4,204 (4,077–4,362) | 236,209 (222,573–242,627) |
+
+## Integrated mixed sweep
+
+The [matrix](subsystem-trials-matrix.csv) includes the 572-case screen
+and 49-case confirmation. The integrated runtime is `ce50598`, against
+the shared `9f26c1d` build. The screen ran three 65 ms windows per
+build. The confirmation ran six 230 ms windows per build with the order
+reversed. Of the rows with disjoint ranges and a change of at least 3%,
+18 increased and one decreased. The decrease was the unchanged
+GraphQL.js 17 wide validation reference.
+
+| Workload | Baseline ops/s (range) | Integrated ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Flat 1 direct pipeline | 83,413 (79,903–86,839) | 109,704 (90,842–112,282) | +31.5% |
+| Flat 1,000 direct pipeline | 1,772 (1,768–1,810) | 1,863 (1,827–1,890) | +5.1% |
+| Deep narrow 18 direct pipeline | 14,967 (14,902–15,313) | 17,779 (17,743–18,480) | +18.8% |
+| Catalog 72×48 direct pipeline | 302 (288–309) | 325 (317–328) | +7.4% |
+| Flat 10,000 sync per-object execution | 199 (193–202) | 215 (209–217) | +8.2% |
+| Flat 1,000 default-property execution | 4,428 (4,351–4,493) | 4,926 (4,608–5,106) | +11.2% |
+| Overlapping fragments validation | 10,557 (10,156–10,985) | 12,614 (11,904–13,142) | +19.5% |
+| Object stream, consume stages | 14,051 (13,799–14,280) | 15,482 (14,380–15,637) | +10.2% |
+| Subscription, 128 events | 5,662 (5,400–5,812) | 6,342 (6,254–6,527) | +12.0% |
+| Null propagation with pending sibling columns | 1,462 (1,328–1,471) | 1,770 (1,692–1,841) | +21.1% |
+
+The original `a7fffca` baseline also ran an 18-case confirmation
+in the same checkout and reversed build order with six 230 ms windows.
+Fifteen cases increased with disjoint ranges and a median difference
+of at least 3%. The remaining three had overlapping ranges.
+
+| Workload | Original ops/s (range) | Integrated ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Overlapping fragments validation | 11,795 (11,528–12,064) | 12,678 (12,259–12,824) | +7.5% |
+| Flat 1 pipeline | 91,281 (89,420–91,730) | 118,041 (114,637–119,536) | +29.3% |
+| Deep narrow pipeline | 16,079 (14,826–16,519) | 19,637 (18,039–20,052) | +22.1% |
+| Catalog 72×48 pipeline | 321 (314–326) | 340 (336–344) | +5.9% |
+
+## Final direct pipeline stages
+
+These are medians of three 190 ms windows with the stage probes enabled.
+Three separate windows with the probes disabled measure the total with
+the loader wrappers still installed. The completion probe covers generic
+completion and the primitive coercion and result write. Other execution
+includes planning, argument preparation, resolver dispatch and queue
+work. Values are microseconds per operation.
+
+| Fixture | Parse | Validate | Variables | Other execution | Completion | Serialize | Total with probes | Total with probes off |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Flat 1 | 0.34 | 3.77 | 0.05 | 3.36 | 0.50 | 0.51 | 8.80 | 8.23 |
+| Flat 1,000 | 0.48 | 3.99 | 0.08 | 359.94 | 149.58 | 124.64 | 639.26 | 545.87 |
+| Deep narrow 18 | 3.12 | 14.19 | 0.07 | 28.32 | 3.32 | 2.67 | 52.68 | 50.55 |
+| Few resolvers | 2.66 | 15.29 | 0.44 | 12.24 | 3.23 | 2.33 | 36.88 | 34.88 |
+| Nested arrays | 3.11 | 17.75 | 0.50 | 300.23 | 127.13 | 86.86 | 534.44 | 479.42 |
+| Catalog 12×24 | 5.70 | 26.39 | 1.87 | 134.24 | 131.75 | 64.00 | 366.95 | 316.79 |
+| Catalog 72×48 | 25.97 | 112.58 | 3.01 | 1,488.77 | 1,453.05 | 779.24 | 3,904.65 | 3,311.55 |
+| Catalog 192×1 | 67.91 | 249.51 | 1.32 | 650.46 | 180.38 | 75.11 | 1,216.53 | 1,169.43 |
+
+Validation and other execution account for 42.8% and 38.2% of measured
+flat 1 time. Other execution, completion and serialization account
+for 56.3%, 23.4% and 19.5% on flat 1,000 and 38.1%, 37.2% and 20.0%
+on catalog 72×48. Shares use the instrumented totals.
+
+## Final direct reference comparison
+
+The same build measured the ordinary resolver contract against
+GraphQL.js 17. Each cell is median operations per second over
+three 200 ms windows. Both complete pipelines include validation
+and serialization. The final two columns isolate parsing.
+
+| Workload | gqqql pipeline | GraphQL.js 17 pipeline | gqqql parse | graphql.web parse |
+|---|---:|---:|---:|---:|
+| Flat 1 | 116,601 | 16,571 | 3,156,360 | 5,138,661 |
+| Flat 1,000 | 1,923 | 2,409 | 3,132,929 | 5,131,169 |
+| Deep narrow 18 | 19,338 | 7,437 | 270,864 | 409,639 |
+| Few resolvers | 27,675 | 9,066 | 387,264 | 413,309 |
+| Nested arrays | 2,111 | 2,619 | 324,970 | 354,843 |
+| Catalog 12×24 | 3,311 | 2,319 | 164,698 | 193,566 |
+| Catalog 72×48 | 326 | 265 | 35,609 | 41,359 |
+| Catalog 192×1 | 839 | 535 | 13,684 | 15,498 |
+
+[Benchmark commands and instrumentation](../../llp/0013-benchmark-harness.guide.md#direct-graphql-pipeline).
