@@ -20,7 +20,7 @@
     "test:spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --project spec-examples"
   },
   "devDependencies": {
-    "@0no-co/graphql-tla": "0.1.0",
+    "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801",
     "@rollup/plugin-typescript": "12.3.1",
     "@types/node": "^22.0.0",
     "rollup": "4.59.0",

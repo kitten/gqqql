@@ -8,7 +8,7 @@
     "specs": "node specs.mjs"
   },
   "devDependencies": {
-    "@0no-co/graphql-tla": "0.1.0",
+    "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801",
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
