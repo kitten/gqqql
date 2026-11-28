@@ -36,6 +36,7 @@ export const mercuriusWorkloads = {
   },
   miss: { query: wide, data: { users }, miss: true },
   'wide-arguments': argumentWorkload(64, true),
+  'mixed-192': argumentWorkload(192, true),
   'literal-arguments': argumentWorkload(64, false),
 };
 export const mercuriusHeaders = {
