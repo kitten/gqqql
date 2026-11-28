@@ -107,7 +107,7 @@ export const specifiedRules = Object.freeze(Object.fromEntries(
   Object.entries(registrations).map(([name, { rule }]) => [name, rule]),
 )) as Readonly<Record<keyof typeof registrations, ValidationRule>>;
 
-function schedule(routes: readonly RuleRoute[]) {
+function schedule(routes: readonly RuleRoute[], useMergeGate: boolean) {
   const enter: number[][] = [];
   const leave: number[][] = [];
   for (const kind of Object.values(Kind)) {
@@ -115,24 +115,29 @@ function schedule(routes: readonly RuleRoute[]) {
     leave[kind] = [];
   }
   for (let index = 0; index < routes.length; index++) {
-    for (const kind of routes[index].enter ?? EMPTY) enter[kind].push(index);
-    for (const kind of routes[index].leave ?? EMPTY) leave[kind].push(index);
+    const route = routes[index];
+    if (useMergeGate || route !== registrations.fieldSelectionMerging) {
+      for (const kind of route.enter ?? EMPTY) enter[kind].push(index);
+    }
+    for (const kind of route.leave ?? EMPTY) leave[kind].push(index);
   }
-  return { enter, leave, rules: routes.map(route => route.scheduledRule ?? route.rule) };
+  return { enter, leave, rules: routes.map(route => useMergeGate ? route.scheduledRule ?? route.rule : route.rule) };
 }
 
 const standardRoutes = Object.values(registrations);
-const standardSchedule = schedule(standardRoutes);
-const incrementalSchedule = schedule([...standardRoutes, entering(incrementalDelivery, Kind.Operation, Kind.Directive)]);
+const incrementalRoutes = [...standardRoutes, entering(incrementalDelivery, Kind.Operation, Kind.Directive)];
+const standardSchedule = schedule(standardRoutes, false);
+const incrementalSchedule = schedule(incrementalRoutes, false);
+const standardMergeGate = schedule(standardRoutes, true);
+const incrementalMergeGate = schedule(incrementalRoutes, true);
 
 export function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[] {
   const maxErrors = options?.maxErrors ?? Infinity;
   if (maxErrors !== Infinity && (!Number.isSafeInteger(maxErrors) || maxErrors < 0)) {
     throw new RangeError('maxErrors must be a non-negative integer.');
   }
-  const defaults = options?.incremental ? incrementalSchedule : standardSchedule;
-  const rules = options?.rules ?? defaults.rules;
-  if (!maxErrors || !rules.length) return EMPTY;
+  const customRules = options?.rules;
+  if (!maxErrors || customRules?.length === 0) return EMPTY;
 
   const errors: ErrorRecord[] = [];
   const limit = {};
@@ -141,10 +146,14 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     errors.push(Object.freeze({ message, ...(coordinate === undefined ? {} : { coordinate }) }));
     if (errors.length >= maxErrors) throw limit;
   });
+  const defaults = options?.incremental
+    ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
+    : (context.fragments.size ? standardSchedule : standardMergeGate);
+  const rules = customRules ?? defaults.rules;
   try {
     const rulesInOrder = rules.map(rule => rule(context));
     const references = recordReferences(context);
-    if (options?.rules) {
+    if (customRules) {
       if (references) rulesInOrder.unshift(references);
       visit(document, compose(enter, ...rulesInOrder, leave));
     } else {
