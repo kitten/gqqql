@@ -225,6 +225,16 @@ metadata without adopting a second signature. Property-only resolution
 already skips the field view entirely.
 [View construction measurements](../docs/support/direct-pipeline-performance.md#resolver-view-construction).
 
+## Extent of breadth in execution
+
+| Stage | Current grouping | Per-position work |
+|---|---|---|
+| Argument preparation | The engine caches the coerced arguments and errors by field plan. All live parents in a group receive the same arguments. Variable coercion and the argument-plan cache are shared. | Stream items and deferred work can run in separate engines. A streamed item gets its arguments through the request coercer. |
+| Resolver scheduling | The queue dispatches the minimum ready depth. Within that wave it visits selection scopes and concrete types in insertion order, then resolves each field across live parents. Batch resolvers run once per field group. | Per-object thenables have individual settlement tickets. Ready callbacks request a shared drain in a microtask. A slow unrelated position need not settle first. |
+| Completion | Field dispatch supplies a column of positions and parents. Resolved objects enter the breadth queue for their child fields. | Generic completion handles each result, list entry, leaf coercion and abstract lookup. Application abstract resolvers receive one stable position per call. |
+| Null propagation and errors | A failure updates its nullable boundary immediately and the engine scans active tickets and signal scopes for dead work. | Error order and paths follow individual failures. Work observes ancestor nulling, including stream cursors and later resolver calls. |
+| Queue grouping | Matching depth, selection scope and concrete type share one work group, including equal scope identities reached through different paths. Consecutive enqueues can reuse the last pending group. | Each target carries its own response parent and output object. Equal-looking selections with distinct scope identities and different depths use separate groups. |
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require

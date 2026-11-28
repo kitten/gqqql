@@ -128,8 +128,11 @@ Spec §5.3.2 compares fields grouped by response key, including those
 introduced by spreads and by merging child selections. If every selection
 set contains only fields with distinct response keys, there is no pair
 to compare anywhere in the document. The default walk checks this at
-selection-set entry. A spread or a repeated response key stops the scan
-and enables the full merger at its usual document-exit position.
+selection-set entry in documents without named fragments. An inline
+fragment, a spread or a repeated response key stops the scan and enables
+the full merger at its usual document-exit position. Documents with
+named fragments use the original schedule because the additional gate
+repeatedly lowered median throughput on overlapping fragments.
 Standalone and configured rules continue to read the executable document
 at exit, when preceding custom hooks have run.
 

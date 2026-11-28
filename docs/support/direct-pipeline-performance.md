@@ -304,6 +304,18 @@ The standalone merge case used the existing rule implementation.
 | Catalog 192×1 pipeline | 814 (800–832) | 817 (785–834) | +0.5% |
 | Catalog 72×48 pipeline | 325 (310–331) | 324 (308–333) | −0.3% |
 
+Overlapping fragments measured −4.0% in the combined rerun and −5.8%
+when both variants used the same checkout. A refined schedule kept
+the existing merger dispatch on documents with named fragments.
+Six 260 ms windows per build used reversed order.
+
+| Workload | Baseline ops/s (range) | Refined ops/s (range) | Median change |
+|---|---:|---:|---:|
+| Wide validation | 36,920 (33,686–38,985) | 42,955 (42,319–44,384) | +16.3% |
+| Deep validation | 29,315 (26,857–29,726) | 34,632 (34,017–35,182) | +18.1% |
+| Overlapping fragments validation | 11,820 (11,111–11,997) | 11,966 (11,683–12,105) | +1.2% |
+| Deep narrow 18 pipeline | 15,689 (14,833–16,159) | 16,869 (15,022–17,159) | +7.5% |
+
 [LLP 0008](../../llp/0008-validation.guide.md#field-merging-eligibility-in-the-default-walk).
 
 ### Breadth queue group reuse
