@@ -483,9 +483,9 @@ the note before the corresponding plan LLP.
 - R10.3 Every property is caught by at least one mutant (graphql-tla rule).
 - R10.4 Generated TLA+ files are committed and never hand-edited.
 
-### R11. Trusted documents and document identity (LLP 0015, later)
+### R11. Trusted documents and document identity (LLP 0015)
 
-A future, optional slot. Nothing in R1–R10 depends on it.
+An optional slot. Nothing in R1–R10 depends on it.
 
 - R11.1 Trusted documents (persisted or allowlisted operations) are an
   opt-in slot, like graphql-jit in envelop/yoga, never on the default path.
@@ -500,7 +500,11 @@ A future, optional slot. Nothing in R1–R10 depends on it.
   Skipping on trust alone is rejected.
 - R11.4 Default caches key on the `Document` object and never compute an
   identity. Identity-keyed caches exist only inside the slot.
-- R11.5 The slot lives in the runner and other hosts. A
+- R11.5 The runner exposes the slot through `createRunner({ trustedDocuments })`.
+  Configured runners accept only registered `documentId` values and reject
+  query text and unknown IDs. Registrations with `sha256:` IDs verify the
+  exact UTF-8 source before serving. Omitting the option preserves ordinary
+  request handling. Other hosts can implement their own slot. A
   `@gqqql/trusted-documents` package is added only if hosts need shared
   registration logic.
 
@@ -573,7 +577,7 @@ Durable strategy: LLP 0005. Summary:
   claiming a gain or choosing between designs. A dedicated benchmark runner
   comes later.
 
-### Opt-in performance slots (later)
+### Opt-in performance slots
 
 Some performance features are slots the user opts into, never defaults:
 
@@ -582,9 +586,9 @@ Some performance features are slots the user opts into, never defaults:
   documents skip per-request parsing and validation; caches inside the slot
   may key on an AST-derived hash. There is no normalised print.
 
-Both are later goals. The setup plan and the plans for the parser,
-validation and execution must not depend on either. Their benchmarks
-compare runs with the slot off and on.
+The setup plan and the plans for the parser, validation and execution
+do not depend on either slot. Their benchmarks compare runs with the
+slot off and on.
 
 ## Non-goals
 
@@ -633,8 +637,8 @@ The LLP map is `packages/README.md`. Order:
 3. 0016 gqqql runner (deferred; starts once 0009's execution and response
    helpers work).
 4. 0011 graphql-js shim (compatibility layer, after the runner).
-5. Deferred: 0014 optional JIT; 0015 trusted documents and document identity
-   (later goal; nothing earlier depends on it).
+5. 0015 trusted documents and document identity. 0014 optional JIT remains
+   deferred.
 
 Alongside: 0012 TLA+ verification runs with each of 0006–0010, and 0013
 benchmark harness starts with 0006.

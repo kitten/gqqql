@@ -67,8 +67,7 @@ recorded under "Decisions" below.
 
 ## Runner admission policy
 
-Kitt decided this policy on a 15-minute timeout. Phil still needs to confirm
-it. The runner option is `trustedDocuments?: ReadonlyMap<string, string>`,
+The runner option is `trustedDocuments?: ReadonlyMap<string, string>`,
 mapping host-supplied identifiers to exact GraphQL source. It is off by
 default. An opted-in runner accepts one registered `documentId` and rejects
 query text and unknown IDs. Text remains required for ordinary runners.

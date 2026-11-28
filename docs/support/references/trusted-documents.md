@@ -1,8 +1,9 @@
 # Trusted documents, persisted documents and document identity
 
-Snapshot 2026-11-27. Governs: LLP 0015 (deferred). Role for gqqql: a later,
-opt-in performance slot, like graphql-jit in envelop/yoga. Nothing in the
-setup or early plans depends on it.
+Reference snapshot 2026-11-27. The
+[runner admission policy](../../../llp/0015-trusted-documents.guide.md#runner-admission-policy)
+records gqqql's opt-in design. Nothing in the setup or early plans depends
+on it.
 
 ## Maintainer's note (as relayed)
 
@@ -113,7 +114,7 @@ At `graphql-hive/graphql-yoga@d450b6e`:
   operations swap the parse result (`setParsedDocument`) and optionally skip
   validation.
 
-## What gqqql needs (later)
+## How gqqql uses these references
 
 - An opt-in slot, never on the default path. gqqql's phase functions must
   already accept a pre-parsed, pre-validated document and a precomputed plan
