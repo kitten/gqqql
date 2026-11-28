@@ -13,7 +13,7 @@ const [typename, schemaField, typeField] = metaFields.map(
 export function getField(schema: Schema, type: OutputType | undefined, name: string): Field | undefined {
   if (!isCompositeType(type)) return undefined;
   if (name === '__typename') return typename;
-  if (type === rootType(schema, 'query')) {
+  if ((name === '__schema' || name === '__type') && type === rootType(schema, 'query')) {
     if (name === '__schema') return schemaField;
     if (name === '__type') return typeField;
   }
@@ -28,11 +28,16 @@ export interface SchemaPointer {
   leave(): OutputType | undefined;
 }
 
+const cursorTypes = new WeakMap<Schema, WeakMap<Field, OutputType | undefined>>();
+
 export function createSchemaPointer(
   schema: Schema,
   root: OperationKind | string | { readonly typeCondition: string },
 ): SchemaPointer {
   const stack: (OutputType | undefined)[] = [];
+  let types = cursorTypes.get(schema);
+  if (!types) cursorTypes.set(schema, types = new WeakMap());
+  const transitions = types;
   const condition = (name: string) => {
     const type = schema.types.get(name);
     return isCompositeType(type) ? type : undefined;
@@ -45,7 +50,13 @@ export function createSchemaPointer(
     selectField(name) {
       const field = getField(schema, current, name);
       stack.push(current);
-      current = field && outputType(schema, field.type);
+      if (field) {
+        current = transitions.get(field);
+        if (current === undefined && !transitions.has(field)) {
+          current = outputType(schema, field.type);
+          transitions.set(field, current);
+        }
+      } else current = undefined;
       return field;
     },
     selectCondition(name) {

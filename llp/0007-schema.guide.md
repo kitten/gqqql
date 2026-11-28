@@ -53,8 +53,11 @@ Inputs: graphql-query-rs's schema model and `SchemaReference`
 A stateful pointer created from a root operation type or fragment type
 condition, with `selectField`, `selectCondition`, `leave` and `current`,
 keeping a stack of output types, after graphql-query-rs's `SchemaReference`.
-Validation and execution planning use it; there is no shared type-info object
-that every rule queries.
+The validator shares one cursor's current output type and field with its
+rules. Cursor stacks are local to a traversal. The immutable schema's
+resolved field transitions are reused across traversals, and normal field
+lookup checks the query root only for schema meta-fields. Execution applies
+the same lookup discipline when compiling concrete selections (LLP 0009).
 
 ## SDL parsing
 
