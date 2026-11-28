@@ -83,6 +83,15 @@ execution. Treat scalar registries as immutable while reusing a plan.
   Unsubscribe aborts in-flight events and closes an unexhausted iterator.
   Tie-breaker for source order: correctness.
 
+A response position carries its output container and slot. The slot may
+differ from the reported key, as with a streamed item. Completion and null
+propagation write through the same position without installing a setter
+closure. Per-object metadata retains an enumerable signal accessor. Resolver
+views share the accessor function and allocate index arrays when signal
+tracking needs them. Synchronous values proceed to completion without
+creating promise settlement callbacks.
+[Interpreted hotspot measurements](../docs/support/interpreted-hotspots.md)
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require

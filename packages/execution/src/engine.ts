@@ -11,6 +11,11 @@ import {
   type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
+const singleSignal: PropertyDescriptor = {
+  enumerable: true, configurable: true,
+  get(this: ResolverField) { return this.signalAt(0); },
+};
+
 type Data = Record<string, unknown>;
 type Key = string | number;
 interface Position {
@@ -342,10 +347,45 @@ export class Engine<Context> {
       return;
     }
 
+    this.resolvePerObject(field, positions, parents, args.value);
+  }
+
+  private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position, owned: SignalScope[]): ResolverField {
+    let batch: AbortSignal | undefined;
+    let signal: AbortSignal | undefined;
+    let otherSignals: Map<number, AbortSignal> | undefined;
+    const view = plan.mergedNodes ? { ...plan, args, variables: this.variables } : {
+      name: plan.name, responseKey: plan.responseKey, definition: plan.definition, parentType: plan.parentType,
+      coordinate: plan.coordinate, nullable: plan.nullable, node: plan.node, children: plan.children,
+      args, variables: this.variables,
+    };
+    Object.defineProperty(view, 'signal', singleSignal);
+    return Object.assign(view, {
+      path: (index = 0) => {
+        const selected = index === 0 ? position : [position][index];
+        if (!selected) throw new RangeError('Invalid resolver batch index.');
+        return this.responsePath(selected);
+      },
+      signalAt: (index: number) => {
+        if (index === -1) return batch ??= this.signalFor([position], owned);
+        if (index === 0) return signal ??= this.signalFor([position], owned);
+        const selected = [position][index];
+        if (!selected) throw new RangeError('Invalid resolver batch index.');
+        const signals = otherSignals ??= new Map();
+        let result = signals.get(index);
+        if (!result) signals.set(index, result = this.signalFor([selected], owned));
+        return result;
+      },
+    }) as ResolverField;
+  }
+
+  private resolvePerObject(
+    field: FieldPlan, positions: readonly Position[], parents: readonly unknown[], valueArgs: Arguments,
+  ): void {
+    const coordinates = field.coordinate;
     const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty ? this.options.fallbackResolver : undefined);
-    const valueArgs = args.value;
     for (let i = 0; i < positions.length; i++) {
       const position = positions[i];
       if (!isAlive(position)) continue;
@@ -355,19 +395,24 @@ export class Engine<Context> {
         let value: unknown;
         if (resolve) {
           signals = [];
-          value = resolve(parent, valueArgs, this.context, this.resolverField(field, valueArgs, [position], signals));
+          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position, signals));
         } else if (useProperty) {
           const property = readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
             signals = [];
-            value = property.call(parent, valueArgs, this.context, this.resolverField(field, valueArgs, [position], signals));
+            value = property.call(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position, signals));
           } else {
             value = property;
           }
         } else {
           value = this.metaField(field, parent, valueArgs);
         }
-        this.settle(value, [position], value => {
+        if (!pending(value)) {
+          if (signals) this.releaseSignals(signals);
+          this.complete(field.definition.type, position, value, field, valueArgs);
+          continue;
+        }
+        this.settlePending(value, [position], value => {
           if (signals) this.releaseSignals(signals);
           this.complete(field.definition.type, position, value, field, valueArgs);
         }, cause => {
@@ -517,6 +562,12 @@ export class Engine<Context> {
       success(value);
       return;
     }
+    this.settlePending(value, positions, success, failure);
+  }
+
+  private settlePending<T>(
+    value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+  ): void {
     const ticket = { positions };
     this.active.add(ticket);
     Promise.resolve(value).then(

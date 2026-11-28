@@ -59,7 +59,11 @@ it('reads a default property once and passes metadata to a returned method', () 
       return function(this: { id: string }, args: Readonly<Record<string, unknown>>, actual: unknown, field: ResolverField) {
         expect(actual).toBe(context);
         expect(field.path()).toEqual(['items', 0, 'label']);
+        expect(() => field.path(1)).toThrow(RangeError);
+        expect(Object.getOwnPropertyDescriptor(field, 'signal')).toMatchObject({ enumerable: true, configurable: true });
         expect(field.signal).toBe(field.signalAt(0));
+        expect(field.signalAt(-1)).toBe(field.signalAt(-1));
+        expect(field.signalAt(-1)).not.toBe(field.signal);
         return String(args.prefix) + this.id;
       };
     },
