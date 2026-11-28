@@ -97,6 +97,52 @@ test('keeps fragment locals separate across aliases and cached shim executions',
   }
 });
 
+test('builds stable resolver info for multiple roots, arguments and nested fields', () => {
+  const schema = buildSchema('type Query { entry(id: ID!): Entry! count(n: Int!): Int! } type Entry { id: ID! }');
+  const query = schema.getQueryType()!;
+  const entryType = schema.getType('Entry') as GraphQLObjectType;
+  const document = parse('query View($id: ID!, $count: Int!) { item: entry(id: $id) { id } first: count(n: $count) second: count(n: 2) }');
+  const infos = new Map<string | number, GraphQLResolveInfo>();
+  let reads = 0;
+  const variableValues = { get id() { reads++; return 7; }, count: 1 };
+  query.getFields().entry.resolve = (_source, { id }, _context, info) => {
+    infos.set(info.path.key, info);
+    return { id };
+  };
+  query.getFields().count.resolve = (_source, { n }, _context, info) => {
+    infos.set(info.path.key, info);
+    return n;
+  };
+  entryType.getFields().id.resolve = (source, _args, _context, info) => {
+    infos.set(info.path.key, info);
+    return source.id;
+  };
+  expect(executeSync({ schema, document, variableValues })).toEqual({
+    data: { item: { id: '7' }, first: 1, second: 2 },
+  });
+  expect(reads).toBe(1);
+  const item = infos.get('item')!;
+  const child = infos.get('id')!;
+  const first = infos.get('first')!;
+  const second = infos.get('second')!;
+  expect(item.operation).toBe(document.definitions[0]);
+  expect(first.operation).toBe(item.operation);
+  expect(child.path.prev).toBe(item.path);
+  expect(child.parentType).toBe(entryType);
+  expect(item.returnType).toBe(query.getFields().entry.type);
+  expect(first.fieldNodes[0].alias?.value).toBe('first');
+  expect(second.fieldNodes[0].alias?.value).toBe('second');
+  for (const info of [item, first, second, child]) {
+    expect(Object.getOwnPropertyDescriptor(info, 'fieldNodes')?.value).toBe(info.fieldNodes);
+    expect(Object.getOwnPropertyDescriptor(info, 'path')?.value).toBe(info.path);
+    expect(Object.getOwnPropertyDescriptor(info, 'variableValues')?.value).toBe(item.variableValues);
+  }
+  expect(reads).toBe(1);
+  expect(item.variableValues.coerced).toEqual({ id: '7', count: 1 });
+  expect(first.variableValues.sources.id.value).toBe(7);
+  expect(reads).toBe(2);
+});
+
 test('serializes well-formed text at the shim boundary and keeps native scalar checks', () => {
   for (const scalar of [GraphQLString, GraphQLID]) {
     expect(scalar.serialize('hello 🚀')).toBe('hello 🚀');
@@ -335,7 +381,7 @@ test('checks streamed object types as items are pulled', async () => {
   await result.subsequentResults.return();
 });
 
-test('resolves through wrappers with lazy field info and original request context', () => {
+test('resolves through wrappers with retained field info and original request context', () => {
   const schema = buildSchema('type Query { label(id: ID!): String! }');
   const query = schema.getQueryType()!;
   const definition = query.getFields().label;

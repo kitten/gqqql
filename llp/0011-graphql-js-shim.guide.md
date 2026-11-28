@@ -92,8 +92,8 @@ Compile the set of routing coordinates once per schema and native document.
 For a single operation with concrete, unambiguous selections, also compile
 a response-key tree with the parent typename at each field. Aliases select
 the edge by response key and numeric list indices keep their own typeless
-path nodes. Build a request-local linked path only when a resolver reads
-`info.path`. For fragments, abstract types, merged selections and staged
+path nodes. Build a request-local linked path when a callback needs a
+resolver-info object. For fragments, abstract types, merged selections and staged
 delivery, record concrete ancestors during execution. Those documents
 still use the plain resolver table.
 
@@ -152,7 +152,7 @@ keeps unrelated schema fields out of the cached request path.
 
 #### Resolver-info construction trial
 
-Keep the captured path reader with the shared getter descriptors.
+An earlier version kept the captured path reader with the shared getter descriptors.
 Storing the parent, path and path scope directly in the sidecar removed
 one closure but reduced packed hello from 54,506 (54,320–54,691)
 to 53,942 (53,936–53,949) req/s. The wide control measured 5,966
@@ -162,11 +162,11 @@ short runs per build.
 The receiver-based literal-accessor trial cut standalone construction
 from about 1.04 to 0.54 microseconds. Packed hello moved from 54,256
 to 54,810 req/s and cached wide with variables moved from 5,916 to
-5,867 req/s. Keep the shared own-property accessors for the mixed
-workloads.
+5,867 req/s. Those measurements kept the shared own-property accessors
+at the time.
 
 Use one request-local adapter with shared methods for resolver
-dispatch, path construction and lazy metadata reads. Each info object
+dispatch, path construction and metadata reads. Each info object
 retains its own field and path scope. The async helpers remain one
 detachable callback per request. Arguments remain fresh mutable
 objects for user callbacks. Input conversion still translates enum
@@ -178,15 +178,28 @@ wide with variables from 5,910 to 5,960 req/s. Unchanged wide
 ranges overlapped at 6,004 and 5,982 req/s. The final adapter
 also calls finish and path reset as shared methods.
 
-#### Isolated scalar root info
+#### Resolver info with data properties
+
+Use one constructor for resolver info on root and nested fields,
+including object results, merged selections, and fields with arguments
+and variables. Give each invocation a fresh field-node array and its own
+stable response position. Reuse the public operation, request fragment map and
+variable metadata across callbacks in the same execution. Variable
+metadata is a data property on the info object. Materialize its source
+and coerced maps on the first read of either map, so unused metadata
+does not reread host variables or adapt their values. Keep argument
+conversion and native signal ownership at the dispatch boundary.
+Correctness decides the lifetime of each value.
+
+#### Isolated scalar root dispatch
 
 For a parser-owned query with one unconditional scalar root field,
 no variable or argument definitions, and no request abort signal,
 the shim binds the selected hook to the existing native plain-resolver
 entry. The plan supplies the known public operation and field view.
-Each call builds ordinary enumerable info properties, a fresh response
-path, a field-node array, argument and fragment maps, and empty variable
-metadata maps. Core execution still owns completion, error mapping and
+The shared info constructor receives a fresh response path, field-node
+array, fragment map and empty variable metadata maps. Core execution
+still owns completion, error mapping and
 serialization inputs. The shim reads the public field definition and
 resolver at entry so a replacement between requests takes effect.
 
@@ -196,9 +209,10 @@ Create it on first use and retain it for that invocation. Requests
 with an external signal use the existing position-bound metadata path.
 Default source methods still receive ordinary shim metadata and their
 original receiver. Preserve request-local async helpers, context and
-error paths. Correctness decides eligibility. The separate native
-request shape keeps the ordinary resolver dispatch layout for wider
-operations. See [the packed measurements](0013-benchmark-harness.guide.md#closing-the-packed-hello-gap).
+error paths. Correctness decides eligibility. Performance decides to
+keep this dispatch path. It makes the existing native scalar entry
+available without constructing a native resolver view. See
+[the generalized resolver-info trials](0013-benchmark-harness.guide.md#generalizing-resolver-info).
 
 ### Variable and argument adaptation
 

@@ -1573,3 +1573,46 @@ during the same cached hello, while keeping its hook binding and
 fresh args map. It measured 58,989 and 60,455 req/s, with identical
 authored result bytes for this resolver. The implementation used in
 the main comparison supplies the complete resolver-info contract.
+
+## Generalizing resolver info
+
+The packed Mercurius and direct execution suites share a three-root
+dashboard request. It combines a scalar, an aliased object with two
+properties and a variable-driven short list. Both suites check its
+authored response bytes. Run packed cases with
+`mercurius-bench.mjs measure <mode> <workload>` from the packed
+fixture and the in-process controls with
+`pnpm --filter ./bench run bench:measure mercurius-execute <report> multi-root`.
+
+### Earlier accessor rewrite
+
+Reprofile the earlier literal-accessor trial and its original baseline
+on the wide packed request. In separate workers with three seconds of
+warmup and six seconds of profiling, the baseline with shared getter
+descriptors measured 6,645 req/s and the literal-accessor build 5,919.
+Garbage collection rose from 3.80 to 18.61 active µs per request. Total
+active CPU rose from 150.95 to 169.08 µs per request. Resolver-info
+construction rose from 0.29 to 0.58 µs in the HTTP profile. The largest
+observed difference was GC, consistent with allocating accessor
+functions per invocation. Isolated constructor timing had missed
+that cost.
+
+### Dispatch and data-property trials
+
+In the serial short screen, the run-64 baseline measured 57,781
+(57,435–58,128) req/s on hello. A shared data-property constructor
+that selected operation metadata during construction measured 57,251
+(56,229–58,272). Mixed-192 improved from 1,434 (1,431–1,438) to
+1,853 (1,846–1,860) req/s. The variant that passes prepared metadata
+into the shared constructor measured 59,899 (59,765–60,032) on hello.
+
+The removal trial sent the isolated scalar root through the ordinary
+resolver table with the same data properties. It measured 54,437
+(53,061–55,813) req/s on hello and 35,341 (35,072–35,611) on
+multi-root. Keeping the native plain dispatch measured 35,592
+(35,269–35,915) on multi-root. The packed CJS in-process hello went
+from 0.169 µs with the plain dispatch to 0.555 µs with the ordinary
+dispatch. The ordinary path must construct a native resolver view
+and run regular field completion. Keep the native plain dispatch
+under the LLP 0011 eligibility conditions. Both dispatch paths
+construct the same resolver-info shape.
