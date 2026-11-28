@@ -218,3 +218,7 @@ type and repository checks, 222 spec cases, strict kit and trusted runner
 verification, full TLA+ models, and the benchmark suite. The packed
 baseline and shim consumers passed, including the new wrapped-profile
 probe in both module formats, and the Node and WebSocket entry probes.
+
+
+The later [wide-pipeline profile comparison](0013-benchmark-harness.guide.md#wide-pipeline-feature-controls)
+pairs all eight runtime states with the implementation from this milestone.

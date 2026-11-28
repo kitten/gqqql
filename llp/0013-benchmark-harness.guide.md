@@ -238,6 +238,30 @@ actual fragment-argument pipelines, and staged-delivery workloads.
 `GQQQL_PROFILE_BASELINE` remains available for the pre-profile API
 comparison in LLP 0017.
 
+#### Wide-pipeline feature controls
+
+The paired workload matrix covers all eight feature combinations and
+actual fragment-argument and staged-delivery workloads.
+
+## Serial head-to-head
+
+Apple M3 Ultra, arm64 Darwin 27.0.0, Node 22.23.5, pinned GraphQL.js
+17.1.0 and built ESM gqqql at `06173ce`. The callbacks use the standard
+resolver registration. Three serial processes each recorded three
+interleaved 300 ms laps. Results are median ops/s with minimum and maximum
+in parentheses.
+
+| Pipeline | gqqql ops/s | GraphQL.js 17 ops/s | gqqql lead |
+|---|---:|---:|---:|
+| flat 1 | 120,304 (104,926–123,775) | 16,766 (15,305–17,550) | +617.6% |
+| flat 1000 | 2,563 (2,537–2,582) | 2,428 (2,329–2,493) | +5.6% |
+| deep narrow 18 | 20,577 (20,522–20,756) | 7,566 (7,018–7,758) | +172.0% |
+| few resolvers | 29,815 (27,072–30,099) | 9,075 (8,435–9,562) | +228.6% |
+| nested arrays | 2,862 (2,777–2,907) | 2,654 (2,545–2,724) | +7.9% |
+| catalog 12x24 | 4,465 (3,992–4,524) | 2,370 (2,306–2,417) | +88.3% |
+| catalog 72x48 | 475 (453–484) | 284 (278–296) | +67.0% |
+| catalog 192x1 | 902 (753–919) | 551 (530–564) | +63.8% |
+
 ## LLP 0016 Fetch runner
 
 [The Fetch benchmark](../bench/runner.bench.ts) compares `createRunner` with

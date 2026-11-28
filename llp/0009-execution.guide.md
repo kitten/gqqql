@@ -249,6 +249,33 @@ breadth queue. Null propagation and error paths remain per position.
 Performance decided these changes. The [paired pipeline sweep](0013-benchmark-harness.guide.md#wide-response-pipeline-sweep)
 records the comparison and feature controls.
 
+### Wide-pipeline trials
+
+The baseline was `c518ff7`. CPU samples assigned 29.4% of flat 1,000
+time and 22.1% of nested-array time to `resolverFieldAt`. Serialization
+accounted for 18.2% and 14.6%. The corresponding sampled allocation
+was 1,861,705 and 1,405,544 bytes per operation.
+
+Initial screens were serial 280–340 ms windows. The unchanged GraphQL.js
+control varied between sessions. Read each row as a comparison within
+its session.
+
+| Trial | Flat 1,000 gqqql / GraphQL.js ops/s | Nested arrays gqqql / GraphQL.js ops/s | Decision |
+|---|---:|---:|---|
+| Baseline | 1,878 / 2,368 | 2,173 / 2,657 | Target both deficits |
+| Direct method assignment | 2,094 / 2,407 | 2,147 / 2,461 | Keep in combined path |
+| Fast null-prototype records throughout | 2,099 / 1,983 | 2,285 / 2,192 | Retain child representation only |
+| Array completion plus fast records and direct method assignment | 2,193 / 2,026 | 2,385 / 2,095 | Keep list specialization |
+| Add direct per-object dispatch | 2,511 / 2,361 | 2,888 / 2,591 | Keep direct dispatch |
+| Hoist leaf coercion plans into the per-object loop | 2,429 / 2,407 | 2,919 / 2,602 | Reject. The flat margin narrowed from 6.4% to 0.9% |
+| Retain dictionary allocation at the root | 2,591 / 2,442 | 2,859 / 2,636 | Keep the root allocation |
+
+Fast-property allocation at the root was rejected after wide streams
+measured 6,077 → 5,843 and synchronous streams 9,705 → 9,328 ops/s.
+With a dictionary root the corresponding paired medians were
+6,134 → 6,153 and 9,699 → 9,752 ops/s. Keep child shapes fast and
+retain the root allocation used by the single-slot stage engines.
+
 ## Extent of breadth in execution
 
 | Stage | Current grouping | Per-position work |
