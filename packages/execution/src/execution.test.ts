@@ -189,6 +189,38 @@ it('reports an unreadable asynchronous batch result at the affected position', a
   });
 });
 
+it('cancels disjoint pending items in failure order while a shared batch remains live', async () => {
+  const waiting = Array.from({ length: 4 }, () => deferred<string>());
+  const labels = deferred<string[]>();
+  const events: string[] = [];
+  const result = execute({
+    schema, document: parse('{ items { waiting label required } }'),
+    root: { items: waiting.map((_, index) => ({ index })) },
+    resolvers: {
+      'Item.waiting': (parent, _args, _context, field) => {
+        const { index } = parent as { index: number };
+        if (index !== 3) field.signal.addEventListener('abort', () => events.push('abort ' + index));
+        return waiting[index].promise;
+      },
+      'Item.required': parent => {
+        const { index } = parent as { index: number };
+        events.push('required ' + index);
+        return index === 3 ? true : fieldFailure('failed ' + index);
+      },
+    },
+    batchResolvers: { 'Item.label': () => labels.promise },
+  });
+  expect(events).toEqual(['required 0', 'abort 0', 'required 1', 'abort 1', 'required 2', 'abort 2', 'required 3']);
+  labels.resolve(['zero', 'one', 'two', 'three']);
+  waiting[3].resolve('live');
+  expect(await result).toEqual({
+    data: { items: [null, null, null, { waiting: 'live', label: 'three', required: true }] },
+    errors: [0, 1, 2].map(index => ({
+      message: 'failed ' + index, path: ['items', index, 'required'], extensions: { coordinate: 'Item.required' },
+    })),
+  });
+});
+
 it('finishes a mutation subtree before starting the next root field', async () => {
   const leaf = deferred<string>();
   const started = deferred<void>();

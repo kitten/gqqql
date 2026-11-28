@@ -47,6 +47,11 @@ interface Pending {
   readonly positions: readonly Position[];
 }
 
+interface PendingIndex {
+  readonly byBoundary: Map<Position, Set<Pending>>;
+  readonly unindexed: Set<Pending>;
+}
+
 interface SignalScope {
   readonly controller: AbortController;
   readonly positions: readonly Position[];
@@ -103,6 +108,8 @@ export class Engine<Context> {
   private fields: CollectedFields = new Map();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
   private readonly active = new Set<Pending>();
+  private pendingIndex: PendingIndex | undefined;
+  private scannedPending = false;
   private readonly signals = new Set<SignalScope>();
   private readonly lazyQueue = new Map<Loader<unknown, Context>, Deferred<Context>[]>();
   private readonly errors: ErrorRecord[] = [];
@@ -174,7 +181,7 @@ export class Engine<Context> {
       this.errors.push({ message: 'Execution was aborted.', cause: this.options.signal?.reason });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
-      this.cancelDeadWork();
+      this.cancelDeadWork(this.rootPosition);
     }
     if (this.completion) this.requestDrain();
   };
@@ -607,6 +614,7 @@ export class Engine<Context> {
   ): void {
     const ticket = { positions };
     this.active.add(ticket);
+    if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     Promise.resolve(value).then(
       value => this.finishTicket(ticket, () => {
         try {
@@ -621,6 +629,7 @@ export class Engine<Context> {
 
   private finishTicket(ticket: Pending, finish: () => void): void {
     if (!this.active.delete(ticket)) return;
+    if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
     finish();
     this.requestDrain();
   }
@@ -635,13 +644,62 @@ export class Engine<Context> {
     while (nullable.required && nullable.parent) nullable = nullable.parent;
     nullable.dead = true;
     write(nullable, null);
-    this.cancelDeadWork();
+    this.cancelDeadWork(nullable);
   }
 
-  private cancelDeadWork(): void {
+  private indexTicket(ticket: Pending, index: PendingIndex): void {
+    if (ticket.positions.length !== 1 || !isAlive(ticket.positions[0])) {
+      index.unindexed.add(ticket);
+      return;
+    }
+    for (let position = ticket.positions[0]; position.parent; position = position.parent) {
+      if (position.required) continue;
+      let tickets = index.byBoundary.get(position);
+      if (!tickets) index.byBoundary.set(position, tickets = new Set());
+      tickets.add(ticket);
+    }
+  }
+
+  private unindexTicket(ticket: Pending, index: PendingIndex): void {
+    if (index.unindexed.delete(ticket)) return;
+    for (let position = ticket.positions[0]; position.parent; position = position.parent) {
+      if (position.required) continue;
+      const tickets = index.byBoundary.get(position)!;
+      tickets.delete(ticket);
+      if (!tickets.size) index.byBoundary.delete(position);
+    }
+  }
+
+  private cancelDeadWork(boundary: Position): void {
     this.delivery?.discardDeadSources();
-    for (const ticket of this.active) {
-      if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
+    const index = this.pendingIndex;
+    if (this.rootPosition.dead) {
+      this.active.clear();
+      this.pendingIndex = undefined;
+    } else if (index) {
+      const tickets = index.byBoundary.get(boundary);
+      if (tickets) {
+        for (const ticket of tickets) {
+          this.active.delete(ticket);
+          this.unindexTicket(ticket, index);
+        }
+      }
+      for (const ticket of index.unindexed) {
+        if (!ticket.positions.some(isAlive)) {
+          this.active.delete(ticket);
+          index.unindexed.delete(ticket);
+        }
+      }
+    } else if (this.active.size) {
+      for (const ticket of this.active) {
+        if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
+      }
+      if (this.scannedPending && this.active.size) {
+        const index: PendingIndex = { byBoundary: new Map(), unindexed: new Set() };
+        for (const ticket of this.active) this.indexTicket(ticket, index);
+        this.pendingIndex = index;
+      }
+      this.scannedPending = this.active.size > 0;
     }
     for (const signal of this.signals) {
       if (!signal.positions.some(isAlive)) {

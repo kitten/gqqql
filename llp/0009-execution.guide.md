@@ -232,7 +232,7 @@ already skips the field view entirely.
 | Argument preparation | The engine caches coerced arguments and errors by field plan for fields with argument definitions. Argumentless fields share the frozen empty input map directly. All live parents in a group receive the same arguments. | Stream items and deferred work can run in separate engines. A streamed field with argument definitions gets its arguments through the request coercer. |
 | Resolver scheduling | The queue dispatches the minimum ready depth. Within that wave it visits selection scopes and concrete types in insertion order, then resolves each field across live parents. Batch resolvers run once per field group. | Per-object thenables have individual settlement tickets. Ready callbacks request a shared drain in a microtask. A slow unrelated position need not settle first. |
 | Completion | Field dispatch supplies a column of positions and parents. The per-object loop classifies non-list scalar and enum fields once per column. Resolved objects enter the breadth queue for their child fields. | Synchronous primitive leaves complete in the column loop. Other results use generic completion. Application abstract resolvers receive one stable position per call. |
-| Null propagation and errors | A failure updates its nullable boundary immediately and the engine scans active tickets and signal scopes for dead work. | Error order and paths follow individual failures. Work observes ancestor nulling, including stream cursors and later resolver calls. |
+| Null propagation and errors | A failure updates its nullable boundary immediately. After two scans with surviving work, the engine indexes single-position tickets by nullable ancestors. | Error order and paths follow individual failures. Stream cursor and signal cleanup remain immediate. Active multi-position tickets still check their members individually. |
 | Queue grouping | Matching depth, selection scope and concrete type share one work group, including equal scope identities reached through different paths. Consecutive enqueues can reuse the last pending group. | Each target carries its own response parent and output object. Equal-looking selections with distinct scope identities and different depths use separate groups. |
 
 Argumentless fields skip the engine and coercion-plan caches at dispatch
@@ -260,6 +260,17 @@ asynchronous deep narrow lost 6.4% and the catalog 72×48 pipeline lost
 8.8%. The engine retains one settlement ticket per thenable and a
 shared ready-work drain. Tie-breaker: performance across shapes.
 [Dispatch and completion measures](../docs/support/breadth-trial-measurements.md#dispatch-and-completion).
+
+The pending-ticket index accelerates repeated failures in disjoint
+nullable subtrees. It leaves normal runs on the existing active set
+until the second null failure with work still alive. The 128-row
+signal fixture improved by 16.3%, and the 10,000-item stress fixture
+improved from 1.16 to 66.05 ops/s. Null writes and signal aborts
+remain observable at the original point in execution. Deferring
+those effects to the end of a wave would let a later callback see
+work that should already be canceled. Tie-breakers: correctness,
+then performance.
+[Cancellation measures](../docs/support/breadth-trial-measurements.md#pending-cancellation-index).
 
 ## Verification and completion
 

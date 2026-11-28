@@ -36,6 +36,10 @@ order.
 | 1,000 null items with pending siblings | 83.13 (79.06–84.16) | 957.22 (936.43–976.80) | 11.5× |
 | 10,000 null items with pending siblings | 1.16 (1.07–1.41) | 66.05 (63.64–68.01) | 56.8× |
 
+The focused rerun on 128 rows with pending siblings and abort
+listeners measured 1,485 (1,451–1,492) → 1,727 (1,709–1,738) ops/s,
+a 16.3% median increase.
+
 [LLP 0009](../../llp/0009-execution.guide.md#extent-of-breadth-in-execution).
 
 ## Shim introspection scan
