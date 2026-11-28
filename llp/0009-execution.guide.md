@@ -714,6 +714,52 @@ arbitrary responses.
 
 ## Extent of breadth in execution
 
+### Stage 0 reading on completion order
+
+Spec §§6.3.3–6.3.4 permit normal execution to reorder independent
+field resolutions and completions, subject to parent-before-child
+dependencies. Spec §6.4.3 preserves list positions and evaluates an
+object's subfields normally, including under a mutation root field.
+The mutation root entries themselves must still finish in collected
+order. Assuming side-effect-free, idempotent resolution, visiting objects
+row by row may change which cross-object property read comes first.
+The selection order in the data map is independent of that schedule
+(Spec §§6.3.2–6.3.3 and 7.2.2). Preserve list indices and collected
+keys in the result.
+
+Spec §§6.3.3, 6.4.4 and 7.1.1/7.1.6 require null bubbling, error
+paths and reporting. They do not prescribe an order for independent
+execution errors in the errors list. An earlier failure may cancel work
+below its null boundary. A later failure cannot erase errors that
+earlier mutation root fields already raised at live positions. For
+example, given two list items with nullable fields `a` and `b`, and
+failures at item 0's `b` and item 1's `a`, row-major and column-major
+completion can emit the same two paths in reverse order. If both
+failures instead bubble to the same list position, the chosen schedule
+can determine which live failure explains that null.
+
+The pinned oracle's `GraphQLResponse.tla` delegates to
+`Reference.tla:Clauses`. It checks ordered data, unique paths that
+actually raised errors, errors under null positions, a reported cause
+for each error-produced null, and `SerialErrorsKept` for mutation root
+fields. It does not compare error sequence indices against a reference
+order or model JavaScript property reads. The local
+[breadth scheduler](../packages/execution/tla/BreadthSchedule.tla)
+separately asserts shallowest-ready dispatch and whole batches.
+A future depth-first refinement would need to account for its
+admission boundary in that model. Stage 0 changes neither the
+models nor the contractual breadth schedule.
+
+A schema and selection plan alone cannot prove JavaScript reads
+are pure. Getters, proxy traps, methods, custom iterators and coercion
+hooks can observe an execution trace. On a fallback, the first
+unusual value or throwing read is already observed. Any later
+design must transfer that value or error and continuation state
+without replaying earlier callbacks or reads. It must preserve
+batch semantics, cancellation and delivery boundaries, including
+all already published data. Correctness leaves the choice between
+closed-subtree and breadth-preserving kernels open for Phil.
+
 | Stage | Current grouping | Per-position work |
 |---|---|---|
 | Argument preparation | The engine caches coerced arguments and errors by field plan for fields with argument definitions. Argumentless fields share the frozen empty input map directly. All live parents in a group receive the same arguments. | Stream items and deferred work can run in separate engines. A streamed field with argument definitions gets its arguments through the request coercer. |
