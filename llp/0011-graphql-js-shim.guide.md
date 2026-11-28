@@ -112,7 +112,11 @@ Custom field resolvers, enum internals and object `isTypeOf` checks use
 the shim adapter. If a property read produces a function, the method
 adapter passes shim arguments and info with the original receiver.
 Correctness sets these boundaries. Performance decides what belongs in
-the table and when to construct it.
+the table and when to construct it. Resolver callbacks can read all four
+arguments through a rest parameter, a defaulted parameter, or
+`arguments`. Binding preserves their fourth argument regardless of
+declared arity. Native callers can choose the explicit metadata-free
+registry in LLP 0009.
 
 ### Retired Envelop-specific paths
 

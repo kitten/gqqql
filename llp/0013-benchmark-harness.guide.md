@@ -622,6 +622,40 @@ with a candidate range of 4,973–5,358. Retain the bound registry without
 this additional setup change. The bound-registry trial improved both
 forms of the query in both laps.
 
+### Fresh packed comparison
+
+The paired runs used Node 22.23.5 on an Apple M3 Ultra with low-power
+mode off. Values are median requests per second and the observed range
+of two runs.
+
+| Workload | Shim before run 53 | Bound registry | Stock `jit: 0` | Stock `jit: 1` | Native diagnostic |
+|---|---:|---:|---:|---:|---:|
+| Hello | 50,967 (50,960–50,975) | 51,600 (51,242–51,958) | 43,690 (43,169–44,211) | 71,788 (71,386–72,189) | 63,960 (63,434–64,486) |
+| Wide list | — | 5,356 (5,341–5,371) | 3,050 (3,037–3,063) | 9,371 (9,352–9,389) | 6,149 (6,141–6,157) |
+| Wide list with variables | — | 5,313 (5,313–5,314) | 3,036 (3,026–3,047) | 9,331 (9,186–9,477) | 6,039 (5,989–6,090) |
+| Unique documents | — | 4,625 (4,620–4,629) | 2,449 (2,429–2,470) | 2,438 (2,415–2,460) | — |
+
+Keep the bound registry. Both `hello` runs exceeded the pre-run-53
+range, with a 1.2% increase at the median and the same 2 ms p99.
+Cached wide p99 was 18 ms without variables and 19 ms with variables.
+Stock `jit: 0` measured 40 ms on both. The stock JIT configuration
+compiled the three cached operations and compiled zero unique documents.
+
+### Remaining cost
+
+The native diagnostic omits shim resolver adaptation and still trails
+stock JIT by about 11% on `hello` and 34–35% on the two cached wide
+operations. That comparison bounds what removing this shim work can
+recover with the current interpreter and the same HTTP route. The
+wide profile attributed 56.6% of active sampled CPU to the native
+per-object dispatch, position creation, writes, and object and list
+completion sites combined. Stock JIT spent 38.0% in three generated
+list and object handlers. The shim continues to use the native
+executor's generic dispatch and completion, including its live
+positions for errors and cancellation. The result is a measured floor
+for this routing approach. The fixture uses the same response bytes
+for all modes.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of
