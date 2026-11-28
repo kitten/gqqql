@@ -15,9 +15,10 @@ checker interleaves dispatches and individual job settlements. The local
 `Breadth.tla` driver has two parents, each with one child, and an
 independent sibling to exercise both batching and depth priority.
 
-`BreadthConformance.tla` drives the same scheduler with all 27 execution
-fixtures from the installed graphql-tla 0.1.0 package, matching repository
-pin `b74c41c`. The fixture bounds include list lengths from zero through each
+`BreadthConformance.tla` drives the same scheduler with all 31 execution
+fixtures from the installed graphql-tla pin in
+[LLP 0012](../../../llp/0012-tla-verification.guide.md#steps).
+The fixture bounds include list lengths from zero through each
 fixture's maximum (at most two), its possible concrete types, null and error
 outcomes, and malformed outcomes where the fixture enables them. Scalars
 use the reference's symbolic leaf. Paths count list items as a completion
