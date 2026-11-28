@@ -41,14 +41,28 @@ coverage limits of the reports. [Kit gate](../../verification/report-gate.mjs)
 ## Model checks
 
 `pnpm run verify:specs` passed all 39 configurations. It isolated 42
-local mutants across 34 configured properties for the six local models
-and their direct oracle comparisons. The breadth refinement checked all
-27 fixtures, including serial mutation publication. The staged Defer
-and Stream comparisons combine the pinned properties into safety and
-temporal checks. The SDL bridge uses the pinned TypeSystem operators.
-The installed Mutation and Subscription models also passed. The pinned
-source runner separately passed 51 upstream mutants for Mutation,
-Subscription, Defer and Stream. [Execution models](../../packages/execution/tla/README.md)
+local mutants across 34 configured properties. Every mutant failed its
+assigned property and passed with the other properties enabled.
+
+| LLP 0012 spec | Checked model | Configurations passed | Mutants isolated | Properties covered |
+|---|---|---:|---:|---:|
+| Breadth scheduling | [Breadth.tla](../../packages/execution/tla/Breadth.tla) | 1 | 2 | 2 |
+| Breadth refinement of GraphQLResponse.tla | [BreadthConformance.tla](../../packages/execution/tla/BreadthConformance.tla) | 27 | 4 | 3 |
+| Cancel | [Cancel.tla](../../packages/execution/tla/Cancel.tla) | 1 | 3 | 3 |
+| Subscription overlap | [SubscriptionOverlap.tla](../../packages/execution/tla/SubscriptionOverlap.tla) | 1 | 5 | 5 |
+| Incremental delivery | [Incremental.tla](../../packages/execution/tla/Incremental.tla) | 1 | 8 | 7 |
+| Incremental defer comparison | [IncrementalDefer.tla](../../packages/execution/tla/IncrementalDefer.tla) | 1 | 3 | 2 |
+| Incremental stream comparison | [IncrementalStream.tla](../../packages/execution/tla/IncrementalStream.tla) | 2 | 3 | 2 |
+| SDL build | [SdlBuild.tla](../../packages/schema/tla/SdlBuild.tla) | 1 | 4 | 4 |
+| SDL build comparison with TypeSystem.tla | [SdlBuildTypeSystem.tla](../../packages/schema/tla/SdlBuildTypeSystem.tla) | 1 | 4 | 4 |
+| Validation composition | [Composition.tla](../../packages/validation/tla/Composition.tla) | 1 | 6 | 2 |
+
+The breadth refinement includes serial mutation publication. The staged
+Defer and Stream comparisons group the pinned operators into safety and
+temporal properties. The installed Mutation and Subscription models passed
+one configuration each, bringing the total to 39. The pinned source runner
+separately passed 51 upstream mutants for Mutation, Subscription, Defer and
+Stream. [Execution models](../../packages/execution/tla/README.md)
 · [SDL model](../../packages/schema/tla/README.md)
 · [Upstream mutant inputs](references/graphql-tla.md)
 
