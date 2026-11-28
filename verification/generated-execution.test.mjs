@@ -3,7 +3,7 @@ import { execute } from '@gqqql/execution';
 import { print } from '@gqqql/printer';
 import { parse, parseSchemaCoordinate } from '@gqqql/query-parser';
 import { resolveCoordinate, schemaFromSDL, validateSchema } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { expect, test } from 'vitest';
 
@@ -96,7 +96,7 @@ test.each(Array.from({ length: 80 }, (_, index) => index * 3571 + 131))(
     expect(parseSchema(print(schemaDocument))).toEqual(schemaDocument);
     const schema = schemaFromSDL(schemaDocument);
     expect(validateSchema(schema)).toEqual([]);
-    const duplicated = schemaFromSDL(parseSchema(f.sdl + '\nextend type Layer0 { label: String! }'));
+    const duplicated = schemaFromSDL(parseSchemaExtension(f.sdl + '\nextend type Layer0 { label: String! }'));
     expect(validateSchema(duplicated)).not.toEqual([]);
     for (const { name } of f.levels) {
       expect(resolveCoordinate(schema, parseSchemaCoordinate(name + '.value(add:)'))).not.toBeNull();
