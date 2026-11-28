@@ -39,7 +39,7 @@ and the built-in directive from the disabled introspection schema.
 
 | Boundary | Binding |
 |---|---|
-| Query parse and imported AST | Select the grammar entry once per parse. Record feature requirements when constructing or importing a document so incompatible reuse cannot bypass the profile. |
+| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Cache document feature requirements by identity on first use by validation, planning or delivery selection. |
 | Schema build and extension | Select built-in directives and introspection types once. Resolve OneOf markings into type metadata through the schema builder. Preserve the profile across extension. |
 | Validation, coercion and planning | Choose rule schedules and compile coercion and execution plans at the document or schema boundary. Existing plan and cache identity must distinguish incompatible profiles, including host caches and trusted-document registration. |
 | Execution and transports | Use the prepared operation and the selected ordinary or incremental entry. Preserve resolver signatures. HTTP negotiation still selects encodings and inline delivery on an enabled endpoint. It cannot override the endpoint profile. |
