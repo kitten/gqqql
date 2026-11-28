@@ -20,6 +20,7 @@
     "@gqqql/runner": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
+    "@gqqql/validation": "workspace:*",
     "@gqqql/values": "workspace:*",
     "graphql": "17.1.0",
     "graphql-breadth": "0.1.0",

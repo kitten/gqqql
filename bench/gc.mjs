@@ -51,12 +51,26 @@ if (!global.gc) throw new Error('Run the GC harness with node --expose-gc.');
 const session = new Session();
 session.connect();
 const rows = [];
-const identity = process.argv[2] === 'document-identity';
+const phaseOption = process.argv[2];
+let digestWorkloads = workloads;
 try {
-  for (const phase of identity ? ['document-identity'] : ['parse', 'print']) {
-    const fixtures = identity
-      ? (await import('./document-identity.ts')).identityCases(workloads)
-      : benchmarkCases(phase);
+  for (const phase of phaseOption ? [phaseOption] : ['parse', 'print']) {
+    let fixtures;
+    if (phase === 'document-identity') {
+      fixtures = (await import('./document-identity.ts')).identityCases(workloads);
+    } else if (phase === 'parser-hot-path') {
+      const { parserCases, parserFixtures } = await import('./parser-hot-path.ts');
+      fixtures = parserCases();
+      digestWorkloads = parserFixtures;
+    } else if (phase === 'validation') {
+      const { validationCases, validationFixtures } = await import('./validation-workloads.ts');
+      fixtures = validationCases();
+      digestWorkloads = validationFixtures;
+    } else if (phase === 'parse' || phase === 'print') {
+      fixtures = benchmarkCases(phase);
+    } else {
+      throw new Error('Unknown GC workload: ' + phase);
+    }
     for (const { workload, cases } of fixtures) {
       for (const { name, run } of cases) {
         repeat(run, warmupIterations);
@@ -71,6 +85,6 @@ try {
 }
 
 const fixtureHash = createHash('sha256')
-  .update(JSON.stringify(workloads.map(({ name, source }) => [name, source])))
+  .update(JSON.stringify(digestWorkloads.map(({ name, source }) => [name, source])))
   .digest('hex');
 console.log(JSON.stringify({ iterations, warmupIterations, samplingInterval, fixtureHash, rows }, null, 2));

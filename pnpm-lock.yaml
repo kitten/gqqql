@@ -226,6 +226,9 @@ importers:
       '@gqqql/schema-parser':
         specifier: workspace:*
         version: link:../packages/schema-parser
+      '@gqqql/validation':
+        specifier: workspace:*
+        version: link:../packages/validation
       '@gqqql/values':
         specifier: workspace:*
         version: link:../packages/values
