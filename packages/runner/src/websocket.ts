@@ -44,7 +44,7 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
     const active = new Map<string, Operation>();
-    let acknowledged = false;
+    let initialisation: 'waiting' | 'sending' | 'acknowledged' = 'waiting';
     let disconnected = false;
 
     function cancel(operation: Operation) {
@@ -146,10 +146,12 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
           if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
           if (type === 'ping') return await send({ type: 'pong', ...(payload !== undefined && { payload }) });
           if (type === 'pong') return;
-          if (acknowledged) return close(4429, 'Too many initialisation requests');
-          acknowledged = true;
+          if (initialisation !== 'waiting') return close(4429, 'Too many initialisation requests');
+          initialisation = 'sending';
           clearTimeout(timer);
-          return await send({ type: 'connection_ack' });
+          await send({ type: 'connection_ack' });
+          initialisation = 'acknowledged';
+          return;
         }
         if (typeof id !== 'string') return close(4400, 'Invalid operation ID');
         if (type === 'complete') {
@@ -164,7 +166,7 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
             (payload.operationName != null && typeof payload.operationName !== 'string') ||
             (payload.variables != null && !record(payload.variables)) ||
             (payload.extensions != null && !record(payload.extensions))) return close(4400, 'Invalid message');
-        if (!acknowledged) return close(4401, 'Unauthorized');
+        if (initialisation !== 'acknowledged') return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
         const operation = { controller: new AbortController() };
         active.set(id, operation);

@@ -76,6 +76,30 @@ test('acknowledges, echoes ping payload, executes requests and sends terminal er
   });
 });
 
+test.each([
+  { frame: { type: 'subscribe', id: 'early', payload: { query: '{ greeting }' } }, code: 4401 },
+  { frame: { type: 'connection_init' }, code: 4429 },
+])('closes with $code while the acknowledgement is pending', async ({ frame, code }) => {
+  const ack = Promise.withResolvers<void>();
+  const close = vi.fn();
+  const greeting = vi.fn(() => 'hello');
+  const send = vi.fn(() => ack.promise);
+  const attach = createWebSocketHandler({ schema, resolvers: { 'Query.greeting': greeting } });
+  const connection = attach({ protocol: graphqlTransportWs, send, close });
+  const pending = connection.receive(JSON.stringify({ type: 'connection_init' }));
+  try {
+    expect(send).toHaveBeenCalledWith(JSON.stringify({ type: 'connection_ack' }));
+    await connection.receive(JSON.stringify(frame));
+    expect(close).toHaveBeenCalledWith(code, expect.any(String));
+    expect(greeting).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    ack.resolve();
+    await pending;
+    connection.closed();
+  }
+});
+
 test('multiplexes subscriptions and cancels them on complete or disconnect', async () => {
   const returned = vi.fn();
   const aborted = vi.fn();
@@ -176,8 +200,8 @@ test.each([
   { code: 4400, frames: ['?'] },
   { code: 4401, frames: [{ type: 'subscribe', id: 'first', payload: { query: '{ greeting }' } }] },
   { code: 4429, frames: [{ type: 'connection_init' }, { type: 'connection_init' }] },
-  { code: 4409, frames: [{ type: 'connection_init' }, ...Array.from({ length: 2 }, () =>
-    ({ type: 'subscribe', id: 'same', payload: { query: '{ greeting }' } }))] },
+  { code: 4409, frames: Array.from({ length: 2 }, () =>
+    ({ type: 'subscribe', id: 'same', payload: { query: '{ greeting }' } })) },
   { code: 4408, frames: [] },
   { code: 4406, frames: [], protocol: 'graphql-ws' },
 ])('closes the socket with $code', async ({ code, frames, protocol }) => {
@@ -187,6 +211,11 @@ test.each([
     }),
   } }, async client => {
     const close = once(client, 'close');
+    if (code === 4409) {
+      const { send, read } = wire(client);
+      send({ type: 'connection_init' });
+      expect(await read()).toEqual({ type: 'connection_ack' });
+    }
     for (const frame of frames) client.send(typeof frame === 'string' ? frame : JSON.stringify(frame));
     expect((await close)[0]).toBe(code);
   }, protocol);
