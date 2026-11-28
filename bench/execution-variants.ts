@@ -14,7 +14,7 @@ const { compileQuery, isCompiledQuery }: typeof import('graphql-jit') = require(
 export function native(
   workload: ExecutionWorkload, asyncMode: boolean, batch: boolean,
   onLoad?: (ids: readonly number[]) => void,
-  executeQuery = execute,
+  api = { execute, lazy },
 ): () => ReturnType<typeof execute> {
   const schema = schemaFromSDL(parseSchema(workload.sdl));
   const document = parse(workload.query);
@@ -33,12 +33,12 @@ export function native(
     const read = (ids: readonly number[]) => ids.map(id => id * 2 + 1);
     const load = onLoad ? (ids: readonly number[]) => { onLoad(ids); return read(ids); } : read;
     const loader = asyncMode ? async (ids: readonly number[]) => load(ids) : load;
-    const resolve = (parent: unknown) => lazy(loader, (parent as { id: number }).id);
+    const resolve = (parent: unknown) => api.lazy(loader, (parent as { id: number }).id);
     if (batch) batchResolvers[workload.lazyField] = (_field, parents) => parents.map(resolve);
     else resolvers[workload.lazyField] = resolve;
   }
   const request = { schema, document, root: workload.root, variables: workload.variables, resolvers, batchResolvers };
-  return () => executeQuery(request);
+  return () => api.execute(request);
 }
 
 function baseline<Schema extends { getTypeMap(): unknown }>(
@@ -65,14 +65,19 @@ export function referenceVariants(workload: ExecutionWorkload, asyncMode: boolea
   const document = graphql.parse(workload.query, { noLocation: true });
   const document16 = graphql16.parse(workload.query, { noLocation: true });
   const inputs = { rootValue: workload.root, variableValues: workload.variables };
-  const jit = compileQuery(schema, document);
-  if (!isCompiledQuery(jit)) {
-    const messages = jit.errors?.map(error => error.message).join(', ');
-    throw new Error('graphql-jit could not compile ' + workload.name + ': ' + messages);
+  function compile() {
+    const jit = compileQuery(schema, document);
+    if (!isCompiledQuery(jit)) {
+      const messages = jit.errors?.map(error => error.message).join(', ');
+      throw new Error('graphql-jit could not compile ' + workload.name + ': ' + messages);
+    }
+    return jit;
   }
+  const jit = compile();
   return [
     { name: 'graphql-js 17 ' + mode + ' per-object', run: () => graphql.execute({ schema, document, ...inputs }) },
     { name: 'graphql-js 16 ' + mode + ' per-object', run: () => graphql16.execute({ schema: schema16, document: document16, ...inputs }) },
     { name: 'graphql-jit ' + mode + ' per-object', run: () => jit.query(workload.root, undefined, workload.variables) },
+    { name: 'graphql-jit ' + mode + ' compile + execute', run: () => compile().query(workload.root, undefined, workload.variables) },
   ];
 }

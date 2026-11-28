@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { workloads } from './workload-matrix.mjs';
 
 const [requestedPhase, destination, pattern = ''] = process.argv.slice(2);
-assert(requestedPhase && destination, 'Usage: node measure.mjs <phase|all> <report.json> [filter regexp]');
+assert(requestedPhase && destination, 'Usage: node measure.mjs <phases|all> <report.json> [filter regexp]');
 const filter = new RegExp(pattern);
 const windowMs = Number(process.env.GQQQL_MEASURE_MS ?? 160);
 assert(Number.isFinite(windowMs) && windowMs >= 50);
@@ -37,7 +37,7 @@ async function sample(run, asynchronous, duration) {
 }
 
 const groups = new Map();
-for await (const fixture of workloads(requestedPhase)) {
+for (const selected of requestedPhase.split(',')) for await (const fixture of workloads(selected)) {
   const key = [fixture.phase, fixture.workload].join(' / ');
   let group = groups.get(key);
   if (!group) groups.set(key, group = { phase: fixture.phase, workload: fixture.workload, cases: [] });

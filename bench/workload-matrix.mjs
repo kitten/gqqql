@@ -7,6 +7,10 @@ export async function* workloads(phase) {
       for (const fixture of benchmarkCases(kind)) yield { phase: kind, ...fixture };
     }
   }
+  if (phase === 'all' || phase === 'parser-hot-path') {
+    const { parserCases } = await import('./parser-hot-path.ts');
+    for (const fixture of parserCases()) yield { phase: 'parser-hot-path', ...fixture };
+  }
   if (phase === 'all' || phase === 'validate') {
     const { validationCases, validationReferences } = await import('./validation-workloads.ts');
     for (const fixture of [...validationCases(), ...validationReferences()]) yield { phase: 'validate', ...fixture };
@@ -29,6 +33,25 @@ export async function* workloads(phase) {
       ];
       for (const { run } of cases) assert.deepEqual(JSON.parse(JSON.stringify(await run())), { data: workload.expected });
       yield { phase: 'execution', workload: workload.name, cases: cases.map(entry => ({ ...entry, asynchronous })) };
+    }
+  }
+  if (phase === 'all' || phase === 'execution-hot-path') {
+    const { executionHotCases } = await import('./execution-hot-path.ts');
+    const { executionWorkloads } = await import('./execution-workloads.ts');
+    for (const { workload, cases, expected } of executionHotCases(executionWorkloads)) {
+      for (const { run } of cases) assert.deepEqual(JSON.parse(JSON.stringify(await run())), expected);
+      yield { phase: 'execution-hot-path', workload, cases };
+    }
+  }
+  if (phase === 'all' || phase === 'execution-planning') {
+    const { planningCases } = await import('./execution-hot-path.ts');
+    for (const fixture of planningCases()) yield { phase: 'execution-planning', ...fixture };
+  }
+  if (phase === 'all' || phase === 'introspection') {
+    const { introspectionCases } = await import('./introspection-workloads.ts');
+    for (const { workload, cases, expected } of introspectionCases()) {
+      for (const { run } of cases) assert.deepEqual(JSON.parse(JSON.stringify(await run())), expected);
+      yield { phase: 'introspection', workload, cases };
     }
   }
   if (phase === 'all' || phase === 'subscription') {

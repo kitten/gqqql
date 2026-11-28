@@ -112,7 +112,10 @@ checks ordered serialization and verifies that the lazy loader receives all
 keys once in their original order. Preflight and schema, document and resolver
 setup run outside timed callbacks. Execution measures warm operations and
 awaits asynchronous results, with validation and serialization outside the
-measured phase. The JIT compilation runs during setup.
+measured phase. The warm graphql-jit case compiles during setup. The separate compile-and-
+execute case compiles the same prepared schema and document on every
+iteration and includes its first result. Preparation and validation
+remain outside both timed callbacks.
 
 [Variable coercion](../bench/coerce.bench.ts) measures a compiled plan and
 compile-plus-coerce using nested objects, lists, singleton list coercion,
