@@ -25,6 +25,46 @@ The interpreter remains the execution engine. The workspace has no JIT package.
 records the full matrix, allocation samples, reference timings, parity
 checks and compile break-even estimates.
 
+## Scaled projection retrial
+
+The scale profile still found most of the 50,000-row and 24×512 tree
+cost in dispatch and completion. A private experiment compared a
+generated projection and a closure interpreter over the same validated
+projection plan. The reference was the ordinary interpreter with the
+liveness change from LLP 0009. Both projection backends used synchronous
+plain input records, arrays and canonical `Int` and `String` values.
+The byte preflight checked each result against the authored response,
+including the GraphQL JIT 0.10.1 controls.
+
+These are execution-only medians in ops/s across six rotated 290 ms
+laps. Compile-charged rows include projection planning and compilation
+after validation. All rows exclude serialization.
+
+| Variant | Flat 10,000 | Flat 50,000 | Tree 24×512 |
+|---|---:|---:|---:|
+| Interpreter | 657 | 127 | 634 |
+| Closures, warm | 2,717 | 287 | 2,294 |
+| Generated, warm | 4,831 | 360 | 3,963 |
+| Closures, compilation charged | 2,667 | 284 | 2,283 |
+| Generated, compilation charged | 4,542 | 362 | 3,276 |
+| GraphQL JIT, warm | 2,897 | 534 | 3,057 |
+| GraphQL JIT, compilation charged | 2,672 | 459 | 2,033 |
+
+Generation improved on identical closure plans by 26–78% warm. The
+50,000-row generated warm range was 338–368 ops/s, against 228–296 for
+closures. The 24×512 ranges were 3,902–4,058 and 2,226–2,323. Those
+comparisons isolate the generated projector from the much larger
+difference between the projection contract and a full engine. Most of
+the interpreter-to-generated gap also appeared with closures alone.
+
+Keep the workspace free of a production JIT. The experimental projection
+contract covers a single ordinary query and fixed selection shape. It
+does not establish parity for application resolvers, custom coercion,
+iterators, error propagation, cancellation or staged delivery. It also
+cannot execute where dynamic JavaScript compilation is disabled. A
+warm gain on closed inputs does not establish the benefit of supporting
+the same semantics as the interpreter. Correctness decided.
+
 ## Rules for a future experiment
 
 - Separate package `@gqqql/jit`; no default package imports it.
