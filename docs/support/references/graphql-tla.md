@@ -95,6 +95,19 @@ each `specs/*.ts`, checks hand-written modules with a `.cfg`, runs every
 mutant with only its named property enabled, and fails if any property is not
 caught by at least one mutant ([scripts/check.mjs](https://github.com/JoviDeCroock/graphql-tla/blob/b74c41c1682486f4eef8ff142c8e6a8c1f491618/scripts/check.mjs)).
 
+### Published scenario modules and source mutants
+
+The installed `@0no-co/graphql-tla@0.1.0` contains `specs/*.tla`.
+Its Mutation, Subscription, Defer and Stream modules match the pinned
+`b74c41c` source files byte for byte. The published package omits the
+corresponding TypeScript models, checker configs and mutant definitions.
+The gqqql gate can therefore run the installed scenario modules and bridge
+operators with frozen dependencies alone. Reproducing the upstream mutant
+runs requires the pinned source tree and its `scripts/check.mjs`, with
+`tla-ts@0.0.10` resolvable. That runner enables each mutant's named property
+alone. The gqqql runner additionally reruns each local mutant with the
+remaining properties enabled.
+
 ## tla-ts pitfalls they recorded
 
 From [docs/writing-specs.md](https://github.com/JoviDeCroock/graphql-tla/blob/b74c41c1682486f4eef8ff142c8e6a8c1f491618/docs/writing-specs.md#tla-tss-typescript):
