@@ -99,3 +99,9 @@ See the [identity measurements](../docs/support/llp-0015-identity-benchmarks.md)
   (the accepted collision risk of Q33 aside).
 - Benchmarks under LLP 0013 record the gain on repeated operations, and the
   cost of identity derivation (AST hash versus print-then-hash).
+
+The [repeated request results](../docs/support/llp-0015-identity-benchmarks.md#repeated-http-requests)
+record the cost of registration and compare repeated requests against both
+ordinary cache settings. `pnpm run verify:trusted` runs the pinned kit in
+strict mode through the opted-in runner and compares results against the
+ordinary reports. The registration tests cover rejected requests and documents.

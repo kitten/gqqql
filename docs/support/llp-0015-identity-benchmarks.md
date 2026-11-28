@@ -43,3 +43,30 @@ pnpm run build
 GQQQL_BENCH_FULL=1 pnpm run bench document-identity.bench.ts --config bench/vitest.record.config.ts
 pnpm --filter ./bench run bench:gc document-identity
 ```
+
+## Repeated HTTP requests
+
+Measured on the same machine with the built runner at `e3aa5c4`. Each of
+three runs measured the same four cases in one Vitest process. The three
+request cases consume the full response body and assert the response before
+timing. Registration uses a host-assigned ID so it measures parse, validation,
+and planning without SHA-256 verification. The table gives the median across
+runs.
+
+| Workload | Ops/s | Median/p75/p99 (µs) | Samples |
+|---|---:|---:|---:|
+| Ordinary warm caches | 61,988 | 14.42 / 14.79 / 23.67 | 31,007 |
+| Ordinary without parse and validation caches | 16,779 | 51.83 / 53.00 / 101.79 | 8,390 |
+| Registered identifier | 63,962 | 13.83 / 14.42 / 21.21 | 31,981 |
+| Register one document | 26,723 | 33.92 / 35.04 / 49.08 | 13,363 |
+
+Registered requests ran about 3.8× as fast as requests without parse and
+validation caches. They were within 8% of ordinary warm caches in each
+run, with a different winner in the third run. The warm-cache comparison
+does not establish a throughput gain.
+
+```sh
+pnpm run build
+GQQQL_BENCH_FULL=1 pnpm run bench trusted-documents.bench.ts --config bench/vitest.record.config.ts
+pnpm run verify:trusted
+```
