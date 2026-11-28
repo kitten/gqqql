@@ -363,7 +363,8 @@ export class Engine<Context> {
     let otherSignals: Map<number, AbortSignal> | undefined;
     const view = plan.mergedNodes ? { ...plan, args, variables: this.variables } : {
       name: plan.name, responseKey: plan.responseKey, definition: plan.definition, parentType: plan.parentType,
-      coordinate: plan.coordinate, nullable: plan.nullable, node: plan.node, children: plan.children,
+      namedReturnType: plan.namedReturnType, coordinate: plan.coordinate, nullable: plan.nullable,
+      node: plan.node, children: plan.children,
       args, variables: this.variables,
     };
     Object.defineProperty(view, 'signal', singleSignal);
@@ -481,7 +482,7 @@ export class Engine<Context> {
         }
         return;
       }
-      const schemaType = this.plan.schema.types.get(type.name);
+      const schemaType = field.namedReturnType;
       if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
         write(position, this.coercion.leaf(schemaType, value));

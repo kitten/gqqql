@@ -2,7 +2,9 @@
 import {
   Kind, type Directive, type Field, type Fragment, type Operation, type SelectionSet, type Value,
 } from '@gqqql/ast';
-import { getField, rootType, type Field as SchemaField, type Object as ObjectType, type Schema } from '@gqqql/schema';
+import {
+  getField, rootType, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
+} from '@gqqql/schema';
 import type { ValidationDocument } from '@gqqql/validation';
 
 export interface RequestProblem {
@@ -38,6 +40,7 @@ export interface FieldPlan {
   readonly responseKey: string;
   readonly parentType: ObjectType;
   readonly definition: SchemaField;
+  readonly namedReturnType: NamedType | undefined;
   readonly coordinate: string | undefined;
   readonly nullable: boolean;
   readonly node: Field;
@@ -127,6 +130,7 @@ function selections(
       list.push({
         field: {
           name: node.name, responseKey: node.alias ?? node.name, definition, parentType: type,
+          namedReturnType: operation.schema.types.get(unwrapType(definition.type)),
           coordinate: node.name.startsWith('__') ? undefined : type.name + '.' + node.name,
           nullable: definition.type.kind !== Kind.NonNullType,
           node, children: node.selectionSet ? scopeFor(operation.scopes, [node.selectionSet]) : undefined,
