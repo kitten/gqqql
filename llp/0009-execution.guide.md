@@ -82,6 +82,10 @@ execution. Treat scalar registries as immutable while reusing a plan.
   overlap event execution, with responses delivered in source order.
   Unsubscribe aborts in-flight events and closes an unexhausted iterator.
   Tie-breaker for source order: correctness.
+  Events on one subscription reuse collected field groups by selection
+  scope and concrete type because their coerced variables stay fixed.
+  Each event still owns its response positions, errors and pending work.
+  [Subscription measurements](../docs/support/performance-audit.md#dedicated-trials)
 
 A response position carries its output container and slot. The slot may
 differ from the reported key, as with a streamed item. Completion and null

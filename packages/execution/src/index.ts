@@ -7,7 +7,7 @@ import {
   compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap, type VariableCoercionPlan,
 } from '@gqqql/values';
-import { Engine, type Coercion } from './engine';
+import { Engine, type Coercion, type CollectedFields } from './engine';
 import { IncrementalDelivery } from './incremental';
 import { collectFields, isRequestProblem, plan, requestProblem, type FieldPlan, type OperationPlan } from './plan';
 import {
@@ -171,10 +171,12 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
   const finish = (source: unknown) => {
     try {
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
+      let collected: CollectedFields | undefined;
       return {
         source,
         execute: (event: unknown, signal: AbortSignal) =>
-          new Engine(operation, { ...request, signal }, variables, coercion).run(event),
+          new Engine(operation, { ...request, signal }, variables, coercion)
+            .runSubscriptionEvent(event, collected ??= new Map()),
       };
     } catch (cause) {
       return sourceFailure(cause);

@@ -92,9 +92,11 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
   return value !== null && typeof value === 'object' && 'typeName' in value && 'read' in value && typeof value.read === 'function';
 }
 
+export type CollectedFields = Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>;
+
 export class Engine<Context> {
   private readonly queue = new Map<number, Map<SelectionScope, Map<ObjectType, Work>>>();
-  private readonly fields = new Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>();
+  private fields: CollectedFields = new Map();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
   private readonly active = new Set<Pending>();
   private readonly signals = new Set<SignalScope>();
@@ -129,6 +131,11 @@ export class Engine<Context> {
       this.enqueue(this.plan.root, this.plan.rootType, root);
     }
     return this.start();
+  }
+
+  runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
+    this.fields = fields;
+    return this.run(source);
   }
 
   runScope(source: unknown, scope: SelectionScope, type: ObjectType): PromiseOrValue<ExecutionResult> {

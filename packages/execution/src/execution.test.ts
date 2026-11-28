@@ -179,6 +179,28 @@ it('executes subscription events concurrently and delivers in source order', asy
   expect(await stream.next()).toEqual({ done: true, value: undefined });
 });
 
+it('collects subscription fields separately for streams with different variables', async () => {
+  const document = parse('subscription ($show: Boolean!) { item { id label @include(if: $show) } }');
+  const request = {
+    schema, document,
+    subscribeResolvers: { 'Subscription.item': async function* () {
+      yield { item: { id: '1', label: 'first' } };
+      yield { item: { id: '2', label: 'second' } };
+    } },
+  };
+  const shown = await subscribe({ ...request, variables: { show: true } });
+  const hidden = await subscribe({ ...request, variables: { show: false } });
+  if (!('next' in shown) || !('next' in hidden)) throw new Error('Expected subscription streams');
+  const firstShown = shown.next();
+  const secondShown = shown.next();
+  expect(await hidden.next()).toEqual({ done: false, value: { data: { item: { id: '1' } } } });
+  expect(await firstShown).toEqual({ done: false, value: { data: { item: { id: '1', label: 'first' } } } });
+  expect(await secondShown).toEqual({ done: false, value: { data: { item: { id: '2', label: 'second' } } } });
+  expect(await hidden.next()).toEqual({ done: false, value: { data: { item: { id: '2' } } } });
+  expect(await shown.next()).toEqual({ done: true, value: undefined });
+  expect(await hidden.next()).toEqual({ done: true, value: undefined });
+});
+
 it('unsubscribes during a pending pull and aborts the event in flight', async () => {
   const pulling = deferred<void>();
   const event = deferred<AbortSignal>();
