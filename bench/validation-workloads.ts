@@ -59,9 +59,13 @@ export function validationSchema() {
 
 export function validationCases() {
   const schema = validationSchema();
+  const configured = { rules: Object.values(specifiedRules) };
   return validationFixtures.map(({ name, source, expectedErrors = 0 }) => {
     const document = parse(source);
-    const cases = [{ name: 'all rules', run: () => validate(schema, document) }];
+    const cases = [
+      { name: 'all rules', run: () => validate(schema, document) },
+      { name: 'configured rules', run: () => validate(schema, document, configured) },
+    ];
     if (name === 'overlapping fragments') {
       const rules = [specifiedRules.fieldSelectionMerging];
       cases.push({ name: 'field merging', run: () => validate(schema, document, { rules }) });
