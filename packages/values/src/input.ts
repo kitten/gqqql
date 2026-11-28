@@ -23,8 +23,14 @@ function compileList(item: Coerce): Coerce {
   return (raw, variables) => {
     const literal = variables === undefined ? undefined : raw as Value;
     const items = literal
-      ? (literal.kind === Kind.List ? literal.items : [raw])
-      : (Array.isArray(raw) ? raw : [raw]);
+      ? (literal.kind === Kind.List ? literal.items : undefined)
+      : (Array.isArray(raw) ? raw : undefined);
+    if (!items) {
+      const reference = variable(raw, variables);
+      const value = reference && own(variables!, reference.name) === undefined ? undefined : raw;
+      const result = value === undefined ? item(null) : item(value, variables);
+      return result.ok ? success(Object.freeze([result.value])) : atInput(result, 0);
+    }
     const values: unknown[] = [];
     for (let index = 0; index < items.length; index++) {
       const entry = variable(items[index], variables);
@@ -66,6 +72,7 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
     if (existing !== undefined) return existing;
 
     const fields = new Map<string, Coerce>();
+    let slots: [string, Coerce][];
     const oneOf = type.directives.some(directive => directive.name === 'oneOf');
     const display = `"${type.name}"`;
     const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
@@ -96,7 +103,8 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
         if (!fields.has(key)) return atInput(failure(`Unknown field of input ${display}.`), key);
       }
       const values = map();
-      for (const [name, field] of fields) {
+      for (let index = 0; index < slots.length; index++) {
+        const [name, field] = slots[index];
         const result = field(own(input, name), variables);
         if (!result.ok) return atInput(result, name);
         if (result.value !== undefined) values[name] = result.value;
@@ -108,6 +116,7 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
     };
     objects.set(type, coerce);
     for (const field of type.fields) fields.set(field.name, compileSlot(field));
+    slots = [...fields];
     return coerce;
   }
 

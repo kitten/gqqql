@@ -39,6 +39,10 @@ include/skip conditions and combines groups in first-seen response order.
 Variable, argument and leaf coercion plans are cached per operation and scalar
 registry. Argument plans prepare constants and resolve variable values at
 execution. Treat scalar registries as immutable while reusing a plan.
+Input object coercers keep a name index for supplied-field checks and
+reuse an ordered list of compiled slots when coercing values. Singleton
+list promotion allocates the frozen result list directly.
+[Coercion measurements](../docs/support/performance-audit.md#dedicated-trials)
 
 ## Executor
 
