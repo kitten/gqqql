@@ -7,16 +7,43 @@ import {
   checkMercuriusWorkload, mercuriusHeaders, mercuriusWorkloads, requestBody, startMercurius,
 } from './mercurius-workloads.mjs';
 
+function useNativeControl(require) {
+  const file = require.resolve('graphql');
+  const graphql = require(file);
+  const { execute } = createRequire(file)('@gqqql/execution');
+  const bySchema = new WeakMap();
+  require.cache[file].exports = {
+    ...graphql,
+    execute(args) {
+      let state = bySchema.get(args.schema);
+      if (!state) {
+        const root = args.schema.getQueryType();
+        const plainResolvers = Object.create(null);
+        for (const { name, resolve } of Object.values(root.getFields())) {
+          if (resolve) plainResolvers[root.name + '.' + name] = resolve;
+        }
+        state = { schema: graphql.toNativeSchema(args.schema), plainResolvers };
+        bySchema.set(args.schema, state);
+      }
+      return execute({
+        ...state, document: graphql.toNativeDocument(args.document), operationName: args.operationName,
+        root: args.rootValue, variables: args.variableValues, context: args.contextValue,
+      });
+    },
+  };
+}
+
 async function serve(mode) {
   const graphql = await import('graphql');
   const shim = typeof graphql.wrapSchema === 'function';
-  assert.equal(shim, mode === 'shim');
+  assert.equal(shim, mode === 'shim' || mode === 'shim-native-control');
   assert.deepEqual([graphql.versionInfo.major, graphql.versionInfo.minor, graphql.versionInfo.patch], [17, 1, 0]);
 
   let compiled = 0;
   const jit = Number(mode === 'stock-jit');
+  const require = createRequire(createRequire(import.meta.url).resolve('mercurius'));
+  if (mode === 'shim-native-control') useNativeControl(require);
   if (!shim) {
-    const require = createRequire(createRequire(import.meta.url).resolve('mercurius'));
     const resolved = require.resolve('graphql-jit');
     const api = require(resolved);
     require.cache[resolved].exports = {
@@ -97,7 +124,7 @@ async function measure(mode, name, smoke) {
 }
 
 const [command, mode, workload, check, ...extra] = process.argv.slice(2);
-assert(['stock', 'stock-jit', 'shim'].includes(mode));
+assert(['stock', 'stock-jit', 'shim', 'shim-native-control'].includes(mode));
 assert(extra.length === 0 && (check === undefined || check === '--check'));
 if (command === 'serve') await serve(mode);
 else {

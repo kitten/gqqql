@@ -576,6 +576,52 @@ control. Delaying the resolver-info readers on that branch ran at
 preserved the wide gain at 5,293 and 5,281 req/s, respectively. Their
 small-query results rejected both variants.
 
+## Cached Mercurius routing and the interpreter floor
+
+Use the same packed load protocol as the resolver boundary round. Run
+stock `jit: 0`, stock `jit: 1`, the shim before run 53 (`hello` only),
+the selected shim and a native diagnostic, then reverse the order. Check
+authored response bytes and expected compile counts for every load.
+The diagnostic is a harness mode. It binds the fixture's root callbacks
+as native plain resolvers and uses the same Mercurius HTTP route, cached
+document, variables, native completion and response bytes. It omits
+GraphQL.js resolver info and argument adaptation. It is a control for
+the remaining adapter cost inside the benchmark process.
+
+```sh
+pnpm exec node mercurius-bench.mjs measure shim-native-control wide
+```
+
+### Why the hello control lost throughput in run 53
+
+The fixture installs an explicit `hello` resolver using
+`defineResolvers`. Run 53 still had to build its native view and shim
+resolver info, while adding a resolver Proxy to the request. Paired
+worker profiles with CPU and allocation sampling showed `adapt` grow from
+2.0% to 4.5% of active sampled CPU. Native registry lookup was 1.7% in
+run 53, and the Proxy's `get` trap contributed a separate 0.3%. Resolver
+info self time remained 6.3%. The two profiled runs returned 43,830 and
+42,500 requests/s, respectively. Use the unprofiled serial runs for
+the throughput comparison.
+
+### Routing trials
+
+Each pair below used two processes per revision with the same packed
+fixture in mirrored order. The baseline is the run 53 shim.
+
+| Trial | Hello before → after (req/s) | Wide before → after (req/s) |
+|---|---:|---:|
+| Plain request registry with concrete path recipes | 49,792 → 50,580 | 5,270 → 5,342 |
+| Reuse the bound registry across requests | 49,833 → 51,921 | 5,268 → 5,367 |
+
+
+A follow-up cached effective schemas and omitted unused result hooks.
+Its `hello` median was 52,497 req/s (51,129–53,866), from a control
+of 50,407 (50,367–50,448). The wide median went from 5,255 to 5,165,
+with a candidate range of 4,973–5,358. Retain the bound registry without
+this additional setup change. The bound-registry trial improved both
+forms of the query in both laps.
+
 ## Scaled GraphQL pipelines
 
 The scaled sweep adds 72×48, 192×1, 144×96 and 768×1 catalogs, lists of
