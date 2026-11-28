@@ -208,8 +208,9 @@ process against the same build.
 
 `bench:pipeline-stages` adds benchmark-only clocks to the built ESM
 executor through a module load hook. It times variable coercion around
-the compiled plan and completion around outermost completion calls. It
-subtracts both from execution time so the reported stages do not overlap.
+the compiled plan. Completion includes outermost general completion calls
+and the direct primitive leaf write and coercion. It subtracts both measured
+costs from execution time so the reported stages do not overlap.
 Argument coercion, planning and dispatch are part of the remaining
 execution stage. Use uninstrumented paired throughput for decisions.
 See the [stage and trial measurements](../docs/support/direct-pipeline-performance.md).
