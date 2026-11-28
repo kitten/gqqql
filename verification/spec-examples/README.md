@@ -24,3 +24,7 @@ printed example number. Each callback receives the manifest entry plus
 block in that section. Use enclosing context for excerpts. Document any
 legitimate exception per block so the test report identifies it. Expected
 results and rejection reasons come from the surrounding spec text.
+
+The full run checks that every section in the manifest has a test file. To run
+an individual section while editing it, pass its filename, for example
+`pnpm run test:spec-examples spec-examples/3.test.mjs`.

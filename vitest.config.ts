@@ -12,21 +12,26 @@ const alias = Object.fromEntries(packages.map(name => [
 export default defineConfig({
   resolve: { alias },
   test: {
-    projects: [[...packages.map(name => `packages/${name}`), 'bench', 'verification'].map(directory => ({
-      extends: true,
-      test: {
-        name: directory.split('/').at(-1),
-        include: [`${directory}/**/*.test.${directory === 'verification' ? 'mjs' : 'ts'}`],
-        typecheck: {
-          enabled: true,
-          include: [`${directory}/**/*.test-d.ts`],
+    projects: [
+      ...[...packages.map(name => `packages/${name}`), 'bench', 'verification'].map(directory => ({
+        extends: true as const,
+        test: {
+          name: directory.split('/').at(-1),
+          include: [`${directory}/**/*.test.${directory === 'verification' ? 'mjs' : 'ts'}`],
+          typecheck: {
+            enabled: true,
+            include: [`${directory}/**/*.test-d.ts`],
+          },
+          benchmark: { include: [`${directory}/**/*.bench.ts`] },
+          exclude: directory === 'verification'
+            ? [...configDefaults.exclude, 'verification/spec-examples/*.test.mjs']
+            : configDefaults.exclude,
         },
-        benchmark: { include: [`${directory}/**/*.bench.ts`] },
-        exclude: directory === 'verification' ? [...configDefaults.exclude, 'verification/spec-examples/*.test.mjs'] : undefined,
-      },
-    })), ...(process.env.GQQQL_SPEC_EXAMPLES === '1' ? [{
-      extends: true,
-      test: { name: 'spec-examples', include: ['verification/spec-examples/*.test.mjs'] },
-    }] : [])].flat(),
+      })),
+      ...(process.env.GQQQL_SPEC_EXAMPLES === '1' ? [{
+        extends: true as const,
+        test: { name: 'spec-examples', include: ['verification/spec-examples/*.test.mjs'] },
+      }] : []),
+    ],
   },
 });
