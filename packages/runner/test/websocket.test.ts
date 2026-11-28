@@ -166,6 +166,22 @@ test('delivers incremental results before complete', async () => {
   });
 });
 
+test('validates a cached document separately for incremental queries and subscriptions', async () => {
+  await withSocket({ incremental: true }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'connection_init' });
+    expect(await read()).toEqual({ type: 'connection_ack' });
+    const query = 'query Read { values @stream(initialCount: 5) } subscription Watch { number }';
+    send({ type: 'subscribe', id: 'read', payload: { query, operationName: 'Read' } });
+    expect(await read()).toMatchObject({ type: 'next', id: 'read', payload: { data: { values: [3, 4, 5] } } });
+    expect(await read()).toEqual({ type: 'complete', id: 'read' });
+    send({ type: 'subscribe', id: 'watch', payload: { query, operationName: 'Watch' } });
+    expect(await read()).toMatchObject({
+      type: 'error', id: 'watch', payload: [{ message: expect.stringContaining('stream') }],
+    });
+  });
+});
+
 test('drops late results when a canceled operation ID is reused', async () => {
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   const { promise: late, resolve: settle } = Promise.withResolvers<string>();

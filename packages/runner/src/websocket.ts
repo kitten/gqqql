@@ -1,9 +1,11 @@
 // @ref LLP 0016#websocket-adapter
-import { formatError, isSyntaxError } from '@gqqql/errors';
+import type { Document } from '@gqqql/ast';
+import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { validateSchema } from '@gqqql/schema';
+import { validate } from '@gqqql/validation';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
 
@@ -30,16 +32,33 @@ interface Operation {
   iterator?: AsyncIterator<unknown>;
 }
 
+interface CachedDocument {
+  readonly document: Document;
+  standard?: readonly ErrorRecord[];
+  incremental?: readonly ErrorRecord[];
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function createWebSocketHandler<Context = unknown>(options: WebSocketOptions<Context>) {
-  const issues = validateSchema(options.schema);
+  const { schema, incremental } = options;
+  const issues = validateSchema(schema);
   if (issues.length) throw new TypeError('Invalid GraphQL schema: ' + issues[0].message);
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
     throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
+  }
+
+  const documents = new Map<string, CachedDocument>();
+  function readDocument(source: string): CachedDocument {
+    const cached = documents.get(source);
+    if (cached) return cached;
+    const entry = { document: parse(source) };
+    if (documents.size >= 256) documents.delete(documents.keys().next().value!);
+    documents.set(source, entry);
+    return entry;
   }
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
@@ -92,15 +111,23 @@ export function createWebSocketHandler<Context = unknown>(options: WebSocketOpti
       }
 
       try {
-        const document = parse(payload.query);
+        const entry = readDocument(payload.query);
+        const { document } = entry;
         const selected = getOperation(document, payload.operationName);
+        const useIncremental = incremental === true && selected.operation !== 'subscription';
+        const profile = useIncremental ? 'incremental' : 'standard';
+        const issues = entry[profile] ??= validate(schema, document, { incremental: useIncremental });
+        if (issues.length) {
+          await terminal('error', issues.map(formatError));
+          return;
+        }
         const request = {
           ...options, document, context, operationName: payload.operationName,
-          variables: payload.variables ?? undefined, signal: operation.controller.signal, validate: true,
+          variables: payload.variables ?? undefined, signal: operation.controller.signal, validate: false,
         };
         const result = await (selected.operation === 'subscription'
           ? subscribe(request)
-          : options.incremental ? executeIncrementally(request) : execute(request));
+          : useIncremental ? executeIncrementally(request) : execute(request));
         if ('next' in result) {
           operation.iterator = result;
           if (!current()) {
