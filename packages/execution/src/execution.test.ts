@@ -264,6 +264,24 @@ it('cancels pending work under a nulled item and keeps errors on live siblings',
   abandoned.reject(new Error('late'));
 });
 
+it('skips dead list descendants and still dispatches the next column on live items', () => {
+  const label = vi.fn((parent: unknown) => String((parent as { id: number }).id));
+  const root = { items: [{ id: 1, required: null }, { id: 2, required: true }] };
+  expect(execute({
+    schema, document: parse('{ items { required label } }'), root,
+    resolvers: { 'Item.label': label },
+  })).toEqual({
+    data: { items: [null, { required: true, label: '2' }] },
+    errors: [{
+      message: 'Cannot return null for non-nullable field Item.required.',
+      path: ['items', 0, 'required'],
+      extensions: { coordinate: 'Item.required' },
+    }],
+  });
+  expect(label).toHaveBeenCalledTimes(1);
+  expect(label.mock.calls[0][0]).toBe(root.items[1]);
+});
+
 it('reports an unreadable asynchronous batch result at the affected position', async () => {
   const values = ['ok', ''];
   Object.defineProperty(values, 1, { get() { throw new Error('unreadable'); } });

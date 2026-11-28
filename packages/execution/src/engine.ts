@@ -466,7 +466,7 @@ export class Engine<Context> {
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     for (const record of records) {
-      if (!isAlive(record.position)) continue;
+      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       const position = this.fieldPosition(field, record);
       const parent = record.source;
       let signals: SignalScope[] | undefined;
@@ -490,7 +490,7 @@ export class Engine<Context> {
         }
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (signals) this.releaseSignals(signals);
-          if (isAlive(position)) {
+          if (this.errors.length === 0 || isAlive(position)) {
             try {
               write(position, this.coercion.leaf(leaf, value));
             } catch (cause) {
@@ -528,7 +528,7 @@ export class Engine<Context> {
   private complete(
     type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true,
   ): void {
-    if (!isAlive(position)) return;
+    if (this.errors.length !== 0 && !isAlive(position)) return;
     try {
       if (isFieldFailure(value)) {
         this.fail(position, field, value.cause);
@@ -568,7 +568,7 @@ export class Engine<Context> {
         const result: unknown[] = [];
         write(position, result);
         for (const entry of value) {
-          if (!isAlive(position)) break;
+          if (this.errors.length !== 0 && !isAlive(position)) break;
           const index = result.length;
           result.push(null);
           const child = createPosition(position, index, required, result);
@@ -589,7 +589,7 @@ export class Engine<Context> {
           typeof value === 'object' && value !== null && '__typename' in value ? value.__typename : undefined;
         this.settle(named, [position], name => {
           this.releaseSignals(abstractSignals);
-          if (!isAlive(position)) return;
+          if (this.errors.length !== 0 && !isAlive(position)) return;
           const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
           if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(schemaType.name)?.includes(object)) {
             this.fail(position, field, 'Abstract type ' + schemaType.name + ' must resolve to one of its possible object types.');
@@ -631,7 +631,7 @@ export class Engine<Context> {
     const scope = field.children;
     write(position, result);
     for (const entry of entries) {
-      if (!isAlive(position)) break;
+      if (this.errors.length !== 0 && !isAlive(position)) break;
       const index = result.length;
       result.push(null);
       const child = createPosition(position, index, required, result);
@@ -660,7 +660,7 @@ export class Engine<Context> {
     const result: unknown[] = [];
     write(position, result);
     for (const entry of entries) {
-      if (!isAlive(position)) break;
+      if (this.errors.length !== 0 && !isAlive(position)) break;
       const index = result.length;
       result.push(null);
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {

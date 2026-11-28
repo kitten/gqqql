@@ -282,6 +282,45 @@ flat 1,000 operation and 1,168,554 per nested-array operation, down
 self-time share fell from 18.2% to 10.6%. See LLP 0013 for throughput
 and same-shape GraphQL.js controls.
 
+## Scaled response liveness
+
+An engine with an empty error list has no dead response positions.
+Failure and abort append an error before marking a position dead or
+canceling work. Ordinary nullable null values leave the error list empty.
+Completion and per-object dispatch use that invariant to skip ancestor
+walks until the first error. After an error they check the exact ancestor
+chain. Each incremental stage or subscription event has its own engine
+and error list. Positions retain their parent links for paths, cancellation
+and propagation.
+
+Performance decided this change. The serial sweep improved the
+216-level narrow chain from 1,359 to 1,719 ops/s and the 24×512 tree in a
+list from 141 to 219 ops/s. See [LLP 0013](0013-benchmark-harness.guide.md#scaled-graphql-pipelines)
+for the paired sweep, reference rates and per-stage costs.
+
+### Scaled execution trials
+
+The single-candidate screens used 220–240 ms laps at `4ed4fed` and the
+same built pipeline fixtures. The table gives median ops/s and observed
+lap ranges from the last two control processes. An initial unchanged
+control ran the 50,000-row fixture at 36.9 ops/s and the 24×512 tree at
+116.3 ops/s. Later controls returned to the initial profiling ranges.
+
+| Trial | Fixture | Baseline | Trial |
+|---|---|---:|---:|
+| Defer position allocation for default primitive properties | flat 50,000 | 44.8 (43.2–45.3) | 40.7 (40.1–43.0) |
+| Defer position allocation for default primitive properties | catalog 192×1 | 881 (856–904) | 761 (740–824) |
+| Reuse the group's record array inside object-list completion | catalog 144×96 | 129.9 (127.1–131.5) | 119.1 (115.3–121.5) |
+| Reuse the group's record array inside object-list completion | flat 50,000 | 44.8 (43.2–45.3) | 43.6 (42.3–43.8) |
+| Allocate per-position signal tracking only when a resolver reads it | catalog 144×96 | 129.9 (127.1–131.5) | 120.9 (118.6–121.5) |
+| Allocate per-position signal tracking only when a resolver reads it | tree 24×512 | 142.7 (141.7–144.7) | 141.7 (137.0–142.8) |
+
+Reject all three on throughput. In particular, the signal trial removed
+the eager ownership array from normal resolver calls and introduced a
+request-local WeakMap for calls that needed signals. The large explicit
+resolver workload had no clear gain. The large default-property catalog
+also lost throughput in the same build.
+
 ## Extent of breadth in execution
 
 | Stage | Current grouping | Per-position work |
