@@ -451,6 +451,66 @@ narrower root variant leaves all deeper field collection unchanged.
 Refer to [LLP 0013](0013-benchmark-harness.guide.md#native-dispatch-and-completion-through-mercurius)
 for the combined comparison, feature guards, and remaining cost.
 
+### Concrete object and list completion trials
+
+A paired native Mercurius worker profile assigns 14.9% of active CPU
+samples to concrete object completion and 10.3% to concrete array
+completion. The first trial eliminated the initial null-slot write on
+synchronous object items and retained the existing iterator and breadth
+queue. It reduced wide native throughput from 6,899 (6,894–6,903) to
+6,384 (6,125–6,643) req/s across two serial runs per build. The warm
+flat 1,000 property control measured 8,340 (8,214–8,534) and 8,258
+(6,234–8,384) ops/s. Direct GraphQL.js reference rates also fell
+12–15% on several controls in that screen. The wide native ranges
+separate, so retain the null reservation before writing the item.
+
+A second trial built an ordered response template for a concrete
+array's single directive-free selection set. Each array item spread
+the known keys into a new null-prototype response record. This moved
+key order to the plan while leaving per-field writes and positions in
+place. The two-process screen moved native wide from 6,941
+(6,929–6,952) to 4,623 (4,600–4,647) req/s. Flat 50,000 changed from
+47.73 (46.43–48.37) to 28.05 (27.73–28.34) ops/s. Preserve empty
+records and add fields when their groups dispatch.
+
+Direct dictionary allocation for child records measured 5,206
+(5,188–5,224) against 6,843 (6,826–6,860) native wide req/s, and
+5,199 (5,197–5,201) against 6,771 (6,763–6,780) with variables.
+Retain the child record allocation with fast properties. The
+dictionary result shape remains suitable for the engine root.
+
+Two request setup trials moved less work. Sharing the output coercion
+adapter per operation and scalar registry changed native wide from
+6,882 to 6,953 req/s and wide with variables from 6,750 to 6,828.
+Hello moved from 68,019 to 67,539 and the scaled catalog 144×96 median
+from 158.1 to 154.3 ops/s. Deferring request maps until use changed
+native hello from 68,301 to 67,709 and wide from 6,928 to 6,892
+req/s. These trials leave the existing setup in place.
+
+Append a synchronous concrete response record with a single array push.
+Reserve a null slot for a nullable item, pending item, loader, or
+failure. The specialized loop retains iterator order, each item's
+position, and the usual breadth enqueue. This differs from the
+indexed-write trial by keeping the append operation on successful
+items. In two short serial runs per build native wide improved from
+6,864 (6,860–6,868) to 6,914 (6,900–6,927) req/s and variables from
+6,788 (6,779–6,798) to 6,825 (6,800–6,850). The six-lap nested-array
+pipeline improved from 3,167 (3,149–3,236) to 3,271
+(3,242–3,317) ops/s.
+
+### Metadata-free singleton completion
+
+An argumentless scalar or enum root with a selected metadata-free
+resolver can complete a successful primitive without constructing an
+engine. The cached root schedule identifies the field. Registries
+that may dispatch a batch or metadata-bearing callback and requests
+with abort signals use the ordinary engine. The callback receives the
+same parent, arguments and context. Complex, lazy, null and failed
+results enter ordinary completion with the original value or failure.
+The callback runs only once. The two-process native hello screen
+improved from 68,058 (68,013–68,102) to 69,350 (69,318–69,382) req/s.
+The flat 1,000 pipeline medians were 2,817 and 2,815 ops/s.
+
 ### Concrete fragment routing
 
 The lazy concrete selection schedule records only inline fragments and

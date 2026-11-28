@@ -34,6 +34,33 @@ it('reuses plans while collecting conditional fields with request variables', ()
   });
 });
 
+it('completes a metadata-free leaf root once across sync, async and failure outcomes', async () => {
+  const rootSchema = schemaFromSDL(parseSchema('type Query { value: Int! }'));
+  const document = parse('{ __proto__: value }');
+  const parent = { id: 'root' };
+  const context = { user: 'viewer' };
+  const resolver = vi.fn<() => unknown>();
+  const request = { schema: rootSchema, document, root: parent, context, plainResolvers: { 'Query.value': resolver } };
+
+  resolver.mockReturnValueOnce(3);
+  const sync = execute(request);
+  expect(JSON.stringify(sync)).toBe('{"data":{"__proto__":3}}');
+  expect(Object.getPrototypeOf((sync as { data: object }).data)).toBeNull();
+  expect(resolver).toHaveBeenLastCalledWith(parent, expect.anything(), context);
+
+  resolver.mockReturnValueOnce(Promise.resolve(4));
+  expect(JSON.stringify(await execute(request))).toBe('{"data":{"__proto__":4}}');
+  resolver.mockReturnValueOnce(lazy(() => [5], 0));
+  expect(JSON.stringify(await execute(request))).toBe('{"data":{"__proto__":5}}');
+
+  resolver.mockImplementationOnce(() => { throw Error('failed'); });
+  expect(await execute(request)).toEqual({
+    data: null,
+    errors: [{ message: 'failed', path: ['__proto__'], extensions: { coordinate: 'Query.value' } }],
+  });
+  expect(resolver).toHaveBeenCalledTimes(4);
+});
+
 it('batches synchronous lazy values and treats application objects as ordinary fields', () => {
   const load = vi.fn((ids: readonly unknown[]) => ids.map(id => 'Item ' + id));
   const result = execute({
@@ -214,6 +241,38 @@ it('completes leaf arrays with thenables, sparse slots and indexed errors', asyn
   expect(result.data).toEqual({ values: [1, 2, null, null, 4] });
   expect(result.errors).toMatchObject([{ path: ['values', 3], extensions: { coordinate: 'Query.values' } }]);
   expect(then).toHaveBeenCalledTimes(1);
+});
+
+it('keeps concrete array slots and iterator order across synchronous and pending items', async () => {
+  const trace: string[] = [];
+  const delayed = Promise.resolve({ id: 'pending' });
+  const items: unknown[] = [];
+  items[Symbol.iterator] = function* (): Generator<unknown, undefined> {
+    yield { id: 'first', get then() { trace.push('first then'); return undefined; } };
+    trace.push('next after first');
+    yield delayed;
+    yield { get then() { trace.push('throwing then'); throw new Error('Unreadable then'); } };
+    trace.push('next after error');
+    yield null;
+    yield { id: 'last' };
+    return undefined;
+  };
+  const batches: ResponsePath[][] = [];
+  const result = await execute({
+    schema, document: parse('{ items { alias: id } }'), root: { items },
+    batchResolvers: {
+      'Item.id': (field, parents) => {
+        batches.push(parents.map((_, index) => field.path(index)));
+        return parents.map(parent => (parent as { id: string }).id);
+      },
+    },
+  });
+  expect(trace).toEqual(['first then', 'next after first', 'throwing then', 'next after error']);
+  expect(batches).toEqual([[['items', 0, 'alias'], ['items', 4, 'alias']], [['items', 1, 'alias']]]);
+  expect(result).toEqual({
+    data: { items: [{ alias: 'first' }, { alias: 'pending' }, null, null, { alias: 'last' }] },
+    errors: [{ message: 'Unreadable then', path: ['items', 2], extensions: { coordinate: 'Query.items' } }],
+  });
 });
 
 it('dispatches sibling scopes and their concrete types in insertion order', () => {

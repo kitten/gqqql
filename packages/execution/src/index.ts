@@ -4,14 +4,14 @@ import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError }
 import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
-  compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
+  EMPTY_VALUES, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap, type VariableCoercionPlan,
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { IncrementalDelivery } from './incremental';
-import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, requestProblem, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import {
-  defaultField, lookup, message, pending, type FieldResolver, type PromiseOrValue,
+  defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverField, type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
 import { isSourceStream, responseStream } from './stream';
@@ -98,6 +98,34 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   return { operation, variables, coercion };
 }
 
+function executePlainRoot<Context>(
+  request: ExecutionRequest<Context>, operation: OperationPlan, variables: Arguments, coercion: Coercion,
+): PromiseOrValue<GraphQLResult> | undefined {
+  if (!request.plainResolvers || request.resolvers || request.batchResolvers || request.fallbackResolver ||
+    request.signal || operation.operation.operation !== 'query') return;
+  const field = rootFieldSchedule(operation);
+  if (!field?.coordinate || field.definition.arguments.length !== 0) return;
+  const type = field.definition.type;
+  const leaf = field.namedReturnType;
+  if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
+    leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return;
+  const resolver = lookup(request.plainResolvers, field.coordinate);
+  if (!resolver) return;
+
+  let value: unknown;
+  try {
+    value = resolver(request.root, EMPTY_VALUES, request.context as Context);
+    if (value != null && typeof value !== 'object' && typeof value !== 'function') {
+      const data = Object.create(null) as Record<string, unknown>;
+      data[field.responseKey] = coercion.leaf(leaf, value);
+      return { data };
+    }
+  } catch (cause) {
+    value = fieldFailure(cause);
+  }
+  return new Engine(operation, request, variables, coercion).runRootValue(field, value);
+}
+
 export function execute<Context>(
   request: ExecutionRequest<Context>,
 ): PromiseOrValue<GraphQLResult> {
@@ -108,7 +136,8 @@ export function execute<Context>(
     if (operation.operation.operation === 'subscription') {
       throw requestProblem('Subscriptions use subscribe().');
     }
-    return new Engine(operation, request, variables, coercion).run(request.root);
+    return executePlainRoot(request, operation, variables, coercion) ??
+      new Engine(operation, request, variables, coercion).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);

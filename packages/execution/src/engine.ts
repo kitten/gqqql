@@ -167,6 +167,23 @@ export class Engine<Context> {
     return this.start(root);
   }
 
+  runRootValue(field: FieldPlan, value: unknown): PromiseOrValue<ExecutionResult> {
+    const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
+    const position = this.fieldPosition(field, target);
+    try {
+      if (pending(value)) {
+        this.settlePending(value, [position],
+          resolved => this.complete(field.definition.type, position, resolved, field, EMPTY_VALUES),
+          cause => this.fail(position, field, cause));
+      } else {
+        this.complete(field.definition.type, position, value, field, EMPTY_VALUES);
+      }
+    } catch (cause) {
+      this.fail(position, field, cause);
+    }
+    return this.start();
+  }
+
   runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
     this.fields = fields;
     return this.run(source);
@@ -697,21 +714,27 @@ export class Engine<Context> {
     for (const entry of entries) {
       if (this.errors.length !== 0 && !isAlive(position)) break;
       const index = result.length;
-      result.push(null);
       const child = createPosition(position, index, required, result);
       try {
         if (entry == null) {
+          result.push(null);
           if (required) this.complete(type, child, entry, field, args, false);
         } else if (isFieldFailure(entry)) {
+          result.push(null);
           this.fail(child, field, entry.cause);
         } else if (isLazy<Context>(entry)) {
+          result.push(null);
           this.completeLazy(type, child, entry, field, args, false);
         } else if (pending(entry)) {
+          result.push(null);
           this.completePending(type, child, entry, field, args, false);
         } else {
-          this.completeObject(child, entry, object, scope);
+          const data = Object.setPrototypeOf({}, null) as Data;
+          result.push(data);
+          if (scope) this.enqueue(scope, object, { position: child, source: entry, data });
         }
       } catch (cause) {
+        if (result.length === index) result.push(null);
         this.fail(child, field, cause);
       }
     }
