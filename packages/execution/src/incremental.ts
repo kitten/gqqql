@@ -145,8 +145,8 @@ export class IncrementalDelivery<Context> {
     return { initialCount, label: typeof result.value.label === 'string' ? result.value.label : undefined };
   }
 
-  source(value: unknown, alive: () => boolean, synchronous: boolean): ListCursor | undefined {
-    if (value === null || typeof value !== 'object') return undefined;
+  source(value: NonNullable<unknown>, alive: () => boolean, synchronous: boolean): ListCursor | undefined {
+    if (typeof value !== 'object') return undefined;
     const iterable = value as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
     const asyncIterator = iterable[Symbol.asyncIterator];
     const iterator = synchronous ? iterable[Symbol.iterator] : undefined;

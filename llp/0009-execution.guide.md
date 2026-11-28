@@ -146,6 +146,12 @@ immutable results. JavaScript `undefined` denotes an omitted value, including
 when counting supplied OneOf keys. Explicit null is supplied. An ordinary
 input object still rejects unknown keys, and list slots preserve position.
 
+Singleton list promotion receives a present, non-null value after the outer
+coercer has handled variable references. Element coercion still maps a sparse
+slot or an omitted variable to null at its index. Keep raw input shape, scalar
+and enum checks, own-key lookup, defaults and cycle detection, and both OneOf
+checks. These preserve omission, explicit null and error precedence.
+
 Keep the ordinary execution entry and ordered slot traversal. Binding
 a prepared operation did not reliably help small requests even with
 preparation free. Direct tuple indexing did not reproduce its initial
@@ -232,6 +238,18 @@ views share the accessor function and allocate index arrays when signal
 tracking needs them. Synchronous values proceed to completion without
 creating promise settlement callbacks.
 [Interpreted hotspot measurements](../docs/support/interpreted-hotspots.md)
+
+Known null object-list items use the same non-null failure path as generic
+completion. Resolver values still need failure and lazy tags, thenable and
+iterable detection, batch and loader cardinality, and abstract type membership.
+Field plans can encounter missing types or input-only types through invalid
+schemas or unvalidated execution. Keep the completion errors for those cases.
+Position liveness, null bubbling and mutation ordering are execution guards.
+Correctness determines which checks remain.
+
+The syntax-error predicate accepts unknown thrown values and checks the
+structural record. Response formatting reuses its captured message and cause,
+with syntax source and offset checked before computing a location.
 
 ### Result representation
 

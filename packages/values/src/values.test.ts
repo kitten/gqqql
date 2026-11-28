@@ -81,6 +81,10 @@ describe('coercion plans', () => {
       ok: false, error: { extensions: { inputPath: ['strict', 1] } },
     });
     expect(value(compileInputCoercion(schema, parseType('[[Int]]')).coerceInput(3))).toEqual([[3]]);
+    const list = compileInputCoercion(schema, parseType('[Int]'));
+    expect(value(list.coerceLiteral(parseValue('1')))).toEqual([1]);
+    expect(value(list.coerceLiteral(parseValue('[1, $n]')))).toEqual([1, null]);
+    expect(value(list.coerceInput([1, , 3]))).toEqual([1, null, 3]);
   });
 
   it('checks OneOf before and after substitution', () => {

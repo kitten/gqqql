@@ -117,6 +117,13 @@ The cursor retains the shared settlement code. A synchronous-step
 specialization did not show a stream-consumption improvement beyond the
 observed noise. [Measurements](../docs/support/performance-continuation.md#cursor-settlement-on-incremental-lists).
 
+List completion passes the delivery and the already non-null value to the
+cursor setup. Item nullability comes from the list type once per cursor.
+Iterator callability is still checked on resolver data. Directive activation,
+non-negative initial count, stage eligibility, iterator exhaustion and
+position liveness govern which items can be published. Cancellation and
+boundary invalidation also apply after an asynchronous read.
+
 ## Verification and completion
 
 - `pnpm run verify:specs` checks the mixed-delivery model and isolated

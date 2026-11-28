@@ -655,13 +655,13 @@ export class Engine<Context> {
         return;
       }
       if (value == null) {
-        if (position.required) this.fail(position, field, 'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.');
+        if (position.required) this.failNull(position, field);
         else write(position, null);
         return;
       }
       if (type.kind === Kind.NonNullType) type = type.type;
       if (type.kind === Kind.ListType) {
-        if (this.delivery && this.completeIncrementalList(type.type, position, value, field, args, fieldValue)) return;
+        if (this.delivery && this.completeIncrementalList(this.delivery, type.type, position, value, field, args, fieldValue)) return;
         if (!isIterable(value)) throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
         const required = itemType.kind === Kind.NonNullType;
@@ -698,7 +698,7 @@ export class Engine<Context> {
         const resolve = lookup(this.options.abstractResolvers, schemaType.name);
         const abstractSignals: SignalScope[] = [];
         const named = resolve ? resolve(value, this.context, this.resolverField(field, args, [position], abstractSignals)) :
-          typeof value === 'object' && value !== null && '__typename' in value ? value.__typename : undefined;
+          typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
         this.settle(named, [position], name => {
           this.releaseSignals(abstractSignals);
           if (this.errors.length !== 0 && !isAlive(position)) return;
@@ -749,7 +749,7 @@ export class Engine<Context> {
       try {
         if (entry == null) {
           result.push(null);
-          if (required) this.complete(type, child, entry, field, args, false);
+          if (required) this.failNull(child, field);
         } else if (isFieldFailure(entry)) {
           result.push(null);
           this.fail(child, field, entry.cause);
@@ -794,21 +794,22 @@ export class Engine<Context> {
   }
 
   private completeIncrementalList(
-    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue: boolean,
+    delivery: IncrementalDelivery<Context>, type: TypeRef, position: Position, value: NonNullable<unknown>, field: FieldPlan,
+    args: Arguments, fieldValue: boolean,
   ): boolean {
-    const delivery = this.delivery!;
     const stream = fieldValue ? delivery.streamOptions(field) : undefined;
     const cursor = delivery.source(value, () => isAlive(position), stream !== undefined);
     if (!cursor) return false;
     const result: unknown[] = [];
     write(position, result);
     const limit = stream?.initialCount ?? Infinity;
+    const required = type.kind === Kind.NonNullType;
 
     const add = (item: IteratorResult<unknown>) => {
       if (item.done || !isAlive(position)) return;
       const index = result.length;
       result.push(null);
-      const child = createPosition(position, index, type.kind === Kind.NonNullType, result);
+      const child = createPosition(position, index, required, result);
       this.complete(type, child, item.value, field, args, false);
     };
     const read = (): PromiseOrValue<void> => {
@@ -923,6 +924,10 @@ export class Engine<Context> {
     const errorPath = this.responsePath(position);
     this.errors.push({ ...failure.error, coordinate, ...(errorPath.length ? { path: errorPath } : {}) });
     this.nullPosition(position);
+  }
+
+  private failNull(position: Position, field: FieldPlan): void {
+    this.fail(position, field, 'Cannot return null for non-nullable field ' + (field.coordinate ?? field.name) + '.');
   }
 
   private fail(position: Position, field: FieldPlan, cause: unknown): void {

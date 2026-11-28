@@ -32,29 +32,23 @@ function record(raw: unknown): raw is ValueMap {
   return prototype === null || prototype === Object.prototype;
 }
 
-function variable(raw: unknown, variables: ValueMap | undefined) {
-  if (variables !== undefined && (raw as Value | undefined)?.kind === Kind.Variable) {
-    return raw as Extract<Value, { kind: typeof Kind.Variable }>;
-  }
-}
-
 function compileList(item: Coerce): Coerce {
   return (raw, variables) => {
-    const literal = variables === undefined ? undefined : raw as Value;
-    const items = literal
-      ? (literal.kind === Kind.List ? literal.items : undefined)
-      : (Array.isArray(raw) ? raw : undefined);
+    const literal = raw as Value;
+    const items = variables === undefined
+      ? (Array.isArray(raw) ? raw : undefined)
+      : (literal.kind === Kind.List ? literal.items : undefined);
     if (!items) {
-      const reference = variable(raw, variables);
-      const value = reference && own(variables!, reference.name) === undefined ? undefined : raw;
-      const result = value === undefined ? item(null) : item(value, variables);
+      const result = item(raw, variables);
       return result.ok ? success(Object.freeze([result.value])) : atInput(result, 0);
     }
     const values: unknown[] = [];
     for (let index = 0; index < items.length; index++) {
-      const entry = variable(items[index], variables);
-      const value = entry && own(variables!, entry.name) === undefined ? undefined : items[index];
-      const result = value === undefined ? item(null) : item(value, variables);
+      const value: unknown = items[index];
+      const literal = value as Value | undefined;
+      const omitted = value === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
+        own(variables, literal.name) === undefined);
+      const result = omitted ? item(null) : item(value, variables);
       if (!result.ok) return atInput(result, index);
       values.push(result.value);
     }
@@ -196,9 +190,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     }
 
     return (raw, variables) => {
-      const reference = variable(raw, variables);
-      if (reference) {
-        const value = own(variables!, reference.name);
+      const literal = raw as Value | undefined;
+      if (variables !== undefined && literal?.kind === Kind.Variable) {
+        const value = own(variables, literal.name);
         if (required && value == null) return nullError();
         return success(value);
       }
@@ -217,8 +211,9 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     if (literal === null) return coerce;
     const defaultValue = once(() => coerce(literal, EMPTY_VALUES));
     return (raw, variables) => {
-      const reference = variable(raw, variables);
-      return raw === undefined || (reference && own(variables!, reference.name) === undefined)
+      const literal = raw as Value | undefined;
+      return raw === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
+        own(variables, literal.name) === undefined)
         ? defaultValue()
         : coerce(raw, variables);
     };

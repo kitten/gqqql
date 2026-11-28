@@ -36,12 +36,17 @@ export function syntaxError(source: string, offset: number, message: string): Sy
   return { kind: 'syntax', source, offset, message };
 }
 
-export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
+type SyntaxLocationFields = Pick<SyntaxErrorRecord, 'kind' | 'source' | 'offset'>;
+
+function hasSyntaxLocation(error: unknown): error is SyntaxLocationFields {
   return error !== null && typeof error === 'object' &&
     'kind' in error && error.kind === 'syntax' &&
     'offset' in error && typeof error.offset === 'number' &&
-    'source' in error && typeof error.source === 'string' &&
-    'message' in error && typeof error.message === 'string';
+    'source' in error && typeof error.source === 'string';
+}
+
+export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
+  return hasSyntaxLocation(error) && 'message' in error && typeof error.message === 'string';
 }
 
 export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
@@ -66,12 +71,13 @@ export function formatError(error: ErrorRecord): ResponseError {
   const { message, path, coordinate, extensions } = error;
   const response: ResponseError = {
     message,
-    ...(isSyntaxError(error) && { locations: [syntaxLocation(error)] }),
+    ...(hasSyntaxLocation(error) && typeof message === 'string' && { locations: [syntaxLocation(error)] }),
     ...(path !== undefined && { path }),
     ...(coordinate !== undefined
       ? { extensions: { ...extensions, coordinate } }
       : extensions !== undefined && { extensions }),
   };
-  if (error.cause !== undefined) causes.set(response, error.cause);
+  const cause = error.cause;
+  if (cause !== undefined) causes.set(response, cause);
   return response;
 }
