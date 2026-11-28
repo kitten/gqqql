@@ -1,5 +1,5 @@
 // @ref LLP 0017#boundaries-and-migration
-import { requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
 import { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, type Schema } from '@gqqql/schema';
 import type { NativeDocument } from './language/index';
 
@@ -14,7 +14,7 @@ export function compatibilitySchema(schema: Schema, document: NativeDocument, in
   let variant = profiles.get(schema);
   if (!variant) {
     variant = profileSchemaFromSDL(schema.source, resolveFeatures({
-      fragmentArguments: true, incrementalDelivery: incremental,
+      [fragmentArgumentsOption]: true, incrementalDelivery: incremental,
     }));
     profiles.set(schema, variant);
   }

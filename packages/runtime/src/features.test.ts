@@ -14,7 +14,7 @@ const resolvers = {
   'Query.choice': (_: unknown, args: Readonly<Record<string, unknown>>) => Object.keys(args.value as object).length,
 };
 
-const fragmentRuntime = createGraphQL({ features: { fragmentArguments: true } });
+const fragmentRuntime = createGraphQL({ features: { experimentalFragmentArguments: true } });
 const ordinary = createGraphQL();
 const schema = fragmentRuntime.schemaFromSDL(sdl);
 
@@ -160,8 +160,8 @@ describe('OneOf profile', () => {
 
 describe('incremental delivery profile', () => {
   test.each(['text/event-stream', 'multipart/mixed'])('delivers scoped @stream via %s only when enabled', async accept => {
-    const on = createGraphQL({ features: { fragmentArguments: true, incrementalDelivery: true } });
-    const off = createGraphQL({ features: { fragmentArguments: true } });
+    const on = createGraphQL({ features: { experimentalFragmentArguments: true, incrementalDelivery: true } });
+    const off = createGraphQL({ features: { experimentalFragmentArguments: true } });
     const query = '{ ...F(count: 2) } fragment F($count: Int!) on Query { values @stream(initialCount: $count) }';
     const enabled = on.createRunner({ schema: on.schemaFromSDL(sdl), root });
     const disabled = off.createRunner({ schema: off.schemaFromSDL(sdl), root });
@@ -178,7 +178,7 @@ describe('incremental delivery profile', () => {
 
   test.each(Array.from({ length: 8 }, (_, i) => i))('executes a regular request in profile %i', async i => {
     const runtime = createGraphQL({
-      features: { fragmentArguments: !!(i & 1), oneOf: !!(i & 2), incrementalDelivery: !!(i & 4) },
+      features: { experimentalFragmentArguments: !!(i & 1), oneOf: !!(i & 2), incrementalDelivery: !!(i & 4) },
     });
     const run = runtime.createRunner({ schema: runtime.schemaFromSDL(sdl), root });
     expect(await (await run(post('{ values }'))).json()).toEqual({ data: { values: [1, 2, 3] } });

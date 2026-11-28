@@ -8,7 +8,7 @@ test('an unbound shim translates fragment argument syntax and a bound schema enf
   const unbound = buildSchema(sdl);
   const document = parse(source, { experimentalFragmentArguments: true });
   expect(validate(unbound, document)).toEqual([]);
-  const enabled = createGraphQL({ features: { fragmentArguments: true } });
+  const enabled = createGraphQL({ features: { experimentalFragmentArguments: true } });
   const off = createGraphQL();
   const disabled = wrapSchema(off.schemaFromSDL(sdl));
   expect(validate(disabled, document)[0].message).toContain('disabled');

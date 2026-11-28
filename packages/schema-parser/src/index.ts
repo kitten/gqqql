@@ -223,28 +223,35 @@ export function parseSchemaExtension(source: string): SchemaDocument {
   return schemaGrammar.parse(source, () => readSchema(source, true));
 }
 
-export function parseDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
-  return schemaGrammar.parse(source, () => {
-    const definitions: (ExecutableDefinition | TypeSystemDefinition)[] = [];
-    do {
-      if (peek() === Punctuator.LeftBrace) {
-        definitions.push(readShorthandOperation());
-      } else {
-        const description = readDescription();
-        const offset = position();
-        const keyword = name();
-        switch (keyword) {
-          case 'query':
-          case 'mutation':
-          case 'subscription':
-          case 'fragment':
-            definitions.push(readExecutableDefinition(keyword, description, offset));
-            break;
-          default:
-            definitions.push(readSchemaDefinition(source, keyword, description, offset, true));
-        }
+function readDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
+  const definitions: (ExecutableDefinition | TypeSystemDefinition)[] = [];
+  do {
+    if (peek() === Punctuator.LeftBrace) {
+      definitions.push(readShorthandOperation());
+    } else {
+      const description = readDescription();
+      const offset = position();
+      const keyword = name();
+      switch (keyword) {
+        case 'query':
+        case 'mutation':
+        case 'subscription':
+        case 'fragment':
+          definitions.push(readExecutableDefinition(keyword, description, offset));
+          break;
+        default:
+          definitions.push(readSchemaDefinition(source, keyword, description, offset, true));
       }
-    } while (!atEnd());
-    return { kind: Kind.Document, definitions };
-  });
+    }
+  } while (!atEnd());
+  return { kind: Kind.Document, definitions };
+}
+
+export function parseDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
+  return schemaGrammar.parse(source, () => readDocument(source));
+}
+
+/** @internal */
+export function parseDocumentWithFragmentArguments(source: string): Document<ExecutableDefinition | TypeSystemDefinition> {
+  return schemaGrammar.parseWithFragmentArguments(source, () => readDocument(source));
 }

@@ -1,6 +1,6 @@
 // @ref LLP 0007#schema-model
 import {
-  EMPTY, Kind, resolveFeatures, type DirectiveDefinition, type FeatureProfile, type OperationKind, type FieldDefinition,
+  EMPTY, Kind, fragmentArgumentsOption, resolveFeatures, type DirectiveDefinition, type FeatureProfile, type OperationKind, type FieldDefinition,
   type Node, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
 } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, string } from './builtins';
@@ -383,7 +383,9 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
     directives.delete('defer');
     directives.delete('stream');
     variant = Object.freeze({
-      ...schema, [profileKey]: resolveFeatures({ ...profile, incrementalDelivery: false }), directives: readonlyIndex(directives),
+      ...schema, [profileKey]: resolveFeatures({
+        [fragmentArgumentsOption]: profile.fragmentArguments, oneOf: profile.oneOf,
+      }), directives: readonlyIndex(directives),
     });
     subscriptionSchemas.set(schema, variant);
   }

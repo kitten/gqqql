@@ -1,5 +1,5 @@
 // @ref LLP 0017#control-surface-q42
-import { requiresIncrementalDelivery, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
+import { fragmentArgumentsOption, requiresIncrementalDelivery, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
 import { execute, executeIncrementally, plan, subscribe, type ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { createRunner, type RunnerOptions } from '@gqqql/runner';
@@ -19,7 +19,8 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
 
   function bind(schema: Schema): Schema {
     const existing = schemaProfile(schema);
-    if (existing === features || (existing && resolveFeatures(existing) === features)) return schema;
+    if (existing === features || (existing && existing.fragmentArguments === features.fragmentArguments &&
+      existing.oneOf === features.oneOf && existing.incrementalDelivery === features.incrementalDelivery)) return schema;
     if (existing) throw new TypeError('The schema was built with a different feature profile.');
     let bound = imports.get(schema);
     if (!bound) {
@@ -44,7 +45,11 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
   }
 
   return Object.freeze({
-    features,
+    features: Object.freeze({
+      [fragmentArgumentsOption]: features.fragmentArguments,
+      oneOf: features.oneOf,
+      incrementalDelivery: features.incrementalDelivery,
+    }),
     parse: features.fragmentArguments ? parseWithFragmentArguments : parse,
     parseSchema,
     schemaFromSDL(input: string | SchemaDocument) {

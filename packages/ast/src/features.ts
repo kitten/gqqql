@@ -1,13 +1,19 @@
 import type { Document, ExecutableDefinition, TypeSystemDefinition } from './index';
 import { Kind } from './kind';
 
+export const fragmentArgumentsOption = 'experimentalFragmentArguments';
+
 export interface FeatureSettings {
-  readonly fragmentArguments?: boolean;
+  readonly [fragmentArgumentsOption]?: boolean;
   readonly oneOf?: boolean;
   readonly incrementalDelivery?: boolean;
 }
 
-export type FeatureProfile = Readonly<Required<FeatureSettings>>;
+export interface FeatureProfile {
+  readonly fragmentArguments: boolean;
+  readonly oneOf: boolean;
+  readonly incrementalDelivery: boolean;
+}
 
 const profiles: readonly FeatureProfile[] = Array.from({ length: 8 }, (_, index) =>
   Object.freeze({
@@ -18,7 +24,7 @@ const profiles: readonly FeatureProfile[] = Array.from({ length: 8 }, (_, index)
 );
 
 export function resolveFeatures(settings?: FeatureSettings): FeatureProfile {
-  return profiles[(settings?.fragmentArguments === true ? 1 : 0) |
+  return profiles[(settings?.[fragmentArgumentsOption] === true ? 1 : 0) |
     (settings?.oneOf !== false ? 2 : 0) |
     (settings?.incrementalDelivery === true ? 4 : 0)];
 }

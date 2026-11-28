@@ -1,4 +1,5 @@
 // @ref LLP 0011#scope-decided
+import { fragmentArgumentsOption } from '@gqqql/ast';
 import { schemaProfile } from '@gqqql/schema';
 import { GraphQLError } from './error';
 import { execute, executeSync, type ExecutionArgs, type ExecutionResult } from './execution';
@@ -25,7 +26,7 @@ function prepare(args: GraphQLArgs): ExecutionArgs | ExecutionResult {
   if (schemaErrors.length) return { errors: schemaErrors };
   try {
     const options = schemaProfile(toNativeSchema(args.schema))?.fragmentArguments
-      ? { experimentalFragmentArguments: true } : undefined;
+      ? { [fragmentArgumentsOption]: true } : undefined;
     const document = parse(args.source, options);
     const errors = validate(args.schema, document);
     return errors.length ? { errors } : { ...args, document };

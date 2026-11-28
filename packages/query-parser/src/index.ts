@@ -313,9 +313,13 @@ export function parse(source: string): Document {
 
 /** @internal */
 export function parseWithFragmentArguments(source: string): Document {
+  return parseProposed(source, readDocument);
+}
+
+function parseProposed<T>(source: string, read: () => T): T {
   fragmentArguments = true;
   try {
-    return parseOne(source, readDocument);
+    return parseOne(source, read);
   } finally {
     fragmentArguments = false;
   }
@@ -343,6 +347,7 @@ export const schemaGrammar = {
   parse<T>(source: string, read: () => T): T {
     return parseOne(source, read);
   },
+  parseWithFragmentArguments: parseProposed,
   atEnd, eat, expect, fail, name, peek, position,
   readDescription, readConstValue, readDirectives, readType,
   readExecutableDefinition, readShorthandOperation,

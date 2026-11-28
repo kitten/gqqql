@@ -1,7 +1,7 @@
-import { isSyntaxError } from '@gqqql/errors';
+import { fragmentArgumentsOption } from '@gqqql/ast';
 import { parseConstValue as nativeConstValue, parseSchemaCoordinate as nativeCoordinate,
-  parseType as nativeType, parseValue as nativeValue, parseWithFragmentArguments as nativeFragmentQuery } from '@gqqql/query-parser';
-import { parseDocument as nativeDocument } from '@gqqql/schema-parser';
+  parseType as nativeType, parseValue as nativeValue } from '@gqqql/query-parser';
+import { parseDocument as nativeDocument, parseDocumentWithFragmentArguments as nativeFragmentDocument } from '@gqqql/schema-parser';
 import type {
   ArgumentNode, ConstArgumentNode, ConstDirectiveNode, ConstValueNode, DefinitionNode, DirectiveNode,
   DocumentNode, FieldNode, FragmentArgumentNode, FragmentDefinitionNode, FragmentSpreadNode,
@@ -22,7 +22,7 @@ export interface ParseOptions {
   maxTokens?: number | undefined;
   maxComments?: number | undefined;
   maxSourceLength?: number | undefined;
-  experimentalFragmentArguments?: boolean | undefined;
+  [fragmentArgumentsOption]?: boolean | undefined;
   allowEmptySelectionSets?: boolean | undefined;
   lexer?: LexerInterface | undefined;
 }
@@ -64,17 +64,9 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   const input = asSource(source);
   if (options?.lexer) return new Parser(input, options).parseDocument();
   checkSourceLength(input, options);
-  if (options?.experimentalFragmentArguments) {
-    const tokenCount = checkTokens(input, options);
-    try {
-      return viewNativeDocument(nativeFragmentQuery(input.body), tokenCount);
-    } catch (error) {
-      if (!isSyntaxError(error)) throw error;
-      return new Parser(input, options).parseDocument();
-    }
-  }
   const tokenCount = checkTokens(input, options);
-  return viewNativeDocument(readNative(input, nativeDocument), tokenCount);
+  const read = options?.[fragmentArgumentsOption] ? nativeFragmentDocument : nativeDocument;
+  return viewNativeDocument(readNative(input, read), tokenCount);
 }
 
 export function parseValue(source: string | Source, options?: ParseOptions): ValueNode {
@@ -251,7 +243,7 @@ export class Parser {
     const hasCondition = this.expectOptionalKeyword('on');
     if (!hasCondition && this.peek(TokenKind.NAME)) {
       const name = this.parseFragmentName();
-      const args = this._options.experimentalFragmentArguments ? this.parseFragmentArguments() : undefined;
+      const args = this._options[fragmentArgumentsOption] ? this.parseFragmentArguments() : undefined;
       return { kind: Kind.FRAGMENT_SPREAD, name, arguments: args, directives: this.parseDirectives() };
     }
     const typeCondition = hasCondition ? this.parseNamedType() : undefined;
@@ -263,7 +255,7 @@ export class Parser {
     const description = this.parseDescription();
     this.expectKeyword('fragment');
     const name = this.parseFragmentName();
-    const variableDefinitions = this._options.experimentalFragmentArguments ? this.parseVariableDefinitions() : undefined;
+    const variableDefinitions = this._options[fragmentArgumentsOption] ? this.parseVariableDefinitions() : undefined;
     this.expectKeyword('on');
     const typeCondition = this.parseNamedType();
     const directives = this.parseDirectives();
