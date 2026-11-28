@@ -16,6 +16,8 @@ const singleSignal: PropertyDescriptor = {
   get(this: ResolverField) { return this.signalAt(0); },
 };
 
+const pendingColumnThreshold = 64;
+
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
 type Data = Record<string, unknown>;
@@ -47,6 +49,12 @@ type Wave = Work | Map<SelectionScope, Map<ObjectType, Work>>;
 
 interface Pending {
   readonly positions: readonly Position[];
+}
+
+interface PendingColumn {
+  readonly positions: (Position | undefined)[];
+  remaining: number;
+  tickets?: WeakMap<Position, Pending>;
 }
 
 interface PendingIndex {
@@ -109,7 +117,7 @@ export class Engine<Context> {
   private lastEnqueued: Work | undefined;
   private fields: CollectedFields = new Map();
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
-  private readonly active = new Set<Pending>();
+  private readonly active = new Set<Pending | PendingColumn>();
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
   private readonly signals = new Set<SignalScope>();
@@ -465,6 +473,8 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
+    let pendingCount = 0;
+    let column: PendingColumn | undefined;
     for (const record of records) {
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       const position = this.fieldPosition(field, record);
@@ -502,6 +512,12 @@ export class Engine<Context> {
         if (!pending(value)) {
           if (signals) this.releaseSignals(signals);
           this.complete(field.definition.type, position, value, field, valueArgs);
+          continue;
+        }
+        if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
+          !column?.tickets && ++pendingCount >= pendingColumnThreshold) {
+          column ??= { positions: [], remaining: 0 };
+          this.settleColumn(value, column, position, field, valueArgs, signals);
           continue;
         }
         this.settlePending(value, [position], value => {
@@ -752,6 +768,47 @@ export class Engine<Context> {
     );
   }
 
+  private settleColumn(
+    value: PromiseLike<unknown>, column: PendingColumn, position: Position,
+    field: FieldPlan, args: Arguments, signals: SignalScope[] | undefined,
+  ): void {
+    const slot = column.positions.length;
+    column.positions.push(position);
+    if (column.remaining++ === 0) this.active.add(column);
+    Promise.resolve(value).then(
+      value => {
+        if (!this.takeColumnPosition(column, slot, position)) return;
+        if (signals) this.releaseSignals(signals);
+        try {
+          this.complete(field.definition.type, position, value, field, args);
+        } catch (cause) {
+          this.fail(position, field, cause);
+        }
+        this.requestDrain();
+      },
+      cause => {
+        if (!this.takeColumnPosition(column, slot, position)) return;
+        if (signals) this.releaseSignals(signals);
+        this.fail(position, field, cause);
+        this.requestDrain();
+      },
+    );
+  }
+
+  private takeColumnPosition(column: PendingColumn, slot: number, position: Position): boolean {
+    if (column.tickets) {
+      const ticket = column.tickets.get(position);
+      column.tickets.delete(position);
+      if (!ticket || !this.active.delete(ticket)) return false;
+      if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
+      return true;
+    }
+    if (column.positions[slot] === undefined) return false;
+    column.positions[slot] = undefined;
+    if (--column.remaining === 0) this.active.delete(column);
+    return true;
+  }
+
   private finishTicket(ticket: Pending, finish: () => void): void {
     if (!this.active.delete(ticket)) return;
     if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
@@ -810,6 +867,9 @@ export class Engine<Context> {
     this.delivery?.discardDeadSources();
     const index = this.pendingIndex;
     if (this.rootPosition.dead) {
+      for (const ticket of this.active) {
+        if ('remaining' in ticket) ticket.positions.length = 0;
+      }
       this.active.clear();
       this.pendingIndex = undefined;
     } else if (index) {
@@ -828,11 +888,24 @@ export class Engine<Context> {
       }
     } else if (this.active.size) {
       for (const ticket of this.active) {
-        if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
+        if ('remaining' in ticket) {
+          this.active.delete(ticket);
+          const positions = ticket.positions;
+          const tickets = ticket.tickets = new WeakMap<Position, Pending>();
+          for (const position of positions) {
+            if (!position || !isAlive(position)) continue;
+            const individual = { positions: [position] };
+            tickets.set(position, individual);
+            this.active.add(individual);
+          }
+          positions.length = 0;
+        } else if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
       }
       if (this.scannedPending && this.active.size) {
         const index: PendingIndex = { byBoundary: new Map(), unindexed: new Set() };
-        for (const ticket of this.active) this.indexTicket(ticket, index);
+        for (const ticket of this.active) {
+          if (!('remaining' in ticket)) this.indexTicket(ticket, index);
+        }
         this.pendingIndex = index;
       }
       this.scannedPending = this.active.size > 0;

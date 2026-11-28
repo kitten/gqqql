@@ -326,6 +326,73 @@ it('cancels disjoint pending items in failure order while a shared batch remains
   });
 });
 
+it('dispatches ready descendants and cancels individual positions in a large pending column', async () => {
+  const rows = Array.from({ length: 80 }, (_, index) => ({ index }));
+  const waiting = rows.map(() => deferred<string>());
+  const childStarted = deferred<void>();
+  const events: string[] = [];
+  const cancelled = [64, 65, 66];
+  const result = execute({
+    schema, document: parse('{ items { waiting required nested { label } } }'),
+    root: { items: rows },
+    resolvers: {
+      'Item.waiting': (parent, _args, _context, field) => {
+        const { index } = parent as { index: number };
+        if (cancelled.includes(index)) field.signal.addEventListener('abort', () => events.push('abort ' + index));
+        return waiting[index].promise;
+      },
+      'Item.required': parent => {
+        const { index } = parent as { index: number };
+        if (!cancelled.includes(index)) return true;
+        events.push('required ' + index);
+        return fieldFailure('failed ' + index);
+      },
+      'Item.nested': parent => (parent as { index: number }).index === 79 ? Promise.resolve({}) : null,
+      'Item.label': () => { childStarted.resolve(); return 'ready'; },
+    },
+  });
+  expect(events).toEqual(cancelled.flatMap(index => ['required ' + index, 'abort ' + index]));
+  await childStarted.promise;
+  for (const { index } of rows) {
+    if (index === 78) waiting[index].reject(new Error('live rejection'));
+    else if (!cancelled.includes(index)) waiting[index].resolve('live');
+  }
+  expect(await result).toEqual({
+    data: { items: rows.map(({ index }) => cancelled.includes(index) ? null : {
+      waiting: index === 78 ? null : 'live', required: true, nested: index === 79 ? { label: 'ready' } : null,
+    }) },
+    errors: [
+      ...cancelled.map(index => ({
+        message: 'failed ' + index, path: ['items', index, 'required'], extensions: { coordinate: 'Item.required' },
+      })),
+      { message: 'live rejection', path: ['items', 78, 'waiting'], extensions: { coordinate: 'Item.waiting' } },
+    ],
+  });
+  for (const index of cancelled) waiting[index].reject(new Error('late ' + index));
+});
+
+it('aborts a grouped column without waiting for abandoned thenables', async () => {
+  const controller = new AbortController();
+  const waiting = Array.from({ length: 80 }, () => deferred<string>());
+  let groupedSignal: AbortSignal | undefined;
+  const result = execute({
+    schema, document: parse('{ items { label } }'), root: { items: waiting.map((_, index) => index) },
+    signal: controller.signal,
+    resolvers: {
+      'Item.label': (parent, _args, _context, field) => {
+        const index = parent as number;
+        if (index === 79) groupedSignal = field.signal;
+        return waiting[index].promise;
+      },
+    },
+  });
+  expect(groupedSignal?.aborted).toBe(false);
+  controller.abort();
+  expect(groupedSignal?.aborted).toBe(true);
+  expect(await result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  for (const item of waiting) item.reject(new Error('late'));
+});
+
 it('finishes a mutation subtree before starting the next root field', async () => {
   const leaf = deferred<string>();
   const started = deferred<void>();

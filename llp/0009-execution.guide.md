@@ -484,6 +484,24 @@ reference moved down 12.5% on async flat 50,000 and was flat on the
 async tree. The subscription control improved. The synchronous
 flat comparison warranted a repeat with its own reference control.
 
+The repeat used six 480 ms laps per build. Synchronous flat 1,000
+changed 2,444 (2,288–2,658) → 2,447 (2,423–2,479) ops/s. Its
+GraphQL.js control changed by +1.5%. Async flat 50,000 changed
+17.0 (16.5–17.9) → 25.6 (24.9–26.6) ops/s. The async tree
+changed 125.2 (119.1–134.8) → 157.4 (139.3–160.0) ops/s.
+Their reference controls rose by 13.1% and 12.1%, respectively,
+so the larger native gains persist relative to the controls.
+
+Keep the shared active set. A column registers as one active entry
+after at least 64 thenables are encountered in that dispatch. It
+continues to publish ready positions individually. A null boundary
+converts live group members to ordinary tickets, which preserves the
+existing position index and event order. Root cancellation clears
+group slots and ordinary tickets before aborting their signals.
+The bounded cancellation and breadth models observe individual
+positions. Grouped indexing retains the same live positions,
+ready scheduling and abort behavior.
+
 ### Cached shape serialization at scale
 
 The stitched encoder precompiled escaped field prefixes and reused list
