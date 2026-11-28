@@ -141,6 +141,21 @@ describe('Spec §5.3.2', () => {
     `)).toHaveLength(1);
   });
 
+  it('keeps scopes 32 slots apart distinct and resets visitation between collections', () => {
+    const fragments = Array.from({ length: 33 }, (_, index) =>
+      'fragment F' + index + ' on Box { ' +
+      (index === 0 ? 'x: name' : index === 32 ? 'y: name ...F0' : 'name') + ' }',
+    );
+    expect(conflicts(`
+      query A { box { ...F0 ...F32 y: label } }
+      query B { box { ...F32 x: label } }
+      ${fragments.join('\n')}
+    `).map(error => error.message)).toEqual([
+      'Fields with response name "y" conflict because "name" and "label" are different fields.',
+      'Fields with response name "x" conflict because "name" and "label" are different fields.',
+    ]);
+  });
+
   it('checks nested shapes beyond the oracle model’s recursion bound', () => {
     const depth = 12;
     const nested = (leaf: string) => 'child { '.repeat(depth) + leaf + ' }'.repeat(depth);

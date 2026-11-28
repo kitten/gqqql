@@ -187,6 +187,23 @@ invalid selections by 6.8%. Tie-breakers: correctness, then performance.
 | [Directive inclusion](../packages/execution/src/plan.ts) | Predicates read literals or the request variables. Selection collection keeps visited fragment and deferred directive sets. | Directive predicates are flags. Visited identities grow with the document. |
 | [Execution nullability and completion](../packages/execution/src/engine.ts) | Positions keep required and dead booleans. Pending tickets and signal scopes are sets holding their associated positions. | Position flags are fixed. Active work, paths and signal scopes grow with execution. |
 
+### Field merge scope visitation
+
+Each scope has a dense ordinal within a merge pass. A single
+`Uint32Array` tracks the current collection, using the ordered
+pending list to reset visited words afterward. At 69 scopes the
+isolated merge rule improved 23.6%, and default validation improved
+19.0% with 9.3% fewer sampled heap bytes. The existing response-key
+and comparison maps preserve ordered semantic data.
+
+A single number handles the 9-scope fixture, but would need a fallback
+above 32 scopes and delivered no clear additional gain there.
+`bigint` handled both widths but improved the wide merge only 0.6%
+while allocating 10.0% more sampled heap bytes. Its shift and update
+operations create values as the mask grows. Keep the typed bitmap.
+Tie-breaker: performance across domain sizes.
+[Bitmap measures](../docs/support/breadth-trial-measurements.md#field-merge-visitation).
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

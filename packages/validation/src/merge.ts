@@ -46,6 +46,7 @@ const enum Comparison {
 }
 
 interface Scope {
+  readonly id: number;
   readonly direct: ResponseGroups;
   readonly spreads: (Scope | string)[];
   fields?: ResponseGroups;
@@ -114,7 +115,9 @@ interface SpreadIndex {
   checked?: boolean;
 }
 
-function collectFields(scope: Scope, fragments: ReadonlyMap<string, Scope>, root: SpreadIndex): ResponseGroups {
+function collectFields(
+  scope: Scope, fragments: ReadonlyMap<string, Scope>, root: SpreadIndex, visited: Uint32Array,
+): ResponseGroups {
   if (scope.spreads.length === 0) return scope.direct;
   if (scope.fields) return scope.fields;
   let shared: SpreadIndex | undefined;
@@ -133,7 +136,8 @@ function collectFields(scope: Scope, fragments: ReadonlyMap<string, Scope>, root
     }
   }
   const groups: ResponseGroups = new Map();
-  const visited = new Set<Scope>([scope]);
+  // @ref LLP 0008#field-merge-scope-visitation
+  visited[scope.id >>> 5] = 1 << (scope.id & 31);
   const pending = [scope];
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index];
@@ -142,12 +146,15 @@ function collectFields(scope: Scope, fragments: ReadonlyMap<string, Scope>, root
     }
     for (const spread of current.spreads) {
       const target = typeof spread === 'string' ? fragments.get(spread) : spread;
-      if (target && !visited.has(target)) {
-        visited.add(target);
-        pending.push(target);
-      }
+      if (!target) continue;
+      const word = target.id >>> 5;
+      const mask = 1 << (target.id & 31);
+      if (visited[word] & mask) continue;
+      visited[word] |= mask;
+      pending.push(target);
     }
   }
+  for (const member of pending) visited[member.id >>> 5] = 0;
   if (shared) shared.fields = groups;
   return scope.fields = groups;
 }
@@ -167,7 +174,7 @@ export function checkFieldMerging(
   const scopes: { set: SelectionSet; parent: CompositeType | undefined; scope: Scope }[] = [];
 
   function addScope(set: SelectionSet, parent: CompositeType | undefined): Scope {
-    const scope: Scope = { direct: new Map(), spreads: [] };
+    const scope: Scope = { id: scopes.length, direct: new Map(), spreads: [] };
     scopes.push({ set, parent, scope });
     return scope;
   }
@@ -248,8 +255,9 @@ export function checkFieldMerging(
     }
   }
 
+  const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const { scope } of scopes) {
-    const groups = collectFields(scope, fragments, spreadIndex);
+    const groups = collectFields(scope, fragments, spreadIndex, visited);
     if (scope.shared) {
       if (scope.shared.checked) continue;
       scope.shared.checked = true;
@@ -263,8 +271,8 @@ export function checkFieldMerging(
     let pair: (typeof pending)[number] | undefined;
     while ((pair = pending.pop())) {
       const { left, right, exclusive } = pair;
-      const leftFields = collectFields(left, fragments, spreadIndex);
-      const rightFields = collectFields(right, fragments, spreadIndex);
+      const leftFields = collectFields(left, fragments, spreadIndex, visited);
+      const rightFields = collectFields(right, fragments, spreadIndex, visited);
       for (const [name, group] of leftFields) {
         const otherGroup = rightFields.get(name);
         if (!otherGroup) continue;
