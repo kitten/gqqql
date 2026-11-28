@@ -105,12 +105,13 @@ The selection suffix path retains its measured token probes.
 AST feature scans keep their cache-miss, definition-kind and optional
 selection checks. These distinguish uncached documents, mixed documents,
 and fields without a subtree. The visitor's child table type-checks keys
-and cardinality against each node kind. Its walks dispatch on those tags
-and preserve nullable child handling, child order, paths, and caller
-Skip/Break. Fragment printers call the selection-set renderer directly.
-Optional syntax, empty lists, SDL lookbehind for query shorthand and
-block-string round trips still determine the output. Correctness decides
-which checks stay. The tagged traversal needs throughput measurement.
+against each node kind. Its walks distinguish absent children, individual
+nodes, and lists at each selected key. These share one traversal order for
+validation, public visitors and folds. Performance decided to keep this
+dispatch after the typed cardinality trials in LLP 0008. Fragment printers
+call the selection-set renderer directly. Optional syntax, empty lists,
+SDL lookbehind for query shorthand and block-string round trips still
+determine the output.
 
 ## Steps
 

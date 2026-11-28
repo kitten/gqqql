@@ -248,6 +248,16 @@ generic walks. Default routes preserve reporting order, and custom hooks,
 feature gates, optional lookups and error limits retain their independent
 behavior. Correctness determines these boundaries.
 
+The per-edge typed cardinality trial lowered the wide median from
+48,090 to 43,710 ops/s and deep validation from 38,971 to 35,709 in
+the mixed benchmark sweep. A packed two-bit cardinality table largely
+recovered the validation medians in a dedicated sweep. Invalid
+selections still moved from 44,797 to 43,557, and overlapping fragments
+from 13,618 to 13,489. These ranges overlap. Keep the existing
+`Array.isArray` and null checks at the generic child selection
+boundary. The compact trial had no clear win and would duplicate
+the generic walk's dispatch metadata.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each

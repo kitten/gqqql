@@ -15,25 +15,21 @@ export interface Visitor {
 }
 
 type NodeByKind = { [K in Kind]: Extract<Node, { kind: K }> };
-const enum ChildShape { Node, Nullable, List }
-
-type Child<N> = {
-  [K in keyof N]-?: N[K] extends readonly Node[] ? readonly [K, ChildShape.List] :
-    N[K] extends Node ? readonly [K, ChildShape.Node] :
-    N[K] extends Node | null ? readonly [K, ChildShape.Nullable] : never;
+type ChildKey<N> = {
+  [K in keyof N]-?: N[K] extends Node | readonly Node[] | null ? K : never;
 }[keyof N];
 
-const children: { [K in Kind]: readonly Child<NodeByKind[K]>[] } = {
-  [Kind.Document]: [['definitions', ChildShape.List]],
-  [Kind.Operation]: [['description', ChildShape.Nullable], ['variables', ChildShape.List], ['directives', ChildShape.List], ['selectionSet', ChildShape.Node]],
-  [Kind.Fragment]: [['description', ChildShape.Nullable], ['variables', ChildShape.List], ['directives', ChildShape.List], ['selectionSet', ChildShape.Node]],
-  [Kind.VariableDefinition]: [['description', ChildShape.Nullable], ['type', ChildShape.Node], ['defaultValue', ChildShape.Nullable], ['directives', ChildShape.List]],
-  [Kind.SelectionSet]: [['selections', ChildShape.List]],
-  [Kind.Field]: [['arguments', ChildShape.List], ['directives', ChildShape.List], ['selectionSet', ChildShape.Nullable]],
-  [Kind.FragmentSpread]: [['arguments', ChildShape.List], ['directives', ChildShape.List]],
-  [Kind.InlineFragment]: [['directives', ChildShape.List], ['selectionSet', ChildShape.Node]],
-  [Kind.Argument]: [['value', ChildShape.Node]],
-  [Kind.Directive]: [['arguments', ChildShape.List]],
+const children: { [K in Kind]: readonly ChildKey<NodeByKind[K]>[] } = {
+  [Kind.Document]: ['definitions'],
+  [Kind.Operation]: ['description', 'variables', 'directives', 'selectionSet'],
+  [Kind.Fragment]: ['description', 'variables', 'directives', 'selectionSet'],
+  [Kind.VariableDefinition]: ['description', 'type', 'defaultValue', 'directives'],
+  [Kind.SelectionSet]: ['selections'],
+  [Kind.Field]: ['arguments', 'directives', 'selectionSet'],
+  [Kind.FragmentSpread]: ['arguments', 'directives'],
+  [Kind.InlineFragment]: ['directives', 'selectionSet'],
+  [Kind.Argument]: ['value'],
+  [Kind.Directive]: ['arguments'],
   [Kind.Variable]: [],
   [Kind.Int]: [],
   [Kind.Float]: [],
@@ -41,40 +37,38 @@ const children: { [K in Kind]: readonly Child<NodeByKind[K]>[] } = {
   [Kind.Boolean]: [],
   [Kind.Null]: [],
   [Kind.Enum]: [],
-  [Kind.List]: [['items', ChildShape.List]],
-  [Kind.Object]: [['fields', ChildShape.List]],
-  [Kind.ObjectField]: [['value', ChildShape.Node]],
+  [Kind.List]: ['items'],
+  [Kind.Object]: ['fields'],
+  [Kind.ObjectField]: ['value'],
   [Kind.NamedType]: [],
-  [Kind.ListType]: [['type', ChildShape.Node]],
-  [Kind.NonNullType]: [['type', ChildShape.Node]],
+  [Kind.ListType]: ['type'],
+  [Kind.NonNullType]: ['type'],
   [Kind.TypeCoordinate]: [],
   [Kind.MemberCoordinate]: [],
   [Kind.ArgumentCoordinate]: [],
   [Kind.DirectiveCoordinate]: [],
   [Kind.DirectiveArgumentCoordinate]: [],
-  [Kind.SchemaDocument]: [['definitions', ChildShape.List]],
-  [Kind.Schema]: [['description', ChildShape.Nullable], ['directives', ChildShape.List], ['operations', ChildShape.List]],
+  [Kind.SchemaDocument]: ['definitions'],
+  [Kind.Schema]: ['description', 'directives', 'operations'],
   [Kind.RootOperation]: [],
-  [Kind.ScalarType]: [['description', ChildShape.Nullable], ['directives', ChildShape.List]],
-  [Kind.ObjectType]: [['description', ChildShape.Nullable], ['directives', ChildShape.List], ['fields', ChildShape.List]],
-  [Kind.InterfaceType]: [['description', ChildShape.Nullable], ['directives', ChildShape.List], ['fields', ChildShape.List]],
-  [Kind.UnionType]: [['description', ChildShape.Nullable], ['directives', ChildShape.List]],
-  [Kind.EnumType]: [['description', ChildShape.Nullable], ['directives', ChildShape.List], ['values', ChildShape.List]],
-  [Kind.InputObjectType]: [['description', ChildShape.Nullable], ['directives', ChildShape.List], ['fields', ChildShape.List]],
-  [Kind.FieldDefinition]: [['description', ChildShape.Nullable], ['arguments', ChildShape.List], ['type', ChildShape.Node], ['directives', ChildShape.List]],
-  [Kind.InputValueDefinition]: [['description', ChildShape.Nullable], ['type', ChildShape.Node], ['defaultValue', ChildShape.Nullable], ['directives', ChildShape.List]],
-  [Kind.EnumValueDefinition]: [['description', ChildShape.Nullable], ['directives', ChildShape.List]],
-  [Kind.DirectiveDefinition]: [['description', ChildShape.Nullable], ['arguments', ChildShape.List], ['directives', ChildShape.List]],
+  [Kind.ScalarType]: ['description', 'directives'],
+  [Kind.ObjectType]: ['description', 'directives', 'fields'],
+  [Kind.InterfaceType]: ['description', 'directives', 'fields'],
+  [Kind.UnionType]: ['description', 'directives'],
+  [Kind.EnumType]: ['description', 'directives', 'values'],
+  [Kind.InputObjectType]: ['description', 'directives', 'fields'],
+  [Kind.FieldDefinition]: ['description', 'arguments', 'type', 'directives'],
+  [Kind.InputValueDefinition]: ['description', 'type', 'defaultValue', 'directives'],
+  [Kind.EnumValueDefinition]: ['description', 'directives'],
+  [Kind.DirectiveDefinition]: ['description', 'arguments', 'directives'],
 };
 
-type ChildValues = {
-  [ChildShape.Node]: Node;
-  [ChildShape.Nullable]: Node | null;
-  [ChildShape.List]: readonly Node[];
-};
+function childAt(node: Node, key: string): Node | readonly Node[] | null {
+  return (node as unknown as Record<string, Node | readonly Node[] | null>)[key];
+}
 
-function childAt<S extends ChildShape>(node: Node, key: string, _shape: S): ChildValues[S] {
-  return (node as unknown as Record<string, ChildValues[S]>)[key];
+function isList(child: Node | readonly Node[]): child is readonly Node[] {
+  return Array.isArray(child);
 }
 
 export function visitAll(
@@ -82,17 +76,13 @@ export function visitAll(
   visitor: { enter(node: Node): void; leave(node: Node): void },
 ): void {
   visitor.enter(node);
-  for (const childSpec of children[node.kind]) {
-    const key = childSpec[0];
-    const shape = childSpec[1];
-    if (shape === ChildShape.List) {
-      const list = childAt(node, key, shape);
-      for (let index = 0; index < list.length; index++) visitAll(list[index], visitor);
-    } else if (shape === ChildShape.Node) {
-      visitAll(childAt(node, key, shape), visitor);
+  for (const key of children[node.kind]) {
+    const child = childAt(node, key);
+    if (child === null) continue;
+    if (isList(child)) {
+      for (let index = 0; index < child.length; index++) visitAll(child[index], visitor);
     } else {
-      const child = childAt(node, key, shape);
-      if (child !== null) visitAll(child, visitor);
+      visitAll(child, visitor);
     }
   }
   visitor.leave(node);
@@ -130,21 +120,17 @@ export function visit(root: Node, visitor: Visitor): void {
     }
 
     if (descend) {
-      for (const childSpec of children[node.kind]) {
-        const key = childSpec[0];
-        const shape = childSpec[1];
-        if (shape === ChildShape.List) {
-          const list = childAt(node, key, shape);
-          path.push(key);
-          for (let i = 0; i < list.length && remaining; i++) {
+      for (const key of children[node.kind]) {
+        const child = childAt(node, key);
+        if (child === null) continue;
+        path.push(key);
+        if (isList(child)) {
+          for (let i = 0; i < child.length && remaining; i++) {
             path.push(i);
-            walk(list[i], depth + 1);
+            walk(child[i], depth + 1);
             path.pop();
           }
         } else {
-          const child = childAt(node, key, shape);
-          if (child === null) continue;
-          path.push(key);
           walk(child, depth + 1);
         }
         path.pop();
@@ -173,19 +159,10 @@ export function fold<K extends Kind>(root: Node & { readonly kind: K }, folder: 
 export function fold(root: Node, folder: Folder): Node {
   function transform(node: Node): Node {
     let copy: Node | undefined;
-    for (const childSpec of children[node.kind]) {
-      const key = childSpec[0];
-      const shape = childSpec[1];
-      let child: Node | readonly Node[] | null;
-      let replacement: typeof child;
-      if (shape === ChildShape.List) {
-        child = childAt(node, key, shape);
-        replacement = transformList(child);
-      } else {
-        child = childAt(node, key, shape);
-        if (child === null) continue;
-        replacement = transform(child);
-      }
+    for (const key of children[node.kind]) {
+      const child = childAt(node, key);
+      if (child === null) continue;
+      const replacement = isList(child) ? transformList(child) : transform(child);
       if (replacement !== child) {
         copy ??= { ...node };
         Object.assign(copy, { [key]: replacement });
