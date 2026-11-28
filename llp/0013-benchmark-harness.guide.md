@@ -341,6 +341,13 @@ built-entry-point profiles and the paired regression sweep.
 3. Result files with machine metadata; a script that compares two result files
    from the same machine.
 
+## LLP 0014 projection and completion
+
+[The optional JIT experiment](../docs/support/llp-0014-projection-completion.md)
+reports warm and compile-inclusive results with a closure control and the
+graphql-jit reference. Its matrix records all execution shapes and the
+host workloads. The decision is recorded in LLP 0014.
+
 ## Verification and completion
 
 Every workload runs as a smoke test (`vitest bench --run`). During the proof

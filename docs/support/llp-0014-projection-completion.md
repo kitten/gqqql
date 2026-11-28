@@ -36,7 +36,7 @@ disallow the request-time path tested here. Node's
 ## Method
 
 The same Apple M3 Ultra used for the prior passes ran Node 22.23.5, arm64
-Darwin 27.0.0, with Low Power Mode off. LLP 0013's built ESM measurement
+Darwin 27.0.0, with 96 GiB RAM and Low Power Mode off. LLP 0013's built ESM measurement
 harness checked fixture output before timing, then rotated the execution
 variants over three 100 ms sample windows. Each prepared fixture used the
 same schema, document text, variables, resolver functions and expected
@@ -141,11 +141,99 @@ up in both the wide-list and nested-array samples. It avoids more
 allocation than this prototype, which preserves gqqql's resolver fields,
 response positions and breadth work records.
 
+## Parity
+
+The prototype passed `pnpm run verify:kit`. Reports were byte-identical
+to the interpreter across all seven areas. The 42,300 execution cases
+used the existing Q40 waiver for the Q38 error-location departure. The
+adapter logged over 40,000 executions of generated field groups before
+its subprocesses exited. The 222 spec-example assertions and the 21
+execution and incremental tests also passed with generation selected.
+
+An additional differential probe matched exact result structures and
+JSON bytes for default and custom scalar output, alias order, field
+errors, null propagation, nested and overlapping defers, object and
+scalar streams, and a terminal stream error. The probe counted 20
+specialised incremental field completions. Its 11 cases also passed
+under Node's string-compilation ban, with interpreter fallback in each
+case. Compiled and interpreted Node HTTP fixtures returned identical
+SHA-256 body digests over all six request types.
+
+## Runner, streaming, and the rest of the matrix
+
+For phases outside the execution matrix, two independent processes per
+backend reported three 65 ms windows for each case. Order was
+interpreter, generated, compile and run, compile and run, generated,
+interpreter. The [full matrix](llp-0014-matrix.csv) records median
+throughput, latency percentiles, sample counts and window counts.
+It includes parse, print, validation, coercion, subscription, incremental
+and trusted-document workloads, the Fetch and Node runners, and shim
+conversion and Yoga controls. Parse, print, validation, and standalone
+coercion use the same implementations in all processes. Their
+throughput variation provides a measure of run-to-run drift on code
+that cannot reach the compiler. Packed Yoga uses its ordinary GraphQL
+peer in each control. No packed consumer selects the prototype.
+
+| Service-shaped workload | Interpreter ops/s | Generated ops/s | Generate and run ops/s |
+|---|---:|---:|---:|
+| Fetch GET simple query | 108,570 | 111,510 | 21,724 |
+| Fetch POST variables and async list | 65,396 | 64,697 | 14,940 |
+| Fetch JSON, 1,024 rows | 1,052 | 1,261 | 1,024 |
+| 128 subscription events | 5,341 | 4,359 | 3,718 |
+| Nested defers, consume stages | 56,520 | 66,831 | 13,117 |
+| Scalar stream encoded as SSE | 5,093 | 4,254 | 3,536 |
+| Registered trusted document | 73,717 | 70,238 | 25,949 |
+
+Warm Fetch GET and POST stayed within 3% of the interpreter. The
+generated engine exercised reuses of the operation program per
+subscription and per incremental request, but still paid the
+specialisation dispatch for partitioned fields. On continuous streams
+that cost stayed visible in the throughput.
+
+The host confirmation used two fresh processes per variant and six
+250 ms windows. Closures were faster than generation on both
+introspection workloads. Nested defers measured 61,850 ops/s for the
+interpreter, 66,397 for closures and 71,134 for generation. The generated
+windows varied from 63,224 to 74,266 ops/s, spanning the closure result.
+
+The separate-process check made 1,024-row Fetch JSON look 11.5% faster
+under generation than with closures. A fresh in-process comparison
+paired both backends with duplicate interpreters for nine 310 ms
+windows. The generated advantage over closures fell to a +0.9% paired
+median on both 32 and 1,024 rows. Those comparisons varied from −3.4%
+to +3.9% for 32 rows and −3.2% to +5.4% for 1,024 rows.
+
+| Paired Fetch workload | Interpreter ops/s | Duplicate ops/s | Generated ops/s | Closures ops/s | Generate and run ops/s |
+|---|---:|---:|---:|---:|---:|
+| JSON 32 rows | 29,009 | 29,150 | 33,245 | 32,943 | 12,217 |
+| JSON 1,024 rows | 1,232 | 1,223 | 1,428 | 1,421 | 1,273 |
+
+The packed Yoga controls measured 64,639 GET and 29,429 POST ops/s
+against graphql-js 17.1.0, and 50,587 GET and 24,275 POST ops/s with
+the packed shim. Those rows measure the existing compatibility path.
+
+## Node HTTP
+
+The direct Node adapter was measured on loopback in two processes per
+backend, with four 260 ms laps per fixture. The warm results stay
+within 2.9% of the interpreter in either direction. Charging
+compilation slowed GET 44.6%, POST 44.7%, and the two streaming
+fixtures 34.8–35.9%.
+
+| Workload | Interpreter ops/s | Generated ops/s | Generate and run ops/s |
+|---|---:|---:|---:|
+| GET | 19,981 | 20,332 | 11,077 |
+| POST | 17,823 | 17,908 | 9,855 |
+| POST with Fetch context | 15,067 | 15,502 | 9,198 |
+| Custom Fetch | 17,230 | 17,326 | 10,238 |
+| SSE subscription | 13,931 | 13,989 | 8,932 |
+| Multipart stream | 11,438 | 11,350 | 7,456 |
+
 ## Reproduce the experiment
 
 The local branch `@kitten/experiment/llp-0014-projection-completion`
 contains the prototype and fixture wiring. The initial experiment is
-`0d8b180`. The last timing driver is `8db0640`. Use a separate clean checkout of `89cc671` for the interpreter.
+`0d8b180`. The paired Fetch driver is `5dd3a4e`. Use a separate clean checkout of `89cc671` for the interpreter.
 Run `pnpm install --frozen-lockfile` and `pnpm run build` in each checkout.
 Set `GQQQL_JIT_BASELINE` to the absolute path to the baseline's
 `packages/execution/dist/index.js` before running the execution matrix in
@@ -175,3 +263,10 @@ phases=parse,print,parser-hot-path,printer-hot-path,validate,coerce,execution-ho
 GQQQL_MEASURE_MS=65 pnpm --filter ./bench run bench:measure "$phases" matrix.json
 GQQQL_MEASURE_MS=260 pnpm --filter ./bench run bench:node-http node.json
 ```
+
+For the wide-JSON paired rerun in the experiment checkout, use
+`GQQQL_JIT_PAIRED=1` with the same module hook and
+`GQQQL_MEASURE_MS=310`. Select `jit-http-json` and rotate
+`GQQQL_JIT_ROTATION` through 0, 2 and 4 in separate processes. The
+packed controls use `GQQQL_BENCH_COMPAT_MEASURE` and the existing
+LLP 0013 compatibility commands.
