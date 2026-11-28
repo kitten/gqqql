@@ -118,6 +118,27 @@ the wrong kind produces a resolution error. This follows the assertions in
 Spec §2.14. The schema pointer retains its stack across unsuccessful field
 selections so a caller can always balance entry and leave.
 
+## Unspecified readings
+
+| Schema vector | Reading |
+|---|---|
+| `typeNameNotBuiltin.1.invalid` | Reject an explicit declaration of a built-in scalar as a conflicting name in Spec §3.3, with built-in scalar definitions implicit under §3.5. |
+| `directiveReferencesItselfIndirectly.1.invalid` and `.3.invalid` | Apply the §3.13 prose prohibition on indirect self-reference. Traversal through an argument's input object or enum closes the cycle. |
+| `schemaExtensionDefined.1.invalid` | The conventional `Query` type already defines an implicit schema under Spec §3.3.1, so the schema directive extension is valid under §3.3.2. The pinned reference expects an explicit schema definition in this unspecified vector. |
+
+For the 22 syntax-only coordinate vectors in the kit, use the schema
+model's entries for resolution. Spec §2.14 leaves the following cases open.
+
+| Coordinate vectors | Reading |
+|---|---|
+| `unspecified.1`–`.7`, `.14`–`.16` | Implicit execution meta-fields have no schema entries. A missing field leaf yields null, while a missing field container for an argument or a union used as a member container produces a resolution error. |
+| `unspecified.8`–`.11` | Introspection types and their enum values and field arguments are present in the schema model and resolve. |
+| `unspecified.12`–`.13`, `.17` | Built-in scalars are available to coordinate resolution even when unreferenced. A scalar used as a member container produces a resolution error. |
+| `unspecified.18`–`.22` | Implicit built-in directives and their defined arguments resolve. A missing directive argument leaf yields null. |
+
+[Adapter reading tests](../verification/unspecified-readings.test.mjs) submit
+these vectors separately from the kit's graded verdicts.
+
 ## Verification and completion
 
 Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero

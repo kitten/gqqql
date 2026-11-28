@@ -7,7 +7,8 @@ passes.
 - parse and parse-sdl cover executable, type system, extension and combined
   documents. The adapter checks the native AST and returns its syntax verdict.
 - schema and schema-extensions exercise building immutable schemas and running
-  the default validation rules. Vectors the kit marks unspecified are excluded.
+  the default validation rules. Separate adapter tests submit the unspecified
+  schema vectors and check the readings recorded in LLP 0007.
 - coordinate resolves coordinates against built schemas. The coordinate-parse
   report also checks production kind and names directly against every syntax
   vector.
@@ -31,6 +32,8 @@ The incremental model bridge runs the upstream properties directly with
 
 Syntax rejections and missing coordinate containers are normal results.
 Unexpected exceptions and malformed responses fail the run. The kit report
-gate requires coverage of all graded vectors in each claimed area.
+gate requires the full pinned corpus and handshake capabilities across all
+seven areas, the pinned negative controls, and the mutation and subscription
+evidence described in LLP 0009.
 
 Run adapter tests with pnpm run test --project verification.
