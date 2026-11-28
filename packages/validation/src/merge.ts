@@ -1,5 +1,5 @@
 // @ref LLP 0008#design-notes
-import { Kind, type Document, type Field, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import { Kind, type Argument, type Document, type Field, type Fragment, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { getField, isCompositeType, outputType, rootType, type CompositeType, type Schema } from '@gqqql/schema';
 
 type Group = Occurrence | Occurrence[];
@@ -51,6 +51,7 @@ interface Scope {
   readonly spreads: (Scope | string)[];
   fields?: ResponseGroups;
   shared?: SpreadIndex;
+  calls?: Map<string, string>;
 }
 
 interface Occurrence {
@@ -167,7 +168,10 @@ export function checkFieldMerging(
   schema: Schema,
   document: Document,
   report: (message: string, coordinate?: string) => void,
+  fragmentArguments = false,
 ): void {
+  const scoped = fragmentArguments ? scopeFragmentArguments(document) : undefined;
+  if (scoped) document = scoped.document;
   let nextId = 0;
   const fragments = new Map<string, Scope>();
   const spreadIndex: SpreadIndex = {};
@@ -255,9 +259,40 @@ export function checkFieldMerging(
     }
   }
 
+  function reportSpread(name: string) {
+    report('Spreads of fragment ' + name + ' conflict because they have different arguments.');
+  }
+
+  function collectCalls(scope: Scope, visited: Uint32Array): Map<string, string> {
+    if (scope.calls) return scope.calls;
+    const calls = new Map<string, string>();
+    const pending = [scope];
+    visited[scope.id >>> 5] |= 1 << (scope.id & 31);
+    for (let index = 0; index < pending.length; index++) {
+      for (const spread of pending[index].spreads) {
+        const target = typeof spread === 'string' ? fragments.get(spread) : spread;
+        if (!target) continue;
+        if (typeof spread === 'string') {
+          const name = scoped!.names.get(spread)!;
+          const previous = calls.get(name);
+          if (!previous) calls.set(name, spread);
+          else if (previous !== spread) reportSpread(name);
+        }
+        const word = target.id >>> 5;
+        const mask = 1 << (target.id & 31);
+        if (visited[word] & mask) continue;
+        visited[word] |= mask;
+        pending.push(target);
+      }
+    }
+    for (const member of pending) visited[member.id >>> 5] = 0;
+    return scope.calls = calls;
+  }
+
   const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const { scope } of scopes) {
     const groups = collectFields(scope, fragments, spreadIndex, visited);
+    if (scoped && scope.spreads.length) collectCalls(scope, visited);
     if (scope.shared) {
       if (scope.shared.checked) continue;
       scope.shared.checked = true;
@@ -273,6 +308,14 @@ export function checkFieldMerging(
       const { left, right, exclusive } = pair;
       const leftFields = collectFields(left, fragments, spreadIndex, visited);
       const rightFields = collectFields(right, fragments, spreadIndex, visited);
+      if (scoped && left.spreads.length && right.spreads.length) {
+        const leftCalls = collectCalls(left, visited);
+        const rightCalls = collectCalls(right, visited);
+        for (const [name, target] of leftCalls) {
+          const other = rightCalls.get(name);
+          if (other && other !== target) reportSpread(name);
+        }
+      }
       for (const [name, group] of leftFields) {
         const otherGroup = rightFields.get(name);
         if (!otherGroup) continue;
@@ -290,4 +333,82 @@ export function checkFieldMerging(
       }
     }
   }
+}
+
+
+type Locals = ReadonlyMap<string, string>;
+
+function rewriteValue(value: Value, locals: Locals): Value {
+  switch (value.kind) {
+    case Kind.Variable: {
+      const name = locals.get(value.name);
+      return name === undefined ? value : { ...value, name };
+    }
+    case Kind.List: return { ...value, items: value.items.map(item => rewriteValue(item, locals)) };
+    case Kind.Object: return {
+      ...value, fields: value.fields.map(field => ({ ...field, value: rewriteValue(field.value, locals) })),
+    };
+    default: return value;
+  }
+}
+
+function scopeFragmentArguments(document: Document): { document: Document; names: ReadonlyMap<string, string> } {
+  const definitions: Document['definitions'][number][] = [];
+  const original = new Map<string, Fragment>();
+  const variants = new Map<string, { name: string; arguments: readonly Argument[] }[]>();
+  const names = new Map<string, string>();
+  const pending: { definition: Fragment; name: string; ancestry: ReadonlySet<string> }[] = [];
+  let index = 0;
+
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.Fragment && !original.has(definition.name)) original.set(definition.name, definition);
+  }
+
+  function args(current: readonly Argument[], locals: Locals): readonly Argument[] {
+    return locals.size ? current.map(arg => ({ ...arg, value: rewriteValue(arg.value, locals) })) : current;
+  }
+
+  function set(current: SelectionSet, locals: Locals, ancestry: ReadonlySet<string>): SelectionSet {
+    const selections: Selection[] = [];
+    for (const selection of current.selections) {
+      if (selection.kind === Kind.Field) {
+        selections.push({ ...selection, arguments: args(selection.arguments, locals),
+          selectionSet: selection.selectionSet && set(selection.selectionSet, locals, ancestry) });
+      } else if (selection.kind === Kind.InlineFragment) {
+        selections.push({ ...selection, selectionSet: set(selection.selectionSet, locals, ancestry) });
+      } else {
+        const fragment = original.get(selection.name);
+        if (!fragment || ancestry.has(fragment.name)) continue;
+        const arguments_ = args(selection.arguments, locals);
+        let candidates = variants.get(fragment.name);
+        if (!candidates) variants.set(fragment.name, candidates = []);
+        let instance = candidates.find(candidate => sameNamedValues(candidate.arguments, arguments_));
+        if (!instance) {
+          const name = '\0' + index++;
+          instance = { name, arguments: arguments_ };
+          candidates.push(instance);
+          names.set(name, fragment.name);
+          pending.push({ definition: fragment, name, ancestry: new Set([...ancestry, fragment.name]) });
+        }
+        selections.push({ ...selection, name: instance.name });
+      }
+    }
+    return { kind: Kind.SelectionSet, selections };
+  }
+
+  const noLocals = new Map<string, string>();
+  const noAncestry = new Set<string>();
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.Operation) {
+      definitions.push({ ...definition, selectionSet: set(definition.selectionSet, noLocals, noAncestry) });
+    } else {
+      pending.push({ definition, name: '\0' + index++, ancestry: new Set([definition.name]) });
+    }
+  }
+  for (let i = 0; i < pending.length; i++) {
+    const { definition, name, ancestry } = pending[i];
+    const locals = new Map(definition.variables.map(variable => [variable.name, name + ':' + variable.name]));
+    definitions.push({ ...definition, name, selectionSet: set(definition.selectionSet, locals, ancestry) });
+  }
+  return { document: { kind: Kind.Document, definitions }, names };
 }

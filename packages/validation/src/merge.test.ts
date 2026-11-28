@@ -1,5 +1,5 @@
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import { specifiedRules, validate } from './index';
@@ -38,7 +38,7 @@ describe('Spec §5.3.2', () => {
     const expected = validate(schema, document, { rules });
     expect(expected.filter(error => error.message.startsWith('Fields with response name'))).toHaveLength(conflictCount);
     expect(validate(schema, document)).toEqual(expected);
-    expect(validate(schema, document, { incremental: true })).toEqual(expected);
+    expect(validate(withIncrementalDirectives(schema), document)).toEqual(expected);
     for (let maxErrors = 1; maxErrors < expected.length; maxErrors++) {
       expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
     }

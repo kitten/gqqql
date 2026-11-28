@@ -12,7 +12,7 @@ import {
 const defaultRoots = { query: 'Query', mutation: 'Mutation', subscription: 'Subscription' } as const;
 const operations = Object.keys(defaultRoots) as OperationKind[];
 const builtinNames = new Set<string>(builtinScalars.map(type => type.name));
-const profileKey = Symbol('gqqql.featureProfile');
+const profileKey = Symbol.for('gqqql.schema.featureProfile');
 type ProfiledSchema = Schema & { readonly [profileKey]?: FeatureProfile };
 
 export function schemaProfile(schema: Schema): FeatureProfile | undefined {

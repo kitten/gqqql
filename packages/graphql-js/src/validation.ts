@@ -1,5 +1,6 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
+import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
   getEnterLeaveForKind, visit, visitInParallel, toNativeDocument, type ASTNode, type ASTVisitor,
@@ -340,7 +341,8 @@ export function validate(
   }
   const max = options?.maxErrors ?? 100;
   const nativeLimit = Number.isSafeInteger(max) && max >= 0 && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
-  const records = validateNative(toNativeSchema(schema), toNativeDocument(documentAST), {
+  const document = toNativeDocument(documentAST);
+  const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native, maxErrors: nativeLimit,
   });
   const overflow = records.length > max;

@@ -7,7 +7,7 @@ import type {
 import type { Object as ObjectType } from '@gqqql/schema';
 import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
 import { Engine, type Coercion } from './engine';
-import { collectIncrementalFields, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
   message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
@@ -136,7 +136,7 @@ export class IncrementalDelivery<Context> {
       plan = compileArgumentCoercion(this.plan.schema, definition.arguments, directive.arguments);
       plans.set(directive, plan);
     }
-    const result = plan.coerce(this.variables);
+    const result = plan.coerce(scopedVariables(this.plan, field, this.variables));
     if (!result.ok) throw result.error;
     if (result.value.if === false) return undefined;
     const initialCount = result.value.initialCount as number;

@@ -1,7 +1,7 @@
 import { Kind, type Field, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from '@gqqql/response';
-import { withIncrementalDirectives, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
+import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
   compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
@@ -9,7 +9,7 @@ import {
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { IncrementalDelivery } from './incremental';
-import { collectFields, isRequestProblem, plan, requestProblem, type FieldPlan, type OperationPlan } from './plan';
+import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, requestProblem, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import {
   defaultField, lookup, message, pending, type FieldResolver, type PromiseOrValue,
   type ResolverField, type ResolverOptions, type ResolverRegistry,
@@ -55,14 +55,14 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
     const errors = validate(request.schema, request.document, request.validate === true ? undefined : request.validate);
     if (errors.length) return requestError(errors);
   }
-  const operation = plan(request.schema, request.document, request.operationName);
+  const template = plan(request.schema, request.document, request.operationName);
   const scalars = request.scalars ?? defaultScalars;
-  let options = coercionPlans.get(operation);
-  if (!options) coercionPlans.set(operation, options = new WeakMap());
+  let options = coercionPlans.get(template);
+  if (!options) coercionPlans.set(template, options = new WeakMap());
   let compiled = options.get(scalars);
   if (!compiled) {
     compiled = {
-      variables: compileVariableCoercion(request.schema, operation.operation.variables, { scalars }),
+      variables: compileVariableCoercion(request.schema, template.operation.variables, { scalars }),
       fields: new WeakMap(), leaves: new WeakMap(),
     };
     options.set(scalars, compiled);
@@ -71,18 +71,22 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   const coerced = compiled.variables.coerce(request.variables);
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
+  const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
   const { fields, leaves } = compiled;
+  function coerceArguments(field: FieldPlan, values: ValueMap) {
+    let nodes = fields.get(field.definition);
+    if (!nodes) fields.set(field.definition, nodes = new WeakMap());
+    let args = nodes.get(field.node);
+    if (!args) {
+      args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, { scalars });
+      nodes.set(field.node, args);
+    }
+    return args.coerce(values);
+  }
   const coercion: Coercion = {
-    arguments(field: FieldPlan) {
-      let nodes = fields.get(field.definition);
-      if (!nodes) fields.set(field.definition, nodes = new WeakMap());
-      let args = nodes.get(field.node);
-      if (!args) {
-        args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, { scalars });
-        nodes.set(field.node, args);
-      }
-      return args.coerce(variables);
-    },
+    arguments: template.hasFragmentArguments
+      ? field => coerceArguments(field, scopedVariables(operation, field, variables))
+      : field => coerceArguments(field, variables),
     leaf(type, value) {
       let leaf = leaves.get(type);
       if (!leaf) leaves.set(type, leaf = compileLeafResultCoercion(type, { scalars }));
@@ -114,16 +118,22 @@ export function execute<Context>(
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
 
 export function executeIncrementally<Context>(
+  request: ExecutionRequest<Context>, options: { readonly inline: true },
+): PromiseOrValue<GraphQLResult>;
+export function executeIncrementally<Context>(
+  request: ExecutionRequest<Context>, options?: { readonly inline?: boolean },
+): PromiseOrValue<IncrementalExecutionResult>;
+export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
   options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
-  const schema = withIncrementalDirectives(request.schema);
   const validation = typeof request.validate === 'object' ? request.validate : undefined;
   try {
+    const profile = schemaProfile(request.schema);
+    if (!profile?.incrementalDelivery) throw requestProblem('Incremental delivery is disabled.');
     const prepared = prepare({
       ...request,
-      schema,
-      validate: request.validate === false ? false : { ...validation, incremental: true },
+      validate: request.validate === false ? false : validation ?? true,
     });
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
@@ -154,6 +164,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
       throw requestProblem('A subscription must select exactly one non-meta root field.');
     }
   } catch (error) {
+    if (error instanceof FragmentArgumentError) return requestError([error.error]);
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
   }

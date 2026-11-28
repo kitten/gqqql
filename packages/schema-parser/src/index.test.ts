@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
-import { parse } from '@gqqql/query-parser';
+import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { parseDocument, parseSchema, parseSchemaExtension } from './index';
 
 test('Spec §3 definitions retain descriptions, directives and member order', () => {
@@ -102,7 +102,7 @@ test('combined documents preserve source order and brace lookahead', () => {
 
 test('the mixed grammar uses default executable options after an experimental parse', () => {
   const source = 'fragment F($x: Int) on Query { field }';
-  expect(() => parse(source, { experimental: { fragmentArguments: true } })).not.toThrow();
+  expect(() => parseWithFragmentArguments(source)).not.toThrow();
   expect(() => parseDocument(source)).toThrow();
 });
 

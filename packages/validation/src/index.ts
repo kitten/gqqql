@@ -1,7 +1,7 @@
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, type Document, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { withIncrementalDirectives, type Schema } from '@gqqql/schema';
+import { schemaProfile, type Schema } from '@gqqql/schema';
 import { Next, compose, visit, visitAll } from '@gqqql/visitor';
 import { createContext, type BuiltInValidationRule, type ValidationRule } from './context';
 import { incrementalDelivery } from './incremental';
@@ -27,12 +27,11 @@ export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefin
 export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
-  readonly incremental?: boolean;
 }
 
 const fieldSelectionMerging: BuiltInValidationRule = context => ({
   leave(node) {
-    if (node.kind === Kind.Document) checkFieldMerging(context.schema, context.executableDocument, context.report);
+    if (node.kind === Kind.Document) checkFieldMerging(context.schema, context.executableDocument, context.report, context.fragmentArguments);
     return Next;
   },
 });
@@ -46,7 +45,7 @@ const scheduledFieldSelectionMerging: BuiltInValidationRule = context => {
     },
     leave(node) {
       if (needsMerge && node.kind === Kind.Document) {
-        checkFieldMerging(context.schema, context.executableDocument, context.report);
+        checkFieldMerging(context.schema, context.executableDocument, context.report, context.fragmentArguments);
       }
       return Next;
     },
@@ -79,7 +78,7 @@ const registrations = {
   leafFieldSelections: entering(leafFieldSelections, Kind.Field),
   argumentNames: entering(argumentNames, Kind.Argument),
   argumentUniqueness: entering(argumentUniqueness, Kind.Field, Kind.Directive, Kind.FragmentSpread),
-  requiredArguments: entering(requiredArguments, Kind.Field, Kind.Directive),
+  requiredArguments: entering(requiredArguments, Kind.Field, Kind.Directive, Kind.FragmentSpread),
   fragmentNameUniqueness: entering(fragmentNameUniqueness, Kind.Fragment),
   fragmentSpreadTypeExistence: entering(fragmentSpreadTypeExistence, Kind.Fragment, Kind.InlineFragment),
   fragmentsOnCompositeTypes: entering(fragmentsOnCompositeTypes, Kind.Fragment, Kind.InlineFragment),
@@ -140,14 +139,18 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const customRules = options?.rules;
   if (!maxErrors || customRules?.length === 0) return EMPTY;
 
+  const profile = schemaProfile(schema);
+  const fragmentArguments = profile !== undefined && requiresFragmentArguments(document);
+  if (fragmentArguments && !profile.fragmentArguments) {
+    return [{ message: 'Fragment arguments are disabled.' }];
+  }
   const errors: ErrorRecord[] = [];
   const limit = {};
-  const activeSchema = options?.incremental ? withIncrementalDirectives(schema) : schema;
-  const { context, enter, leave } = createContext(activeSchema, document, (message, coordinate) => {
+  const { context, enter, leave } = createContext(schema, document, (message, coordinate) => {
     errors.push(Object.freeze({ message, ...(coordinate === undefined ? {} : { coordinate }) }));
     if (errors.length >= maxErrors) throw limit;
-  });
-  const defaults = options?.incremental
+  }, fragmentArguments);
+  const defaults = profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate);
   const rules = customRules ?? defaults.rules;

@@ -6,6 +6,7 @@ import {
   type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
+import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
   getOperationAST, toNativeDocument, type DocumentNode, type NativeDocument,
@@ -290,10 +291,11 @@ function usesIntrospection(document: NativeDocument): boolean {
   return found;
 }
 
-function adapt(args: ExecutionArgs): Adapted {
+function adapt(args: ExecutionArgs, incremental = false): Adapted {
   const { schema, document, contextValue, rootValue, variableValues } = args;
-  const nativeSchema = toNativeSchema(schema);
   const nativeDocument = toNativeDocument(document);
+  const native = toNativeSchema(schema);
+  const nativeSchema = compatibilitySchema(native, nativeDocument, incremental);
   let operation: OperationDefinitionNode | null | undefined;
   let fragments: Record<string, FragmentDefinitionNode> | undefined;
   let variables: VariableValues | undefined;
@@ -408,7 +410,7 @@ function adapt(args: ExecutionArgs): Adapted {
       : value;
   }
 
-  const routes = routing(nativeSchema);
+  const routes = routing(native);
   const abstractResolvers: Record<string, NonNullable<ExecutionRequest['abstractResolvers']>[string]> | undefined =
     routes.abstract.length ? Object.create(null) : undefined;
   const introspectionResolvers: Record<string, FieldResolver> | undefined =
@@ -583,7 +585,7 @@ function incrementalView(payload: IncrementalPayload) {
 }
 
 export function experimentalExecuteIncrementally(args: ExecutionArgs): PromiseOrValue<ExecutionResult | ExperimentalIncrementalExecutionResults> {
-  const adapted = adapt(args);
+  const adapted = adapt(args, true);
   const { request } = adapted;
   return map(executeNativeIncrementally({ ...request, validate: false }), result => {
     if (!('next' in result)) { adapted.finish(); return resultView(result); }

@@ -9,10 +9,6 @@ import {
   rawName, skipIgnored, spread, start, stringValue, take,
 } from './lexer';
 
-export interface ParseOptions {
-  readonly experimental?: { readonly fragmentArguments?: boolean };
-}
-
 let fragmentArguments = false;
 
 const enum Punctuator {
@@ -311,9 +307,19 @@ function readConstValue(): ConstValue {
   return readValue(true);
 }
 
-export function parse(source: string, options?: ParseOptions): Document {
-  fragmentArguments = options?.experimental?.fragmentArguments === true;
+export function parse(source: string): Document {
+  fragmentArguments = false;
   return parseOne(source, readDocument);
+}
+
+/** @internal */
+export function parseWithFragmentArguments(source: string): Document {
+  fragmentArguments = true;
+  try {
+    return parseOne(source, readDocument);
+  } finally {
+    fragmentArguments = false;
+  }
 }
 
 export function parseValue(source: string): Value {

@@ -11,6 +11,7 @@ interface References {
 interface Usage {
   readonly name: string;
   readonly position: InputPosition | undefined;
+  readonly local?: VariableDefinition;
 }
 
 const analyses = new WeakMap<RuleContext, ReturnType<typeof references>>();
@@ -50,7 +51,10 @@ function references(context: RuleContext) {
       yield* facts.get(definition)?.usages ?? [];
     }
   }
-  return { add, reachable, usages, facts, hasUsages: false };
+  function* scopedUsages(operation: Operation) {
+    for (const usage of usages(operation)) if (!usage.local) yield usage;
+  }
+  return { add, reachable, usages: context.fragmentArguments ? scopedUsages : usages, facts, hasUsages: false };
 }
 
 function analysis(context: RuleContext) {
@@ -65,8 +69,20 @@ function analysis(context: RuleContext) {
 export function recordReferences(context: RuleContext): import('@gqqql/visitor').Visitor | undefined {
   const graph = analyses.get(context);
   if (!graph) return undefined;
-  return {
-    enter(node) {
+  const enter: NonNullable<import('@gqqql/visitor').Visitor['enter']> = context.fragmentArguments
+    ? node => {
+      const definition = context.definition;
+      if (!definition) return Next;
+      if (node.kind === Kind.FragmentSpread) graph.add(definition).spreads.push(node.name);
+      if (node.kind === Kind.Variable) {
+        const local = definition.kind === Kind.Fragment
+          ? definition.variables.find(variable => variable.name === node.name) : undefined;
+        graph.hasUsages = true;
+        graph.add(definition).usages.push({ name: node.name, position: context.frame.input, local });
+      }
+      return Next;
+    }
+    : node => {
       if (context.definition) {
         if (node.kind === Kind.FragmentSpread) graph.add(context.definition).spreads.push(node.name);
         if (node.kind === Kind.Variable) {
@@ -75,8 +91,8 @@ export function recordReferences(context: RuleContext): import('@gqqql/visitor')
         }
       }
       return Next;
-    },
-  };
+    };
+  return { enter };
 }
 
 export const fragmentNameUniqueness: BuiltInValidationRule = context => {
@@ -206,13 +222,18 @@ export const variablesAreInputTypes: BuiltInValidationRule = context => ({
   },
 });
 
-function operations(context: RuleContext, check: (operation: Operation, graph: ReturnType<typeof references>) => void): ReturnType<BuiltInValidationRule> {
+function operations(
+  context: RuleContext,
+  check: (operation: Operation, graph: ReturnType<typeof references>) => void,
+  checkFragment?: (fragment: Fragment, graph: ReturnType<typeof references>) => void,
+): ReturnType<BuiltInValidationRule> {
   const graph = analysis(context);
   return {
     leave(node: import('@gqqql/ast').Node) {
       if (node.kind === Kind.Document) {
         for (const definition of node.definitions) {
           if (definition.kind === Kind.Operation) check(definition, graph);
+          else if (definition.kind === Kind.Fragment && checkFragment) checkFragment(definition, graph);
         }
       }
       return Next;
@@ -238,7 +259,12 @@ export const allVariablesUsed: BuiltInValidationRule = context => operations(con
   for (const { name } of operation.variables) {
     if (!used?.has(name)) context.report('Variable $' + name + ' is not used by this operation.');
   }
-});
+}, context.fragmentArguments ? (fragment, graph) => {
+  const used = new Set(graph.facts.get(fragment)?.usages.flatMap(usage => usage.local ? [usage.local] : []));
+  for (const variable of fragment.variables) {
+    if (!used.has(variable)) context.report('Variable $' + variable.name + ' is not used by fragment ' + fragment.name + '.');
+  }
+} : undefined);
 
 type Compatibility = 'standard' | 'strict' | 'singleton';
 
@@ -275,7 +301,13 @@ function usageRule(mode: Compatibility): BuiltInValidationRule {
         context.report('Variable $' + name + ' is not compatible with its input position.', position.coordinate);
       }
     }
-  });
+  }, context.fragmentArguments ? (fragment, graph) => {
+    for (const { local, position } of graph.facts.get(fragment)?.usages ?? []) {
+      if (local && position && !allowed(local, position, mode)) {
+        context.report('Variable $' + local.name + ' is not compatible with its input position.', position.coordinate);
+      }
+    }
+  } : undefined);
 }
 
 export const allVariableUsagesAreAllowed = usageRule('standard');

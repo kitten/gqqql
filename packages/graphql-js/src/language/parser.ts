@@ -1,6 +1,6 @@
 import { isSyntaxError } from '@gqqql/errors';
 import { parseConstValue as nativeConstValue, parseSchemaCoordinate as nativeCoordinate,
-  parseType as nativeType, parseValue as nativeValue, parse as nativeQuery } from '@gqqql/query-parser';
+  parseType as nativeType, parseValue as nativeValue, parseWithFragmentArguments as nativeFragmentQuery } from '@gqqql/query-parser';
 import { parseDocument as nativeDocument } from '@gqqql/schema-parser';
 import type {
   ArgumentNode, ConstArgumentNode, ConstDirectiveNode, ConstValueNode, DefinitionNode, DirectiveNode,
@@ -67,7 +67,7 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   if (options?.experimentalFragmentArguments) {
     const tokenCount = checkTokens(input, options);
     try {
-      return viewNativeDocument(nativeQuery(input.body, { experimental: { fragmentArguments: true } }), tokenCount);
+      return viewNativeDocument(nativeFragmentQuery(input.body), tokenCount);
     } catch (error) {
       if (!isSyntaxError(error)) throw error;
       return new Parser(input, options).parseDocument();

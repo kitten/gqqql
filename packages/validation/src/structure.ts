@@ -1,5 +1,5 @@
 import {
-  Kind, type Directive as AppliedDirective, type Node,
+  EMPTY, Kind, type Directive as AppliedDirective, type Node,
   type SelectionSet,
 } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema';
@@ -134,6 +134,11 @@ export const argumentNames: BuiltInValidationRule = context => ({
       const owner = parent?.field ?? parent?.directive;
       if (owner && !owner.argumentMap.has(node.name)) {
         context.report('Unknown argument ' + node.name + '.', parent?.owner);
+      } else if (parent?.node.kind === Kind.FragmentSpread) {
+        const target = context.fragments.get(parent.node.name);
+        if (target && !target.variables.some(variable => variable.name === node.name)) {
+          context.report('Unknown argument ' + node.name + ' on fragment ' + target.name + '.');
+        }
       }
     }
     return Next;
@@ -162,6 +167,15 @@ export const requiredArguments: BuiltInValidationRule = context => ({
             context.report('Required argument ' + arg.name + ' must have a non-null value.',
               coordinate === undefined ? undefined : coordinate + '(' + arg.name + ':)');
           }
+        }
+      }
+    } else if (node.kind === Kind.FragmentSpread) {
+      const target = context.fragments.get(node.name);
+      for (const variable of target?.variables ?? EMPTY) {
+        if (variable.type.kind !== Kind.NonNullType || variable.defaultValue !== null) continue;
+        const supplied = node.arguments.find(argument => argument.name === variable.name);
+        if (!supplied || supplied.value.kind === Kind.Null) {
+          context.report('Required argument ' + variable.name + ' on fragment ' + node.name + ' must have a non-null value.');
         }
       }
     }

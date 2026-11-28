@@ -4,7 +4,7 @@ import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from '@gqqql/response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
 import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
-import { collectFields, collectIncrementalFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, FragmentArgumentError, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
@@ -139,7 +139,12 @@ export class Engine<Context> {
   run(source: unknown): PromiseOrValue<ExecutionResult> {
     const root = { position: this.rootPosition, source, data: this.result.data! };
     if (this.plan.operation.operation === 'mutation') {
-      this.serial = { fields: this.fieldsFor(this.plan.root, this.plan.rootType), target: root, index: 0 };
+      try {
+        this.serial = { fields: this.fieldsFor(this.plan.root, this.plan.rootType), target: root, index: 0 };
+      } catch (error) {
+        if (!(error instanceof FragmentArgumentError)) throw error;
+        this.failCollection(root.position, error);
+      }
     } else {
       this.enqueue(this.plan.root, this.plan.rootType, root);
     }
@@ -275,6 +280,15 @@ export class Engine<Context> {
   }
 
   private resolveRecord(work: Work): void {
+    try {
+      this.resolveCollectedRecord(work);
+    } catch (error) {
+      if (!(error instanceof FragmentArgumentError)) throw error;
+      for (const record of work.records) this.failCollection(record.position, error);
+    }
+  }
+
+  private resolveCollectedRecord(work: Work): void {
     if (this.delivery?.partition) {
       const { fields, deferred } = this.basePath
         ? this.delivery.collect(work.scope, work.type)
@@ -658,12 +672,23 @@ export class Engine<Context> {
     this.requestDrain();
   }
 
+  private failCollection(position: Position, failure: FragmentArgumentError): void {
+    if (!isAlive(position)) return;
+    const errorPath = this.responsePath(position);
+    this.errors.push({ ...failure.error, ...(errorPath.length ? { path: errorPath } : {}) });
+    this.nullPosition(position);
+  }
+
   private fail(position: Position, field: FieldPlan, cause: unknown): void {
     if (!isAlive(position)) return;
     const extensions = cause !== null && typeof cause === 'object' && 'extensions' in cause &&
       typeof cause.extensions === 'object' && cause.extensions !== null && !Array.isArray(cause.extensions)
       ? cause.extensions as Readonly<Record<string, unknown>> : undefined;
     this.errors.push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
+    this.nullPosition(position);
+  }
+
+  private nullPosition(position: Position): void {
     let nullable = position;
     while (nullable.required && nullable.parent) nullable = nullable.parent;
     nullable.dead = true;

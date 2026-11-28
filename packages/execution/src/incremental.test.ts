@@ -6,12 +6,14 @@ import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
 import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from './index';
 
-const schema = schemaFromSDL(parseSchema(`
+const ordinarySchema = schemaFromSDL(parseSchema(`
   type Query { viewer: Person, loose: [Int], strict: [Int!], health: String }
   type Person { name: String, bio: String, years: Int, required: Int!, friends: [Person!] }
   type Mutation { update: Person, audit: String }
   type Subscription { changes: Person }
 `));
+
+const schema = withIncrementalDirectives(ordinarySchema);
 
 function stream(result: IncrementalExecutionResult): AsyncIterableIterator<IncrementalPayload> {
   if (!('next' in result)) throw new Error('Expected more than one payload: ' + JSON.stringify(result));
@@ -25,12 +27,12 @@ async function payloads(result: IncrementalExecutionResult): Promise<Incremental
 }
 
 it('gates directive definitions and validates labels, positions and operation restrictions', () => {
-  const check = (source: string) => validate(schema, parse(source), { incremental: true }).map(error => error.message);
+  const check = (source: string) => validate(schema, parse(source)).map(error => error.message);
   const document = parse('{ viewer { ... @defer(label: "Bio") { bio } friends @stream(initialCount: 1) { name } } }');
-  expect(validate(schema, document).map(error => error.message)).toEqual(['Unknown directive @defer.', 'Unknown directive @stream.']);
-  expect(validate(schema, document, { incremental: true })).toHaveLength(0);
-  expect(schema.directives.has('stream')).toBe(false);
-  expect(withIncrementalDirectives(schema).directives.get('stream')?.argumentMap.has('initialCount')).toBe(true);
+  expect(validate(ordinarySchema, document).map(error => error.message)).toEqual(['Unknown directive @defer.', 'Unknown directive @stream.']);
+  expect(validate(schema, document)).toHaveLength(0);
+  expect(ordinarySchema.directives.has('stream')).toBe(false);
+  expect(schema.directives.get('stream')?.argumentMap.has('initialCount')).toBe(true);
   expect(check('query($label: String) { viewer { ... @defer(label: $label) { bio } } }'))
     .toContain('An incremental directive label must be a string literal.');
   expect(check('{ loose @stream(label: "x") ... @defer(label: "x") { health } }'))
@@ -140,7 +142,7 @@ it('resolves overlapping groups once and honors include, skip and if', async () 
   expect(result).toEqual({ data: { viewer: { bio: 'A', name: 'Ada' }, loose: [1, 2] } });
   expect(resolve).toHaveBeenCalledTimes(1);
   expect(execute({
-    schema, root, validate: true, document: parse('{ loose @stream }'),
+    schema: ordinarySchema, root, validate: true, document: parse('{ loose @stream }'),
   })).toEqual({ errors: [{ message: 'Unknown directive @stream.' }] });
   expect(await executeIncrementally({
     schema, root, document: parse('{ loose @stream(initialCount: 2) }'),

@@ -31,6 +31,7 @@ export interface RuleContext {
   readonly executableDocument: Document;
   readonly fragments: ReadonlyMap<string, Fragment>;
   readonly definition: ExecutableDefinition | undefined;
+  readonly fragmentArguments: boolean;
   readonly frame: Readonly<Frame>;
   readonly parent: Readonly<Frame> | undefined;
   report(message: string, coordinate?: string): void;
@@ -51,7 +52,7 @@ export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, a
   };
 }
 
-export function createContext(schema: Schema, document: RuleContext['document'], report: RuleContext['report']) {
+export function createContext(schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments = false) {
   const fragments = new Map<string, Fragment>();
   let mixed = false;
   for (const definition of document.definitions) {
@@ -75,6 +76,7 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     document,
     executableDocument,
     fragments,
+    fragmentArguments,
     get definition() { return definition; },
     get frame() { return frames[frames.length - 1]; },
     get parent() { return frames[frames.length - 2]; },
@@ -87,6 +89,12 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     return undefined;
   }
 
+  function spreadArgumentInput(node: Argument, parent: Frame | undefined): InputPosition | undefined {
+    if (parent?.node.kind !== Kind.FragmentSpread) return argumentInput(node, parent);
+    const variable = fragments.get(parent.node.name)?.variables.find(item => item.name === node.name);
+    if (variable) return { type: variable.type, defaultValue: variable.defaultValue };
+  }
+
   function objectFieldInput(node: Extract<Node, { kind: typeof Kind.ObjectField }>, parent: Frame | undefined): InputPosition | undefined {
     const position = parent?.input;
     if (!position) return;
@@ -95,9 +103,11 @@ export function createContext(schema: Schema, document: RuleContext['document'],
     const field = type.fieldMap.get(node.name);
     if (field) return {
       type: field.type, defaultValue: field.defaultValue, coordinate: type.name + '.' + field.name,
-      oneOf: type.directives.some(directive => directive.name === 'oneOf'),
+      oneOf: type.isOneOf,
     };
   }
+
+  const findArgumentInput = fragmentArguments ? spreadArgumentInput : argumentInput;
 
   const enter: Visitor = {
     enter(node) {
@@ -127,7 +137,7 @@ export function createContext(schema: Schema, document: RuleContext['document'],
           if (frame.directive) frame.owner = '@' + frame.directive.name;
           break;
         case Kind.Argument:
-          frame.input = argumentInput(node, previous);
+          frame.input = findArgumentInput(node, previous);
           break;
         case Kind.VariableDefinition:
           frame.input = { type: node.type, defaultValue: null };

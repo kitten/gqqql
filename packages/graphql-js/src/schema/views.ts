@@ -183,7 +183,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
         break;
       case Kind.InputObjectType:
         view = new GraphQLInputObjectType(config({
-          ...common, isOneOf: node.directives.some(item => item.name === 'oneOf'),
+          ...common, isOneOf: node.isOneOf,
           fields: () => Object.fromEntries(node.fields.map(field => [
             field.name, input(field, isInputObjectType(old) ? old.getFields()[field.name] : undefined, hasSource),
           ])),

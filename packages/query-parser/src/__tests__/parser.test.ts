@@ -1,7 +1,7 @@
 import { EMPTY, Kind, type Field } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { expect, it } from 'vitest';
-import { parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue } from '../index';
+import { parseWithFragmentArguments, parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue } from '../index';
 
 it('keeps names bare, lists present, and node shapes independent of source offsets', () => {
   const document = parse('query Demo($a: [Int!]! = [1]) { alias: field(a: $a) {} none }');
@@ -49,7 +49,7 @@ it('reads aliased fields with arguments, directives and a nested selection befor
 it('keeps the RFC fragment argument grammar opt-in for each parse', () => {
   const source = 'query Q($v: Int) { ...F(a: $v) } fragment F($a: Int = 0) on T { f(a: $a) }';
   expect(() => parse(source)).toThrow();
-  const [query, fragment] = parse(source, { experimental: { fragmentArguments: true } }).definitions;
+  const [query, fragment] = parseWithFragmentArguments(source).definitions;
   expect(query.selectionSet.selections[0]).toMatchObject({
     kind: Kind.FragmentSpread,
     arguments: [{ name: 'a', value: { kind: Kind.Variable, name: 'v' } }],
