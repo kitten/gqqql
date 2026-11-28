@@ -19,7 +19,7 @@ export function mercuriusExecuteCases() {
   for (const [name, resolve] of Object.entries(mercuriusResolvers)) {
     reference.getQueryType().getFields()[name].resolve = resolve;
   }
-  return ['hello', 'wide', 'variables'].map(workload => {
+  return ['hello', 'wide', 'variables', 'multi-root'].map(workload => {
     const { query, variables, data } = mercuriusWorkloads[workload];
     const document = parse(query);
     const referenceDocument = parseReference(query);

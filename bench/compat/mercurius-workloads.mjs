@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { argumentFieldSDL, argumentInputSDL, argumentWorkload, summarize } from './argument-workloads.mjs';
 
 export const mercuriusSchema = `
-  type Query { hello: String! users(limit: Int! = 100): [User!]! ${argumentFieldSDL} }
+  type Query { hello: String! users(limit: Int! = 100): [User!]! profile: Profile! ${argumentFieldSDL} }
   type User { id: ID! name: String! score: Int! active: Boolean! team: String! friends: [Friend!]! }
   type Friend { id: ID! name: String! }
+  type Profile { name: String! team: String! }
   ${argumentInputSDL}
 `;
 const users = Array.from({ length: 100 }, (_, index) => ({
@@ -24,6 +25,7 @@ const wide = '{ users ' + selection + ' }';
 export const mercuriusResolvers = {
   hello: () => 'hello',
   users: (_source, args) => users.slice(0, args.limit),
+  profile: () => users[0],
   summarize,
 };
 
@@ -33,6 +35,15 @@ export const mercuriusWorkloads = {
   variables: {
     query: 'query Wide($limit: Int!) { users(limit: $limit) ' + selection + ' }',
     variables: { limit: 100 }, data: { users },
+  },
+  'multi-root': {
+    query: 'query Dashboard($limit: Int!) { hello viewer: profile { name team } roster: users(limit: $limit) { id name } }',
+    variables: { limit: 4 },
+    data: {
+      hello: 'hello',
+      viewer: { name: 'User 0', team: 'Team 0' },
+      roster: Array.from({ length: 4 }, (_, index) => ({ id: String(index), name: 'User ' + index })),
+    },
   },
   miss: { query: wide, data: { users }, miss: true },
   'wide-arguments': argumentWorkload(64, true),
