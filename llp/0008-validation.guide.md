@@ -214,6 +214,24 @@ operations create values as the mask grows. Keep the typed bitmap.
 Tie-breaker: performance across domain sizes.
 [Bitmap measures](../docs/support/breadth-trial-measurements.md#field-merge-visitation).
 
+### Schema frame reuse at scale
+
+The frame reuse trial retained one frame per active AST depth for default
+rules. Configured visitors kept distinct frames because caller code can
+hold them beyond the callback. The initial 768×1 catalog screen gained
+7.5%. In a follow-up with two processes per build in ABBA order and
+three 380 ms laps per process, that workload returned to noise.
+
+| Scaled pipeline | Control ops/s | Reused frames ops/s |
+|---|---:|---:|
+| catalog 768×1 | 209.6 (186.7–226.1) | 210.6 (198.2–213.5) |
+| fragment fan-out 1,024 | 254.5 (252.5–261.5) | 239.4 (194.2–243.6) |
+| wide document 8,192 | 146.7 (143.7–150.0) | 135.3 (133.0–145.5) |
+
+Keep the existing context frames. The allocation reduction requires
+resetting every reused slot, and the largest validation-heavy pipelines
+lost 5.9–7.7% by median. Performance decided.
+
 ## Verification and completion
 
 Kit `validate` with zero failures outside `unspecified` vectors, each
