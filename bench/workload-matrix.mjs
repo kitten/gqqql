@@ -5,6 +5,31 @@ export async function* workloads(phase) {
     const { featureProfileCases } = await import('./feature-profiles.mjs');
     yield* featureProfileCases();
   }
+  if (phase === 'schema-build') {
+    const { createGraphQL } = await import('@gqqql/runtime');
+    const profiles = [false, true].map(enabled => ({
+      name: enabled ? 'all on' : 'all off',
+      runtime: createGraphQL({
+        features: { fragmentArguments: enabled, oneOf: enabled, incrementalDelivery: enabled },
+      }),
+    }));
+    for (const size of [1, 96]) {
+      const types = Array.from({ length: size }, (_, index) =>
+        `type Entry${index} { id: ID! label: String prices: [Int!]! related: [Entry${(index + 1) % size}!] }`);
+      const root = types.map((_, index) => `entry${index}: Entry${index}`).join(' ');
+      const document = profiles[0].runtime.parseSchema(`type Query { ${root} }
+${types.join('\n')}`);
+      const cases = profiles.map(({ name, runtime }) => {
+        const run = () => runtime.schemaFromSDL(document);
+        const schema = run();
+        assert.equal(schema.types.get('Query').fields.length, size);
+        assert.equal(schema.types.get('Entry0').fields.length, 4);
+        assert.deepEqual(schema.buildErrors, []);
+        return { name, run };
+      });
+      yield { phase, workload: size === 1 ? 'small' : '96 entry types', cases };
+    }
+  }
   if (phase === 'pipeline-async') {
     const { asyncPipelineCases } = await import('./pipeline-workloads.mjs');
     for await (const fixture of asyncPipelineCases()) yield { phase, ...fixture };
