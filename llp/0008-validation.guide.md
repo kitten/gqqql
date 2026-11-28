@@ -144,6 +144,27 @@ and unchanged reporting order. The gate avoids scope and occurrence
 allocations and repeated schema lookups when no pair can exist.
 [Field merging measurements](../docs/support/direct-pipeline-performance.md#default-field-merging-eligibility).
 
+#### Fragment argument scopes
+
+The fragment-aware check indexes the authored selection sets once. It
+validates each independently and follows actual lexical bindings only
+in one response scope or across fields with matching response keys.
+Intern a fragment invocation by its name and canonical argument syntax
+with local variable identities. Report distinct invocations of the same
+spread name in a comparison before revisiting its body, whose shape is
+the same. Use site identity for shape-only comparisons. For acyclic
+fragment homes, reuse full comparisons when the two incoming bindings
+have the same equality relationship and neither side can reconstruct
+the other's incoming binding from below. A reachable lexical caller
+chain retains its incoming identity.
+
+This avoids recursively copying every possible fragment invocation under
+unrelated child keys. A 14-level document with two differently bound
+children at each level previously took about 16 seconds to validate.
+The scope test counts reads in the authored graph to catch reintroduced
+expansion. Correctness decides the binding comparisons. Resource
+retention decides when their results can be reused.
+
 ### Traversal and scheduling inventory
 
 - [Dispatch](../packages/validation/src/index.ts) uses one AST walk for

@@ -1,9 +1,9 @@
 // @ref LLP 0008#design-notes
-import { Kind, type Argument, type Document, type Field, type Fragment, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import { Kind, type Argument, type Document, type Field, type Fragment, type InlineFragment, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { getField, isCompositeType, outputType, rootType, type CompositeType, type Schema } from '@gqqql/schema';
 
-type Group = Occurrence | Occurrence[];
-type ResponseGroups = Map<string, Group>;
+type Group<T = Occurrence> = T | T[];
+type ResponseGroups<T = Occurrence> = Map<string, Group<T>>;
 
 export function mayMergeFields({ selections }: SelectionSet): boolean {
   if (selections.length === 0) return false;
@@ -28,7 +28,7 @@ export function mayMergeFields({ selections }: SelectionSet): boolean {
   return false;
 }
 
-function addGroup(groups: ResponseGroups, name: string, incoming: Group): void {
+function addGroup<T extends { readonly field: Field }>(groups: ResponseGroups<T>, name: string, incoming: Group<T>): void {
   const current = groups.get(name);
   if (current === undefined) {
     groups.set(name, Array.isArray(incoming) ? incoming.slice() : incoming);
@@ -51,7 +51,6 @@ interface Scope {
   readonly spreads: (Scope | string)[];
   fields?: ResponseGroups;
   shared?: SpreadIndex;
-  calls?: Map<string, string>;
 }
 
 interface Occurrence {
@@ -164,40 +163,7 @@ function spreadConflict(name: string): string {
   return 'Spreads of fragment ' + name + ' conflict because they have different arguments.';
 }
 
-function collectCalls(
-  scope: Scope, fragments: ReadonlyMap<string, Scope>, names: ReadonlyMap<string, string>,
-  visited: Uint32Array, report: (message: string) => void,
-): Map<string, string> {
-  if (scope.calls) return scope.calls;
-  const calls = new Map<string, string>();
-  const pending = [scope];
-  visited[scope.id >>> 5] |= 1 << (scope.id & 31);
-  for (let index = 0; index < pending.length; index++) {
-    for (const spread of pending[index].spreads) {
-      let target: Scope | undefined;
-      if (typeof spread === 'string') {
-        const name = names.get(spread)!;
-        const previous = calls.get(name);
-        if (!previous) calls.set(name, spread);
-        else if (previous !== spread) report(spreadConflict(name));
-        target = fragments.get(spread);
-      } else {
-        target = spread;
-      }
-      if (!target) continue;
-      const word = target.id >>> 5;
-      const mask = 1 << (target.id & 31);
-      if (visited[word] & mask) continue;
-      visited[word] |= mask;
-      pending.push(target);
-    }
-  }
-  for (const member of pending) visited[member.id >>> 5] = 0;
-  return scope.calls = calls;
-}
-
-
-function coordinate({ field, parent, type }: Occurrence): string | undefined {
+function coordinate({ field, parent, type }: Pick<Occurrence, 'field' | 'parent' | 'type'>): string | undefined {
   if (parent && type && !field.name.startsWith('__')) return parent.name + '.' + field.name;
 }
 
@@ -207,8 +173,10 @@ export function checkFieldMerging(
   report: (message: string, coordinate?: string) => void,
   fragmentArguments = false,
 ): void {
-  const scoped = fragmentArguments ? scopeFragmentArguments(document) : undefined;
-  if (scoped) document = scoped.document;
+  if (fragmentArguments) {
+    checkScopedFieldMerging(schema, document, report);
+    return;
+  }
   let nextId = 0;
   const fragments = new Map<string, Scope>();
   const spreadIndex: SpreadIndex = {};
@@ -300,7 +268,6 @@ export function checkFieldMerging(
   const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const { scope } of scopes) {
     const groups = collectFields(scope, fragments, spreadIndex, visited);
-    if (scoped && scope.spreads.length) collectCalls(scope, fragments, scoped.names, visited, report);
     if (scope.shared) {
       if (scope.shared.checked) continue;
       scope.shared.checked = true;
@@ -316,14 +283,6 @@ export function checkFieldMerging(
       const { left, right, exclusive } = pair;
       const leftFields = collectFields(left, fragments, spreadIndex, visited);
       const rightFields = collectFields(right, fragments, spreadIndex, visited);
-      if (scoped && !exclusive && left.spreads.length && right.spreads.length) {
-        const leftCalls = collectCalls(left, fragments, scoped.names, visited, report);
-        const rightCalls = collectCalls(right, fragments, scoped.names, visited, report);
-        for (const [name, target] of leftCalls) {
-          const other = rightCalls.get(name);
-          if (other && other !== target) report(spreadConflict(name));
-        }
-      }
       for (const [name, group] of leftFields) {
         const otherGroup = rightFields.get(name);
         if (!otherGroup) continue;
@@ -360,63 +319,263 @@ function rewriteValue(value: Value, locals: Locals): Value {
   }
 }
 
-function scopeFragmentArguments(document: Document): { document: Document; names: ReadonlyMap<string, string> } {
-  const definitions: Document['definitions'][number][] = [];
-  const original = new Map<string, Fragment>();
-  const variants = new Map<string, { name: string; arguments: readonly Argument[] }[]>();
-  const names = new Map<string, string>();
-  const pending: { definition: Fragment; name: string; ancestry: ReadonlySet<string> }[] = [];
-  let index = 0;
+interface ScopedSite {
+  readonly id: number;
+  readonly home: Fragment | undefined;
+  readonly parent: CompositeType | undefined;
+  readonly set: SelectionSet;
+  readonly children: Map<Field | InlineFragment, ScopedSite>;
+}
 
-  for (const definition of document.definitions) {
-    if (definition.kind === Kind.Fragment && !original.has(definition.name)) original.set(definition.name, definition);
-  }
+interface Binding {
+  readonly home: Fragment | undefined;
+  readonly caller: Binding | undefined;
+  readonly invoked: boolean;
+  readonly locals: Locals;
+  readonly ancestors: ReadonlySet<string>;
+  readonly views: Map<ScopedSite, ScopedView>;
+}
 
-  function args(current: readonly Argument[], locals: Locals): readonly Argument[] {
-    return locals.size ? current.map(arg => ({ ...arg, value: rewriteValue(arg.value, locals) })) : current;
-  }
+interface ScopedView {
+  readonly site: ScopedSite;
+  readonly binding: Binding;
+  collected?: ScopedMembers;
+}
 
-  function set(current: SelectionSet, locals: Locals, ancestry: ReadonlySet<string>): SelectionSet {
-    const selections: Selection[] = [];
-    for (const selection of current.selections) {
-      if (selection.kind === Kind.Field) {
-        selections.push({ ...selection, arguments: args(selection.arguments, locals),
-          selectionSet: selection.selectionSet && set(selection.selectionSet, locals, ancestry) });
-      } else if (selection.kind === Kind.InlineFragment) {
-        selections.push({ ...selection, selectionSet: set(selection.selectionSet, locals, ancestry) });
-      } else {
-        const fragment = original.get(selection.name);
-        if (ancestry.has(selection.name)) continue;
-        const arguments_ = args(selection.arguments, locals);
-        let candidates = variants.get(selection.name);
-        if (!candidates) variants.set(selection.name, candidates = []);
-        let instance = candidates.find(candidate => sameNamedValues(candidate.arguments, arguments_));
-        if (!instance) {
-          const name = '\0' + index++;
-          instance = { name, arguments: arguments_ };
-          candidates.push(instance);
-          names.set(name, selection.name);
-          if (fragment) pending.push({ definition: fragment, name, ancestry: new Set([...ancestry, fragment.name]) });
-        }
-        selections.push({ ...selection, name: instance.name });
+interface ScopedOccurrence {
+  readonly field: Field;
+  readonly parent: CompositeType | undefined;
+  readonly type: TypeRef | undefined;
+  readonly args: readonly Argument[];
+  readonly children: ScopedView | undefined;
+}
+
+interface ScopedMembers {
+  readonly fields: ResponseGroups<ScopedOccurrence>;
+  readonly spreads: Map<string, string>;
+}
+
+function spreadArguments(args: readonly Argument[], locals: Locals): { key: string; usesLocal: boolean } {
+  let usesLocal = false;
+  function valueKey(value: Value): unknown {
+    switch (value.kind) {
+      case Kind.Variable: {
+        const local = locals.get(value.name);
+        if (local !== undefined) usesLocal = true;
+        return [value.kind, local ?? value.name];
       }
+      case Kind.Object: return [value.kind, keyed(value.fields)];
+      case Kind.List: return [value.kind, value.items.map(valueKey)];
+      case Kind.Null: return [value.kind];
+      default: return [value.kind, value.value];
     }
-    return { kind: Kind.SelectionSet, selections };
+  }
+  function keyed(items: readonly { name: string; value: Value }[]) {
+    return items.map(({ name, value }) => [name, valueKey(value)] as const)
+      .sort(([left], [right]) => left < right ? -1 : Number(left > right));
+  }
+  return { key: JSON.stringify(keyed(args)), usesLocal };
+}
+
+function checkScopedFieldMerging(
+  schema: Schema,
+  document: Document,
+  report: (message: string, coordinate?: string) => void,
+): void {
+  const sites: ScopedSite[] = [];
+  const fragments = new Map<string, { definition: Fragment; site: ScopedSite }>();
+  const roots = new Map<Fragment | undefined, Binding>();
+  const bindings = new Map<string, Map<string, Binding>>();
+  const edges = new Map<string, Set<string>>();
+  const reachable = new Map<string, Set<string>>();
+  let nextBinding = 0;
+
+  function condition(name: string): CompositeType | undefined {
+    const result = schema.types.get(name);
+    return isCompositeType(result) ? result : undefined;
   }
 
-  const noLocals = new Map<string, string>();
-  const noAncestry = new Set<string>();
+  function addSite(set: SelectionSet, parent: CompositeType | undefined, home: Fragment | undefined): ScopedSite {
+    const site = { id: sites.length, home, parent, set, children: new Map() };
+    sites.push(site);
+    return site;
+  }
+
+  function makeBinding(definition?: Fragment, source?: Binding, caller?: Binding): Binding {
+    const id = nextBinding++;
+    return {
+      home: definition,
+      caller,
+      invoked: source !== undefined,
+      locals: new Map(definition?.variables.map(variable => [variable.name, '\0' + id + ':' + variable.name])),
+      ancestors: definition === undefined ? new Set() : new Set([...(source?.ancestors ?? []), definition.name]),
+      views: new Map(),
+    };
+  }
+
+  function view(site: ScopedSite, binding: Binding): ScopedView {
+    let result = binding.views.get(site);
+    if (!result) binding.views.set(site, result = { site, binding });
+    return result;
+  }
+
   for (const definition of document.definitions) {
     if (definition.kind === Kind.Operation) {
-      definitions.push({ ...definition, selectionSet: set(definition.selectionSet, noLocals, noAncestry) });
-    } else {
-      pending.push({ definition, name: '\0' + index++, ancestry: new Set([definition.name]) });
+      addSite(definition.selectionSet, rootType(schema, definition.operation), undefined);
+    } else if (definition.kind === Kind.Fragment) {
+      const site = addSite(definition.selectionSet, condition(definition.typeCondition), definition);
+      if (!fragments.has(definition.name)) fragments.set(definition.name, { definition, site });
     }
   }
-  for (let i = 0; i < pending.length; i++) {
-    const { definition, name, ancestry } = pending[i];
-    const locals = new Map(definition.variables.map(variable => [variable.name, name + ':' + variable.name]));
-    definitions.push({ ...definition, name, selectionSet: set(definition.selectionSet, locals, ancestry) });
+
+  for (let index = 0; index < sites.length; index++) {
+    const { parent, set, children, home } = sites[index];
+    for (const node of set.selections) {
+      if (node.kind === Kind.InlineFragment) {
+        children.set(node, addSite(node.selectionSet, node.typeCondition === null ? parent : condition(node.typeCondition), home));
+      } else if (node.kind === Kind.Field && node.selectionSet) {
+        const type = getField(schema, parent, node.name)?.type;
+        const named = type && outputType(schema, type);
+        children.set(node, addSite(node.selectionSet, isCompositeType(named) ? named : undefined, home));
+      } else if (node.kind === Kind.FragmentSpread && home) {
+        let targets = edges.get(home.name);
+        if (!targets) edges.set(home.name, targets = new Set());
+        targets.add(node.name);
+      }
+    }
   }
-  return { document: { kind: Kind.Document, definitions }, names };
+
+  function collect(input: ScopedView): ScopedMembers {
+    if (input.collected) return input.collected;
+    const fields: ResponseGroups<ScopedOccurrence> = new Map();
+    const spreads = new Map<string, string>();
+    const pending = [input];
+    for (let index = 0; index < pending.length; index++) {
+      const { site, binding } = pending[index];
+      for (const node of site.set.selections) {
+        if (node.kind === Kind.Field) {
+          const type = getField(schema, site.parent, node.name)?.type;
+          const child = site.children.get(node);
+          const args = binding.locals.size && node.arguments.length
+            ? node.arguments.map(arg => ({ ...arg, value: rewriteValue(arg.value, binding.locals) }))
+            : node.arguments;
+          addGroup(fields, node.alias ?? node.name, {
+            field: node, parent: site.parent, type, args, children: child && view(child, binding),
+          });
+        } else if (node.kind === Kind.InlineFragment) {
+          const child = site.children.get(node);
+          if (child) pending.push(view(child, binding));
+        } else {
+          if (binding.ancestors.has(node.name)) continue;
+          const { key, usesLocal } = spreadArguments(node.arguments, binding.locals);
+          const prior = spreads.get(node.name);
+          if (prior !== undefined) {
+            if (prior !== key) report(spreadConflict(node.name));
+            continue;
+          }
+          spreads.set(node.name, key);
+          const fragment = fragments.get(node.name);
+          if (!fragment) continue;
+          let variants = bindings.get(node.name);
+          if (!variants) bindings.set(node.name, variants = new Map());
+          let target = variants.get(key);
+          if (!target) variants.set(key, target = makeBinding(fragment.definition, binding, usesLocal ? binding : undefined));
+          pending.push(view(fragment.site, target));
+        }
+      }
+    }
+    return input.collected = { fields, spreads };
+  }
+
+  const compared = new Map<ScopedView, Set<ScopedView>>();
+  const relative = new Map<number, number>();
+  const pending: { left: ScopedView; right: ScopedView; exclusive: boolean }[] = [];
+
+  function descendants(home: string): ReadonlySet<string> {
+    let result = reachable.get(home);
+    if (result) return result;
+    result = new Set(edges.get(home));
+    for (const name of result) for (const target of edges.get(name) ?? []) result.add(target);
+    reachable.set(home, result);
+    return result;
+  }
+
+  function mayReachBinding(binding: Binding, from: Binding, targets: ReadonlySet<string>): boolean {
+    while (binding !== from) {
+      if (!binding.home || !targets.has(binding.home.name)) return false;
+      if (!binding.caller) return binding.invoked;
+      binding = binding.caller;
+    }
+    return true;
+  }
+
+  function relativeMode(left: ScopedView, right: ScopedView, exclusive: boolean): number {
+    if (exclusive) return 1;
+    const a = left.site.home;
+    const b = right.site.home;
+    if (!a || !b) return 0;
+    const fromLeft = descendants(a.name);
+    const fromRight = descendants(b.name);
+    if (fromLeft.has(a.name) || fromRight.has(b.name)) return 0;
+    if (left.binding === right.binding) return 2;
+    return mayReachBinding(right.binding, left.binding, fromLeft) ||
+      mayReachBinding(left.binding, right.binding, fromRight) ? 0 : 4;
+  }
+
+  function compare(name: string, left: ScopedOccurrence, right: ScopedOccurrence, inherited: boolean): void {
+    const exclusive = inherited || (
+      left.parent?.kind === Kind.ObjectType && right.parent?.kind === Kind.ObjectType && left.parent !== right.parent
+    );
+    const conflict = !compatibleTypes(schema, left.type, right.type) ? 'they have incompatible return types'
+      : !exclusive && left.field.name !== right.field.name ? '"' + left.field.name + '" and "' + right.field.name + '" are different fields'
+      : !exclusive && !sameNamedValues(left.args, right.args) ? 'they have different arguments'
+      : undefined;
+    if (conflict) {
+      report('Fields with response name "' + name + '" conflict because ' + conflict + '.',
+        coordinate(left) ?? coordinate(right));
+    } else if (left.children && right.children && left.children !== right.children) {
+      pending.push({ left: left.children, right: right.children, exclusive });
+    }
+  }
+
+  for (const site of sites) {
+    let binding = roots.get(site.home);
+    if (!binding) roots.set(site.home, binding = makeBinding(site.home));
+    const { fields } = collect(view(site, binding));
+    for (const [name, group] of fields) {
+      if (!Array.isArray(group)) continue;
+      for (let index = 1; index < group.length; index++) {
+        for (let other = 0; other < index; other++) compare(name, group[other], group[index], false);
+      }
+    }
+    let pair: (typeof pending)[number] | undefined;
+    while ((pair = pending.pop())) {
+      const { left, right, exclusive } = pair;
+      const mode = relativeMode(left, right, exclusive);
+      if (mode) {
+        const key = Math.min(left.site.id, right.site.id) * sites.length + Math.max(left.site.id, right.site.id);
+        const previous = relative.get(key) ?? 0;
+        if (previous & mode) continue;
+        relative.set(key, previous | mode);
+      } else {
+        let partners = compared.get(left);
+        if (!partners) compared.set(left, partners = new Set());
+        if (partners.has(right) || compared.get(right)?.has(left)) continue;
+        partners.add(right);
+      }
+      const leftMembers = collect(left);
+      const rightMembers = collect(right);
+      if (!exclusive) for (const [name, key] of leftMembers.spreads) {
+        const other = rightMembers.spreads.get(name);
+        if (other !== undefined && other !== key) report(spreadConflict(name));
+      }
+      for (const [name, group] of leftMembers.fields) {
+        const other = rightMembers.fields.get(name);
+        if (!other) continue;
+        for (const a of Array.isArray(group) ? group : [group]) {
+          for (const b of Array.isArray(other) ? other : [other]) compare(name, a, b, exclusive);
+        }
+      }
+    }
+  }
 }

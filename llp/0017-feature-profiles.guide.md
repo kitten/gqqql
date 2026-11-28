@@ -99,11 +99,12 @@ collection failure is a request error before its source is opened.
 
 The fragment argument collector is selected for documents that contain
 fragment inputs. It keeps bindings on request-local selection scopes and
-does not change the public resolver metadata or AST. The merger assigns
-synthetic variable names to distinct lexical instances, then uses the
-same field comparisons as for ordinary documents. A separate spread check
-compares the binding identities across merged child selection sets,
-including mutually exclusive types. Each collected field detail has its
+does not change the public resolver metadata or AST. The merger follows
+lexical binding identities in the authored graph as described in
+[LLP 0008](0008-validation.guide.md#fragment-argument-scopes). It checks
+the spread pair within a response selection set regardless of the spread's
+type condition. Across child sets of exclusive field pairs, only response
+shapes need to match. Each collected field detail has its
 own visited-fragment set because it may carry different bindings.
 An operation's variables count only references in that operation and the
 fragments it reaches. Directives on fragment variable definitions use

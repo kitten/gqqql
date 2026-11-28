@@ -1,4 +1,4 @@
-import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, Kind, resolveFeatures, type SelectionSet } from '@gqqql/ast';
 import { parseWithFragmentArguments } from '@gqqql/query-parser';
 import { profileSchemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -20,6 +20,52 @@ function messages(source: string, rule?: ValidationRule) {
 }
 
 describe('fragment arguments', () => {
+  it('checks nested branches without unfolding each incoming fragment binding', () => {
+    const recursiveSchema = profileSchemaFromSDL(
+      parseSchema('type Query { value(a: Int, b: Int): Int child: Query }'),
+      resolveFeatures({ [fragmentArgumentsOption]: true }),
+    );
+    const depth = 12;
+    const fragments = Array.from({ length: depth }, (_, i) => `
+      fragment F${i}($a: Int, $b: Int) on Query {
+        value(a: $a, b: $b)
+        left: child { ...F${i + 1}(a: $a, b: $b) }
+        right: child { ...F${i + 1}(a: $b, b: $a) }
+      }`);
+    const document = parseWithFragmentArguments(`
+      { ...F0(a: 1, b: 2) }
+      ${fragments.join('\n')}
+      fragment F${depth}($a: Int, $b: Int) on Query { value(a: $a, b: $b) }
+    `);
+    let reads = 0;
+    const sets: SelectionSet[] = document.definitions.map(definition => definition.selectionSet);
+    for (const set of sets) {
+      const selections = set.selections;
+      for (const selection of selections) {
+        if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) sets.push(selection.selectionSet);
+      }
+      Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
+    }
+    expect(validate(recursiveSchema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual([]);
+    expect(reads).toBeLessThan(sets.length * 20);
+  });
+
+  it('distinguishes an enclosing binding from a spread reached inside a merged child', () => {
+    const recursiveSchema = profileSchemaFromSDL(
+      parseSchema('type Query { value(n: Int): Int child: Query }'),
+      resolveFeatures({ [fragmentArgumentsOption]: true }),
+    );
+    const fragment = 'fragment F($n: Int) on Query { value(n: $n) child { child { value(n: $n) } } }';
+    const query = (n: number) => parseWithFragmentArguments(`
+      { ...F(n: 1) child { child { ...F(n: ${n}) } } } ${fragment}
+    `);
+    const rule = { rules: [specifiedRules.fieldSelectionMerging] };
+    expect(validate(recursiveSchema, query(1), rule)).toEqual([]);
+    expect(validate(recursiveSchema, query(2), rule)).toMatchObject([
+      { message: expect.stringMatching(/different arguments/), coordinate: 'Query.value' },
+    ]);
+  });
+
   it('checks fragment-definition directive variables without counting them as fragment selection usages', () => {
     const source = `
       { box { ...F } }
