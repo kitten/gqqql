@@ -72,7 +72,7 @@ checklist uses the normative status rules when examples in §5.4.1 differ.
 | 2 | Use an appropriate status for request rejection and base server admission on HTTP information | Wire: host authorization checks the headers and returns 401 for both valid and malformed GraphQL bodies. Application authorization remains the host's responsibility. |
 | 3 | Support JSON serialization on both sides | Wire: a Fetch client sends JSON and consumes JSON responses on both methods. Client implementation guarantees are outside the runner's scope. |
 | 3.1 | Assume UTF-8 for recognized media types when no encoding is given | Wire: non-ASCII JSON with no declared charset. Fetch: absent charset with other parameters and distinction between malformed UTF-8 and an unsupported encoding. |
-| 4 | Support POST | Wire: POST executes a variable-driven mutation. |
+| 4 | Support POST | Wire: POST executes a mutation. |
 | 4.1 | Require a query string and accept optional operation name, variables and extensions in their declared shapes | Fetch: named GET, optional GET parameters, POST with optional nulls, and malformed parameter cases. The opt-in persisted-document policy is covered separately by LLP 0015. |
 | 4.2 | Client sends Accept and includes the modern response type | Wire: requests send Accept and read the negotiated media type. A server cannot enforce the recommendation that a client advertise this type when interoperating with legacy clients. |
 | 4.2 | Client offers modern JSON ahead of legacy JSON when the server's support is unknown | Wire: the two-type Accept header selects modern JSON. Fetch: quality weights, wildcard matching and exclusions. |

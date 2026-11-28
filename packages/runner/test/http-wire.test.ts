@@ -114,7 +114,7 @@ test('preserves partial data and modern error payloads for legacy Accept', async
 });
 
 test('host authorization depends on headers rather than the GraphQL body', async () => {
-  for (const query of ['{ required }', 'mutation { change }']) {
+  for (const query of ['{ required }', 'mutation {']) {
     const response = await get(query, {}, modern, 'restricted');
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe('Bearer');
