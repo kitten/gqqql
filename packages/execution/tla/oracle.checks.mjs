@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 export default oracle => ({
   'BreadthConformance.tla': {
     imports: ['Fixtures', 'GraphQLResponse', 'Reference'],
+    stack: 'huge',
     scenarios: Object.fromEntries(
       [...readFileSync(new URL('Fixtures.tla', oracle), 'utf8').matchAll(/^  (\w+) \|-> \[$/gm)]
         .map(([, name]) => [name, `CONSTANT FixtureName = "${name}"`]),

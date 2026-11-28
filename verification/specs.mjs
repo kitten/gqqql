@@ -133,7 +133,7 @@ async function checkModel(directory, model, options = {}, mutants) {
         ...enabled.map(name => `${properties.get(name)} ${name}`),
         '',
       ].join('\n'));
-      return runChecker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch });
+      return runChecker(['-workers', '1', '-config', cfg, model.module], { cwd: scratch, stack: options.stack });
     }
 
     const names = [...properties.keys()];

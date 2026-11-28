@@ -37,6 +37,14 @@ package plan. Run commands and pitfalls:
    pinned kit. Require the pinned negative control counts, conclusive checks
    where the kit has evidence, and well-formed observations for all
    unspecified validation readings.
+
+The fragment-argument milestone pins the kit to
+`0b85aa11c6661816b15dfc36581019f5ea848801`.
+The September 2026 verdicts remain in their original checks. The kit
+groups proposal fixture outcomes under the informational `fragmentArguments`
+check. Require all four fixtures and reject every proposal finding except
+the exact remapping of Q40's `errorLocationsPresent` advisory. An
+informational data, error or resolver trace mismatch fails our gate.
 2. Adapter: NDJSON over stdio, `hello` with capabilities for claimed areas;
    execution installs one resolver on every field that reports `call` and
    settles on `settle`, as graphql-tla's protocol requires; escape U+2028 and
