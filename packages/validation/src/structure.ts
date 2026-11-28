@@ -1,5 +1,5 @@
 import {
-  EMPTY, Kind, type Directive as AppliedDirective, type Node,
+  EMPTY, Kind, type Argument, type FragmentSpread, type Directive as AppliedDirective, type Node,
   type SelectionSet,
 } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema';
@@ -135,10 +135,28 @@ export const argumentNames: BuiltInValidationRule = context => ({
       if (owner && !owner.argumentMap.has(node.name)) {
         context.report('Unknown argument ' + node.name + '.', parent?.owner);
       } else if (parent?.node.kind === Kind.FragmentSpread) {
-        const target = context.fragments.get(parent.node.name);
-        if (target && !target.variables.some(variable => variable.name === node.name)) {
-          context.report('Unknown argument ' + node.name + ' on fragment ' + target.name + '.');
-        }
+        checkFragmentArgumentName(context, node, parent.node);
+      }
+    }
+    return Next;
+  },
+});
+
+function checkFragmentArgumentName(context: RuleContext, argument: Argument, spread: FragmentSpread) {
+  const target = context.fragments.get(spread.name);
+  if (target && !target.variables.some(variable => variable.name === argument.name)) {
+    context.report('Unknown argument ' + argument.name + ' on fragment ' + target.name + '.');
+  }
+}
+
+export const scheduledArgumentNames: BuiltInValidationRule = context => ({
+  enter(node) {
+    if (node.kind === Kind.Argument && !context.frame.input) {
+      const parent = context.parent;
+      if (parent?.field || parent?.directive) {
+        context.report('Unknown argument ' + node.name + '.', parent.owner);
+      } else if (parent?.node.kind === Kind.FragmentSpread) {
+        checkFragmentArgumentName(context, node, parent.node);
       }
     }
     return Next;

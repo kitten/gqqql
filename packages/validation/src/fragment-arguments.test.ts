@@ -73,6 +73,10 @@ describe('fragment arguments', () => {
   it('lets the input-type rule diagnose a spread argument with a non-input definition', () => {
     const source = `{ box { ...F(box: 1) } } fragment F($box: Box!) on Box { name }`;
     expect(messages(source, specifiedRules.valuesOfCorrectType)).toEqual([]);
+    expect(messages(source)).toEqual([
+      'Variable $box must name an input type defined by the schema.',
+      'Variable $box is not used by fragment F.',
+    ]);
     expect(messages(source, specifiedRules.variablesAreInputTypes)).toEqual([
       'Variable $box must name an input type defined by the schema.',
     ]);

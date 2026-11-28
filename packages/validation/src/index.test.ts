@@ -139,3 +139,15 @@ it('preserves reference diagnostic order across operations sharing a cyclic frag
     expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
   }
 });
+
+it('checks argument names at known field and directive positions in traversal order', () => {
+  const document = parse('{ value(arg: 1, fieldExtra: 2) @include(if: true, directiveExtra: 2) missing(extra: 3) }');
+  const expected = [
+    { message: 'Unknown argument fieldExtra.', coordinate: 'Query.value' },
+    { message: 'Unknown argument directiveExtra.', coordinate: '@include' },
+    { message: 'Field missing is not defined on Query.', coordinate: 'Query' },
+  ];
+  expect(validate(schema, document)).toEqual(expected);
+  expect(validate(schema, document, { rules: Object.values(specifiedRules) })).toEqual(expected);
+  expect(validate(schema, document, { maxErrors: 2 })).toEqual(expected.slice(0, 2));
+});

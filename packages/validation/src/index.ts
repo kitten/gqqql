@@ -16,7 +16,7 @@ import {
   argumentNames, argumentUniqueness, directivesAreDefined, directivesAreInValidLocations,
   directivesAreUniquePerLocation, executableDefinitions, fieldSelections, leafFieldSelections,
   loneAnonymousOperation, operationNameUniqueness, operationTypeExistence, requiredArguments,
-  singleRootField, variableUniqueness,
+  scheduledArgumentNames, singleRootField, variableUniqueness,
 } from './structure';
 import { inputObjectFieldNames, inputObjectFieldUniqueness, inputObjectRequiredFields, valuesOfCorrectType } from './values';
 
@@ -76,7 +76,7 @@ const registrations = {
     leave: [Kind.Document],
   },
   leafFieldSelections: entering(leafFieldSelections, Kind.Field),
-  argumentNames: entering(argumentNames, Kind.Argument),
+  argumentNames: { rule: argumentNames, scheduledRule: scheduledArgumentNames, enter: [Kind.Argument] },
   argumentUniqueness: entering(argumentUniqueness, Kind.Field, Kind.Directive, Kind.FragmentSpread),
   requiredArguments: entering(requiredArguments, Kind.Field, Kind.Directive, Kind.FragmentSpread),
   fragmentNameUniqueness: entering(fragmentNameUniqueness, Kind.Fragment),
@@ -120,7 +120,8 @@ function schedule(routes: readonly RuleRoute[], useMergeGate: boolean) {
     }
     for (const kind of route.leave ?? EMPTY) leave[kind].push(index);
   }
-  return { enter, leave, rules: routes.map(route => useMergeGate ? route.scheduledRule ?? route.rule : route.rule) };
+  return { enter, leave, rules: routes.map(route =>
+    !useMergeGate && route === registrations.fieldSelectionMerging ? route.rule : route.scheduledRule ?? route.rule) };
 }
 
 const standardRoutes = Object.values(registrations);
