@@ -56,13 +56,14 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
     if (errors.length) return requestError(errors);
   }
   const template = plan(request.schema, request.document, request.operationName);
-  const scalars = request.scalars ?? defaultScalars;
+  const hooks = request.scalars;
+  const scalars = hooks ?? defaultScalars;
   let options = coercionPlans.get(template);
   if (!options) coercionPlans.set(template, options = new WeakMap());
   let compiled = options.get(scalars);
   if (!compiled) {
     compiled = {
-      variables: compileVariableCoercion(request.schema, template.operation.variables, { scalars }),
+      variables: compileVariableCoercion(request.schema, template.operation.variables, hooks && { scalars: hooks }),
       fields: new WeakMap(), leaves: new WeakMap(),
     };
     options.set(scalars, compiled);
@@ -78,7 +79,7 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
     if (!nodes) fields.set(field.definition, nodes = new WeakMap());
     let args = nodes.get(field.node);
     if (!args) {
-      args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, { scalars });
+      args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, hooks && { scalars: hooks });
       nodes.set(field.node, args);
     }
     return args.coerce(values);

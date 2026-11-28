@@ -80,7 +80,17 @@ export function once<T>(evaluate: () => CoercionResult<T>): () => CoercionResult
   };
 }
 
+const defaultCompilers = new WeakMap<Schema, ReturnType<typeof inputCompiler>>();
+
 export function createInputCompiler(schema: Schema, options: CoercionOptions) {
+  if (options.scalars !== undefined) return inputCompiler(schema, options);
+  let compiler = defaultCompilers.get(schema);
+  if (!compiler) defaultCompilers.set(schema, compiler = inputCompiler(schema, {}));
+  return compiler;
+}
+
+function inputCompiler(schema: Schema, options: CoercionOptions) {
+  const types = new WeakMap<TypeRef, Coerce>();
   const objects = new Map<InputObject, {
     coerce: Coerce;
     fields: Map<string, Coerce>;
@@ -150,6 +160,12 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
   }
 
   function compileType(type: TypeRef): Coerce {
+    let result = types.get(type);
+    if (!result) types.set(type, result = buildType(type));
+    return result;
+  }
+
+  function buildType(type: TypeRef): Coerce {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
     let nonNull: Coerce;

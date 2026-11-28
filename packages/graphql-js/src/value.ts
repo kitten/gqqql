@@ -193,7 +193,8 @@ function variablePlan(schema: GraphQLSchema, nodes: readonly VariableDefinitionN
   if (existing) return existing;
 
   const definitions = owned ?? nodes.map(node => toNativeNode(node) as NativeVariable);
-  const result = compileVariableCoercion(toNativeSchema(schema), definitions, { scalars: scalarHooks(schema) });
+  const scalars = scalarHooks(schema);
+  const result = compileVariableCoercion(toNativeSchema(schema), definitions, scalars.size ? { scalars } : undefined);
   if (owned && owned.every(definition => {
     let type = definition.type;
     while (type.kind !== NativeKind.NamedType) type = type.type;

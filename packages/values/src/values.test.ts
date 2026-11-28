@@ -195,6 +195,23 @@ describe('coercion plans', () => {
     });
   });
 
+  it('reuses structural coercers without trusting new raw variables or sharing scalar registries', () => {
+    const first = plans('query($points: [Point!]) { sample(points: $points) }').variables;
+    const second = plans('query($p: Point) { sample(points: $p) }').variables;
+    expect(value(first.coerce({ points: { x: 1, next: { x: 4 } } }))).toEqual({
+      points: [{ x: 1, y: 2, next: { x: 4, y: 2 } }],
+    });
+    expect(second.coerce({ p: { x: 1, next: { x: false } } })).toMatchObject({
+      ok: false, error: { extensions: { inputPath: ['p', 'next', 'x'] } },
+    });
+    const type = parseType('Opaque');
+    const one = compileInputCoercion(schema, type, { scalars: new Map([['Opaque', { coerceInput: () => 1 }]]) });
+    const two = compileInputCoercion(schema, type, { scalars: new Map([['Opaque', { coerceInput: () => 2 }]]) });
+    expect(value(one.coerceInput('first'))).toBe(1);
+    expect(value(two.coerceInput('second'))).toBe(2);
+    expect(compileInputCoercion(schema, type).coerceInput('unregistered').ok).toBe(false);
+  });
+
   it('reports errors for invalid input and result leaves', () => {
     expect(compileInputCoercion(schema, parseType('Int')).coerceInput(2147483648).ok).toBe(false);
     expect(compileInputCoercion(schema, parseType('String')).coerceInput('\ud800').ok).toBe(false);

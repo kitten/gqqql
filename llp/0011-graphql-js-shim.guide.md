@@ -191,6 +191,19 @@ Read editable definitions from their current AST each time. Scalar
 resolver arguments pass through as coerced, while list and input
 object containers are still copied and enum values translated.
 
+The packed wide-argument screen improved from 3,155 (3,143–3,167)
+to 3,322 (3,314–3,330) req/s with the shared metadata layout and
+scalar pass-through. The simple variables control moved from 5,936
+to 5,942 req/s with overlapping ranges. Replacing scalar-list item
+mapping with a shallow slice retained fresh writable arrays but
+reduced wide-argument throughput from 3,200 (3,182–3,219) to
+3,022 (3,000–3,045) req/s. Literal arguments fell from 4,208 to
+3,887 req/s. Keep the existing list copy.
+
+An empty shim scalar-hook registry uses the shared structural
+compiler from LLP 0009. Native coercion and public metadata adaptation
+keep their separate representations.
+
 ### Retired Envelop-specific paths
 
 - Remove the resolver Proxy and its per-column lookup of newly installed

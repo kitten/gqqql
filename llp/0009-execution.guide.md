@@ -86,6 +86,30 @@ boundary, including for constant children of mixed literals. Composite defaults
 keep their existing lazy cycle detection. Correctness determines folding
 eligibility and performance motivates the specialization.
 
+A schema without a supplied scalar hook registry shares its structural
+input compiler across operations. Schema-owned recursive input objects
+reuse ordered field coercers, and type references key a weak cache.
+Execution and the shim omit the empty registry when compiling input
+types. Explicit scalar registries keep separate compilers. Each
+execution still checks its raw variable objects.
+
+In the serial screen, binding literals and references improved native
+Mercurius mixed arguments from 5,647 (5,616–5,678) to 5,886
+(5,805–5,968) req/s and literal arguments from 11,814
+(11,716–11,911) to 12,438 (11,975–12,900). The initial
+16-alias literal cold pipeline fell from 5,848 to 5,410 ops/s.
+In isolation, schema-level structural sharing improved the 16-alias
+literal cold pipeline from 5,950 to 7,920 ops/s, the 192-alias
+literal case from 523 to 704, and the 192-alias mixed case from 649
+to 884. The combined measurements are in
+[LLP 0013](0013-benchmark-harness.guide.md#argument-coercion-at-scale).
+
+A separate fast path for whole literal argument maps improved the
+16-alias cold literal pipeline from 5,848 to 6,435 ops/s, while the
+192-alias mixed pipeline fell from 660 to 632 ops/s in the same
+screen. Keep per-slot literal folding and the shared structural
+compiler.
+
 Coercion continues to check the supplied input-object keys. Memoizing the
 last accepted key sequence in each compiled input-object coercer failed to
 improve warm nested variables or the direct catalog pipeline. The key

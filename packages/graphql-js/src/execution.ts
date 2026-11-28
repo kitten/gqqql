@@ -594,12 +594,13 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     };
   }
 
+  const scalars = scalarHooks(schema);
   return {
     adapter,
     request: {
       schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
       root: rootValue, context: adapter, variables: variableValues ?? undefined,
-      scalars: scalarHooks(schema), signal: args.abortSignal ?? undefined,
+      scalars: scalars.size ? scalars : undefined, signal: args.abortSignal ?? undefined,
       resolvers, subscribeResolvers, abstractResolvers,
       [defaultMethod]: adaptMethod,
     } as ExecutionRequest<ExecutionAdapter>,
