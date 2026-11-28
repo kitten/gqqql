@@ -62,6 +62,12 @@ with no graded fixture. The local reading leaves the upstream gap open.
 The [HTTP regression tests](../packages/runner/test/http.test.ts) cover the
 reading.
 
+Building skip/include predicates while collecting concrete selections
+raised reused-document throughput from 18,960 to 19,450 ops/s and
+reduced fresh-document throughput from 11,350 to 10,876 ops/s on the
+conditional abstract fixture. Keep direct reads at collection. See the
+[predicate trial](../docs/support/execution-incremental-performance.md#conditional-predicates).
+
 A concrete field plan resolves the named return type once, including
 the type at the end of any list and non-null wrappers. `FieldPlan` and
 its resolver view expose the reference as `namedReturnType`. Completion
@@ -941,6 +947,17 @@ and still gives no clear bucket benefit. Keep the existing storage
 and immediate propagation. Performance decides these storage trials,
 and correctness preserves when coercion and cancellation occur.
 
+The graphql-jit-style post-pass walks an error's response path to the
+nearest nullable ancestor and trims the result. In gqqql, doing the
+propagation at result construction would start descendants of a dead
+item and delay abort until after a later resolver. The
+[execution probes](../packages/execution/src/execution.test.ts) assert
+that only a live sibling dispatches its next field, and that synchronous
+failures and abort listeners interleave in item order while a live
+shared batch remains pending. A post-pass also cannot change a
+previously published value in incremental delivery. See [LLP 0010
+delivery decisions](0010-incremental-delivery.guide.md#execution-and-validation-decisions).
+
 Keep direct completion for a synchronous implicit string typename.
 In an ABBA follow-up with three 320 ms laps per process, the
 1,000-item implicit abstract workload moved from 5,561
@@ -1095,6 +1112,31 @@ samples and 3.3% of async POST samples, including response
 consumption. HTTP framing cannot remove execution or JSON work.
 Performance decides the encoder and exact response bytes decide
 transport equivalence.
+
+### Compacting a detached loader batch
+
+A graphcache-style indexed loop compacted the live loader requests
+in the array already detached from the queue. It appended the live
+positions during the same pass, then read keys in a separate pass
+to preserve when user-provided getters run. The cancellation, loader
+settlement and result alignment paths stayed in place.
+
+The first serial screen appeared to gain 14.6–21.7% on the four
+1,000-item lazy cases. The repeat used two fresh processes per
+revision in ABBA order and three 360 ms laps. It reversed the
+initial directions while preserving exact result bytes.
+
+| Lazy list 1,000 | Baseline ops/s (range) | Compaction ops/s (range) | Sampled bytes/op before → after |
+|---|---:|---:|---:|
+| Sync per-object | 3,650 (3,360–3,956) | 3,493 (3,029–3,986) | 1,051,042 → 1,035,773 |
+| Sync batch | 4,134 (3,766–4,377) | 4,062 (3,554–4,434) | 762,480 → 753,718 |
+| Async per-object | 3,709 (3,478–3,935) | 3,428 (2,976–3,961) | 1,042,861 → 1,037,336 |
+| Async batch | 4,013 (3,910–4,352) | 3,998 (3,740–4,442) | 765,526 → 755,725 |
+
+The sampled allocation reduction was 0.5–1.5%. Flat one remained
+within range at 876,079 to 873,715 ops/s. Keep the existing loader
+loops because the throughput improvement did not repeat.
+Performance decides.
 
 ## Verification and completion
 

@@ -28,3 +28,16 @@ optional; gqqql's default path must be fast without code generation.
 | Turn off stack capture for errors | `disablingCapturingStackErrors` | Option on the executor. |
 
 Project design: [LLP 0014](../../../llp/0014-optional-jit.guide.md).
+
+## Installed benchmark reference
+
+The lockfile resolves graphql-jit 0.10.1. Its distributed ESM source
+maps embed the original TypeScript. In those sources,
+`non-null.ts:28–87` builds the nullable-path metadata, detects
+paths that propagate to the root, and trims data and filters
+duplicate error paths. `skip-include.ts:221–253` emits conditions
+as JavaScript expressions and returns a constant expression for
+selections without directives. `error.ts:42–59` preserves an existing
+application error stack independently of the option that skips
+capturing a fresh stack. These observations are about the installed
+package.
