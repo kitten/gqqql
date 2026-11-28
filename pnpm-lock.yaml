@@ -329,8 +329,6 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
 
-  packages/jit: {}
-
   packages/printer:
     dependencies:
       '@gqqql/ast':

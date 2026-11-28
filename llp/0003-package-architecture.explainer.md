@@ -25,7 +25,6 @@ Scope `@gqqql/` is a placeholder; final names are a later-phase decision
 | `@gqqql/response` | Response shape, ordered serialisation, `application/graphql-response+json` encoding and HTTP status mapping, incremental payload framing, experimental multipart and SSE encoders. | §7; HTTP §3.1, §5.1, §5.4 |
 | `@gqqql/runner` | gqqql's Fetch API runner, with a Node HTTP adapter, parse and validation caches, phase timings, opt-in incremental delivery, and SSE subscriptions (LLP 0016). | HTTP §3–§5 |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
-| `@gqqql/jit` | Optional compiled execution slot, evaluated in LLP 0014. | §6 |
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
 runner, LLP 0012) and `bench` (LLP 0013). There is no engine package: caches
@@ -70,13 +69,12 @@ graph BT
   runner --> errors
   graphql-js --> execution
   graphql-js --> printer
-  jit --> execution
 ```
 
 Arrows point from a package to what it depends on. Layers, lowest first:
 `ast`; `errors`; `query-parser`, `printer`, `visitor`; `schema-parser`;
 `schema`; `values`, `response`; `validation`; `execution`; `runner`,
-`graphql-js`, `jit`. A package depends only on lower layers; `scripts/check-graph.mjs`
+`graphql-js`. A package depends only on lower layers; `scripts/check-graph.mjs`
 enforces this. `execution` depends on `validation` only for the optional
 validate-before-execute step of Spec §6.1.1; callers may pass pre-validated
 documents.
@@ -128,7 +126,7 @@ host, or the shim's compatibility surface. Evidence:
 | `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
 | `@envelop/instrumentation` | Runner phase callbacks; hosts wrap phase calls | Phase level only, no per-field hook |
 | `parser-cache`, `validation-cache` | Runner caches; `plan()` is cacheable | In the runner, not a package |
-| `graphql-jit` plugin | `@gqqql/jit` (LLP 0014) | Optional slot |
+| `graphql-jit` plugin | Evaluated in LLP 0014 | Experiment rejected |
 | `usePersistedOperations`, `useAPQ` | Later opt-in slot (LLP 0015) | In the runner and other hosts over pre-parsed, pre-validated entry points (Q31) |
 | `@envelop/testing` | None; private test helpers only | No public testing package |
 

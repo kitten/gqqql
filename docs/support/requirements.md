@@ -335,7 +335,7 @@ the note before the corresponding plan LLP.
 - R2.2 Packages: `ast`, `errors`, `query-parser`, `schema-parser`, `printer`,
   `visitor`, `schema`, `validation`, `values`, `execution`, `response`,
   later `runner` (LLP 0016, before the shim), `graphql-js` (shim, a
-  compatibility layer of lower priority), and the optional `jit`. Scope placeholder
+  compatibility layer of lower priority). LLP 0014 records the rejected JIT experiment. Scope placeholder
   `@gqqql/`.
 - R2.3 Lower packages never import higher ones; the graph is acyclic and
   checked by `check:graph`.
