@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const directories = readdirSync(new URL('./packages/', import.meta.url), { withFileTypes: true });
 const packages = directories.filter(entry => entry.isDirectory()).map(entry => entry.name);
@@ -12,7 +12,7 @@ const alias = Object.fromEntries(packages.map(name => [
 export default defineConfig({
   resolve: { alias },
   test: {
-    projects: [...packages.map(name => `packages/${name}`), 'bench', 'verification'].map(directory => ({
+    projects: [[...packages.map(name => `packages/${name}`), 'bench', 'verification'].map(directory => ({
       extends: true,
       test: {
         name: directory.split('/').at(-1),
@@ -22,7 +22,11 @@ export default defineConfig({
           include: [`${directory}/**/*.test-d.ts`],
         },
         benchmark: { include: [`${directory}/**/*.bench.ts`] },
+        exclude: directory === 'verification' ? [...configDefaults.exclude, 'verification/spec-examples/*.test.mjs'] : undefined,
       },
-    })),
+    })), ...(process.env.GQQQL_SPEC_EXAMPLES === '1' ? [{
+      extends: true,
+      test: { name: 'spec-examples', include: ['verification/spec-examples/*.test.mjs'] },
+    }] : [])].flat(),
   },
 });

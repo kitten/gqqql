@@ -3,3 +3,4 @@ dist/
 coverage/
 .vitest/
 *.log
+/verification/spec-examples/fixtures.local.json

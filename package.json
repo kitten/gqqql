@@ -15,7 +15,8 @@
     "check:llp": "node scripts/check-llp-refs.mjs",
     "check:graph": "node scripts/check-graph.mjs",
     "verify:specs": "pnpm --filter ./verification run specs",
-    "verify:kit": "pnpm --filter ./verification run kit"
+    "verify:kit": "pnpm --filter ./verification run kit",
+    "test:spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --project spec-examples"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "0.1.0",
