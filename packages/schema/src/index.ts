@@ -6,7 +6,10 @@ export { inputType, isCompositeType, isInputType, isOutputType, outputType, poss
 export { typeRef } from './builtins';
 export { extendSchema, schemaFromConfig, schemaFromSDL } from './build';
 /** @internal */
-export { profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
+export {
+  profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withFragmentArguments, withIncrementalDirectives,
+  withoutIncrementalDirectives,
+} from './build';
 /** @internal */
 export { profileSchemaFromIntrospection } from './from-introspection';
 export { createSchemaPointer, getField, resolveCoordinate, type ResolvedCoordinate, type SchemaPointer } from './reference';

@@ -351,6 +351,11 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
 
 const incrementalSchemas = new WeakMap<Schema, Schema>();
 
+/** @internal */
+export function withFragmentArguments(schema: Schema): Schema {
+  return Object.freeze({ ...schema, [profileKey]: resolveFeatures({ [fragmentArgumentsOption]: true }) });
+}
+
 // @ref LLP 0010#scope
 export function withIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);

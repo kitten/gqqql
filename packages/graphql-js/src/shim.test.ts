@@ -97,6 +97,20 @@ test('keeps fragment locals separate across aliases and cached shim executions',
   }
 });
 
+test('executes fragment arguments on an unbound schema with declared delivery directives', () => {
+  const schema = buildSchema(`
+    directive @defer(label: String, if: Boolean = true) on FRAGMENT_SPREAD | INLINE_FRAGMENT
+    directive @stream(label: String, initialCount: Int = 0, if: Boolean = true) on FIELD
+    type Query { value(n: Int!): Int! }
+  `);
+  const document = parse('{ ...F(n: 4) } fragment F($n: Int!) on Query { value(n: $n) }', {
+    [fragmentArgumentsOption]: true,
+  });
+  expect(validate(schema, document)).toEqual([]);
+  expect(executeSync({ schema, document, rootValue: { value: ({ n }: { n: number }) => n } }))
+    .toEqual({ data: { value: 4 } });
+});
+
 test('builds stable resolver info for multiple roots, arguments and nested fields', () => {
   const schema = buildSchema('type Query { entry(id: ID!): Entry! count(n: Int!): Int! } type Entry { id: ID! }');
   const query = schema.getQueryType()!;

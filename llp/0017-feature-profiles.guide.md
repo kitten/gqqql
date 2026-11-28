@@ -55,6 +55,12 @@ types. The packed shim binds the approved fragment-arguments key and translates
 explicit incremental execution at compatibility entry points. Trusted documents validate and plan against the
 effective profile.
 
+For an unbound shim schema, ordinary fragment-argument execution uses a
+fragment-aware view of the existing schema. It preserves explicit directive
+definitions without enabling staged execution. Explicit staged execution uses
+a separate profile. The shim does not overlay a profile already bound by the
+host. Correctness decides this boundary.
+
 The bound `execute` entry selects the ordinary engine for documents with
 no incremental directives. It inlines annotated documents under an
 enabled profile. Explicit staging and enabled runner inline delivery
