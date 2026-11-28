@@ -98,6 +98,13 @@ test('resolves through wrappers with lazy field info and original request contex
     expect(info.fieldNodes[0]).toBe(info.operation.selectionSet.selections[0]);
     expect(responsePathAsArray(info.path)).toEqual(['alias']);
     expect(info.variableValues.coerced.id).toBe('123');
+    const proxy = new Proxy(info, {});
+    expect(proxy.path).toBe(info.path);
+    expect(proxy.variableValues).toBe(info.variableValues);
+    const copy = { ...proxy };
+    expect(copy.fieldNodes).toBe(info.fieldNodes);
+    expect(copy.operation).toBe(info.operation);
+    expect(Object.getOwnPropertySymbols(copy)).toEqual([]);
     return 'ok';
   });
   definition.resolve = resolve;

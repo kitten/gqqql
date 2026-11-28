@@ -202,6 +202,50 @@ function routing(schema: Schema): SchemaRouting {
   return result;
 }
 
+interface InfoState {
+  readonly field: ResolverField;
+  readonly readPath: () => ResponsePath;
+  readonly readFragments: () => Record<string, FragmentDefinitionNode>;
+  readonly readOperation: () => OperationDefinitionNode;
+  readonly readVariables: (info: GraphQLResolveInfo, field: ResolverField) => VariableValues;
+  nodes?: readonly FieldNode[];
+}
+
+const infoState = Symbol('resolver info state');
+type StatefulInfo = GraphQLResolveInfo & { readonly [infoState]: InfoState };
+
+// Sharing these descriptors retains own, enumerable accessors without
+// allocating five additional closures for every resolver call.
+const infoAccessors = {
+  [infoState]: { enumerable: false, writable: false, configurable: false },
+  fieldNodes: {
+    enumerable: true, configurable: true,
+    get(this: StatefulInfo) {
+      const state = this[infoState];
+      return state.nodes ??= (state.field.mergedNodes ?? [state.field.node]).map((node: NativeField) => viewNativeNode(node) as FieldNode);
+    },
+  },
+  path: {
+    enumerable: true, configurable: true,
+    get(this: StatefulInfo) { return this[infoState].readPath(); },
+  },
+  fragments: {
+    enumerable: true, configurable: true,
+    get(this: StatefulInfo) { return this[infoState].readFragments(); },
+  },
+  operation: {
+    enumerable: true, configurable: true,
+    get(this: StatefulInfo) { return this[infoState].readOperation(); },
+  },
+  variableValues: {
+    enumerable: true, configurable: true,
+    get(this: StatefulInfo) {
+      const state = this[infoState];
+      return state.readVariables(this, state.field);
+    },
+  },
+};
+
 const introspectionDocuments = new WeakMap<NativeDocument, boolean>();
 function usesIntrospection(document: NativeDocument): boolean {
   const cached = introspectionDocuments.get(document);
@@ -273,27 +317,37 @@ function adapt(args: ExecutionArgs): Adapted {
     return prev!;
   }
 
+  const readFragments = () => fragments ??= fragmentsOf(document);
+  const readOperation = () => (operation ??= getOperationAST(document, args.operationName))!;
+  const readVariables = (target: GraphQLResolveInfo, field: ResolverField) =>
+    variables ??= variableMetadata(target.operation, variableValues, field.variables, schema);
+
   function info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
     const scope = paths ??= {};
-    let nodes: readonly FieldNode[] | undefined;
-    return {
+    const state: InfoState = {
+      field,
+      readPath: () => path ??= recordPath(field, parent, scope.roots ??= new Map()),
+      readFragments,
+      readOperation,
+      readVariables,
+    };
+    return Object.defineProperties({
       fieldName: field.name,
-      get fieldNodes() {
-        return nodes ??= (field.mergedNodes ?? [field.node]).map((node: NativeField) => viewNativeNode(node) as FieldNode);
-      },
+      fieldNodes: undefined,
       returnType: type,
       parentType: parent,
-      get path() { return path ??= recordPath(field, parent, scope.roots ??= new Map()); },
+      path: undefined,
       schema,
       rootValue,
-      get fragments() { return fragments ??= fragmentsOf(document); },
-      get operation() { return (operation ??= getOperationAST(document, args.operationName))!; },
-      get variableValues() { return variables ??= variableMetadata(this.operation, variableValues, field.variables, schema); },
+      fragments: undefined,
+      operation: undefined,
+      variableValues: undefined,
       getAbortSignal: () => field.signal,
       getAsyncHelpers,
-    };
+      [infoState]: state,
+    }, infoAccessors) as unknown as GraphQLResolveInfo;
   }
 
   function resolve(source: unknown, coerced: Readonly<Record<string, unknown>>, context: unknown, field: ResolverField, subscription: boolean): unknown {

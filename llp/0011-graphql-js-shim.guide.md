@@ -96,7 +96,8 @@ documents and native schemas. Plans that capture input coercion defaults
 are reused only for specified scalars. Resolver dispatch continues to
 read the current shim hooks. The response path index retains composite
 ancestor types, with leaf paths built on demand and a separate scope per
-subscription event. See the [performance measurements](../docs/support/shim-performance.md)
+subscription event. Resolver-info views share getter functions while
+retaining their own enumerable metadata and per-field state. See the [performance measurements](../docs/support/shim-performance.md)
 and LLP 0013 for paired comparisons and remaining costs.
 
 The built shim uses a shared CommonJS implementation behind the CommonJS
