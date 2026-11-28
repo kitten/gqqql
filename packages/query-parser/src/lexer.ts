@@ -66,6 +66,8 @@ function afterIgnored(cursor: number, code: number): void {
       case 10:
       case 13:
         code = source.charCodeAt(++cursor) | 0;
+        if (code === 32) code = source.charCodeAt(++cursor) | 0;
+        if (code === 32) code = source.charCodeAt(++cursor) | 0;
         if (code === 32) {
           indentation.lastIndex = cursor;
           indentation.test(source);

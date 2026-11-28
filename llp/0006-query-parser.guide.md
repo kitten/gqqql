@@ -47,8 +47,9 @@ mixed-pipeline warmup. Performance evidence is in LLP 0017.
 - Performance decided to reuse the character that terminates a name when
   scanning ignored tokens and update the cursor once. Coordinate names use
   the same name scanner with ignored-token skipping disabled.
-- Performance decided to scan consecutive ASCII spaces after a line break
-  with a sticky regex. Other ignored tokens use the character scanner.
+- Scan the first two ASCII spaces after a line break directly and use a
+  sticky regex for longer runs. Other ignored tokens use the character
+  scanner. Performance decides.
 - Numbers classify their kind during the digit scan and reuse the
   terminating character for ignored-token scanning. Fixed-width Unicode
   escapes decode code units directly. Both retain exact token spelling or
@@ -262,6 +263,54 @@ error preflight. It moved fragment fan-out 1,024 from 1,824
 control moved from 2,364 to 2,428. The 128-fragment median
 fell from 14,913 to 14,739 ops/s. Keep the existing prefix
 check because the direct reads gave no repeatable win.
+
+### V8 evidence for scaled documents
+
+The [V8 probe](0013-benchmark-harness.guide.md#v8-pipeline-diagnostics)
+and single-fixture traces used the built parser and graphql.web 1.3.4
+with locations disabled on Node 22.23.5 (V8 12.4). There were two
+package bailouts in the first half of the 850-iteration mixed parse
+and zero in the second half. Per-node shape inventories found fast
+properties and one map per field kind on the three target shapes.
+
+| Fixture | Remaining work identified by V8 |
+|---|---|
+| Catalog 768×1 | Of 1,114 samples, 248 were in selection descent, 148 in spread reading, 128 in argument reading and 114 in name reading. It has no indented line breaks. The name and grammar work remains after the cold EOF exits. |
+| Wide document 8,192 | All 8,192 field nodes shared a map. The indentation regex accounted for 197 of 3,891 samples and ran once per two-space indent. The remaining samples were chiefly selection descent and name scanning. |
+| Fragment fan-out 1,024 | Of 1,315 samples, 451 were in name scanning, 170 in selection descent, 131 in definition reading and 69 in document construction. Source string length, character reads and the spread prefix reached two string maps (cons and sequential one-byte). Definition pushes also reached two receiver maps. The trace did not show a continuing bailout. |
+
+Graphql.web spent 329 of 1,306 catalog samples in selection sets
+and 354 in names. On fragment fan-out its corresponding counts were
+363 and 296 of 1,346. These samples describe where each implementation
+spends time. The location-free parser measurements still decide the
+value of a change, since optimized code moves cost among inline frames.
+
+The shorter indentation scan removed the regex from the wide CPU
+profile. Two fresh processes per build in ABBA order, with three
+400 ms laps per process, reproduced a 10.4% wide parse gain.
+Graphql.web and GraphQL.js use the same location-free settings.
+
+| Wide 8,192 parser | Baseline ops/s (range) | Short indentation ops/s (range) |
+|---|---:|---:|
+| gqqql | 1,090 (1,051–1,111) | 1,203 (1,188–1,216) |
+| graphql.web | 1,250 (1,212–1,260) | 1,225 (1,101–1,273) |
+| GraphQL.js 17 | 712 (700–722) | 710 (674–725) |
+
+The gap to graphql.web moved from 12.8% to 1.8% by median.
+Catalog and fan-out have no indentation work to remove. In the
+mixed repeat, they moved from 3,500 to 3,735 and 2,211 to 2,278
+ops/s while graphql.web moved from 3,485 to 4,077 and 2,278 to 2,491.
+Treat those as control drift, not gains. Exact ASTs and syntax
+records matched on 35,859 inputs across the parser entries.
+
+Reject substituting the existing lookahead for the first read
+in the common name scanner. In the mixed repeat, wide moved
+from 1,048 to 1,061 ops/s, fan-out from 2,211 to 2,195 and
+many small operations from 86,240 to 88,161. Observed ranges
+overlapped on all three. The earlier small-operation increase
+(113,784 to 124,867) did not repeat, and the reference catalog
+changed by more than native across the two builds. Performance
+decides.
 
 ## Verification and completion
 
