@@ -300,6 +300,16 @@ times full repeated requests with a registered identifier, with ordinary
 warm caches, and with caches disabled. Registration cost is measured on
 its own. The GC runner accepts `trusted-documents`.
 
+## Core audit workloads
+
+The [core audit](../docs/support/performance-audit.md) records dedicated
+numeric and Unicode lexer workloads, executable and SDL printing with
+and without UTF-8 consumption, and subscription draining with verified
+overlap and pending cancellation. Trusted registration also has a SHA-256
+case that waits for and consumes the first response. The profiler and
+measurement matrix share their preflights. The audit links the current
+built-entry-point profiles and the paired regression sweep.
+
 ## Steps
 
 1. Baselines as devDependencies of `bench/` only.
