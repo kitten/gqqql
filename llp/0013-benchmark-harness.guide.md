@@ -1680,3 +1680,25 @@ Read IC transitions alongside the code entries for the same process.
 The trace also contains fixture preparation and runtime internals.
 Use optimization events and element transitions to locate a candidate,
 and run the paired uninstrumented timing separately.
+
+## Post-POC review pipeline control
+
+The original eight built pipelines ran in separate Node 22.23.5 processes
+on an M3 Ultra in baseline, candidate, candidate, baseline order. Each
+process measured three 260 ms laps per case after the authored byte
+preflight. The baseline was `4270853`, which uses the runtime sources
+from `9083a97`. The candidate was `8e2abdb`.
+
+| Pipeline | Baseline ops/s (range) | Candidate ops/s (range) |
+|---|---:|---:|
+| Flat 1 | 124,624 (121,348–129,056) | 122,100 (118,766–125,030) |
+| Flat 1,000 | 2,880 (2,799–2,926) | 2,887 (2,818–2,909) |
+| Deep narrow 18 | 22,328 (21,560–22,640) | 22,562 (22,414–22,836) |
+| Few resolvers | 28,894 (27,598–30,926) | 29,787 (24,061–30,424) |
+| Nested arrays | 3,373 (3,277–3,403) | 3,343 (3,172–3,389) |
+| Catalog 12×24 | 5,778 (5,632–5,924) | 5,628 (5,317–5,841) |
+| Catalog 72×48 | 639 (602–650) | 623 (591–651) |
+| Catalog 192×1 | 1,187 (1,126–1,221) | 1,190 (1,156–1,207) |
+
+All eight ranges overlapped. The unchanged GraphQL.js 17 control
+medians moved between −3.0% and +2.9%.

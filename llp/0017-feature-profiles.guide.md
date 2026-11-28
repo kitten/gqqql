@@ -406,3 +406,18 @@ The combined retained build repeated the eight-annotation validation
 control at 4,946 (4,900–5,009) → 5,665 (5,423–5,777) ops/s. This
 check includes the ordinary parser and visitor changes. The default
 rule order is unaffected.
+
+### Post-POC review controls
+
+The fragment merge and cache fixes used the same built revisions and
+process order as the [pipeline control](0013-benchmark-harness.guide.md#post-poc-review-pipeline-control).
+With all features off, the one-row and 250-row medians were
+58,098 → 57,099 and 16,981 → 16,914 ops/s, with overlapping ranges.
+The one-row all-on median fell 9.9% in the mixed run, with overlapping
+ranges. A focused 450 ms repeat put it at 58,411 (57,044–60,707) →
+56,822 (54,820–58,442) ops/s. The default 250-row case fell 2.2% with
+separated ranges in the mixed run, but the direction reversed in the
+focused repeat when baseline throughput varied. The fragment-argument
+pipeline measured 15,399 (15,198–15,457) → 15,216 (14,713–15,291)
+ops/s. No profile showed a reproducible throughput loss across the
+compared runs.
