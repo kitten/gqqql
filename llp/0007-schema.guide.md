@@ -165,6 +165,15 @@ overlapping ranges. Warm 1,000-row property execution went from 4,607 to
 result by itself cannot attribute a win to the schema index, since the
 two changes affect different parts of the same request.
 
+The output index alone was also measured after the liveness change.
+The catalog 144×96 median changed from 106.7 (99.7–115.6) to
+109.8 (108.2–110.6) ops/s, and the 768×1 catalog changed from
+179.6 (166.5–192.5) to 187.9 (185.3–190.8). The build and direct
+pipeline ranges overlapped. Warm flat execution gained 4.0% even
+though it reused an already built field plan, so that shift does not
+isolate the output lookup. Reject the output index. The separate
+leaf-coercion trial belongs to LLP 0009.
+
 The same [schema build workloads](../bench/workload-matrix.mjs) run on
 the interpreter baseline and candidate. Build both checkouts and use
 separate Node processes in ABBA order.
