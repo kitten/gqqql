@@ -3,7 +3,7 @@ import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from '@gqqql/response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
-import type { CoercionResult } from '@gqqql/values';
+import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { collectFields, collectIncrementalFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import {
@@ -15,6 +15,8 @@ const singleSignal: PropertyDescriptor = {
   enumerable: true, configurable: true,
   get(this: ResolverField) { return this.signalAt(0); },
 };
+
+const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
 type Data = Record<string, unknown>;
 type Key = string | number;
@@ -148,7 +150,7 @@ export class Engine<Context> {
   runItem(field: FieldPlan, type: TypeRef, index: number, source: unknown): PromiseOrValue<ExecutionResult> {
     const data = this.result.data!;
     const item = createPosition(this.rootPosition, index, type.kind === Kind.NonNullType, data, 'item');
-    const args = this.coercion.arguments(field);
+    const args = field.definition.arguments.length === 0 ? emptyArguments : this.coercion.arguments(field);
     if (args.ok) this.complete(type, item, source, field, args.value, false);
     else this.fail(item, field, args.error);
     return this.start();
@@ -323,7 +325,7 @@ export class Engine<Context> {
     }
     if (!positions.length) return;
 
-    let args = this.argumentsCache.get(field);
+    let args = field.definition.arguments.length === 0 ? emptyArguments : this.argumentsCache.get(field);
     if (!args) this.argumentsCache.set(field, args = this.coercion.arguments(field));
     if (!args.ok) {
       for (const position of positions) this.fail(position, field, args.error);
