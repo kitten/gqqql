@@ -439,6 +439,25 @@ Reject the separate-set layout. It slowed subscription throughput by
 8.2% on single-event groups that never take the new path. The full
 asynchronous bytes and scheduling tests held for the supported cases.
 
+A follow-up put grouped and individual tickets in the same active
+set. It kept the existing engine shape and wait-for-empty check.
+The group converted to individual live tickets on the first subtree
+failure, and late callbacks ran only for tickets still active.
+
+| Pipeline or control | Liveness interpreter ops/s | Shared active set ops/s |
+|---|---:|---:|
+| Async flat 10,000 | 107.6 (103.9–108.2) | 139.9 (131.5–151.6) |
+| Async flat 50,000 | 17.5 (16.1–18.5) | 22.0 (20.7–24.4) |
+| Mixed flat 10,000 | 150.1 (147.3–153.4) | 170.4 (158.5–185.8) |
+| Async tree 24×512 | 108.5 (103.4–116.2) | 130.9 (121.9–138.7) |
+| Synchronous flat 1,000 | 1,979 (1,894–2,082) | 1,788 (1,614–2,005) |
+| Subscription, 128 events | 4,896 (4,856–4,942) | 5,510 (4,729–6,403) |
+
+These six-lap results used 330 ms per lap. The unchanged GraphQL.js
+reference moved down 12.5% on async flat 50,000 and was flat on the
+async tree. The subscription control improved. The synchronous
+flat comparison warranted a repeat with its own reference control.
+
 ### Cached shape serialization at scale
 
 The stitched encoder precompiled escaped field prefixes and reused list
