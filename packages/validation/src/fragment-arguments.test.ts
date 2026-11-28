@@ -77,4 +77,32 @@ describe('fragment arguments', () => {
       'Variable $box must name an input type defined by the schema.',
     ]);
   });
+
+  it('compares spread arguments across merged child selections', () => {
+    const fragment = 'fragment F($flag: Boolean!) on Box { name @include(if: $flag) }';
+    expect(messages(`{ box { ...F(flag: true) } box { ...F(flag: false) } } ${fragment}`)).toEqual([
+      'Spreads of fragment F conflict because they have different arguments.',
+    ]);
+    expect(messages(`{ box { ...F(flag: true) } box { ...F(flag: true) } } ${fragment}`)).toEqual([]);
+  });
+
+  it('compares spread arguments in the same selection set regardless of inline fragment conditions', () => {
+    expect(messages(`
+      { pet { ... on Dog { ...F(flag: true) } ... on Cat { ...F(flag: false) } } }
+      fragment F($flag: Boolean!) on Pet { __typename @include(if: $flag) }
+    `)).toEqual(['Spreads of fragment F conflict because they have different arguments.']);
+  });
+
+  it('checks only response shapes across child selections of exclusive field pairs', () => {
+    expect(messages(`
+      { pet { ... on Dog { box { ...F(flag: true) } } ... on Cat { box { ...F(flag: false) } } } }
+      fragment F($flag: Boolean!) on Box { name @include(if: $flag) }
+    `)).toEqual([]);
+  });
+
+  it('compares spreads even when the target is undefined', () => {
+    expect(messages('{ ...Missing(n: 1) ...Missing(n: 2) }', specifiedRules.fieldSelectionMerging)).toEqual([
+      'Spreads of fragment Missing conflict because they have different arguments.',
+    ]);
+  });
 });

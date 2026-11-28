@@ -174,14 +174,14 @@ function collectCalls(
   visited[scope.id >>> 5] |= 1 << (scope.id & 31);
   for (let index = 0; index < pending.length; index++) {
     for (const spread of pending[index].spreads) {
-      const target = typeof spread === 'string' ? fragments.get(spread) : spread;
-      if (!target) continue;
       if (typeof spread === 'string') {
         const name = names.get(spread)!;
         const previous = calls.get(name);
         if (!previous) calls.set(name, spread);
         else if (previous !== spread) report(spreadConflict(name));
       }
+      const target = typeof spread === 'string' ? fragments.get(spread) : spread;
+      if (!target) continue;
       const word = target.id >>> 5;
       const mask = 1 << (target.id & 31);
       if (visited[word] & mask) continue;
@@ -312,7 +312,7 @@ export function checkFieldMerging(
       const { left, right, exclusive } = pair;
       const leftFields = collectFields(left, fragments, spreadIndex, visited);
       const rightFields = collectFields(right, fragments, spreadIndex, visited);
-      if (scoped && left.spreads.length && right.spreads.length) {
+      if (scoped && !exclusive && left.spreads.length && right.spreads.length) {
         const leftCalls = collectCalls(left, fragments, scoped.names, visited, report);
         const rightCalls = collectCalls(right, fragments, scoped.names, visited, report);
         for (const [name, target] of leftCalls) {
@@ -382,17 +382,17 @@ function scopeFragmentArguments(document: Document): { document: Document; names
         selections.push({ ...selection, selectionSet: set(selection.selectionSet, locals, ancestry) });
       } else {
         const fragment = original.get(selection.name);
-        if (!fragment || ancestry.has(fragment.name)) continue;
+        if (ancestry.has(selection.name)) continue;
         const arguments_ = args(selection.arguments, locals);
-        let candidates = variants.get(fragment.name);
-        if (!candidates) variants.set(fragment.name, candidates = []);
+        let candidates = variants.get(selection.name);
+        if (!candidates) variants.set(selection.name, candidates = []);
         let instance = candidates.find(candidate => sameNamedValues(candidate.arguments, arguments_));
         if (!instance) {
           const name = '\0' + index++;
           instance = { name, arguments: arguments_ };
           candidates.push(instance);
-          names.set(name, fragment.name);
-          pending.push({ definition: fragment, name, ancestry: new Set([...ancestry, fragment.name]) });
+          names.set(name, selection.name);
+          if (fragment) pending.push({ definition: fragment, name, ancestry: new Set([...ancestry, fragment.name]) });
         }
         selections.push({ ...selection, name: instance.name });
       }
