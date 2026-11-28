@@ -21,6 +21,7 @@ const schema = schemaFromSDL(parseSchema(`
     mixed(input: Mixed, later: Int!): Int
     opaque(value: Opaque!): Opaque
     constants(point: Point = { x: 1 }, value: Opaque = "cached"): Opaque
+    keys(value: Keys): Int
   }
 `));
 
@@ -42,6 +43,17 @@ function value<T>(result: CoercionResult<T>): T {
 }
 
 describe('coercion plans', () => {
+  it('keeps dynamic literal input maps frozen, ordered and free of inherited keys', () => {
+    const plan = plans('query($value: Int) { keys(value: { __proto__: $value, constructor: 2 }) }');
+    const first = value(plan.arguments.coerce({ value: 3 })).value as object;
+    const second = value(plan.arguments.coerce()).value as object;
+    expect(Object.getPrototypeOf(first)).toBeNull();
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.keys(first)).toEqual(['constructor', '__proto__']);
+    expect(JSON.stringify(first)).toBe('{"constructor":2,"__proto__":3}');
+    expect(Object.keys(second)).toEqual(['constructor']);
+  });
+
   it('uses the location default only for an omitted variable', () => {
     const plan = plans('query($n: Int) { sample(n: $n) }');
     expect(value(plan.arguments.coerce(value(plan.variables.coerce())))).toEqual({ n: 4 });

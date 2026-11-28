@@ -51,6 +51,55 @@ it('reports the response and input paths for a mixed argument on plan reuse', ()
   expect(resolver).not.toHaveBeenCalled();
 });
 
+it('keeps wide root schedules ordered and reads argument variables and resolvers on each request', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { value(n: Int!): Int }'));
+  const names = ['__proto__', ...Array.from({ length: 15 }, (_, index) => 'row' + index)];
+  const document = parse('query($n: Int!) { ' + names.map(name => name + ': value(n: $n)').join(' ') + ' }');
+  for (const n of [1, 2, 3]) {
+    const result = execute({
+      schema, document, variables: { n },
+      resolvers: { 'Query.value': (_parent, args) => Number(args.n) + n },
+    });
+    expect(JSON.stringify(result)).toBe(JSON.stringify({
+      data: Object.fromEntries(names.map(name => [name, n * 2])),
+    }));
+  }
+});
+
+it('reevaluates directives and merges repeated response keys at a wide root', () => {
+  const fields = Array.from({ length: 16 }, (_, index) => 'row' + index + ': item { id }');
+  const document = parse('query($show: Boolean!) { ' + fields.join(' ') +
+    ' row0: item { label } conditional: item @include(if: $show) { id } }');
+  const root = { item: { id: 'x', label: 'merged' } };
+  for (const show of [false, true, false]) {
+    const result = execute({ schema, document, root, variables: { show } });
+    expect(result).toEqual({
+      data: {
+        ...Object.fromEntries(fields.map((_, index) => ['row' + index, { id: 'x' }])),
+        row0: { id: 'x', label: 'merged' },
+        ...(show ? { conditional: { id: 'x' } } : {}),
+      },
+    });
+  }
+});
+
+it('keeps concrete argument defaults separate for a shared selection node', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { items: [Item!]! }
+    interface Item { value(n: Int = 0): Int }
+    type First implements Item { value(n: Int = 1): Int }
+    type Second implements Item { value(n: Int = 2): Int }
+  `));
+  const document = parse('{ items { value } }');
+  const resolve = (_parent: unknown, args: Readonly<Record<string, unknown>>) => args.n;
+  const request = { schema, document, resolvers: { 'First.value': resolve, 'Second.value': resolve } };
+  for (const types of [['First', 'Second'], ['Second', 'First']]) {
+    expect(execute({ ...request, root: { items: types.map(__typename => ({ __typename })) } })).toEqual({
+      data: { items: types.map(type => ({ value: type === 'First' ? 1 : 2 })) },
+    });
+  }
+});
+
 it('completes a metadata-free leaf root once across sync, async and failure outcomes', async () => {
   const rootSchema = schemaFromSDL(parseSchema('type Query { value: Int! }'));
   const document = parse('{ __proto__: value }');

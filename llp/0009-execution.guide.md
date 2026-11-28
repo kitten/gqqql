@@ -110,6 +110,30 @@ A separate fast path for whole literal argument maps improved the
 screen. Keep per-slot literal folding and the shared structural
 compiler.
 
+### Warm wide argument execution
+
+On repeated ordinary queries, a root with at least 16 direct fields
+can reuse the collected field sequence when every field is known,
+has no directives, and has a distinct response key. The first request
+uses ordinary collection. Fragment binding, incremental delivery,
+mutation sequencing, and any root that fails admission continue to
+collect as before. Each root field dispatches once, so it does not
+need the engine's per-field argument result cache. The interpreter
+still resolves and completes every field with the current request's
+coerced variables, hooks and liveness.
+
+Argument plans key the common lookup by field syntax node and keep a
+definition check. A node used under another concrete type has a
+separate entry for that schema field, so defaults and custom scalar
+coercion cannot cross definitions. Bound maps use indexed slots and
+build fast-property records with a null prototype. Preserve declared
+key order, omitted entries, frozen results and error precedence.
+These choices remove warm collection and allocation work without
+changing the completion schedule. Tie-breaker: performance, with
+correctness governing eligibility and fallback.
+
+[Paired warm and cold measurements](0013-benchmark-harness.guide.md#stage-0-warm-argument-results)
+
 Coercion continues to check the supplied input-object keys. Memoizing the
 last accepted key sequence in each compiled input-object coercer failed to
 improve warm nested variables or the direct catalog pipeline. The key
@@ -743,7 +767,10 @@ The pinned oracle's `GraphQLResponse.tla` delegates to
 actually raised errors, errors under null positions, a reported cause
 for each error-produced null, and `SerialErrorsKept` for mutation root
 fields. It does not compare error sequence indices against a reference
-order or model JavaScript property reads. The local
+order or model JavaScript property reads. A separate check using the
+pinned `listPartialNull` fixture accepted both permutations of two
+independent error paths and rejected either path alone because that
+left one null unexplained. The local
 [breadth scheduler](../packages/execution/tla/BreadthSchedule.tla)
 separately asserts shallowest-ready dispatch and whole batches.
 A future depth-first refinement would need to account for its

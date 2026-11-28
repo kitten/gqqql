@@ -12,8 +12,11 @@ const nullError = () => failure('Expected a non-null input value.');
 
 export function bindValues(slots: readonly LiteralSlot[]): Bound<ValueMap> {
   function evaluate(variables: ValueMap): CoercionResult<ValueMap> {
-    const values = map();
-    for (const [name, bound] of slots) {
+    const values: Record<string, unknown> = Object.setPrototypeOf({}, null);
+    for (let index = 0; index < slots.length; index++) {
+      const slot = slots[index];
+      const name = slot[0];
+      const bound = slot[1];
       const result = typeof bound === 'function' ? bound(variables) : bound;
       if (!result.ok) return atInput(result, name);
       if (result.value !== undefined) values[name] = result.value;

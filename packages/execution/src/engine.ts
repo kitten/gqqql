@@ -4,7 +4,7 @@ import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from '@gqqql/response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
 import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
-import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
@@ -211,7 +211,13 @@ export class Engine<Context> {
       if (field) {
         this.resolveField(field, [root]);
       } else {
-        this.resolveRecord({ depth: 0, scope: this.plan.root, type: this.plan.rootType, records: [root] });
+        const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : wideRootSchedule(this.plan);
+        const records = [root];
+        if (fields) {
+          for (const planned of fields) this.resolveField(planned, records, true);
+        } else {
+          this.resolveRecord({ depth: 0, scope: this.plan.root, type: this.plan.rootType, records });
+        }
       }
       if (this.lazyQueue.size) this.drainLoaders();
     }
@@ -347,7 +353,8 @@ export class Engine<Context> {
       for (const field of fields) this.resolveField(field, work.records);
       return;
     }
-    for (const field of this.fieldsFor(work.scope, work.type)) this.resolveField(field, work.records);
+    const root = work.records.length === 1 && work.records[0].position === this.rootPosition;
+    for (const field of this.fieldsFor(work.scope, work.type)) this.resolveField(field, work.records, root);
   }
 
   private responsePath(position: Position): ResponsePath {
@@ -402,11 +409,18 @@ export class Engine<Context> {
     };
   }
 
-  private resolveField(field: FieldPlan, records: readonly Target[]): void {
-    if (!records.some(record => isAlive(record.position))) return;
+  private resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
+    if (this.errors.length !== 0 && !records.some(record => isAlive(record.position))) return;
 
-    let args = field.definition.arguments.length === 0 ? emptyArguments : this.argumentsCache.get(field);
-    if (!args) this.argumentsCache.set(field, args = this.coercion.arguments(field));
+    let args: ReturnType<Coercion['arguments']> = emptyArguments;
+    if (field.definition.arguments.length !== 0) {
+      if (singleDispatch) args = this.coercion.arguments(field);
+      else {
+        const cached = this.argumentsCache.get(field);
+        if (cached) args = cached;
+        else this.argumentsCache.set(field, args = this.coercion.arguments(field));
+      }
+    }
     if (!args.ok) {
       for (const record of records) {
         if (isAlive(record.position)) this.fail(this.fieldPosition(field, record), field, args.error);

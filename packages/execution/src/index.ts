@@ -35,7 +35,8 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
 
 interface CoercionCache {
   readonly variables: VariableCoercionPlan;
-  readonly fields: WeakMap<SchemaField, WeakMap<Field, ArgumentCoercionPlan>>;
+  readonly fields: WeakMap<Field, { definition: SchemaField; plan: ArgumentCoercionPlan }>;
+  alternatives?: WeakMap<SchemaField, WeakMap<Field, ArgumentCoercionPlan>>;
   readonly leaves: WeakMap<Enum | ScalarType, LeafResultCoercionPlan>;
 }
 
@@ -73,10 +74,20 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
   const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
-  const { fields, leaves } = compiled;
+  const cache = compiled;
+  const { fields, leaves } = cache;
   function coerceArguments(field: FieldPlan, values = variables) {
-    let nodes = fields.get(field.definition);
-    if (!nodes) fields.set(field.definition, nodes = new WeakMap());
+    const prior = fields.get(field.node);
+    if (!prior) {
+      const args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, hooks && { scalars: hooks });
+      fields.set(field.node, { definition: field.definition, plan: args });
+      return args.coerce(values);
+    }
+    if (prior.definition === field.definition) return prior.plan.coerce(values);
+
+    const alternatives = cache.alternatives ??= new WeakMap();
+    let nodes = alternatives.get(field.definition);
+    if (!nodes) alternatives.set(field.definition, nodes = new WeakMap());
     let args = nodes.get(field.node);
     if (!args) {
       args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, hooks && { scalars: hooks });

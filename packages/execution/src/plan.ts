@@ -263,6 +263,30 @@ function mergeGroups(
 }
 
 const rootSchedules = new WeakMap<OperationPlan, FieldPlan | null>();
+const wideRootSchedules = new WeakMap<OperationPlan, readonly FieldPlan[] | null>();
+const seenWideRoots = new WeakSet<OperationPlan>();
+
+export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
+  const set = operation.operation.selectionSet;
+  if (set.selections.length < 16 || operation.bindings) return undefined;
+  const cached = wideRootSchedules.get(operation);
+  if (cached !== undefined) return cached ?? undefined;
+  if (!seenWideRoots.has(operation)) {
+    seenWideRoots.add(operation);
+    return undefined;
+  }
+  wideRootSchedules.set(operation, null);
+  const keys = new Set<string>();
+  const fields: FieldPlan[] = [];
+  for (const item of selections(operation, operation.root, operation.rootType, set)) {
+    if (!('field' in item) || item.directives.length !== 0 || keys.has(item.field.responseKey)) return undefined;
+    keys.add(item.field.responseKey);
+    fields.push(item.field);
+  }
+  if (fields.length !== set.selections.length) return undefined;
+  wideRootSchedules.set(operation, fields);
+  return fields;
+}
 
 export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
   if (operation.bindings) return undefined;
