@@ -18,7 +18,7 @@ import { isSourceStream, responseStream } from './stream';
 
 export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
 export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
-  type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
+  type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
 export type { ExecutionResult, GraphQLResult, RequestError } from '@gqqql/response';
 
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {

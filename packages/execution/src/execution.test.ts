@@ -262,3 +262,34 @@ it('propagates a failed subscription pull without making another source request'
   expect(next).toHaveBeenCalledTimes(1);
   expect(sourceReturn).toHaveBeenCalledTimes(1);
 });
+
+it('lets plain resolvers skip field metadata while retaining dispatch precedence', async () => {
+  const id = vi.fn(async (parent: unknown) => (parent as { id: number }).id);
+  const shadowed = vi.fn(() => 'shadowed');
+  const explicit = vi.fn((_parent, _args, _context, field: ResolverField) => field.path().join('.'));
+  const context = { reader: 1 };
+  const result = execute({
+    schema,
+    document: parse('{ item { id label waiting } }'),
+    root: { item: { id: 7 } },
+    context,
+    plainResolvers: { 'Item.id': id, 'Item.label': shadowed, 'Item.waiting': shadowed },
+    resolvers: { 'Item.label': explicit },
+    batchResolvers: { 'Item.waiting': () => ['batch'] },
+  });
+  expect(await result).toEqual({ data: { item: { id: '7', label: 'item.label', waiting: 'batch' } } });
+  expect(id).toHaveBeenCalledExactlyOnceWith({ id: 7 }, {}, context);
+  expect(shadowed).not.toHaveBeenCalled();
+});
+
+it('locates errors thrown by plain resolvers', () => {
+  expect(execute({
+    schema,
+    document: parse('{ item { label } }'),
+    root: { item: {} },
+    plainResolvers: { 'Item.label': () => { throw new Error('Broken'); } },
+  })).toEqual({
+    data: { item: { label: null } },
+    errors: [{ message: 'Broken', path: ['item', 'label'], extensions: { coordinate: 'Item.label' } }],
+  });
+});

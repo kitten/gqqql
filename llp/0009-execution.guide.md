@@ -76,6 +76,12 @@ reuse an ordered list of compiled slots when coercing values. Singleton
 list promotion allocates the frozen result list directly.
 [Coercion measurements](../docs/support/performance-audit.md#dedicated-trials)
 
+Coercion continues to check the supplied input-object keys. Memoizing the
+last accepted key sequence in each compiled input-object coercer failed to
+improve warm nested variables or the direct catalog pipeline. The key
+shape never substitutes for coercing the submitted values and defaults.
+[Key-shape measurements](../docs/support/direct-pipeline-performance.md#input-key-shape-trial).
+
 Input coercion emits frozen, null-prototype maps and frozen lists. Plans
 can share constants and defaults, so scalar hooks for those values return
 immutable results. JavaScript `undefined` denotes an omitted value, including
@@ -161,6 +167,39 @@ views share the accessor function and allocate index arrays when signal
 tracking needs them. Synchronous values proceed to completion without
 creating promise settlement callbacks.
 [Interpreted hotspot measurements](../docs/support/interpreted-hotspots.md)
+
+### Result representation
+
+Ordinary execution completes into records and arrays followed by native
+JSON serialization. A separate JSON entry point that escaped leaves at
+completion time lost throughput on both flat 1,000 and catalog 72×48.
+The trial avoided storing raw scalar values until serialization, which
+distinguishes it from the earlier plan-ordered emitters. Both designs
+still needed container slots so null propagation could invalidate a
+result before publication. The throughput loss settles this trial.
+[Completion-fragment measurements](../docs/support/direct-pipeline-performance.md#json-fragments-at-completion).
+
+### Metadata-free per-object resolvers
+
+`plainResolvers` registers `PlainFieldResolver` callbacks by schema coordinate.
+The executor passes parent, coerced arguments and context. It does not build
+a field view or give that invocation a per-position signal. Batch resolution
+takes precedence, then `resolvers`, then `plainResolvers`, and then the
+existing fallback or property resolution. Plain callbacks can return
+thenables and lazy values, and failures follow the ordinary path and null
+propagation rules. Source subscriptions and abstract resolvers retain their
+own signatures. The native runner forwards both registries. Tie-breaker:
+performance, measured on callback-heavy result trees.
+[Paired measurements](../docs/support/direct-pipeline-performance.md#metadata-free-resolver-trial).
+
+Standard callbacks already construct paths and per-position signals on
+demand. They still receive a field view. A proxy delaying the whole
+view increased the cost even for metadata-free callbacks and had much
+slower path and signal reads. JavaScript callbacks may observe their
+fourth argument via defaults, rest parameters or `arguments`, so
+the executor does not infer metadata use from declared arity.
+[Lazy proxy measurements](../docs/support/direct-pipeline-performance.md#transparent-lazy-resolver-metadata).
+
 
 ## Verification and completion
 

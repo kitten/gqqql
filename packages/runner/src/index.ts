@@ -185,6 +185,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         context: context && await context(fetchRequest ? await fetchRequest() : request as Request),
         root: options.root,
         resolvers: options.resolvers,
+        plainResolvers: options.plainResolvers,
         batchResolvers: options.batchResolvers,
         abstractResolvers: options.abstractResolvers,
         subscribeResolvers: options.subscribeResolvers,

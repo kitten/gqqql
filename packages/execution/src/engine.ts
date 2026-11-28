@@ -392,6 +392,7 @@ export class Engine<Context> {
   ): void {
     const coordinates = field.coordinate;
     const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
+    const plain = !explicit && coordinates && lookup(this.options.plainResolvers, coordinates);
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty ? this.options.fallbackResolver : undefined);
     for (let i = 0; i < positions.length; i++) {
@@ -401,7 +402,9 @@ export class Engine<Context> {
       let signals: SignalScope[] | undefined;
       try {
         let value: unknown;
-        if (resolve) {
+        if (plain) {
+          value = plain(parent, valueArgs, this.context);
+        } else if (resolve) {
           signals = [];
           value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position, signals));
         } else if (useProperty) {

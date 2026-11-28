@@ -343,3 +343,11 @@ test('default JSON replies have independent Fetch headers', async () => {
   expect(second.headers.get('cache-control')).toBe('no-store');
   expect(await second.text()).toBe('{"data":{"greeting":"Hello"}}');
 });
+
+test('forwards plain resolvers to the native executor', async () => {
+  const resolver = vi.fn((_parent, args) => args.text);
+  const run = createRunner({ schema, plainResolvers: { 'Query.echo': resolver } });
+  const response = await run(get({ query: '{ echo(text: "hello") }' }));
+  expect(await response.json()).toEqual({ data: { echo: 'hello' } });
+  expect(resolver).toHaveBeenCalledExactlyOnceWith(undefined, { text: 'hello' }, undefined);
+});

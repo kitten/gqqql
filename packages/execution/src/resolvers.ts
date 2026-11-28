@@ -14,6 +14,8 @@ export interface ResolverField extends FieldPlan {
 
 export type FieldResolver<Context = unknown> =
   (parent: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
+export type PlainFieldResolver<Context = unknown> =
+  (parent: unknown, args: Arguments, context: Context) => unknown;
 export type BatchResolver<Context = unknown> =
   (field: ResolverField, parents: readonly unknown[], context: Context) => PromiseOrValue<readonly unknown[]>;
 export type ResolverRegistry<T> = Readonly<Record<string, T | undefined>>;
@@ -23,6 +25,7 @@ export type AbstractResolver<Context = unknown> =
 export interface ResolverOptions<Context = unknown> {
   readonly context?: Context;
   readonly resolvers?: ResolverRegistry<FieldResolver<Context>>;
+  readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<Context>>;
   readonly fallbackResolver?: FieldResolver<Context>;
   readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
   readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
