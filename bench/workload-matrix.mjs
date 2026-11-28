@@ -6,10 +6,8 @@ export async function* workloads(phase) {
     yield* featureProfileCases();
   }
   if (phase === 'pipeline') {
-    const { loadPipelinePhases, pipelineCases } = await import('./pipeline-workloads.mjs');
-    const baseline = process.env.GQQQL_PIPELINE_BASELINE;
-    const phases = baseline ? await loadPipelinePhases(baseline) : undefined;
-    for (const { workload, cases } of pipelineCases(undefined, phases)) yield { phase, workload, cases };
+    const { pipelineCases } = await import('./pipeline-workloads.mjs');
+    for (const { workload, cases } of pipelineCases()) yield { phase, workload, cases };
   }
   if (phase === 'all' || phase === 'parse' || phase === 'print') {
     const { benchmarkCases } = await import('./workloads.ts');

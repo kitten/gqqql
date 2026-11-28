@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { serialize } from '@gqqql/response';
@@ -41,37 +40,9 @@ const documents = [
 const direct = (_stage, run) => run();
 const omitInfo = process.env.GQQQL_PLAIN_RESOLVERS === '1';
 
-const localPhases = { execute, parse, parseSchema, schemaFromSDL, serialize, validate };
-
-export async function loadPipelinePhases(checkout) {
-  const root = pathToFileURL(checkout + '/');
-  const [execution, parser, response, schema, sdl, validation] = await Promise.all(
-    ['execution', 'query-parser', 'response', 'schema', 'schema-parser', 'validation']
-      .map(name => import(new URL('packages/' + name + '/dist/index.js', root))),
-  );
-  return {
-    execute: execution.execute, parse: parser.parse, parseSchema: sdl.parseSchema,
-    schemaFromSDL: schema.schemaFromSDL, serialize: response.serialize, validate: validation.validate,
-  };
-}
-
-export function pipelineCases(measure = direct, baseline) {
+export function pipelineCases(measure = direct) {
   return documents.map(({ name, sdl, query, root, variables, resolvers, expected }) => {
-    const createRun = phases => {
-      const schema = phases.schemaFromSDL(phases.parseSchema(sdl));
-      return () => {
-        const document = measure('parse', () => phases.parse(query));
-        const errors = measure('validate', () => phases.validate(schema, document));
-        if (errors.length) throw new Error(JSON.stringify(errors));
-        const result = measure('execute', () => phases.execute({
-          schema, document, root, variables, ...(omitInfo ? { plainResolvers: resolvers } : { resolvers }),
-        }));
-        if ('then' in result) throw new Error('Expected a synchronous execution fixture.');
-        return measure('serialise', () => phases.serialize(result));
-      };
-    };
-    const run = createRun(localPhases);
-    const previous = baseline && createRun(baseline);
+    const schema = schemaFromSDL(parseSchema(sdl));
     const reference = graphql.buildSchema(sdl);
     for (const [coordinate, resolve] of Object.entries(resolvers)) {
       const [object, field] = coordinate.split('.');
@@ -80,6 +51,14 @@ export function pipelineCases(measure = direct, baseline) {
       type.getFields()[field].resolve = resolve;
     }
     const expectedBytes = JSON.stringify({ data: expected });
+    const run = () => {
+      const document = measure('parse', () => parse(query));
+      const errors = measure('validate', () => validate(schema, document));
+      if (errors.length) throw new Error(JSON.stringify(errors));
+      const result = measure('execute', () => execute({ schema, document, root, variables, ...(omitInfo ? { plainResolvers: resolvers } : { resolvers }) }));
+      if ('then' in result) throw new Error('Expected a synchronous execution fixture.');
+      return measure('serialise', () => serialize(result));
+    };
     const runReference = () => {
       const document = graphql.parse(query, { noLocation: true });
       const errors = graphql.validate(reference, document);
@@ -87,13 +66,11 @@ export function pipelineCases(measure = direct, baseline) {
       return JSON.stringify(graphql.executeSync({ schema: reference, document, rootValue: root, variableValues: variables }));
     };
     assert.equal(run(), expectedBytes, name);
-    if (previous) assert.equal(previous(), expectedBytes, name);
     assert.equal(runReference(), expectedBytes, name);
     return {
       workload: name, run,
       cases: [
         { name: 'gqqql pipeline', run },
-        ...(previous ? [{ name: 'baseline gqqql pipeline', run: previous }] : []),
         { name: 'graphql-js 17 pipeline', run: runReference },
         { name: 'gqqql parse', run: () => parse(query) },
         { name: 'graphql.web parse', run: () => parseWeb(query) },
