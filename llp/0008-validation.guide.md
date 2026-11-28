@@ -335,7 +335,12 @@ were five package bailouts during the first 425 warmed iterations and
 none in the second 425. The 320 ms profiles put `visitAll` at 19.6%
 of wide validation, 29.6% of depth-heavy validation, and 20.5% of
 overlapping-fragment validation. The shared-closure change removes an
-iterator shape at document exit without changing walk state.
+iterator shape at document exit without changing walk state. On the
+64-operation shared-fragment fixture, each affected iterator load
+logged 2,470 receiver maps before and one after. Validation frames
+used two to four fast maps, with a monomorphic cursor load and packed
+traversal arrays. The configured visitor trace and diagnostic prefixes
+matched all 384 differential comparisons.
 
 The built validation repeat used two fresh ABBA processes per revision
 and three 240 ms laps per process. The shared-fragment fixture improved
