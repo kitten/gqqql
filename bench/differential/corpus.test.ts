@@ -10,13 +10,10 @@ import * as reference from 'graphql';
 import { test } from 'vitest';
 import { makeExecutionCase, resolverErrorMessages } from './execution';
 import { fixedLanguageSeeds, makeLanguageCase } from './language';
+import { differentialSeeds } from './seeds';
 
-const count = Number(process.env.GQQQL_DIFF_CASES ?? 64);
-const start = Number(process.env.GQQQL_DIFF_SEED ?? 0x918a5e);
-assert.ok(Number.isSafeInteger(count) && count > 0, 'Invalid GQQQL_DIFF_CASES');
-assert.ok(Number.isSafeInteger(start) && start >= 0 && start <= 0xffff_ffff, 'Invalid GQQQL_DIFF_SEED');
 const seededRun = process.env.GQQQL_DIFF_SEED !== undefined || process.env.GQQQL_DIFF_CASES !== undefined;
-const seeds = Array.from({ length: count }, (_, i) => (start + Math.imul(i, 0x9e3779b9)) >>> 0);
+const seeds = differentialSeeds(64);
 
 const optionalAstLists = new Set([
   'arguments', 'directives', 'fields', 'interfaces', 'operationTypes', 'types', 'values', 'variableDefinitions',

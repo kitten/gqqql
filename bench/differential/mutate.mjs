@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mutants } from './mutants.mjs';
+import { mutants, surfaceMutants } from './mutants.mjs';
 
 const [revision = 'HEAD', ...flags] = process.argv.slice(2);
-assert.ok(flags.every(flag => flag === '--original'), 'usage: node mutate.mjs [revision] [--original]');
+assert.ok(flags.length <= 1 && flags.every(flag => flag === '--original' || flag === '--surfaces'),
+  'usage: node mutate.mjs [revision] [--original|--surfaces]');
 const original = flags.includes('--original');
+const surfacesOnly = flags.includes('--surfaces');
+const mutations = original ? mutants : surfacesOnly ? surfaceMutants : [...mutants, ...surfaceMutants];
+const suites = original ? ['bench/differential/corpus.test.ts'] : surfacesOnly
+  ? [...new Set(surfaceMutants.map(mutant => 'bench/differential/' + mutant.suite))]
+  : ['bench/differential/'];
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'gqqql-differential-mutants-'));
 const checkout = join(directory, 'checkout');
@@ -37,7 +43,7 @@ function test() {
   const result = run('pnpm', [
     'exec', 'vitest', 'run', '--project', 'bench', '--maxWorkers=1',
     '--reporter=default', '--reporter=json', '--outputFile.json', output,
-    original ? 'bench/differential/corpus.test.ts' : 'bench/differential/',
+    ...suites,
   ]);
   let json;
   try {
@@ -45,7 +51,8 @@ function test() {
   } catch (cause) {
     throw new Error('Missing or invalid Vitest report\n' + result.text, { cause });
   }
-  const tests = json.testResults.flatMap(file => file.assertionResults);
+  const tests = json.testResults.flatMap(file =>
+    file.assertionResults.map(test => ({ ...test, suite: basename(file.name) })));
   assert.ok(tests.length > 0, 'No differential tests ran');
   const names = tests.map(test => test.fullName).sort();
   expectedTests ??= names;
@@ -62,7 +69,7 @@ function test() {
     'Expected a differential assertion failure, not a load error or crash\n' + result.text);
   return failed.map(test => {
     const seed = (test.fullName + '\n' + test.failureMessages.join('\n')).match(/\bseed (\d+)/i);
-    return { test: test.fullName, ...(seed && { seed: Number(seed[1]) }) };
+    return { suite: test.suite, test: test.fullName, ...(seed && { seed: Number(seed[1]) }) };
   });
 }
 
@@ -73,7 +80,7 @@ try {
   checked('pnpm', ['install', '--frozen-lockfile']);
   assert.deepEqual(test(), [], 'Unmutated corpus must pass');
   const report = [];
-  for (const mutant of mutants) {
+  for (const mutant of mutations) {
     const file = join(checkout, mutant.file);
     const source = readFileSync(file, 'utf8');
     assert.equal(source.split(mutant.find).length, 2, `${mutant.id} must match exactly once`);
@@ -81,14 +88,17 @@ try {
       writeFileSync(file, source.replace(mutant.find, () => mutant.replace));
       checked('pnpm', ['run', 'check']);
       const failures = test();
-      report.push({ id: mutant.id, status: failures.length ? 'caught' : 'survived', failures });
+      const caught = failures.some(failure => !mutant.suite || failure.suite === mutant.suite);
+      report.push({ id: mutant.id, status: caught ? 'caught' : 'survived', failures });
     } finally {
       writeFileSync(file, source);
     }
   }
   assert.equal(checked('git', ['status', '--porcelain']), '', 'Scratch checkout was restored');
   assert.deepEqual(test(), [], 'Restored corpus must pass');
-  console.log(JSON.stringify({ revision: checked('git', ['rev-parse', 'HEAD']), original, mutants: report }, null, 2));
+  console.log(JSON.stringify({
+    revision: checked('git', ['rev-parse', 'HEAD']), original, surfacesOnly, mutants: report,
+  }, null, 2));
   if (!original && report.some(row => row.status === 'survived')) process.exitCode = 1;
 } finally {
   if (added) checked('git', ['worktree', 'remove', checkout], root);

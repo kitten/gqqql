@@ -105,3 +105,59 @@ export const mutants = [
     replace: "    return { initialCount: initialCount + 1, label: typeof result.value.label === 'string' ? result.value.label : undefined };",
   },
 ];
+
+export const surfaceMutants = [
+  {
+    id: 'introspection-hide-deprecated-entries',
+    suite: 'introspection.test.ts',
+    file: 'packages/schema/src/introspection.ts',
+    find: "  for (const item of items) if (includeDeprecated || !hasDirective(item, 'deprecated')) result.push(project(item));",
+    replace: "  for (const item of items) if (!hasDirective(item, 'deprecated')) result.push(project(item));",
+  },
+  {
+    id: 'introspection-drop-specified-by',
+    suite: 'introspection.test.ts',
+    file: 'packages/schema/src/introspection.ts',
+    find: "            stringArgument(record, 'specifiedBy', 'url') ?? null : null;",
+    replace: '            null : null;',
+  },
+  {
+    id: 'sdl-ignore-extension-fields',
+    suite: 'sdl.test.ts',
+    file: 'packages/schema/src/build.ts',
+    find: '          fields: [...merged.fields, ...extension.fields],',
+    replace: '          fields: merged.fields,',
+  },
+  {
+    id: 'sdl-print-without-input-defaults',
+    suite: 'sdl.test.ts',
+    file: 'packages/printer/src/index.ts',
+    find: `    case Kind.InputValueDefinition:
+      return description(node.description, indent) + node.name + ': ' + render(node.type, indent) +
+        defaultValue(node.defaultValue, indent) + directives(node.directives, indent);`,
+    replace: `    case Kind.InputValueDefinition:
+      return description(node.description, indent) + node.name + ': ' + render(node.type, indent) +
+        directives(node.directives, indent);`,
+  },
+  {
+    id: 'subscription-reuse-setup-root-for-events',
+    suite: 'subscription.test.ts',
+    file: 'packages/execution/src/index.ts',
+    find: '            .runSubscriptionEvent(event, collected ??= new Map()),',
+    replace: '            .runSubscriptionEvent(request.root, collected ??= new Map()),',
+  },
+  {
+    id: 'subscription-close-after-first-event',
+    suite: 'subscription.test.ts',
+    file: 'packages/execution/src/stream.ts',
+    find: '        if (result.value.done) await close(false);',
+    replace: '        await close(false);',
+  },
+  {
+    id: 'subscription-hide-source-failure',
+    suite: 'subscription.test.ts',
+    file: 'packages/execution/src/stream.ts',
+    find: '          throw result.error;',
+    replace: '          return done;',
+  },
+];
