@@ -6126,6 +6126,37 @@ and matched the same response hash across builds and hosts.
 | Cold wide · Native in Mercurius with signal | 5,772 (5,767–5,777) | 6,707 (6,703–6,710) | +16.4%, +16.0% | 21.679 (21.551–21.807) | 18.647 (18.591–18.703) |
 | Hot flat 50,000 callbacks · Native Fastify, longer run | 61.1 (60.0–62.2) | 61.2 (60.6–61.7) | −0.7%, +1.0% | 123.967 (116.223–131.711) | 122.527 (121.151–123.903) |
 
+### Isolated compact native resolver view sweep
+
+The [inherited resolver view](0009-execution.guide.md#per-object-resolver-info)
+at `8297b1e` was tested independently of the HTTP runner changes
+against `ffb9bb8`. The existing 78-fixture native sweep uses a fresh
+document for each parse, validate and execute operation. Staged cases
+drain their payloads. Only the execution ESM bundle changes between
+arms. Each fixture and arm uses a fresh Node 22.23.5 process on Apple
+M3 Ultra. Workers ran serially in both orders after 360 ms warmup,
+with four 180 ms laps. All 78 fixtures matched response hashes.
+
+The callback tree moved from 321.0 (318.2–323.8) to 902.9
+(851.2–916.6) ops/s. The ordinary flat 50,000 list moved from
+76.6 (74.1–81.2) to 130.7 (124.6–138.8). Its async variant moved
+from 37.0 (35.2–37.8) to 52.2 (50.2–52.9). Three controls flagged
+in the short sweep. Their follow-ups, and three adjacent controls,
+ran five 375 ms laps after 750 ms warmup in each order.
+
+| Repeat | Baseline ops/s (range) | Compact view ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| flat 100 default properties | 80,119.4 (63,129.2–83,214.6) | 79,279.4 (63,652.5–82,049.4) | -3.1%, +0.9% |
+| wide host fixture hello | 217,649.7 (158,545.5–238,658.6) | 223,557.9 (197,989.2–225,760.1) | -0.7%, +6.8% |
+| custom scalar 10000 | 1,143.8 (1,046.4–1,176.4) | 1,148.7 (1,103.1–1,175.6) | +4.3%, -3.4% |
+| wide host fixture wide | 18,238.4 (16,533.8–18,863.1) | 18,838.3 (17,984.9–19,340.7) | +3.6%, +1.6% |
+| wide host fixture variables | 16,516.2 (15,771.6–17,488.9) | 16,683.8 (15,958.2–17,526.6) | +1.5%, +1.7% |
+| flat 1000 default properties | 16,918.4 (16,457.2–17,563.3) | 17,305.9 (16,451.2–17,689.6) | +2.1%, +2.5% |
+
+The short-run losses did not repeat in both orders, and each
+flagged control's repeat ranges overlap. The native sweep found no
+repeatable loss beyond the two-percent investigation threshold.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
