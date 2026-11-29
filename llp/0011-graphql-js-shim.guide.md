@@ -828,6 +828,109 @@ and enumeration work offset the allocations saved.
 | Two-sided enumeration | hello | 680,720 (674,648–685,113) | 458,280 (448,430–468,592) | -31.0% / -34.1% | 1.92 (1.67–1.96) | 2.92 (2.38–2.96) |
 | Two-sided enumeration | mixed-192 | 1,419 (1,381–1,442) | 1,016 (993–1,030) | -28.5% / -28.2% | 921.71 (885.21–999.50) | 1,183.29 (1,154.63–1,289.62) |
 
+#### Editable projection and scalar comparison replay
+
+At `71cfdd4`, Node 22.23.5 on an M3 Ultra profiled the built
+shim with 500 ms CPU and allocation windows after warm-up.
+Shares below are self samples as a percentage of the full operation.
+The editable path projects the caller's current executable values
+before attempting an exact hit. Freshness lookup selects the prior
+weak entry. A match retains the immutable snapshot, routing table and
+native plan.
+
+| Warm editable operation | Conversion module CPU | Exact comparison | Node projection | List projection and callback | Editable / parser-owned sampled bytes per op |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hello | 57.5% | 26.7% | 13.8% | 9.0% | 5,827 / 1,557 |
+| 100-user wide | 5.0% | 2.2% | 1.9% | 0.8% | 172,730 / 168,080 |
+| Mixed-192 | 49.0% | 25.2% | 13.3% | 6.4% | 1,447,951 / 962,405 |
+| Nested defer | 20.1% | 9.2% | 6.0% | 3.8% | 46,471 / 41,879 |
+
+Parser-owned documents spent at most 0.4% of sampled CPU in the same
+module. In editable hello, request-entry and cache-check frames
+`executionDocument` and `compareExecutionDocument` together took 5.1%.
+On nested defer those entry frames together took less than 1%.
+Nested-defer throughput at the comparison baseline was 75,652 ops/s
+editable, 100,465 parser-owned and 113,455 native. The native drain
+sampled 37,881 allocated bytes/op.
+
+One trial shares an invocation-local callback and argument tuple across
+every built-in AST list map. The other moves exact scalar comparisons
+into the parent loop and recurses only into containers. Both still use
+built-in map for sparse arrays and array species, read the same AST
+properties in the same order, and keep ordered own-key comparison for
+the new projection. A layout alone cannot prove the exact own-key set
+of records exposed to inherited setters or custom array species.
+
+The timed replay runs each build in a distinct process in baseline,
+candidate, candidate, baseline order. Each process warms all cases and
+uses three 320 ms laps for callback reuse or three 340 ms laps for
+scalar comparison. The table gives six-lap medians and observed
+ranges. Pair changes compare process medians. A positive throughput
+change and a negative p99 change favor the candidate.
+
+| Trial and workload | Baseline ops/s with range | Trial ops/s with range | Pair throughput changes | Baseline → trial p99 µs | Pair p99 changes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reused callback, editable hello | 712,572 (694,662–719,934) | 720,082 (630,499–738,306) | +0.4% / +2.5% | 1.83 → 1.79 | +0.1% / −4.4% |
+| Reused callback, first-use hello | 134,995 (132,439–138,444) | 131,292 (127,971–139,728) | −4.6% / −0.5% | 9.00 → 9.69 | +6.0% / +9.9% |
+| Reused callback, editable mixed-192 | 1,445 (1,419–1,466) | 1,477 (1,431–1,495) | +2.8% / +0.9% | 959.02 → 913.63 | −10.9% / −3.2% |
+| Reused callback, editable nested defer | 75,896 (75,234–76,299) | 75,421 (71,084–76,558) | −0.8% / −0.2% | 17.48 → 17.46 | −1.0% / +1.0% |
+| Direct scalars, editable hello | 696,948 (683,689–713,600) | 729,527 (686,510–745,441) | +5.5% / +2.9% | 1.83 → 1.77 | −2.3% / −4.5% |
+| Direct scalars, editable wide | 13,743 (13,406–14,170) | 14,059 (13,329–14,335) | −0.9% / +3.3% | 176.23 → 163.38 | −14.9% / +1.4% |
+| Direct scalars, first-use wide | 11,407 (11,225–11,679) | 11,205 (11,103–11,433) | −0.8% / −3.7% | 350.38 → 335.58 | −16.9% / +2.6% |
+| Direct scalars, editable variables | 13,237 (12,479–13,647) | 13,609 (13,234–13,865) | +2.2% / +1.3% | 267.06 → 230.31 | −18.0% / −6.4% |
+| Direct scalars, editable multi-root | 126,185 (120,104–128,412) | 126,449 (122,156–129,405) | +0.6% / −0.2% | 10.13 → 10.48 | +3.2% / +5.5% |
+| Direct scalars, editable mixed-192 | 1,490 (1,428–1,510) | 1,527 (1,478–1,545) | +4.2% / +2.2% | 914.71 → 868.56 | −13.5% / −1.9% |
+| Direct scalars, parser-owned mixed-192 | 3,124 (3,068–3,164) | 3,036 (2,932–3,122) | −3.7% / −2.6% | 523.29 → 523.52 | +3.8% / −1.7% |
+| Direct scalars, editable nested defer | 75,652 (70,937–77,468) | 76,977 (75,198–78,145) | +4.6% / −2.0% | 17.56 → 17.35 | −4.2% / +1.2% |
+| Direct scalars, parser-owned nested defer | 100,465 (97,443–103,700) | 104,236 (100,394–105,236) | +4.2% / −0.4% | 13.33 → 12.88 | −6.8% / +1.9% |
+| Direct scalars, native nested defer | 113,455 (112,181–114,109) | 112,692 (107,371–114,459) | +0.1% / −1.3% | 11.83 → 11.85 | +0.0% / +0.4% |
+
+Performance rejects callback reuse. It offers no repeatable gain on
+nested defer and increases first-use p99 in both pairs. Both builds
+passed all 58 focused shim tests, including deep edits and in-flight
+defer on the prior snapshot.
+
+The packed Mercurius 16.13.0 / Fastify 5.12.8 replay used 64
+connections, 5 seconds of warm-up and 10 seconds of measurement per
+process, with one in eight successful responses sampled for
+microsecond p99. The editable arm supplies one cloned AST per cached
+Mercurius document through `preExecution`. The parser-owned arm
+uses the route's cached parser result. Each arm has the same hooks
+and response bytes on both builds.
+
+| Packed wide arm | Throughput process pairs, req/s | p99 process pairs, µs |
+| --- | ---: | ---: |
+| Editable | 7,749.64 → 7,745.28 / 7,734.73 → 7,758.00 | 16,255 → 16,271 / 16,295 → 16,247 |
+| Parser-owned | 7,990.73 → 8,014.55 / 7,924.19 → 8,034.00 | 14,759 → 9,183 / 8,711 → 8,543 |
+
+Both editable throughput and p99 stayed within 0.3% in each pair.
+The parser-owned p99 had a 6.0 ms spread between the two baseline runs.
+
+The second 340 ms replay reversed process order. It confirmed an
+editable hello win of +3.9% and +4.6%, with six-lap medians of
+690,590 → 718,811 ops/s. Editable nested defer reached 75,655 →
+77,576 ops/s (+4.2% / +2.4%) with p99 17.25 → 17.17 µs. The more
+isolated 420 ms controls cleared the initial parser-owned mixed-192
+throughput loss (+2.3% / −0.2%, 3,060 → 3,097 ops/s). First-use wide
+throughput in that control moved +5.0% / −4.2% with overlapping
+ranges. Native wide-stream throughput changed −0.4% / +1.7%.
+The direct scalar comparison spent 22.9% of sampled mixed-192 CPU
+in the comparator, down from 25.2%. For nested defer that share
+moved from 9.2% to 9.8%. Allocation is still dominated by the
+projection and the work beyond it.
+
+Performance rejects direct scalar comparison on the full matrix.
+Parser-owned wide in the second mixed replay moved from 162.29
+(135.62–190.17) to 190.85 (135.54–214.67) µs p99, with pair changes
+of +34.1% and +14.1% and essentially flat throughput (14,768 → 14,713
+ops/s). Its p99 changes in the first mixed sweep were −22.2% and
++10.5%. The isolated parser-owned wide control also split (−5.3% /
++13.5%, 133.81 → 142.69 µs). The observed ranges overlap, so these
+runs do not establish a stable causal regression. Together they
+fail to demonstrate a hold on that tail, and the packed editable
+arm only breaks even. The shipped code keeps the full projection
+and exact comparison.
+
 ### Incremental payload adaptation
 
 Native success payloads already have the shim's public shape. Deliver

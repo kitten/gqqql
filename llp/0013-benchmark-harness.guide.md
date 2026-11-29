@@ -3702,10 +3702,20 @@ removes the intermediate response record and reduces invalid-selection
 allocation and latency. Construction of compatible Error objects
 dominates the residual shim cost. Keep the public diagnostics.
 
-The remaining editable AST projection work includes temporary
-projected nodes and arrays. A candidate still needs exact mutation
-detection, observable read behavior and separate snapshots for
-in-flight work.
+The [editable AST replay at `71cfdd4`](0011-graphql-js-shim.guide.md#editable-projection-and-scalar-comparison-replay)
+puts exact comparison at 26.7% of sampled editable hello CPU, 25.2%
+on mixed-192 and 9.2% on nested defer. Projection and comparison
+together with conversion entry account for 20.1% on editable
+nested defer. The matched drain delivers all payloads at 75,652
+ops/s editable, 100,465 parser-owned and 113,455 native.
+
+The callback reuse trial moved editable nested defer 75,896 →
+75,421 ops/s and raised first-use hello p99 in both pairs. Comparing
+scalars directly reached 77,576 ops/s on the reversed nested-defer
+replay and held editable packed wide throughput and p99 within
+0.3% in both pairs. Parser-owned wide p99 rose from 162 to 191 µs
+in the repeated mixed in-process sweep. Neither trial met the
+keep threshold across the matched executions and tails.
 
 ## Post-POC review pipeline control
 
