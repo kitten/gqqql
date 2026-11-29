@@ -158,6 +158,17 @@ slot or an omitted variable to null at its index. Keep raw input shape, scalar
 and enum checks, own-key lookup, defaults and cycle detection, and both OneOf
 checks. These preserve omission, explicit null and error precedence.
 
+A supplied OneOf member can satisfy the raw key check and then
+produce null from a custom scalar input hook. Spec §3.10.1 disallows
+that coerced map. Apply the error rule of the coercion phase
+(Spec §6.1.2 for variable coercion and §6.4.1 for argument coercion).
+The [differential fixture](../bench/differential/input.test.ts) observes
+a pathless request error for the variable and a field error for the
+literal in native and shim execution. GraphQL.js 17.1 supplies a null
+argument without an error in the variable case. The two outcomes are
+asserted individually. Correctness preserves the OneOf post-coercion
+check and the variable-before-execution boundary.
+
 Keep the ordinary execution entry and ordered slot traversal. Binding
 a prepared operation did not reliably help small requests even with
 preparation free. Direct tuple indexing did not reproduce its initial

@@ -69,6 +69,13 @@ default variable usage rule. Both are experimental and opt-in. SDL-only
 custom scalars accept literal shapes during validation because scalar
 coercion is supplied at execution time.
 
+The differential custom scalar fixture supplies the same rejecting hook
+to all executors. GraphQL.js 17.1 also calls that hook during validation.
+The native validator and shim use the schema-only rules above and retain
+the field error when argument coercion invokes the hook. The fixture
+checks both validation verdicts and compares execution separately.
+[Differential input cases](../bench/differential/input.test.ts).
+
 The field-merge benchmark measures the rule in isolation and the full rule
 set on a document with reused fragments (LLP 0013).
 

@@ -106,8 +106,9 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 ### Seeded differential corpus
 
 The [differential suite](../bench/differential/corpus.test.ts) runs in
-`pnpm run test`. It takes 64 deterministic seeds per generator by
-default and uses the GraphQL.js 17.1.0 already pinned in
+`pnpm run test`. The fixed corpus uses 125 stratified language
+seeds, 64 execution seeds and four dedicated input seeds with 18
+checks each. It uses the GraphQL.js 17.1.0 already pinned in
 [the bench workspace](../bench/package.json). Seed-derived decisions
 and expected syntax, validation and variable-acceptance verdicts are
 independent of GraphQL.js. The published spec, models and LLPs decide
@@ -145,6 +146,47 @@ one to replay it.
 GQQQL_DIFF_SEED=0x81f88d5c GQQQL_DIFF_CASES=12000 \
   pnpm exec vitest run --project bench bench/differential/corpus.test.ts --maxWorkers=1
 ```
+
+### Differential mutation coverage
+
+Run [the mutation check](../bench/differential/mutate.mjs) from the
+repository root. The historical mode targets the original test file at
+the run 77 commit. The current mode runs the complete fixed corpus at
+the selected revision. The check installs the frozen lockfile in a
+detached scratch worktree and compiles each independent fault before
+running the differential tests. It counts assertion failures, reports
+the failing test and seed, restores the file, and verifies the unmutated
+corpus before and after. Surviving faults fail the current-mode command.
+Mutations never run in production modules or normal gates.
+
+```sh
+pnpm exec node bench/differential/mutate.mjs 565665c --original
+pnpm exec node bench/differential/mutate.mjs HEAD
+```
+
+The original fixed corpus caught 9 of 15 faults. Giving every invalid
+language template a witness, adding an escaped-string witness, and
+generating a non-null root failure brought the count to 13. The
+OneOf and custom scalar cases brought it to 15. The first rejecting
+seed in the expanded fixed corpus is shown for each fault.
+
+| Fault | Run 77 fixed corpus | Expanded fixed corpus | First rejecting seed |
+|---|---|---|---:|
+| `parse-leading-zero` | caught | caught | 1 |
+| `parse-newline-escape` | survived | caught | 64 |
+| `validate-unknown-field` | survived | caught | 2 |
+| `validate-subscription-root-count` | survived | caught | 106 |
+| `coerce-singleton-list` | caught | caught | 396815099 |
+| `coerce-default` | caught | caught | 2663973911 |
+| `coerce-empty-oneof` | survived | caught | 9538140 |
+| `coerce-custom-output` | survived | caught | 9538140 |
+| `collect-ignore-skip` | caught | caught | 2663973911 |
+| `collect-drop-merged-selections` | caught | caught | 396815099 |
+| `null-omit-bubbling` | caught | caught | 9538142 |
+| `null-drop-error-indices` | caught | caught | 2663973911 |
+| `null-retain-root-data` | survived | caught | 9538142 |
+| `shim-drop-ast-alias` | caught | caught | 0 |
+| `shim-drop-result-errors` | caught | caught | 9538142 |
 
 ## Conformance criteria
 
