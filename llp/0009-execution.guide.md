@@ -1072,6 +1072,142 @@ ops/s with overlapping ranges after a slower first screen.
 Tie-breakers: correctness for grouping, performance for storage.
 [Grouping measures](../docs/support/breadth-trial-measurements.md#dispatch-and-completion).
 
+### Closure kernel comparison
+
+A and B are separate local trial builds. Neither changes the interpreter
+on main. A (`@kitten/perf/breadth-column-kernel`, `9e9c73a`) caches a
+closure by field plan for scalar and enum columns of at least eight
+parents. It keeps the existing breadth queue and all resolver views.
+Unsupported results resume at the same row with the property or resolver
+result already obtained. Incremental delivery or an abort signal uses
+the existing path.
+
+B (`@kitten/perf/depth-subtree-kernel`, `416c6f4`) binds request-local
+closures for closed concrete query subtrees, then completes rows
+depth-first. It assumes independent reads and stable resolver registries.
+It dispatches the root and excluded requests through the interpreter:
+mutations, subscriptions, batch and fallback resolver options, custom
+scalars, fragment bindings, staged delivery, and external abort signals.
+The shim's default-method adapter also excludes B. Bailout hands the
+interpreter the values already observed, the unfinished positions, and
+per-row continuation offsets. A discovered method or lazy value rejoins
+the applicable breadth wave. Neither prototype generates JavaScript.
+
+Both branches pass the ordinary tests, strict kit with Q40, published
+specification examples, TLA+ gate, trusted and packed-consumer checks,
+and benchmark preflights. The strict execution adapter supplies a
+cancellation signal, so that run verifies fallback. Focused kernel cases
+check callback and getter behavior, order, paths, null propagation,
+methods, pending and lazy values, and no replay. The wide and 50,000-row
+preflights exercise both native closure paths and check identical
+response bytes.
+
+A retains [BreadthSchedule](../packages/execution/tla/BreadthSchedule.tla)'s
+shallowest-ready and whole-batch dispatch.
+B's active trace completes a child of the first row before a still-ready
+field of the second row. This is a witness against `AtFrontier` if those
+callbacks are treated as ordinary dispatches. Spec §§6.3.3–6.3.4 permits
+reordering independent work, as recorded in the Stage 0 reading, while
+response order, paths, null propagation, and mutation sequencing remain
+required. The existing breadth model does not prove independence of
+JavaScript reads or refine the active B schedule. An adoption proposal
+for B would need a justified admission boundary and a separate model
+refinement. Neither trial changes the TLA+ model.
+
+#### Initial three-way run
+
+The stripped interpreter was `1cd5623`. A's base included the unrelated
+WebSocket rename and used the same interpreter code and fixture sources.
+The initial B run used `c0b694d` with the private switch enabled. Run on
+Apple M3 Ultra with Node 22.23.5, built packages in separate processes,
+in interpreter/A/B/B/A/interpreter order. In-process rows give the
+median and observed range of six 400 ms laps. Wide p50 is the median
+of the per-lap p50s. Parsing, validation, and JIT compilation are
+outside those timed samples. A can reuse its field-plan closures across
+requests. B pays closure binding per request.
+
+| In-process workload | Interpreter | A | B with trial switch on |
+|---|---:|---:|---:|
+| Wide native, µs p50 | 92.98 (86.96–93.75) | 96.00 (93.83–98.08) | 115.83 (114.21–116.04) |
+| Flat 50,000 native view, ops/s | 56.3 (54.2–57.3) | 55.6 (55.0–56.9) | 48.6 (47.3–49.4) |
+| Flat 50,000 native plain, ops/s | 100.2 (97.4–101.8) | 104.9 (103.4–105.6) | 93.5 (88.9–96.7) |
+| Flat 50,000 native path reads, ops/s | 51.8 (50.4–53.0) | 52.1 (49.9–52.6) | 44.1 (43.5–46.6) |
+| Flat 50,000 shim info, ops/s | 18.0 (18.0–19.0) | 18.3 (18.2–18.4) | 17.3 (16.6–18.2) |
+| Flat 50,000 shim path reads, ops/s | 18.6 (17.3–18.9) | 18.1 (17.5–18.2) | 17.6 (16.7–18.3) |
+
+In-process reference medians across arm-specific controls were
+195.85–196.71 µs for GraphQL.js 17.1.0 and 27.96–29.81 µs for graphql-jit
+0.10.1. The latter reuses a compiled query.
+
+Packed Mercurius 16.13.0 uses the same wide query, 64 connections,
+five seconds of warmup and ten seconds of measurement per arm. The
+stock references bookend the mirrored interpreter/A/B sequence. Each
+row gives median requests per second and the range of two runs. Stock
+JIT compiles one query before measurement. The native diagnostic
+bypasses shim field adaptation while keeping the same HTTP stack.
+All response hashes match.
+
+| Packed Mercurius wide | Median requests/s (range) |
+|---|---:|
+| GraphQL.js 17.1.0, jit:0 | 3,028 (3,003–3,054) |
+| graphql-jit 0.10.1, jit:1 | 9,267 (9,211–9,324) |
+| Interpreter, native diagnostic | 6,847 (6,835–6,859) |
+| A, native diagnostic | 6,821 (6,798–6,844) |
+| B with switch on, native diagnostic | 5,973 (5,954–5,992) |
+| Interpreter, shim | 6,802 (6,770–6,835) |
+| A, shim | 6,738 (6,735–6,741) |
+| B build with switch on, shim fallback | 6,594 (6,580–6,609) |
+
+#### Disabled-switch control and separate B build
+
+A introduced no runtime feature switch. The initial B patch retained a
+private request-time switch and additional paths on the disabled
+interpreter. In stripped/off/off/stripped order with three 600 ms laps
+per arm, its wide median fell from 10,817 to 10,499 ops/s (−2.9%). The
+mirrored comparisons lost 3.4% and 4.0%. The flat one-row native-view
+control fell from 886,716 to 867,818 ops/s (−2.1%). The 50,000-row view
+control fell from 55.4 to 54.2 ops/s (−2.2%). The switch failed to
+establish negligible disabled overhead. B now selects the prototype at
+build time, with no process option, leaving the stripped artifact as the
+interpreter control. This removes the switch without selecting A or B.
+
+The separate B build was then remeasured against fresh interpreter and
+reference arms. The in-process ordering was interpreter/B/B/interpreter,
+with the same windows and preflights. The packed stock modes again
+bookended the mirrored interpreter/B arms.
+
+| In-process repeat | Interpreter | Separate B build |
+|---|---:|---:|
+| Wide native, µs p50 | 88.73 (86.17–94.79) | 109.79 (107.87–114.75) |
+| Flat 50,000 native view, ops/s | 57.2 (53.5–58.0) | 47.9 (46.6–49.7) |
+| Flat 50,000 native plain, ops/s | 100.9 (98.4–101.8) | 94.7 (86.9–96.3) |
+| Flat 50,000 native path reads, ops/s | 52.4 (51.5–53.0) | 45.5 (43.5–45.6) |
+| Flat 50,000 shim info, ops/s | 18.1 (17.2–18.3) | 18.0 (16.6–18.5) |
+| Flat 50,000 shim path reads, ops/s | 18.0 (17.3–18.6) | 18.1 (17.2–18.5) |
+
+The repeated in-process reference medians were 195.23–203.60 µs for
+GraphQL.js and 26.50–26.83 µs for graphql-jit.
+
+| Packed Mercurius wide repeat | Median requests/s (range) |
+|---|---:|
+| GraphQL.js 17.1.0, jit:0 | 2,920 (2,794–3,047) |
+| graphql-jit 0.10.1, jit:1 | 9,363 (8,939–9,788) |
+| Interpreter, native diagnostic | 6,832 (6,808–6,856) |
+| Separate B build, native diagnostic | 5,960 (5,944–5,976) |
+| Interpreter, shim | 6,837 (6,793–6,881) |
+| Separate B build, shim fallback | 6,606 (6,584–6,627) |
+
+A improved the plain-resolver list by 4.7% in the three-way run.
+Its resolver-view and native packed-wide throughput ranges overlapped
+the interpreter. The separate B build took 24% longer at wide in-process
+p50, served 13% fewer native-diagnostic HTTP requests per second, and
+lost 16% of the native resolver-view list throughput. Preserving resolver
+views and the ability to resume the interpreter limits what both
+prototypes can elide. B also pays for request-local closure construction
+and continuation handling. The shim row for B measures the fallback
+build. The results are specific to these implementations and fixtures.
+Adoption and the choice of kernel are open.
+
 ### Remaining breadth work
 
 Coerce arguments when a live field dispatch needs them. Preparing

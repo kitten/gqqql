@@ -65,6 +65,14 @@ cannot execute where dynamic JavaScript compilation is disabled. A
 warm gain on closed inputs does not establish the benefit of supporting
 the same semantics as the interpreter. Correctness decided.
 
+## Closure-only kernel comparison
+
+[LLP 0009](0009-execution.guide.md#closure-kernel-comparison) records the
+separate breadth-column and depth-first closed-subtree builds, their
+paired measurements against the interpreter and reference engines, and
+the scheduling and bailout trade-offs. Both use closures in their local
+executor builds. The code-generation decision above remains in effect.
+
 ## Rules for a future experiment
 
 - Separate package `@gqqql/jit`; no default package imports it.
