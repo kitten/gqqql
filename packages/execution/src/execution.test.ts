@@ -389,7 +389,11 @@ it('uses finite Float, enum and custom result coercion across property columns',
     if (value === 3) throw new Error('Bad code.');
     return 'code:' + value;
   } }]]);
-  const get = vi.spyOn(scalars, 'get');
+  const readScalar = scalars.get.bind(scalars);
+  const get = vi.spyOn(scalars, 'get').mockImplementation(name => {
+    calls.push('scalar:' + name);
+    return readScalar(name);
+  });
   expect(await execute({ ...request, scalars })).toEqual({
     data: expectedData(index => index === 3 ? null : 'code:' + index),
     errors: [
@@ -397,7 +401,11 @@ it('uses finite Float, enum and custom result coercion across property columns',
       ...expectedErrors('Scalar "Code" rejected the value.', [3], 'code', 'Row.code'),
     ],
   });
-  expect(calls).toEqual(fieldsRead);
+  expect(calls).toEqual(fieldsRead.flatMap(read => {
+    if (read === 'value:0') return [read, 'scalar:Float'];
+    if (read === 'code:0') return [read, 'scalar:Code'];
+    return [read];
+  }));
   expect(get.mock.calls).toEqual([['Float'], ['Code']]);
 });
 
