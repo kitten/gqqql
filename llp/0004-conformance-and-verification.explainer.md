@@ -103,6 +103,49 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
   and selections, and independent expected data and null propagation in
   batch and per-object modes. Test names include the deterministic seed.
 
+### Seeded differential corpus
+
+The [differential suite](../bench/differential/corpus.test.ts) runs in
+`pnpm run test`. It takes 64 deterministic seeds per generator by
+default and uses the GraphQL.js 17.1.0 already pinned in
+[the bench workspace](../bench/package.json). Seed-derived decisions
+and expected syntax, validation and variable-acceptance verdicts are
+independent of GraphQL.js. The published spec, models and LLPs decide
+whether a difference is a defect. The reference supplies a second
+implementation of the common surface. Experimental feature profiles
+and transport behavior have their own gates.
+
+The [language generator](../bench/differential/language.ts) covers
+literal and token boundaries, Unicode, comments, block strings,
+operation definitions, fragments, and targeted invalid selections,
+coercion positions, directives and subscription roots. The
+[execution generator](../bench/differential/execution.ts) varies
+schema wrappers, aliases, merged and abstract selections, input
+defaults, enums, list coercion, nulls, and synchronous and rejected
+asynchronous results. Valid cases also execute again on the same
+schema and document with changed variables and root data.
+
+Compare accepted ASTs in the public shape after omitting source
+locations, token counts and empty optional arrays. Required child
+lists keep their nodes and order. Syntax failures must be syntax
+errors in each implementation and carry a location in both public
+error views. The validation comparison checks validity. Execution
+compares the presence of data, its ordered JSON, and the multiset of
+error paths, including pathless request errors. Resolver-supplied
+messages in the generated cases must survive. Other diagnostic
+phrasing, suggestions, source references and extension metadata do
+not enter the comparison. This preserves Q37–Q39 and the Q40 gate
+reading described below. No fixture is removed based on a mismatch.
+
+Run a longer corpus from the repository root. Use the seed printed
+with the failing SDL, document and variables and set the count to
+one to replay it.
+
+```sh
+GQQQL_DIFF_SEED=0x81f88d5c GQQQL_DIFF_CASES=12000 \
+  pnpm exec vitest run --project bench bench/differential/corpus.test.ts --maxWorkers=1
+```
+
 ## Conformance criteria
 
 The table lists the evidence for each spec section. gqqql is fully
