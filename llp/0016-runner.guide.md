@@ -392,8 +392,9 @@ boundary. See
 
 The [seeded HTTP comparison](../bench/differential/http.test.ts) drives
 the Fetch runner, the native Node adapter and graphql-http 1.23.1 with
-GraphQL.js 17.1. It checks Fetch and Node for identical status, headers
-and body, then checks each observed reference difference independently.
+GraphQL.js 17.1. It checks Fetch and Node for identical status,
+Content-Type, Allow and body, then checks each observed reference
+difference independently.
 
 | Boundary | gqqql reading | graphql-http 1.23.1 observations |
 |---|---|---|
@@ -424,6 +425,29 @@ does not call `return` on that failed source. On cancellation the reference
 can call `return` more than once. gqqql keeps its single-cleanup policy in
 [LLP 0009](0009-execution.guide.md#subscription-source-failures).
 The socket stays open after these operation-level errors.
+
+### Acknowledgement dispatch measurements
+
+[The loopback WebSocket harness](../bench/websocket.mjs) checks exact
+acknowledgement, result and completion bytes. Compare `01a8a8b` and the
+dispatch fix on Apple M3 Ultra, Node 22.23.5, in serial
+baseline/change/change/baseline order with six 600 ms laps per revision.
+Repeat in reverse order with six 900 ms laps. Values are median
+operations per second with observed ranges.
+
+| Host write and workload | Baseline, first pass | Dispatch check, first pass | Baseline, retest | Dispatch check, retest |
+|---|---:|---:|---:|---:|
+| Synchronous, query | 33,793 (33,695–34,219) | 33,364 (32,924–33,507) | 33,495 (33,057–33,762) | 33,593 (32,491–34,402) |
+| Synchronous, 16-event subscription | 9,450 (9,325–9,496) | 9,448 (9,216–9,547) | 9,545 (9,466–9,593) | 9,437 (9,363–9,547) |
+| Promise, query | 32,617 (32,062–32,790) | 32,123 (31,879–32,203) | 32,149 (31,851–32,381) | 32,140 (31,772–32,571) |
+| Promise, 16-event subscription | 8,763 (8,599–8,914) | 8,679 (8,441–8,796) | 8,615 (8,499–8,689) | 8,710 (8,557–8,839) |
+
+The synchronous query's first ranges separated at −1.3%. The longer
+retest reversed the median change to +0.3%, and every retest range
+overlapped. Fetch controls for `hello`, `wide`, and `mixed-192`
+with both caches had overlapping ranges and medians from −1.2% to
++1.9%. Nested defer and wide-stream controls for consumption and early
+return also overlapped, with medians from −0.6% to +3.2%.
 
 ## Not in scope
 

@@ -295,6 +295,24 @@ alternative schedules or response choices. The recorded comparisons are
 in [LLP 0010](0010-incremental-delivery.guide.md#execution-and-validation-decisions)
 and [LLP 0016](0016-runner.guide.md#protocol-differential-readings).
 
+The same 15 new faults were applied to the earlier differential corpus
+at `01a8a8b` and the expanded corpus. The full replay caught all 40
+faults, including the 25 existing controls. Each new fault produced an
+assertion in the intended suite. The unmutated and restored checkout
+passed the same 293 differential tests.
+
+| Surface | Earlier corpus | Expanded corpus | Faults |
+|---|---:|---:|---|
+| Incremental delivery | 2/6 | 6/6 | Offset pending IDs, omit successful completions, move a contained defer error to completion, offset the stream index, leave the source open on return, keep work below an invalidated parent |
+| HTTP | 0/5 | 5/5 | Wrong GET mutation status, wrong JSON media type, omit variables, treat partial execution as a 200, accept unsupported request media |
+| WebSocket | 0/4 | 4/4 | Replace the acknowledgement, complete before the result, use the wrong duplicate-ID close code, leave the source open on client completion |
+| Total | 2/15 | 15/15 | |
+
+```sh
+pnpm exec node bench/differential/mutate.mjs 01a8a8b --delivery-protocol-before
+pnpm exec node bench/differential/mutate.mjs HEAD
+```
+
 #### Differential reach boundaries
 
 The reach report counts parsed syntax and constructed fixtures. A
