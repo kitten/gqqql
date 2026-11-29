@@ -108,7 +108,7 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 The [differential suite](../bench/differential/corpus.test.ts) runs in
 `pnpm run test`. The fixed corpus uses 125 stratified language
 seeds, 64 execution seeds and four dedicated input seeds with 18
-checks each. It uses the GraphQL.js 17.1.0 already pinned in
+checks each, plus four seeds for opted-in profiles. It uses the GraphQL.js 17.1.0 already pinned in
 [the bench workspace](../bench/package.json). Seed-derived decisions
 and expected syntax, validation and variable-acceptance verdicts are
 independent of GraphQL.js. The published spec, models and LLPs decide
@@ -164,13 +164,14 @@ pnpm exec node bench/differential/mutate.mjs 565665c --original
 pnpm exec node bench/differential/mutate.mjs HEAD
 ```
 
-The original fixed corpus caught 9 of 15 faults. Giving every invalid
-language template a witness, adding an escaped-string witness, and
+The original fixed corpus caught 9 of 17 faults. Giving every invalid
+language template a witness, adding escaped-string witnesses, and
 generating a non-null root failure brought the count to 13. The
-OneOf and custom scalar cases brought it to 15. The first rejecting
-seed in the expanded fixed corpus is shown for each fault.
+OneOf and custom scalar cases added two, and the fragment binding and
+staged delivery cases cover the final two. The table lists a rejecting
+seed in the expanded fixed corpus for each fault.
 
-| Fault | Run 77 fixed corpus | Expanded fixed corpus | First rejecting seed |
+| Fault | Run 77 fixed corpus | Expanded fixed corpus | Rejecting seed |
 |---|---|---|---:|
 | `parse-leading-zero` | caught | caught | 1 |
 | `parse-newline-escape` | survived | caught | 64 |
@@ -182,11 +183,71 @@ seed in the expanded fixed corpus is shown for each fault.
 | `coerce-custom-output` | survived | caught | 9538140 |
 | `collect-ignore-skip` | caught | caught | 2663973911 |
 | `collect-drop-merged-selections` | caught | caught | 396815099 |
+| `collect-ignore-fragment-bindings` | survived | caught | 1628 |
 | `null-omit-bubbling` | caught | caught | 9538142 |
 | `null-drop-error-indices` | caught | caught | 2663973911 |
 | `null-retain-root-data` | survived | caught | 9538142 |
 | `shim-drop-ast-alias` | caught | caught | 0 |
 | `shim-drop-result-errors` | caught | caught | 9538142 |
+| `incremental-overshoot-initial-count` | survived | caught | 1628 |
+
+#### Observed differential reach
+
+[The reach report](../bench/differential/reach.mjs) runs the fixture
+generators through the built native parser, validator and executor.
+It counts features once per fixture or instrumented execution request.
+It emits both the fixed and extended profiles as JSON.
+
+```sh
+pnpm run build
+GQQQL_DIFF_SEED=0x81f88d5c GQQQL_DIFF_CASES=12000 \
+  pnpm exec node bench/differential/reach.mjs
+```
+
+| Corpus | Fixed fixtures / valid documents / requests | Extended fixtures / valid documents / requests |
+|---|---:|---:|
+| Language | 125 / 64 / 0 | 12,000 / 6,000 / 0 |
+| Execution with warm replays | 64 / 64 / 105 | 12,000 / 12,000 / 19,573 |
+| OneOf and custom scalars | 72 / 56 / 56 | 72 / 56 / 56 |
+| Flagged fragment arguments and delivery | 24 / 16 / 24 | 24 / 16 / 24 |
+
+The fixed language cases include 34 syntax failures and 27 validation
+failures. The extended language cases include 3,000 of each. Committed
+input and profile seeds stay fixed during the long run.
+
+| Feature | Fixed corpus witnesses | What is checked |
+|---|---|---|
+| Fragments and inline fragments | 24 valid language documents contain named spreads, eight contain typed inline fragments and eight untyped inline fragments | Syntax, AST contents, validation and abstract selection execution |
+| Aliases and merged selections | 64 execution documents contain aliases and 27 contain repeated response keys | Ordered response keys and merged children |
+| Variable conditions | 59 execution documents contain each of `@skip` and `@include` with a variable | Selection changes across cold execution and warm replays |
+| Variable coercion, defaults and input objects | 59 execution fixtures define input objects; 50 execution requests omit a variable with a default and 23 produce pathless errors | Validated bindings, defaults, omission, rejection and singleton-list promotion |
+| Enums, interfaces and unions | 59 execution schemas define enums; 29 define an interface and 30 define a union | Enum input and result values and concrete selection at abstract positions |
+| Non-null, lists, schema definitions and extensions | 64 execution schemas use non-null; 59 use nested lists; five use an explicit root and object extension | Nullable and non-null boundaries, ten root-null requests and 72 error paths with list indices |
+| OneOf and custom scalars | 72 schemas declare both; of 56 attempted requests, 28 have pathless errors and 12 report field errors | OneOf raw and coerced-member checks, and observed scalar variable, literal and output hooks |
+| Fragment arguments | 12 validated documents have both local definitions and supplied spread arguments | Nested scopes, omission, defaults, nulls, and merge validity |
+| Deferred and streamed results | Four of each reach completion, with eight disabled-directive controls | Initial result, labelled pending path, item placement, ordered data or items, and completion. Joining adjacent stream item patches with the same label preserves the comparison across scheduler batching. |
+
+The two public reference differences in the specialized input cases
+are recorded under [validation](0008-validation.guide.md#validation-api)
+and [coercion](0009-execution.guide.md#field-plans). The tests assert
+each expected outcome separately.
+
+#### Differential reach boundaries
+
+The reach report counts parsed syntax and constructed fixtures. A
+syntax witness does not prove that a validation rule or execution
+path ran. The mutant checks and the individual outcome comparisons
+provide that evidence. Reach counts describe these generators and
+are separate from coverage of the spec or the complete kit.
+
+| Unreached surface | Reason and existing evidence |
+|---|---|
+| Invalid SDL, schema coordinates, and the full SDL extension grammar | The generator builds executable schemas and exercises an object extension. The kit's schema, parse-sdl and coordinate profiles derive verdicts from the spec independently of GraphQL.js builder diagnostics. |
+| Introspection and schema metadata round trips | Ordinary execution fixtures use type conditions and `__typename`. Full introspection and introspection-based schema rebuilds have their own kit and consumer gates. |
+| Mutation and subscription execution | The language generator reaches both operations through validation. Generated execution focuses on queries. Serial mutation and subscription publication, cancellation and backpressure use the spec, TLA+ and strict kit as their scheduler oracle. |
+| Parser-only limits and source objects, custom validation visitors, batch resolvers and loaders | These surfaces have engine- or adapter-specific contracts. Unit and packed-consumer gates retain their own expectations. |
+| Transports and feature-off policies | HTTP status, media types, stream framing, runtime feature profiles and trusted documents are checked at their own boundaries. GraphQL.js has no corresponding transport or central feature-policy API. |
+| Broader experimental cases | The differential fixtures cover accepted fragment bindings, merge validation, and one labelled defer or stream. Root and nested fragment coercion failures, multi-stage ordering, cancellation and failure after publication remain in the pinned feature kit and LLP 0010/0017 gates. |
 
 ## Conformance criteria
 

@@ -1,44 +1,72 @@
 // @ref LLP 0004#differential-mutation-coverage
-export const profileSeeds = [5, 12, 19, 26, 33, 40];
+export const profileSeeds = [0x65c, 0x65d, 0x65e, 0x65f];
+export const fragmentOptions = { fragmentArguments: true };
+export const stagedOptions = { ...fragmentOptions, incrementalDelivery: true };
+export const profileSDL = `
+  type Query { left: Row! right: Row! values: [Int!]! }
+  type Row { value(n: Int = 100): Int }
+`;
+
+const value = ({ n }: { n: number | null }) => n;
+const resolvers = { 'Row.value': (_parent: unknown, args: Readonly<Record<string, unknown>>) => args.n };
 
 export function fragmentFixture(seed: number) {
-  const value = seed + 1;
-  const fallback = (seed % 4) + 2;
-  return {
-    seed,
-    features: { fragmentArguments: true },
-    sdl: 'type Query { echo(value: Int!): Int! }',
-    source: `query Read($value: Int!) {
-      ...Entry(local: $value)
-      ...Fallback
+  const source = `
+    query ($n: Int!, $show: Boolean!) {
+      left { ...Outer(n: $n, show: $show) }
+      right { ...Outer(n: null, show: true) }
+      fallback: right { ...Outer(show: true) }
+      omitted: left { ...Omitted }
     }
-    fragment Entry($local: Int!) on Query { forwarded: echo(value: $local) }
-    fragment Fallback($local: Int! = ${fallback}) on Query { defaulted: echo(value: $local) }`,
-    variables: { value },
-    resolvers: { 'Query.echo': (_: unknown, args: Readonly<Record<string, unknown>>) => args.value },
-    data: { forwarded: value, defaulted: fallback },
-  };
+    fragment Outer($n: Int = ${seed}, $show: Boolean!) on Row {
+      ...Inner(n: $n) @include(if: $show)
+      local: value(n: $n)
+    }
+    fragment Inner($n: Int) on Row { nested: value(n: $n) }
+    fragment Omitted($n: Int) on Row { fieldDefault: value(n: $n) }
+  `;
+  const invalid = source.replace('...Inner(n: $n)', '...Inner(n: "wrong")');
+  const merges = [seed, seed + 1].map(alternate => ({
+    valid: alternate === seed,
+    source: `{
+      left { ...Conditional(show: true, n: ${seed}) }
+      left { ...Conditional(show: true, n: ${alternate}) }
+    }
+    fragment Conditional($show: Boolean!, $n: Int!) on Row {
+      value(n: $n) @include(if: $show)
+    }`,
+  }));
+  const root = { left: { value }, right: { value } };
+  const requests = [true, false].map(show => {
+    const n = seed + Number(show) + 1;
+    return { variables: { n, show }, root, resolvers, expected: { data: {
+      left: { ...(show && { nested: n }), local: n },
+      right: { nested: null, local: null },
+      fallback: { nested: seed, local: seed },
+      omitted: { fieldDefault: 100 },
+    } } };
+  });
+  return { source, invalid, merges, requests };
 }
 
-export function incrementalFixture(seed: number) {
-  const label = 'stage' + seed;
-  const stream = (seed & 1) !== 0;
-  const variables = stream ? { count: seed % 3 } : { enabled: true };
+export const deliveryCases = profileSeeds.flatMap(seed => (['defer', 'stream'] as const).map(kind => ({ seed, kind })));
+
+export function deliveryFixture(seed: number, kind: 'defer' | 'stream') {
+  const label = kind + seed;
+  const count = seed % 3;
   const values = [seed, seed + 1, seed + 2, seed + 3];
-  return {
-    seed,
-    features: { incrementalDelivery: true },
-    incremental: true,
-    sdl: 'type Query { item: Item! values: [Int!]! } type Item { id: Int! detail: String! }',
-    source: stream
-      ? `query ($count: Int!) { values @stream(initialCount: $count, label: "${label}") }`
-      : `query ($enabled: Boolean!) { item { id ... @defer(if: $enabled, label: "${label}") { detail } } }`,
-    variables,
-    root: { values, item: { id: seed, detail: 'item' + seed } },
-    label,
-    stream,
-    initial: stream ? { values: values.slice(0, seed % 3) } : { item: { id: seed } },
-    patch: stream ? values.slice(seed % 3) : { detail: 'item' + seed },
-    path: stream ? ['values'] : ['item'],
-  };
+  const stream = kind === 'stream';
+  const source = stream
+    ? `query ($enabled: Boolean!, $count: Int!) {
+        numbers: values @stream(if: $enabled, initialCount: $count, label: "${label}")
+      }`
+    : `query ($enabled: Boolean!) {
+        entry: left { immediate: value ...Later(n: ${seed}) @defer(if: $enabled, label: "${label}") }
+      }
+      fragment Later($n: Int!) on Row { late: value(n: $n) }`;
+  const root = { left: { value }, values };
+  const requests = [false, true].map(enabled => ({
+    variables: stream ? { enabled, count } : { enabled }, root, resolvers,
+  }));
+  return { label, count, values, source, requests };
 }

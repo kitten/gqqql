@@ -105,6 +105,14 @@ iterators, and prunes pending work below the failed position. Previously
 emitted data stays intact. Stream patches include the item index in
 `subPath` so clients can place each patch in the announced list.
 
+The [differential profile fixtures](../bench/differential/profiles.test.ts)
+observe that GraphQL.js 17.1 uses implicit append for the contiguous
+stream items in those fixtures. Its patches omit `subPath`. The native
+and shim cases assert an explicit index for each patch. The comparison
+checks placement before joining adjacent items and accepts distinct
+payload batching. The indexed delivery contract stays as described
+above.
+
 The SSE encoder queues pulls and encodes the next interruptible payload
 directly into one frame. Return wakes a blocked read and closes its input.
 Multipart retains its boundary generator. The [performance comparison](../docs/support/core-performance-second-pass.md#isolated-sse-encoder)

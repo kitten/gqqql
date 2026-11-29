@@ -6,16 +6,14 @@ import { createGraphQL } from '@gqqql/runtime';
 import * as stock from 'graphql';
 import { test } from 'vitest';
 
-const seeds = [0x65c, 0x65d, 0x65e, 0x65f];
-const fragmentOptions = { fragmentArguments: true };
+import {
+  deliveryCases, deliveryFixture, fragmentFixture, fragmentOptions, profileSDL as sdl, profileSeeds, stagedOptions,
+} from './profile-fixtures';
+
 const referenceOptions = { experimentalFragmentArguments: true };
 const fragments = createGraphQL({ features: fragmentOptions });
-const incremental = createGraphQL({ features: { ...fragmentOptions, incrementalDelivery: true } });
+const incremental = createGraphQL({ features: stagedOptions });
 const ordinary = createGraphQL();
-const sdl = `
-  type Query { left: Row! right: Row! values: [Int!]! }
-  type Row { value(n: Int = 100): Int }
-`;
 const reference = stock.buildSchema(sdl);
 const stagedReference = new stock.GraphQLSchema({
   ...reference.toConfig(),
@@ -25,23 +23,9 @@ const fragmentSchema = fragments.schemaFromSDL(sdl);
 const stagedSchema = incremental.schemaFromSDL(sdl);
 const compat = shim.buildSchema(sdl);
 const stagedCompat = shim.wrapSchema(stagedSchema);
-const value = ({ n }: { n: number | null }) => n;
 
-test.each(seeds)('fragment arguments with seed %i', async seed => {
-  const source = `
-    query ($n: Int!, $show: Boolean!) {
-      left { ...Outer(n: $n, show: $show) }
-      right { ...Outer(n: null, show: true) }
-      fallback: right { ...Outer(show: true) }
-      omitted: left { ...Omitted }
-    }
-    fragment Outer($n: Int = ${seed}, $show: Boolean!) on Row {
-      ...Inner(n: $n) @include(if: $show)
-      local: value(n: $n)
-    }
-    fragment Inner($n: Int) on Row { nested: value(n: $n) }
-    fragment Omitted($n: Int) on Row { fieldDefault: value(n: $n) }
-  `;
+test.each(profileSeeds)('fragment arguments with seed %i', async seed => {
+  const { source, invalid, merges, requests } = fragmentFixture(seed);
   assert.throws(() => ordinary.parse(source));
   assert.throws(() => shim.parse(source));
   assert.throws(() => stock.parse(source));
@@ -52,39 +36,19 @@ test.each(seeds)('fragment arguments with seed %i', async seed => {
   assert.deepEqual(shim.validate(compat, compatDocument), []);
   assert.deepEqual(stock.validate(reference, stockDocument), []);
 
-  const invalid = source.replace('...Inner(n: $n)', '...Inner(n: "wrong")');
   assert.ok(fragments.validate(fragmentSchema, fragments.parse(invalid)).length);
   assert.ok(shim.validate(compat, shim.parse(invalid, fragmentOptions)).length);
   assert.ok(stock.validate(reference, stock.parse(invalid, referenceOptions)).length);
 
-  for (const alternate of [seed, seed + 1]) {
-    const merged = `{
-      left { ...Conditional(show: true, n: ${seed}) }
-      left { ...Conditional(show: true, n: ${alternate}) }
-    }
-    fragment Conditional($show: Boolean!, $n: Int!) on Row {
-      value(n: $n) @include(if: $show)
-    }`;
-    const valid = alternate === seed;
+  for (const { source: merged, valid } of merges) {
     assert.equal(fragments.validate(fragmentSchema, fragments.parse(merged)).length === 0, valid);
     assert.equal(shim.validate(compat, shim.parse(merged, fragmentOptions)).length === 0, valid);
     assert.equal(stock.validate(reference, stock.parse(merged, referenceOptions)).length === 0, valid);
   }
 
-  const root = { left: { value }, right: { value } };
-  for (const show of [true, false]) {
-    const n = seed + Number(show) + 1;
-    const variables = { n, show };
-    const expected = { data: {
-      left: { ...(show && { nested: n }), local: n },
-      right: { nested: null, local: null },
-      fallback: { nested: seed, local: seed },
-      omitted: { fieldDefault: 100 },
-    } };
+  for (const { variables, root, resolvers, expected } of requests) {
     const results = await Promise.all([
-      fragments.execute({ schema: fragmentSchema, document, variables, root, resolvers: {
-        'Row.value': (_parent, args) => args.n,
-      } }),
+      fragments.execute({ schema: fragmentSchema, document, variables, root, resolvers }),
       shim.execute({ schema: compat, document: compatDocument, variableValues: variables, rootValue: root }),
       stock.execute({ schema: reference, document: stockDocument, variableValues: variables, rootValue: root }),
     ]);
@@ -140,20 +104,8 @@ async function stages(
   return JSON.stringify({ items, deferred });
 }
 
-const deliveryCases = seeds.flatMap(seed => (['defer', 'stream'] as const).map(kind => ({ seed, kind })));
-
 test.each(deliveryCases)('$kind delivery with seed $seed', async ({ seed, kind }) => {
-  const label = kind + seed;
-  const count = seed % 3;
-  const values = [seed, seed + 1, seed + 2, seed + 3];
-  const source = kind === 'defer'
-    ? `query ($enabled: Boolean!) {
-        entry: left { immediate: value ...Later(n: ${seed}) @defer(if: $enabled, label: "${label}") }
-      }
-      fragment Later($n: Int!) on Row { late: value(n: $n) }`
-    : `query ($enabled: Boolean!) {
-        numbers: values @stream(if: $enabled, initialCount: ${count}, label: "${label}")
-      }`;
+  const { source, label, count, values, requests } = deliveryFixture(seed, kind);
   const document = incremental.parse(source);
   const compatDocument = shim.parse(source, fragmentOptions);
   const stockDocument = stock.parse(source, referenceOptions);
@@ -163,13 +115,9 @@ test.each(deliveryCases)('$kind delivery with seed $seed', async ({ seed, kind }
   assert.ok(fragments.validate(fragmentSchema, document).length);
   assert.ok(stock.validate(reference, stockDocument).length);
 
-  const root = { left: { value }, values };
-  for (const enabled of [false, true]) {
-    const variables = { enabled };
+  for (const { variables, root, resolvers } of requests) {
     const [native, adapted, control] = await Promise.all([
-      incremental.executeIncrementally({ schema: stagedSchema, document, variables, root, resolvers: {
-        'Row.value': (_parent, args) => args.n,
-      } }),
+      incremental.executeIncrementally({ schema: stagedSchema, document, variables, root, resolvers }),
       shim.experimentalExecuteIncrementally({
         schema: stagedCompat, document: compatDocument, variableValues: variables, rootValue: root,
       }),
@@ -177,7 +125,7 @@ test.each(deliveryCases)('$kind delivery with seed $seed', async ({ seed, kind }
         schema: stagedReference, document: stockDocument, variableValues: variables, rootValue: root,
       }),
     ]);
-    if (!enabled) {
+    if (!variables.enabled) {
       const expected = kind === 'defer' ? { entry: { immediate: 100, late: seed } } : { numbers: values };
       for (const result of [native, adapted, control]) {
         assert.equal(JSON.stringify(result), JSON.stringify({ data: expected }));

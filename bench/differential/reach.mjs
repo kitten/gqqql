@@ -12,7 +12,7 @@ import { validate } from '@gqqql/validation';
 import { makeExecutionCase } from './execution.ts';
 import { inputFixture, inputSDL, inputSeeds } from './input-fixtures.ts';
 import { fixedLanguageSeeds, makeLanguageCase } from './language.ts';
-import { fragmentFixture, incrementalFixture, profileSeeds } from './profile-fixtures.ts';
+import { deliveryCases, deliveryFixture, fragmentFixture, fragmentOptions, profileSDL, profileSeeds, stagedOptions } from './profile-fixtures.ts';
 
 if (process.argv[2] === '--help') {
   process.stdout.write(`Build with pnpm run build, then run:
@@ -246,15 +246,17 @@ function* inputFixtures() {
 
 function* profileFixtures() {
   for (const seed of profileSeeds) {
-    const fragment = fragmentFixture(seed);
+    const { source, invalid, merges, requests } = fragmentFixture(seed);
+    const base = { seed, sdl: profileSDL, features: fragmentOptions };
+    yield { ...base, source, validationValid: true, requests };
+    yield { ...base, source: invalid, validationValid: false };
+    for (const merge of merges) yield { ...base, source: merge.source, validationValid: merge.valid };
+  }
+  for (const { seed, kind } of deliveryCases) {
+    const { source, requests } = deliveryFixture(seed, kind);
     yield {
-      ...fragment, validationValid: true,
-      requests: [{ variables: fragment.variables, resolvers: fragment.resolvers }],
-    };
-    const staged = incrementalFixture(seed);
-    yield {
-      ...staged, validationValid: true,
-      requests: [{ variables: staged.variables, root: staged.root }],
+      seed, sdl: profileSDL, features: stagedOptions, incremental: true,
+      source, validationValid: true, requests,
     };
   }
 }
