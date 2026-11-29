@@ -214,7 +214,7 @@ export const deliveryProtocolMutants = [
     id: 'delivery-retain-invalidated-work',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: 'if (!work.alive() || (invalidate && byPath(invalidate, work.notice.path))) {',
+    find: 'if (!work.alive() || (invalidate && byPath(invalidate, work.path))) {',
     replace: 'if (!work.alive()) {',
   },
   {

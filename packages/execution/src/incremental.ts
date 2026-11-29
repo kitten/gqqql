@@ -63,7 +63,9 @@ interface WorkResult {
 }
 
 interface Work {
-  readonly notice: PendingResult;
+  readonly id: string;
+  readonly path: ResponsePath;
+  readonly label: string | undefined;
   readonly alive: () => boolean;
   readonly advance: (id: string) => PromiseOrValue<WorkResult>;
   readonly cursor?: ListCursor;
@@ -211,8 +213,7 @@ export class IncrementalDelivery<Context> {
   private add(path: ResponsePath, label: string | undefined, alive: () => boolean,
     advance: Work['advance'], cursor?: ListCursor): void {
     const id = String(this.nextId++);
-    const notice = { id, path, ...(label !== undefined && { label }) };
-    this.work.set(id, { notice, alive, advance, cursor, announced: false });
+    this.work.set(id, { id, path, label, alive, advance, cursor, announced: false });
   }
 
   private remove(id: string, work: Work): void {
@@ -223,12 +224,13 @@ export class IncrementalDelivery<Context> {
   private changes(completed: CompletedResult[], invalidate?: ResponsePath): PendingResult[] {
     const pending: PendingResult[] = [];
     for (const [id, work] of this.work) {
-      if (!work.alive() || (invalidate && byPath(invalidate, work.notice.path))) {
+      if (!work.alive() || (invalidate && byPath(invalidate, work.path))) {
         this.remove(id, work);
         if (work.announced) completed.push({ id });
       } else if (!work.announced) {
         work.announced = true;
-        pending.push(work.notice);
+        const { path, label } = work;
+        pending.push({ id, path: path.slice(), ...(label !== undefined && { label }) });
       }
     }
     return pending;
@@ -253,7 +255,7 @@ export class IncrementalDelivery<Context> {
       }
       const work = this.work.values().next().value;
       if (!work) return end;
-      const id = work.notice.id;
+      const { id } = work;
       const outcome = await this.untilClosed(work.advance(id));
       if (outcome === undefined || this.closed) return end;
       const completed: CompletedResult[] = [];

@@ -105,6 +105,15 @@ iterators, and prunes pending work below the failed position. Previously
 emitted data stays intact. Stream patches include the item index in
 `subPath` so clients can place each patch in the announced list.
 
+The scheduler keeps its own pending IDs and response paths. Each notice
+copies the path when it is published. Mutating a notice or its path
+cannot redirect completion or keep a sibling stream alive after
+invalidation. Each stage owns its projected data and error containers.
+Resolver-owned opaque scalar values and original causes retain their
+existing identity. The [shim regression](../packages/graphql-js/src/shim.test.ts)
+changes an announced ID and path before observing an ancestor failure.
+Correctness determines the publication boundary.
+
 The [differential profile fixtures](../bench/differential/profiles.test.ts)
 observe that GraphQL.js 17.1 uses implicit append for the contiguous
 stream items in those fixtures. Its patches omit `subPath`. The native

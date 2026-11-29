@@ -501,6 +501,69 @@ test('converts initial and completed incremental errors to GraphQLError', async 
   expect(error?.path).toEqual(['row', 'required']);
 });
 
+test('isolates published pending entries from incremental execution state', async () => {
+  const schema = buildSchema('type Query { row: Row } type Row { items: [Int], required: Int! }');
+  const released = vi.fn();
+  const args = {
+    schema,
+    document: parse('{ row { items @stream(initialCount: 1) ... @defer { required } } }'),
+    rootValue: {
+      row: {
+        required: null,
+        async *items() {
+          try { yield 1; yield 2; }
+          finally { released(); }
+        },
+      },
+    },
+  };
+  const result = await experimentalExecuteIncrementally(args);
+  if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+  const initial = result.initialResult;
+  expect(initial.pending).toEqual([{ id: '0', path: ['row'] }, { id: '1', path: ['row', 'items'] }]);
+  Object.assign(initial.pending[0], { id: 'changed' });
+  (initial.pending[1].path as string[])[0] = 'changed';
+  Object.assign(initial.data?.row ?? {}, { items: ['changed'] });
+  const final = await result.subsequentResults.next();
+  expect(final.value).toMatchObject({
+    hasNext: false,
+    completed: [{ id: '0', errors: [{ path: ['row', 'required'] }] }, { id: '1' }],
+  });
+  expect(released).toHaveBeenCalledTimes(1);
+  const repeated = await experimentalExecuteIncrementally(args);
+  if (!('subsequentResults' in repeated)) throw new Error('Expected incremental results');
+  expect(repeated.initialResult.data).toEqual({ row: { items: [1] } });
+  await repeated.subsequentResults.return();
+});
+
+test('publishes independent incremental data, errors, and extension containers', async () => {
+  const schema = buildSchema('type Query { first: Int, broken: Int, second: Int }');
+  const original = new GraphQLError('broken', { extensions: { code: 'original' } });
+  const args = {
+    schema,
+    document: parse('{ ... @defer { first broken } ... @defer { second } }'),
+    rootValue: { first: 1, second: 2, get broken() { throw original; } },
+  };
+  for (let run = 0; run < 2; run++) {
+    const result = await experimentalExecuteIncrementally(args);
+    if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+    const first = (await result.subsequentResults.next()).value?.incremental?.[0];
+    if (!first || !('data' in first) || !first.data || !first.errors) throw new Error('Expected deferred data and errors');
+    const error = first.errors[0];
+    expect(first).toMatchObject({ id: '0', data: { first: 1, broken: null } });
+    expect(error.extensions?.code).toBe('original');
+    Object.assign(first, { id: 'changed' });
+    Object.assign(first.data, { first: -1 });
+    Object.assign(error.extensions ?? {}, { code: 'changed' });
+    (first.errors as unknown[]).length = 0;
+    expect((await result.subsequentResults.next()).value).toMatchObject({
+      hasNext: false,
+      incremental: [{ id: '1', data: { second: 2 } }],
+      completed: [{ id: '1' }],
+    });
+  }
+});
+
 test('checks streamed object types as items are pulled', async () => {
   const isTypeOf = vi.fn((value: { id: number }) => value.id !== 2);
   const Item = new GraphQLObjectType({
