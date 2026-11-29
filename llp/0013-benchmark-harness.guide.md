@@ -2181,6 +2181,122 @@ request alone does not establish pretenuring of this allocation site.
 The runs distinguish transport-sensitive survival feedback from a
 requirement of the shim or native rich resolver API.
 
+### Compact breadth list completion trial
+
+Compare the trial with `741a6e9` on the same Apple M3 Ultra and
+Node 22.23.5. The [execution LLP](0009-execution.guide.md#compact-breadth-list-completion-trial)
+describes the eligibility and fallback. Use separate processes in
+baseline/trial/trial/baseline order. Each process uses three 435 ms
+laps with the common [measurement harness](../bench/measure.mjs).
+Report the two paired process medians in baseline → trial direction.
+The range covers all six laps per side. Apply the same result handling
+to native, shim and graphql-jit 0.10.1 for each warm comparison.
+The JSON rows serialize all three. Cold JIT rows include parse,
+validation, compilation, execution and serialization. The default
+property flat controls use the ordinary flat fixture and omit the
+explicit property callbacks in every executor. Nested defer uses
+gqqql's staged result consumer as the control because graphql-jit
+does not provide the staged delivery path. The fixtures check the
+expected result before sampling.
+
+| Workload | Ops/s by pair | Ops/s ranges | p99 µs by pair | p99 µs ranges |
+|---|---:|---:|---:|---:|
+| Warm, wide, gqqql native | 14,686 → 11,564 / 14,327 → 11,578 | 14,031–14,780 → 11,469–11,765 | 116 → 148 / 142 → 145 | 101–211 → 131–288 |
+| Warm, wide, gqqql shim | 11,121 → 11,665 / 10,904 → 14,067 | 10,714–11,275 → 11,442–14,198 | 159 → 157 / 155 → 94 | 143–171 → 94–175 |
+| Warm, wide, graphql-jit | 34,324 → 35,060 / 33,819 → 36,025 | 33,495–35,714 → 34,797–36,211 | 156 → 142 / 141 → 99 | 112–187 → 95–152 |
+| Warm, wide, gqqql native with JSON | 9,435 → 7,997 / 9,219 → 8,084 | 9,159–9,498 → 7,541–8,098 | 236 → 1,049 / 241 → 1,033 | 217–257 → 1,007–1,058 |
+| Warm, wide, gqqql shim with JSON | 7,827 → 8,040 / 7,564 → 9,176 | 7,554–7,927 → 7,935–9,232 | 1,165 → 1,050 / 1,207 → 149 | 1,149–1,278 → 148–1,062 |
+| Warm, wide, graphql-jit with JSON | 15,150 → 15,206 / 14,899 → 15,195 | 14,826–15,194 → 15,058–15,259 | 200 → 194 / 194 → 185 | 170–225 → 167–201 |
+| Warm, variables, gqqql native | 14,230 → 11,502 / 14,375 → 11,616 | 13,034–14,676 → 11,109–11,648 | 221 → 159 / 137 → 165 | 118–236 → 143–322 |
+| Warm, variables, gqqql shim | 10,833 → 11,477 / 10,904 → 13,829 | 9,771–10,946 → 11,208–13,881 | 161 → 164 / 170 → 95 | 157–221 → 95–253 |
+| Warm, variables, graphql-jit | 33,271 → 27,244 / 35,220 → 35,203 | 31,759–36,330 → 27,234–36,158 | 148 → 168 / 144 → 98 | 98–161 → 94–182 |
+| Warm, aliased, gqqql native | 14,555 → 11,604 / 14,534 → 11,495 | 14,393–14,868 → 11,382–11,643 | 159 → 154 / 164 → 168 | 114–173 → 139–206 |
+| Warm, aliased, gqqql shim | 11,144 → 11,576 / 10,863 → 14,132 | 10,799–11,186 → 11,184–14,170 | 155 → 158 / 174 → 93 | 146–218 → 91–168 |
+| Warm, aliased, graphql-jit | 34,318 → 34,438 / 34,147 → 35,011 | 33,343–34,617 → 34,158–35,351 | 135 → 124 / 128 → 137 | 106–150 → 97–164 |
+| Warm, aliased, gqqql native with JSON | 9,365 → 8,017 / 9,300 → 8,008 | 9,196–9,479 → 7,990–8,055 | 213 → 1,066 / 214 → 1,046 | 210–234 → 1,041–1,073 |
+| Warm, aliased, gqqql shim with JSON | 7,772 → 8,022 / 7,811 → 9,101 | 7,662–7,831 → 8,005–9,153 | 1,223 → 1,063 / 1,165 → 158 | 1,132–1,322 → 149–1,068 |
+| Warm, aliased, graphql-jit with JSON | 14,556 → 15,016 / 14,736 → 15,225 | 14,456–14,944 → 14,932–15,227 | 209 → 168 / 179 → 184 | 162–245 → 159–219 |
+| Cold, catalog 144x96, gqqql pipeline | 177.2 → 163.9 / 173.5 → 165.2 | 166.4–179.1 → 160.5–167.1 | 9,158 → 11,058 / 9,165 → 10,423 | 6,627–9,544 → 10,076–11,839 |
+| Cold, catalog 768x1, gqqql pipeline | 279.8 → 272.4 / 270.8 → 275.7 | 269.2–291.2 → 268.9–275.9 | 7,617 → 7,923 / 6,491 → 7,377 | 5,075–8,004 → 6,337–8,690 |
+| Cold, flat 50000, gqqql pipeline | 49.7 → 52.5 / 50.1 → 52.1 | 49.3–50.4 → 52.0–53.1 | 25,229 → 24,753 / 21,184 → 24,946 | 20,419–26,664 → 23,916–26,361 |
+| Cold, tree in list 24x512, gqqql pipeline | 229.8 → 220.7 / 227.1 → 222.7 | 219.0–231.2 → 212.3–225.4 | 5,175 → 5,630 / 5,340 → 5,500 | 5,107–5,535 → 4,916–5,791 |
+| Cold, wide document 8192, gqqql pipeline | 146.3 → 150.1 / 151.0 → 152.2 | 143.1–153.1 → 145.7–152.5 | 8,781 → 8,598 / 8,455 → 8,717 | 8,302–11,319 → 8,314–9,137 |
+| Views, flat 50000, native view | 57.9 → 63.5 / 58.4 → 63.1 | 57.1–58.8 → 63.0–64.1 | 23,108 → 20,528 / 18,342 → 20,306 | 18,053–23,775 → 20,088–22,539 |
+| Views, flat 50000, shim info | 19.5 → 18.9 / 19.3 → 18.8 | 19.1–19.7 → 18.7–19.2 | 52,448 → 54,993 / 52,166 → 53,911 | 51,205–55,632 → 52,040–57,473 |
+| Views, tree in list 24x512, native view | 273.4 → 254.8 / 260.9 → 257.4 | 258.8–273.7 → 248.3–261.7 | 4,095 → 4,691 / 4,487 → 4,610 | 4,038–4,497 → 4,584–5,005 |
+| Views, tree in list 24x512, shim info | 41.1 → 43.5 / 40.6 → 40.7 | 40.1–41.2 → 39.8–44.0 | 25,782 → 25,150 / 25,698 → 26,248 | 25,115–26,680 → 24,094–28,774 |
+| Incremental, nested defers, consume stages | 97,104 → 95,337 / 97,034 → 93,886 | 96,127–97,709 → 92,536–95,709 | 14 → 13 / 14 → 14 | 13–16 → 13–15 |
+| Profile, warm execution 250, all off | 43,875 → 32,724 / 42,818 → 32,958 | 42,710–43,915 → 32,677–32,972 | 30 → 43 / 31 → 43 | 30–31 → 42–46 |
+| Profile, warm execution 250, all on | 43,797 → 32,894 / 42,998 → 32,937 | 42,643–44,030 → 32,455–33,002 | 30 → 43 / 30 → 43 | 30–31 → 43–44 |
+| Profile, pipeline 250, all off | 18,895 → 16,684 / 18,810 → 16,733 | 17,329–19,370 → 16,155–16,995 | 78 → 83 / 67 → 83 | 66–85 → 82–87 |
+| Profile, fragment arguments pipeline 250, enabled construct | 17,240 → 14,686 / 16,207 → 15,053 | 14,922–17,288 → 14,088–15,374 | 87 → 127 / 89 → 116 | 75–115 → 100–130 |
+| Default properties, flat 1000, native | 8,541 → 11,780 / 11,348 → 11,547 | 8,460–15,050 → 11,504–11,805 | 1,145 → 114 / 246 → 116 | 223–1,177 → 112–191 |
+| Default properties, flat 1000, shim | 11,640 → 15,429 / 11,647 → 15,371 | 10,774–11,739 → 15,035–15,833 | 1,273 → 86 / 1,239 → 89 | 1,196–1,332 → 84–110 |
+| Default properties, flat 1000, graphql-js 17 | 3,568 → 3,495 / 3,482 → 3,527 | 3,276–3,639 → 3,480–3,590 | 875 → 894 / 928 → 852 | 832–970 → 797–951 |
+| Default properties, flat 1000, graphql-jit | 25,317 → 24,969 / 25,208 → 25,194 | 24,716–26,219 → 24,909–25,364 | 201 → 214 / 189 → 213 | 175–230 → 194–222 |
+| Default properties, flat 50000, native | 169.4 → 219.3 / 160.4 → 219.0 | 158.8–169.9 → 215.0–223.4 | 12,201 → 7,846 / 8,744 → 6,718 | 8,449–12,977 → 6,069–7,954 |
+| Default properties, flat 50000, shim | 222.0 → 285.0 / 217.0 → 284.7 | 213.5–224.6 → 280.4–292.9 | 9,832 → 5,753 / 8,458 → 5,443 | 8,374–10,634 → 4,239–6,126 |
+| Default properties, flat 50000, graphql-js 17 | 67.5 → 66.1 / 69.7 → 67.4 | 67.0–69.8 → 65.6–69.1 | 18,829 → 20,273 / 17,653 → 19,197 | 17,476–20,252 → 18,403–20,391 |
+| Default properties, flat 50000, graphql-jit | 488.4 → 485.9 / 485.9 → 492.5 | 483.0–498.2 → 475.0–495.6 | 5,939 → 6,285 / 5,925 → 6,409 | 5,623–6,374 → 6,002–6,899 |
+| Cold compile, catalog 144x96, gqqql pipeline | 167.1 → 198.9 / 195.7 → 193.9 | 164.5–195.8 → 192.3–199.0 | 10,286 → 5,788 / 6,079 → 6,163 | 5,991–10,714 → 5,708–6,935 |
+| Cold compile, catalog 144x96, graphql-js 17 pipeline | 74.1 → 74.5 / 73.2 → 75.1 | 71.4–74.7 → 72.5–75.2 | 17,107 → 17,581 / 15,573 → 14,688 | 15,272–19,002 → 14,388–17,966 |
+| Cold compile, catalog 144x96, graphql-jit cold compile pipeline | 70.8 → 71.0 / 68.9 → 70.3 | 64.9–71.3 → 69.6–71.0 | 17,079 → 16,953 / 17,532 → 16,917 | 16,874–22,107 → 16,012–18,848 |
+| Cold compile, flat 50000, gqqql pipeline | 55.5 → 54.7 / 50.8 → 52.8 | 50.6–55.8 → 51.6–54.9 | 19,270 → 22,534 / 25,350 → 24,382 | 18,803–26,552 → 20,381–26,573 |
+| Cold compile, flat 50000, graphql-js 17 pipeline | 48.7 → 47.0 / 48.2 → 48.9 | 46.7–49.0 → 46.2–49.1 | 21,419 → 25,562 / 25,355 → 21,469 | 21,053–26,753 → 21,152–27,622 |
+| Cold compile, flat 50000, graphql-jit cold compile pipeline | 134.7 → 136.6 / 133.5 → 136.3 | 130.5–135.6 → 132.9–142.6 | 12,733 → 12,748 / 12,717 → 12,836 | 12,349–14,032 → 10,234–14,344 |
+| Cold compile, wide document 8192, gqqql pipeline | 157.7 → 156.0 / 150.1 → 153.2 | 149.8–158.6 → 150.6–157.3 | 7,228 → 9,769 / 10,260 → 8,478 | 7,214–12,293 → 8,125–12,510 |
+| Cold compile, wide document 8192, graphql-js 17 pipeline | 54.2 → 54.8 / 55.5 → 56.2 | 53.6–56.1 → 54.7–56.3 | 19,623 → 19,407 / 18,658 → 19,315 | 18,654–20,569 → 18,657–19,808 |
+| Cold compile, wide document 8192, graphql-jit cold compile pipeline | 9.1 → 10.0 / 9.6 → 9.6 | 3.4–10.3 → 3.4–10.6 | 109,784 → 94,906 / 100,206 → 110,416 | 93,739–280,876 → 94,863–283,772 |
+
+Use the same packed Mercurius 16.13.0 [driver](../bench/compat/mercurius-bench.mjs)
+for both revisions and the stock JIT comparator. Each worker handles
+the cached wide query with 64 connections, five seconds of warmup and
+a ten-second measurement. The authored response hash matched in
+every arm. The packed latency resolution is one millisecond.
+
+| Packed worker | Requests/s | p99 (ms) |
+|---|---:|---:|
+| Packed shim, pair 1, baseline first | 8,025 → 7,738 | 15 → 16 |
+| Packed shim, pair 2, trial first | 7,941 → 7,784 | 11 → 16 |
+| Packed native diagnostic, pair 1, baseline first | 8,103 → 7,773 | 11 → 16 |
+| Packed native diagnostic, pair 2, trial first | 8,062 → 7,832 | 10 → 16 |
+| Stock Mercurius JIT, run 1 | 9,400 | 13 |
+| Stock Mercurius JIT, run 2 | 9,347 | 13 |
+
+Inspector allocation sampling attributed 165.8 → 114.8 kB per
+native wide operation and 167.8 → 118.1 kB per shim wide operation.
+The candidate's source capture and compact leaf dispatch accounted for
+28.5% and 22.3% of sampled native CPU. The fixed-count GC replay kept
+native promotion near one byte per operation with zero major
+collections on either side. On the shim the same replay promoted
+52.2 → 40.3 kB per operation and had 14 → 12 majors over 18,000
+operations. The allocation saving did not buy native wide
+throughput. The unchanged native GC mode and the CPU shares locate
+the loss in the scheduler and dispatch work. In the all-off leaf
+fragment control, ordinary array completion remained half of sampled
+CPU on both sides, with allocation nearly unchanged at 65.8 → 65.6
+kB per operation. That control also pays for changes to the general
+scheduler without entering the compact route.
+
+The flat 50,000-row warm default-property fixture gained 29.5% and
+36.6% in the two native pairs with a lower p99 in both. Its shim gained
+28.4% and 31.2%. The ordinary flat pipeline includes registered
+callbacks and is a separate control. The mixed wide selection lost
+19.2–21.3% natively without JSON and 12.3–15.2% with JSON. Its
+native JSON p99 exceeded one millisecond in both trial pairs. The
+packed shim lost 3.6% and 2.0%, with p99 16 ms in both trial workers
+against 15 and 11 ms in the respective baselines. The all-off profile
+lost 23.0–25.4% on its warm control, even though its fragment selection
+does not enter compact completion. The all-on counterpart had a
+similar loss. These regressions decide the rejection.
+
+The cold catalog control changes direction between the broad
+sequence and the separate sequence with cold JIT compilation. The
+cold 8,192-field native pipeline ranges overlap in both sequences.
+At the slowest cold compile rates each lap contains few operations,
+so its reported p99 is a coarse order statistic. The packed runs
+and native wide and profile controls suffice to reject the trial.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

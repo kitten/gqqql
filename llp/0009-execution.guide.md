@@ -1896,6 +1896,41 @@ sampled young arrays on native output and the
 [mirrored shim retest](0013-benchmark-harness.guide.md#representative-packed-retest)
 showed a consistent tail penalty for the alternate allocator.
 
+### Compact breadth list completion trial
+
+The trial stores a contiguous run of sources at the list's ordinary
+scope and concrete-type entry in the breadth queue. Each run records
+its list boundary, start index and output array. Successful fields
+write into the output records through their indexes without allocating
+a position or target per row. Eligible plans contain only direct,
+argumentless, single-valued scalar or enum fields with distinct
+response keys and no directives. The trial admits aliases. It leaves
+fragment binding, staged delivery, externally signalled execution,
+abstract arrays and composite sub-selections on the ordinary route.
+
+The compact entry drains in the same wave and field order. It reads the
+live resolver registry at each column and consumes the input iterator
+before leaf dispatch. A custom callback or ordinary queued target
+materializes the live rows. A method or object-valued property resumes
+at the observed row and passes the already-read property to ordinary
+completion. Asynchronous list items enter ordinary settlement. An error
+creates the ordinary indexed path and immediately nulls the same
+boundary, so later columns skip the same dead rows.
+
+The retained trace is the existing breadth trace. Queue storage adds
+no resolver or failure event, and its transitions keep the same ready
+depth, wave ordering, paths, null propagation and mutation sequencing.
+The trace checks cover iterator effects, ordered leaf getters and
+errors, later resolver installation, and method settlement without a
+second getter read. The differential corpus, mutation replay, strict
+kit and TLA+ gates exercise the same observable transitions.
+
+Reject the trial on performance grounds. The
+[mirrored measurements](0013-benchmark-harness.guide.md#compact-breadth-list-completion-trial)
+show the compact entry can help some list shapes, yet the native wide
+and all-off controls have repeatable losses. The shipped interpreter
+keeps ordinary breadth queue entries for all rows.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
