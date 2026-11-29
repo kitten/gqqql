@@ -135,13 +135,13 @@ measured rows in the inventory retain their decisions.
 | Deferred and monomorphic shim schema metadata | Keep direct accessor descriptors for 28.9% faster cold concrete wrapping. Reject lazy abstract maps after a 4.1% warm lookup loss. [LLP 0011 schema-view measurements](0011-graphql-js-shim.guide.md#schema-view-construction). |
 | Development-only warnings and numeric codes | The browser-safe core has no debug-warning or fresh-stack path to compile out. Syntax and execution error messages remain part of the response. The plain-record, stack-on and stack-off controls are [above](#stack-capture-in-native-diagnostics). |
 
-**Kernel-blocked.** Per-type opcode programs for generated or
-closure-built projection and completion, and GraphQL result building
-that relies on the selected kernel's closed-subtree or column schedule,
-wait for the A/B decision. [LLP 0009 Stage 0](0009-execution.guide.md#stage-0-reading-on-completion-order).
-The ordinary completion contract still covers resolver observability,
-cancellation and publication. The post-pass null-write and plan-ordered
-JSON trials are already measured and do not wait on that decision.
+**Parked with the kernel trials.** Per-type opcode programs for generated
+or closure-built projection and completion, and GraphQL result building
+that depends on a kernel's closed-subtree or column schedule, remain
+parked with both designs. The ordinary completion contract covers
+resolver observability, cancellation and publication. The execution
+record includes the post-pass null-write and plan-ordered JSON trials.
+[LLP 0009 kernel comparison](0009-execution.guide.md#closure-kernel-comparison).
 
 ## Measurement rules
 
