@@ -490,7 +490,7 @@ it('keeps wide leaf property reads ordered through a failure and a thenable', as
   expect(reads).toEqual(items.map((_, index) => index));
 });
 
-it('uses an array’s custom iterator and closes it when a required object item is null', () => {
+it('uses a proxied array’s custom iterator without reading its length', () => {
   const schema = schemaFromSDL(parseSchema('type Query { items: [Item!] } type Item { id: ID! }'));
   const items: ({ id: string } | null)[] = [{ id: 'ignored' }];
   const trace: string[] = [];
@@ -505,9 +505,15 @@ it('uses an array’s custom iterator and closes it when a required object item 
     }
     return undefined;
   };
+  const proxied = new Proxy(items, {
+    get(target, key, receiver) {
+      if (key === 'length') throw new Error('Unexpected input length read');
+      return Reflect.get(target, key, receiver);
+    },
+  });
   const resolve = vi.fn(() => 'dispatched');
   expect(execute({
-    schema, document: parse('{ items { id } }'), root: { items }, plainResolvers: { 'Item.id': resolve },
+    schema, document: parse('{ items { id } }'), root: { items: proxied }, plainResolvers: { 'Item.id': resolve },
   })).toEqual({
     data: { items: null },
     errors: [{
