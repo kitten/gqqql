@@ -1015,6 +1015,15 @@ latencies were 18 ms. The selected workers reported 11 and 14 ms.
 Transport throughput and the in-process execution timing measure
 different boundaries.
 
+The isolated in-process shim's lap p99 rose from 687 to 798 µs
+for result-only and 657 to 773 µs with JSON. The packed shim
+follow-up used the same four-worker order, timing windows and
+response hash as the packed native control. Both baseline runs
+measured 6,781 requests/s and 18 ms p99. The selected runs measured
+8,045 and 8,063 requests/s with 8 and 12 ms p99. The packed result
+gained 18.8% at the median. It preserves the in-process observation
+as a boundary-specific caveat.
+
 ### Wide allocation and collection
 
 An instrumented warm native request hit 702 position constructors
