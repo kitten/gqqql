@@ -113,6 +113,21 @@ checks placement before joining adjacent items and accepts distinct
 payload batching. The indexed delivery contract stays as described
 above.
 
+The [seeded delivery comparison](../bench/differential/incremental.test.ts)
+also verifies pending-ID lifetimes, nested groups, terminal errors and
+pruning, source rejection, and return before or during a blocked pull.
+It checks native and shim frame sequences against each other and applies
+the same authored data, error path and completion expectations to the
+GraphQL.js 17.1 oracle where the algorithms agree. The oracle can batch
+adjacent items and begin one pull ahead. Native and shim require a
+consumer read for each stage and report explicit item indices. If a
+deferred non-null failure crosses a shared published parent, gqqql
+completes an already announced sibling stream without pulling from it
+again. The oracle still delivers sibling items in that fixture. The
+mixed-delivery model and its defer and stream checks govern pruning and
+preserve published data here. Correctness decides which work remains
+eligible after the failure.
+
 The SSE encoder queues pulls and encodes the next interruptible payload
 directly into one frame. Return wakes a blocked read and closes its input.
 Multipart retains its boundary generator. The [performance comparison](../docs/support/core-performance-second-pass.md#isolated-sse-encoder)

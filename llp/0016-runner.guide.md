@@ -28,8 +28,8 @@ libraries (LLP 0011).
 - GraphQL over HTTP: GET and POST (HTTP §4.3, §4.4), media types and `Accept`
   negotiation (HTTP §3.1, §4.2, §5.1), and status codes (HTTP §5.4) through
   the `@gqqql/response` helpers. Mutations over GET get 405.
-- A parse cache that uses the source string itself as the `Map` key, so no
-  identity is computed. Validation and plan caches are keyed on the parsed
+- A parse cache keyed by the effective feature profile and exact source
+  text. Validation and plan caches are keyed on the parsed
   `Document` object (`WeakMap`) and the schema (LLP 0005, LLP 0009,
   LLP 0015). Document identity for trusted
   documents stays with LLP 0015.
@@ -387,6 +387,43 @@ Once the write starts, queued operations wait for its settlement and
 can be cancelled in the meantime. Correctness decides the handshake
 boundary. See
 [the paired measurements](../docs/support/performance-continuation.md#websocket-result-writes).
+
+### Protocol differential readings
+
+The [seeded HTTP comparison](../bench/differential/http.test.ts) drives
+the Fetch runner, the native Node adapter and graphql-http 1.23.1 with
+GraphQL.js 17.1. It checks Fetch and Node for identical status, headers
+and body, then checks each observed reference difference independently.
+
+| Boundary | gqqql reading | graphql-http 1.23.1 observations |
+|---|---|---|
+| Accept negotiation | HTTP §4.2 permits a server default for a missing header. The runner defaults to modern JSON, respects quality values and explicit exclusions, and resolves wildcard ties in server preference order under HTTP §5.1. | Defaults to legacy JSON for absent and wildcard ranges, and selects the first supported listed type in the tested weighted and zero-quality cases. |
+| GET optional parameters | HTTP §4.3 treats an empty option as omitted and preserves the literal operation name `null`. | Rejects a request with empty variables, extensions and operation name in the fixture. |
+| Request body encoding | HTTP §3.1 and §4.4 require the UTF-8 JSON encoding. The runner accepts a quoted UTF-8 charset and ignores an unrecognized media parameter. Ill-formed UTF-8 fails before execution. | Rejects the quoted and unrecognized parameters and replaces the fixture's malformed byte with U+FFFD before decoding JSON. |
+| Status and response media | HTTP §5.4 supplies 294 for execution with errors and the runner uses 400 for syntax failures and 422 for other malformed GraphQL parameters or request errors. HTTP §5.1's legacy fallback uses legacy JSON for 2xx and modern JSON for GraphQL error responses with 4xx. | Returns 200 for field errors, root-null execution and variable coercion errors, 400 for several modern request errors, and 200 for legacy document syntax, validation and operation selection errors. |
+| Method handling and transport failures | The runner provides a bodyless HEAD response. HTTP §5.1 requires a Content-Type for a GraphQL body, including on a rejected GET mutation. The runner declares its plain transport failures and GraphQL errors separately. | Rejects HEAD and omits Content-Type on the tested GET mutation with a GraphQL error body. It emits empty bodies for several transport failures. |
+
+These comparisons leave the runner's existing HTTP choices in place.
+Correctness decides prioritization, decoding and response shape. HTTP
+§1 leaves SSE and multipart to the separate transport gates here.
+
+The [seeded WebSocket comparison](../bench/differential/websocket.test.ts)
+drives both adapters with JSON protocol messages. It asserts close codes,
+frame order for each operation, request versus execution errors,
+cancellation and source cleanup. Both adapters can receive a request
+after delivering an acknowledgement while the host write is still
+pending. gqqql delays execution until that write settles.
+
+For failed variable coercion, gqqql sends a terminal `error` with no
+data. graphql-ws 6.4.3 with GraphQL.js 17.1 sends a request-error result
+in `next` followed by `complete`. The protocol permits an `error` before
+execution. A rejected subscription pull also terminates both operations
+after the events already delivered. gqqql masks the thrown message and
+closes the source once, while the reference exposes the message and
+does not call `return` on that failed source. On cancellation the reference
+can call `return` more than once. gqqql keeps its single-cleanup policy in
+[LLP 0009](0009-execution.guide.md#subscription-source-failures).
+The socket stays open after these operation-level errors.
 
 ## Not in scope
 
