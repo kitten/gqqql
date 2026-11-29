@@ -4,12 +4,12 @@ import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError }
 import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
-  EMPTY_VALUES, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
+  EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap, type VariableCoercionPlan,
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { IncrementalDelivery } from './incremental';
-import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverField, type ResolverOptions, type ResolverRegistry,
@@ -49,14 +49,23 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
 }
 
 function checkedPlan<Context>(request: ExecutionRequest<Context>): OperationPlan | RequestError {
-  if (request.document.definitions.some(definition => definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment)) {
+  const { schema, document } = request;
+  const { definitions } = document;
+  if (definitions.length === 1) {
+    const definition = definitions[0];
+    if (definition.kind === Kind.Operation && !request.validate) {
+      const { operationName } = request;
+      if (operationName == null || operationName === definition.name) return planOperation(schema, document, definition);
+    }
+  }
+  if (definitions.some(definition => definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment)) {
     throw requestProblem('A request document may contain only executable definitions.');
   }
   if (request.validate) {
-    const errors = validate(request.schema, request.document, request.validate === true ? undefined : request.validate);
+    const errors = validate(schema, document, request.validate === true ? undefined : request.validate);
     if (errors.length) return requestError(errors);
   }
-  return plan(request.schema, request.document, request.operationName);
+  return plan(schema, document, request.operationName);
 }
 
 function prepareOperation<Context>(
@@ -126,6 +135,12 @@ type PlainRootEntry = <Context>(
 ) => PromiseOrValue<GraphQLResult> | undefined;
 
 const plainRootEntries = new WeakMap<OperationPlan, PlainRootEntry | null>();
+const primitiveRootCoercers = new Map<string, (value: unknown) => unknown>([
+  ['Boolean', builtinPropertyResultCoercers.canonicalBooleanResult],
+  ['ID', builtinPropertyResultCoercers.canonicalIDResult],
+  ['Int', builtinPropertyResultCoercers.canonicalIntResult],
+  ['String', builtinPropertyResultCoercers.canonicalStringResult],
+]);
 
 function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
   if (operation.hasFragmentArguments) return null;
@@ -137,11 +152,13 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
     leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return null;
   const { coordinate, responseKey } = field;
   const coerce = compileLeafResultCoercion(leaf);
+  const builtin = leaf.kind === Kind.ScalarType ? primitiveRootCoercers.get(leaf.name) : undefined;
   const empty = { ok: true, value: EMPTY_VALUES } as const;
   const defaultCoercion: Coercion = {
     canonicalPropertyLeaves: true,
     arguments: () => empty,
     leaf(_type, value) {
+      if (builtin) return builtin(value);
       const result = coerce.coerce(value);
       if (!result.ok) throw result.error;
       return result.value;

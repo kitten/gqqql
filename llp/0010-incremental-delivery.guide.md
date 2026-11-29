@@ -114,6 +114,22 @@ existing identity. The [shim regression](../packages/graphql-js/src/shim.test.ts
 changes an announced ID and path before observing an ancestor failure.
 Correctness determines the publication boundary.
 
+Measure the publication fix alone against `164924e` in two mirrored
+pairs, with three 400 ms laps per worker on Node 22.23.5. Both
+consumers drain their iterators directly. The shim uses parser-owned
+documents. Nested defer keeps three payloads and wide streams keep
+121 payloads in both versions.
+
+| Consumer | Ops/s before → after (range) | p99 µs before → after (range) |
+| --- | ---: | ---: |
+| Nested defer, native | 102,313 (92,607–111,656) → 110,469 (102,817–113,800) | 13.08 (12.00–15.08) → 12.02 (11.63–12.29) |
+| Nested defer, shim | 97,682 (89,271–107,627) → 107,773 (92,833–109,561) | 13.19 (12.29–16.42) → 12.46 (12.04–13.33) |
+| Wide streams, native | 6,461 (5,779–7,648) → 6,841 (6,082–7,181) | 244.63 (209.96–271.92) → 236.02 (231.50–288.00) |
+| Wide streams, shim | 6,310 (5,550–7,316) → 6,563 (5,607–7,177) | 259.21 (212.42–283.75) → 244.10 (207.58–312.83) |
+
+Throughput ranges overlap in all four controls. The shim's
+wide-stream tail improved in one pair and worsened in the other.
+
 The [differential profile fixtures](../bench/differential/profiles.test.ts)
 observe that GraphQL.js 17.1 uses implicit append for the contiguous
 stream items in those fixtures. Its patches omit `subPath`. The native

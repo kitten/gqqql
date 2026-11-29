@@ -98,7 +98,10 @@ function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionSc
 }
 
 export function plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan {
-  const operation = getOperation(document, operationName);
+  return planOperation(schema, document, getOperation(document, operationName));
+}
+
+export function planOperation(schema: Schema, document: ValidationDocument, operation: Operation): OperationPlan {
   let documents = plans.get(schema);
   if (!documents) plans.set(schema, documents = new WeakMap());
   let operations = documents.get(document);

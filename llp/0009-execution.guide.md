@@ -1310,6 +1310,18 @@ catalog 192×1 pipeline measured 1,148 (1,121–1,192) →
 a repeatable gain. Reject the combined admission loop. Performance
 decides which implementation pays for the same guarantees.
 
+For an unvalidated request with exactly one operation definition,
+admission can pass that operation directly to the same identity-keyed
+cache. Read the current definition and check the requested name each
+time. Multiple definitions and explicitly validated requests retain
+the ordinary checks. Bind the existing Boolean, ID, Int and String
+output coercers when building the metadata-free scalar root entry.
+Other scalars, enum values and provided scalar registries retain
+their existing coercion path. Each response starts with its own
+null-prototype data record. Performance determines this narrower
+admission path and binding.
+[Packed and direct measurements](0013-benchmark-harness.guide.md#packed-hello-request-breakdown).
+
 ## V8 feedback in wide execution and serialization
 
 The [V8 probe](0013-benchmark-harness.guide.md#v8-pipeline-diagnostics)

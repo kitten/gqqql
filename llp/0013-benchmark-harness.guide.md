@@ -2690,6 +2690,131 @@ SDL, resolver arrangement and result.
 | nested defers | shim | 48,396 (35,751–50,553) | 16.3 (16.0–16.6) | 32.8 (28.0–86.6) |
 | nested defers | graphql-js 17 | 59,707 (54,832–63,105) | 14.6 (14.4–16.1) | 20.9 (20.3–25.0) |
 
+### Packed hello request breakdown
+
+The starting revision was `164924e`. Use Mercurius 16.13.0 and
+Fastify 5.12.8 on Node 22.23.5, with packed dependencies and the
+same loopback POST as the scoreboard. All timed workers checked
+the same response bytes. The stock JIT worker compiled once.
+
+In 1,000 diagnostic calls through `server.graphql`, each mode parsed
+and validated once. The warm source lookup is Mercurius's LRU hit.
+No variable input was supplied, so Mercurius skipped variable
+validation. It assigned its lifecycle-hook fields to context and
+checked for callbacks, with no user hooks installed. Stock used
+the compiled document entry. The interpreter branch built an
+execution argument record and checked the returned result for
+incremental delivery. Native selected the operation and looked up
+its plan and the cached scalar entry. The packed shim also looked
+up its routing and hook binding and built request-local resolver
+info. Native completed the scalar and built a fresh null-prototype
+data record. Stock JIT had already bound the resolver coordinate
+and response key and built its result directly. The three workers
+used Fastify's usual JSON response path.
+
+| Sampled CPU, µs/request | Stock jit: 1 | Native diagnostic | Packed shim |
+| --- | ---: | ---: | ---: |
+| Mercurius `fastifyGraphQl` inclusive | 0.46 | 1.64 | 1.75 |
+| Lifecycle context assignment, within that stack | 0.11 | 0.45 | 0.33 |
+| Warm native checked plan, within that stack | — | 0.12 | 0.11 |
+| Shim execution adaptation, within that stack | — | — | 0.32 |
+| Fastify serialization inclusive | 0.30 | 0.38 | 0.35 |
+| Incoming secure JSON parse, self | 0.36 | 1.14 | 1.53 |
+| Node `nextTick`, self | 0.16 | 1.61 | 2.05 |
+
+These are sampled attributions, with some child rows included in
+their parents. Inlining changes which frame receives samples.
+The host also spends time in body handling, routing, promise
+continuations and socket writes. TurboFan optimized
+`fastifyGraphQl` in all three workers. The trace recorded no
+bailout in that function or the secure JSON parser during the
+sample. The profile does not establish the cause of each
+difference in the shared host frames.
+
+Two separate in-process `server.graphql` runs per mode measured
+median times of 0.365 µs (0.358–0.377) for stock JIT,
+0.411 µs (0.405–0.415) for native and 0.572 µs (0.493–0.658)
+for the shim. Adding the same `JSON.stringify` gave 0.489 µs
+(0.484–0.496), 0.652 µs (0.647–0.676) and 0.830 µs
+(0.739–0.886), respectively. Compilation was outside timing.
+The native in-process difference with JSON is about 0.16 µs,
+compared with about 2.5 µs of reciprocal throughput in the first
+packed native vs stock JIT screen. The in-process timing excludes
+Fastify and loopback transport.
+
+The host diagnostic replaced execution with a fresh authored result
+while retaining Mercurius's ordinary route and cache. On the packed
+shim installation it reached 60,513 req/s with null-prototype data
+and 62,656 with ordinary data, at p99 2 and 1 ms. The stock
+installation with the same ordinary result reached 71,665 req/s at
+1 ms. The actual stock JIT control varied from 61,805 to 70,083
+req/s across the initial and diagnostic screens. The result-only
+arms are diagnostic limits, with no field dispatch or result
+coercion. They show why a faster GraphQL entry alone cannot be
+credited with recovering the whole host gap. The profiles leave
+the cause of the host variability open.
+
+#### Warm entry and result representation trials
+
+A V8 map probe confirmed that the previous singleton output used
+dictionary properties. Constructing the own response key in an object
+literal and then setting its prototype to null kept fast properties.
+That trial raised native execution plus JSON from 3.33 to 4.71 million
+ops/s and lowered execution alone from 9.14 to 7.86 million.
+Packed shim went from 58,689 to 60,127 req/s while the native
+diagnostic went from 59,521 to 58,492. Setting the prototype
+before writing the key and reusing built-in coercers reached 4.87
+million native ops/s with JSON and 8.52 million without. Its packed
+shim and native diagnostic measured 58,643 and 60,170 req/s.
+All four candidate workers had 2 ms p99. Keep the original record
+construction. The packed screens showed no consistent win from
+changing the record, and pure execution slowed.
+
+The same-cache single-operation admission and plan-bound coercers
+were measured together in two mirrored processes per build, with
+three 330 ms laps per process. Output data still uses the existing
+null-prototype record.
+
+| Warm execution | Ops/s before → after (range) | p99 µs before → after (range) |
+| --- | ---: | ---: |
+| Native | 8,893,257 (8,667,261–8,980,855) → 9,926,440 (9,512,769–9,999,955) | 0.125 → 0.104 (0.084–0.125) |
+| Shim | 4,612,504 (4,536,035–4,660,901) → 4,762,779 (4,558,937–4,920,075) | 0.291 (0.250–0.292) → 0.270 (0.250–0.292) |
+| Native + JSON | 3,205,126 (3,081,646–3,339,054) → 3,444,637 (3,275,662–3,509,519) | 0.416 (0.375–0.417) → 0.375 |
+| Shim + JSON | 2,409,749 (2,368,317–2,445,915) → 2,520,938 (2,476,176–2,559,598) | 0.542 (0.500–0.542) → 0.500 |
+| graphql-jit + JSON | 5,592,350 (5,532,652–5,701,412) → 5,653,439 (5,584,188–5,688,439) | 0.209 (0.208–0.209) → 0.209 (0.208–0.209) |
+
+Native direct pairs were 8.95 → 9.99 and 8.83 → 9.90 million
+ops/s. With JSON they were 3.34 → 3.45 and 3.19 → 3.36 million.
+Shim with JSON went from 2.37 → 2.53 and 2.41 → 2.51 million.
+Wide native and shim rows with JSON measured 9,189 → 9,385 and
+9,953 → 9,970, with overlapping ranges. The cold flat single-row
+control measured 120,090 (113,261–122,484) → 117,291
+(114,244–120,418). Flat 1,000, nested arrays and catalog controls
+also overlapped. The narrowest wall-clock readings are sensitive
+to the timer resolution.
+
+#### Packed confirmation
+
+Use 64 connections with 5 s warmup and 10 s measurement per
+worker. Reverse the worker order in the second pair. The old
+and candidate package sets produced the same response hash.
+
+| Packed hello | Pair 1, req/s before → after | Pair 2, req/s before → after | p99 ms |
+| --- | ---: | ---: | ---: |
+| Shim | 58,643 → 60,461 | 58,247 → 58,506 | 2 in all workers |
+| Native diagnostic | 60,740 → 60,327 | 60,673 → 59,708 | 2 in all workers |
+| Stock jit: 1 control | 63,068 | 70,932 | 1 in both workers |
+
+The packed shim median rose from 58,445 to 59,484 req/s (+1.8%).
+The ranges overlap. Stock still led in both pairs. Two additional
+mirrored native pairs measured 58,783 → 60,871 and 58,980 → 59,620
+req/s, both with 2 ms p99. Across all four native pairs the median
+was 59,827 (58,783–60,740) → 60,018 (59,620–60,871).
+The in-process gain shows that the native entry does less work,
+with a much smaller change visible through the packed HTTP route.
+The stock JIT tail remains one millisecond lower at the driver's
+millisecond precision.
+
 ### Packed Mercurius scoreboard
 
 Separate Mercurius 16.13.0 and Fastify 5.12.8 workers use 64
@@ -2780,12 +2905,12 @@ the wide execution workload.
    isolates editable AST conversion from packet adaptation. Nested
    defer now runs ahead of GraphQL.js, with a remaining gap to native
    concentrated at the editable-document boundary.
-3. **Packed small-query path.** The packed shim's hello median
-   is 58.6k req/s against 71.3k compiled (18% lower) and 60.7k
-   through the native diagnostic. Shim-specific headroom within
-   this route is modest. Most of the current difference remains
-   in the native diagnostic, even though these workloads reuse
-   their parsed and validated documents.
+3. **Packed small-query path.** The [follow-up](#packed-hello-request-breakdown)
+   improves the native entry in-process, with a modest packed
+   shim change and overlapping native HTTP ranges. The stock
+   JIT control still leads through Mercurius. The authored-result
+   diagnostic leaves little of that gap attributable to removable
+   work in the GraphQL executor.
 4. **Mixed parser throughput.** Fragment fan-out is 15.9% behind
    graphql.web in the mixed suite and 1.8% ahead at the median
    when isolated. Catalog 768×1 moves from −9.5% to −1.0%.

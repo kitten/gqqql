@@ -1,6 +1,6 @@
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { parseDocument, parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
 
@@ -142,6 +142,27 @@ it('reads the live plain resolver registry on a prepared root entry', async () =
   expect(replacement).toHaveBeenCalledTimes(1);
   expect(execute({ schema, document, plainResolvers, resolvers: { 'Query.value': () => 4 } }))
     .toEqual({ data: { value: 4 } });
+});
+
+it('checks the current definitions and validation mode before using a cached single-operation plan', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { value: Int }'));
+  const document = { ...parseDocument('query First { value }') };
+  const request = { schema, document, root: { value: 1 } };
+  expect(execute({ ...request, operationName: 'First' })).toEqual({ data: { value: 1 } });
+  expect(execute({ ...request, operationName: 'Second' })).toEqual({ errors: [{ message: 'Unknown operation Second.' }] });
+
+  document.definitions = parseDocument('query Second { alias: value }').definitions;
+  expect(execute(request)).toEqual({ data: { alias: 1 } });
+  expect(execute({ ...request, operationName: 'First' })).toEqual({ errors: [{ message: 'Unknown operation First.' }] });
+
+  document.definitions = parseDocument('query Third { absent }').definitions;
+  expect(execute(request)).toEqual({ data: {} });
+  expect(execute({ ...request, validate: true })).toMatchObject({ errors: [expect.any(Object)] });
+
+  document.definitions = parseDocument('query Third { value } type Extra { value: Int }').definitions;
+  expect(execute({ ...request, operationName: 'First' })).toEqual({
+    errors: [{ message: 'A request document may contain only executable definitions.' }],
+  });
 });
 
 it('keeps variable and scalar coercion on the prepared entry boundary', () => {
