@@ -2357,6 +2357,88 @@ the property name is enough to split the load feedback, but
 the captured-key version also loses on the property-only list
 and brings no repeatable mixed native wide gain. Reject it.
 
+### Object-list storage trials
+
+Use runtime `4359ce4` on Apple M3 Ultra with Node 22.23.5 and
+V8 12.4. Replay baseline, queue buffer, smaller position, smaller
+position, queue buffer, baseline in fresh serial workers. Each
+has three 270 ms mixed laps, three 380 ms isolated shim laps,
+and three 450 ms default-property flat laps. The cold 8,192
+case always builds a fresh document and plan and includes JSON.
+Warm wide result rows exclude JSON. The staged cases drain all
+payloads. See the [storage layouts](0009-execution.guide.md#per-item-breadth-queue-storage).
+
+| Workload | Baseline rate (range) | Queue buffer rate (range) | Smaller position rate (range) |
+|---|---:|---:|---:|
+| Mixed native wide | 14,836 (14,472–14,895) | 14,453 (14,213–14,686) | 14,472 (12,969–14,578) |
+| Mixed native wide with variables | 14,565 (14,329–14,783) | 14,522 (13,617–14,710) | 14,467 (13,965–14,584) |
+| Mixed shim wide | 12,526 (12,294–12,729) | 12,346 (11,213–12,521) | 12,221 (10,859–12,545) |
+| Mixed shim wide with variables | 12,319 (11,562–12,436) | 12,373 (12,049–12,538) | 12,301 (12,259–12,332) |
+| 50,000 default properties | 224 (218–230) | 206 (201–212) | 222 (211–231) |
+| Nested defer, native | 97,146 (94,933–97,754) | 97,381 (91,908–99,833) | 97,075 (90,610–98,626) |
+| Nested defer, parser-owned shim | 95,502 (87,794–102,633) | 103,733 (95,318–104,450) | 101,019 (97,832–103,931) |
+| Object stream, native | 15,272 (12,801–16,158) | 16,107 (15,601–16,378) | 15,855 (15,641–16,185) |
+| Cold 8,192-field pipeline | 150 (144–154) | 153 (147–155) | 151 (148–155) |
+| Isolated shim wide | 19,691 (19,350–20,009) | 19,912 (19,880–20,257) | 20,274 (20,082–20,414) |
+| Isolated shim wide with variables | 19,589 (18,955–19,752) | 19,396 (18,892–19,512) | 19,526 (18,625–19,756) |
+| Warm feature profile 250, all off | 42,883 (41,908–43,474) | 41,674 (40,869–42,342) | 41,054 (40,415–42,219) |
+| Packed shim wide | 7,973 (7,945–8,002) | 7,994 (7,956–8,033) | 8,003 (7,975–8,032) |
+| Packed shim wide with variables | 7,696 (7,694–7,697) | 7,630 (7,615–7,644) | 7,751 (7,732–7,770) |
+
+Rates are operations per second in process and requests per
+second packed. Mercurius 16.13.0 uses 64 connections, 5 seconds
+of warmup and 10 seconds of sampling per worker. The packed
+execution artifacts and response hashes match their arms.
+
+| Shim p99 | Queue buffer pairs, before → trial | Smaller position pairs, before → trial |
+|---|---|---|
+| Isolated wide, µs | 131.8 → 138.5 / 116.9 → 132.1 | 131.8 → 74.7 / 116.9 → 76.7 |
+| Isolated wide with variables, µs | 208.4 → 182.2 / 194.1 → 196.0 | 208.4 → 108.0 / 194.1 → 136.7 |
+| Packed wide, ms | 12 → 13 / 15 → 14 | 12 → 8 / 15 → 13 |
+| Packed wide with variables, ms | 16 → 16 / 16 → 16 | 16 → 15 / 16 → 15 |
+
+The queue buffer lost 2.6% on native wide in both orders.
+Default-property flat lost 10.1% and 4.9%, with separated
+ranges, and the native wide p99 increased 23.5% and 37.7%.
+Reject it. Source-property IC states held, but eliminating the
+target literal did not produce a comparable total allocation
+saving on wide. The larger group buffer still grows and stores
+three cells per item.
+
+Repeat the smaller-position mixed matrix in ABBA order with
+three 360 ms laps and use three 650 ms flat laps. The initial
+two native-wide pairs lost 2.1% and 2.9%. The repeat narrows
+that loss. Cold 8,192, nested defer and the large flat list
+do not show a repeatable penalty.
+
+| Repeat fixture | Baseline → smaller median ops/s (range) | Process medians by pair, before → trial |
+|---|---|---|
+| Mixed native wide | 14,615 (14,250–14,907) → 14,479 (14,256–14,657) | 14,443 → 14,410 / 14,788 → 14,549 |
+| Mixed native wide with variables | 14,744 (13,191–14,873) → 14,522 (14,377–14,679) | 14,730 → 14,447 / 14,758 → 14,595 |
+| Mixed shim wide | 12,485 (12,411–12,522) → 12,421 (11,683–12,692) | 12,485 → 12,295 / 12,484 → 12,511 |
+| 50,000 default properties | 213 (208–218) → 220 (216–222) | 212 → 218 / 217 → 221 |
+| Nested defer, native | 95,010 (90,878–96,812) → 97,334 (96,220–98,963) | 96,245 → 97,589 / 93,234 → 96,376 |
+| Cold 8,192-field pipeline | 154 (150–156) → 152 (149–154) | 155 → 153 / 154 → 151 |
+| Warm feature profile 250, all off | 41,810 (40,106–42,851) → 40,445 (40,070–43,231) | 42,763 → 40,180 / 41,536 → 42,537 |
+
+On warm all-off, the initial pairs were 43,353 → 41,647 and
+42,573 → 40,509 ops/s. Three of four pairs lose 3.9–6.0%.
+The smaller position has a real allocation saving and lower
+packed wide p99 in both pairs. Those gains do not offset the
+repeatable risk on the general native path. Reject both changes.
+
+The fixed-count V8 trace covers 18,000 warm wide operations
+per arm. Native allocation summed between GC events is 164.6,
+164.6 and 159.8 kB/op for baseline, buffer and smaller position.
+Native promotion stays near one byte/op with zero majors.
+The corresponding shim values are 168.2, 171.8 and 162.6
+kB/op. Shim promotion stays near 52 kB/op with 14 majors in
+each arm. The isolated tail improvements do not establish a
+reduction in promotion or major collections. The compiler
+diagnostic and the sample agree that a smaller position saves
+bytes, while replacing the target with more queue cells does
+not reduce the whole wide allocation footprint.
+
 ### Compact breadth list diagnosis
 
 Rebuild the original trial on a local branch against `b543a1b`.

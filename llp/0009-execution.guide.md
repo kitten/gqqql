@@ -2057,6 +2057,66 @@ Ordered results and proxy reads also match past capacity in
 a 24-name aliased document, including a thrown getter beyond
 the admitted slots.
 
+## Per-item breadth queue storage
+
+Compare two independent changes against runtime `4359ce4`.
+The wide query returns 100 users and 500 friends across 101 arrays.
+The fast concrete-array loop normally allocates a position and a
+queued target for each of these 600 rows.
+
+The queue-buffer trial stores position, source, and destination in
+three adjacent cells of the existing breadth work group's array.
+Every queued object and root uses that layout. It adds no buffer,
+cursor, or setup for an individual input list. It keeps the original
+iterator, queue group and visitation order. Batch slots and leaf
+fallback use the same row ranks, and asynchronous work retains its
+own position. Source and destination are captured before any
+subsequent resolver can invalidate the output slot.
+
+The smaller-position trial removes the duplicate storage key
+from every position. Only a streamed-item engine uses a storage
+key distinct from its logical path component. It retains its
+ordinary private `item` envelope and stores the numeric index
+once on the item engine. Path materialization substitutes that
+index at the first relative component only when requested by an
+error, delivery boundary, or resolver view. Path arrays were
+already lazy. The stream publication still reads the same
+envelope and the published paths and patch indexes stay numeric.
+A numeric key on the private result envelope would create a
+holey elements backing store for intermediate indexes. On this
+V8, writing index 512 to a fresh null-prototype object allocated
+a 785-slot backing store. The trial keeps the named slot.
+
+Neither change inspects the input list's length or adds a size
+cutoff. The regression uses a proxy around an array with a custom
+iterator. The length trap throws, while the iterator still stops on
+a required null and runs its cleanup at the same point.
+
+In the wide V8 trace, the queue buffer removes the target
+`CreateObjectLiteral` in `completeObjectArray`. The response
+record and the position still escape. The target is live
+after TurboFan escape analysis in the baseline and absent
+from both optimized queue-buffer graphs. New cell loads are
+monomorphic on wide, and both trials retain the existing
+megamorphic String property read and keyed result stores.
+The smaller-position map's instance size is 72 bytes instead
+of 80 on the measured V8.
+
+| Wide build | Native sampled bytes/op | Shim sampled bytes/op | Native array completion CPU |
+|---|---:|---:|---:|
+| Baseline | 165,914 | 168,081 | 41.9% |
+| Queue buffer | 165,177 | 167,568 | 42.8% |
+| Smaller position | 160,180 | 162,652 | 41.7% |
+
+[LLP 0013](0013-benchmark-harness.guide.md#object-list-storage-trials)
+records the replay and the paired controls. The queue buffer
+loses on native wide and the 50,000-row list. The smaller
+position improves isolated and packed shim tails, but native
+wide has a lower throughput median in all four pairs. Warm
+all-off execution also loses 3.9%, 4.8% and 6.0% in three of
+four pairs. Performance decides both rejections. Keep the
+existing queue records, position slots and staged path handling.
+
 ## Current wide interpreter floor
 
 At runtime revision `fdf5a20` the matched native interpreter is
