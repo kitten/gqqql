@@ -243,6 +243,51 @@ it('reads a default property once and passes metadata to a returned method', () 
   expect(reads).toBe(1);
 });
 
+it('observes a sibling getter updating a plain child before its breadth wave', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row] }
+    type Row { child: Child gate: Int }
+    type Child { value: Int }
+  `));
+  const child = { value: 1 };
+  const rows = [{
+    child,
+    get gate() {
+      child.value = 2;
+      return 3;
+    },
+  }];
+  expect(execute({ schema, document: parse('{ rows { child { value } gate } }'), root: { rows } })).toEqual({
+    data: { rows: [{ child: { value: 2 }, gate: 3 }] },
+  });
+});
+
+it('keeps nested scalar failures in breadth order and suppresses dead rows', () => {
+  const nullable = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row] }
+    type Row { child: Child }
+    type Child { a: Int b: Int }
+  `));
+  const required = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row!] }
+    type Row { child: Child! }
+    type Child { a: Int! b: Int! }
+  `));
+  const document = parse('{ rows { child { a b } } }');
+  const rows = [{ child: { a: 1, b: 'bad' } }, { child: { a: 'bad', b: 2 } }];
+  const first = { path: ['rows', 1, 'child', 'a'], extensions: { coordinate: 'Child.a' } };
+  const second = { path: ['rows', 0, 'child', 'b'], extensions: { coordinate: 'Child.b' } };
+
+  expect(execute({ schema: nullable, document, root: { rows } })).toMatchObject({
+    data: { rows: [{ child: { a: 1, b: null } }, { child: { a: null, b: 2 } }] },
+    errors: [first, second],
+  });
+  expect(execute({ schema: required, document, root: { rows } })).toMatchObject({
+    data: { rows: null },
+    errors: [first],
+  });
+});
+
 it('completes primitive leaf properties in column order alongside deferred values', async () => {
   const schema = schemaFromSDL(parseSchema(`
     scalar Token
@@ -496,6 +541,27 @@ it('keeps wide leaf property reads ordered through a failure and a thenable', as
     errors: [{ message: 'Unreadable ID', path: ['items', 1, 'alias'] }],
   });
   expect(reads).toEqual(items.map((_, index) => index));
+});
+
+it('reads a proxied default field without requesting its descriptor', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID }'));
+  const reads: PropertyKey[] = [];
+  const item = new Proxy({ id: 'stored' }, {
+    get(target, key, receiver) {
+      if (key === 'id') {
+        reads.push(key);
+        return 'observed';
+      }
+      return Reflect.get(target, key, receiver);
+    },
+    getOwnPropertyDescriptor() {
+      throw new Error('Unexpected input descriptor read');
+    },
+  });
+  expect(execute({ schema, document: parse('{ items { id } }'), root: { items: [item] } })).toEqual({
+    data: { items: [{ id: 'observed' }] },
+  });
+  expect(reads).toEqual(['id']);
 });
 
 it('uses a proxied array’s custom iterator without reading its length', () => {

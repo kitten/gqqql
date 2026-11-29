@@ -3717,6 +3717,41 @@ replay and held editable packed wide throughput and p99 within
 in the repeated mixed in-process sweep. Neither trial met the
 keep threshold across the matched executions and tails.
 
+### Depth-first admission cost
+
+The [depth-first admission witnesses](0009-execution.guide.md#depth-first-completion-admission-under-breadth)
+reject the
+trial before an executor change. The diagnostic scanned the existing
+Mercurius wide (600 records and 101 arrays) and flat 50,000 default-property
+inputs on Node 22.23.5 and an M3 Ultra. It reused the selected layout.
+The direct scan reads each selected property. The brand-only scan
+visits the same containers using Node's `util.types.isProxy`. The
+descriptor scan combines that brand check with own data descriptors
+and a stock iterator check. These scans produce no execution result.
+Each value is the median of three serial 500 ms laps and their range.
+
+| Input | Direct scan, µs | Node brand scan, µs | Brand plus selected descriptors, µs |
+| --- | ---: | ---: | ---: |
+| Mercurius wide | 12.92 (11.69–13.29) | 3.63 (3.52–3.86) | 43.09 (41.53–46.69) |
+| Flat 50,000 | 737.89 (678.14–753.35) | 292.60 (282.74–316.25) | 2,666.72 (2,623.06–2,740.63) |
+
+For wide, V8 heap sampling on the isolated selected-descriptor walk
+attributed about 153.4 kB per scan to `getOwnPropertyDescriptor`. The
+guard's named loads for reflection and descriptor values logged
+uninitialized-to-monomorphic transitions. The trace reported no
+deoptimizations in the guard. The profile measures guard allocations
+without any position or target creation, so it cannot establish an
+allocation reduction for a full executor.
+
+Separate unmodified controls used three 260 ms laps at `dcefa21`.
+Warm wide was 11,248 native and 11,570 shim ops/s with p99 111 and
+157 µs. With variables it was 14,575 native and 13,721 shim ops/s
+with p99 108 and 215 µs. Native and parser-owned shim nested defer
+reached 84,014 and 78,733 ops/s. The cold native 8,192-field pipeline
+reached 118 ops/s with p99 9.12 ms. These are baseline controls.
+The correctness witnesses disqualified the scratch admission, so
+there is no before/after execution or packed-p99 result for it.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

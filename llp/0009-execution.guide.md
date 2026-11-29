@@ -2216,6 +2216,50 @@ one long run won, while wide paid for capture and dispatch across
 See [the current scoreboard and measurement boundaries](0013-benchmark-harness.guide.md#current-performance-scoreboard).
 The preceding sections retain each trial's detailed controls.
 
+## Depth-first completion admission under breadth
+
+A default-resolver plan can rule out abstract types and staged
+selections. It cannot identify plain JavaScript inputs or prove a
+child's data stays stable before its breadth wave. ECMAScript
+property-descriptor and prototype reflection can execute proxy traps.
+`Array.isArray` accepts proxies around arrays. Node's
+`util.types.isProxy` provides a diagnostic brand check outside the
+portable executor.
+
+The admission trial used a scratch depth-first walk with the Node
+brand check followed by own data descriptors, then compared its
+behavior with the built breadth executor at `dcefa21`.
+
+| Witness | Breadth executor | Admission trial |
+| --- | --- | --- |
+| Proxy around an own data property | Calls the field's `get` trap | Portable probe calls `getOwnPropertyDescriptor`. Reading its returned value bypasses the field's `get` trap |
+| An own child with `value: 1` and a later same-wave sibling getter that writes `value: 2` | Child completes with 2 | Early inline completion captures 1 even when every field in that child passes the privileged check |
+| Two rows with plain children and invalid `Int` leaves | Error paths end in `rows/1/child/a` then `rows/0/child/b` | Row-major completion encounters `rows/0/child/b` first |
+
+Making the leaves, child and row non-null leaves only the first
+failure after the list becomes null. Sorting emitted errors would
+leave the wrong surviving path. Delaying exceptions would need to
+preserve original failure, suppression and publication points.
+The [breadth regressions](../packages/execution/src/execution.test.ts)
+cover sibling mutation, both scalar nullability cases and proxy
+reads. The custom iterator and scalar registry tests still cover
+their separate observable effects.
+
+Correctness rejects this admission. A successful own-descriptor test
+would establish a property at the time of the check. It would supply
+no guarantee against mutation by an outstanding sibling callback.
+The sibling getter remains ready at a shallower depth than the
+admitted child's reads, so treating that child as an invisible step
+does not refine [BreadthSchedule](../packages/execution/tla/BreadthSchedule.tla)'s
+`AtFrontier` on the witness. The spec's permission to reorder
+independent work does not establish independence here. The error
+example additionally distinguishes the existing scheduler on
+plain inputs. The interpreter and model keep the breadth schedule.
+
+The [admission timings and V8 evidence](0013-benchmark-harness.guide.md#depth-first-admission-cost)
+measure the guard in isolation. No active execution variant qualifies
+for a paired throughput or p99 comparison.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
