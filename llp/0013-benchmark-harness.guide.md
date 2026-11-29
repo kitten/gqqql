@@ -2439,6 +2439,106 @@ diagnostic and the sample agree that a smaller position saves
 bytes, while replacing the target with more queue cells does
 not reduce the whole wide allocation footprint.
 
+### Plan-bound scalar completion trials
+
+Compare runtime `036aebc` with [plan binding and generic direct
+coercion](0009-execution.guide.md#plan-bound-property-serializers)
+on Apple M3 Ultra and Node 22.23.5. The first replay uses serial
+baseline, bound built-ins, combined, combined, bound built-ins,
+baseline workers. Each worker has three 270 ms mixed laps, three
+380 ms isolated shim laps, and three 450 ms default-property flat
+laps. Cold 8,192 charges fresh parse, validation, planning and
+execution with JSON. Wide warm rates below omit JSON. Nested
+defer and object stream drain all payloads.
+
+| Workload | Baseline rate (range) | Bound built-ins (range) | Combined (range) |
+|---|---:|---:|---:|
+| Mixed native wide | 14,383 (13,695–14,517) | 14,323 (14,203–14,475) | 14,465 (13,928–14,740) |
+| Mixed native wide with variables | 14,072 (13,471–14,255) | 14,312 (12,670–14,387) | 14,409 (13,597–14,557) |
+| Mixed shim wide | 12,209 (11,879–12,441) | 12,323 (12,199–12,456) | 12,394 (12,135–12,687) |
+| Mixed shim wide with variables | 12,071 (11,953–12,249) | 12,187 (11,124–12,368) | 12,335 (12,068–12,486) |
+| 50,000 default properties | 212 (202–224) | 216 (211–219) | 224 (214–225) |
+| Nested defer, native | 95,972 (94,525–97,335) | 95,694 (93,820–96,817) | 93,977 (92,391–95,642) |
+| Nested defer, parser-owned shim | 102,455 (101,520–103,806) | 100,327 (99,726–101,586) | 101,433 (98,849–102,293) |
+| Object stream, native | 15,458 (15,235–15,848) | 15,654 (15,208–15,790) | 15,368 (14,736–15,886) |
+| Cold 8,192-field pipeline | 148 (147–152) | 150 (145–151) | 148 (141–153) |
+| Isolated shim wide | 19,540 (19,039–20,208) | 19,770 (19,654–20,080) | 19,863 (19,309–20,294) |
+| Isolated shim wide with variables | 19,473 (18,768–19,881) | 19,659 (19,310–20,053) | 19,203 (18,770–19,405) |
+| Custom scalar registry | 6,776 (6,724–6,850) | 6,735 (6,462–6,834) | 8,075 (7,692–8,166) |
+| Built-ins and enum | 10,775 (10,704–11,096) | 10,606 (10,207–10,911) | 11,986 (11,904–12,034) |
+| Float column | 20,662 (19,955–21,565) | 20,884 (20,642–21,298) | 22,807 (22,291–23,106) |
+
+Packed Mercurius 16.13.0 uses the same worker sequence, 64
+connections, a five-second warmup and ten seconds of sampling.
+Artifacts and authored response hashes match their arms. Packed
+rates are requests per second; in-process rates are operations
+per second. Isolated p99 is in microseconds and packed p99 uses
+the load tool's millisecond resolution.
+
+| Shim control | Bound built-ins pairs, baseline → trial | Combined pairs, baseline → trial |
+|---|---|---|
+| Isolated wide p99, µs | 126.1 → 118.1 / 128.2 → 121.0 | 126.1 → 123.5 / 128.2 → 117.3 |
+| Isolated variables p99, µs | 191.8 → 190.2 / 199.1 → 200.3 | 191.8 → 192.1 / 199.1 → 202.5 |
+| Packed wide req/s | 7,963 → 8,005 / 8,039 → 7,979 | 7,963 → 8,019 / 8,039 → 8,022 |
+| Packed wide p99, ms | 8 → 8 / 8 → 8 | 8 → 11 / 8 → 15 |
+| Packed variables req/s | 7,691 → 7,676 / 7,660 → 7,700 | 7,691 → 7,719 / 7,660 → 7,729 |
+| Packed variables p99, ms | 16 → 16 / 16 → 16 | 16 → 16 / 16 → 16 |
+
+Plan binding alone has no consistent gain on native wide or
+wide with variables. The two parser-owned nested-defer shim
+rates fall 1.4% and 3.2%. The combined version gains 18.9% and
+19.2% on registry-backed wide columns, yet packed wide p99
+rises in both orders. Reject those two versions. The Float
+gains come from the generic path with the same Float validator.
+
+#### Generic column binding alone
+
+Restore the existing built-in dispatch and remove the plan-side
+weak table. Retain lazy generic column binding. Repeat the same
+matrix in serial ABBA order with fresh baselines and matching
+artifacts. Report rate ranges and both worker pairs.
+
+| Workload | Baseline → generic median rate (range) | Worker medians by pair, before → trial |
+|---|---|---|
+| Mixed native wide | 14,117 (13,047–14,693) → 14,138 (13,705–14,636) | 14,249 → 14,045 / 13,985 → 14,214 |
+| Mixed native wide with variables | 14,296 (13,865–14,625) → 14,339 (13,224–14,600) | 14,594 → 13,882 / 14,261 → 14,407 |
+| Mixed shim wide | 12,329 (11,200–12,547) → 12,297 (12,157–12,560) | 12,382 → 12,327 / 12,276 → 12,240 |
+| Mixed shim wide with variables | 12,412 (11,877–12,629) → 12,321 (12,243–12,504) | 12,561 → 12,475 / 12,177 → 12,283 |
+| 50,000 default properties | 208 (205–221) → 222 (216–226) | 216 → 226 / 207 → 218 |
+| Nested defer, native | 96,195 (94,221–96,865) → 97,005 (94,273–97,631) | 96,038 → 97,427 / 96,773 → 95,669 |
+| Nested defer, parser-owned shim | 101,720 (94,265–103,196) → 102,370 (102,088–104,215) | 101,278 → 102,145 / 102,234 → 102,452 |
+| Cold 8,192-field pipeline | 148 (146–150) → 147 (144–151) | 147 → 147 / 148 → 148 |
+| Isolated shim wide | 19,725 (19,007–20,480) → 19,771 (17,892–19,976) | 19,523 → 19,913 / 20,374 → 18,483 |
+| Isolated shim wide with variables | 19,252 (18,826–19,428) → 19,576 (19,269–20,037) | 19,284 → 19,288 / 19,220 → 20,000 |
+| Custom scalar registry | 6,762 (6,601–6,828) → 7,998 (7,490–8,123) | 6,771 → 8,063 / 6,758 → 7,875 |
+| Built-ins and enum | 10,906 (10,857–11,024) → 11,811 (11,322–12,035) | 11,015 → 11,970 / 10,867 → 11,334 |
+| Float column | 20,767 (20,583–21,046) → 22,295 (21,454–22,873) | 20,970 → 22,838 / 20,756 → 21,630 |
+| Packed wide | 8,053 (8,030–8,077) → 7,931 (7,925–7,936) | 8,077 → 7,936 / 8,030 → 7,925 |
+| Packed wide with variables | 7,675 (7,675–7,676) → 7,712 (7,686–7,739) | 7,675 → 7,739 / 7,676 → 7,686 |
+
+Isolated shim wide p99 moved 113.9 → 135.7 and
+111.5 → 104.7 µs. Variables moved 188.2 → 196.3 and
+192.5 → 198.8 µs. Packed wide p99 moved 11 → 13 and
+13 → 12 ms, and packed variables p99 stayed at 16 ms.
+
+Repeat the isolated and packed wide controls in fresh serial
+ABBA workers. Use 520 ms in-process laps and the same packed
+warmup, load and measurement windows.
+
+| Shim repeat | Baseline → trial rate range | Rate by pair, before → trial | p99 by pair, before → trial |
+|---|---|---|---|
+| Isolated wide | 20,101 (19,219–20,292) → 19,712 (19,013–20,271) | 20,000 → 19,547 / 20,154 → 20,080 | 113.5 → 115.6 / 113.0 → 126.0 µs |
+| Isolated wide with JSON | 11,301 (11,198–11,357) → 11,023 (10,931–11,251) | 11,263 → 10,993 / 11,327 → 11,032 | 195.5 → 186.4 / 196.4 → 183.7 µs |
+| Isolated variables | 19,586 (19,116–19,664) → 19,302 (18,666–19,406) | 19,566 → 19,142 / 19,607 → 19,405 | 185.2 → 190.3 / 197.1 → 178.5 µs |
+| Isolated variables with JSON | 11,136 (10,993–11,225) → 11,070 (11,000–11,182) | 11,181 → 11,017 / 11,085 → 11,159 | 237.6 → 241.5 / 249.6 → 235.3 µs |
+| Packed wide | 8,010 (7,994–8,026) → 8,018 (8,012–8,025) | 8,026 → 8,012 / 7,994 → 8,025 | 11 → 9 / 15 → 14 ms |
+
+Generic-only binding improves the registry workload by 19.1%
+and 16.5%. The packed wide tail loss does not repeat. The
+isolated wide JSON throughput loss does repeat at 2.4% and 2.6%,
+and the result-only isolated wide tail increases in both repeat
+pairs. Reject the generic-only version on the matched set.
+
 ### Compact breadth list diagnosis
 
 Rebuild the original trial on a local branch against `b543a1b`.

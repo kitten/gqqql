@@ -2117,6 +2117,69 @@ all-off execution also loses 3.9%, 4.8% and 6.0% in three of
 four pairs. Performance decides both rejections. Keep the
 existing queue records, position slots and staged path handling.
 
+## Plan-bound property serializers
+
+The retained ID, String, Int and Boolean columns already select
+their scalar loop once per field dispatch. TurboFan inlines all
+four validators into their respective loops on the matched native
+wide query. Their per-row work includes the original property
+read, validity and liveness checks, and response store. They do
+not do a per-row coercion-cache lookup. The generic column does
+that lookup through the request coercion helper.
+
+The first trial binds one of the existing serializer identities
+when a nested concrete scalar field is planned. A private weak
+table uses its schema definition as the key, so aliases and
+merged plans share the binding without changing resolver metadata.
+Ordinary root plans skip registration because they cannot enter
+a wide property column. Column dispatch reads the binding and
+enters the existing scalar-specific loop. Scalar registry and
+feature admission, the direct String and ID checks, and Float
+behaviour remain as before. The trial allocates no field closures.
+
+The second trial also takes the existing registry-specific
+coercion plan out of the generic per-row cache lookup. It keeps
+binding lazy until the first primitive value after the property
+read and liveness check. The generic loop calls that plan and
+writes the result directly. It retains the compiled plan's enum
+validation, scalar hook receiver, live method read, error shape
+and registry isolation. A null, failed read, or returned method
+does not cause an early registry lookup.
+
+All three wide traces inline the four canonical validators.
+Their observed source and destination IC states agree, including
+the baseline String loop's megamorphic name read and the existing
+keyed result stores. Wide samples put baseline ID, String and
+leaf-dispatch frames at 16.5%, 15.6% and 5.3% of native CPU.
+The shares include inline code. The sampled allocation is
+165.9, 165.2 and 165.9 kB/op on native wide for baseline, binding
+and binding with generic direct coercion. Shim samples are
+167.9, 168.5 and 167.9 kB/op respectively.
+
+The generic-only repeat keeps the normal drive into the four
+specialized loops. On the custom and enum mix, the generic
+loop's bound one-argument serializer call has `Call GENERIC`
+feedback with the megamorphic sentinel in both direct-coercion
+versions. The baseline call into its coercion wrapper is
+monomorphic in that loop. The specialized built-in sites still
+inline their fixed validators. Registry workload allocation
+is approximately 481 kB/op in all arms. Binding removes cache
+work while retaining the compiled serializers' result records.
+
+The getter probe matches all 24 ordered observations, including
+the lazy registry lookup after a null and a later primitive,
+the hook receiver and replacement method, single-read method
+fallback, and aliased error paths.
+
+The [matched timings](0013-benchmark-harness.guide.md#plan-bound-scalar-completion-trials)
+reject plan binding alone after overlapping wide results and
+a nested-defer shim loss. Generic direct coercion wins 16.5–19.2%
+on the registry fixture. The combined version fails packed wide
+p99 in both pairs, and the generic-only version loses isolated
+wide JSON throughput in both repeat pairs. Performance decides
+all three rejections. Keep the existing column selectors,
+coercion cache and generic dispatch.
+
 ## Current wide interpreter floor
 
 At runtime revision `fdf5a20` the matched native interpreter is
