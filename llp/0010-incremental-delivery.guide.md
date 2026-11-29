@@ -114,6 +114,16 @@ existing identity. The [shim regression](../packages/graphql-js/src/shim.test.ts
 changes an announced ID and path before observing an ancestor failure.
 Correctness determines the publication boundary.
 
+The scheduler scans announcements when a stage registers new work or a
+failure invalidates a published path. Each stage drains and detaches its
+engine before publishing, so another stage invalidates existing work by
+path. An ordinary patch for an announced stream needs neither a ledger
+scan nor a pending array. When a scan is needed it still prunes and
+announces in ledger order. This preserves the publication and cancel
+transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
+[LLP 0013](0013-benchmark-harness.guide.md#modern-incremental-payload-costs)
+records per-payload costs and the comparison.
+
 Measure the publication fix alone against `164924e` in two mirrored
 pairs, with three 400 ms laps per worker on Node 22.23.5. Both
 consumers drain their iterators directly. The shim uses parser-owned

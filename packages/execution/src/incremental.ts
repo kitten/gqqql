@@ -85,6 +85,7 @@ export class IncrementalDelivery<Context> {
   private readonly sources = new Set<ListCursor>();
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
+  private announcementsPending = false;
   private closed = false;
 
   constructor(
@@ -214,6 +215,7 @@ export class IncrementalDelivery<Context> {
     advance: Work['advance'], cursor?: ListCursor): void {
     const id = String(this.nextId++);
     this.work.set(id, { id, path, label, alive, advance, cursor, announced: false });
+    this.announcementsPending = true;
   }
 
   private remove(id: string, work: Work): void {
@@ -221,8 +223,10 @@ export class IncrementalDelivery<Context> {
     if (work.cursor) this.release(work.cursor);
   }
 
-  private changes(completed: CompletedResult[], invalidate?: ResponsePath): PendingResult[] {
-    const pending: PendingResult[] = [];
+  private changes(completed: CompletedResult[], invalidate?: ResponsePath): PendingResult[] | undefined {
+    if (!this.announcementsPending && !invalidate) return;
+    this.announcementsPending = false;
+    let pending: PendingResult[] | undefined;
     for (const [id, work] of this.work) {
       if (!work.alive() || (invalidate && byPath(invalidate, work.path))) {
         this.remove(id, work);
@@ -230,7 +234,7 @@ export class IncrementalDelivery<Context> {
       } else if (!work.announced) {
         work.announced = true;
         const { path, label } = work;
-        pending.push({ id, path: path.slice(), ...(label !== undefined && { label }) });
+        (pending ??= []).push({ id, path: path.slice(), ...(label !== undefined && { label }) });
       }
     }
     return pending;
@@ -239,7 +243,7 @@ export class IncrementalDelivery<Context> {
   private finishInitial(result: ExecutionResult): GraphQLResult | AsyncIterableIterator<IncrementalPayload> {
     this.discardDeadSources();
     const pending = this.changes([]);
-    if (!pending.length || this.closed) {
+    if (!pending || this.closed) {
       this.close();
       return result;
     }
@@ -273,7 +277,7 @@ export class IncrementalDelivery<Context> {
         done: false,
         value: {
           hasNext,
-          ...(pending.length && { pending }),
+          ...(pending && { pending }),
           ...(outcome.patch && { incremental: [outcome.patch] }),
           ...(completed.length && { completed }),
         },

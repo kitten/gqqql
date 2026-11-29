@@ -6132,8 +6132,8 @@ Revision `b787562`, Node 22.23.5 on Apple M3 Ultra. This baseline
 precedes the incremental delivery changes. Each arm uses a fresh
 worker, validated result hashes, and both serial orders. The
 standing shim runs and supplemental native and JIT pairs ran
-serially. Direct rates are operations/s over six 330 ms laps
-after 500 ms warmup per worker. The HTTP cells report requests/s
+serially. Direct rates are operations/s over three 330 ms laps
+per worker and six laps per pair of orders, after 500 ms warmup. The HTTP cells report requests/s
 with observed worker ranges and p99 ranges in milliseconds.
 Workers used two seconds of warmup and four measured seconds,
 with 64 connections for hello, wide and variables and four for
@@ -6206,6 +6206,144 @@ and does not isolate a runtime regression.
 | Flat 50,000 callbacks | 30,555 (29,026–32,208) |
 | Tree in list 24×512 | 2,727 (2,688–2,750) |
 | Custom scalar 10,000 | 35,179 (34,856–35,266) |
+
+### Modern incremental payload costs
+
+The six [staged workloads](../bench/incremental-workloads.ts) were replayed
+on the post-run-132 baseline with prepared documents and schemas. Native
+used ESM, and the parser-owned shim used CJS. Each worker ran three
+300 ms laps, with two serial orders and fresh processes. The direct
+measurements exclude JSON and transport. Initial time ends at the first
+result. Subsequent time divides the remaining drain, including the final
+iterator read, by the number of later payloads. The two gqqql consumers
+matched complete payload hashes. GraphQL.js 17.1 matched the reassembled
+data hashes with its own grouping.
+
+The encoding columns replay the already published native frames. JSON
+includes the response paths and IDs. The labeled control adds a synthetic
+label to each pending entry. The UTF-8 column also encodes the JSON.
+SSE and multipart include their framing and encoder pulls.
+
+| Workload | Payloads / patches / announcements / completions / path segments | Native initial / subsequent µs | Shim initial / subsequent µs | Native JSON / labeled JSON / UTF-8 µs | Native SSE / multipart µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nested defer | 3 / 2 / 2 / 2 / 2 | 2.37 / 3.73 | 2.89 / 4.01 | 0.871 / 0.943 / 1.090 | 2.26 / 2.46 |
+| Overlapping defer | 1 / 0 / 0 / 0 / 0 | 5.60 / — | 6.15 / — | 0.312 / 0.314 / 0.459 | 2.79 / 3.01 |
+| Wide streams | 121 / 96 / 24 / 24 / 168 | 14.00 / 1.27 | 14.23 / 1.30 | 0.218 / 0.222 / 0.379 | 0.87 / 1.00 |
+| Sync stream | 129 / 127 / 1 / 1 / 129 | 3.28 / 0.79 | 3.70 / 0.84 | 0.195 / 0.198 / 0.355 | 0.86 / 0.96 |
+| Object stream with defer | 49 / 47 / 25 / 25 / 97 | 4.05 / 1.19 | 4.77 / 1.24 | 0.476 / 0.507 / 0.661 | 1.23 / 1.32 |
+| Async stream | 129 / 127 / 1 / 1 / 129 | 4.37 / 0.94 | 5.03 / 1.00 | 0.195 / 0.202 / 0.362 | 0.88 / 0.98 |
+
+GraphQL.js 17.1 emitted two payloads for nested defer, overlapping
+defer and wide streams, three for sync and object streams, and 66
+for the async stream. Its respective later-payload times were
+12.70, 7.00, 106.78, 23.56, 31.94 and 3.00 µs. The wide-stream
+second payload carries 24 stream patches. gqqql publishes one
+item per patch and schedules pulls on demand, so per-operation and
+per-payload ratios describe different amounts of work.
+
+Separate 1.8-second inspector profiles sampled the direct drain. For
+nested defer, normal close spent 21.4% of native self samples in
+`DOMException` construction (21.0% for the shim). Leaf-list completion
+accounted for 12.5% and merging and collecting fields for another 14.3%
+native. Overlapping defer completed inline and spent 71.1% of native
+samples and 68.2% of shim samples constructing the normal close reason.
+The close preserves resolver-visible signal identity, state and reason.
+
+On wide streams, the next-payload function, including the inlined scan
+of live work, took 42.9% of native and 40.3% of shim self samples.
+Advancing the stream took a further 6.3% and 5.9%. For a single sync
+stream those shares were 15.8% and 15.4% for next-payload and 10.7% and
+11.1% for advance. Engine construction took about 6% for both engines.
+The object stream schedules additional deferred work and therefore
+publishes 25 announcements. Next-payload accounted for 11.8% of native
+and 11.2% of shim samples. For the async stream, the source generator
+took 6.2% and 5.9%, on top of 13.6% and 13.1% in next-payload. Its
+later frames took about 0.15–0.16 µs more than the matching sync frames.
+Formatting labels and paths and encoding JSON cost separately from
+these execution samples.
+
+#### Skip scans between announcements and invalidations
+
+The [scheduler](0010-incremental-delivery.guide.md#execution-and-validation-decisions)
+now checks for new work or explicit path invalidation before scanning the
+ledger. It
+allocates a pending array only when it publishes an announcement. There
+are still 121 wide stream payloads and byte-identical results in both
+arms. The measurements below are a separate, serial mirrored screen
+with three 300 ms laps per fresh worker.
+
+| Workload | Native before → after ops/s (ranges) | Shim before → after ops/s (ranges) | Native subsequent µs | Shim subsequent µs |
+| --- | ---: | ---: | ---: | ---: |
+| Nested defer | 101,957 (101,339–103,165) → 101,933 (100,440–104,354) | 94,657 (93,651–95,862) → 96,233 (95,609–97,944) | 3.70 → 3.72 | 3.88 → 3.73 |
+| Overlapping defer | 186,217 (184,278–189,782) → 186,948 (182,227–188,137) | 175,628 (174,041–177,200) → 172,831 (171,145–175,659) | — | — |
+| Wide streams | 6,431 (6,348–6,670) → 9,649 (9,394–9,917) | 6,166 (6,030–6,249) → 9,332 (9,045–9,373) | 1.19 → 0.76 | 1.23 → 0.78 |
+| Sync stream | 10,038 (9,756–10,339) → 10,602 (10,468–10,960) | 9,564 (9,365–9,754) → 9,826 (9,595–10,145) | 0.75 → 0.71 | 0.79 → 0.77 |
+| Object stream with defer | 16,627 (16,012–17,361) → 17,773 (16,704–18,905) | 15,128 (15,047–15,556) → 15,350 (15,109–15,614) | 1.17 → 1.09 | 1.28 → 1.26 |
+| Async stream | 7,759 (7,579–7,935) → 7,982 (7,792–8,063) | 7,493 (7,080–7,888) → 7,374 (7,159–7,519) | 0.97 → 0.94 | 1.00 → 1.01 |
+
+The short async shim screen gave overlapping ranges. In the longer
+four-lap, 550 ms repeat the scan change improved async stream by 4.6% and
+5.2% in the two shim orders and 11.7% and 4.4% in native. Overlapping
+defer moved +0.2% and −1.0% in the shim and +1.6% and −2.7% in native,
+with no repeatable loss. The larger alternative also specialized the
+construction of a single stream patch. It took wide native to 10,044
+ops/s (9,847–10,250), but it put overlapping defer shim throughput at
+172,196 (169,449–172,641) against 175,628 (174,041–177,200). The
+longer overlapping-defer repeat remained −1.9% and −1.5%, and the
+async shim improvement moved from +5.3% in one order to +0.4% in
+the other. The smaller scan change is retained.
+
+In the follow-up wide-stream profile, next-payload self share fell
+from 42.9% to 15.2% in native and 40.3% to 15.0% in the shim.
+
+#### Native execution controls
+
+The 78-fixture native parse, validate and execute sweep compared only
+the baseline and revised execution bundles. Each fixture ran in fresh
+processes in both orders, with 360 ms warmup and four 180 ms laps per
+worker. Staged cases drained every payload. All 78 response hashes
+matched across builds.
+
+| Staged fixture | Baseline ops/s (range) | Scan change ops/s (range) | Paired median changes |
+| --- | ---: | ---: | ---: |
+| Nested defer | 40,918 (37,008–43,763) | 41,386 (37,124–44,304) | +1.3%, +2.2% |
+| Overlapping defer | 52,776 (51,985–56,608) | 53,453 (50,931–59,676) | −0.5%, +2.0% |
+| Wide streams | 5,638 (5,391–5,857) | 8,359 (7,773–8,442) | +46.7%, +48.5% |
+| Sync stream | 8,508 (7,877–8,676) | 8,571 (7,962–8,786) | +2.0%, −0.6% |
+| Object stream with defer | 12,737 (12,441–13,083) | 12,947 (12,791–13,286) | +2.0%, +0.8% |
+| Async stream | 7,197 (6,568–7,277) | 7,390 (6,766–7,563) | +4.0%, +2.0% |
+
+Catalog 768×1 and the multi-root control triggered retests after both
+short-worker medians fell by more than 2%. With 750 ms warmup and
+five 375 ms laps per worker, catalog moved from 268.7 ops/s
+(265.5–271.3) to 272.5 (266.5–279.5), up 2.5% and 0.2% in the
+two orders. Multi-root moved from 52,590 (51,738–54,106) to
+52,735 (51,392–54,750), up 0.7% and down 1.0%. Neither slowdown
+reproduced.
+
+#### Legacy multipart assessment
+
+The native runner's existing multipart response carries modern payloads.
+Stock Mercurius selects GraphQL.js 17.1's legacy incremental executor.
+In a direct nested-defer spot comparison, both GraphQL.js modes
+published two payloads and reconstructed identical data. Legacy
+measured 54,898 ops/s (54,359–55,819), with 5.78 µs to initial and
+12.24 µs per later frame. Modern measured 53,441 ops/s, with 6.02 µs
+initial and 12.70 µs per later frame. Replaying the captured frames
+through the multipart encoder cost 2.945 µs per legacy frame and
+2.974 µs per modern frame. For the larger async stream, legacy put
+192 path segments on the wire against two in the modern mode, raising
+JSON time from 0.171 to 0.218 µs per frame.
+
+The [packed nested-defer measurements](#post-run-132-baseline) compare
+the existing native modern route with stock Mercurius's legacy route.
+They include different host paths and payload grouping. The direct
+comparison leaves no large encoding cost to remove. If a consumer
+needs the old route, the compatibility entry would be named
+`legacyExecuteIncrementally` in the shim. It would translate modern
+pending IDs and relative patch paths to the legacy absolute paths
+while preserving cancellation and publication order. No new API is
+needed for the current native runner.
 
 ### Isolated compact native resolver view sweep
 
