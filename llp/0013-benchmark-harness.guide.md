@@ -4493,6 +4493,190 @@ with the correctness-rejected journals kept to in-process probes.
 The existing foundation remains local. No candidate meets the
 correctness and native-performance criteria together.
 
+### Native end-to-end gate for the retained foundation
+
+This comparison builds `2ea55d9` and `6a94d47` from their own
+detached checkouts and frozen installs. The latter uses the
+retained runtime from `3bbe5be`. It ran on Node 22.23.5 on
+Apple M3 Ultra. The timed work is native parse, validate,
+execute and return the result. Schema and resolver setup stay
+outside the timed windows. Async fixtures await execution. The
+six native staged controls drain their payloads in process. JSON
+and response hashes are used for the preflight only. All 78 cases
+matched between builds. Shim and Mercurius transport measurements
+are outside this gate.
+
+The sweep includes every shape in the ordinary execution matrix,
+the standard and scaled pipelines, the dedicated asynchronous
+pipelines, selected batch controls, the wide and argument
+workloads, a custom scalar control, and matched default reads
+at six flat sizes and on the deep tree in a list. A fresh Node
+process runs each build and fixture. Each fixture runs baseline,
+foundation, foundation, baseline, serially. Three hundred sixty
+milliseconds of warmup precede four laps of at least 180 ms.
+The table shows each build's eight-lap median and min–max. Paired
+changes use the process medians in the two orders.
+
+| Native fixture | Baseline ops/s (range) | Foundation ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| flat 1 | 116,317 (95,248–130,024) | 115,072 (89,761–128,126) | +0.3%, -2.8% |
+| flat 10 | 97,778 (94,598–99,311) | 98,633 (86,611–99,613) | -1.2%, +1.5% |
+| flat 100 | 27,041 (26,498–27,565) | 27,054 (26,238–27,340) | +0.1%, +0.2% |
+| flat 1000 | 3,241 (3,176–3,304) | 3,252 (3,090–3,284) | +0.9%, -0.4% |
+| flat 10000 | 333.5 (323.5–339.0) | 336.0 (325.9–340.2) | -2.0%, +3.2% |
+| tree in list 1x10 | 121,061 (112,558–126,425) | 121,570 (109,280–126,788) | +1.1%, +0.4% |
+| tree in list 1x100 | 41,190 (39,864–41,883) | 40,438 (35,914–41,441) | -3.7%, +0.3% |
+| tree in list 6x10 | 30,887 (30,604–32,060) | 30,359 (29,623–31,610) | -2.5%, -1.7% |
+| tree in list 6x100 | 5,371 (5,316–5,498) | 5,452 (5,292–5,572) | +1.2%, +0.9% |
+| tree in list 18x10 | 11,087 (10,663–11,318) | 10,961 (10,676–11,400) | -1.6%, -1.2% |
+| tree in list 18x100 | 1,771 (1,704–1,824) | 1,778 (1,758–1,808) | -1.0%, +1.7% |
+| lazy list 1000 | 3,721 (3,579–3,769) | 3,710 (3,518–3,855) | +1.7%, -1.1% |
+| deep narrow 1 | 151,426 (72,476–165,990) | 162,202 (146,369–163,981) | -1.0%, +27.2% |
+| deep narrow 2 | 117,876 (110,394–121,810) | 115,658 (109,163–120,577) | -4.2%, +0.0% |
+| deep narrow 3 | 93,254 (88,855–96,460) | 93,529 (84,143–96,811) | +0.1%, +2.8% |
+| deep narrow 4 | 79,147 (74,969–82,345) | 77,190 (73,504–79,092) | -2.4%, -2.6% |
+| deep narrow 5 | 65,691 (50,812–69,348) | 65,465 (40,675–68,938) | -1.0%, -5.3% |
+| deep narrow 6 | 54,044 (44,887–56,141) | 52,926 (41,214–56,042) | -1.4%, -2.2% |
+| deep narrow 7 | 53,884 (52,590–54,915) | 52,614 (46,076–53,777) | -2.5%, -2.0% |
+| deep narrow 8 | 48,755 (47,798–49,472) | 48,661 (45,043–49,360) | -1.3%, +0.1% |
+| deep narrow 9 | 43,757 (43,160–44,292) | 43,794 (39,094–44,238) | +1.1%, -4.0% |
+| deep narrow 10 | 40,462 (38,724–40,853) | 40,005 (37,234–40,363) | -2.1%, -1.6% |
+| deep narrow 11 | 36,581 (35,546–37,644) | 36,517 (33,588–37,188) | -0.4%, -1.7% |
+| deep narrow 12 | 34,481 (32,932–34,905) | 34,163 (32,649–35,155) | -0.9%, -1.5% |
+| deep narrow 13 | 32,727 (31,923–33,325) | 32,665 (29,540–33,113) | +0.6%, -4.9% |
+| deep narrow 14 | 30,237 (29,739–30,753) | 30,269 (29,072–30,832) | +0.5%, -1.2% |
+| deep narrow 15 | 26,148 (24,854–26,788) | 28,679 (24,982–29,277) | +13.7%, +6.0% |
+| deep narrow 16 | 26,526 (21,931–27,719) | 26,044 (22,308–27,078) | -1.0%, -4.2% |
+| deep narrow 17 | 25,952 (25,388–26,399) | 25,569 (24,303–26,061) | -1.6%, -2.6% |
+| deep narrow 18 | 24,604 (23,948–24,874) | 23,928 (23,082–24,803) | -3.0%, -1.3% |
+| introspection | 29,197 (26,147–30,049) | 29,062 (24,908–29,860) | +1.2%, -6.1% |
+| few resolvers | 35,212 (33,161–36,791) | 35,234 (34,181–36,762) | -0.7%, +1.3% |
+| many resolvers | 30,809 (30,701–32,241) | 30,408 (28,975–31,595) | -0.4%, -1.8% |
+| nested arrays | 3,555 (3,331–3,619) | 3,524 (3,281–3,598) | -0.2%, -1.4% |
+| catalog 12x24 | 9,737 (8,955–10,077) | 9,825 (8,764–10,180) | +0.3%, +1.5% |
+| catalog 72x48 | 1,106 (1,090–1,127) | 1,105 (1,093–1,120) | -0.3%, -0.8% |
+| catalog 192x1 | 1,336 (1,316–1,348) | 1,324 (1,313–1,342) | -0.3%, -1.4% |
+| catalog 144x96 | 292.4 (284.8–297.2) | 285.1 (283.0–294.3) | -2.4%, -1.7% |
+| catalog 768x1 | 314.3 (306.4–320.2) | 317.2 (305.1–319.7) | +0.4%, +1.2% |
+| flat 50000 | 66.1 (62.9–67.0) | 66.7 (65.1–67.4) | +1.1%, +0.2% |
+| deep narrow 216 | 2,269 (2,220–2,308) | 2,285 (2,088–2,315) | -0.3%, +0.9% |
+| tree in list 24x512 | 268.1 (254.8–277.3) | 267.2 (263.0–274.2) | +0.9%, -1.4% |
+| fragment fan-out 128 | 2,529 (2,446–2,590) | 2,512 (2,358–2,552) | -2.7%, -0.5% |
+| fragment fan-out 1024 | 291.2 (253.5–299.3) | 296.0 (286.4–303.1) | +13.2%, -0.4% |
+| wide document 1024 | 1,579 (1,515–1,632) | 1,584 (1,496–1,623) | -2.2%, +1.8% |
+| wide document 8192 | 169.2 (147.2–189.3) | 184.8 (175.2–192.6) | -0.4%, +21.9% |
+| flat 1 default properties | 130,228 (86,417–153,769) | 111,526 (34,944–128,055) | -5.4%, -22.1% |
+| flat 10 default properties | 128,684 (94,481–135,868) | 117,751 (91,266–133,785) | -8.9%, -11.6% |
+| flat 100 default properties | 70,227 (55,850–75,136) | 76,156 (60,287–84,424) | +5.4%, +8.9% |
+| flat 1000 default properties | 14,900 (14,619–15,214) | 16,665 (16,173–16,922) | +13.2%, +10.9% |
+| flat 10000 default properties | 1,662 (1,619–1,694) | 1,891 (1,843–1,910) | +13.7%, +14.5% |
+| flat 50000 default properties | 226.9 (222.0–232.7) | 383.1 (359.7–390.5) | +71.3%, +68.5% |
+| tree in list 24x512 default properties | 1,089 (1,050–1,119) | 1,649 (1,638–1,667) | +53.0%, +50.5% |
+| flat 50000 metadata-free | 126.2 (120.6–129.5) | 127.2 (123.0–129.5) | +1.4%, +0.1% |
+| async flat 10000 | 178.3 (165.8–202.3) | 207.1 (202.5–213.4) | +6.9%, +20.4% |
+| async flat 50000 | 25.8 (24.4–27.1) | 26.3 (25.3–28.1) | +3.7%, +1.6% |
+| mixed flat 10000 | 219.7 (192.2–254.4) | 195.3 (192.3–198.9) | -0.6%, -22.6% |
+| async tree 24x512 | 187.8 (165.6–200.3) | 190.8 (183.9–193.7) | -0.3%, +1.0% |
+| batch flat 1 | 124,862 (105,186–126,794) | 124,562 (117,422–128,078) | -0.3%, -2.1% |
+| batch flat 1000 | 4,597 (4,248–4,763) | 4,602 (4,534–4,746) | -0.1%, +2.1% |
+| batch flat 50000 | 84.6 (79.4–88.1) | 83.2 (72.1–86.4) | -0.7%, -0.2% |
+| batch tree in list 18x100 | 2,004 (1,923–2,031) | 2,000 (1,926–2,021) | +1.7%, -0.9% |
+| batch tree in list 24x512 | 278.6 (276.6–281.7) | 276.8 (269.1–279.0) | -0.6%, -1.6% |
+| wide host fixture hello | 225,259 (211,582–243,215) | 225,527 (203,489–231,533) | -0.9%, -0.5% |
+| wide host fixture wide | 16,654 (16,433–17,103) | 16,596 (15,581–16,868) | -0.6%, -0.1% |
+| wide host fixture variables | 15,225 (14,997–15,712) | 15,100 (14,823–15,822) | -2.4%, +1.7% |
+| wide host fixture multi-root | 64,157 (55,732–68,440) | 63,419 (53,993–67,058) | +3.8%, -4.8% |
+| wide host fixture wide-arguments | 2,728 (2,159–3,132) | 2,947 (2,375–3,121) | -6.4%, +15.6% |
+| wide host fixture mixed-192 | 1,044 (956.7–1,093) | 1,045 (985.1–1,084) | +1.9%, -1.4% |
+| wide host fixture literal-arguments | 2,197 (2,182–2,252) | 2,231 (2,106–2,290) | +1.6%, +1.6% |
+| wide host fixture aliased | 16,597 (15,984–16,777) | 16,209 (15,806–16,619) | -0.1%, -4.2% |
+| staged nested defers | 50,080 (48,043–52,731) | 49,088 (44,210–52,649) | -4.3%, +0.3% |
+| staged overlapping defer | 65,688 (56,241–68,921) | 63,451 (56,693–67,199) | -4.6%, -0.3% |
+| staged wide streams | 6,554 (6,196–6,724) | 6,436 (5,929–6,698) | +0.6%, -4.9% |
+| staged sync stream | 10,036 (9,657–10,392) | 9,550 (9,148–10,158) | -2.7%, -6.9% |
+| staged object stream | 14,966 (14,683–15,420) | 14,902 (14,026–15,254) | -1.5%, -1.4% |
+| staged async stream | 8,380 (7,842–8,473) | 8,310 (7,735–8,633) | +3.0%, -1.5% |
+| custom scalar 10000 | 1,021 (1,000–1,032) | 1,009 (826.5–1,021) | -1.2%, -7.7% |
+
+The longer repeat includes the nine cases that initially fell by
+more than 1.5% in both process medians or separated in both
+orders. It repeats the same per-fixture bracket with 600 ms of
+warmup and five laps of at least 300 ms. The sustained default-read
+checks below additionally give each process 250,000 warmup calls.
+Every timed call still parses and validates a new document.
+
+| Native fixture | Baseline ops/s (range) | Foundation ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| tree in list 6x10 | 30,276 (28,666–31,015) | 30,101 (29,189–31,359) | +1.1%, -2.4% |
+| deep narrow 4 | 78,032 (76,298–79,719) | 78,994 (76,743–81,001) | +0.0%, +2.8% |
+| deep narrow 7 | 52,074 (50,138–54,079) | 53,561 (50,550–55,983) | +2.4%, +3.5% |
+| deep narrow 10 | 40,148 (39,356–41,356) | 40,354 (39,496–41,448) | +1.6%, -0.3% |
+| deep narrow 17 | 25,928 (25,546–26,262) | 26,035 (24,064–26,362) | -0.9%, +1.0% |
+| catalog 144x96 | 286.8 (267.2–293.8) | 293.9 (276.6–301.8) | +3.4%, +1.4% |
+| flat 1 default properties | 147,527 (96,533–153,609) | 130,647 (56,466–139,003) | -21.4%, +0.6% |
+| flat 10 default properties | 130,279 (88,496–134,610) | 130,701 (83,553–137,149) | -7.9%, -1.5% |
+| staged sync stream | 10,047 (9,509–10,151) | 9,858 (8,965–10,224) | -2.6%, -0.6% |
+
+The smaller default-read cases were sensitive to warmup and
+process state. The two equal-warmup brackets use five 310 ms
+laps. The sustained one-row bracket uses six 800 ms laps. These
+are independent processes in the same two orders as the full
+sweep. Each pair below reports the same observed lap ranges
+and paired process medians as the full table.
+
+#### First equal-warmup bracket
+
+| Native fixture | Baseline ops/s (range) | Foundation ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| flat 1 default properties | 149,144 (134,621–153,977) | 140,829 (120,631–145,964) | -5.6%, -5.7% |
+| flat 10 default properties | 130,324 (127,713–137,459) | 131,237 (128,676–136,767) | +1.5%, +0.5% |
+
+#### Second equal-warmup bracket
+
+| Native fixture | Baseline ops/s (range) | Foundation ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| flat 1 default properties | 123,149 (68,054–142,138) | 132,069 (124,283–139,974) | +7.3%, +10.3% |
+| flat 10 default properties | 130,094 (127,824–135,318) | 127,787 (119,533–131,322) | -0.6%, -2.6% |
+
+#### Sustained one-row bracket
+
+| Native fixture | Baseline ops/s (range) | Foundation ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| flat 1 default properties | 143,908 (134,976–147,126) | 140,285 (136,482–142,749) | -1.8%, -3.3% |
+
+The eight-lap ranges overlap on all initial downside cases. The
+longer brackets found no fixture with a loss reproduced outside
+the observed ranges. The one-row default-read median was lower
+in both orders of the sustained repeat, by 1.8% and 3.3%. Its
+ranges overlap in both orders, including in the pooled
+134,976–147,126 versus 136,482–142,749 ops/s comparison.
+The signs reverse in the second equal-warmup bracket. Native
+sync stream's longer repeat moved −2.6% and −0.6%, with overlapping
+ranges. Native wide moved −0.6% and −0.1% in the full sweep.
+The 50,000-row default-read pipeline gained 71.3% and 68.5%
+with disjoint ranges. The 24×512 default-read tree gained 53.0%
+and 50.5%.
+
+Separate CPU sampling and GC traces diagnose the cold one-row
+cost. In that profiled fresh-document run, the foundation moved
+from 128,333 to 102,321 ops/s and sampled about 0.35 µs/op
+in the added `depthPlan` and output `compile` frames alone.
+Reported collector pauses moved from 2.0 to 3.2 ms per thousand
+calls inside the timed windows. With an already validated
+document reused, the same profiler comparison moved from 1.33
+to 3.07 million ops/s and had no hot samples in output
+`compile`. The 10-row profiled comparison moved from 124,041 to
+122,670 ops/s cold and from 752,359 to 1,182,601 ops/s cached.
+The added planning work is real and can dominate tiny cold
+selections, while extra GC in one profiled run can amplify it.
+The profiling runs explain the cost and are separate from the
+paired gate.
+
+The retained foundation clears the native gate. The benchmark
+ranges and follow-ups govern this decision. The earlier results
+for temporary synchronous callback designs and transport
+boundaries remain separate.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

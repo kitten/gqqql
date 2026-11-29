@@ -2384,8 +2384,29 @@ Correctness rules out all three early-binding trials. The
 also show losses on the full-info list and tree. The frontier
 comparator improves the metadata-free list and custom scalar
 control, with uneven results across the native pipeline sweep.
-The local foundation retains its existing callback and hook
+The retained foundation keeps its existing callback and hook
 dispatch.
+
+### Native gate for the retained foundation
+
+The [native pipeline gate](0013-benchmark-harness.guide.md#native-end-to-end-gate-for-the-retained-foundation)
+tested the retained default-subtree implementation independently of
+the callback trials. The largest default-read list gained 68–71%
+and the default-read tree in a list gained 50–53% in both orders.
+Native wide kept its live resolver registry on breadth and moved
+less than 1% in both orders.
+
+Cold one-row projection can spend more building the island than it
+saves completing the row. Each new document gets a new field plan.
+`depthPlan` collects the selected child fields, compiles their
+output instructions, and collects their coordinates. Cached
+execution reuses that program. The profiler samples those
+additional operations on the cold path, and the one-row cold
+throughput can fall. The sustained repeat's pair medians fell 1.8%
+and 3.3% with overlapping measured ranges in both orders.
+Earlier equal-warmup repeats differed in sign. No fixture
+reproduced a loss outside the measured ranges, so performance
+admits the retained foundation under the native merge gate.
 
 ## Verification and completion
 
