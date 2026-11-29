@@ -50,7 +50,7 @@ function test() {
   rmSync(output, { force: true });
   const result = run('pnpm', [
     'exec', 'vitest', 'run', '--project', 'bench', '--maxWorkers=1',
-    '--reporter=default', '--reporter', reporter,
+    '--reporter', reporter, '--reporter=default',
     ...suites,
   ]);
   let json;

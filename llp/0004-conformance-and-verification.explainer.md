@@ -157,6 +157,9 @@ detached scratch worktree and compiles each independent fault before
 running the differential tests. It counts assertion failures, reports
 the failing test and seed, restores the file, and verifies the unmutated
 corpus before and after. Surviving faults fail the current-mode command.
+The mutation reporter records each assertion and its cause chain before
+Vitest's console reporter formats errors. It rejects setup, runtime and
+timeout failures as mutation evidence.
 Mutations never run in production modules or normal gates.
 
 ```sh
