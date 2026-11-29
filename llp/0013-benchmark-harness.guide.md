@@ -4351,6 +4351,148 @@ The current target-release foundation stays local. Neither moving
 admission nor changing the resolver marker established a win across
 all paired breadth, staged and packed controls.
 
+### Synchronous callback and scalar trials
+
+The native merge comparison starts at `2ea55d9`. The existing
+depth-first foundation is `f382354`, with the runtime from
+`3bbe5be`. Node 22.23.5 ran on an Apple M3 Ultra. Each arm and
+workload used a fresh process to isolate feedback from other
+fixtures. Each process built the schema once, validated and checked
+the authored result bytes in preflight, warmed for 230 ms and
+measured three laps of at least 230 ms. The two arms ran the build
+order forward and then backward, serially.
+
+The native pipeline parses a fresh document, validates it,
+executes the resulting document once and returns the synchronous
+result. JSON is used for byte verification outside timed windows.
+The native Mercurius-shaped workload retains its live public
+`plainResolvers` table. The existing 50,000-row workload keeps its
+full-info resolvers. A separately labeled metadata-free variant
+passes those callbacks through `plainResolvers`. A no-resolver
+variant omits the resolver options. The custom scalar fixture
+executes 10,000 rows with a primitive input to an output hook.
+Warm controls use the same API and a cached document.
+
+The keyed-journal trial binds descendant callbacks before
+projection. It captures raw results, completed scalar outputs and
+throws by response occurrence. Breadth fallback takes recorded
+outcomes at the original path and applies ordinary liveness and
+error selection. The delayed-index trial appends outcomes with
+their paths and constructs the path lookup only when falling back.
+Both probes supply full-info callbacks with regular resolver views
+over detached positions. The frontier prefix leaves registry lookup
+and callback order at the existing breadth dispatch. It invokes
+metadata-free callbacks in the selected leaf column and writes
+successful primitive values directly, keeping the first exceptional
+value for ordinary completion. In that comparator, full-info
+callbacks and nested object completion still use breadth.
+
+The table shows ops/s as the six-lap median and observed range.
+Candidate cells add the two changes against the corresponding
+baseline process median. There is no HTTP or serialized response in
+the merge comparison.
+
+
+| Native case | 2ea55d9 | Foundation | Keyed journal | Delayed index | Frontier prefix |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| wide | 16,235 (14,161–17,221) | 13,902 (12,159–16,941) / -19.0%, -2.7% | 18,021 (17,007–18,533) / +13.3%, +8.1% | 18,267 (17,849–18,634) / +15.1%, +8.9% | 16,639 (15,749–17,257) / +3.5%, +0.9% |
+| variables | 14,609 (12,925–16,158) | 13,620 (12,725–15,604) / -2.0%, -2.6% | 16,642 (16,060–17,082) / +25.4%, +8.0% | 16,795 (15,963–17,317) / +27.7%, +8.0% | 15,039 (14,508–15,999) / +16.5%, -5.0% |
+| flat 1 | 134,444 (92,544–144,524) | 147,330 (141,461–149,477) / +19.9%, +4.4% | 125,801 (121,866–130,024) / +1.0%, -10.7% | 123,124 (111,158–134,437) / +8.2%, -19.7% | 129,771 (99,465–147,904) / -8.9%, +3.5% |
+| flat 1000 | 3,651 (3,355–3,928) | 3,696 (3,309–3,876) / -2.5%, -2.2% | 1,660 (1,623–1,673) / -52.0%, -57.4% | 2,947 (2,681–2,979) / -13.7%, -25.0% | 3,858 (3,573–3,913) / +8.7%, -1.5% |
+| flat 50000 | 60.9 (54.5–67.9) | 66.7 (61.9–70.2) / +16.9%, +3.6% | 21.9 (20.8–22.9) / -59.3%, -68.2% | 36.1 (33.0–37.6) / -36.5%, -44.3% | 66.1 (64.4–67.5) / +19.3%, -0.0% |
+| flat 50000 plain | 123.9 (102.9–148.5) | 124.2 (106.8–128.5) / +6.4%, -15.0% | 40.8 (40.3–41.2) / -62.2%, -72.5% | 88.7 (85.7–90.6) / -20.1%, -39.6% | 175.7 (166.2–177.5) / +62.5%, +18.3% |
+| flat 50000 properties | 206.8 (189.4–219.3) | 347.3 (337.2–355.1) / +75.0%, +66.3% | 343.1 (333.4–350.9) / +77.5%, +61.1% | 346.7 (339.9–355.8) / +78.5%, +62.8% | 340.9 (332.4–351.0) / +72.9%, +60.8% |
+| nested arrays | 3,756 (3,189–4,175) | 3,945 (3,649–4,219) / +11.0%, +0.7% | 4,080 (4,034–4,203) / +22.8%, -0.8% | 4,001 (3,896–4,181) / +18.3%, +0.1% | 4,128 (3,990–4,208) / +23.3%, +1.1% |
+| few resolvers | 30,684 (26,334–36,582) | 33,939 (31,542–36,652) / +18.5%, -0.4% | 34,796 (34,141–36,599) / +24.1%, -4.4% | 35,620 (34,952–36,049) / +25.2%, -2.0% | 35,385 (34,610–36,104) / +26.9%, -3.3% |
+| deep narrow 18 | 21,750 (19,758–25,093) | 23,696 (22,642–25,656) / +13.1%, -2.9% | 25,158 (22,580–25,456) / +21.4%, +2.3% | 23,913 (22,566–25,137) / +16.8%, +0.6% | 25,404 (25,159–25,845) / +25.6%, +4.3% |
+| tree in list 24x512 | 251.1 (229.1–260.6) | 250.2 (234.3–271.8) / +1.8%, +2.7% | 50.8 (49.4–51.8) / -77.8%, -80.5% | 93.8 (91.6–96.8) / -60.1%, -63.5% | 260.9 (257.3–265.7) / +14.2%, -0.8% |
+| catalog 12x24 | 8,503 (7,566–10,050) | 9,366 (8,531–10,004) / +15.5%, +2.3% | 9,533 (8,594–9,965) / +15.4%, -0.1% | 9,689 (9,317–9,904) / +24.1%, +0.1% | 9,339 (8,844–10,045) / +19.4%, -3.3% |
+| catalog 72x48 | 1,183 (1,089–1,298) | 1,237 (1,193–1,304) / +9.3%, +0.7% | 1,291 (1,259–1,303) / +19.0%, -1.3% | 1,299 (1,198–1,309) / +19.0%, +0.4% | 1,292 (1,253–1,302) / +18.1%, -0.1% |
+| catalog 192x1 | 1,241 (1,110–1,355) | 1,299 (1,258–1,343) / +11.7%, -1.3% | 1,362 (1,348–1,368) / +20.4%, +0.8% | 1,305 (1,230–1,342) / +18.6%, -8.7% | 1,369 (1,335–1,399) / +19.0%, +2.6% |
+| wide document 8192 | 180.8 (148.8–197.3) | 194.9 (171.1–201.8) / +11.7%, +2.2% | 198.6 (193.0–201.5) / +23.5%, +2.5% | 194.2 (190.5–195.1) / +20.6%, +0.6% | 193.7 (187.7–197.5) / +21.4%, -1.9% |
+| custom 10000 | 862.6 (735.3–989.1) | 969.4 (916.2–986.8) / +27.8%, -0.8% | 213.8 (206.3–216.7) / -71.2%, -78.4% | 459.9 (444.9–468.4) / -38.8%, -52.6% | 1,095 (1,012–1,105) / +49.1%, +10.1% |
+| wide warm | 18,602 (15,549–20,633) | 20,048 (18,405–20,554) / +22.7%, -1.8% | 24,262 (23,419–24,635) / +52.7%, +15.9% | 23,972 (22,845–24,876) / +52.7%, +14.3% | 20,353 (20,087–20,432) / +25.7%, -1.0% |
+| flat 50000 warm | 56.6 (51.3–66.2) | 66.0 (64.6–67.1) / +27.3%, +2.5% | 21.4 (21.0–22.6) / -58.2%, -67.6% | 34.7 (33.1–36.6) / -32.8%, -46.4% | 66.7 (64.0–67.5) / +30.8%, +0.3% |
+| flat 50000 plain warm | 120.1 (105.9–136.5) | 136.1 (127.7–139.2) / +25.9%, +0.0% | 40.4 (38.7–41.2) / -63.8%, -69.1% | 91.6 (85.7–92.9) / -14.6%, -31.3% | 178.0 (176.0–182.0) / +67.6%, +33.2% |
+| custom 10000 warm | 879.0 (747.7–1,004) | 979.9 (965.8–991.1) / +31.7%, -3.3% | 234.8 (231.3–235.6) / -68.6%, -76.5% | 427.3 (375.3–464.6) / -46.3%, -57.1% | 1,080 (1,052–1,103) / +42.9%, +10.1% |
+
+The partial-result journal attaches each output container before
+populating it. A successful leaf already lives in the output at its
+response path. The separate journal retains raw composite callback
+values and exceptional slots, so the common case avoids one entry
+and one copied path per completed leaf. This probe ran a separate
+targeted baseline bracket with the same process and lap discipline.
+
+| Native pipeline | Baseline ops/s (range) | Partial-result journal ops/s (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| wide | 16,659 (16,442–17,185) | 18,184 (17,281–18,546) | +11.6%, +3.2% |
+| variables | 14,900 (14,568–15,440) | 16,603 (14,299–17,351) | +6.5%, +15.0% |
+| flat 50000 | 67.1 (66.2–67.7) | 53.3 (48.9–54.2) | -21.3%, -19.5% |
+| flat 50000 plain | 125.0 (123.1–127.7) | 195.7 (178.7–201.1) | +54.8%, +58.7% |
+| custom 10000 | 976.4 (968.7–980.6) | 951.4 (929.2–970.6) | -1.0%, -4.7% |
+| tree in list 24x512 | 254.7 (250.5–260.4) | 111.6 (106.1–117.0) | -55.7%, -56.1% |
+
+The wide gains in the early-binding trials come from admitting
+default descendants after a caller registry scan. The selected
+root resolver already executes on breadth. On the full-info 50k
+list, resolver views still required paths and allocated detached
+positions. The journals added per-call storage in the first two
+trials. The partial-result layout removed most of that storage
+but still lost on full-info callbacks and the deep tree. The
+frontier prefix improved the metadata-free 50k pipeline by
+18–63% and the custom scalar pipeline by 10–49%. Its native
+wide-with-variables arm still lost 5.0% in reverse. Several
+unaffected controls also moved materially between the two arms,
+including the wide document, which spends most of its time
+before execution. The native comparison did not establish a
+clear win across the suite.
+
+All early-binding designs failed the same focused correctness
+probes. A getter on the later resolver coordinate changed an
+earlier response from `before` to `after`. Breadth published
+`rows/1/a` in both the baseline and prototypes, but the prototypes
+called the scalar hook for `rows/0/b` before that winner nulled the
+list. The order changed from `a0, a1` to `a0, b0, a1`. A promise
+from that suppressed slot escaped as an unhandled rejection.
+A rich callback retained the right path but its signal remained
+live after the failed list, while breadth exposed an aborted
+signal. All builds recorded two reads and one subscription for the
+separate thenable witness. The frontier prefix matched the
+baseline on these probes. The unmerged trials leave the
+implementation and schedule-model inputs at the foundation.
+
+
+The shim and packed runs are integration follow-ups. They do
+not determine the native merge comparison. The staged benchmark
+ran each build in a fresh process, three 290 ms laps per staged
+case. The packed Mercurius 16.13.0 / Fastify 5.12.8 driver ran
+fresh workers for each arm and concurrency, with five seconds of
+warmup and ten nominal seconds of measurement. The build and
+connection orders were reversed in the second arm. Each arm
+checked the same authored bytes, and p99 samples one in eight
+successful response times at microsecond precision.
+
+| Packed wide variant | Connections | Paired req/s | Paired p99, ms |
+| --- | ---: | ---: | ---: |
+| Foundation | 16 | 8,065 → 8,605 / 8,055 → 8,575 | 3.823 → 3.525 / 3.839 → 3.523 |
+| Foundation | 64 | 8,051 → 8,487 / 8,041 → 8,565 | 8.599 → 14.895 / 15.087 → 14.703 |
+| Frontier prefix | 16 | 8,065 → 8,600 / 8,055 → 8,473 | 3.823 → 3.495 / 3.839 → 3.733 |
+| Frontier prefix | 64 | 8,051 → 8,501 / 8,041 → 8,524 | 8.599 → 14.335 / 15.087 → 14.527 |
+
+| Parser-owned shim nested defer | Paired ops/s | Observed ranges, baseline → variant |
+| --- | ---: | ---: |
+| Foundation | 106,557 → 105,860 / 103,002 → 106,399 | 101,725–106,754 → 105,385–106,808 |
+| Frontier prefix | 106,557 → 89,658 / 103,002 → 106,592 | 101,725–106,754 → 89,397–107,059 |
+
+
+The reverse baseline's integration run resumed after a harness
+variable collision, extending that end of the bracket by about
+five minutes. Native runs had already completed. The integration
+trials report the existing foundation and the frontier comparator,
+with the correctness-rejected journals kept to in-process probes.
+The existing foundation remains local. No candidate meets the
+correctness and native-performance criteria together.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

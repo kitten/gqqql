@@ -2349,13 +2349,43 @@ The separate plan-selected engine and the moved admission guard fail
 to establish a consistent win across these controls. The local
 foundation keeps its existing runtime implementation.
 
-The next breadth-dispatch round can measure the cost of remaining
-on breadth, particularly callback-heavy flat lists and deferred
-work. Admitting synchronous callbacks or scalar hooks will require
-binding each call at the island boundary and preserving its
-continuation without replay. Generalizing island selection can then
-reuse the separate structural plan and completion program without
-re-introducing source-object admission checks.
+### Synchronous callback and scalar projection trials
+
+The trials permit a side-effect-free synchronous resolver body to
+run during hidden preparation. Live caller-owned registry access
+still belongs to the dispatch frontier. A pure callback can read a
+value changed by a registry accessor, so eagerly binding that
+registry can change data even when the callback itself only reads.
+Native wide exposes this boundary. Its sole selected callback is
+the root resolver, which already executes at the root frontier.
+Projection under that root would require establishing that its
+descendants have no matching callbacks without moving the lookups.
+
+A journal keyed by response occurrence can carry a value, completed
+scalar output or thrown cause back to breadth. The trials recovered
+the first live error at `rows/1/a` when depth-first traversal
+encountered `rows/0/b` first. They also exposed work that an outcome
+journal cannot undo. An early scalar hook ran for a field later
+suppressed, a rejected promise from an early call went unhandled
+after its slot died, and a retained rich resolver view reported its
+detached signal as live after the list was null. A complete handoff
+would have to preserve live position ancestry and handle already
+started work consistently with cancellation and thenable semantics.
+
+The breadth-frontier comparator writes successful primitive
+results from metadata-free callbacks directly after live dispatch
+binding. It hands the first exceptional slot back to the ordinary
+completion loop with the result already captured. Full-info
+callbacks and nested lists remain on breadth. It is a control for
+the cost of a position on each successful leaf.
+
+Correctness rules out all three early-binding trials. The
+[separate-process native measurements](0013-benchmark-harness.guide.md#synchronous-callback-and-scalar-trials)
+also show losses on the full-info list and tree. The frontier
+comparator improves the metadata-free list and custom scalar
+control, with uneven results across the native pipeline sweep.
+The local foundation retains its existing callback and hook
+dispatch.
 
 ## Verification and completion
 
