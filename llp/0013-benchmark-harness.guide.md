@@ -2425,66 +2425,88 @@ No runtime changes follow from this trial.
 
 ## Current performance scoreboard
 
-Measured runtime revision `fdf5a20` on Apple M3 Ultra, Node
-22.23.5, Low Power Mode off. Built packages and the pinned references
-ran serially on the same machine. The standalone driver rotates case
-order over three 330 ms laps in each of two fresh processes. The
-50,000-row warm control uses 435 ms laps. Tables report the median
-and observed minimum–maximum across laps. Packed HTTP rows use one
-measurement per worker, with two workers per mode. The recorded
-ranges describe these runs.
+Measured runtime revision `53d799b` on Apple M3 Ultra and Node 22.23.5.
+The built packages and pinned references ran serially in a common
+session. Reported timings use the median and observed range across three
+330 ms laps in each of two fresh processes, with case order rotated.
+The warm 50,000-row control uses 435 ms laps. Packed HTTP rows use two
+fresh workers per mode. Treat about 2% as the throughput noise floor
+and treat overlapping ranges as weaker evidence.
 
 ### Parser scoreboard
 
-All arms parse the same source with locations disabled where the
-parser offers that option. The primary fixtures and scaled inputs
-ran together. The isolated follow-up runs the primary fixtures as
-their own group and restarts the process for each scaled input.
-This exposes sensitivity to the preceding workload and V8 feedback.
+Each parser receives the same source with locations disabled where the
+API permits it. The mixed three-engine replay and the isolated primary
+or per-input replays show sensitivity to process history. The four-arm
+pass includes the shim's lazy public document view in the parse result.
+Its preflight compares the converted shim tree against native.
 
 | Document | gqqql ops/s | graphql.web ops/s | GraphQL.js 17 ops/s | vs graphql.web |
 | --- | ---: | ---: | ---: | ---: |
-| kitchen-sink | 240,269 (232,245–242,631) | 260,534 (246,581–261,574) | 155,893 (136,950–167,226) | -7.8% |
-| introspection | 151,527 (149,960–153,046) | 175,959 (168,775–176,556) | 111,403 (110,672–112,856) | -13.9% |
-| order-dashboard | 67,384 (66,266–68,224) | 73,799 (73,235–74,195) | 44,051 (42,896–45,252) | -8.7% |
-| many-small-operations | 110,063 (109,042–112,938) | 105,229 (99,566–106,467) | 46,992 (42,213–55,000) | +4.6% |
-| catalog 72x48 | 36,668 (36,109–37,957) | 41,357 (40,968–41,917) | 26,366 (24,680–28,392) | -11.3% |
-| catalog 144x96 | 19,263 (19,063–19,642) | 20,935 (20,712–21,354) | 13,576 (12,623–14,584) | -8.0% |
-| catalog 768x1 | 3,671 (3,641–3,768) | 4,058 (3,956–4,108) | 2,513 (2,160–2,682) | -9.5% |
-| deep narrow 216 | 35,335 (34,397–36,201) | 29,548 (29,187–29,812) | 22,137 (21,927–22,305) | +19.6% |
-| fragment fan-out 1024 | 2,050 (2,017–2,059) | 2,438 (2,344–2,444) | 1,326 (1,294–1,344) | -15.9% |
-| wide document 8192 | 1,089 (1,031–1,106) | 1,106 (1,092–1,121) | 823.3 (792.7–832.3) | -1.5% |
+| kitchen-sink | 238,054 (234,856–240,653) | 258,764 (242,872–260,684) | 160,178 (150,596–171,214) | -8.0% |
+| introspection | 152,850 (150,632–153,259) | 175,159 (173,831–178,448) | 111,543 (110,040–112,484) | -12.7% |
+| order-dashboard | 67,833 (66,628–68,126) | 73,532 (72,351–74,508) | 43,530 (42,721–45,204) | -7.8% |
+| many-small-operations | 111,968 (108,487–115,882) | 103,273 (97,421–106,512) | 47,026 (41,648–54,248) | +8.4% |
+| catalog 72x48 | 37,806 (37,610–38,093) | 41,172 (40,121–41,470) | 26,316 (24,220–28,441) | -8.2% |
+| catalog 144x96 | 19,532 (19,287–19,595) | 20,767 (20,272–21,046) | 13,141 (12,634–14,722) | -5.9% |
+| catalog 768x1 | 3,698 (3,524–3,761) | 4,037 (3,928–4,076) | 2,528 (2,345–2,702) | -8.4% |
+| deep narrow 216 | 35,527 (35,085–35,885) | 29,131 (26,005–29,570) | 22,167 (21,079–22,485) | +22.0% |
+| fragment fan-out 1024 | 2,025 (1,984–2,070) | 2,409 (2,374–2,438) | 1,340 (1,315–1,351) | -16.0% |
+| wide document 8192 | 1,081 (1,024–1,102) | 1,105 (1,099–1,112) | 824.9 (764.9–839.9) | -2.2% |
 
 | Isolated document | gqqql ops/s | graphql.web ops/s | GraphQL.js 17 ops/s | vs graphql.web |
 | --- | ---: | ---: | ---: | ---: |
-| kitchen-sink | 326,682 (324,460–328,955) | 261,262 (255,176–269,154) | 192,030 (184,016–194,353) | +25.0% |
-| introspection | 280,996 (253,315–285,166) | 176,551 (165,827–187,657) | 153,267 (136,751–156,632) | +59.2% |
-| order-dashboard | 117,149 (112,248–118,315) | 76,297 (73,363–76,774) | 59,058 (57,917–59,999) | +53.5% |
-| many-small-operations | 138,369 (135,592–139,989) | 105,854 (103,619–106,788) | 56,651 (55,838–57,276) | +30.7% |
-| catalog 768x1 | 4,200 (4,147–4,256) | 4,243 (4,174–4,355) | 2,278 (2,176–2,295) | -1.0% |
-| fragment fan-out 1024 | 2,726 (2,608–2,749) | 2,676 (2,652–2,697) | 1,448 (1,417–1,464) | +1.8% |
-| wide document 8192 | 1,238 (1,216–1,251) | 1,253 (1,242–1,271) | 699.4 (664.5–713.0) | -1.2% |
-| deep narrow 216 | 31,274 (29,121–32,540) | 34,421 (34,026–34,804) | 16,302 (15,722–16,397) | -9.1% |
+| kitchen-sink | 327,517 (325,111–328,452) | 261,222 (258,961–263,212) | 191,753 (179,565–193,826) | +25.4% |
+| introspection | 275,799 (244,526–277,132) | 176,770 (157,109–178,514) | 153,572 (138,083–157,347) | +56.0% |
+| order-dashboard | 112,194 (108,193–114,258) | 74,047 (72,904–74,720) | 59,661 (59,297–60,183) | +51.5% |
+| many-small-operations | 137,959 (133,677–141,164) | 103,413 (100,531–107,129) | 56,211 (54,678–56,957) | +33.4% |
+| catalog 768x1 | 4,227 (4,194–4,294) | 4,241 (4,198–4,334) | 2,288 (2,210–2,315) | -0.3% |
+| fragment fan-out 1024 | 2,703 (2,643–2,735) | 2,664 (2,431–2,691) | 1,471 (1,445–1,479) | +1.4% |
+| wide document 8192 | 1,230 (1,193–1,247) | 1,050 (1,033–1,059) | 702.7 (682.4–721.2) | +17.1% |
+| deep narrow 216 | 32,277 (31,609–32,919) | 34,057 (32,776–35,142) | 16,303 (15,807–16,428) | -5.2% |
+
+| Workload | Native ops/s | Shim ops/s | graphql.web ops/s | GraphQL.js 17 ops/s |
+| --- | ---: | ---: | ---: | ---: |
+| kitchen-sink | 316,550 (259,129–321,863) | 200,670 (166,618–210,591) | 262,870 (226,264–269,147) | 185,885 (165,086–193,032) |
+| introspection | 275,988 (273,789–280,364) | 175,889 (170,778–178,081) | 180,988 (173,668–184,101) | 154,663 (151,971–155,938) |
+| order-dashboard | 113,982 (111,061–115,209) | 74,644 (73,077–77,170) | 75,509 (70,917–77,034) | 59,455 (56,653–59,937) |
+| many-small-operations | 132,824 (128,525–134,376) | 89,403 (88,149–90,423) | 110,181 (104,378–112,727) | 55,865 (53,543–57,532) |
+| catalog 72x48 | 53,674 (51,083–54,351) | 41,593 (40,118–42,644) | 42,572 (41,908–43,306) | 32,169 (31,160–32,330) |
+| catalog 144x96 | 27,642 (26,621–27,794) | 21,798 (21,241–22,334) | 21,976 (21,887–22,158) | 16,579 (16,422–16,857) |
+| catalog 768x1 | 5,187 (4,991–5,198) | 4,274 (4,054–4,338) | 4,214 (4,122–4,232) | 2,985 (2,925–2,995) |
+| deep narrow 216 | 58,467 (55,631–59,478) | 37,879 (37,622–38,625) | 45,941 (45,647–46,681) | 25,943 (25,353–26,495) |
+| fragment fan-out 1024 | 4,669 (4,360–4,737) | 3,627 (3,500–3,668) | 3,893 (3,858–3,936) | 2,323 (2,277–2,349) |
+| wide document 8192 | 2,225 (1,974–2,270) | 1,699 (1,566–1,740) | 1,741 (1,505–1,757) | 1,004 (866.4–1,021) |
 
 ### Validation and input coercion scoreboard
 
-Validation uses prepared schemas and parsed documents and runs all
-default rules. The invalid fixture checks the diagnostic count.
-GraphQL.js includes suggestion text that gqqql deliberately omits.
-The coercion rows compare the warmed compiled plan and the
-compile-and-run entry with the matching GraphQL.js input coercion.
+All validation arms use prepared schemas and parsed documents. The two shim
+arms use its specified rules on parser-owned and editable GraphQL.js ASTs.
+Preflights check the diagnostic counts. GraphQL.js emits suggestion text
+that gqqql omits. The coercion rows compare warmed and compile-and-run plans
+with the corresponding GraphQL.js input coercion.
 
 | Preparsed workload | gqqql ops/s | GraphQL.js 17 ops/s | GraphQL.js 16 ops/s | vs GraphQL.js 17 |
 | --- | ---: | ---: | ---: | ---: |
-| wide | 47,354 (46,990–48,974) | 8,387 (7,799–8,633) | 8,366 (8,182–8,526) | 5.65× |
-| deep | 35,766 (31,934–38,460) | 6,331 (5,180–6,625) | 5,662 (5,013–6,057) | 5.65× |
-| invalid selections | 43,271 (41,170–43,918) | 974.8 (957.5–990.6) | 1,001 (949.9–1,015) | 44.39× |
-| directives and input objects | 9,513 (9,477–9,542) | 1,773 (1,763–1,786) | 1,691 (1,681–1,709) | 5.37× |
-| overlapping fragments | 13,251 (12,942–13,519) | 2,616 (2,613–2,627) | 2,733 (2,601–2,761) | 5.07× |
-| variables across fragments | 12,086 (11,657–12,183) | 2,190 (2,078–2,204) | 2,141 (2,114–2,169) | 5.52× |
-| operations sharing fragments | 1,502 (1,478–1,514) | 530.6 (523.0–541.2) | 467.3 (461.6–476.0) | 2.83× |
-| nested variables, compiled plan | 26,578 (25,778–26,961) | 17,472 (17,041–17,733) | 6,520 (6,189–6,673) | 1.52× |
-| nested variables, compile and run | 26,792 (26,367–26,987) | 17,472 (17,041–17,733) | 6,520 (6,189–6,673) | 1.53× |
+| wide | 48,136 (47,913–49,956) | 8,456 (8,356–8,598) | 8,398 (7,977–8,538) | 5.69× |
+| deep | 38,887 (38,285–39,402) | 6,604 (6,479–6,658) | 6,035 (5,833–6,174) | 5.89× |
+| invalid selections | 44,026 (39,408–44,367) | 965.4 (935.3–990.8) | 1,012 (916.8–1,027) | 45.60× |
+| directives and input objects | 9,679 (9,600–9,790) | 1,734 (1,697–1,802) | 1,713 (1,626–1,754) | 5.58× |
+| overlapping fragments | 13,172 (13,054–13,629) | 2,635 (2,605–2,669) | 2,774 (2,727–2,833) | 5.00× |
+| variables across fragments | 12,107 (11,426–12,354) | 2,196 (2,143–2,205) | 2,119 (2,099–2,188) | 5.51× |
+| operations sharing fragments | 1,508 (1,499–1,526) | 519.7 (507.3–527.5) | 463.7 (462.1–473.4) | 2.90× |
+| nested variables, compiled plan | 26,613 (25,642–26,888) | 17,432 (16,680–17,488) | 6,523 (6,258–6,615) | 1.53× |
+| nested variables, compile and run | 26,846 (26,583–27,031) | 17,432 (16,680–17,488) | 6,523 (6,258–6,615) | 1.54× |
+
+| Workload | Native ops/s | Shim parser-owned ops/s | Shim editable ops/s | GraphQL.js 17 ops/s |
+| --- | ---: | ---: | ---: | ---: |
+| wide | 47,731 (47,169–49,234) | 18,641 (18,297–18,996) | 17,983 (17,505–18,246) | 8,288 (8,174–8,429) |
+| deep | 38,535 (38,289–39,039) | 10,759 (10,528–10,948) | 10,121 (8,891–10,209) | 6,382 (6,099–6,610) |
+| invalid selections | 43,801 (43,367–44,330) | 2,693 (2,604–2,705) | 2,664 (2,611–2,709) | 993.6 (967.8–1,007) |
+| directives and input objects | 9,848 (9,252–9,979) | 2,945 (2,837–2,975) | 2,677 (2,614–2,708) | 1,794 (1,702–1,826) |
+| overlapping fragments | 13,642 (13,471–13,682) | 5,185 (5,083–5,259) | 4,717 (4,626–4,729) | 2,592 (2,537–2,635) |
+| variables across fragments | 12,234 (11,629–12,459) | 3,858 (3,819–3,907) | 3,474 (3,389–3,514) | 2,181 (2,068–2,214) |
+| operations sharing fragments | 1,487 (1,460–1,506) | 572.4 (548.0–587.0) | 546.6 (528.7–550.6) | 519.2 (513.7–526.0) |
 
 ### Shim incremental delivery
 
@@ -2586,109 +2608,181 @@ resolver-info controls also showed overlapping ranges.
 
 ### Execution scoreboard
 
-The current native wide interpreter floor on this query is about
-21 µs above graphql-jit. With the warmed plans and no serialization,
-native p50 was 47.83 µs and the compiled reference was 26.65 µs
-(a 21.19 µs gap). Charging both engines for JSON changes the gap
-to 22.31 µs (85.83 versus 63.52 µs).
+The current native wide interpreter floor on the warm result is
+19.42 µs above graphql-jit (47.46 versus 28.04 µs p50).
+Common JSON changes that gap to 19.44 µs (85.23 versus
+65.79 µs). The wide execution work remains parked.
 [LLP 0009](0009-execution.guide.md#current-wide-interpreter-floor)
-summarizes the profiled cost and the trials.
+records the per-field attribution and previous trials.
 
-The four small and wide fixtures use separate processes per query
-and cache the schema, document, plan or compiled function and stable
-resolver registry. Result arms exclude transport, parse, validation
-and compilation. Every JSON arm uses `JSON.stringify`. The large
-flat fixture reuses the standard 50,000-row shape and uses default
-property resolution in all engines. Byte preflights match authored
-results. Sub-microsecond hello p50s are sensitive to timer and call
-overhead.
+The warm arms reuse parsers' documents, schemas, plans or compiled
+functions and route through the same fixtures and authored response-byte
+checks. The result-only and common-JSON arms exclude parse, validation,
+compilation and transport. Each hello, wide, aliased and variables
+fixture gets its own process. The flat 50,000 case uses default property
+resolution in every arm. Sub-microsecond timings are sensitive to the
+timer and call overhead.
 
 | Prepared workload | Engine | ops/s | p50 µs | p99 µs |
 | --- | ---: | ---: | ---: | ---: |
-| hello | Native | 9,073,904 (8,751,144–9,120,506) | 0.083 (0.083–0.083) | 0.125 (0.125–0.125) |
-| hello | Shim | 4,855,067 (4,770,121–4,964,890) | 0.167 (0.167–0.167) | 0.250 (0.250–0.250) |
-| hello | GraphQL.js 17 | 249,954 (248,662–253,254) | 3.8 (3.7–3.8) | 5.2 (4.9–5.3) |
-| hello | graphql-jit | 10,575,504 (10,500,214–10,722,582) | 0.083 (0.042–0.083) | 0.084 (0.084–0.084) |
-| hello + JSON | Native | 3,348,813 (3,337,077–3,380,427) | 0.250 (0.250–0.250) | 0.375 (0.334–0.375) |
-| hello + JSON | Shim | 2,518,100 (2,392,877–2,530,711) | 0.375 (0.375–0.375) | 0.500 (0.500–0.500) |
-| hello + JSON | GraphQL.js 17 | 233,465 (227,813–234,491) | 4.1 (4.0–4.2) | 5.7 (5.6–6.0) |
-| hello + JSON | graphql-jit | 5,593,924 (5,506,249–5,708,094) | 0.146 (0.125–0.166) | 0.209 (0.208–0.250) |
-| wide | Native | 19,981 (17,844–20,284) | 47.8 (47.4–54.2) | 125.0 (79.9–184.5) |
-| wide | Shim | 18,176 (16,289–20,258) | 48.2 (48.0–48.7) | 449.2 (98.3–810.9) |
-| wide | GraphQL.js 17 | 4,819 (4,559–4,869) | 197.5 (197.0–199.5) | 327.7 (313.6–402.0) |
-| wide | graphql-jit | 35,295 (33,585–36,850) | 26.6 (25.9–27.2) | 91.1 (84.2–121.3) |
-| wide + JSON | Native | 11,307 (11,095–11,445) | 85.8 (85.6–86.2) | 167.5 (162.6–187.0) |
-| wide + JSON | Shim | 10,707 (10,165–11,399) | 86.2 (85.9–86.4) | 467.0 (162.3–756.5) |
-| wide + JSON | GraphQL.js 17 | 3,353 (3,226–3,437) | 285.3 (280.9–295.3) | 438.8 (401.3–472.1) |
-| wide + JSON | graphql-jit | 15,145 (13,990–15,541) | 63.5 (62.3–70.1) | 154.9 (145.1–198.3) |
-| aliased | Native | 20,048 (19,547–20,372) | 48.0 (47.6–48.7) | 127.7 (75.0–145.1) |
-| aliased | Shim | 16,348 (15,294–16,543) | 48.6 (48.3–52.2) | 821.4 (778.5–871.9) |
-| aliased | GraphQL.js 17 | 4,869 (4,806–4,961) | 194.9 (193.2–195.9) | 335.5 (312.5–359.8) |
-| aliased | graphql-jit | 36,441 (35,839–37,145) | 25.8 (25.7–26.1) | 95.6 (83.5–102.4) |
-| aliased + JSON | Native | 11,315 (10,972–11,442) | 86.1 (85.5–88.0) | 169.3 (161.5–180.8) |
-| aliased + JSON | Shim | 10,034 (9,712–10,057) | 87.2 (86.5–88.6) | 782.4 (747.4–832.9) |
-| aliased + JSON | GraphQL.js 17 | 3,367 (3,323–3,467) | 284.2 (278.1–286.2) | 440.4 (400.0–457.1) |
-| aliased + JSON | graphql-jit | 15,214 (15,023–15,458) | 62.9 (62.6–63.4) | 155.9 (140.3–195.6) |
-| variables | Native | 19,996 (19,724–20,265) | 48.4 (47.6–48.6) | 119.4 (86.1–146.0) |
-| variables | Shim | 16,095 (15,134–16,535) | 49.4 (48.2–53.3) | 834.9 (809.7–886.6) |
-| variables | GraphQL.js 17 | 4,818 (4,738–4,894) | 195.4 (194.8–197.3) | 350.2 (328.9–368.3) |
-| variables | graphql-jit | 35,399 (34,042–35,798) | 26.3 (26.0–28.2) | 105.7 (92.0–139.0) |
-| variables + JSON | Native | 11,256 (11,198–11,408) | 86.2 (85.5–86.6) | 176.9 (168.8–189.8) |
-| variables + JSON | Shim | 10,030 (9,710–10,252) | 87.1 (85.9–88.8) | 786.2 (749.5–849.1) |
-| variables + JSON | GraphQL.js 17 | 3,329 (3,244–3,437) | 285.3 (280.7–294.9) | 458.7 (413.9–486.0) |
-| variables + JSON | graphql-jit | 15,304 (15,046–15,594) | 62.9 (62.4–63.0) | 161.1 (135.7–182.7) |
-| flat 50000 | Native | 228.9 (220.5–232.9) | 3,315 (3,249–3,456) | 9,669 (9,310–11,419) |
-| flat 50000 | Shim | 228.4 (219.8–239.0) | 3,286 (3,140–3,448) | 9,836 (8,799–10,910) |
-| flat 50000 | GraphQL.js 17 | 72.4 (66.1–73.4) | 13,440 (13,007–14,123) | 17,676 (16,697–19,104) |
-| flat 50000 | graphql-jit | 500.1 (494.9–512.8) | 1,888 (1,838–1,927) | 4,632 (3,803–5,223) |
-| flat 50000 + JSON | Native | 144.1 (134.9–149.4) | 5,844 (5,715–6,623) | 12,016 (11,550–12,729) |
-| flat 50000 + JSON | Shim | 144.2 (142.0–147.1) | 5,887 (5,730–6,233) | 12,249 (12,026–13,110) |
-| flat 50000 + JSON | GraphQL.js 17 | 48.7 (48.2–49.7) | 19,709 (19,393–19,909) | 24,629 (23,570–25,571) |
-| flat 50000 + JSON | graphql-jit | 225.9 (221.4–228.1) | 4,330 (4,238–4,396) | 7,318 (6,969–7,733) |
+| hello | Native | 10,141,089 (9,757,900–10,233,244) | 0.083 (0.083–0.083) | 0.104 (0.084–0.125) |
+| hello | Shim | 4,972,430 (4,873,985–5,020,027) | 0.167 (0.167–0.167) | 0.250 (0.250–0.250) |
+| hello | GraphQL.js 17 | 250,174 (244,743–255,183) | 3.8 (3.7–3.9) | 5.2 (5.0–5.4) |
+| hello | graphql-jit | 10,473,090 (9,918,385–10,868,353) | 0.083 (0.042–0.083) | 0.084 (0.084–0.125) |
+| hello + JSON | Native | 3,506,668 (3,353,367–3,541,985) | 0.250 (0.250–0.250) | 0.375 (0.334–0.375) |
+| hello + JSON | Shim | 2,544,832 (2,512,592–2,580,690) | 0.375 (0.334–0.375) | 0.500 (0.500–0.500) |
+| hello + JSON | GraphQL.js 17 | 237,147 (234,000–241,896) | 4.0 (3.9–4.1) | 5.5 (5.3–5.7) |
+| hello + JSON | graphql-jit | 5,612,208 (5,554,943–5,655,681) | 0.125 (0.125–0.166) | 0.209 (0.209–0.209) |
+| wide | Native | 20,249 (19,862–20,571) | 47.5 (47.2–48.2) | 79.0 (71.2–131.6) |
+| wide | Shim | 19,968 (19,398–20,606) | 48.2 (47.2–51.2) | 125.4 (117.8–142.9) |
+| wide | GraphQL.js 17 | 4,832 (4,539–4,935) | 195.9 (193.4–218.3) | 345.3 (317.2–375.8) |
+| wide | graphql-jit | 33,128 (29,790–35,703) | 28.0 (26.5–31.5) | 112.1 (95.8–136.3) |
+| wide + JSON | Native | 11,180 (10,983–11,606) | 85.2 (84.5–90.9) | 176.2 (166.5–184.0) |
+| wide + JSON | Shim | 11,225 (11,019–11,507) | 86.4 (84.8–88.8) | 198.6 (165.3–203.9) |
+| wide + JSON | GraphQL.js 17 | 3,401 (3,345–3,460) | 281.7 (278.7–286.5) | 423.5 (404.2–449.2) |
+| wide + JSON | graphql-jit | 14,693 (13,957–15,415) | 65.8 (62.9–70.0) | 161.9 (144.6–184.4) |
+| aliased | Native | 20,315 (19,978–20,514) | 47.6 (47.2–47.9) | 83.3 (73.4–141.8) |
+| aliased | Shim | 17,992 (16,145–20,237) | 48.6 (47.7–48.9) | 472.3 (109.4–841.5) |
+| aliased | GraphQL.js 17 | 4,825 (4,785–4,841) | 197.0 (196.3–200.0) | 342.3 (326.3–361.4) |
+| aliased | graphql-jit | 33,101 (31,379–35,563) | 28.5 (26.2–29.5) | 110.7 (102.2–137.1) |
+| aliased + JSON | Native | 11,229 (10,827–11,379) | 85.9 (85.4–91.9) | 176.8 (171.1–193.0) |
+| aliased + JSON | Shim | 10,449 (9,926–11,423) | 87.4 (85.8–87.7) | 478.4 (165.3–805.5) |
+| aliased + JSON | GraphQL.js 17 | 3,356 (3,320–3,447) | 285.0 (280.6–286.1) | 435.4 (412.1–453.1) |
+| aliased + JSON | graphql-jit | 14,622 (14,255–15,097) | 65.3 (63.2–66.4) | 159.2 (150.7–184.3) |
+| variables | Native | 19,889 (19,434–20,273) | 48.4 (47.8–49.0) | 103.9 (80.5–166.8) |
+| variables | Shim | 16,181 (15,591–16,285) | 49.2 (48.7–50.3) | 810.4 (797.7–852.3) |
+| variables | GraphQL.js 17 | 4,814 (4,796–4,902) | 195.6 (195.0–197.4) | 341.9 (319.2–352.4) |
+| variables | graphql-jit | 34,751 (33,685–35,054) | 26.9 (26.5–28.2) | 115.6 (93.5–123.1) |
+| variables + JSON | Native | 11,300 (11,157–11,473) | 86.2 (85.0–87.3) | 184.3 (166.3–194.8) |
+| variables + JSON | Shim | 9,968 (9,815–10,073) | 87.2 (86.8–88.2) | 785.6 (767.2–792.3) |
+| variables + JSON | GraphQL.js 17 | 3,359 (3,188–3,391) | 285.2 (281.8–295.2) | 453.2 (436.8–472.2) |
+| variables + JSON | graphql-jit | 15,100 (14,646–15,216) | 63.5 (63.2–66.8) | 160.1 (138.9–191.2) |
+| flat 50000 | Native | 231.2 (226.7–234.1) | 3,273 (3,248–3,369) | 9,394 (8,132–10,219) |
+| flat 50000 | Shim | 229.5 (216.1–236.2) | 3,355 (3,206–3,588) | 9,487 (8,722–11,064) |
+| flat 50000 | GraphQL.js 17 | 71.9 (65.9–74.8) | 13,435 (13,021–14,723) | 17,702 (16,790–18,539) |
+| flat 50000 | graphql-jit | 505.0 (497.5–512.1) | 1,873 (1,845–1,909) | 4,303 (3,836–4,962) |
+| flat 50000 + JSON | Native | 146.7 (143.1–147.3) | 5,795 (5,749–6,015) | 11,844 (11,462–12,150) |
+| flat 50000 + JSON | Shim | 146.1 (144.8–149.4) | 5,791 (5,665–6,016) | 11,617 (10,590–11,774) |
+| flat 50000 + JSON | GraphQL.js 17 | 49.4 (48.2–50.1) | 19,722 (19,215–20,376) | 23,401 (22,539–24,378) |
+| flat 50000 + JSON | graphql-jit | 224.7 (222.6–229.2) | 4,337 (4,253–4,407) | 6,534 (5,790–7,584) |
 
-The compile-only rows recompile validated input in separate
-processes. They warm the compiler before timing.
+#### Compilation and first request
+
+Compile-only arms recompile the same validated document and warm the
+compiler before timing. Compile-and-execute arms start at the same
+prepared-document boundary, compile anew and return one result. Each
+cold pipeline arm instead takes the same source through parse,
+validation, planning or compilation, execution and JSON. Compilation
+is charged inside the JIT pipeline.
 
 | Prepared document | Compiles/s | p50 µs | p99 µs |
 | --- | ---: | ---: | ---: |
-| hello | 106,856 (102,999–108,089) | 8.9 (8.9–9.0) | 12.4 (11.2–12.7) |
-| wide | 23,889 (23,764–24,090) | 39.4 (39.1–39.6) | 54.6 (53.6–55.2) |
-| variables | 21,924 (21,699–22,239) | 43.1 (42.8–43.2) | 59.8 (59.0–61.0) |
-| aliased | 23,996 (23,252–24,297) | 39.2 (39.0–40.1) | 54.1 (50.3–54.9) |
+| hello | 106,826 (101,196–107,949) | 8.9 (8.9–9.5) | 12.4 (11.5–12.4) |
+| wide | 23,853 (23,576–24,284) | 39.4 (39.0–40.0) | 54.3 (52.3–55.3) |
+| variables | 22,067 (21,815–22,188) | 42.9 (42.7–43.2) | 59.6 (58.8–60.8) |
+| aliased | 23,717 (22,936–24,021) | 39.6 (39.2–40.1) | 54.8 (54.0–55.2) |
 
-#### Staged delivery, subscriptions and cold pipeline
+| Workload | Engine or boundary | ops/s | p50 µs | p99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| hello | gqqql native pipeline | 167,194 (155,812–175,154) | 3.3 (3.3–3.5) | 7.0 (6.5–7.6) |
+| hello | gqqql shim pipeline | 73,528 (71,160–74,319) | 10.2 (10.2–10.4) | 20.2 (19.4–22.2) |
+| hello | graphql-js 17 pipeline | 19,293 (18,929–19,365) | 49.4 (49.3–50.3) | 90.5 (73.8–104.3) |
+| hello | graphql-jit pipeline | 17,343 (16,976–17,701) | 54.5 (54.1–54.8) | 220.3 (197.7–237.7) |
+| hello | graphql-jit compile and execute | 103,926 (103,198–105,552) | 9.1 (9.0–9.1) | 12.4 (12.2–12.8) |
+| wide | gqqql native pipeline | 9,711 (9,469–9,895) | 95.4 (94.8–96.7) | 455.8 (433.1–524.9) |
+| wide | gqqql shim pipeline | 7,616 (7,366–7,832) | 111.2 (109.3–112.6) | 928.7 (921.5–1,047) |
+| wide | graphql-js 17 pipeline | 2,778 (2,748–2,826) | 342.9 (339.1–344.1) | 523.6 (508.4–545.8) |
+| wide | graphql-jit pipeline | 5,808 (5,692–5,981) | 161.6 (157.8–162.3) | 367.2 (341.0–392.8) |
+| wide | graphql-jit compile and execute | 12,666 (12,218–13,126) | 72.5 (69.2–72.6) | 251.7 (219.8–268.6) |
+| variables | gqqql native pipeline | 9,228 (8,785–9,420) | 99.8 (98.9–103.9) | 471.5 (454.0–578.0) |
+| variables | gqqql shim pipeline | 7,060 (6,665–7,315) | 118.6 (116.9–122.0) | 999.5 (952.7–1,036) |
+| variables | graphql-js 17 pipeline | 2,700 (2,625–2,723) | 350.7 (348.2–359.2) | 549.6 (529.4–624.0) |
+| variables | graphql-jit pipeline | 5,356 (5,230–5,489) | 173.7 (173.1–177.4) | 391.5 (376.8–448.3) |
+| variables | graphql-jit compile and execute | 12,142 (11,763–12,914) | 75.2 (72.1–77.0) | 267.2 (239.0–282.1) |
+| multi-root | gqqql native pipeline | 51,905 (50,453–53,497) | 14.2 (14.1–14.5) | 25.8 (24.8–28.6) |
+| multi-root | gqqql shim pipeline | 23,845 (23,505–24,194) | 33.1 (32.9–33.3) | 74.7 (73.3–77.1) |
+| multi-root | graphql-js 17 pipeline | 13,046 (12,356–13,456) | 71.9 (71.1–73.0) | 263.7 (245.5–291.9) |
+| multi-root | graphql-jit pipeline | 9,120 (9,083–9,183) | 103.4 (102.9–104.3) | 322.3 (293.2–356.5) |
+| multi-root | graphql-jit compile and execute | 22,781 (22,596–22,965) | 41.2 (41.1–41.3) | 60.2 (58.2–63.2) |
+| aliased | gqqql native pipeline | 9,785 (9,772–9,891) | 95.2 (94.5–95.8) | 472.2 (444.3–486.6) |
+| aliased | gqqql shim pipeline | 7,661 (7,490–7,707) | 110.7 (109.9–111.9) | 968.9 (927.4–989.1) |
+| aliased | graphql-js 17 pipeline | 2,726 (2,597–2,746) | 348.4 (347.0–356.2) | 555.9 (537.1–647.5) |
+| aliased | graphql-jit pipeline | 5,588 (5,250–5,768) | 167.2 (165.5–185.3) | 391.7 (366.8–470.0) |
+| aliased | graphql-jit compile and execute | 12,497 (12,356–12,861) | 72.4 (71.1–73.1) | 259.5 (247.6–283.3) |
 
-Nested defer compares consuming all emitted stages with cached
-schemas and documents. Native drives its iterator, while the shim
-and stock GraphQL.js consume their initial result and subsequent
-iterator. The preflights check the initial and patch data.
-Nested defer emitted native 3 payloads and 2 patches, shim 3 payloads and 2 patches, graphql-js 17 2 payloads and 2 patches. The remaining staged and subscription rows measure
-native behavior. Graphql-jit has no comparable staged delivery API.
-The cold pipeline rows include parse, validation, execution and
-serialization. Each execution engine uses the same authored query,
-SDL, resolver arrangement and result.
+#### Staged delivery, subscriptions and scale
+
+The staged comparison drains all payloads from matching prepared
+requests. Nested defer emitted native 3 payloads and 2 patches, shim 3 payloads and 2 patches, graphql-js 17 2 payloads and 2 patches. The preflight checks initial and patch data. The
+direct native and shim drain checks also compare full ordered payload
+bytes. Graphql-jit has no staged-delivery arm.
 
 | Workload | Engine | ops/s | p50 µs | p99 µs |
 | --- | ---: | ---: | ---: | ---: |
-| overlapping defer | consume stages | 183,849 (175,082–186,694) | 5.2 (5.1–5.4) | 7.2 (7.0–7.4) |
-| wide streams | consume stages | 6,075 (5,976–6,173) | 156.7 (154.3–159.5) | 258.9 (247.0–259.9) |
-| sync stream | consume stages | 9,720 (9,307–9,846) | 97.7 (96.7–101.1) | 188.6 (183.8–203.2) |
-| object stream | consume stages | 16,839 (16,737–17,001) | 57.0 (56.4–57.4) | 146.4 (136.0–149.8) |
-| async stream | consume stages | 8,329 (8,202–8,441) | 114.2 (112.8–115.8) | 212.7 (205.6–222.6) |
-| 128 events | native | 7,211 (7,145–7,323) | 132.5 (131.0–133.3) | 223.0 (215.9–227.8) |
-| 128 overlapping events | native | 4,227 (4,219–4,259) | 225.7 (225.1–226.5) | 333.6 (328.6–337.2) |
-| cancel pending pull | native | 242,780 (228,271–244,605) | 3.9 (3.9–4.1) | 5.4 (5.3–5.8) |
-| catalog 144x96 | gqqql pipeline | 189.9 (179.9–193.4) | 5,284 (5,189–5,498) | 5,997 (5,685–6,985) |
-| catalog 144x96 | graphql-js 17 pipeline | 75.7 (73.6–76.3) | 12,890 (12,787–13,340) | 15,401 (14,980–15,831) |
-| flat 50000 | gqqql pipeline | 50.4 (47.9–50.8) | 19,512 (19,120–20,580) | 22,621 (20,132–23,761) |
-| flat 50000 | graphql-js 17 pipeline | 47.8 (47.2–49.3) | 20,393 (20,045–20,637) | 23,177 (22,138–23,381) |
-| deep narrow 216 | gqqql pipeline | 2,078 (2,056–2,102) | 418.1 (415.6–422.8) | 1,201 (1,183–1,223) |
-| deep narrow 216 | graphql-js 17 pipeline | 1,008 (995.8–1,025) | 931.4 (918.9–939.3) | 1,476 (1,369–1,554) |
-| wide document 8192 | gqqql pipeline | 154.5 (152.7–155.5) | 6,337 (6,254–6,414) | 8,366 (8,009–8,685) |
-| wide document 8192 | graphql-js 17 pipeline | 55.6 (54.9–56.6) | 17,609 (17,468–17,789) | 19,269 (18,262–19,946) |
-| nested defers | gqqql native | 105,514 (95,645–107,022) | 8.7 (8.7–8.8) | 12.5 (12.1–13.2) |
-| nested defers | shim | 48,396 (35,751–50,553) | 16.3 (16.0–16.6) | 32.8 (28.0–86.6) |
-| nested defers | graphql-js 17 | 59,707 (54,832–63,105) | 14.6 (14.4–16.1) | 20.9 (20.3–25.0) |
+| overlapping defer | consume stages | 183,534 (176,787–188,604) | 5.2 (5.1–5.3) | 7.2 (7.0–7.4) |
+| wide streams | consume stages | 6,300 (5,907–6,368) | 151.2 (150.3–167.6) | 251.6 (249.1–305.1) |
+| sync stream | consume stages | 9,729 (9,554–9,809) | 97.5 (97.2–98.4) | 182.8 (181.6–190.7) |
+| object stream | consume stages | 16,676 (16,331–16,843) | 56.9 (56.7–58.1) | 150.1 (145.3–169.5) |
+| async stream | consume stages | 8,370 (7,858–8,440) | 113.5 (112.3–115.6) | 223.7 (205.4–281.5) |
+| 128 events | native | 7,202 (6,636–7,340) | 132.8 (130.8–147.5) | 224.3 (205.7–309.7) |
+| 128 overlapping events | native | 4,254 (4,219–4,280) | 224.9 (223.5–227.3) | 332.5 (322.8–334.0) |
+| cancel pending pull | native | 241,134 (233,120–246,805) | 3.9 (3.8–4.0) | 5.5 (5.3–5.6) |
+| catalog 144x96 | gqqql pipeline | 189.5 (187.6–193.0) | 5,290 (5,231–5,316) | 6,167 (5,696–7,019) |
+| catalog 144x96 | graphql-js 17 pipeline | 74.7 (71.6–76.1) | 13,138 (12,827–13,276) | 15,535 (14,631–15,969) |
+| flat 50000 | gqqql pipeline | 50.3 (46.3–51.7) | 19,494 (19,005–21,353) | 21,571 (20,481–24,251) |
+| flat 50000 | graphql-js 17 pipeline | 47.4 (44.7–48.7) | 20,513 (20,404–22,701) | 23,510 (21,343–24,110) |
+| deep narrow 216 | gqqql pipeline | 2,059 (1,994–2,083) | 420.6 (418.5–431.0) | 1,210 (1,179–1,338) |
+| deep narrow 216 | graphql-js 17 pipeline | 1,001 (995.4–1,008) | 937.6 (934.1–941.6) | 1,489 (1,392–1,642) |
+| wide document 8192 | gqqql pipeline | 153.2 (149.8–155.9) | 6,409 (6,206–6,459) | 8,405 (8,163–9,889) |
+| wide document 8192 | graphql-js 17 pipeline | 55.2 (53.4–55.7) | 17,775 (17,632–18,503) | 19,691 (19,085–20,277) |
+| nested defers | gqqql native | 106,635 (102,187–108,113) | 8.8 (8.7–8.9) | 12.6 (12.0–13.3) |
+| nested defers | shim | 66,481 (64,389–67,120) | 14.3 (14.1–14.4) | 19.8 (18.9–20.0) |
+| nested defers | graphql-js 17 | 61,643 (60,943–64,525) | 14.5 (14.3–14.6) | 23.6 (19.8–25.0) |
+
+| Workload | AST and drain boundary | ops/s | p50 µs | p99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| nested defers | native drain | 113,645 (105,438–114,386) | 8.4 (8.3–9.3) | 11.8 (11.6–12.2) |
+| nested defers | shim editable drain | 76,910 (74,588–77,140) | 12.5 (12.5–12.7) | 17.5 (17.1–17.8) |
+| nested defers | shim parser-owned drain | 106,775 (104,235–107,711) | 9.0 (8.9–9.1) | 12.6 (12.0–12.8) |
+| wide streams | native drain | 6,909 (6,893–6,951) | 138.0 (137.6–138.3) | 227.9 (219.2–229.9) |
+| wide streams | shim editable drain | 6,354 (6,271–6,442) | 149.8 (148.9–150.4) | 244.7 (233.3–256.3) |
+| wide streams | shim parser-owned drain | 6,541 (6,484–6,552) | 146.4 (145.9–147.0) | 233.9 (230.3–242.3) |
+
+#### Argument handling and editable execution
+
+The argument suite compares cold pipelines and warm matching operations.
+The editable suite compares the same warm shim document sources through
+the mutable or parser-owned entry. The editable run from run 97 is
+documented in [LLP 0011](0011-graphql-js-shim.guide.md#editable-execution-snapshots).
+
+| Workload | Engine or AST boundary | ops/s | p50 µs | p99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| literal arguments 16 | gqqql pipeline | 7,641 (7,586–7,842) | 111.7 (110.1–112.5) | 843.6 (819.1–906.0) |
+| literal arguments 16 | graphql-js 17 pipeline | 3,184 (3,097–3,266) | 299.0 (293.9–306.8) | 485.2 (445.0–532.0) |
+| literal arguments 16 | gqqql warm | 138,548 (136,544–140,944) | 6.5 (6.4–6.6) | 9.5 (9.0–9.7) |
+| literal arguments 16 | graphql-js 17 warm | 32,395 (30,632–33,162) | 29.6 (29.4–32.5) | 41.0 (40.7–41.5) |
+| mixed arguments 16 | gqqql pipeline | 9,683 (8,770–10,116) | 81.5 (79.2–85.8) | 1,158 (1,021–1,297) |
+| mixed arguments 16 | graphql-js 17 pipeline | 3,541 (3,269–3,670) | 268.5 (262.7–294.5) | 473.0 (396.8–545.0) |
+| mixed arguments 16 | gqqql warm | 73,382 (64,303–78,019) | 12.5 (11.8–13.3) | 18.0 (16.5–22.5) |
+| mixed arguments 16 | graphql-js 17 warm | 49,656 (43,456–51,080) | 19.1 (18.7–20.8) | 25.8 (25.2–26.8) |
+| literal arguments 192 | gqqql pipeline | 693.9 (662.4–712.8) | 1,210 (1,197–1,330) | 2,629 (2,495–2,825) |
+| literal arguments 192 | graphql-js 17 pipeline | 320.4 (310.8–323.3) | 3,032 (3,010–3,129) | 3,805 (3,457–3,934) |
+| literal arguments 192 | gqqql warm | 10,584 (9,928–10,857) | 84.5 (83.5–87.7) | 448.6 (436.8–524.6) |
+| literal arguments 192 | graphql-js 17 warm | 3,094 (3,059–3,159) | 307.1 (301.5–320.5) | 460.8 (448.8–517.5) |
+| mixed arguments 192 | gqqql pipeline | 943.6 (922.2–965.8) | 848.5 (843.8–856.2) | 2,373 (2,150–2,546) |
+| mixed arguments 192 | graphql-js 17 pipeline | 362.5 (353.5–370.8) | 2,659 (2,617–2,720) | 3,433 (3,242–3,872) |
+| mixed arguments 192 | gqqql warm | 6,591 (6,475–6,674) | 140.8 (139.8–141.2) | 481.2 (458.1–494.7) |
+| mixed arguments 192 | graphql-js 17 warm | 5,636 (5,257–5,672) | 170.1 (169.0–186.2) | 328.0 (308.4–365.1) |
+| hello | editable execute | 584,625 (563,496–604,230) | 1.6 (1.6–1.7) | 2.2 (2.0–2.3) |
+| hello | owned execute | 4,743,498 (4,676,027–4,835,546) | 0.167 (0.167–0.167) | 0.250 (0.250–0.291) |
+| wide | editable execute | 18,886 (18,614–19,026) | 51.4 (51.0–51.7) | 146.8 (141.1–152.0) |
+| wide | owned execute | 20,092 (19,974–20,525) | 47.9 (47.3–48.1) | 145.0 (136.8–152.9) |
+| variables | editable execute | 18,148 (17,645–18,290) | 52.7 (52.5–53.4) | 201.8 (197.9–214.2) |
+| variables | owned execute | 19,728 (19,434–19,915) | 48.4 (48.1–48.9) | 194.6 (185.5–198.5) |
+| multi-root | editable execute | 114,102 (111,800–116,301) | 8.0 (8.0–8.2) | 11.3 (10.8–11.4) |
+| multi-root | owned execute | 207,892 (206,654–209,847) | 4.2 (4.2–4.2) | 6.0 (6.0–6.1) |
+| mixed-192 | editable execute | 1,349 (1,317–1,357) | 719.4 (716.8–721.6) | 927.1 (911.0–1,033) |
+| mixed-192 | owned execute | 2,644 (2,635–2,660) | 362.3 (360.7–362.7) | 549.8 (533.2–555.2) |
 
 ### Packed hello request breakdown
 
@@ -3073,113 +3167,215 @@ or call pattern to carry into production.
 
 Separate Mercurius 16.13.0 and Fastify 5.12.8 workers use 64
 connections, five seconds of warmup and a ten-second measurement.
-The second round reverses mode order for each query. Stock
-`jit: 0` runs GraphQL.js 17.1.0 and `jit: 1` runs graphql-jit
-0.10.1. The driver verifies the compile count and identical authored
-response bytes. The native diagnostic retains the packed route
-and replaces the execution adapter with native gqqql. The native
-hello control was run as a separate repeat in the same session. HTTP latencies use the load driver's millisecond
-precision.
+The second round reverses mode order for each query. Stock `jit: 0`
+runs GraphQL.js 17.1.0 and `jit: 1` runs graphql-jit 0.10.1.
+The driver verifies the compile count and identical authored response
+bytes. The native diagnostic keeps the packed route and substitutes
+native execution. HTTP latency uses the load driver's millisecond precision.
 
 | Cached HTTP POST | Mercurius mode | Requests/s by worker | Requests/s median (range) | p99 ms by worker |
 | --- | ---: | ---: | ---: | ---: |
-| hello | GraphQL.js 17, jit: 0 | 42,922 / 43,632 | 43,277 (42,922–43,632) | 2 / 2 |
-| hello | graphql-jit, jit: 1 | 70,828 / 71,782 | 71,305 (70,828–71,782) | 1 / 1 |
-| hello | Packed shim | 58,131 / 59,018 | 58,575 (58,131–59,018) | 2 / 2 |
-| hello | Native control | 60,103 / 61,380 | 60,742 (60,103–61,380) | 2 / 2 |
-| wide | GraphQL.js 17, jit: 0 | 3,044 / 2,850 | 2,947 (2,850–3,044) | 40 / 44 |
-| wide | graphql-jit, jit: 1 | 9,372 / 8,756 | 9,064 (8,756–9,372) | 13 / 14 |
-| wide | Packed shim | 7,991 / 8,048 | 8,020 (7,991–8,048) | 8 / 12 |
-| wide | Native control | 8,173 / 8,125 | 8,149 (8,125–8,173) | 8 / 14 |
-| variables | GraphQL.js 17, jit: 0 | 3,039 / 2,916 | 2,978 (2,916–3,039) | 40 / 40 |
-| variables | graphql-jit, jit: 1 | 9,183 / 9,363 | 9,273 (9,183–9,363) | 13 / 13 |
-| variables | Packed shim | 7,651 / 7,677 | 7,664 (7,651–7,677) | 16 / 16 |
+| hello | GraphQL.js 17, jit: 0 | 43,911 / 44,243 | 44,077 (43,911–44,243) | 2 / 2 |
+| hello | graphql-jit, jit: 1 | 60,828 / 71,927 | 66,377 (60,828–71,927) | 2 / 1 |
+| hello | Packed shim | 58,937 / 58,599 | 58,768 (58,599–58,937) | 2 / 2 |
+| hello | Native control | 59,878 / 60,851 | 60,365 (59,878–60,851) | 2 / 2 |
+| wide | GraphQL.js 17, jit: 0 | 3,045 / 3,045 | 3,045 (3,045–3,045) | 40 / 40 |
+| wide | graphql-jit, jit: 1 | 9,710 / 9,288 | 9,499 (9,288–9,710) | 7 / 13 |
+| wide | Packed shim | 8,098 / 7,949 | 8,024 (7,949–8,098) | 11 / 11 |
+| wide | Native control | 8,056 / 8,141 | 8,098 (8,056–8,141) | 14 / 10 |
+| variables | GraphQL.js 17, jit: 0 | 2,873 / 3,058 | 2,965 (2,873–3,058) | 41 / 40 |
+| variables | graphql-jit, jit: 1 | 9,374 / 9,096 | 9,235 (9,096–9,374) | 7 / 13 |
+| variables | Packed shim | 7,694 / 7,729 | 7,711 (7,694–7,729) | 16 / 16 |
 
 ### Runner scoreboard
 
-Fetch arms construct each request and fully consume the response
-body in-process. Stock Yoga's default executor and the matching
-`useEngine` route are separate references. The packed shim uses
-the same `useEngine` integration as the configured stock row.
-The Node and WebSocket arms use loopback with keep-alive or a
-single open connection respectively. Each Node HTTP process runs
-four laps. WebSocket laps report complete operations per second.
+Fetch arms build each request and consume the complete response. The
+explicit Yoga integration matches `useEngine` across the shim and
+GraphQL.js. Yoga's stock default executor is a separate control.
+Node HTTP and WebSocket use loopback and reuse the connection. WebSocket
+timings count completed operations.
 
 | Fetch workload | Engine or cache | ops/s | p50 µs | p99 µs |
 | --- | ---: | ---: | ---: | ---: |
-| GET simple query | gqqql runner | 142,034 (134,136–145,033) | 6.8 (6.7–7.4) | 9.6 (8.9–9.8) |
-| POST variables and async list | gqqql runner | 75,772 (71,824–76,319) | 12.8 (12.7–13.1) | 17.9 (16.2–18.9) |
-| validation cache hit | gqqql runner | 61,647 (60,489–62,630) | 15.8 (15.6–15.9) | 21.7 (21.1–22.3) |
-| wide JSON 32 rows | gqqql runner | 42,956 (41,700–43,127) | 22.7 (22.6–22.8) | 31.3 (30.6–31.7) |
-| wide JSON 1024 rows | gqqql runner | 2,066 (2,058–2,085) | 466.7 (465.8–467.8) | 714.6 (702.0–718.1) |
-| hello | owned cache | 97,623 (96,695–98,290) | 9.9 (9.9–9.9) | 13.6 (13.2–13.8) |
-| hello | caller cache | 97,651 (97,069–98,237) | 9.9 (9.9–9.9) | 13.7 (13.3–14.0) |
-| wide | owned cache | 6,535 (6,476–6,575) | 148.2 (147.5–149.2) | 299.1 (298.2–300.3) |
-| wide | caller cache | 6,411 (6,151–6,567) | 150.6 (147.7–164.0) | 306.1 (293.0–336.4) |
-| mixed-192 | owned cache | 5,796 (5,744–5,805) | 167.8 (167.4–167.8) | 311.0 (304.7–315.0) |
-| mixed-192 | caller cache | 5,816 (5,367–5,878) | 166.6 (165.5–186.1) | 308.4 (306.3–354.2) |
-| GET simple query | Yoga + shim | 59,278 (51,802–59,971) | 16.2 (16.1–16.6) | 24.6 (22.4–39.5) |
-| POST variables and async list | Yoga + shim | 25,846 (23,368–26,862) | 34.8 (34.3–38.0) | 58.5 (47.9–79.5) |
-| GET simple query | Yoga stock default | 64,533 (56,759–64,878) | 14.9 (14.8–15.3) | 21.1 (20.9–31.2) |
-| POST variables and async list | Yoga stock default | 29,805 (28,834–30,599) | 31.3 (30.9–32.3) | 51.0 (46.7–55.6) |
-| GET simple query | Yoga + GraphQL.js 17 via useEngine | 42,094 (35,413–42,369) | 23.0 (22.9–26.3) | 31.6 (30.1–53.4) |
-| POST variables and async list | Yoga + GraphQL.js 17 via useEngine | 24,973 (22,762–25,395) | 37.1 (36.8–38.8) | 78.7 (56.5–116.4) |
+| GET simple query | gqqql runner | 145,923 (140,044–148,537) | 6.6 (6.5–6.9) | 9.1 (8.9–9.5) |
+| POST variables and async list | gqqql runner | 76,441 (72,046–77,791) | 12.6 (12.4–13.4) | 17.6 (17.3–18.3) |
+| validation cache hit | gqqql runner | 61,995 (60,312–62,751) | 15.7 (15.5–15.9) | 21.3 (20.7–22.1) |
+| wide JSON 32 rows | gqqql runner | 42,729 (42,434–43,044) | 22.7 (22.6–22.9) | 31.3 (31.0–31.8) |
+| wide JSON 1024 rows | gqqql runner | 2,062 (2,037–2,069) | 468.1 (466.5–472.5) | 729.2 (699.0–782.7) |
+| hello | owned cache | 97,498 (94,835–97,838) | 9.9 (9.9–10.0) | 13.7 (12.7–14.3) |
+| hello | caller cache | 96,930 (96,544–97,632) | 10.0 (9.9–10.0) | 13.8 (13.8–14.0) |
+| wide | owned cache | 6,332 (5,790–6,404) | 151.7 (151.5–168.3) | 312.7 (298.0–404.7) |
+| wide | caller cache | 6,284 (5,828–6,417) | 152.4 (150.3–168.8) | 327.4 (290.8–389.6) |
+| mixed-192 | owned cache | 5,800 (5,103–5,864) | 167.1 (166.3–190.0) | 305.0 (300.5–451.5) |
+| mixed-192 | caller cache | 5,680 (5,313–5,884) | 168.8 (165.6–187.1) | 333.9 (301.0–392.2) |
+| GET simple query | Yoga + shim | 58,036 (51,997–59,633) | 16.4 (16.2–16.7) | 23.9 (22.4–38.1) |
+| POST variables and async list | Yoga + shim | 26,040 (23,977–27,085) | 34.4 (34.0–37.0) | 60.4 (47.4–91.1) |
+| GET simple query | Yoga stock default | 62,685 (55,405–64,642) | 15.1 (14.9–15.8) | 21.6 (20.8–34.9) |
+| POST variables and async list | Yoga stock default | 29,805 (29,125–30,579) | 31.3 (30.9–32.0) | 52.5 (45.0–55.7) |
+| GET simple query | Yoga + GraphQL.js 17 via useEngine | 40,535 (34,970–41,734) | 23.7 (23.2–26.3) | 32.9 (31.8–54.4) |
+| POST variables and async list | Yoga + GraphQL.js 17 via useEngine | 24,594 (22,484–25,010) | 37.5 (37.3–39.3) | 71.5 (59.3–109.4) |
 
 | Node HTTP workload | req/s | p50 µs | p99 µs |
 | --- | ---: | ---: | ---: |
-| GET | 20,613 (19,679–20,912) | 47.3 (47.0–48.6) | 78.3 (59.0–103.3) |
-| POST | 18,625 (18,263–18,909) | 53.3 (53.0–53.5) | 70.0 (65.0–93.8) |
-| POST with Fetch context | 16,013 (15,577–16,262) | 60.3 (59.1–62.1) | 101.7 (79.4–124.4) |
-| Custom Fetch | 17,547 (17,172–17,847) | 54.5 (53.6–55.4) | 87.6 (74.5–98.9) |
-| SSE subscription | 14,448 (14,063–14,681) | 67.4 (65.9–69.8) | 90.3 (84.1–104.7) |
-| Multipart stream | 11,107 (10,417–11,388) | 86.1 (83.5–91.7) | 162.7 (125.3–187.0) |
+| GET | 20,247 (19,552–20,773) | 47.5 (47.0–48.8) | 86.6 (62.1–96.1) |
+| POST | 18,454 (16,971–18,866) | 53.6 (53.0–54.9) | 73.7 (66.0–120.6) |
+| POST with Fetch context | 15,776 (15,369–16,098) | 61.3 (59.6–61.8) | 95.5 (87.7–111.0) |
+| Custom Fetch | 16,908 (16,397–17,704) | 55.9 (54.3–57.5) | 98.6 (85.7–123.8) |
+| SSE subscription | 13,812 (13,473–14,373) | 70.2 (68.2–71.8) | 100.1 (87.2–119.3) |
+| Multipart stream | 10,947 (10,405–11,210) | 87.8 (85.5–92.2) | 171.9 (126.5–206.3) |
 
 | WebSocket operation | Host send | ops/s |
 | --- | ---: | ---: |
-| query | sync | 33,039 (32,275–33,846) |
-| subscription, 16 events | sync | 9,307 (9,013–9,544) |
-| query | async | 32,317 (32,190–33,010) |
-| subscription, 16 events | async | 8,727 (8,636–8,859) |
+| query | sync | 33,312 (32,840–34,464) |
+| subscription, 16 events | sync | 9,380 (9,303–9,429) |
+| query | async | 32,546 (31,377–33,546) |
+| subscription, 16 events | async | 8,808 (8,766–8,888) |
 
-### Largest remaining gaps outside wide execution
+### Ranked remaining gaps
 
-The ranking considers the measured deficit on each comparable
-workload and how clearly the evidence locates a cost. Packed
-wide and its variable version remain separate HTTP readouts of
-the wide execution workload.
+Rank the pre-change medians by throughput lost relative to the displayed reference,
+within each matched boundary. Include internal native controls to
+separate surface adaptation from engine work. Mark overlapping observed
+ranges and omit deficits at or below 2%. Warm and cold rows have distinct
+costs. Packed HTTP uses requests/s; other rows use operations/s.
+The likely cause column combines existing profiles and the boundary
+comparison. A range overlap or an inferred cause is weaker evidence
+than a paired runtime change.
 
-1. **Warm default-property flat 50,000.** Native delivers 229
-   ops/s against 500 compiled (54% lower). The result p50 gap is
-   1.43 ms, and it remains 1.51 ms with common JSON. This is the
-   largest separate execution gap. The earlier allocation trace
-   and compact trial locate a real per-row cost. The tested
-   admission rule had both mixed-workload and correctness failures,
-   which limits confidence in a general win.
-2. **Shim staged delivery.** The [follow-up comparison](#shim-incremental-delivery)
-   isolates editable AST conversion from packet adaptation. Nested
-   defer now runs ahead of GraphQL.js, with a remaining gap to native
-   concentrated at the editable-document boundary.
-3. **Packed small-query path.** The [follow-up](#packed-hello-request-breakdown)
-   improves the native entry in-process, with a modest packed
-   shim change and overlapping native HTTP ranges. The stock
-   JIT control still leads through Mercurius. The authored-result
-   diagnostic leaves little of that gap attributable to removable
-   work in the GraphQL executor.
-4. **Mixed parser throughput.** Fragment fan-out is 15.9% behind
-   graphql.web in the mixed suite and 1.8% ahead at the median
-   when isolated. Catalog 768×1 moves from −9.5% to −1.0%.
-   Deep has the reverse pattern, from +19.6% to −9.1%.
-   Kitchen sink moves from −7.8% to +25.0%. This makes process
-   history the useful distinction for further attribution.
-   The existing name and selection profiles locate work, but a
-   single-fixture speedup does not establish a mixed-parser win.
-   The wide 8,192 parser ranges overlap in both modes.
+| Boundary | Workload | gqqql arm | Reference | gqqql / ref per s | Deficit | Status | Likely cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Validation | invalid selections | gqqql shim editable | all rules | 2,664 / 43,801 | 93.9% | Open | Compatibility error construction; generic walk is secondary |
+| Validation | invalid selections | gqqql shim parser-owned | all rules | 2,693 / 43,801 | 93.9% | Open | Compatibility error construction; generic walk is secondary |
+| Warm shim AST | hello | editable execute | owned execute | 584,625 / 4,743,498 | 87.7% | Open | Exact editable AST projection and routing, with distinct scalar-root admission |
+| Validation | deep | gqqql shim editable | all rules | 10,121 / 38,535 | 73.7% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | directives and input objects | gqqql shim editable | all rules | 2,677 / 9,848 | 72.8% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | deep | gqqql shim parser-owned | all rules | 10,759 / 38,535 | 72.1% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | variables across fragments | gqqql shim editable | all rules | 3,474 / 12,234 | 71.6% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | directives and input objects | gqqql shim parser-owned | all rules | 2,945 / 9,848 | 70.1% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | variables across fragments | gqqql shim parser-owned | all rules | 3,858 / 12,234 | 68.5% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | overlapping fragments | gqqql shim editable | all rules | 4,717 / 13,642 | 65.4% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | operations sharing fragments | gqqql shim editable | all rules | 546.6 / 1,487 | 63.2% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | wide | gqqql shim editable | all rules | 17,983 / 47,731 | 62.3% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | overlapping fragments | gqqql shim parser-owned | all rules | 5,185 / 13,642 | 62.0% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | operations sharing fragments | gqqql shim parser-owned | all rules | 572.4 / 1,487 | 61.5% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Validation | wide | gqqql shim parser-owned | all rules | 18,641 / 47,731 | 60.9% | Open | Shim uses authored rule order and a composed walker, plus editable AST conversion |
+| Cold shim boundary | hello | gqqql shim pipeline | gqqql native pipeline | 73,528 / 167,194 | 56.0% | Open | Shim validation dispatch, public AST view and execution adaptation |
+| Warm result with JSON | hello | gqqql shim with JSON | graphql-jit with JSON | 2,544,832 / 5,612,208 | 54.7% | Open | Entry and resolver binding; common JSON also exposes result object shape |
+| Warm result | flat 50000 | shim | graphql-jit | 229.5 / 505.0 | 54.5% | Parked, 50k default properties | Per-row result positions and breadth completion |
+| Warm result | flat 50000 | native | graphql-jit | 231.2 / 505.0 | 54.2% | Parked, 50k default properties | Per-row result positions and breadth completion |
+| Cold shim boundary | multi-root | gqqql shim pipeline | gqqql native pipeline | 23,845 / 51,905 | 54.1% | Open | Shim validation dispatch, public AST view and execution adaptation |
+| Warm result | variables | gqqql shim | graphql-jit | 16,181 / 34,751 | 53.4% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm result | hello | gqqql shim | graphql-jit | 4,972,430 / 10,473,090 | 52.5% | Open | Entry and resolver binding; common JSON also exposes result object shape |
+| Warm shim boundary | hello | gqqql shim | gqqql native | 4,972,430 / 10,141,089 | 51.0% | Open | Shim request, result and resolver-info adaptation |
+| Warm shim AST | mixed-192 | editable execute | owned execute | 1,349 / 2,644 | 49.0% | Open | Exact editable AST projection and routing, with distinct scalar-root admission |
+| Warm result | aliased | gqqql shim | graphql-jit | 17,992 / 33,101 | 45.6% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm shim AST | multi-root | editable execute | owned execute | 114,102 / 207,892 | 45.1% | Open | Exact editable AST projection and routing, with distinct scalar-root admission |
+| Warm result | variables | gqqql native | graphql-jit | 19,889 / 34,751 | 42.8% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm result | wide | gqqql shim | graphql-jit | 19,968 / 33,128 | 39.7% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm result | wide | gqqql native | graphql-jit | 20,249 / 33,128 | 38.9% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm result | aliased | gqqql native | graphql-jit | 20,315 / 33,101 | 38.6% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm result with JSON | hello | gqqql native with JSON | graphql-jit with JSON | 3,506,668 / 5,612,208 | 37.5% | Open | Entry and resolver binding; common JSON also exposes result object shape |
+| Warm result with JSON | flat 50000 | shim with JSON | graphql-jit with JSON | 146.1 / 224.7 | 35.0% | Parked, 50k default properties | Per-row result positions and breadth completion |
+| Warm result with JSON | flat 50000 | native with JSON | graphql-jit with JSON | 146.7 / 224.7 | 34.7% | Parked, 50k default properties | Per-row result positions and breadth completion |
+| Warm result with JSON | variables | gqqql shim with JSON | graphql-jit with JSON | 9,968 / 15,100 | 34.0% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Staged drain | nested defers | shim editable drain | native drain | 76,910 / 113,645 | 32.3% | Open | Exact AST projection on editable input and compatibility iterator overhead |
+| Warm result with JSON | aliased | gqqql shim with JSON | graphql-jit with JSON | 10,449 / 14,622 | 28.5% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm shim boundary | hello | gqqql shim with JSON | gqqql native with JSON | 2,544,832 / 3,506,668 | 27.4% | Open | Shim request, result and resolver-info adaptation |
+| Warm result with JSON | variables | gqqql native with JSON | graphql-jit with JSON | 11,300 / 15,100 | 25.2% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Warm result with JSON | wide | gqqql native with JSON | graphql-jit with JSON | 11,180 / 14,693 | 23.9% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Mixed parse | kitchen-sink | gqqql shim | graphql.web | 200,670 / 262,870 | 23.7% | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Warm result with JSON | wide | gqqql shim with JSON | graphql-jit with JSON | 11,225 / 14,693 | 23.6% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Cold shim boundary | variables | gqqql shim pipeline | gqqql native pipeline | 7,060 / 9,228 | 23.5% | Open | Shim validation dispatch, public AST view and execution adaptation |
+| Warm result with JSON | aliased | gqqql native with JSON | graphql-jit with JSON | 11,229 / 14,622 | 23.2% | Parked, wide interpreter | Breadth position and result materialization, plus shim routing on the shim arms |
+| Cold shim boundary | aliased | gqqql shim pipeline | gqqql native pipeline | 7,661 / 9,785 | 21.7% | Open | Shim validation dispatch, public AST view and execution adaptation |
+| Cold shim boundary | wide | gqqql shim pipeline | gqqql native pipeline | 7,616 / 9,711 | 21.6% | Open | Shim validation dispatch, public AST view and execution adaptation |
+| Mixed parse | many-small-operations | gqqql shim | graphql.web | 89,403 / 110,181 | 18.9% | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Warm shim boundary | variables | gqqql shim | gqqql native | 16,181 / 19,889 | 18.6% | Open | Shim request, result and resolver-info adaptation |
+| Mixed parse | deep narrow 216 | gqqql shim | graphql.web | 37,879 / 45,941 | 17.5% | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Packed HTTP | variables | shim | stock jit: 1 | 7,711 / 9,235 | 16.5% | Parked, wide interpreter | Wide execution carried through transport |
+| Mixed native parser | fragment fan-out 1024 | gqqql parse | graphql.web parse | 2,025 / 2,409 | 16.0% | Open | Parser specialization and process feedback |
+| Packed HTTP | wide | shim | stock jit: 1 | 8,024 / 9,499 | 15.5% | Parked, wide interpreter | Wide execution carried through transport |
+| Packed HTTP | wide | shim-native-control | stock jit: 1 | 8,098 / 9,499 | 14.7% | Parked, wide interpreter | Wide execution carried through transport |
+| Mixed native parser | introspection | gqqql | graphql.web | 152,850 / 175,159 | 12.7% | Open | Parser specialization and process feedback |
+| Fetch host | POST variables and async list | Yoga + shim | Yoga stock default | 26,040 / 29,805 | 12.6% | Open | Request and result adapters; stock default uses a different executor |
+| Warm shim boundary | variables | gqqql shim with JSON | gqqql native with JSON | 9,968 / 11,300 | 11.8% | Open | Shim request, result and resolver-info adaptation |
+| Packed HTTP | hello | shim | stock jit: 1 | 58,768 / 66,377 | 11.5% | Parked, packed hello host | Node/Fastify optimization and module order |
+| Warm shim boundary | aliased | gqqql shim | gqqql native | 17,992 / 20,315 | 11.4% · overlap | Open | Shim request, result and resolver-info adaptation |
+| Packed HTTP | hello | shim-native-control | stock jit: 1 | 60,365 / 66,377 | 9.1% · overlap | Parked, packed hello host | Node/Fastify optimization and module order |
+| Mixed native parser | catalog 768x1 | gqqql parse | graphql.web parse | 3,698 / 4,037 | 8.4% | Open | Parser specialization and process feedback |
+| Mixed native parser | catalog 72x48 | gqqql parse | graphql.web parse | 37,806 / 41,172 | 8.2% | Open | Parser specialization and process feedback |
+| Staged drain | wide streams | shim editable drain | native drain | 6,354 / 6,909 | 8.0% | Open | Exact AST projection on editable input and compatibility iterator overhead |
+| Warm shim AST | variables | editable execute | owned execute | 18,148 / 19,728 | 8.0% | Open | Exact editable AST projection and routing, with distinct scalar-root admission |
+| Mixed native parser | kitchen-sink | gqqql | graphql.web | 238,054 / 258,764 | 8.0% | Open | Parser specialization and process feedback |
+| Mixed native parser | order-dashboard | gqqql | graphql.web | 67,833 / 73,532 | 7.8% | Open | Parser specialization and process feedback |
+| Fetch host | GET simple query | Yoga + shim | Yoga stock default | 58,036 / 62,685 | 7.4% · overlap | Open | Request and result adapters; stock default uses a different executor |
+| Warm shim boundary | aliased | gqqql shim with JSON | gqqql native with JSON | 10,449 / 11,229 | 6.9% · overlap | Open | Shim request, result and resolver-info adaptation |
+| Mixed parse | fragment fan-out 1024 | gqqql shim | graphql.web | 3,627 / 3,893 | 6.8% | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Staged drain | nested defers | shim parser-owned drain | native drain | 106,775 / 113,645 | 6.0% · overlap | Open | Exact AST projection on editable input and compatibility iterator overhead |
+| Warm shim AST | wide | editable execute | owned execute | 18,886 / 20,092 | 6.0% | Open | Exact editable AST projection and routing, with distinct scalar-root admission |
+| Mixed native parser | catalog 144x96 | gqqql parse | graphql.web parse | 19,532 / 20,767 | 5.9% | Open | Parser specialization and process feedback |
+| Staged drain | wide streams | shim parser-owned drain | native drain | 6,541 / 6,909 | 5.3% | Open | Exact AST projection on editable input and compatibility iterator overhead |
+| Isolated parse | deep narrow 216 | gqqql parse | graphql.web parse | 32,277 / 34,057 | 5.2% · overlap | Open | Parser specialization and process feedback |
+| Warm result | hello | gqqql native | graphql-jit | 10,141,089 / 10,473,090 | 3.2% · overlap | Open | Entry and resolver binding; common JSON also exposes result object shape |
+| Mixed parse | introspection | gqqql shim | graphql.web | 175,889 / 180,988 | 2.8% · overlap | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Mixed parse | wide document 8192 | gqqql shim | graphql.web | 1,699 / 1,741 | 2.4% · overlap | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Mixed parse | catalog 72x48 | gqqql shim | graphql.web | 41,593 / 42,572 | 2.3% · overlap | Open | Mixed parser feedback, plus public document wrapping for the shim |
+| Mixed native parser | wide document 8192 | gqqql parse | graphql.web parse | 1,081 / 1,105 | 2.2% · overlap | Open | Parser specialization and process feedback |
 
-The valid validation cases lead GraphQL.js 17 by 2.8–5.7×.
-The Fetch runner leads both stock Yoga paths on the matching GET
-and POST. With the same explicit Yoga engine integration, the shim
-also leads GraphQL.js on GET and the POST ranges overlap. Stock
-Yoga's default executor stays a separate configuration.
+#### Cuts kept in this round
+
+[Grouping the shim's specified-rule visitor hooks](0011-graphql-js-shim.guide.md#dispatch-for-specified-validation-rules)
+raises parser-owned wide validation from 18,553 to 23,925 ops/s.
+The valid fixtures gained 11–37%. The cold hello and multi-root
+pipelines gained 18% and 22%. Error order, caps, feature behavior
+and explicit custom dispatch are checked separately.
+
+[Shared compatibility error descriptors](0011-graphql-js-shim.guide.md#error-descriptors-without-source-metadata)
+reduce parser-owned invalid-selection p99 from 970 to 547 µs and
+editable p99 from 991 to 471 µs on top of grouped dispatch. Median
+throughput moves 2,772 → 2,858 and 2,793 → 2,891 respectively,
+with overlapping ranges. Native validation still leads, especially
+when reporting every problem on invalid documents. The exact
+before/after controls and rejected trials are in the governing LLPs.
+
+#### Next costs by likely cause
+
+1. **Compatibility diagnostics and validation dispatch.** On the invalid
+   fixture, the `GraphQLError` constructor accounted for 77.3–77.5% of
+   shim CPU samples and 62.2–63.6% of sampled allocated bytes. The
+   composed walk accounted for another 7.9–8.0% of CPU. On valid wide
+   validation, the composed walk alone accounted for 49.8–51.3% of CPU.
+   Target compatibility object construction on the invalid path and
+   rule dispatch on the valid path while preserving stack, error order,
+   limits and custom visitors.
+2. **Warm editable execution.** The scalar-root case has the largest
+   ratio, while mixed-192 and nested defer carry more absolute work.
+   Exact snapshot comparison took 12.5% of CPU samples on editable
+   nested defer and was absent from parser-owned replay. The next
+   useful experiment would remove redundant projection allocations
+   while accounting for every deep executable value.
+3. **Warm shim request entry.** The `adapt` frame accounted for 11.7%
+   of hello result-only CPU samples and 7.9% with common JSON. The
+   remaining JSON cost includes result shape and serialization. The
+   separate packed Node/Fastify host deficit stays parked.
+4. **Mixed native parsing.** Fan-out and introspection spend about a
+   third of sampled native CPU in name scanning. Introspection spends
+   another 18.2% advancing through ignored tokens. The isolated
+   parser runs change the relative order on several inputs. Verify a
+   change in both process histories and against the same graphql.web
+   control before attributing a win to a lexer edit.
+5. **Shim tail under tight wide replays.** Result-only shim p99 on
+   variables was 810 µs against 104 µs native, and aliased was
+   472 µs against 83 µs. The aliased ranges crossed from a low-tail
+   to a high-tail regime. Fixed-count V8 traces of 18,000 warmed
+   queries promoted about 52–53 kB per shim request and performed
+   14 major GCs for each shape. Native promoted about 1 B per
+   request and performed zero major GCs. The same promotion also
+   occurred in the isolated wide trace, whose measured p99 was
+   less pronounced. These are in-process observations. The earlier
+   packed experiment did not reproduce the pretenuring and rejected
+   a shim-specific allocator. The native wide interpreter and 50k
+   default-property list stay parked.
 
 ## Post-POC review pipeline control
 
