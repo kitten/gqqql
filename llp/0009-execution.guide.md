@@ -290,6 +290,19 @@ Explicit consumer cancellation retains its existing cleanup behavior.
 Kitt chose the spec reading for this proof-of-concept conformance fix,
 with the public behavior change recorded for Phil to check.
 
+The paired native subscription benchmark used built packages, Node
+22.23.5 on an Apple M3 Ultra, and serial baseline/fix/fix/baseline order
+with three 500 ms laps per arm. Median operations per second and full
+observed ranges are from six laps per revision.
+
+| Workload | Baseline `88a9021` | Fix `8202314` |
+|---|---:|---:|
+| 128 events | 7,597 (7,380–7,687) | 7,650 (7,475–7,988) |
+| 128 overlapping events | 4,417 (4,398–4,457) | 4,410 (4,384–4,609) |
+| Cancel pending pull | 241,402 (239,141–242,833) | 244,705 (241,675–247,229) |
+
+The ranges overlap for all three workloads.
+
 ### Result representation
 
 Ordinary execution completes into records and arrays followed by native

@@ -240,11 +240,11 @@ The normal test gate includes three additional suites against GraphQL.js
 and excluded. [SDL](../bench/differential/sdl.test.ts) uses 16 seeds to
 exercise building, extensions, all nine printer/builder combinations and
 invalid-schema verdicts. [Subscriptions](../bench/differential/subscription.test.ts)
-use 64 seeds and nine fixed source endings to check source construction and
+use 64 seeds and ten fixed source endings to check source construction and
 pulls, per-event payloads, async field errors, error paths and iterator
 cleanup. The authored expectations also constrain the GraphQL.js oracle.
 
-Replay the long corpus with 2,048 generated cases per surface and nine
+Replay the long corpus with 2,048 generated cases per surface and ten
 additional fixed subscription cases:
 
 ```sh
@@ -259,14 +259,14 @@ and the subscription comparisons in [LLP 0009](0009-execution.guide.md#subscript
 All 6,144 generated cases passed the preceding comparison. In a detached
 scratch checkout, `pnpm exec node bench/differential/mutate.mjs HEAD --surfaces`
 type-checked each [fault](../bench/differential/mutants.mjs) independently.
-All seven failed assertions in the intended suite. The unmutated and
-restored checkouts passed the same 91 tests.
+All eight failed assertions in the intended suite. The unmutated and
+restored checkouts passed the same 92 tests.
 
 | Surface | Seeded faults detected |
 |---|---|
 | Introspection | Exclude deprecated entries even when requested; omit `specifiedByURL` |
 | SDL | Drop extension fields; omit input defaults from the printer |
-| Subscription | Use the setup root for event execution; close after one event; hide source rejection |
+| Subscription | Use the setup root for event execution; close after one event; hide source rejection; let cleanup rejection replace the source error |
 
 #### Differential reach boundaries
 
