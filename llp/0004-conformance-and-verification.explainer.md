@@ -232,6 +232,42 @@ are recorded under [validation](0008-validation.guide.md#validation-api)
 and [coercion](0009-execution.guide.md#field-plans). The tests assert
 each expected outcome separately.
 
+#### Schema and subscription differential corpus
+
+The normal test gate includes three additional suites against GraphQL.js
+17.1.0. [Introspection](../bench/differential/introspection.test.ts) uses
+16 seeds and executes the full query with deprecated entries both included
+and excluded. [SDL](../bench/differential/sdl.test.ts) uses 16 seeds to
+exercise building, extensions, all nine printer/builder combinations and
+invalid-schema verdicts. [Subscriptions](../bench/differential/subscription.test.ts)
+use 64 seeds and nine fixed source endings to check source construction and
+pulls, per-event payloads, async field errors, error paths and iterator
+cleanup. The authored expectations also constrain the GraphQL.js oracle.
+
+Replay the long corpus with 2,048 generated cases per surface and nine
+additional fixed subscription cases:
+
+```sh
+GQQQL_DIFF_SEED=0x4e71c2ad GQQQL_DIFF_CASES=2048 pnpm exec vitest run \
+  --project bench --maxWorkers=1 bench/differential/introspection.test.ts \
+  bench/differential/sdl.test.ts bench/differential/subscription.test.ts
+```
+
+The schema comparisons are recorded in [LLP 0007](0007-schema.guide.md#introspection-and-coordinates)
+and the subscription comparisons in [LLP 0009](0009-execution.guide.md#subscription-source-failures).
+
+All 6,144 generated cases passed the preceding comparison. In a detached
+scratch checkout, `pnpm exec node bench/differential/mutate.mjs HEAD --surfaces`
+type-checked each [fault](../bench/differential/mutants.mjs) independently.
+All seven failed assertions in the intended suite. The unmutated and
+restored checkouts passed the same 91 tests.
+
+| Surface | Seeded faults detected |
+|---|---|
+| Introspection | Exclude deprecated entries even when requested; omit `specifiedByURL` |
+| SDL | Drop extension fields; omit input defaults from the printer |
+| Subscription | Use the setup root for event execution; close after one event; hide source rejection |
+
 #### Differential reach boundaries
 
 The reach report counts parsed syntax and constructed fixtures. A
@@ -242,9 +278,9 @@ are separate from coverage of the spec or the complete kit.
 
 | Unreached surface | Reason and existing evidence |
 |---|---|
-| Invalid SDL, schema coordinates, and the full SDL extension grammar | The generator builds executable schemas and exercises an object extension. The kit's schema, parse-sdl and coordinate profiles derive verdicts from the spec independently of GraphQL.js builder diagnostics. |
-| Introspection and schema metadata round trips | Ordinary execution fixtures use type conditions and `__typename`. Full introspection and introspection-based schema rebuilds have their own kit and consumer gates. |
-| Mutation and subscription execution | The language generator reaches both operations through validation. Generated execution focuses on queries. Serial mutation and subscription publication, cancellation and backpressure use the spec, TLA+ and strict kit as their scheduler oracle. |
+| Schema coordinates and the full SDL extension grammar | The differential suite builds, extends, validates and prints generated SDL. The kit's schema, parse-sdl and coordinate profiles derive verdicts for additional features directly from the spec. |
+| Rebuilding schemas from introspection responses | The differential suite queries full introspection and rebuilds printed SDL. Reconstructing a schema from introspection has its own kit and consumer gates. |
+| Mutation execution and overlapping subscription scheduling | The language generator reaches mutations through validation. The subscription corpus drives the source and consumes events sequentially. Serial mutations, overlapping subscription publication and backpressure use the spec, TLA+ and strict kit as their scheduler oracle. |
 | Parser-only limits and source objects, custom validation visitors, batch resolvers and loaders | These surfaces have engine- or adapter-specific contracts. Unit and packed-consumer gates retain their own expectations. |
 | Transports and feature-off policies | HTTP status, media types, stream framing, runtime feature profiles and trusted documents are checked at their own boundaries. GraphQL.js has no corresponding transport or central feature-policy API. |
 | Broader experimental cases | The differential fixtures cover accepted fragment bindings, merge validation, and one labelled defer or stream. Root and nested fragment coercion failures, multi-stage ordering, cancellation and failure after publication remain in the pinned feature kit and LLP 0010/0017 gates. |
