@@ -170,6 +170,12 @@ const invalidDocuments: readonly ((alias: string, id: number) => string)[] = [
   (alias) => `subscription ${alias} { changed { id } removed }`,
 ];
 
+export const fixedLanguageSeeds = [
+  ...Array.from({ length: 32 }, (_, index) => [index * 4, index * 4 + 3]).flat(),
+  ...Array.from({ length: malformedLiterals.length + malformedDocuments.length }, (_, index) => index * 4 + 1),
+  ...invalidDocuments.map((_, index) => index * 4 + 2),
+];
+
 export function makeLanguageCase(seed: number): {
   sdl: string;
   source: string;

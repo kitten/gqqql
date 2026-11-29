@@ -9,12 +9,14 @@ import { validate } from '@gqqql/validation';
 import * as reference from 'graphql';
 import { test } from 'vitest';
 import { makeExecutionCase, resolverErrorMessages } from './execution';
-import { makeLanguageCase } from './language';
+import { fixedLanguageSeeds, makeLanguageCase } from './language';
 
 const count = Number(process.env.GQQQL_DIFF_CASES ?? 64);
 const start = Number(process.env.GQQQL_DIFF_SEED ?? 0x918a5e);
 assert.ok(Number.isSafeInteger(count) && count > 0, 'Invalid GQQQL_DIFF_CASES');
 assert.ok(Number.isSafeInteger(start) && start >= 0 && start <= 0xffff_ffff, 'Invalid GQQQL_DIFF_SEED');
+const seededRun = process.env.GQQQL_DIFF_SEED !== undefined || process.env.GQQQL_DIFF_CASES !== undefined;
+const seeds = Array.from({ length: count }, (_, i) => (start + Math.imul(i, 0x9e3779b9)) >>> 0);
 
 const optionalAstLists = new Set([
   'arguments', 'directives', 'fields', 'interfaces', 'operationTypes', 'types', 'values', 'variableDefinitions',
@@ -45,10 +47,10 @@ function capture<T>(parseSource: (source: string) => T, source: string) {
 function runCase<T extends { sdl: string; source: string }>(
   generate: (seed: number) => T,
   check: (fixture: T) => void | Promise<void>,
+  cases = seeds,
 ) {
   return async () => {
-    for (let i = 0; i < count; i++) {
-      const seed = (start + Math.imul(i, 0x9e3779b9)) >>> 0;
+    for (const seed of cases) {
       const fixture = generate(seed);
       try {
         await check(fixture);
@@ -113,7 +115,7 @@ test('seeded syntax and validation agree with GraphQL.js', runCase(makeLanguageC
     assert.notEqual(fixture.validationValid, undefined, 'Expected a generated validation verdict');
     validateDocuments(schemas(fixture.sdl), document, fixture.validationValid === true);
   }
-}), 120_000);
+}, seededRun ? seeds : fixedLanguageSeeds), 120_000);
 
 interface Result {
   readonly data?: unknown;

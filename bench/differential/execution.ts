@@ -27,6 +27,16 @@ export function makeExecutionCase(seed: number): ExecutionCase {
   const tone = variant & 16 ? 'COOL' : 'WARM';
   const inputFault = (variant >>> 8) % 10;
   const operationName = 'Read' + (variant % 37);
+  if ((variant >>> 24) % 13 === 0) {
+    return {
+      sdl: 'schema { query: Query } type Query { fatal: Int! } extend type Query { sibling: Int }',
+      source: `query ${operationName} { value: fatal sibling }`,
+      operationName,
+      variablesValid: true,
+      variables: {},
+      root: { fatal: null, sibling: offset },
+    };
+  }
   const shelfFields = variant & 512
     ? 'rows: sections { text } rows: sections { note @include(if: $show) }'
     : 'rows: sections { text note @include(if: $show) }';
