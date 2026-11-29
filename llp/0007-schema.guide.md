@@ -138,6 +138,24 @@ lists once the optional response values are resolved. Missing wrapped or
 named types, nested non-null wrappers and optional response metadata still
 need boundary checks. Correctness determines these checks.
 
+### SDL build and print round trips
+
+The [seeded SDL suite](../bench/differential/sdl.test.ts) compares builds
+and rebuilds across the native, shim and GraphQL.js printers and
+builders. It compares the type and directive definitions exposed by
+introspection, parses printed defaults as GraphQL values, and checks
+applied directives separately. Native and shim printers retain
+authored custom applications. GraphQL.js 17.1 `printSchema` retains
+the definitions and omits those applications.
+
+Spec §3.3.1 infers conventional operation roots from a complete
+implicit SDL schema. The native and shim extension APIs rebuild the
+combined SDL and infer a newly added conventional `Mutation` root
+when the schema is implicit. GraphQL.js 17.1 keeps the old unset root
+when extending an existing schema. All three infer the root when
+building the combined SDL and agree on an explicitly declared
+extension root. The test checks the API outcomes separately.
+
 ## Unspecified readings
 
 | Schema vector | Reading |
