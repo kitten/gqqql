@@ -13,6 +13,10 @@ export async function* workloads(phase) {
     const { mercuriusExecuteCases } = await import('./mercurius-execute-workloads.mjs');
     for (const fixture of mercuriusExecuteCases()) yield { phase, ...fixture };
   }
+  if (phase === 'mercurius-warm') {
+    const { mercuriusWarmCases } = await import('./mercurius-execute-workloads.mjs');
+    yield* mercuriusWarmCases();
+  }
   if (phase === 'feature-profiles') {
     const { featureProfileCases } = await import('./feature-profiles.mjs');
     yield* featureProfileCases();

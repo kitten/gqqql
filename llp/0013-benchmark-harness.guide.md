@@ -921,6 +921,51 @@ rejected produced a hole at the failed index and an extra trailing
 slot. Its successful plain-data timing establishes a target for that
 workload. It does not relax gqqql's behavior on those inputs.
 
+### Matched warm wide execution
+
+The [warm driver](../bench/mercurius-execute-workloads.mjs) adds the
+built shim and holds the schema, validated document, variables and
+resolver identities stable. It reuses the native and shim plans and
+one compiled reference per document. Every case completes synchronously
+and matches the same authored JSON bytes. The execution-only cases
+return the result, and the JSON cases all call the same
+`JSON.stringify` on that result. Parsing, validation, request building,
+and transport are outside both timings.
+
+```sh
+pnpm run build
+GQQQL_MEASURE_MS=350 pnpm --filter ./bench run bench:measure mercurius-warm warm.json \
+  '^mercurius-warm / (wide|variables) / (gqqql native|gqqql shim|graphql-js 17|graphql-jit)( with JSON)?$'
+GQQQL_MEASURE_MS=450 pnpm --filter ./bench run bench:measure mercurius-warm compile.json \
+  '^mercurius-warm / (wide|variables) / graphql-jit compile only$'
+```
+
+Baseline `b13fb20`, Apple M3 Ultra, Node 22.23.5. The runtime cases
+each warmed for 175 ms and rotated case order across three 350 ms laps
+in each of two processes. Values are medians of the lap p50s in
+µs/operation. Compilation had its own process and warmed for 225 ms
+before three 450 ms laps. Its values price compiling the same validated
+input again with a warmed compiler and V8. First-use startup is outside
+this number.
+
+| Workload and boundary | Native | Shim | GraphQL.js 17.1 | graphql-jit 0.10.1 |
+|---|---:|---:|---:|---:|
+| Wide, result | 69.98 | 69.44 | 197.58 | 27.58 |
+| Wide, JSON | 108.81 | 109.54 | 284.15 | 65.65 |
+| Wide with variables, result | 69.96 | 70.06 | 197.00 | 26.33 |
+| Wide with variables, JSON | 109.29 | 109.73 | 287.65 | 64.98 |
+| Wide, compile only | | | | 39.04 |
+| Wide with variables, compile only | | | | 42.79 |
+
+The wide native gap is 42.40 µs at the execution-only boundary and
+43.16 µs with common JSON handling. The earlier 91.0 vs 27.8 µs
+comparison also excluded JSON and compilation, but used an older build
+and converted lap throughput to time. The earlier driver in the same
+session on today's build gives 71.20 vs 29.37 µs on that throughput
+metric. The matched driver gives 71.74 vs 29.51 µs on that metric.
+The old figure describes an older run. The within-session control
+attributes little of the change to the benchmark boundary.
+
 ### Wide allocation and collection
 
 An instrumented warm native request hit 702 position constructors

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execute } from '@gqqql/execution';
+import * as shim from '@gqqql/graphql-js';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -42,4 +43,57 @@ export function mercuriusExecuteCases() {
     }
     return { workload, cases };
   });
+}
+
+export function* mercuriusWarmCases() {
+  const schema = schemaFromSDL(parseSchema(mercuriusSchema));
+  const compatible = shim.buildSchema(mercuriusSchema);
+  const reference = buildSchema(mercuriusSchema);
+  const plainResolvers = Object.fromEntries(Object.entries(mercuriusResolvers)
+    .map(([name, resolve]) => ['Query.' + name, resolve]));
+  for (const [name, resolve] of Object.entries(mercuriusResolvers)) {
+    compatible.getQueryType().getFields()[name].resolve = resolve;
+    reference.getQueryType().getFields()[name].resolve = resolve;
+  }
+  const aliased = {
+    query: '{ roster: users { key: id label: name points: score enabled: active squad: team peers: friends { key: id label: name } } }',
+    data: {
+      roster: mercuriusWorkloads.wide.data.users.map(({ id, name, score, active, team, friends }) => ({
+        key: id, label: name, points: score, enabled: active, squad: team,
+        peers: friends.map(({ id, name }) => ({ key: id, label: name })),
+      })),
+    },
+  };
+  const fixtures = { ...mercuriusWorkloads, aliased };
+  for (const workload of ['hello', 'wide', 'variables', 'multi-root', 'aliased']) {
+    const { query, variables = {}, data } = fixtures[workload];
+    const document = parse(query);
+    const shimDocument = shim.parse(query);
+    const referenceDocument = parseReference(query);
+    assert.deepEqual(validate(schema, document), []);
+    assert.deepEqual(shim.validate(compatible, shimDocument), []);
+    assert.deepEqual(validateReference(reference, referenceDocument), []);
+    const nativeArgs = { schema, document, variables, plainResolvers, validate: false };
+    const shimArgs = { schema: compatible, document: shimDocument, variableValues: variables };
+    const stockArgs = { schema: reference, document: referenceDocument, variableValues: variables };
+    const jit = compileQuery(reference, referenceDocument);
+    assert(isCompiledQuery(jit), JSON.stringify(jit.errors));
+    const executions = [
+      { name: 'gqqql native', run: () => execute(nativeArgs) },
+      { name: 'gqqql shim', run: () => shim.execute(shimArgs) },
+      { name: 'graphql-js 17', run: () => executeSync(stockArgs) },
+      { name: 'graphql-jit', run: () => jit.query(undefined, undefined, variables) },
+    ];
+    const expected = JSON.stringify({ data });
+    for (const { name, run } of executions) {
+      const result = run();
+      assert.equal(typeof result.then, 'undefined', name);
+      assert.equal(JSON.stringify(result), expected, name);
+    }
+    yield { phase: 'mercurius-warm', workload, cases: [
+      ...executions,
+      ...executions.map(({ name, run }) => ({ name: name + ' with JSON', run: () => JSON.stringify(run()) })),
+      { name: 'graphql-jit compile only', run: () => compileQuery(reference, referenceDocument) },
+    ] };
+  }
 }
