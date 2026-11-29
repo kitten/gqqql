@@ -148,6 +148,19 @@ arguments through a rest parameter, a defaulted parameter, or
 declared arity. Native callers can choose the explicit metadata-free
 registry in LLP 0009.
 
+#### Synchronous request and result trial
+
+The trial returned the native request directly from the adapter and ran
+the synchronous result conversion without constructing a continuation
+closure. It kept the existing asynchronous mapping and hook semantics.
+In serial ABBA with three 220 ms laps per process, parser-owned hello
+result throughput was 4,999,308 (4,845,465–5,114,106) → 4,921,181
+(4,844,660–4,976,629) ops/s. The paired changes were −0.3% and −4.4%,
+and median p99 was 0.250 µs in both builds. With common JSON, the
+median was 2,553,981 → 2,541,845 ops/s (paired +0.5% and −2.1%),
+with median p99 at 0.500 µs in both. Reject the change. The measured
+request and result path did not close the open in-process hello gap.
+
 #### Schema-scoped binding trial
 
 The coordinated trial reused field bindings between document plans when
@@ -443,6 +456,14 @@ still walked the whole AST and assembled another parent on a mismatch. A
 document-level check gets the warm routing and plan reuse with fewer
 allocations on each hit.
 
+[The retention probe](../bench/shim-editable-retention.mjs) drives 128
+one-use documents, 128 warmed documents and 128 consecutive edits to one
+live document through the built shim. With `--expose-gc`, all 512 dropped
+document and field references and all 127 superseded snapshot field
+references were collectible. The live document retained and reused its
+latest snapshot. This checks both weak document ownership and eviction
+of old snapshots on an edit.
+
 #### Measurements
 
 Node 22.23.5 on Apple M3 Ultra, baseline `4e4899e`. The synchronous
@@ -534,6 +555,20 @@ after building each revision. The conversion-only and fresh-clone rows
 measure the public bridge and the first-use execution boundary in the
 same harness. Comparisons use the same execute-only boundary, with
 serialization for byte checks outside timing.
+
+#### Direct projection construction trial
+
+Build selection sets, fields, inline fragments and directives directly
+inside the private exact projection, using the same value checks and
+property order. Built-package ABBA at 220 ms per lap moved the editable
+nested-defer drain from 75,432 (73,712–75,866) to 79,786
+(78,552–81,519) ops/s, paired +4.7% and +8.7%. Median p99 moved
+17.7 → 16.7 µs. Wide streams moved 6,084 → 6,165 ops/s, paired
++3.0% and −0.2%. The parser-owned controls for variables and
+multi-root regressed in both pairs (−5.6% and −2.3%, −2.6% and
+−4.1% respectively), despite retaining parser-owned document routing.
+The isolated staged win did not justify the synchronous control losses.
+Keep the common layout traversal.
 
 ### Incremental payload adaptation
 

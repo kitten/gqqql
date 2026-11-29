@@ -535,6 +535,22 @@ every grammar, and correct syntax offsets, Unicode failures and
 fragment retries are preserved. Performance decides based on the
 repeatable primary gains and overlapping profile ranges.
 
+### Punctuator offset trial
+
+Scan ignored tokens from the punctuator or spread end and publish the
+cursor after the scan. This removes one intermediate offset write
+without changing the ordinary/proposal grammar split.
+
+Built-package ABBA on Node 22.23.5 and Apple M3 Ultra, three
+220 ms laps per worker, with the same mixed corpus and graphql.web and
+GraphQL.js 17 controls. Fan-out 1,024 measured 2,039 (1,804–2,072) →
+2,040 (1,997–2,056) ops/s (−1.3% and +1.0% in mirrored pairs).
+Introspection measured 153,451 (152,204–154,045) → 152,080
+(133,633–156,284) ops/s, paired −0.7% and −0.8%. Catalog 768×1
+measured 3,698 → 3,717, paired −0.5% and +0.8%. Absolute lap
+ranges overlapped for these three targets. Reject the trial on
+performance grounds.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through
