@@ -1024,6 +1024,86 @@ measured 6,781 requests/s and 18 ms p99. The selected runs measured
 gained 18.8% at the median. It preserves the in-process observation
 as a boundary-specific caveat.
 
+### Indexed list and scalar trials
+
+Repeat the [matched warm measurement](#matched-warm-wide-execution) on
+Node 22.23.5 and Apple M3 Ultra. The first screens used serial
+baseline/candidate/candidate/baseline processes and three 220 ms
+laps per process. The ordered case names, authored byte checks and
+result boundary were identical. The aliased document uses the same
+source reads with a different response key set. The
+[`wide-scalars` workload](../bench/wide-scalar-workloads.mjs)
+covers Float-only selection, a mixed built-in and enum selection,
+and custom registry-backed selection. Run it with
+`pnpm --filter ./bench run bench:measure wide-scalars report.json`.
+The [execution LLP](0009-execution.guide.md#indexed-runs-and-concrete-list-dispatch)
+records the trials and selection.
+
+### Shim wide p99 replay
+
+The earlier 687 → 798 µs result-only p99 and 657 → 773 µs JSON
+p99 reproduce under the earlier rotating mixed workload. A replay
+using Node's GC performance entries and invocation start and end
+times measured 693 → 809 µs and 650 → 764 µs respectively.
+All 911 calls in the slowest 1% crossed a GC interval (395 before,
+516 after, both result boundaries combined). Median result time fell
+from 69.52 to 48.06 µs and JSON from 107.56 to 86.10 µs. This
+replay runs each warm engine and serialization mode in the same
+process and allocates timing samples during measurement.
+
+In a separate run with exactly 18,000 result-only shim calls per
+process, p99 fell from 170–189 µs to 113–116 µs. There were
+250 GC events per baseline process and 183–184 after. Observed GC
+time per operation fell from 1.55–1.74 to 0.80–0.89 µs.
+GC overlapped 718 of the 720 slowest calls. The two load patterns
+explain why the tail increase can coexist with lower allocation per
+call, less GC at fixed work, and a faster packed workload. The
+timings attribute the mixed tail to collection overlap. They do not
+attribute changes to a specific GC generation or object class.
+
+The same instrumented replay on the later Float trial saw p99
+791 → 787 µs result-only and 754 → 748 µs with JSON. GC again
+overlapped every sampled tail call (1,022 calls across both builds
+and boundaries). The uninstrumented matched replay gave the Float
+trial a repeatable loss, while the instrumented and packed runs
+showed a smaller effect. Retain the earlier scalar instructions.
+
+### Exact wide result boundary
+
+The retained interpreter's exact wide replay uses two baseline
+processes with three 320 ms laps each. Values are medians of lap
+p50s in µs. Both boundaries use the same validated query and
+authored result. The compile-only case warms for 175 ms and runs
+three 350 ms laps separately.
+
+| Engine | Result | Common JSON |
+|---|---:|---:|
+| Native | 48.33 | 85.96 |
+| Shim | 48.81 | 86.81 |
+| GraphQL.js 17.1 | 196.27 | 281.44 |
+| graphql-jit 0.10.1 | 26.35 | 62.85 |
+
+The compiled control costs 38.92 µs to compile wide and 42.96 µs
+for the variable document. The retained interpreter is 21.98 µs
+behind on the warm result and 23.11 µs with common JSON. The
+[execution profile](0009-execution.guide.md#remaining-interpreter-cost)
+measures where that time goes.
+
+Packed Mercurius used fresh workers, 64 connections, five seconds of
+warm-up and ten seconds of measurement. The baseline and Float
+trial ran in mirrored order, with a stock `jit: 1` worker on each
+side. All runs returned identical authored bytes.
+
+| Wide mode | Retained req/s | Float trial req/s | Retained → Float p99 |
+|---|---:|---:|---:|
+| Native control | 8,102 (8,099–8,105) | 8,135 (8,125–8,145) | 8–10 → 8–14 ms |
+| Packed shim | 7,982 (7,956–8,008) | 7,976 (7,942–8,009) | 8 → 8–11 ms |
+| Stock `jit: 1` | 9,308 (9,259–9,357) | | 13 ms |
+
+The packed throughput moves by less than 0.5% in both gqqql modes.
+The isolated shim throughput loss is specific to the in-process
+boundary used for the repeat. See the [Float trial](0009-execution.guide.md#scalar-coverage-beyond-the-wide-query).
+
 ### Wide allocation and collection
 
 An instrumented warm native request hit 702 position constructors

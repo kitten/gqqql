@@ -1548,7 +1548,7 @@ coercer call sites as well as property access sites. A sampled wide
 allocation probe moved from 225,905 to 165,562 bytes per operation
 with four direct loops before the string intrinsic.
 
-Retain the four handwritten loops for ID, String, Int and Boolean.
+That round retained the four handwritten loops for ID, String, Int and Boolean.
 The timing ranges are tighter in the final one-loop versus four-loop
 comparison than in the first direct trial.
 The retained loop split gains 13.7–13.8% in the same session with
@@ -1634,6 +1634,149 @@ The concrete-array bucket represents about the same 21 µs before
 and after the scalar work. Its larger share reflects a faster
 request. The selected build preserves breadth scheduling and the
 interpreter remains the execution path.
+
+### Indexed runs and concrete list dispatch
+
+The pinned graphql-jit wide query consumes each list with an iterator
+and passes the item and its index to a generated writer. Its generated
+code supplies static names and leaf serializers and directly writes
+the current object's result. The generated ordinary property reads
+need no resolver-table lookup or generic field-position setup. The
+writer still checks non-null leaves and handles iteration and null
+errors. It avoids allocating and queueing a breadth target and
+position for each concrete item. Some of its generated list
+expressions reread source properties. Gqqql
+preserves the single property read, observable getter and iterator
+order, immediate null invalidation, and pending or lazy continuation.
+See the [matched benchmark](0013-benchmark-harness.guide.md#indexed-list-and-scalar-trials).
+
+| Interpreter trial | Wide ops/s | Variables ops/s | Aliased ops/s | Flat 50,000 ops/s | Tree 24×512 ops/s |
+|---|---:|---:|---:|---:|---:|
+| Single classification for failure, lazy values and thenables | 14,698 → 15,002 | 14,525 → 14,921 | 14,806 → 14,927 | 52.8 → 52.4 | 235.3 → 239.8 |
+| Fuse targets and positions, clearing source references after the wave | 14,626 → 14,927 | 14,554 → 14,744 | 14,768 → 14,637 | 52.6 → 52.7 | 238.8 → 237.6 |
+| Capture source and output runs, generic leaf coercer | 14,664 → 13,267 | 14,559 → 13,030 | 14,378 → 13,262 | 51.5 → 51.3 | 227.7 → 239.4 |
+| Capture runs with separate scalar instructions | 14,543 → 14,951 | 14,456 → 14,858 | 14,937 → 14,807 | 52.5 → 51.3 | 237.3 → 235.5 |
+| Hoist list depth and write consecutive indexes | 14,827 → 14,832 | 14,361 → 14,883 | 14,673 → 15,002 | 51.9 → 52.7 | 234.7 → 238.6 |
+| Classify the concrete child list once per property column | 14,886 → 15,213 | 14,978 → 15,033 | 14,836 → 15,110 | 51.6 → 52.4 | 237.9 → 238.1 |
+
+The run representation keeps each row it has already consumed and
+materializes ordinary positions before the first column that needs
+them. This preserves breadth and avoids rereading the input on a
+fallback. It adds a run header per contiguous segment. In the wide
+query the outer list's object positions still materialize before
+dispatching the nested lists. The generic coercer lost 9.5–10.5% on
+the two wide cases. Restoring the separate scalar instructions avoids
+those losses, with overlapping wide ranges (13,390–14,948 baseline
+and 14,601–15,131 trial), a 2.3% flat-list loss, and no repeatable
+win across the sweep. The single classifier's native wide ranges
+separated by 54 ops/s, but its unchanged compiled control rose 12.6%
+and the other native ranges overlapped. Fusion and hoisted indexes
+left the ordinary wide and scaled results within overlapping ranges.
+The direct-list dispatch's wide pairs gained 0.2% and 2.2%. It
+skips temporary writes and general return-type dispatch after reading
+the property. Its extra fallback state is unjustified by that spread.
+Performance and measured controls decide these rejections.
+
+### Scalar coverage beyond the wide query
+
+The handwritten ID, String, Int, and Boolean loops require a built-in
+scalar and the absence of a supplied registry. Float, enum, custom
+scalar and registry-backed built-in values use compiled coercers on
+the existing generic route. A registry can make lookup or the hook
+observable. Primitive eligibility, aliases, nullability, errors and
+method fallback apply regardless of which scalar is selected.
+[Execution tests](../packages/execution/src/execution.test.ts) exercise
+Float finiteness, enums and custom hooks in the same wide selection.
+
+| Scalar trial | Wide ops/s | Float-column ops/s | All built-ins and enum ops/s | Registry workload ops/s |
+|---|---:|---:|---:|---:|
+| Test primitive type once in each existing loop | 14,442 → 14,554 | 21,633 → 21,477 | 10,971 → 10,932 | 6,797 → 6,828 |
+| Add a direct Float instruction | 14,644 → 14,715 | 21,692 → 24,969 | 10,941 → 12,057 | 6,745 → 6,740 |
+| Primitive test and Float split together | 14,680 → 14,837 | 21,439 → 26,284 | 10,798 → 12,112 | 6,827 → 6,662 |
+
+Primitive-first branching alone gives less than 1% on wide and
+does not improve Float or the mixed case. Combining it with the
+Float loop gains throughput for Float but the custom-registry
+control slips 2.4%. The direct Float instruction uses the existing
+finite-number predicate and the same coercion error. The first
+Float-only candidate sweep lost 11.0% on flat 50,000 and 11.4%
+on the tree. A reversed six-lap, 490 ms replay measured
+51.0 → 51.2 and 236.9 → 238.9 ops/s, with overlapping ranges.
+In that replay Float gained 24.3% (16,769 → 20,844 ops/s) and the
+mixed selection gained 12.0% (9,348 → 10,465 ops/s), with
+separated ranges. Float uses the same admission and fallback as
+the other built-in instructions.
+
+Classification plus indexed writes ran as a separate patch before
+the candidate integration. Wide rose from 14,683 to 15,262 ops/s
+(+3.9%, +3.6% and +3.9% in mirrored processes), and variables from
+14,626 to 15,303 (+4.6%, +3.9% and +5.2% by pair). The unchanged
+wide compiled control rose 0.6%. The aliased control improved
+1.2% (14,974 → 15,159), flat 50,000 moved from 52.9 to 52.7,
+and the tree moved from 232.6 to 239.1. The classifier retains
+the failure tag, lazy tag and then reads in that order. The
+position and target still belong to each item, and successful
+completion writes one dense result slot. At the matched boundary
+with six 360 ms laps, the array patch alone moved native wide
+from 14,716 to 15,107 ops/s (+2.7%) and shim wide from 16,060 to
+16,307 (+1.5%). The timing ranges overlap. With common JSON,
+the improvements were 1.2% and 0.7%, and nested defer consumption
+fell 2.6%. The flat 50,000 pairs moved −6.0% and +1.2%. These
+results leave the array patch below the keep threshold.
+
+The array and Float changes together fail the broader control.
+The combined comparison moved native wide from 14,258 to
+14,022 ops/s and shim wide from 20,156 to 16,364 ops/s. Shim
+pairs lost 20.4% and 4.1%. Its median stayed within half a
+microsecond and lap p99 moved from 162 to 516 µs. Native nested
+defer consumption lost 5.3% (95,131 → 90,089 ops/s) and the
+24×512 pipeline lost 2.7% (225.3 → 219.1 ops/s). Wide sampled
+allocation changed little (165,764 → 165,433 native and
+167,782 → 168,641 shim bytes per request). That profile does
+not establish a new retention source. Reject the combined
+patch and retain separate measurements for the Float instruction.
+
+Retest Float alone. The six 240 ms laps per revision in the broad
+sweep confirm 22.6% on the Float column (21,942 → 26,892 ops/s,
+ranges 21,895–22,119 and 26,761–26,995). The mixed scalar selection
+gains 10.5% (10,786 → 11,922) and the registry control is flat
+(7,027 → 7,014). The ordinary wide mixed-process ranges overlap.
+In a separate exact-wide replay with six 320 ms laps, the shim
+drops from 19,721 to 16,506 ops/s (−16.3%, both pairs lose at
+least 16.1%). With common JSON it drops from 11,240 to 10,076
+(−10.4%). The result median moves from 48.81 to 48.12 µs while
+p99 rises from 118 to 797 µs. There are no Float fields in this
+document. The isolated shim loss blocks the direct Float trial.
+The four original scalar instructions stay in the interpreter.
+
+### Remaining interpreter cost
+
+Keep the previous production interpreter on performance grounds.
+The [fresh exact-wide replay](0013-benchmark-harness.guide.md#indexed-list-and-scalar-trials)
+measures 48.33 µs native against 26.35 µs compiled with warm plans
+and result-only handling. The 21.98 µs gap remains. An 850 ms
+CPU and allocation profile sampled 165,764 bytes per native
+request and 167,782 per shim request.
+
+| Native CPU self samples | Share | Approximate native time |
+|---|---:|---:|
+| Concrete array completion | 42.2% | 20.4 µs |
+| Built-in scalar property loops, shared leaf prefix and string validation | 40.4% | 19.5 µs |
+| General completion, field positions and dispatch | 9.3% | 4.5 µs |
+
+The times multiply self-sample shares by the isolated native lap
+median to bound the possible saving at each site. The open list
+cost is constructing owned positions and enqueueing breadth targets.
+Another list representation would
+need to avoid both without forcing recovery work onto a later
+composite column. The scalar profile still has two large dynamic
+ID and String load/store sites. Moving the checks or combining them
+has not shown a stable gain. Any later site specialization needs
+to preserve key and getter order and price its result materialization.
+The smaller dispatch remainder provides less room for another leaf
+admission or list-fallback check. The shim profile spends 20.2% of
+samples in GC, so require both throughput and tail controls even
+where the median barely changes.
 
 ## Verification and completion
 
