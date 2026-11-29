@@ -4188,6 +4188,169 @@ but either allocate an extra dictionary or change the common
 field-position site. The remaining regressions prevent integration
 into main.
 
+### Breadth fallback, staged drain and packed queueing
+
+This follow-up uses the same `2ea55d9` baseline and the
+target-release build `3bbe5be`, with Node 22.23.5 on an Apple M3
+Ultra. The first serial baseline, branch, branch, baseline sweep
+reversed the case order for the second pair. The 290 ms lap
+medians reproduced the native wide loss, 12,548 → 11,283 and
+12,692 → 10,789 ops/s. With JSON they moved 8,365 → 7,741 and
+8,475 → 7,750 ops/s. Parser-owned shim nested defer moved 97,885 →
+94,896 and 101,038 → 95,100 ops/s. Authored bytes and the staged
+payload sequence were checked before timing.
+
+The native wide fixture supplies `plainResolvers`. The current
+projector rejects that registry before compiling a depth plan or
+reading the result. The earlier generic trial's gain exercised a
+different route. It recursively consulted caller registry entries
+ahead of dispatch and could project after finding no descendant
+callbacks. Current [registry lookup semantics](0009-execution.guide.md#default-property-scheduling-contract)
+reserve those reads for actual field dispatch. The native benchmark
+does one ordinary completion for each list. The direct cost added
+to the shared breadth loop is the admission guard at the root and
+each nested object list. That guard and the added code also change
+what V8 compiles in the mixed process.
+
+Isolated fixed-count CPU profiles ran 24,000 native wide executions
+or 100,000 complete staged drains after warming the same case.
+Native wide took 53.91 → 54.28 and 54.83 → 53.70 µs/request.
+The six helpers inlined into `completeObjectArray` were the same.
+That function accounted for about 22 µs/request in both builds.
+Shim nested defer took 10.34 → 10.36 and 10.02 → 10.15 µs/drain.
+Its only array is a scalar list. It neither tests object-array
+admission nor runs projection. The branch adds an own symbol for
+prepared resolvers to shim requests, copied by staged preparation
+and by the three stage engines. A scoped-marker trial excludes the
+symbol from incremental and subscription requests. Swapping either
+baseline artifact into an isolated staged sweep gave 105,423–106,141
+ops/s with baseline shim plus branch engine and 103,536–104,426 with
+baseline engine plus branch shim. Those fresh, staged-only
+processes start with different feedback from the mixed sweep.
+
+The next serial sweep measured each variant twice around the
+same baseline bracket and reversed case order in the second arm.
+Cells give six-lap median ops/s and the two paired changes against
+the baseline process median. The diagnostic strip removes the
+projection call and module from the engine with the branch shim
+still installed. Moving admission leaves the breadth array loop
+separate and tests at the existing object-array edge in
+`complete`. The separate-engine trial binds the prepared
+singleton's plan at execution entry and uses an override only for
+an eligible request. Binding still precedes projection, with
+iterator validation at the original completion boundary.
+
+| Workload | Breadth baseline | Target release | Projection removed (diagnostic) | Marker only on ordinary requests | Admission in object-array dispatch | Separate plan-selected engine | Separate engine and scoped marker |
+| ---  | ---:  | ---:  | ---:  | ---:  | ---:  | ---:  | ---:  |
+| Native wide | 11,056 (10,565–11,140) | 10,951 / -1.8%, -0.9% | 10,882 / -2.4%, -2.2% | 10,975 / -0.7%, -1.0% | 11,416 / +10.8%, -3.3% | 11,090 / +1.6%, -1.0% | 10,725 / -1.8%, -4.3% |
+| Native wide + JSON | 7,665 (7,529–7,723) | 7,775 / +3.3%, +0.3% | 7,695 / +1.2%, +0.6% | 7,774 / +1.7%, +1.8% | 7,917 / +9.6%, -1.1% | 7,802 / +2.8%, +1.9% | 7,655 / -1.1%, +0.3% |
+| Native variables | 10,723 (10,430–11,026) | 11,031 / +3.0%, +2.6% | 10,696 / +1.0%, -0.7% | 11,068 / +3.6%, +3.0% | 11,445 / +14.6%, -1.7% | 11,116 / +3.8%, +2.8% | 10,862 / +2.1%, +1.1% |
+| Native variables + JSON | 7,690 (7,525–7,760) | 7,687 / -0.4%, +0.1% | 7,614 / -1.4%, -1.1% | 7,668 / -0.2%, +0.7% | 7,786 / +5.5%, -1.5% | 7,726 / -1.0%, +0.3% | 7,668 / -1.9%, +0.4% |
+| Shim wide | 11,893 (11,766–12,322) | 15,858 / +31.9%, +35.3% | 11,902 / -0.7%, +1.2% | 15,923 / +36.8%, +34.6% | 15,759 / +31.8%, +33.2% | 16,366 / +36.3%, +39.4% | 15,706 / +30.7%, +33.4% |
+| Shim wide + JSON | 8,228 (7,990–8,301) | 9,831 / +22.2%, +18.3% | 8,166 / +0.1%, -1.7% | 9,991 / +22.2%, +20.6% | 9,676 / +18.3%, +16.9% | 9,995 / +19.6%, +21.9% | 9,893 / +20.0%, +20.6% |
+| Shim variables | 11,778 (11,415–11,986) | 15,822 / +37.1%, +33.7% | 11,767 / +2.6%, -1.2% | 15,839 / +39.2%, +30.5% | 15,612 / +37.7%, +30.1% | 15,985 / +39.1%, +34.9% | 15,594 / +36.3%, +31.2% |
+| Shim variables + JSON | 8,111 (7,912–8,219) | 9,737 / +16.9%, +21.0% | 8,094 / -2.0%, +0.3% | 9,822 / +18.7%, +22.6% | 9,247 / +19.5%, +7.7% | 9,907 / +20.9%, +22.5% | 9,718 / +17.5%, +20.8% |
+| Native 50k default properties | 170.5 (167.4–172.0) | 156.2 / -4.4%, -11.7% | 163.3 / -3.2%, -5.1% | 168.7 / -0.4%, -1.2% | 165.9 / -5.0%, -0.9% | 172.3 / +1.8%, +0.4% | 169.0 / -1.8%, +0.9% |
+| Shim 50k default properties | 161.9 (157.8–166.0) | 228.0 / +55.9%, +32.0% | 159.1 / -0.7%, -3.3% | 246.4 / +54.3%, +49.4% | 240.9 / +50.6%, +46.2% | 244.9 / +57.4%, +46.6% | 246.6 / +53.2%, +50.0% |
+| Native 50k callbacks | 63.5 (61.9–64.1) | 63.1 / +0.0%, -0.2% | 63.0 / -1.0%, -0.1% | 62.9 / +1.3%, -4.8% | 59.7 / -6.7%, -0.8% | 63.6 / +2.6%, -1.8% | 62.3 / -1.8%, +0.4% |
+| Shim 50k callbacks | 18.8 (18.3–19.3) | 19.1 / +0.2%, +3.7% | 18.9 / -0.3%, +2.3% | 18.6 / +0.2%, -1.5% | 18.6 / -3.2%, +1.0% | 18.6 / -8.5%, +2.6% | 18.8 / -1.6%, +0.6% |
+| Native tree 24×512 | 256.3 (252.1–260.4) | 249.4 / +1.0%, -11.0% | 262.4 / -1.0%, +2.6% | 262.1 / -2.9%, +2.3% | 258.1 / +0.7%, +3.0% | 263.6 / +4.4%, +2.3% | 262.2 / +2.7%, -0.3% |
+| Shim tree 24×512 | 41.5 (39.3–42.0) | 42.9 / +5.8%, -16.3% | 41.0 / -1.8%, -0.9% | 43.9 / +3.6%, +7.4% | 43.6 / +3.5%, +5.0% | 43.0 / +3.5%, +4.9% | 43.0 / +2.8%, +4.5% |
+| Native nested defer | 106,023 (105,622–108,229) | 106,182 / -1.7%, +1.1% | 108,233 / +3.0%, +1.1% | 105,653 / +1.4%, -0.9% | 101,909 / -4.7%, -1.6% | 103,252 / -5.9%, +0.3% | 104,558 / -0.6%, -1.4% |
+| Shim nested defer | 98,389 (96,271–99,296) | 95,634 / -3.9%, -2.1% | 99,139 / -0.5%, +2.6% | 94,466 / -3.1%, -4.2% | 96,062 / -2.2%, -2.9% | 95,607 / -3.0%, -8.6% | 93,300 / -6.5%, -4.5% |
+
+The native wide regression was order-sensitive. Moving admission
+gave +10.8% in one arm and −3.3% in the other. The same arm that
+gained throughput had a wide p99 of 862 µs instead of 161 µs in
+the reversed arm. The strip recovered nested defer with the
+branch shim and its symbol present. Scoped marking alone and the
+separate engine left the mixed deferred drain slower. The staged
+loss therefore also depends on the shared engine build and
+mixed-process state. Isolated CPU samples show no corresponding
+loss inside the deferred handler.
+
+GC traces bounded the mixed-process effect. The staged baseline
+promoted 0.51–0.63 kB/drain with 0.48–0.56 ms pause per thousand
+drains. The branch promoted 1.78–1.96 kB/drain with 0.61–0.64 ms
+pause. Removing the projection code with the branch shim still
+installed brought these to 0.50–0.74 kB and 0.48–0.58 ms. The
+three builds showed the same staged transition deoptimizations
+in `run` and `coerceArguments`. The extra collector pauses alone
+account for about 0.1 µs/drain, less than the whole staged gap.
+Disabling allocation-site pretenuring brought both builds to
+24–42 B promoted per drain, and the throughput gap shrank to
+within 2%. Disabling the optimizing tiers also made the two builds
+track within 2%, at lower absolute throughput. These interventions
+identify mixed JIT and allocation-site state as contributors, with
+no evidence of duplicated graph traversal in the deferred path.
+The trace does not identify a single staged IC or retained object
+that explains the entire difference.
+
+| Diagnostic settings | Paired native wide ops/s | Paired shim nested defer ops/s |
+| --- | ---: | ---: |
+| No TurboFan or Maglev | 4,045 → 4,020 / 4,013 → 4,034 | 26,786 → 26,664 / 26,620 → 26,270 |
+| No allocation-site pretenuring | 13,455 → 14,049 / 14,653 → 14,158 | 103,971 → 103,282 / 104,398 → 102,449 |
+
+In traced native wide with ordinary tuning, both builds reached
+the high-promotion state in the mixed process, at roughly
+52–55 kB/request. Its branch and baseline ran 10,591 and 10,699
+ops/s in that traced order. With pretenuring off the two builds
+promoted under 36 B/request and p99 stayed near 100 µs. These flags
+are diagnostic. The paired wins depend on normal runtime settings.
+
+The packed timing diagnostic keeps the authored bytes, Mercurius
+16.13.0, Fastify 5.12.8, five seconds of warmup and ten nominal
+seconds of measurement. It records every successful response at
+microsecond precision. With 64 closed-loop connections, the
+branch's worker GC pause fell from 2.68 to 1.52 and 2.79 to
+1.49 ms per thousand requests. P99 was 8.551 → 8.495 and
+8.639 → 8.247 ms. P99.5 was 8.663 → 14.775 and 8.855 →
+14.847 ms. The cliff lies near the percentile cutoff. At 16
+connections the same builds measured 7,988 → 8,453 and 8,036 →
+8,375 req/s, with p99 3.963 → 3.709 and 3.949 → 3.751 ms.
+
+A separate timing build matched responses by client port and
+request ordinal. It paired a one-in-eight sample per socket
+with Fastify's `onRequest` and `onResponse` in the worker,
+using both processes' monotonic clocks with epoch anchors. The
+worker and client records matched for more than 99.9% of sampled
+responses. The branch's 64 and 71 samples at or above 12 ms
+spent a median 15.156 and 15.023 ms before the request hook.
+The median hook-to-response span was 0.114 ms in both arms
+and the median post-hook span was 0.016–0.017 ms. Two sockets
+accounted for 62 of 64 and 67 of 71 tail samples. The worker's
+largest GC pause was about 1.4 ms and the client's was under
+0.5 ms in these windows. Typical latency was one service cycle,
+roughly 7.6 ms, and the slow socket group waited about two cycles.
+These measurements locate the extra wait ahead of the request
+handler under closed-loop saturation. They do not identify which
+socket readiness or callback scheduling decision caused a socket
+to miss that cycle. The lower-concurrency intervention kept the
+throughput gain and removed the p99 cliff without changing the
+executor. The uninstrumented standard runs remain the packed
+compatibility control.
+
+The uninstrumented 64-connection series used the standard sampled
+p99 driver. It ran baseline, target release, scoped marker,
+moved admission and separate engine, then reversed that order.
+Hashes matched in every arm. The stop tick rounded these nominal
+ten-second measurements to eleven seconds in the driver's report.
+
+| Packed wide trial | Paired requests/s | Paired p99, ms |
+| --- | ---: | ---: |
+| Target release | 7,989 → 8,533 / 7,992 → 8,562 | 8.679 → 14.703 / 15.375 → 14.679 |
+| Scoped marker | 7,989 → 8,395 / 7,992 → 8,544 | 8.679 → 15.015 / 15.375 → 14.823 |
+| Moved admission | 7,989 → 8,537 / 7,992 → 8,496 | 8.679 → 14.775 / 15.375 → 14.775 |
+| Separate engine | 7,989 → 8,445 / 7,992 → 8,512 | 8.679 → 9.999 / 15.375 → 14.791 |
+
+All three new runtime trials retained the packed throughput gain.
+The standard p99 result stayed above the paired baseline in at
+least one arm for each. The baseline itself crossed the cliff between the two arms,
+from 8.679 to 15.375 ms.
+The current target-release foundation stays local. Neither moving
+admission nor changing the resolver marker established a win across
+all paired breadth, staged and packed controls.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

@@ -2336,8 +2336,18 @@ compare that change with separate publication and a separate root
 position constructor. All three recovered packed throughput. The
 local branch preserves target release because it cuts the retaining
 edge at publication and leaves the breadth dispatch sites alone.
-The packed tail and the unchanged breadth controls still block
-adoption.
+The [follow-up](0013-benchmark-harness.guide.md#breadth-fallback-staged-drain-and-packed-queueing)
+isolates three integration costs. A native request with a
+caller-owned registry reaches the admission guard but exits before
+building the program or reading a projected property. The staged
+shim control reaches only scalar-list completion. Its mixed-process
+loss persists with the prepared-resolver marker confined to ordinary
+execution and recovers when the engine's projection code is removed.
+In packed wide traffic, the long-latency cohort waits before Fastify's
+request hook. The stage timings put its median handler span at 0.114 ms.
+The separate plan-selected engine and the moved admission guard fail
+to establish a consistent win across these controls. The local
+foundation keeps its existing runtime implementation.
 
 The next breadth-dispatch round can measure the cost of remaining
 on breadth, particularly callback-heavy flat lists and deferred
