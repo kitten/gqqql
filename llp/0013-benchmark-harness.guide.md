@@ -1070,7 +1070,7 @@ showed a smaller effect. Retain the earlier scalar instructions.
 
 ### Exact wide result boundary
 
-The [current execution scoreboard](#execution-scoreboard) holds the
+The [current execution scoreboard](#in-process-pipeline) holds the
 isolated warm and compile-only timings. The paired figures below
 record the separate packed Float experiment.
 
@@ -1903,8 +1903,8 @@ why allocation volume alone does not identify the Float trial's
 tail risk. The traces do not identify which specific surviving
 objects caused old-space growth.
 
-The [current execution scoreboard](#execution-scoreboard) holds the
-warm timing snapshot, and the [packed scoreboard](#packed-mercurius-scoreboard)
+The [current execution scoreboard](#in-process-pipeline) holds the
+warm timing snapshot, and the [packed scoreboard](#fastify-and-packed-mercurius)
 holds the HTTP measurements. The allocations above were sampled
 during the V8 investigation.
 
@@ -2701,19 +2701,287 @@ No runtime changes follow from this trial.
 
 ## Current performance scoreboard
 
-This scoreboard measures runtime revision `83cff5f` in one serial
-session on an Apple M3 Ultra with Node 22.23.5. The built gqqql
-packages and pinned GraphQL.js 17.1.0, graphql-jit 0.10.1 and
-graphql.web 1.3.4 run the same fixture inputs. The in-process figures
-are medians and observed ranges over six 330 ms laps. Each case gets
-165 ms of untimed warmup in each of two fresh processes. The second
-process reverses group and case order and each process rotates the
-starting case between laps. **Overlap** marks intersecting observed
-ranges, with N for native, S for shim, G for GraphQL.js 17, J for
-graphql-jit, W for graphql.web, E for editable shim validation and D
-for the stock Yoga default executor. These ranges describe this run.
-Expect about 2% throughput noise even where ranges separate.
-In-process table cells are operations/s unless labelled otherwise.
+Measured runtime `75f91a9` on Apple M3 Ultra, Node 22.23.5 and
+pnpm 12.14.0. The packed comparison uses Fastify 5.12.8, Mercurius
+16.13.0, GraphQL.js 17.1.0 and graphql-jit 0.10.1. Each workload
+and arm runs in a fresh process. The sequence runs serially and
+reverses the arm order in the second pass. Ratios compare medians
+against GraphQL.js at the same boundary and request temperature.
+A dagger marks an observed range overlapping GraphQL.js for that
+row. Ranges describe the sampled runs.
+
+The same requested fields, variables, callbacks or default
+per-row properties, and authored result are used across an engine
+comparison. The wide input is 100 users with five friends each.
+The default and callback list fixtures both return 50,000 rows.
+The tree uses 24 linked levels in 512 rows and the custom scalar
+fixture coerces 10,000 results. Mercurius binds a trivial root
+resolver for supplied root data, since its route owns the root
+object. The native Fastify route uses the supplied root directly.
+The check compares ordinary response hashes across engines and
+temperatures. Incremental results use the same final data and
+two authored patches, with wire and payload counts described below.
+[Mercurius fixtures](../bench/compat/mercurius-workloads.mjs) ·
+[Execution fixtures](../bench/execution-workloads.ts)
+
+Cold inputs rename the single operation with a fixed-width counter
+on every request, including warmup. This preserves selection,
+variables, result keys and source length while making each source
+and parsed document fresh. The VM and prebuilt schema remain warm.
+The in-process driver checks parse, validation, compile and cache
+operation counts per lap. HTTP runs exercise the same source
+generator and bounded production caches, with separate untimed
+cache audits. Each audit sends four requests. Hot has one miss and
+three hits. Cold has four misses and zero hits. The same-text controls also run natively with both runner caches
+off and through Mercurius without its document LRU.
+
+### Cache and timing boundaries
+
+| Path | Hot | Cold |
+| --- | --- | --- |
+| Native in-process | Source-keyed caller map returns a validated document. The executor can reuse its operation plan, schedules and coercion plans. | Fresh source, parse, validation and fresh document-keyed planning. |
+| Shim in-process | Same caller map returns a validated parser-owned document. Native execution and shim routing may reuse their document-keyed artifacts. | Fresh public AST, validation, native plan and shim routing for the new document. |
+| GraphQL.js in-process | Same caller map returns a validated stock AST. Ordinary execute has no compiled-query cache in this setup. | Fresh parse and validation, then ordinary execution. |
+| graphql-jit in-process | Same caller map returns the compiled query; parse, validation and compile were done before timing. | Stock parse and validation, then compile on every request before running the query. |
+| Native Fastify | The gqqql Node adapter handles HTTP under Fastify. The runner's source-keyed parse cache and schema/document validation cache hit. Native document-keyed plans can be reused. | Native runner parses and validates every request and builds a fresh plan. The configured caches record misses and do not reuse input. |
+| Packed Mercurius shim | Mercurius's LRU returns a parsed, validated shim document. Shim and core can reuse routing and execution plans. | Mercurius misses, then parses and validates through the shim, whose native execution has a fresh document. |
+| Stock Mercurius | Mercurius's LRU returns a parsed, validated stock document. Stock execution still runs. | Mercurius misses and pays stock parse, validate and execute. |
+| Compiled Mercurius | `jit: 1` compiles after the first cache hit. Timed hits reuse the document, validation result and compiled function. | Each text misses and Mercurius compiles zero times. This is the stock interpreted miss path. |
+
+The same-text uncached direct controls reparse, validate and execute
+the hot source each time, using fresh AST objects. The native HTTP
+control sets `parseCache: false` and `validationCache: false`. The
+Mercurius shim control sets `cache: false`. All variants keep the prebuilt schema and its type indexes. Request
+variables and field results still go through execution-time coercion.
+
+Direct processes warm for 500 ms and measure three laps of at least
+330 ms each. Timed operations return the result or drain every staged
+payload. JSON verifies authored results outside timing. GraphQL.js
+and shim parsing use their normal public location behavior. The
+compile column inside cold requests uses the sum of compile-only
+spans divided by lap requests. Compile-only on a prepared AST is a
+separate diagnostic. Every throughput cell uses ops/s.
+
+HTTP starts at a loopback POST and ends when the client receives
+the response, including request handling and response serialization.
+Fastify hosts the gqqql Node adapter in the native arm. The shim,
+stock and compiled arms use packed Mercurius. Interpreter routes
+set `jit: -1` and logging is disabled. Each worker warms
+for two seconds and runs a four-second measurement. The client uses
+64 connections for hello, wide and wide with variables, and four
+for the remaining workloads. Latency cells are in milliseconds. The
+client samples every eighth successful response with 64 connections
+and every successful response with four, using a microsecond histogram.
+Hot JIT workers compile once before the timer. Its cold audit has
+zero compiles, so cold HTTP has no separate compiled rate. A dash
+also marks unsupported staged execution. The stock Mercurius route
+uses the legacy incremental protocol. The native route uses its
+modern multipart format. Both delivered two authored patches with
+identical normalized final data. Native returns three payloads
+and stock returns two. The packed shim has no legacy incremental
+entry point for this Mercurius route.
+
+The tables show the median followed by the observed minimum and
+maximum. Direct ranges combine six laps. HTTP ranges combine one
+measurement per worker in two mirrored runs. The raw run contains
+150 direct processes, 130 timed HTTP workers and 72 untimed HTTP
+audits. The reported data passed cross-boundary hash checks.
+
+### Reading the comparisons
+
+- **Direct callback list and deep tree.** Shim throughput is about
+  0.58× and 0.22× stock in both temperatures. Reusing the document
+  leaves the compatibility work for each callback in place,
+  including argument adaptation and resolver-info construction.
+  The [resolver-view profiles](#native-resolver-view-construction)
+  locate earlier dispatch costs in callback-dense trees.
+- **Direct custom scalar.** The shim reaches 0.82–0.85× stock. Its
+  ordinary GraphQL.js-compatible callbacks and scalar hooks still
+  run per row. Native uses the same field callback through its
+  metadata-free registration and exceeds 3× stock.
+- **Compiled direct execution.** Cached graphql-jit leads the
+  non-staged hot fixtures. Wide changes direction when compilation
+  is charged. Compiling a unique document is small relative to the
+  result work on 50,000-row lists, where compiled execution still
+  leads the cold native and shim arms.
+- **Native versus shim on hot wide.** The shim can provide a prepared
+  binding for default descendants. The direct native wide arm
+  registers the live root callback through `plainResolvers` and
+  keeps ordinary breadth completion below that root. The native
+  cold arm supplies fresh parse and validation work more cheaply.
+- **HTTP callback list, deep tree and custom scalar.** The packed shim
+  remains below stock in both temperatures. The gap survives cache
+  hits and is consistent with the per-callback costs in the direct
+  results. This sweep does not apportion its HTTP tail.
+- **Hot HTTP hello.** Native Fastify reaches 0.94× interpreted
+  Mercurius despite a large in-process lead. The route boundaries
+  include different request and response adapters, so the HTTP
+  result cannot be assigned to GraphQL execution alone. Keeping the
+  Mercurius route and substituting only native execution reaches
+  60.6k req/s alongside the shim’s 59.8k.
+- **Hot HTTP nested defer.** The native route reaches 0.78× stock
+  throughput and has the lower measured p99. It sends three modern
+  payloads versus two legacy Mercurius parts. The data do not
+  isolate scheduling from wire-format work.
+- **Hot HTTP compiled queries.** Stock JIT leads native and shim
+  on hello, wide, both flat lists and the deep tree. Native Fastify
+  leads the compiled custom-scalar path. These results include
+  each route’s JSON serialization and server integration.
+
+### Throughput relative to GraphQL.js 17
+
+#### In-process ratios
+
+| Workload | Native hot | Native cold | Shim hot | Shim cold | graphql-jit hot | graphql-jit cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hello | 49.17× | 11.34× | 21.68× | 4.67× | 59.77× | 0.92× |
+| Wide | 4.27× | 4.49× | 4.84× | 3.98× | 6.42× | 1.89× |
+| Wide with variables | 4.13× | 4.32× | 4.54× | 3.70× | 6.30× | 1.83× |
+| Flat 50,000 defaults | 4.86× | 5.20× | 4.60× | 4.86× | 6.12× | 5.59× |
+| Flat 50,000 callbacks | 1.13× | 1.16× | 0.58× | 0.58× | 3.11× | 2.64× |
+| Tree in list 24×512 | 1.28× | 1.26× | 0.22× | 0.22× | 2.65× | 0.88× |
+| Custom scalar 10,000 | 3.06× | 3.11× | 0.82× | 0.85× | 3.32× | 2.75× |
+| Nested defer | 1.69× | 3.70× | 1.60× | 2.72× | — | — |
+
+#### HTTP ratios
+
+| Workload | Native Fastify hot | Native Fastify cold | Packed Mercurius shim hot | Packed Mercurius shim cold | Mercurius graphql-jit hot | Mercurius graphql-jit cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hello | 0.94× | 2.71× | 1.34× | 2.26× | 1.56× | — |
+| Wide | 2.17× | 2.37× | 2.88× | 2.64× | 3.24× | — |
+| Wide with variables | 2.10× | 2.30× | 2.68× | 2.38× | 3.12× | — |
+| Flat 50,000 defaults | 3.92× | 4.04× | 3.38× | 3.54× | 4.13× | — |
+| Flat 50,000 callbacks | 1.29× | 1.24× | 0.72× | 0.68× | 2.76× | — |
+| Tree in list 24×512 | 1.30× | 1.26× | 0.26× | 0.27× | 1.86× | — |
+| Custom scalar 10,000 | 2.71× | 3.01× | 0.86× | 0.79× | 2.22× | — |
+| Nested defer | 0.78× | 1.51× | — | — | — | — |
+
+### In-process pipeline
+
+#### Hot throughput
+
+| Workload | Native | Shim | GraphQL.js | graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 12.095M (11.453M–12.324M) | 5.332M (5.274M–5.353M) | 245,961 (243,864–249,996) | 14.700M (13.949M–14.869M) |
+| Wide | 20,521 (19,806–21,027) | 23,259 (22,610–23,648) | 4,803 (4,635–4,932) | 30,842 (30,478–31,178) |
+| Wide with variables | 20,399 (20,078–20,579) | 22,447 (21,892–22,608) | 4,940 (4,763–4,986) | 31,105 (30,763–31,235) |
+| Flat 50,000 defaults | 348.0 (320.0–353.0) | 329.2 (319.1–338.3) | 71.57 (70.64–73.66) | 437.9 (417.5–481.9) |
+| Flat 50,000 callbacks | 80.83 (73.73–81.65) | 41.11 (39.75–41.69) | 71.43 (69.30–71.69) | 222.4 (215.1–233.3) |
+| Tree in list 24×512 | 360.1 (354.7–363.6) | 61.87 (53.30–64.02) | 281.3 (251.3–305.7) | 745.6 (673.9–762.5) |
+| Custom scalar 10,000 | 1,101 (1,056–1,113) | 293.7 (289.8–296.6) | 359.7 (355.4–365.7) | 1,193 (1,063–1,213) |
+| Nested defer | 116,169 (112,393–119,195) | 110,084 (105,485–112,391) | 68,770 (67,816–69,425) | — |
+
+#### Cold throughput
+
+| Workload | Native | Shim | GraphQL.js | graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 209,403 (200,390–215,038) | 86,162 (85,193–89,496) | 18,462 (16,882–19,851) | 17,008 (16,271–17,359) † |
+| Wide | 16,521 (15,730–17,264) | 14,625 (14,387–14,998) | 3,678 (3,616–3,740) | 6,950 (6,771–7,291) |
+| Wide with variables | 15,128 (14,499–15,479) | 12,950 (12,523–13,086) | 3,504 (3,358–3,534) | 6,413 (6,281–6,515) |
+| Flat 50,000 defaults | 357.0 (348.1–365.7) | 333.9 (328.5–344.2) | 68.65 (67.64–71.26) | 383.8 (364.1–405.7) |
+| Flat 50,000 callbacks | 82.42 (81.18–83.06) | 41.17 (40.07–41.55) | 70.77 (63.47–71.48) | 187.0 (182.8–199.3) |
+| Tree in list 24×512 | 349.9 (299.5–356.1) | 60.66 (58.29–61.00) | 278.3 (273.9–280.4) | 245.8 (166.3–336.7) † |
+| Custom scalar 10,000 | 1,065 (951.2–1,092) | 289.5 (267.9–291.0) | 342.4 (326.2–348.2) | 940.3 (883.7–1,003) |
+| Nested defer | 49,620 (45,109–50,128) | 36,506 (35,559–36,745) | 13,427 (13,123–13,678) | — |
+
+#### Compilation on cold requests, µs/request
+
+| Workload | Compile during actual cold request | Compile-only on prepared AST | Cold total |
+| --- | ---: | ---: | ---: |
+| Hello | 12.13 (11.78–13.30) | 9.35 (9.23–9.93) | 58.80 (57.61–61.46) |
+| Wide | 45.30 (45.24–46.70) | 41.40 (40.99–42.55) | 143.9 (137.1–147.7) |
+| Wide with variables | 51.68 (50.67–52.60) | 45.57 (45.12–47.71) | 155.9 (153.5–159.2) |
+| Flat 50,000 defaults | 46.59 (41.94–51.87) | 18.78 (18.65–19.13) | 2,607 (2,465–2,746) |
+| Flat 50,000 callbacks | 64.38 (62.95–71.84) | 27.11 (26.89–27.26) | 5,347 (5,018–5,472) |
+| Tree in list 24×512 | 360.0 (348.3–422.4) | 313.9 (308.8–315.2) | 4,072 (2,970–6,013) |
+| Custom scalar 10,000 | 40.59 (36.30–46.49) | 23.15 (22.96–23.21) | 1,064 (997.5–1,132) |
+
+### Fastify and packed Mercurius
+
+#### Hot throughput
+
+| Workload | Native Fastify | Packed Mercurius shim | Mercurius GraphQL.js | Mercurius graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 41,956 (41,920–41,992) | 59,796 (59,064–60,528) | 44,480 (44,064–44,896) | 69,242 (68,816–69,668) |
+| Wide | 6,407 (6,402–6,412) | 8,515 (8,496–8,534) | 2,952 (2,916–2,989) | 9,574 (9,428–9,720) |
+| Wide with variables | 6,394 (6,366–6,423) | 8,162 (8,104–8,220) | 3,047 (3,036–3,058) | 9,508 (9,376–9,640) |
+| Flat 50,000 defaults | 185.0 (184.5–185.5) | 159.6 (154.2–165.0) | 47.25 (47.00–47.50) | 195.2 (195.0–195.5) |
+| Flat 50,000 callbacks | 60.62 (59.00–62.25) | 33.62 (33.50–33.75) | 46.88 (46.75–47.00) | 129.4 (129.2–129.5) |
+| Tree in list 24×512 | 309.5 (307.5–311.5) | 62.12 (62.00–62.25) | 238.1 (232.2–244.0) | 443.9 (403.5–484.2) |
+| Custom scalar 10,000 | 640.0 (639.8–640.2) | 203.9 (202.2–205.5) | 236.0 (233.0–239.0) | 523.8 (467.8–579.8) |
+| Nested defer | 14,823 (14,770–14,876) | — | 19,036 (18,960–19,112) | — |
+
+#### Cold throughput
+
+| Workload | Native Fastify | Packed Mercurius shim | Mercurius GraphQL.js | Mercurius graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 30,770 (30,740–30,800) | 25,666 (24,968–26,364) | 11,358 (11,322–11,394) | — |
+| Wide | 5,900 (5,900–5,901) | 6,580 (6,568–6,593) | 2,494 (2,477–2,510) | — |
+| Wide with variables | 5,572 (5,471–5,673) | 5,749 (5,663–5,835) | 2,419 (2,413–2,424) | — |
+| Flat 50,000 defaults | 181.5 (181.0–182.0) | 158.8 (158.2–159.2) | 44.88 (43.75–46.00) | — |
+| Flat 50,000 callbacks | 58.25 (57.50–59.00) | 32.00 (31.75–32.25) | 47.00 (46.75–47.25) | — |
+| Tree in list 24×512 | 275.5 (272.5–278.5) | 58.62 (58.25–59.00) | 218.5 (217.5–219.5) | — |
+| Custom scalar 10,000 | 646.9 (644.0–649.8) | 169.9 (168.8–171.0) | 214.8 (214.0–215.5) | — |
+| Nested defer | 12,050 (11,990–12,110) | — | 7,996 (7,994–7,999) | — |
+
+#### Hot p99, ms
+
+| Workload | Native Fastify | Packed Mercurius shim | Mercurius GraphQL.js | Mercurius graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 2.952 (2.941–2.963) | 2.077 (2.063–2.091) | 2.800 (2.773–2.827) | 1.780 (1.758–1.801) |
+| Wide | 19.559 (19.551–19.567) | 14.419 (14.071–14.767) | 41.727 (41.599–41.855) | 9.891 (7.039–12.743) |
+| Wide with variables | 19.639 (19.567–19.711) | 12.751 (11.487–14.015) | 40.975 (40.607–41.343) | 13.203 (12.967–13.439) |
+| Flat 50,000 defaults | 37.151 (36.543–37.759) | 50.655 (49.215–52.095) | 159.487 (157.823–161.151) | 39.343 (39.039–39.647) |
+| Flat 50,000 callbacks | 142.271 (136.319–148.223) | 253.247 (252.799–253.695) | 163.455 (161.279–165.631) | 61.311 (61.183–61.439) |
+| Tree in list 24×512 | 21.295 (20.927–21.663) | 129.471 (129.215–129.727) | 30.207 (29.631–30.783) | 16.827 (15.591–18.063) |
+| Custom scalar 10,000 | 11.487 (11.119–11.855) | 50.879 (49.439–52.319) | 34.975 (34.655–35.295) | 15.687 (13.743–17.631) |
+| Nested defer | 0.532 (0.529–0.534) | — | 0.942 (0.941–0.944) | — |
+
+#### Cold p99, ms
+
+| Workload | Native Fastify | Packed Mercurius shim | Mercurius GraphQL.js | Mercurius graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 4.425 (4.407–4.443) | 5.521 (5.363–5.679) | 10.727 (10.471–10.983) | — |
+| Wide | 21.119 (21.103–21.135) | 23.127 (23.071–23.183) | 49.679 (48.639–50.719) | — |
+| Wide with variables | 22.279 (21.743–22.815) | 26.823 (22.623–31.023) | 50.863 (50.623–51.103) | — |
+| Flat 50,000 defaults | 37.903 (37.631–38.175) | 51.759 (51.647–51.871) | 164.863 (161.919–167.807) | — |
+| Flat 50,000 callbacks | 132.447 (127.679–137.215) | 272.639 (263.679–281.599) | 155.391 (150.399–160.383) | — |
+| Tree in list 24×512 | 32.295 (31.119–33.471) † | 127.039 (126.719–127.359) | 32.847 (32.511–33.183) | — |
+| Custom scalar 10,000 | 11.523 (11.359–11.687) | 58.383 (57.119–59.647) | 39.903 (39.359–40.447) | — |
+| Nested defer | 0.840 (0.809–0.870) | — | 1.231 (1.224–1.237) | — |
+
+### Same-text uncached controls
+
+| Workload | Native direct reparsed | Shim direct reparsed | Native Fastify, caches off | Mercurius shim, cache off |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 216,215 (192,014–220,526) | 88,949 (85,876–91,181) | 31,120 (30,952–31,288) | 27,804 (27,696–27,912) |
+| Wide | 16,934 (16,292–17,309) | 14,563 (14,193–14,915) | 5,942 (5,927–5,956) | 6,688 (6,630–6,745) |
+| Wide with variables | 15,699 (15,365–15,831) | 12,890 (12,668–13,188) | 5,712 (5,694–5,731) | 5,898 (5,877–5,918) |
+
+### Native execution inside Mercurius
+
+This diagnostic retains the shim’s parse/validate path and replaces only
+execution with the native engine. It uses the same Mercurius route and
+HTTP timing as the packed shim. Cells show requests/s and p99 ms. The
+standalone native Fastify rows above use the native stack throughout.
+
+| Workload | Native diagnostic hot | Shim hot | Native diagnostic cold | Shim cold |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 60,592 (60,104–61,080) / 2.050 (2.038–2.061) | 59,796 (59,064–60,528) / 2.077 (2.063–2.091) | 30,576 (30,440–30,712) / 4.623 (4.615–4.631) | 25,666 (24,968–26,364) / 5.521 (5.363–5.679) |
+| Wide | 8,132 (8,084–8,180) / 8.491 (8.407–8.575) | 8,515 (8,496–8,534) / 14.419 (14.071–14.767) | 6,714 (6,710–6,719) / 18.631 (18.591–18.671) | 6,580 (6,568–6,593) / 23.127 (23.071–23.183) |
+| Wide with variables | 7,972 (7,924–8,020) / 8.879 (8.815–8.943) | 8,162 (8,104–8,220) / 12.751 (11.487–14.015) | 5,840 (5,828–5,853) / 27.799 (27.743–27.855) | 5,749 (5,663–5,835) / 26.823 (22.623–31.023) |
+
+## Run 108 parser, validation and Fetch snapshots
+
+Runtime `83cff5f`, Apple M3 Ultra, Node 22.23.5. These historical
+measurements cover different boundaries from the current end-to-end
+scoreboard. The in-process columns show medians and observed ranges
+from six 330 ms laps. Each case gets 165 ms of untimed warmup in
+each of two fresh processes. The second process reverses group and
+case order and each process rotates the starting case between laps.
+Overlap uses N for native, S for shim, G for GraphQL.js 17, W for
+graphql.web, E for editable shim validation and D for the stock Yoga
+default executor. Throughput is operations/s.
 
 #### Parsing
 
@@ -2750,73 +3018,6 @@ construction and suggestion policy.
 | overlapping fragments (valid) | 13,539 (13,235–13,798) | 6,973 (6,827–7,087) | 2,621 (2,478–2,659) | 6,120 (5,901–6,224) | — |
 | variables across fragments (valid) | 12,480 (11,912–12,607) | 5,291 (5,124–5,356) | 2,183 (2,091–2,244) | 4,549 (4,442–4,633) | — |
 | operations sharing fragments (valid) | 1,506 (1,497–1,530) | 639.1 (607.1–657.2) | 527.5 (520.2–530.5) | 598.3 (589.0–605.9) | — |
-
-#### Warm synchronous execute
-
-Schemas and validated documents are prepared outside the timer, and each
-arm returns a result without JSON encoding. Each engine receives the same
-fixture callbacks where present. The default-property 50,000-row arm omits
-field callbacks for every engine. Authored response bytes are checked before
-timing. The graphql-jit execution column uses a retained compiled plan.
-Its separate compile-only column reports the median lap p50 and the range
-of lap p50s on the prepared document.
-
-| Workload | Native | Shim | GraphQL.js 17 | graphql-jit | JIT compile only, µs | Overlap |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| wide | 12,172 (11,542–12,560) | 10,783 (10,537–10,932) | 4,721 (4,653–5,055) | 29,054 (27,655–30,805) | 36.0 (35.8–36.2) | — |
-| wide with variables | 12,061 (10,681–12,236) | 10,540 (10,057–10,992) | 4,799 (4,376–4,945) | 28,557 (26,063–32,503) | 39.5 (39.4–39.7) | N–S |
-| flat 1000 | 3,268 (3,175–3,350) | 1,008 (909–1,052) | 4,124 (4,025–4,156) | 11,343 (11,105–12,152) | 24.4 (24.4–24.5) | — |
-| flat 50000 | 57.1 (52.9–58.1) | 18.5 (18.3–18.8) | 66.8 (66.1–67.3) | 230.8 (224.5–243.0) | 24.6 (24.4–27.0) | — |
-| flat 50000 default properties | 157.3 (156.6–162.6) | 168.8 (163.0–170.6) | 67.1 (65.4–68.1) | 493.8 (475.0–526.8) | 16.8 (16.7–17.1) | — |
-| nested arrays | 4,234 (4,118–4,508) | 1,145 (1,123–1,169) | 5,430 (5,219–5,619) | 12,530 (10,731–13,870) | 109.8 (109.5–111.4) | — |
-| catalog 72x48 | 1,014 (1,002–1,021) | 916.0 (872.3–928.1) | 471.6 (461.3–474.8) | 1,444 (844–1,806) | 1,622.0 (1,585.7–1,624.9) | N–J, S–J |
-| catalog 192x1 | 3,940 (3,843–4,097) | 2,325 (2,210–2,370) | 2,456 (2,319–2,521) | 2,823 (2,748–2,915) | 5,207.7 (5,115.8–5,895.1) | S–G |
-| catalog 144x96 | 256.7 (243.1–262.9) | 240.2 (238.0–251.7) | 103.0 (95.9–105.1) | 235.7 (151.9–347.8) | 4,235.4 (4,089.0–4,295.3) | N–S, N–J, S–J |
-| tree in list 24x512 | 255.6 (242.5–268.9) | 40.1 (39.7–41.7) | 349.5 (338.6–361.6) | 600.1 (535.8–630.0) | 265.3 (260.5–266.7) | — |
-| mixed-192 | 7,423 (7,005–7,546) | 2,590 (2,584–2,607) | 5,609 (5,473–5,786) | 5,912 (5,746–6,023) | 1,320.8 (1,314.8–1,347.5) | G–J |
-
-#### Cold request
-
-Each operation parses a fresh document, validates, executes, and encodes
-JSON against an existing schema. The cold graphql-jit column also compiles
-that fresh document. The VM gets the same warmup duration as the warm
-measurements.
-
-| Workload | Native | Shim | GraphQL.js 17 | graphql-jit cold | Overlap |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| wide | 7,973 (7,339–8,443) | 6,094 (6,039–6,432) | 2,599 (2,494–2,709) | 5,646 (5,518–5,880) | — |
-| wide with variables | 7,577 (6,928–8,183) | 5,985 (5,763–6,095) | 2,538 (2,437–2,784) | 5,346 (5,157–5,426) | — |
-| catalog 72x48 | 647.1 (617.7–686.3) | 540.8 (531.1–550.3) | 269.9 (245.2–280.2) | 213.4 (197.9–215.7) | — |
-| mixed-192 | 911.4 (757.6–938.7) | 400.2 (375.7–407.3) | 339.6 (324.1–344.2) | 206.5 (200.8–212.6) | — |
-
-#### Staged execution
-
-Each operation drains the complete delivery. Native and shim emitted
-three payloads and GraphQL.js emitted two. All three emitted two patches,
-two pending IDs and two completion IDs. The preflight compares initial
-data and patch data. graphql-jit has no comparable staged executor.
-
-| Nested defer | Native | Shim | GraphQL.js 17 | Overlap |
-| --- | ---: | ---: | ---: | ---: |
-| Operations/s | 105,722 (104,246–108,347) | 67,666 (65,203–69,369) | 61,087 (59,558–62,679) | — |
-| p99 µs | 12.5 (12.2–12.7) | 19.5 (19.1–24.0) | 22.5 (20.5–27.2) | S–G |
-
-#### Mercurius end to end
-
-Packed Mercurius 16.13.0 and Fastify 5.12.8 run over loopback with 64
-connections, a five-second warmup and ten seconds of measurement. The four
-modes run in forward and reverse order with fresh workers. The native
-diagnostic substitutes native execution in the packed shim's Mercurius
-installation. The harness checks identical authored response hashes and
-compilation counts. Each cell shows requests/s and p99 in ms, each with
-its two-worker range. Latency uses the microsecond histogram of one in
-eight successful responses.
-
-| Cached POST | Native diagnostic | Packed shim | GraphQL.js 17, jit: 0 | graphql-jit, jit: 1 | Rate overlap | p99 overlap |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| hello | 59,852 (59,475–60,228) / 2.077 (2.067–2.087) | 59,036 (58,844–59,228) / 2.112 (2.109–2.115) | 39,248 (39,242–39,254) / 3.195 (3.191–3.199) | 70,892 (70,543–71,241) / 1.752 (1.743–1.761) | — | — |
-| wide | 8,103 (8,078–8,128) / 15.175 (15.007–15.343) | 7,989 (7,971–8,007) / 10.503 (8.623–12.383) | 3,032 (3,009–3,055) / 40.687 (40.383–40.991) | 9,561 (9,356–9,766) / 10.415 (7.479–13.351) | — | S–J |
-| variables | 7,989 (7,931–8,048) / 11.467 (11.015–11.919) | 7,654 (7,629–7,679) / 16.207 (16.135–16.279) | 3,045 (3,040–3,051) / 40.527 (40.447–40.607) | 9,173 (9,087–9,259) / 10.903 (8.055–13.751) | — | N–J |
 
 #### Yoga Fetch end to end
 
