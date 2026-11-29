@@ -433,6 +433,7 @@ class ExecutionAdapter {
     private readonly args: ExecutionArgs,
     private readonly routes: SchemaRouting,
     private readonly concrete: OperationRouting['paths'],
+    private readonly compactPaths: boolean,
     private readonly schema: GraphQLSchema,
     private readonly document: DocumentNode,
     private readonly contextValue: unknown,
@@ -462,10 +463,12 @@ class ExecutionAdapter {
   recordPath(field: ResolverField, parent: GraphQLObjectType, roots: PathIndex): ResponsePath {
     const keys = field.path();
     const last = keys.length - 1;
+    const terminal = this.compactPaths && this.concrete && field.children === undefined ? keys[last] : undefined;
+    const end = terminal === undefined ? last : last - 1;
     let prev: ResponsePath | undefined;
     let entries = roots;
     let recipe = this.concrete;
-    for (let index = 0; index <= last; index++) {
+    for (let index = 0; index <= end; index++) {
       const key = keys[index];
       const isField = typeof key === 'string';
       const step = isField ? recipe?.get(key) : undefined;
@@ -479,9 +482,9 @@ class ExecutionAdapter {
         entries.set(key, entry);
       }
       prev = entry.path;
-      if (index < last) entries = entry.children ??= new Map();
+      if (index < end) entries = entry.children ??= new Map();
     }
-    return prev!;
+    return terminal === undefined ? prev! : { prev, key: terminal, typename: field.parentType.name };
   }
 
   private readOperation(): OperationDefinitionNode {
@@ -613,7 +616,9 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const routes = routing(schema, native);
   const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined);
   const concrete = mode !== 'incremental' ? planned.paths : undefined;
-  const adapter = new ExecutionAdapter(args, routes, concrete, schema, document, contextValue, rootValue, variableValues);
+  const adapter = new ExecutionAdapter(
+    args, routes, concrete, mode === 'execute', schema, document, contextValue, rootValue, variableValues,
+  );
   const scalarRoot = mode === 'execute' && !abortSignal ? planned.scalarRoot : undefined;
   if (scalarRoot) {
     const scalars = scalarHooks(schema);

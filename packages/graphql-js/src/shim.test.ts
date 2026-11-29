@@ -111,6 +111,44 @@ test('executes fragment arguments on an unbound schema with declared delivery di
     .toEqual({ data: { value: 4 } });
 });
 
+test('retains linked path identity for sibling leaf resolvers in concrete lists', () => {
+  const schema = buildSchema('type Query { rows: [Row!]! } type Row { id: Int! label: String! }');
+  const query = schema.getQueryType()!;
+  const row = schema.getType('Row') as GraphQLObjectType;
+  const document = parse('{ entries: rows { key: id label } }');
+  const root: GraphQLResolveInfo[] = [];
+  const ids: GraphQLResolveInfo[] = [];
+  const labels: GraphQLResolveInfo[] = [];
+  query.getFields().rows.resolve = (_source, _args, _context, info) => {
+    root.push(info);
+    return [{ id: 1, label: 'a' }, { id: 2, label: 'b' }];
+  };
+  row.getFields().id.resolve = (source, _args, _context, info) => {
+    ids.push(info);
+    return source.id;
+  };
+  row.getFields().label.resolve = (source, _args, _context, info) => {
+    labels.push(info);
+    return source.label;
+  };
+  expect(executeSync({ schema, document })).toEqual({
+    data: { entries: [{ key: 1, label: 'a' }, { key: 2, label: 'b' }] },
+  });
+  expect(ids).toHaveLength(2);
+  expect(labels).toHaveLength(2);
+  for (const [index, info] of ids.entries()) {
+    const label = labels[index];
+    expect(info.path).not.toBe(label.path);
+    expect(info.path.prev).toBe(label.path.prev);
+    expect(info.path.prev?.prev).toBe(root[0].path);
+    expect(info.path.prev?.key).toBe(index);
+    expect(info.path.key).toBe('key');
+    expect(info.path.typename).toBe('Row');
+    expect(Object.getOwnPropertyDescriptor(info, 'path')?.value).toBe(info.path);
+  }
+  expect(ids[0].path.prev).not.toBe(ids[1].path.prev);
+});
+
 test('builds stable resolver info for multiple roots, arguments and nested fields', () => {
   const schema = buildSchema('type Query { entry(id: ID!): Entry! count(n: Int!): Int! } type Entry { id: ID! }');
   const query = schema.getQueryType()!;

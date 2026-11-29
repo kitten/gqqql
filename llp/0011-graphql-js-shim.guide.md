@@ -191,6 +191,76 @@ does not reread host variables or adapt their values. Keep argument
 conversion and native signal ownership at the dispatch boundary.
 Correctness decides the lifetime of each value.
 
+#### Resolver-info cost after the POC review
+
+The [resolver-view workload](../bench/resolver-view-workloads.mjs) runs
+the built shim through the same callbacks and results as the
+[native comparison](0009-execution.guide.md#resolver-view-cost-after-the-poc-review).
+A diagnostic shim build bypassed the eager path record and passed
+undefined where the callback would normally receive its public info
+object. It still ran the native resolver-view construction and shim
+argument adaptation. The callbacks in this control ignore info.
+`GQQQL_BENCH_SHIM_VIEW_CONTROL=1` selects its name and preflights in
+the benchmark driver. This setup isolates the shim layer's own
+construction cost.
+
+| Warm workload | Normal shim ops/s (range) | Shim without public info construction |
+|---|---:|---:|
+| Flat 50,000 | 16.0 (15.7–16.2) | 25.7 (25.0–26.1) |
+| Tree in list 24×512 | 39.9 (38.0–41.1) | 105.4 (104.4–106.2) |
+| Nested arrays | 1,119 (1,059–1,159) | 1,752 (1,739–1,786) |
+| Wide with field callbacks | 1,057 (1,014–1,085) | 1,584 (1,507–1,631) |
+| Mercurius wide | 10,108 (9,147–11,107) | 9,050 (8,050–9,264) |
+
+Each arm ran three 255 ms laps in each of two processes in baseline,
+diagnostic, diagnostic, baseline order on the native comparison host
+and revision. Path recording accounted for 14% of sampled CPU on
+the flat list and 52% on the tree. Native field views still occupied
+16.5% and 10.5%, respectively. The wide case with only its root callback
+does not isolate a public-info saving from startup and timing variation.
+
+The first compact-path trial reorganized the general traversal so
+it could omit the terminal entry when its path recipe proved the
+leaf was unique. Flat 50,000 advanced from 15.1 to 18.6 ops/s,
+but nested arrays fell from 1,132 to 1,090 and Mercurius wide fell
+from 11,037 to 9,014 in that screen. Both controls had separated
+ranges. Reject changing the general traversal.
+
+Keep the narrower terminal path change. In ordinary execution with a
+concrete recipe, a terminal field constructs its linked path from the
+indexed parent and native parent type. Omit the terminal entry from the
+index because it has no descendants and the concrete plan gives it one
+response position. Retain the indexed ancestor objects for both sibling
+resolvers and the resolver that produced the parent. The regression in
+[shim tests](../packages/graphql-js/src/shim.test.ts) checks these
+identities, aliases, list indices and the own `path` data property.
+Abstract, staged and subscription paths continue through the indexed
+path for every position. Correctness decides this eligibility boundary.
+
+In the independent narrow trial, flat 50,000 went 15.2 → 18.6 ops/s,
+the tree 39.1 → 44.0 and wide with callbacks 1,055 → 1,163, with
+separated ranges. The nested-array and root-only controls had
+overlapping ranges and lower medians. The table repeats the comparison
+with the [native depth-sized path array](0009-execution.guide.md#resolver-view-cost-after-the-poc-review)
+in six 255 ms laps per arm. Performance decides to keep the reduction.
+
+| Warm workload | Baseline shim ops/s (range) | Combined ops/s (range) |
+|---|---:|---:|
+| Flat 50,000 | 16.0 (15.4–16.4) | 19.2 (18.5–19.5) |
+| Tree in list 24×512 | 40.2 (39.5–41.3) | 43.0 (42.1–44.4) |
+| Nested arrays | 1,104 (1,060–1,116) | 1,113 (1,047–1,132) |
+| Wide with field callbacks | 1,034 (1,010–1,044) | 1,156 (1,125–1,184) |
+| Mercurius wide | 8,932 (8,875–9,052) | 9,110 (8,827–9,187) |
+
+Packed Mercurius 16.13.0 wide through HTTP served identical response
+bytes in baseline, candidate, candidate, baseline order, with 64
+connections, 5 s warmup and 10 s measurement per process. Median
+throughput was 6,775 (6,754–6,795) → 6,756 (6,722–6,790) req/s.
+p99 was 18 ms in all four runs.
+The longer 1,250 ms Inspector sampling repeat estimated 178.5 →
+159.2 MB allocated per flat 50,000 execution, with 10 and 12
+operations sampled.
+
 #### Isolated scalar root dispatch
 
 For a parser-owned query with one unconditional scalar root field,
