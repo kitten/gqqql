@@ -2436,6 +2436,52 @@ the controls. Keep the smaller change and retain ordinary
 settlement for mixed values. Tie-breaker: performance.
 [Paired native gate](0013-benchmark-harness.guide.md#native-synchronous-leaf-completion-after-the-getter-change).
 
+### Grouping completion by observable work
+
+Complete a returned subtree depth-first only when its selected
+descendants can use pure default completion. Dispatch observable
+work at the live breadth frontier. A synchronous return supplies
+the value to complete and does not establish its descendants'
+purity or bindings.
+
+The solitary query root now uses one projection entry for a
+returned concrete object or an object list. The root resolver or
+method runs at its ordinary dispatch point. A settled value is
+eligible for the same entry. The compiled closed tree establishes
+the shape and checks the projected coordinates against a prepared
+binding when present. The compiler records this footprint while
+building the tree. Arbitrary callback registries, abstract outputs,
+custom scalar hooks and staged work retain their ordinary paths.
+A metadata-free primitive prefix remains the positionless path at
+the live frontier, including when it calls a custom scalar.
+
+This projection assumes stable request option values and pure
+inspection of returned data, including accessing `then` to classify
+a value. Changing the registry returned by an option accessor
+between reads or using a `then` getter to communicate across fields
+can change results. Promise and resolver invocation still happen
+through the normal dispatch and settlement paths. The
+[paired probes](0013-benchmark-harness.guide.md#native-completion-grouping)
+distinguish these compatibility limits from a GraphQL specification
+requirement about JavaScript getter order.
+
+A successful island writes into the private execution result and
+releases its position's write target. If preparation encounters a
+failure, pending value or callable default, ordinary completion
+resumes from the root value already obtained. It selects the first
+live error and preserves response paths and cancellation. The
+[schedule model](../packages/execution/tla/BreadthDefault.tla)'s
+hidden preparation still applies only to successful default jobs.
+The extra admitted shape changes neither the visible dispatch
+transition nor failure publication.
+
+The shared entry gains 31.1–42.2% on the depth-18 sync object-method
+control, while the default 50,000-row list remains within its
+paired ranges. The split record walk and adaptive ready-group
+queue did not qualify. Keep the existing hot projection loop,
+the shared entry and the smaller one-pass compiler. Tie-breaker:
+performance.
+
 ### Native gate for the retained foundation
 
 The [native pipeline gate](0013-benchmark-harness.guide.md#native-end-to-end-gate-for-the-retained-foundation)

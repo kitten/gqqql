@@ -363,6 +363,58 @@ it('keeps root resolver metadata usable after publishing a default subtree', () 
   expect(view.signal.aborted).toBe(false);
 });
 
+it('completes a solitary object returned by a default method with one invocation', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { row: Row! }
+    type Row { child: Child! }
+    type Child { value: Int! }
+  `));
+  const document = parse('{ row { child { alias: value } } }');
+  const data = { child: { value: 7 } };
+  const row = vi.fn(() => data);
+  expect(execute({ schema, document, root: { row } }))
+    .toEqual({ data: { row: { child: { alias: 7 } } } });
+  expect(row).toHaveBeenCalledTimes(1);
+
+  const then = vi.fn((resolve: (value: unknown) => void) => resolve(data.child));
+  const suspended = vi.fn(() => Promise.resolve({ child: { then } }));
+  expect(await execute({ schema, document, root: { row: suspended } }))
+    .toEqual({ data: { row: { child: { alias: 7 } } } });
+  expect(suspended).toHaveBeenCalledTimes(1);
+  expect(then).toHaveBeenCalledTimes(1);
+});
+
+it('publishes the shallower failure when a solitary object projection bails', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { row: Row! }
+    type Row { child: Child!, side: Int! }
+    type Child { value: Int! }
+  `));
+  const result = execute({
+    schema, document: parse('{ row { child { value } side } }'),
+    root: { row: { child: { value: 'invalid child' }, side: 'invalid sibling' } },
+  });
+  expect(result).toMatchObject({ data: null, errors: [{ path: ['row', 'side'] }] });
+});
+
+it('keeps deeply selected prepared resolver coordinates on breadth', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row!]! }
+    type Row { child: Child! }
+    type Child { value: Int! }
+  `));
+  const resolve = vi.fn(() => 7);
+  const resolvers = { 'Child.value': resolve };
+  const result = execute({
+    schema, document: parse('{ rows { child { alias: value } } }'),
+    root: { rows: [{ child: { value: 1 } }] },
+    resolvers,
+    [Symbol.for('gqqql.execution.preparedResolvers')]: resolvers,
+  });
+  expect(result).toEqual({ data: { rows: [{ child: { alias: 7 } }] } });
+  expect(resolve).toHaveBeenCalledTimes(1);
+});
+
 it('keeps nested scalar failures in breadth order and suppresses dead rows', () => {
   const nullable = schemaFromSDL(parseSchema(`
     type Query { rows: [Row] }

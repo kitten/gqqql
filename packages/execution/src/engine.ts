@@ -841,7 +841,9 @@ export class Engine<Context> {
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
         write(position, this.coercion.leaf(schemaType, value));
       } else if (schemaType.kind === Kind.ObjectType) {
-        this.completeObject(position, value, schemaType, field.children);
+        if (!field.children || !this.projectRoot(position, field, value)) {
+          this.completeObject(position, value, schemaType, field.children);
+        }
       } else if (schemaType.kind === Kind.InterfaceType || schemaType.kind === Kind.UnionType) {
         const resolve = lookup(this.options.abstractResolvers, schemaType.name);
         if (!resolve) {
@@ -896,21 +898,23 @@ export class Engine<Context> {
       cause => this.fail(position, field, cause));
   }
 
+  private projectRoot(position: Position, field: FieldPlan, value: unknown): boolean {
+    if (position.parent !== this.rootPosition || this.delivery ||
+        this.plan.operation.operation !== 'query' || !this.coercion.canonicalPropertyLeaves ||
+        field !== rootFieldSchedule(this.plan)) return false;
+    const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
+    if (projected === undefined) return false;
+    write(position, projected);
+    position.target = releasedTarget;
+    return true;
+  }
+
   private completeObjectArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
     args: Arguments, object: ObjectType,
   ): void {
     const scope = field.children;
-    if (position.parent === this.rootPosition && scope && !this.delivery &&
-        this.plan.operation.operation === 'query' && this.coercion.canonicalPropertyLeaves &&
-        field === rootFieldSchedule(this.plan)) {
-      const projected = tryDepthCompletion(this.plan, field, entries, this.options, this.coercion);
-      if (projected !== undefined) {
-        write(position, projected);
-        position.target = releasedTarget;
-        return;
-      }
-    }
+    if (scope && this.projectRoot(position, field, entries)) return;
     const result: unknown[] = [];
     write(position, result);
     for (const entry of entries) {
