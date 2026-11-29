@@ -26,6 +26,25 @@ async function payloads(result: IncrementalExecutionResult): Promise<Incremental
   return values;
 }
 
+it('completes mixed leaf columns inside a deferred payload with absolute error paths', async () => {
+  const method = vi.fn(function (this: { years: number }) { return this.years; });
+  const friends = Array.from({ length: 8 }, (_, index) => ({
+    years: index,
+    required: index === 2 ? 'bad' : index === 1 ? Promise.resolve(index) : index,
+    get name() { return index === 5 ? method : 'friend'; },
+  }));
+  const result = await executeIncrementally({
+    schema, document: parse('{ viewer { name ... @defer { friends { required name } } } }'),
+    root: { viewer: { name: 'viewer', friends } },
+  });
+  const delivered = await payloads(result);
+  expect(delivered[0]).toMatchObject({ data: { viewer: { name: 'viewer' } }, pending: [{ path: ['viewer'] }] });
+  expect(delivered[1]).toMatchObject({
+    incremental: [{ data: { friends: null }, errors: [{ path: ['viewer', 'friends', 2, 'required'] }] }],
+  });
+  expect(method).not.toHaveBeenCalled();
+});
+
 it('gates directive definitions and validates labels, positions and operation restrictions', () => {
   const check = (source: string) => validate(schema, parse(source)).map(error => error.message);
   const document = parse('{ viewer { ... @defer(label: "Bio") { bio } friends @stream(initialCount: 1) { name } } }');

@@ -17,4 +17,10 @@ export default [
     find: '/\\ InDefaultOrder(job)',
     replace: '/\\ TRUE',
   },
+  {
+    name: 'continue the prefix after an earlier row nulls its list',
+    property: 'NoWriteBelowNull',
+    find: 'job \\in ReadyDefaults\n',
+    replace: '(job \\in ReadyDefaults \\/ (job = LaterSuccess /\\ FirstFailure \\in done))\n',
+  },
 ].map(mutant => ({ ...mutant, file: 'BreadthDefault.tla', module: 'BreadthDefault.tla' }));

@@ -17,4 +17,16 @@ export default [
     find: "if (stopped === 'none') values += 1;",
     replace: 'values += 1;',
   },
+  {
+    name: 'skip the synchronous prefix after a live pull resumes',
+    property: 'resumedPrefix',
+    find: 'prefixRuns += 1;',
+    replace: 'prefixRuns += 0;',
+  },
+  {
+    name: 'run a synchronous prefix when a canceled pull settles',
+    property: 'resumedPrefix',
+    find: '    prefixRuns += 1;\n  }',
+    replace: '  }\n  prefixRuns += 1;',
+  },
 ];

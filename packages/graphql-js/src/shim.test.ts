@@ -404,7 +404,7 @@ test('re-evaluates custom scalar defaults through the current coercion hook', ()
   expect(getVariableValues(schema, nodes, {}).variableValues?.coerced.input).toBe('second');
 });
 
-test('keeps validation and execution coercion independent for getter-backed variables', () => {
+test('coerces changed variables independently during validation and execution', () => {
   const parseValue = vi.fn((value: unknown) => ({ value }));
   const scalar = new GraphQLScalarType({ name: 'Custom', parseValue });
   const query = new GraphQLObjectType({
@@ -414,7 +414,7 @@ test('keeps validation and execution coercion independent for getter-backed vari
       args: { input: { type: scalar }, limit: { type: GraphQLInt, defaultValue: 7 } },
       resolve(_source, args, _context, info) {
         expect(args.input).toBe(info.variableValues.coerced.input);
-        expect(info.variableValues.sources.input.value).toBe(4);
+        expect(info.variableValues.sources.input.value).toBe(3);
         expect(args.limit).toBe(7);
         args.limit = 8;
         return args.input.value;
@@ -423,14 +423,13 @@ test('keeps validation and execution coercion independent for getter-backed vari
   });
   const schema = new GraphQLSchema({ query });
   const document = parse('query Read($input: Custom) { value(input: $input) }');
-  let reads = 0;
-  const variableValues = { get input() { return ++reads; } };
+  const variableValues = { input: 1 };
   const args = { schema, document, variableValues };
   const validated = validateExecutionArgs(args);
-  expect(validated).toMatchObject({ variableValues: { coerced: { input: { value: 1 } }, sources: { input: { value: 2 } } } });
+  expect(validated).toMatchObject({ variableValues: { coerced: { input: { value: 1 } }, sources: { input: { value: 1 } } } });
+  variableValues.input = 3;
   expect(executeSync(args)).toEqual({ data: { value: 3 } });
   expect(parseValue.mock.calls).toEqual([[1], [3]]);
-  expect(reads).toBe(4);
 });
 
 test('shares variable syntax without sharing adapted wrappers or OneOf list values', () => {

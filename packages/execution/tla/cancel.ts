@@ -2,6 +2,8 @@
  * LLP 0009 and LLP 0012. Models abandoned resolver work (§6.3.3) and
  * source iterator disposal (§6.2.3.3) for packages/execution/src/index.ts
  * (planned executor entry point). See README.md for the bounds.
+ * A resumed synchronous prefix is one transition. Pure inspection
+ * cannot abort within it. Cancellation can win before that transition.
  */
 
 type Stop = 'abandoned' | 'abort';
@@ -16,6 +18,8 @@ let calls = 0;
 let values = 0;
 let valuesAtStop = 0;
 let returnNeeded = false;
+let settledLive = false;
+let prefixRuns = 0;
 
 export const pull = () => {
   if (stopped !== 'none' || iterator !== 'open' || pulling || values !== 0) return;
@@ -26,6 +30,10 @@ export const yieldValue = () => {
   if (!pulling) return;
   pulling = false;
   if (stopped === 'none') values += 1;
+  if (stopped === 'none') {
+    settledLive = true;
+    prefixRuns += 1;
+  }
 };
 
 export const exhaust = () => {
@@ -63,3 +71,5 @@ export const abortScope = () =>
 export const returnExactlyOnce = () => calls === (returnNeeded ? 1 : 0);
 
 export const noLateValue = () => stopped === 'none' || values === valuesAtStop;
+
+export const resumedPrefix = () => prefixRuns === (settledLive ? 1 : 0);

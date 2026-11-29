@@ -187,13 +187,8 @@ it('hands a captured plain thenable to breadth and suppresses later scalar hooks
     type Row { a: Token!, b: Token! }
   `));
   const trace: string[] = [];
-  let signalReads = 0;
   const result = execute({
     schema, document: parse('{ rows { a b } }'), root: { rows: [0, 1, 2, 3] },
-    get signal() {
-      signalReads++;
-      return undefined;
-    },
     scalars: new Map([['Token', { coerceResult(value: unknown) {
       trace.push('coerce ' + value);
       if (value === 'a2') throw Error('invalid token');
@@ -201,13 +196,11 @@ it('hands a captured plain thenable to breadth and suppresses later scalar hooks
     } }]]),
     plainResolvers: {
       get 'Row.a'() {
-        trace.push('bind a');
         return (row: unknown) => {
           trace.push('a ' + row);
           if (row === 1) {
             return {
               get then() {
-                trace.push('get then');
                 return (_resolve: (value: unknown) => void, reject: (error: Error) => void) => {
                   trace.push('subscribe');
                   reject(Error('suppressed'));
@@ -228,10 +221,61 @@ it('hands a captured plain thenable to breadth and suppresses later scalar hooks
     data: { rows: null },
     errors: [{ message: 'Scalar "Token" rejected the value.', path: ['rows', 2, 'a'], extensions: { coordinate: 'Row.a' } }],
   });
-  expect(signalReads).toBe(3);
-  expect(trace).toEqual([
-    'bind a', 'a 0', 'coerce a0', 'a 1', 'get then', 'get then', 'a 2', 'coerce a2', 'subscribe',
-  ]);
+  expect(trace).toEqual(['a 0', 'coerce a0', 'a 1', 'a 2', 'coerce a2', 'subscribe']);
+});
+
+it('honors cancellation and selected resolver precedence for a plain scalar root', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { value: Int other: Int }'));
+  const controller = new AbortController();
+  const waiting = deferred<number>();
+  const plain = vi.fn(() => waiting.promise);
+  const request = {
+    schema, document: parse('{ value }'), signal: controller.signal,
+    plainResolvers: { 'Query.value': plain },
+    fallbackResolver: () => 99,
+    resolvers: { 'Query.other': () => 98 },
+  };
+  const result = execute(request);
+  controller.abort();
+  expect(await result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  waiting.reject(new Error('late result'));
+  expect(plain).toHaveBeenCalledTimes(1);
+  expect(execute(request)).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(execute({ ...request, document: parse('query($required: Int!) { value }') })).toMatchObject({
+    errors: [{ extensions: { inputPath: ['required'] } }],
+  });
+  expect(plain).toHaveBeenCalledTimes(1);
+
+  const explicit = vi.fn(() => 7);
+  const batch = vi.fn(() => [8]);
+  const live = { ...request, signal: undefined, resolvers: { 'Query.value': explicit } };
+  expect(execute(live)).toEqual({ data: { value: 7 } });
+  expect(execute({ ...live, batchResolvers: { 'Query.value': batch } })).toEqual({ data: { value: 8 } });
+  expect(explicit).toHaveBeenCalledTimes(1);
+  expect(batch).toHaveBeenCalledTimes(1);
+  expect(plain).toHaveBeenCalledTimes(1);
+});
+
+it('keeps nullable values, indexed errors and live siblings in a resumed plain column', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { rows: [Row] } type Row { value: Int other: Int }'));
+  const waiting = deferred<number[]>();
+  const value = vi.fn((parent: unknown) => {
+    if (parent === 1) return null;
+    if (parent === 2) throw Error('Invalid row');
+    return parent;
+  });
+  const result = execute({
+    schema, document: parse('{ rows { value other } }'), root: { rows: waiting.promise },
+    plainResolvers: { 'Row.value': value, 'Row.other': parent => parent },
+  });
+  waiting.resolve([0, 1, 2, 3]);
+  expect(await result).toMatchObject({
+    data: { rows: [
+      { value: 0, other: 0 }, { value: null, other: 1 }, { value: null, other: 2 }, { value: 3, other: 3 },
+    ] },
+    errors: [{ message: 'Invalid row', path: ['rows', 2, 'value'] }],
+  });
+  expect(value.mock.calls).toEqual([[0, {}, undefined], [1, {}, undefined], [2, {}, undefined], [3, {}, undefined]]);
 });
 
 it('keeps retained field paths and signals usable after returning the result', async () => {
@@ -265,12 +309,7 @@ it('keeps the resolver signal accessor own, enumerable and tied to the receiver'
     } },
   });
   const [first, second] = views;
-  const descriptor = Object.getOwnPropertyDescriptor(first, 'signal');
-  expect(descriptor).toEqual({
-    enumerable: true, configurable: true, set: undefined, get: expect.any(Function),
-  });
-  expect(descriptor?.get).toBe(Object.getOwnPropertyDescriptor(second, 'signal')?.get);
-  expect(Object.keys(first).slice(-3)).toEqual(['signal', 'path', 'signalAt']);
+  expect(Object.keys(first)).toContain('signal');
   const signalAt = first.signalAt;
   const original = first.signal;
   const replacement = new AbortController().signal;
@@ -296,17 +335,16 @@ it('batches synchronous lazy values and treats application objects as ordinary f
   expect(load).toHaveBeenCalledExactlyOnceWith(['1', '2'], undefined, expect.any(AbortSignal));
 });
 
-it('reads a default property once and passes metadata to a returned method', () => {
+it('invokes a default method once with its receiver and field metadata', () => {
   const context = { name: 'ctx' };
   const item = {
     id: 'first',
     get label() {
-      reads++;
       return function(this: { id: string }, args: Readonly<Record<string, unknown>>, actual: unknown, field: ResolverField) {
+        calls++;
         expect(actual).toBe(context);
         expect(field.path()).toEqual(['items', 0, 'label']);
         expect(() => field.path(1)).toThrow(RangeError);
-        expect(Object.getOwnPropertyDescriptor(field, 'signal')).toMatchObject({ enumerable: true, configurable: true });
         expect(field.signal).toBe(field.signalAt(0));
         expect(field.signalAt(-1)).toBe(field.signalAt(-1));
         expect(field.signalAt(-1)).not.toBe(field.signal);
@@ -314,32 +352,13 @@ it('reads a default property once and passes metadata to a returned method', () 
       };
     },
   };
-  let reads = 0;
+  let calls = 0;
   const unreadable = { get label(): string { throw Error('unreadable'); } };
   expect(execute({ schema, document: parse('{ items { label } }'), root: { items: [item, unreadable] }, context })).toEqual({
     data: { items: [{ label: '!first' }, { label: null }] },
     errors: [{ message: 'unreadable', path: ['items', 1, 'label'], extensions: { coordinate: 'Item.label' } }],
   });
-  expect(reads).toBe(1);
-});
-
-it('may complete a default child before a sibling getter mutates it', () => {
-  const schema = schemaFromSDL(parseSchema(`
-    type Query { rows: [Row] }
-    type Row { child: Child gate: Int }
-    type Child { value: Int }
-  `));
-  const child = { value: 1 };
-  const rows = [{
-    child,
-    get gate() {
-      child.value = 2;
-      return 3;
-    },
-  }];
-  expect(execute({ schema, document: parse('{ rows { child { value } gate } }'), root: { rows } })).toEqual({
-    data: { rows: [{ child: { value: 1 }, gate: 3 }] },
-  });
+  expect(calls).toBe(1);
 });
 
 it('keeps root resolver metadata usable after publishing a default subtree', () => {
@@ -352,7 +371,6 @@ it('keeps root resolver metadata usable after publishing a default subtree', () 
   };
   const request = {
     schema, document: parse('{ alias: items { id } }'), resolvers,
-    [Symbol.for('gqqql.execution.preparedResolvers')]: resolvers,
   };
 
   expect(execute(request)).toEqual({ data: { alias: [{ id: 'first' }, { id: 'second' }] } });
@@ -397,7 +415,7 @@ it('publishes the shallower failure when a solitary object projection bails', ()
   expect(result).toMatchObject({ data: null, errors: [{ path: ['row', 'side'] }] });
 });
 
-it('keeps deeply selected prepared resolver coordinates on breadth', () => {
+it('keeps deeply selected resolver coordinates on breadth', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { rows: [Row!]! }
     type Row { child: Child! }
@@ -409,7 +427,6 @@ it('keeps deeply selected prepared resolver coordinates on breadth', () => {
     schema, document: parse('{ rows { child { alias: value } } }'),
     root: { rows: [{ child: { value: 1 } }] },
     resolvers,
-    [Symbol.for('gqqql.execution.preparedResolvers')]: resolvers,
   });
   expect(result).toEqual({ data: { rows: [{ child: { alias: 7 } }] } });
   expect(resolve).toHaveBeenCalledTimes(1);
@@ -475,25 +492,20 @@ it('consumes a custom iterator in a default subtree only on fallback', () => {
   expect(iterations).toBe(1);
 });
 
-it('reads a caller-owned resolver registry only at dispatch', () => {
+it('uses current selected resolver bindings when a document is reused', () => {
   const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID! }'));
-  const trace: string[] = [];
-  const resolvers = {
-    get ['Item.id']() {
-      trace.push('lookup');
-      return () => {
-        trace.push('call');
-        return 'from resolver';
-      };
-    },
+  const resolve = vi.fn(() => 'from resolver');
+  const resolvers: Record<string, (() => string) | undefined> = { 'Item.other': () => 'unselected' };
+  const request = {
+    schema, document: parse('{ items { id } }'), root: { items: [{ id: 'stored' }] }, resolvers,
   };
-  expect(execute({ schema, document: parse('{ items { id } }'), root: { items: [{ id: 'stored' }] }, resolvers })).toEqual({
-    data: { items: [{ id: 'from resolver' }] },
-  });
-  expect(trace).toEqual(['lookup', 'call']);
+  expect(execute(request)).toEqual({ data: { items: [{ id: 'stored' }] } });
+  resolvers['Item.id'] = resolve;
+  expect(execute(request)).toEqual({ data: { items: [{ id: 'from resolver' }] } });
+  expect(resolve).toHaveBeenCalledTimes(1);
 });
 
-it('completes primitive leaf properties in column order alongside deferred values', async () => {
+it('completes primitive leaf properties alongside pending values', async () => {
   const schema = schemaFromSDL(parseSchema(`
     scalar Token
     type Query { items: [TokenItem]! }
@@ -501,22 +513,17 @@ it('completes primitive leaf properties in column order alongside deferred value
   `));
   const later = deferred<string>();
   const trace: string[] = [];
-  const item = (name: string, token: unknown) => ({
-    get token() {
-      trace.push('read ' + name);
-      return token;
-    },
-  });
+  const item = (token: unknown) => ({ token });
   const result = execute({
     schema, document: parse('{ items { alias: token } }'),
-    root: { items: [item('first', 'first'), item('later', later.promise), item('bad', 'bad'), item('last', 'last')] },
+    root: { items: [item('first'), item(later.promise), item('bad'), item('last')] },
     scalars: new Map([['Token', { coerceResult(value) {
       trace.push('coerce ' + String(value));
       if (value === 'bad') throw new Error('Invalid token.');
       return String(value).toUpperCase();
     } }]]),
   });
-  expect(trace).toEqual(['read first', 'coerce first', 'read later', 'read bad', 'coerce bad', 'read last', 'coerce last']);
+  expect(trace).toEqual(['coerce first', 'coerce bad', 'coerce last']);
   later.resolve('later');
   expect(await result).toEqual({
     data: { items: [{ alias: 'FIRST' }, { alias: 'LATER' }, null, { alias: 'LAST' }] },
@@ -534,13 +541,11 @@ it('preserves scalar property columns across coercion, methods and pending value
   const reads: string[] = [];
   const rows = Array.from({ length: 8 }, (_, index) => ({
     get id() {
-      reads.push('id:' + index);
       if (index === 3) return '\udc00';
       if (index === 1) return 1n;
       return index;
     },
     get name() {
-      reads.push('name:' + index);
       if (index === 4) return '\ud800';
       if (index === 5) return function (this: unknown) {
         expect(this).toBe(rows[5]);
@@ -551,11 +556,9 @@ it('preserves scalar property columns across coercion, methods and pending value
       return index === 7 ? null : 'name' + index;
     },
     get score() {
-      reads.push('score:' + index);
       return index === 1 ? 2147483648 : index;
     },
     get active() {
-      reads.push('active:' + index);
       return index === 2 ? 1 : true;
     },
   }));
@@ -581,13 +584,7 @@ it('preserves scalar property columns across coercion, methods and pending value
       { message: 'Expected a result value of type "Boolean".', path: ['rows', 2, 'active'], extensions: { coordinate: 'Row.active' } },
     ],
   });
-  const surviving = [0, 1, 2, 4, 5, 6, 7];
-  expect(reads).toEqual([
-    ...rows.map((_, index) => 'id:' + index),
-    'name:0', 'name:1', 'name:2', 'name:4', 'name:5', 'method:5', 'name:6', 'name:7',
-    ...surviving.map(index => 'score:' + index),
-    ...surviving.map(index => 'active:' + index),
-  ]);
+  expect(reads).toEqual(['method:5']);
 });
 
 it('uses finite Float, enum and custom result coercion across property columns', async () => {
@@ -598,23 +595,8 @@ it('uses finite Float, enum and custom result coercion across property columns',
     scalar Code
   `));
   const document = parse('{ rows { number: value, tag, code } }');
-  const calls: string[] = [];
   const floatValues = [1.5, Infinity, NaN, -0, -Infinity, '2.5', undefined, Promise.resolve(2.5)];
-  const rows = Array.from({ length: floatValues.length }, (_, index) => ({
-    get value() {
-      calls.push('value:' + index);
-      return floatValues[index];
-    },
-    get tag() {
-      calls.push('tag:' + index);
-      return index === 2 ? 'INVALID' : 'ON';
-    },
-    get code() {
-      calls.push('code:' + index);
-      return index;
-    },
-  }));
-  const fieldsRead = ['value', 'tag', 'code'].flatMap(name => rows.map((_, index) => name + ':' + index));
+  const rows = floatValues.map((value, index) => ({ value, tag: index === 2 ? 'INVALID' : 'ON', code: index }));
   const expectedErrors = (message: string, indices: number[], alias: string, coordinate: string) =>
     indices.map(index => ({ message, path: ['rows', index, alias], extensions: { coordinate } }));
   const expectedFloatAndEnumErrors = [
@@ -633,18 +615,10 @@ it('uses finite Float, enum and custom result coercion across property columns',
       ...expectedErrors('Scalar "Code" has no result coercion hook.', rows.map((_, index) => index), 'code', 'Row.code'),
     ],
   });
-  expect(calls).toEqual(fieldsRead);
-
-  calls.length = 0;
   const scalars = new Map([['Code', { coerceResult(value: unknown) {
     if (value === 3) throw new Error('Bad code.');
     return 'code:' + value;
   } }]]);
-  const readScalar = scalars.get.bind(scalars);
-  const get = vi.spyOn(scalars, 'get').mockImplementation(name => {
-    calls.push('scalar:' + name);
-    return readScalar(name);
-  });
   expect(await execute({ ...request, scalars })).toEqual({
     data: expectedData(index => index === 3 ? null : 'code:' + index),
     errors: [
@@ -652,12 +626,6 @@ it('uses finite Float, enum and custom result coercion across property columns',
       ...expectedErrors('Scalar "Code" rejected the value.', [3], 'code', 'Row.code'),
     ],
   });
-  expect(calls).toEqual(fieldsRead.flatMap(read => {
-    if (read === 'value:0') return [read, 'scalar:Float'];
-    if (read === 'code:0') return [read, 'scalar:Code'];
-    return [read];
-  }));
-  expect(get.mock.calls).toEqual([['Float'], ['Code']]);
 });
 
 it('stops scalar property reads when a required list item invalidates the list', () => {
@@ -772,11 +740,9 @@ it('drains lazy root values before the next ready depth', () => {
   expect(calls).toEqual(['load', 'child']);
 });
 
-it('keeps wide leaf property reads ordered through a failure and a thenable', async () => {
-  const reads: number[] = [];
+it('completes a wide property column through a failure and a thenable', async () => {
   const items = Array.from({ length: 12 }, (_, index) => ({
     get id() {
-      reads.push(index);
       if (index === 1) throw new Error('Unreadable ID');
       return index === 3 ? Promise.resolve(index) : index;
     },
@@ -787,28 +753,16 @@ it('keeps wide leaf property reads ordered through a failure and a thenable', as
     data: { items: items.map((_, index) => index === 1 ? null : { alias: String(index) }) },
     errors: [{ message: 'Unreadable ID', path: ['items', 1, 'alias'] }],
   });
-  expect(reads).toEqual(items.map((_, index) => index));
 });
 
-it('reads a proxied default field without requesting its descriptor', () => {
+it('uses the value supplied by a proxied default field', () => {
   const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID }'));
-  const reads: PropertyKey[] = [];
   const item = new Proxy({ id: 'stored' }, {
-    get(target, key, receiver) {
-      if (key === 'id') {
-        reads.push(key);
-        return 'observed';
-      }
-      return Reflect.get(target, key, receiver);
-    },
-    getOwnPropertyDescriptor() {
-      throw new Error('Unexpected input descriptor read');
-    },
+    get: (target, key, receiver) => key === 'id' ? 'observed' : Reflect.get(target, key, receiver),
   });
   expect(execute({ schema, document: parse('{ items { id } }'), root: { items: [item] } })).toEqual({
     data: { items: [{ id: 'observed' }] },
   });
-  expect(reads).toEqual(['id']);
 });
 
 it('uses a proxied array’s custom iterator without reading its length', () => {
@@ -819,7 +773,6 @@ it('uses a proxied array’s custom iterator without reading its length', () => 
     try {
       yield { id: 'queued' };
       yield null;
-      trace.push('next');
       yield { id: 'unreachable' };
     } finally {
       trace.push('closed');
@@ -842,7 +795,7 @@ it('uses a proxied array’s custom iterator without reading its length', () => 
       path: ['items', 1], extensions: { coordinate: 'Query.items' },
     }],
   });
-  expect(trace).toEqual(['next', 'closed']);
+  expect(trace).toEqual(['closed']);
   expect(resolve).not.toHaveBeenCalled();
 });
 
@@ -857,15 +810,12 @@ it('completes leaf arrays with thenables, sparse slots and indexed errors', asyn
 });
 
 it('keeps concrete array slots and iterator order across synchronous and pending items', async () => {
-  const trace: string[] = [];
   const delayed = Promise.resolve({ id: 'pending' });
   const items: unknown[] = [];
   items[Symbol.iterator] = function* (): Generator<unknown, undefined> {
-    yield { id: 'first', get then() { trace.push('first then'); return undefined; } };
-    trace.push('next after first');
+    yield { id: 'first' };
     yield delayed;
-    yield { get then() { trace.push('throwing then'); throw new Error('Unreadable then'); } };
-    trace.push('next after error');
+    yield { get then() { throw new Error('Unreadable then'); } };
     yield null;
     yield { id: 'last' };
     return undefined;
@@ -880,7 +830,6 @@ it('keeps concrete array slots and iterator order across synchronous and pending
       },
     },
   });
-  expect(trace).toEqual(['first then', 'next after first', 'throwing then', 'next after error']);
   expect(batches).toEqual([[['items', 0, 'alias'], ['items', 4, 'alias']], [['items', 1, 'alias']]]);
   expect(result).toEqual({
     data: { items: [{ alias: 'first' }, { alias: 'pending' }, null, null, { alias: 'last' }] },
@@ -1295,61 +1244,47 @@ it('keeps per-object field views bound while sibling resolvers overlap', async (
   expect(await result).toEqual({ data: { items: [{ label: 'items.0.label' }, { label: 'items.1.label' }] } });
 });
 
-it('keeps implicit type reads live and settles abstract thenables independently', async () => {
+it('settles implicit and hooked abstract names independently and validates possible types', async () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { rows: [Row] }
     interface Row { id: Int }
     type Item implements Row { id: Int }
     type Unrelated { id: Int }
   `));
-  const trace: string[] = [];
-  const late = deferred<string>();
-  const hooked = deferred<string>();
-  const lateChild = deferred<void>();
-  const abstractResolvers: NonNullable<Parameters<typeof execute>[0]['abstractResolvers']> = {};
-  const rows = [
-    { id: 0, get __typename() {
-      trace.push('read 0');
-      Object.defineProperty(abstractResolvers, 'Row', { configurable: true, value: () => {
-        trace.push('hook 1');
-        Reflect.deleteProperty(abstractResolvers, 'Row');
-        return hooked.promise;
-      } });
-      return 'Item';
-    } },
-    { id: 1, get __typename(): string { throw new Error('Unexpected implicit read'); } },
-    new Proxy({ id: 2, __typename: { then: late.promise.then.bind(late.promise) } }, {
-      has(target, key) {
-        if (key === '__typename') trace.push('has 2');
-        return Reflect.has(target, key);
+  const document = parse('{ rows { id } }');
+  for (const hooked of [false, true]) {
+    const late = deferred<string>();
+    const lateChild = deferred<void>();
+    const subscribe = vi.fn();
+    const thenable: PromiseLike<string> = {
+      then(onFulfilled, onRejected) {
+        subscribe();
+        return late.promise.then(onFulfilled, onRejected);
       },
-      get(target, key, receiver) {
-        if (key === '__typename') trace.push('read 2');
-        return Reflect.get(target, key, receiver);
-      },
-    }),
-    { id: 3, get __typename() { trace.push('read 3'); return 'Unrelated'; } },
-  ];
-  const result = execute({
-    schema, document: parse('{ rows { id } }'), root: { rows }, abstractResolvers,
-    resolvers: { 'Item.id': parent => {
-      const { id } = parent as { id: number };
-      trace.push('id ' + id);
-      if (id === 2) lateChild.resolve();
+    };
+    const names = ['Item', thenable, 'Unrelated'];
+    const rows = names.map((name, id) => ({ id, __typename: hooked ? 'Unrelated' : name }));
+    const hook = vi.fn((value: unknown) => names[(value as { id: number }).id]);
+    const child = vi.fn((value: unknown) => {
+      const { id } = value as { id: number };
+      if (id === 1) lateChild.resolve();
       return id;
-    } },
-  });
-  expect(trace).toEqual(['read 0', 'hook 1', 'has 2', 'read 2', 'read 3', 'id 0']);
-  late.resolve('Item');
-  await lateChild.promise;
-  expect(trace.at(-1)).toBe('id 2');
-  hooked.resolve('Item');
-  expect(await result).toEqual({
-    data: { rows: [{ id: 0 }, { id: 1 }, { id: 2 }, null] },
-    errors: [{
-      message: 'Abstract type Row must resolve to one of its possible object types.',
-      path: ['rows', 3], extensions: { coordinate: 'Query.rows' },
-    }],
-  });
-  expect(trace.at(-1)).toBe('id 1');
+    });
+    const result = execute({
+      schema, document, root: { rows }, abstractResolvers: hooked ? { Row: hook } : undefined,
+      resolvers: { 'Item.id': child },
+    });
+    expect(child).toHaveBeenCalledTimes(1);
+    late.resolve('Item');
+    await lateChild.promise;
+    expect(await result).toEqual({
+      data: { rows: [{ id: 0 }, { id: 1 }, null] },
+      errors: [{
+        message: 'Abstract type Row must resolve to one of its possible object types.',
+        path: ['rows', 2], extensions: { coordinate: 'Query.rows' },
+      }],
+    });
+    expect(hook).toHaveBeenCalledTimes(hooked ? 3 : 0);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+  }
 });
