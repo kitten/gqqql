@@ -27,6 +27,8 @@ const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 type MethodAdapter<Context> =
   (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 
+const releasedTarget: Data = Object.freeze(Object.create(null));
+
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
 type Data = Record<string, unknown>;
@@ -36,7 +38,7 @@ interface Position {
   readonly key: Key;
   readonly depth: number;
   readonly required: boolean;
-  readonly target: Data | unknown[];
+  target: Data | unknown[];
   readonly slot: Key;
   dead: boolean;
   ownedSignals?: SignalScope[];
@@ -872,6 +874,7 @@ export class Engine<Context> {
       const projected = tryDepthCompletion(this.plan, field, entries, this.options, this.coercion);
       if (projected !== undefined) {
         write(position, projected);
+        position.target = releasedTarget;
         return;
       }
     }

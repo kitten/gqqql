@@ -262,6 +262,27 @@ it('may complete a default child before a sibling getter mutates it', () => {
   });
 });
 
+it('keeps root resolver metadata usable after publishing a default subtree', () => {
+  const views: ResolverField[] = [];
+  const resolvers = {
+    'Query.items': (_parent: unknown, _args: unknown, _context: unknown, field: ResolverField) => {
+      views.push(field);
+      return [{ id: 'first' }, { id: 'second' }];
+    },
+  };
+  const request = {
+    schema, document: parse('{ alias: items { id } }'), resolvers,
+    [Symbol.for('gqqql.execution.preparedResolvers')]: resolvers,
+  };
+
+  expect(execute(request)).toEqual({ data: { alias: [{ id: 'first' }, { id: 'second' }] } });
+  expect(views).toHaveLength(1);
+  const [view] = views;
+  expect(view.path()).toEqual(['alias']);
+  expect(view.signalAt(0)).toBe(view.signal);
+  expect(view.signal.aborted).toBe(false);
+});
+
 it('keeps nested scalar failures in breadth order and suppresses dead rows', () => {
   const nullable = schemaFromSDL(parseSchema(`
     type Query { rows: [Row] }

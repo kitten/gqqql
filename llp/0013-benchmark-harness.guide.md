@@ -4058,6 +4058,136 @@ a slower callback-list pair. The local branch preserves the
 simpler plan and completer while the later breadth-control and
 packed execution work remain measurable.
 
+### Retention in the packed wide worker
+
+The follow-up compared `2ea55d9` with `750a801` on Node 22.23.5
+on an Apple M3 Ultra. The diagnostic repeated the packed Mercurius
+wide execution boundary without HTTP or JSON. Each process ran
+three 400 ms laps. All variants checked the same authored bytes.
+`--trace-gc-verbose`, `--trace-gc-nvp` and
+`--trace-pretenuring-statistics` traced separate repetitions.
+Allocation and promotion below are totals reported at collections
+inside each window divided by the request count. Pause is the sum
+of collection pauses per thousand requests. The table gives lap
+medians, with the major collection count per lap.
+
+| Packed CommonJS execution | Ops/s | Allocated B/request | Promoted B/request | GC ms/1,000 requests | Major collections/lap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Breadth baseline | 20,388 | 167,502 | 73 | 1.03 | 0 |
+| Depth-first foundation | 17,533 | 65,389 | 54,352 | 11.56 | 4 |
+| Release the published root position's target | 22,303 | 62,894 | 42 | 0.38 | 0 |
+| Publish into a separate root dictionary | 22,913 | 64,471 | 225 | 0.51 | 0 |
+| Allocate root field positions through a separate constructor | 23,025 | 64,242 | 41 | 0.38 | 0 |
+
+The baseline's promotion across laps was 73–271 B/request. The
+depth-first build promoted 53.8–54.6 kB/request. TurboFan's
+`resolvePerObject` graphs show an old-generation allocation in
+the inlined `createPosition` on the root field dispatch. The optimized
+projector allocates its output in young space. A packed CommonJS
+heap snapshot retained only the root's native resolver view after
+dropping the returned result. The strong path runs from the view's
+`path` closure context to the `Position`, its `target` response
+dictionary, and `users` and its list and row graph. Removing that
+view from the strong graph removes 58,864 bytes, including 57,768
+bytes reached through `users`. After clearing the captured view,
+executing 2,000 further requests and collecting at idle, the
+two-field record count returns to its warm level. The idle strong
+heap is within 14 kB of the warm heap.
+
+In this regime, an unreachable old position still contributes
+remembered old-to-young edges until a major collection reclaims
+the position. Minor collections keep its young response graph alive
+long enough to promote it. All three source changes independently
+suppress the measured promotion. The retained view dominates 912 B
+after target release and 1,096 B with a separate dictionary. In
+the latter case its old target retains only the reserved null slot.
+The separate constructor changes the allocation feedback site and
+leaves the response graph reachable, with 59,560 B dominated by the
+retained view.
+
+A second diagnostic ran 18,000 calls after 6,000 warmup calls and
+an explicit major collection. The breadth baseline also reached
+a high-promotion regime in that replay. Both breadth arrays were
+already old in 120 of 121 generation samples. The depth-first arrays
+and rows were young at return in all 121 samples, yet its promotion
+was 53.7 kB/request against breadth's 52.6 kB/request. Adding an
+await to each call left promotion effectively unchanged. Disabling
+allocation-site pretenuring for diagnosis dropped depth-first
+promotion to 1.7 kB/request and major collections from 12 to 1.
+The equivalent active native ESM path with a bound root callback
+and a prepared registry promoted 53.3 kB/request against its
+49.8 kB/request breadth baseline. Loading the shim's ESM entry
+from the same packed installation yielded 53.6 against 52.7 kB.
+The native control with a caller-owned resolver registry takes
+breadth even on the branch, so it cannot distinguish module format
+from which execution path ran. The matched replays locate the
+effect in V8 allocation-site state and the lifetime of the
+position's target.
+
+The packed HTTP runs used fresh Mercurius workers, the same
+wide response hash, 64 connections, five seconds of warmup and
+ten seconds of measurement. The processes ran baseline, target
+release, separate dictionary, separate constructor and then in
+reverse order. The table shows both pairs with baseline first.
+P99 samples one in eight successful response latencies.
+
+| Change | Paired requests/s | Paired p99, ms |
+| --- | ---: | ---: |
+| Release the position target | 7,983 → 8,569 / 8,002 → 8,507 | 9.399 → 14.479 / 14.375 → 14.847 |
+| Publish a separate dictionary | 7,983 → 8,480 / 8,002 → 8,517 | 9.399 → 14.103 / 14.375 → 14.711 |
+| Separate constructor | 7,983 → 8,498 / 8,002 → 8,471 | 9.399 → 9.575 / 14.375 → 14.807 |
+
+The direct matrix used three 290 ms laps per case and process,
+with cases reversed in the second arm. Each cell is the six-lap
+median ops/s. The baseline column includes the six-lap range.
+Candidate columns give the change in the process median against
+each mirrored baseline. These are matched warm execution or payload
+drain runs. The unchanged graphql-jit wide control moved by −5%
+to +24%, so large changes with disjoint ranges carry more weight
+than small shifts. The native wide workload uses a caller resolver
+registry and remains on breadth. The native tree and default flat
+controls exercise direct property completion.
+
+| Workload / engine | Baseline ops/s (range) | Release target | Separate dictionary | Separate constructor |
+| --- | ---: | ---: | ---: | ---: |
+| flat 50,000 / native | 59.1 (54.8–59.4) | 62.4 / +5.3%, +3.9% | 62.3 / +5.9%, +4.5% | 62.6 / +5.3%, +6.2% |
+| flat 50,000 / shim | 19.2 (18.6–19.8) | 18.2 / -7.3%, -1.6% | 18.5 / -5.6%, -3.6% | 18.1 / -9.7%, +0.3% |
+| flat 50,000 default properties / native | 159.2 (158.0–163.6) | 167.0 / +3.5%, +5.1% | 159.0 / +2.3%, +0.1% | 166.1 / +5.0%, +3.8% |
+| flat 50,000 default properties / shim | 171.9 (169.3–173.6) | 245.4 / +41.8%, +43.7% | 250.5 / +45.7%, +45.7% | 197.2 / +16.9%, +14.1% |
+| tree 24×512 / native | 260.5 (252.3–268.9) | 260.3 / +2.2%, -1.9% | 257.3 / +0.3%, -2.6% | 262.9 / +4.3%, -2.6% |
+| tree 24×512 / shim | 41.2 (40.8–42.5) | 43.4 / +2.1%, +5.4% | 43.8 / +3.9%, +6.4% | 42.8 / +0.8%, +4.7% |
+| wide / gqqql native | 12,502 (11,926–12,648) | 10,740 / -14.2%, -13.8% | 11,067 / -12.6%, -11.3% | 10,776 / -22.5%, -12.8% |
+| wide / gqqql shim | 11,093 (9,992–11,346) | 15,951 / +45.2%, +45.9% | 15,812 / +41.3%, +47.2% | 13,500 / +9.2%, +27.4% |
+| wide / gqqql native with JSON | 8,429 (8,228–8,520) | 7,769 / -6.9%, -8.1% | 7,743 / -8.2%, -7.4% | 7,668 / -15.0%, -8.3% |
+| wide / gqqql shim with JSON | 7,678 (7,593–7,910) | 9,802 / +27.3%, +28.1% | 9,871 / +27.6%, +29.6% | 8,559 / -1.1%, +17.7% |
+| variables / gqqql native | 12,437 (12,305–12,646) | 10,773 / -12.5%, -14.5% | 10,805 / -13.0%, -13.3% | 10,876 / -14.6%, -12.5% |
+| variables / gqqql shim | 11,009 (10,576–11,320) | 15,298 / +38.7%, +39.6% | 15,525 / +41.7%, +41.5% | 13,364 / +19.5%, +24.3% |
+| variables / gqqql native with JSON | 8,423 (8,235–8,464) | 7,692 / -7.5%, -9.0% | 7,687 / -11.2%, -8.6% | 7,626 / -8.2%, -9.7% |
+| variables / gqqql shim with JSON | 7,621 (7,462–7,795) | 9,716 / +30.9%, +26.9% | 9,762 / +30.4%, +27.3% | 8,803 / +18.3%, +14.4% |
+| nested defer / native drain | 104,187 (103,478–106,761) | 105,542 / +1.8%, +0.5% | 104,301 / +0.7%, -0.9% | 105,667 / +1.5%, +0.9% |
+| nested defer / shim parser-owned drain | 101,057 (100,068–103,132) | 94,532 / -4.9%, -7.6% | 95,677 / -6.8%, -4.6% | 95,829 / -4.9%, -6.5% |
+
+Target release restores packed wide throughput in both pairs
+(+7.3%, +6.3%), while its p99 is 5.080 and 0.472 ms higher. The
+constructor's p99 is closer in both pairs, at the cost of affecting
+root field allocation even outside successful projection. All
+three builds have lower native wide and variable throughput,
+including with JSON, and lower parser-owned shim nested-defer
+throughput. Target release's shim nested defer still loses 4.9%
+and 7.6% and has disjoint ranges against the baseline. Its native
+tree moves +2.2% and −1.9%, with overlapping ranges, so the earlier
+4–6% loss did not reproduce. Its isolated shim wide p99 fell
+from 188 to 79 µs and 257 to 83 µs. HTTP p99 retains a separate
+load and collection boundary.
+
+The branch keeps the direct target release and remains local.
+Correctness preserves access to resolver paths and signals after
+publication. Performance favors severing the retaining edge only
+when projection has succeeded. The other avenues confirm the cause
+but either allocate an extra dictionary or change the common
+field-position site. The remaining regressions prevent integration
+into main.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

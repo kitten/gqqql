@@ -2318,13 +2318,31 @@ custom iterators execute once, through breadth. The sibling mutation
 witness now returns the earlier value on the depth-first path. The
 non-null error witness still publishes `rows/1/child/a` first.
 
-Performance keeps the direct scalar implementation on a local branch.
-The [paired trials](0013-benchmark-harness.guide.md#default-property-depth-first-trials)
-showed isolated shim gains with unresolved packed GC and fallback
-costs. The next breadth-dispatch round can measure the cost of
-remaining on breadth, particularly callback-heavy flat lists and
-deferred work. Admitting synchronous callbacks or scalar hooks will
-require binding each call at the island boundary and preserving its
+The local branch releases the root field position's write target
+after a successful projection. The response owns the published
+result, and the resolver view retains the position's ancestry and
+signal state. This branch of completion has no queued descendants
+or further writes through the position. Fallbacks and failed
+projections continue to use the ordinary write target.
+
+In the packed wide trace, V8 pretenured the root field position
+while the projected lists and records were young. The position's
+target dictionary kept that graph reachable during scavenges even
+after the request went out of scope. A retained root resolver view
+in a heap probe dominated about 59 kB. Releasing the target reduced
+promotion from 54,352 to 42 B/request and pause time from 11.56 to
+0.38 ms per thousand requests. The [retention and paired trials](0013-benchmark-harness.guide.md#retention-in-the-packed-wide-worker)
+compare that change with separate publication and a separate root
+position constructor. All three recovered packed throughput. The
+local branch preserves target release because it cuts the retaining
+edge at publication and leaves the breadth dispatch sites alone.
+The packed tail and the unchanged breadth controls still block
+adoption.
+
+The next breadth-dispatch round can measure the cost of remaining
+on breadth, particularly callback-heavy flat lists and deferred
+work. Admitting synchronous callbacks or scalar hooks will require
+binding each call at the island boundary and preserving its
 continuation without replay. Generalizing island selection can then
 reuse the separate structural plan and completion program without
 re-introducing source-object admission checks.
