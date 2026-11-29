@@ -3377,6 +3377,22 @@ before/after controls and rejected trials are in the governing LLPs.
    a shim-specific allocator. The native wide interpreter and 50k
    default-property list stay parked.
 
+#### Follow-up on editable comparison and remaining diagnostic cost
+
+The [key-order comparison trial](0011-graphql-js-shim.guide.md#key-order-stored-with-the-immutable-snapshot)
+takes sampled editable nested-defer allocation from 44,967 to
+43,469 bytes/op. The full native projection still allocates on
+each request. The three parked items keep their status.
+
+1. **Compatibility diagnostic adapter.** The
+   [invalid-selection repeat](0011-graphql-js-shim.guide.md#remaining-invalid-selection-cost)
+   puts the shim at roughly 3,100 ops/s against roughly 43,000 native.
+   Measure whether the intermediate formatted error and extension copy
+   can be removed while preserving the public diagnostics.
+2. **Editable AST projection.** Profile the remaining temporary projected
+   nodes and arrays. A candidate still needs exact mutation detection,
+   observable read behavior and separate snapshots for in-flight work.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

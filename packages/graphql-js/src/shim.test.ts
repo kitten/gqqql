@@ -56,6 +56,33 @@ test('executes deep edits on the same document with fresh plans and resolver inf
   expect(infos.at(-1)?.fieldNodes[0].arguments?.[0].value).toMatchObject({ kind: Kind.INT, value: '5' });
 });
 
+test('observes later edits after equivalent empty lists and custom list mapping', () => {
+  const schema = buildSchema('type Query { first: Int! second: Int! }');
+  const document = structuredClone(parse('{ first second }'));
+  const operation = getOperationAST(document);
+  if (!operation) throw new Error('Expected operation');
+  const selections = operation.selectionSet.selections;
+  const [first, second] = selections;
+  if (first.kind !== Kind.FIELD || second.kind !== Kind.FIELD) throw new Error('Expected fields');
+
+  const args = { schema, document, rootValue: { first: 1, second: 2 } };
+  const run = () => executeSync(args);
+  expect(run()).toEqual({ data: { first: 1, second: 2 } });
+  expect(run()).toEqual({ data: { first: 1, second: 2 } });
+  Object.assign(first, { arguments: [], directives: [] });
+  Object.assign(second, { alias: { kind: Kind.NAME, value: 'changed' } });
+  expect(run()).toEqual({ data: { first: 1, changed: 2 } });
+  Object.assign(selections, { 0: second, 1: first });
+  expect(Object.keys(run().data ?? {})).toEqual(['changed', 'first']);
+
+  const onlyFirst = [first];
+  Object.assign(selections, { map: onlyFirst.map.bind(onlyFirst) });
+  expect(run()).toEqual({ data: { first: 1 } });
+  const onlySecond = [second];
+  Object.assign(selections, { map: onlySecond.map.bind(onlySecond) });
+  expect(run()).toEqual({ data: { changed: 2 } });
+});
+
 test('observes changed accessor-backed names even when a document is frozen', () => {
   const schema = buildSchema('type Query { first: Int! second: Int! }');
   let value = 'first';

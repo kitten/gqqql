@@ -165,6 +165,23 @@ throughput medians moved by +0.2% and −0.1%, with overlapping p99
 ranges. The new regression checks property attributes, stack,
 location writes and independent extensions.
 
+#### Remaining invalid-selection cost
+
+Two serial 330 ms replays after the descriptor change put the
+64-invalid-selection fixture at 43,257 native ops/s,
+3,071 shim parser-owned, 3,067
+shim editable and 1,056 GraphQL.js 17. The parser-owned
+CPU profile attributes 78.9% of samples to constructing `GraphQLError`
+and 2.8% to the composed walk. The constructor represented 42% of
+sampled allocated bytes.
+
+Returning native records would change the public Error instances,
+stack and metadata properties. Preserve those diagnostics together with
+error order and independent mutable extensions. A separate trial could
+measure building compatible errors directly from validation records
+to omit the intermediate `ResponseError` and extension copy. There
+is no measured further win on that path in this round.
+
 ### Concrete result list allocation
 
 The shim publishes native result arrays directly. The executor uses one
@@ -648,6 +665,97 @@ multi-root regressed in both pairs (−5.6% and −2.3%, −2.6% and
 −4.1% respectively), despite retaining parser-owned document routing.
 The isolated staged win did not justify the synchronous control losses.
 Keep the common layout traversal.
+
+#### Key order stored with the immutable snapshot
+
+Record each frozen container's own enumerable keys in traversal order
+when creating the snapshot. A warm comparison reads keys from the new
+projection and uses the saved sequence for the old side. It compares the
+entire sequence, array lengths and recursively projected values. Scalar
+comparison still distinguishes signed zero. The shared empty array has no
+stored key group, so an equivalent empty array does not advance the
+cursor. First executions and parser-owned documents create no key groups.
+
+Correctness decides that ordered key and value equality remains the
+admission test. Performance decides to keep the saved key order. This
+uses storage proportional to one frozen projection per live document and
+removes the second key enumeration on warm comparisons. The projection's
+AST reads and fallback for application-supplied list mapping stay intact.
+Mutation tests cover reordered selections, empty lists and custom list
+mapping, as well as an edit while an earlier deferred result is in flight.
+
+On Apple M3 Ultra and Node 22.23.5, runtime baseline `58d60a3`, the
+550 ms editable nested-defer profiles sampled 44,986 → 43,451
+and 44,948 → 43,487 bytes/op in mirrored order.
+Median sampled allocation fell 3.3%,
+from 44,967 to 43,469 bytes/op. Equality-frame CPU
+shares in the two samples were 12.1, 11.6% before and 11.4, 10.2% after.
+
+Built-package ABBA in separate serial processes. The mixed replay uses
+`shim-staged,shim-editable` with three 230 ms laps per case. The
+separate control replay uses `shim-editable` with only the parser-owned
+and fresh-clone arms, three 260 ms laps per case. p99 is in µs.
+
+| Mixed replay | Baseline ops/s (range) | Indexed ops/s (range) | Pair changes | Baseline p99 | Indexed p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Editable nested defer | 74,776 (71,287–75,455) | 76,745 (76,328–78,768) | +2.2% / +3.9% | 17.88 (17.13–18.25) | 17.40 (16.79–17.67) |
+| Parser-owned nested defer | 102,031 (97,416–104,371) | 103,242 (101,785–104,129) | -1.7% / +5.5% | 13.19 (12.83–13.63) | 13.06 (12.96–13.21) |
+| Editable wide streams | 6,082 (6,050–6,137) | 6,096 (6,016–6,168) | +1.0% / -0.5% | 311.69 (300.83–316.00) | 306.79 (289.08–315.46) |
+| Editable hello | 663,436 (622,927–674,722) | 704,141 (692,003–716,332) | +5.1% / +6.3% | 1.96 (1.92–2.21) | 1.83 (1.83–1.87) |
+| Editable multi-root | 119,327 (116,111–120,824) | 121,972 (121,456–124,707) | +1.2% / +2.8% | 10.73 (10.54–11.54) | 10.73 (10.25–11.38) |
+| Editable mixed-192 | 1,407 (1,384–1,433) | 1,476 (1,302–1,505) | +6.3% / +5.4% | 937.40 (870.92–1,118.67) | 910.35 (876.33–1,043.67) |
+
+| Separate control | Baseline ops/s (range) | Indexed ops/s (range) | Pair changes | Baseline p99 | Indexed p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hello, parser-owned | 4,451,407 (4,220,912–4,751,438) | 4,711,454 (4,537,803–4,767,125) | +0.2% / +2.1% | 0.29 (0.29–0.33) | 0.29 (0.29–0.29) |
+| hello, first use | 134,671 (120,057–142,884) | 133,148 (111,734–136,367) | +1.7% / -3.8% | 8.77 (7.75–9.46) | 8.92 (8.00–10.54) |
+| wide, parser-owned | 20,011 (18,566–20,333) | 20,203 (19,776–20,506) | +1.0% / +1.6% | 105.04 (71.83–143.71) | 132.83 (119.17–195.08) |
+| wide, first use | 14,220 (13,941–14,697) | 14,544 (13,398–14,783) | +5.9% / +0.1% | 364.10 (356.29–390.29) | 378.77 (371.67–431.00) |
+| variables, parser-owned | 19,461 (19,039–19,663) | 19,320 (19,179–19,702) | +1.6% / -1.3% | 207.21 (66.92–217.42) | 227.60 (193.92–300.25) |
+| variables, first use | 13,066 (12,810–13,235) | 13,038 (11,892–13,299) | -0.6% / -0.2% | 489.33 (465.29–513.08) | 511.50 (486.00–525.63) |
+| multi-root, parser-owned | 246,146 (234,481–250,297) | 245,789 (241,247–251,976) | +1.1% / -2.9% | 5.08 (4.96–5.83) | 5.04 (4.92–5.33) |
+| multi-root, first use | 32,563 (31,688–32,896) | 32,257 (30,213–32,786) | +0.0% / -3.2% | 37.00 (35.42–37.54) | 37.35 (36.79–38.50) |
+| mixed-192, parser-owned | 3,036 (2,852–3,071) | 3,040 (2,998–3,095) | +0.2% / -0.1% | 525.38 (511.58–591.50) | 535.40 (499.88–591.96) |
+| mixed-192, first use | 343 (336–351) | 346 (330–352) | -0.3% / +2.2% | 4,704.46 (4,282.83–7,536.92) | 4,414.48 (4,118.42–4,858.54) |
+
+In the first indexed trial, mixed wide parser-owned throughput swung
+−13.3% and +18.1% across the mirrored pairs, with p99 moving between
+below 170 µs and above 800 µs while p50 stayed near 67 µs. Both builds
+showed the two regimes. Isolated wide first-use pairs were −1.6% and
+−1.7%. In dedicated 450 ms process repeats, parser-owned multi-root
+was +0.1% and +0.2%. Parser-owned mixed-192 was −3.2% and +0.7%,
+with overlapping ranges. Those repeats used the same warm comparison
+with key groups taken from source entries on a miss. The kept build
+records the actual frozen copy's keys and separates the warmed
+comparison from the first-use entry. Before that split, the inline
+candidate gained +3.2% and +3.1% on editable nested defer but four
+dedicated 800 ms hello first-use pairs were −1.8%, −10.3%, +1.8% and
+−2.2%. The −10.3% arm also lost 12.3% on the parser-owned control.
+The inline form was not selected for that first-use variation.
+
+The first-use hello arm also had a dedicated repeat of the kept build,
+two mirrored 700 ms pairs. Its pair deltas were +0.4% and −4.8%,
+with the two builds' six-lap medians at 128,164 and 126,093 ops/s.
+The mixed replay's first-use hello pairs were −6.7% and −0.5%.
+The companion parser-owned arm also moved by −4.0% in the slower
+dedicated candidate process. The repeated first-use and parser-owned
+results have overlapping ranges and no consistent loss beyond the
+2% noise floor across run boundaries.
+
+The rejected enumeration arms use three 220 ms laps per process, two
+serial processes per build with the baseline bracketing them. Indexed
+enumeration uses a saved old sequence. Two-sided enumeration enumerates
+both containers and counts matching own keys. The own-property checks
+and enumeration work offset the allocations saved.
+
+| Trial | Editable workload | Baseline ops/s (range) | Trial ops/s (range) | Pair changes | Baseline p99 | Trial p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Indexed enumeration | nested defers | 74,779 (73,557–76,090) | 73,837 (72,154–75,009) | -2.1% / +0.6% | 17.81 (17.25–18.42) | 17.42 (15.67–18.46) |
+| Indexed enumeration | hello | 680,720 (674,648–685,113) | 631,118 (591,440–640,020) | -9.6% / -6.7% | 1.92 (1.67–1.96) | 2.04 (1.79–2.08) |
+| Indexed enumeration | mixed-192 | 1,419 (1,381–1,442) | 1,332 (1,308–1,341) | -6.8% / -5.6% | 921.71 (885.21–999.50) | 991.81 (974.75–1,030.25) |
+| Two-sided enumeration | nested defers | 74,779 (73,557–76,090) | 63,364 (58,853–64,846) | -15.8% / -13.8% | 17.81 (17.25–18.42) | 21.40 (17.54–21.50) |
+| Two-sided enumeration | hello | 680,720 (674,648–685,113) | 458,280 (448,430–468,592) | -31.0% / -34.1% | 1.92 (1.67–1.96) | 2.92 (2.38–2.96) |
+| Two-sided enumeration | mixed-192 | 1,419 (1,381–1,442) | 1,016 (993–1,030) | -28.5% / -28.2% | 921.71 (885.21–999.50) | 1,183.29 (1,154.63–1,289.62) |
 
 ### Incremental payload adaptation
 
