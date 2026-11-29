@@ -144,7 +144,7 @@ async function exercise(seed: number, ending: Ending) {
         ? shim.subscribe({ ...args, schema: shimSchema, document: shimDocument })
         : stock.subscribe({ ...args, schema: stockSchema, document: stockDocument });
 
-    // NOTE(@kitten): Iterator construction failure escapes stock subscribe.
+    // @ref LLP 0009#subscription-source-failures
     const iteratorThrows = ending === 'iterator-throw' && implementation === 'stock';
     const result = iteratorThrows
       ? await assert.rejects(async () => open(), error => error === sourceFailure, label)
@@ -168,6 +168,7 @@ async function exercise(seed: number, ending: Ending) {
       assert.equal(Object.hasOwn(result, 'data'), false, label);
       assert.equal(result.errors?.length, 1, label);
       if (ending !== 'invalid-source') assert.equal(result.errors[0].message, sourceFailure.message, label);
+      assert.deepEqual(result.errors[0].path, implementation === 'stock' ? ['feed'] : undefined, label);
       assert.equal(opened, ending === 'iterator-throw', label);
       continue;
     }
@@ -201,7 +202,7 @@ async function exercise(seed: number, ending: Ending) {
   }
 }
 
-const fixedSeed = 0x918a5e;
+const fixedSeed = 0x5e918a;
 test.each(endings)(`fixed subscription %s with seed ${fixedSeed}`, ending => exercise(fixedSeed, ending));
 
 test.each(differentialSeeds(64))('subscription with seed %i', seed => {

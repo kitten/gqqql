@@ -268,6 +268,25 @@ The syntax-error predicate accepts unknown thrown values and checks the
 structural record. Response formatting reuses its captured message and cause,
 with syntax source and offset checked before computing a location.
 
+### Subscription source failures
+
+The [seeded subscription suite](../bench/differential/subscription.test.ts)
+checks source setup and per-event execution separately. Under Spec
+§6.2.3.1, failures while opening the source are request errors without
+`data`. GraphQL.js adds the selected field's response path to resolver
+setup errors. gqqql leaves the path absent because there is no field in
+a response result at that phase (Spec §7.1.6). gqqql also returns a request
+error if acquiring the advertised async iterator throws. GraphQL.js
+rejects the `subscribe` call with that cause. Event execution paths still
+match exactly. gqqql closes an unexhausted source after a rejected pull.
+GraphQL.js propagates that rejection without calling `return()`.
+
+Spec §6.2.3.2 requires the response stream to complete with the source
+stream's error. If both `next()` and cleanup `return()` reject, gqqql
+currently surfaces the cleanup error instead. The seeded corpus checks
+source rejection with successful cleanup. Error precedence when both
+reject is a known divergence awaiting a decision on public behavior.
+
 ### Result representation
 
 Ordinary execution completes into records and arrays followed by native
