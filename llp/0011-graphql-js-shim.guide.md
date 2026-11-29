@@ -182,6 +182,77 @@ measure building compatible errors directly from validation records
 to omit the intermediate `ResponseError` and extension copy. There
 is no measured further win on that path in this round.
 
+#### Direct conversion of native diagnostic records
+
+Construct the shim error from the native record's message, path, and
+cause. Allocate its public extension record once and write the schema
+coordinate over any supplied extension of the same name. Preserve the
+original error or synthesize it for a non-Error cause or a field path,
+as in the response adapter. The existing syntax-source handling and
+formatted execution response path retain their location behavior.
+
+Validation adapts the retained diagnostic prefix in one pass. It
+appends the same limit diagnostic when needed. Each result owns its
+error instances and copied record extensions. The constructor still
+provides a native Error stack, the same own property descriptors,
+and individually writable locations. Correctness rules out returning
+plain records, suppressing stacks, or caching mutable errors and
+extensions across invocations.
+
+Baseline `f2d5f6d`, Node 22.23.5, Apple M3 Ultra. The built-package
+validation benchmark ran serially, two processes per arm and three
+390 ms laps per process. The baseline bracketing both candidate arms
+gives mirrored order for each. Throughput and p99 report pooled medians
+and observed ranges. Pair changes compare individual process medians.
+
+| Validation fixture | AST ownership | Baseline ops/s (range) | Direct conversion and prefix loop ops/s (range) | Paired change | Baseline p99 µs | After p99 µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| invalid selections | parser-owned | 2,854 (2,836–2,941) | 3,203 (3,079–3,296) | +12.4% / +12.0% | 525.5 (456.7–558.4) | 476.2 (406.1–508.9) |
+| invalid selections | editable | 2,842 (2,775–2,862) | 3,237 (3,216–3,261) | +14.3% / +13.7% | 488.2 (466.8–579.2) | 422.8 (401.8–528.5) |
+| wide | parser-owned | 24,237 (24,081–25,105) | 24,296 (23,911–25,020) | +0.2% / +0.2% | 67.5 (51.9–73.8) | 65.3 (52.1–69.7) |
+| wide | editable | 23,300 (22,608–23,669) | 23,223 (22,846–23,806) | +0.4% / +1.0% | 57.4 (56.0–77.9) | 57.1 (56.2–70.8) |
+| deep | parser-owned | 14,540 (13,665–14,788) | 14,465 (14,252–14,623) | -1.2% / -0.1% | 157.5 (90.6–167.7) | 154.9 (91.5–165.4) |
+| deep | editable | 13,356 (12,583–13,512) | 13,320 (12,910–13,481) | -2.4% / -0.2% | 108.9 (102.0–187.6) | 113.6 (99.0–168.1) |
+| overlapping fragments | parser-owned | 6,839 (6,636–6,953) | 6,933 (6,920–6,986) | +0.7% / +4.1% | 343.4 (216.0–387.5) | 272.6 (194.5–371.1) |
+| overlapping fragments | editable | 6,060 (5,595–6,140) | 6,088 (5,828–6,130) | +0.1% / +0.4% | 596.0 (563.5–617.6) | 589.0 (556.5–624.1) |
+
+Performance decides to keep direct conversion and the prefix loop.
+The valid fixture ranges overlap and the few slower individual pairs
+do not show a repeatable slowdown. This also removes the truncated
+record array and avoids a per-error map callback.
+
+Direct conversion alone kept the original validation map. The spread
+trial used a null-prototype literal with object spread instead of
+assigning extension fields to a null-prototype record. Spread kept
+the prefix loop and used its own mirrored comparison against the
+selected copy method. Its invalid throughput did not improve and
+its p99 was higher at the median. Reject spread on performance grounds.
+
+| Trial | Fixture and ownership | Control ops/s (range) | Trial ops/s (range) | Paired change | Control p99 µs | Trial p99 µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Direct conversion only | invalid selections, parser-owned | 2,854 (2,836–2,941) | 3,010 (2,936–3,142) | +2.4% / +10.1% | 525.5 (456.7–558.4) | 508.1 (420.7–567.2) |
+| Direct conversion only | invalid selections, editable | 2,842 (2,775–2,862) | 3,025 (2,895–3,152) | +4.1% / +8.2% | 488.2 (466.8–579.2) | 440.3 (427.9–566.9) |
+| Direct conversion only | wide, parser-owned | 24,237 (24,081–25,105) | 24,584 (23,164–24,754) | +1.5% / +1.3% | 67.5 (51.9–73.8) | 68.0 (53.6–71.3) |
+| Direct conversion only | deep, editable | 13,356 (12,583–13,512) | 13,405 (13,224–13,595) | +0.3% / +1.3% | 108.9 (102.0–187.6) | 103.5 (99.7–173.2) |
+| Null-prototype spread | invalid selections, parser-owned | 3,300 (3,209–3,364) | 3,117 (3,077–3,273) | -7.5% / +0.7% | 446.0 (391.8–498.1) | 493.0 (397.6–524.7) |
+| Null-prototype spread | invalid selections, editable | 3,257 (3,140–3,372) | 3,138 (3,061–3,190) | -7.7% / -0.2% | 433.9 (400.0–480.4) | 440.3 (427.7–555.6) |
+| Null-prototype spread | wide, parser-owned | 24,637 (24,365–24,992) | 24,569 (24,396–24,739) | -0.3% / +0.0% | 66.1 (52.6–70.2) | 66.4 (53.0–72.1) |
+| Null-prototype spread | deep, editable | 13,336 (13,134–13,528) | 13,215 (13,156–13,488) | -0.1% / +0.6% | 106.9 (101.9–175.6) | 103.0 (98.8–180.2) |
+
+The 650 ms allocation profiles sampled the same invalid-selection
+workload. Values are medians of two processes for each build.
+
+| AST ownership | Baseline sampled bytes/op | After sampled bytes/op | Change | After constructor CPU share |
+| --- | ---: | ---: | ---: | ---: |
+| parser-owned | 151,023 | 131,645 | -12.8% | 79.7–79.8% |
+| editable | 159,038 | 139,113 | -12.5% | 79.4–80.2% |
+
+The same paired replay put native at 44,170 ops/s and
+GraphQL.js 17 at 983 ops/s. The remaining shim cost
+is dominated by constructing the compatible objects. Keep the
+stack and public diagnostic metadata. This round leaves that
+constructor cost in place.
+
 ### Concrete result list allocation
 
 The shim publishes native result arrays directly. The executor uses one

@@ -373,7 +373,9 @@ export function validate(
     rules: native, maxErrors: nativeLimit,
   });
   const overflow = records.length > max;
-  const issues = (overflow ? records.slice(0, max) : records).map(issue => fromErrorRecord(issue));
+  const count = overflow ? max : records.length;
+  const issues: GraphQLError[] = [];
+  for (let index = 0; index < count; index++) issues.push(fromErrorRecord(records[index]));
   if (overflow) {
     issues.push(validationLimitError());
     return issues;

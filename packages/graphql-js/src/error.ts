@@ -158,8 +158,20 @@ export function locatedError(
 }
 
 export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLError {
-  if (isSyntaxError(error) && source) return syntaxError(source, error.offset, error.message);
-  return fromResponseError(formatError(error), error.cause);
+  if (isSyntaxError(error)) {
+    return source ? syntaxError(source, error.offset, error.message) : fromResponseError(formatError(error), error.cause);
+  }
+  const { message, path, coordinate, cause } = error;
+  const { extensions: recordExtensions } = error;
+  let extensions: GraphQLErrorExtensions | undefined;
+  if (coordinate !== undefined || recordExtensions) {
+    const copy: GraphQLErrorExtensions = Object.assign(Object.create(null), recordExtensions);
+    if (coordinate !== undefined) copy.coordinate = coordinate;
+    extensions = copy;
+  }
+  const originalError = cause instanceof Error ? cause
+    : cause !== undefined || path !== undefined ? new Error(message, { cause }) : undefined;
+  return new GraphQLError(message, { path, extensions, cause, originalError });
 }
 
 export function fromResponseError(error: ResponseError, cause = responseErrorCause(error)): GraphQLError {

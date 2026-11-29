@@ -3384,14 +3384,15 @@ takes sampled editable nested-defer allocation from 44,967 to
 43,469 bytes/op. The full native projection still allocates on
 each request. The three parked items keep their status.
 
-1. **Compatibility diagnostic adapter.** The
-   [invalid-selection repeat](0011-graphql-js-shim.guide.md#remaining-invalid-selection-cost)
-   puts the shim at roughly 3,100 ops/s against roughly 43,000 native.
-   Measure whether the intermediate formatted error and extension copy
-   can be removed while preserving the public diagnostics.
-2. **Editable AST projection.** Profile the remaining temporary projected
-   nodes and arrays. A candidate still needs exact mutation detection,
-   observable read behavior and separate snapshots for in-flight work.
+[Direct diagnostic conversion](0011-graphql-js-shim.guide.md#direct-conversion-of-native-diagnostic-records)
+removes the intermediate response record and reduces invalid-selection
+allocation and latency. Construction of compatible Error objects
+dominates the residual shim cost. Keep the public diagnostics.
+
+The remaining editable AST projection work includes temporary
+projected nodes and arrays. A candidate still needs exact mutation
+detection, observable read behavior and separate snapshots for
+in-flight work.
 
 ## Post-POC review pipeline control
 

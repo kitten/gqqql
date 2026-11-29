@@ -7,6 +7,8 @@ import {
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
 } from './index';
+import { syntaxError as nativeSyntaxError } from '@gqqql/errors';
+import { fromErrorRecord } from './error';
 import { validateExecutionArgs } from './execution';
 import { toNativeSchema, wrapSchema } from './schema/index';
 
@@ -926,6 +928,49 @@ test('keeps validation error metadata and location writes private to each error'
   expect(second.locations).toBeUndefined();
   first.extensions.extra = true;
   expect(second.extensions.extra).toBeUndefined();
+});
+
+test('adapts native error records with the same path, cause and owned extension fields', () => {
+  const symbol = Symbol('code');
+  const extensions = Object.freeze({ coordinate: 'old', code: 'INVALID', [symbol]: 17 });
+  const cause = new Error('original');
+  const path = ['items', 1] as const;
+  const record = { message: 'invalid', coordinate: 'Query.items', extensions, cause, path };
+  const error = fromErrorRecord(record);
+  expect(error).toBeInstanceOf(GraphQLError);
+  expect(error.originalError).toBe(cause);
+  expect(error.cause).toBe(cause);
+  expect(error.path).toBe(path);
+  expect(error.locations).toBeUndefined();
+  expect(Object.getPrototypeOf(error.extensions)).toBeNull();
+  expect(Reflect.ownKeys(error.extensions)).toEqual(['coordinate', 'code', symbol]);
+  expect(error.extensions).not.toBe(extensions);
+  expect(error.toJSON()).toEqual({
+    message: 'invalid', path, extensions: { coordinate: 'Query.items', code: 'INVALID', [symbol]: 17 },
+  });
+  error.extensions.code = 'changed';
+  expect(fromErrorRecord(record).extensions.code).toBe('INVALID');
+
+  const value = { extensions: { code: 'FROM_CAUSE' } };
+  const wrapped = fromErrorRecord({ message: 'wrapped', cause: value, path });
+  expect(wrapped.cause).toBe(value);
+  expect(wrapped.originalError).toBeInstanceOf(Error);
+  expect(wrapped.originalError?.cause).toBe(value);
+  expect(wrapped.extensions).toBe(value.extensions);
+});
+
+test('keeps syntax diagnostics with or without an explicit source', () => {
+  const text = '{\n  ?\n}';
+  const record = nativeSyntaxError(text, 4, 'unexpected');
+  const bare = fromErrorRecord(record);
+  expect(bare.toJSON()).toEqual({ message: 'unexpected', locations: [{ line: 2, column: 3 }] });
+  expect(bare.source).toBeUndefined();
+  expect(bare.positions).toBeUndefined();
+  const source = new Source(text, 'query.graphql');
+  const sourced = fromErrorRecord(record, source);
+  expect(sourced.toJSON()).toEqual({ message: 'Syntax Error: unexpected', locations: [{ line: 2, column: 3 }] });
+  expect(sourced.source).toBe(source);
+  expect(sourced.positions).toEqual([4]);
 });
 
 test('wraps execution and syntax errors with native paths, causes and lazy source Locations', async () => {
