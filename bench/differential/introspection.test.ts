@@ -1,5 +1,5 @@
 // @ref LLP 0004#seeded-differential-corpus
-import assert, { AssertionError } from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { execute } from '@gqqql/execution';
 import * as shim from '@gqqql/graphql-js';
 import { parse, parseConstValue } from '@gqqql/query-parser';
@@ -274,8 +274,7 @@ test.each(differentialSeeds(16))('seed %i executes full schema introspection', a
         else baseline = normalized;
       }
     }
-  } catch (error) {
-    const cause = error instanceof AssertionError ? error : new AssertionError({ message: String(error), actual: error });
+  } catch (cause) {
     throw new Error(`Introspection differential seed ${seed} (${phase})\n${expected.sdl}`, { cause });
   }
 });

@@ -188,11 +188,7 @@ function appliedTags(schema: Schema, { tag, name, query }: ReturnType<typeof fix
 }
 
 function sdlFailure(seed: number, phase: string, source: string, cause: unknown): Error {
-  const assertion = cause instanceof assert.AssertionError ? cause : Object.assign(
-    new assert.AssertionError({ message: 'Unexpected SDL exception', actual: cause, expected: undefined }),
-    { cause },
-  );
-  return new Error(`SDL differential seed ${seed}, ${phase}\nSDL: ${source}`, { cause: assertion });
+  return new Error(`SDL differential seed ${seed}, ${phase}\nSDL: ${source}`, { cause });
 }
 
 test('seeded SDL builds and printer round trips preserve schema semantics', async () => {
