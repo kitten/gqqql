@@ -88,28 +88,24 @@ consumer does not look, there is no view.
 
 ### Concrete result list allocation
 
-The rich resolver route can cause V8 to allocate native concrete
-object result arrays in old space. Their element backing stores
-then keep young result records alive through minor GC. The shim
-selects its own empty-array factory through an internal
-symbol-keyed execution option. Only the concrete object-array
-completion site reads that option. Requests without it use the
-original array literal. The factory returns a standard empty array,
-and the native loop owns all writes, iteration, null propagation
-and lifetime. The shim keeps the usual resolver info and publishes
-the native response directly. Resolver signatures, cancellation,
-custom scalar values and error paths are unchanged.
+The shim publishes native result arrays directly. The executor uses one
+empty array literal for concrete object lists. It has no shim allocator
+option or lookup.
 
-An earlier shim-only remedy copied concrete list results at
-publication and emptied the original arrays. It reduced promotion,
-but packed throughput fell from 8,046 to 7,630 requests/s and
-p99 went from 13–15 to 16 ms. Reject that result traversal.
-The first allocation hook selected a method in every Engine
-constructor. The native staged controls lost throughput on the
-paired sweep. Limit the lookup to concrete object-array completion
-so those engines keep the original construction path.
-The [retainer analysis and paired measurements](0013-benchmark-harness.guide.md#shim-wide-result-list-promotion)
-record where the memory survives and compare both allocation routes.
+The constructor factory removed repeated promotion in a tight in-process
+replay, where V8 allocated the array literal in old space. The packed
+Mercurius worker did not reproduce that promotion. In six mirrored
+packed pairs, the factory reduced throughput in five pairs, with a
+median paired change of −1.45%, and raised p99 by 1–8 ms in every pair.
+Performance on the packed consumer decides the outcome. Remove the
+factory and its executor hook. Keep the regression for nested response
+lists and opaque scalar values.
+
+An earlier publication-time copy reduced promotion but slowed packed
+Mercurius from 8,046 to 7,630 requests/s and raised p99 from 13–15 to
+16 ms. Reject that traversal as well.
+[LLP 0013](0013-benchmark-harness.guide.md#shim-wide-result-list-promotion)
+records the retainers, V8 feedback and paired runs.
 
 ### Resolver routing by coordinate
 

@@ -249,11 +249,6 @@ interface SchemaRouting {
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
-const objectListResultFactory = Symbol.for('gqqql.execution.objectListResultFactory');
-
-function makeObjectListResult(): unknown[] {
-  return new Array<unknown>();
-}
 
 function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);
@@ -661,7 +656,6 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       scalars: scalars.size ? scalars : undefined, signal: abortSignal,
       resolvers, subscribeResolvers, abstractResolvers,
       [defaultMethod]: adaptMethod,
-      [objectListResultFactory]: makeObjectListResult,
     } as ExecutionRequest<ExecutionAdapter>,
   };
 }

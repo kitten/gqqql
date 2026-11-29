@@ -2091,9 +2091,95 @@ fixed-count allocation to 167.8 kB/request and promotion to
 result improved from 16,479 to 18,501 ops/s and p99 from 780 to
 166 µs, with p50 rising from 48.42 to 52.21 µs. Its packed
 pairs moved from 8,005 to 7,823 req/s and from 7 to 8 ms p50.
-Prefer the empty-array constructor factory on performance
-grounds. It removes repeated promotion, preserves the packed
-p50, and has the smaller measured packed throughput loss.
+The constructor factory advanced to the representative retest because
+it had the smaller initial packed throughput loss.
+
+#### Representative packed retest
+
+On an M3 Ultra with Node 22.23.5, compare the packed shim from
+`1fdadab` (off) with `8bdebba` (on). Both used the same Mercurius
+16.13.0 driver and the cached 100-user `wide` request. Run
+`pnpm exec node mercurius-bench.mjs measure shim wide` in each packed
+fixture. Each arm used a fresh worker, 64 connections, a five-second
+warmup and a ten-second measurement. Run six adjacent pairs serially,
+reversing order after each pair. All workers matched the authored
+response hash and had zero request errors, timeouts and non-2xx results.
+
+All pair results are shown off → on. Latencies use the driver's
+millisecond precision. The measured order is listed separately.
+
+| Pair | Order | Off req/s | On req/s | Paired change | p50 (ms) | p99 (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | Off → on | 8,022 | 7,871 | −1.89% | 7 → 8 | 8 → 15 |
+| 2 | On → off | 8,023 | 7,875 | −1.84% | 7 → 8 | 12 → 15 |
+| 3 | Off → on | 7,890 | 7,917 | +0.35% | 8 → 7 | 11 → 15 |
+| 4 | On → off | 7,978 | 7,822 | −1.95% | 7 → 8 | 8 → 16 |
+| 5 | Off → on | 7,987 | 7,953 | −0.43% | 7 → 7 | 8 → 15 |
+| 6 | On → off | 8,012 | 7,927 | −1.06% | 7 → 7 | 14 → 15 |
+
+The throughput medians were 7,999 (7,890–8,023) and 7,896
+(7,822–7,953) requests/s. The median within-pair change was −1.45%
+(−1.95% to +0.35%). The p99 medians were 9.5 and 15 ms, with
+disjoint observed ranges of 8–14 and 15–16 ms. Every pair's p99 rose
+by 1–8 ms. The stable p99 loss decides the allocator rejection even
+though the throughput ranges overlap. The earlier 15,485 → 19,406
+ops/s in-process gain removed a GC mode that was absent from the
+representative packed baseline. Remove the factory and its completion
+site lookup.
+
+#### Allocation-site feedback and native HTTP controls
+
+Node 22.23.5 uses V8 12.4.254.21-node.57. V8 records young-array
+allocation mementos per literal site and counts those found live by
+the scavenger. With enough observations and young-space capacity, a
+ratio of at least 0.85 makes the site eligible for direct old-space
+allocation. A tenure decision invalidates optimized code that assumed
+young allocation. The TurboFan graph above locates the subsequent old
+allocation at the output array literal. A previous compact shim trace
+recorded 101 live mementos out of 115 and a transition to tenure.
+A second replay using the packed CJS shim recorded 2,173 out of 2,173
+at a maybe-tenure to tenure transition. The same literal creates
+101 output arrays per wide execution. The lifetime of those arrays
+at the point of scavenging determines the feedback. Faster allocation
+of a particular JavaScript object shape by itself does not imply
+young-generation placement.
+
+The packed CJS replay with ordinary V8 feedback had 69 of 70 sampled
+publications with both arrays old, 50,440 B/execution promoted and
+21 major collections. Disabling allocation-site pretenuring as a
+diagnostic gave zero old arrays in 70 samples, 1,649 B/execution
+promoted and zero majors over the same 18,000 executions.
+Both matched the authored response bytes. This control isolates
+allocation-site feedback. No runtime flags change in the shipped build.
+
+The CJS native control with rich resolver views reproduced the steady
+promotion in-process. To test it over HTTP, run the same packed
+Mercurius worker with the native-control adapter. Select either
+`plainResolvers` or `resolvers` for the same root callback. Sample
+the users array and first friends array at native execute return every
+257th call, with `--allow-natives-syntax` and
+`%InYoungGeneration`. Record measured-window GC with
+`--trace-gc-nvp` and `--trace-pretenuring-statistics`. The batch
+controls enable Mercurius `allowBatchedQueries` and send the same
+operation 16 or 128 times per POST. Their preflight compares every
+serialized result to the authored payload. The 128-operation case
+uses eight connections. Its initial 64-connection run timed out and
+was excluded.
+
+| Native packed HTTP control | Native executions | Sampled outputs with old users or first friends array | Promotion per execution | Major GCs |
+|---|---:|---:|---:|---:|
+| Plain resolver | 88,174 | 0 of 344 | 4.2 B | 0 |
+| Rich resolver | 87,812 | 0 of 342 | 5.6 B | 1 |
+| Rich resolver, batch of 16 | 99,776 | 0 of 389 | 691 B | 3 |
+| Rich resolver, batch of 128 | 91,392 | 0 of 356 | 59,669 B | 53 |
+
+The native runtime can pretenure the same literal with rich views in
+the tight replay. The tested HTTP controls did not reproduce it.
+Batching increased total promotion substantially, yet the sampled
+arrays were still young at native execute return. High promotion per
+request alone does not establish pretenuring of this allocation site.
+The runs distinguish transport-sensitive survival feedback from a
+requirement of the shim or native rich resolver API.
 
 ## Post-POC review pipeline control
 

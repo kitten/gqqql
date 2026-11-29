@@ -23,10 +23,6 @@ const singleSignal: PropertyDescriptor = {
 const pendingColumnThreshold = 64;
 
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
-const objectListResultFactory = Symbol.for('gqqql.execution.objectListResultFactory');
-type EngineOptions<Context> = ResolverOptions<Context> & {
-  [objectListResultFactory]?: () => unknown[];
-};
 type MethodAdapter<Context> =
   (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 
@@ -168,7 +164,7 @@ export class Engine<Context> {
 
   constructor(
     private readonly plan: OperationPlan,
-    private readonly options: EngineOptions<Context>,
+    private readonly options: ResolverOptions<Context>,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private readonly delivery?: IncrementalDelivery<Context>,
@@ -868,8 +864,7 @@ export class Engine<Context> {
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
     args: Arguments, object: ObjectType,
   ): void {
-    const makeResult = this.options[objectListResultFactory];
-    const result = makeResult ? makeResult() : [];
+    const result: unknown[] = [];
     const scope = field.children;
     write(position, result);
     for (const entry of entries) {

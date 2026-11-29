@@ -1888,6 +1888,14 @@ and generated control explain why another field-key tweak alone
 cannot close the gap. See the
 [matched warm and GC measurements](0013-benchmark-harness.guide.md#wide-execution-v8-replay).
 
+Concrete object-array completion keeps its empty array literal for all
+callers. Removing the shim allocator removes the option lookup at this
+site. The native rich-resolver replay can also trigger V8 pretenuring.
+The [packed HTTP controls](0013-benchmark-harness.guide.md#allocation-site-feedback-and-native-http-controls)
+sampled young arrays on native output and the
+[mirrored shim retest](0013-benchmark-harness.guide.md#representative-packed-retest)
+showed a consistent tail penalty for the alternate allocator.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
