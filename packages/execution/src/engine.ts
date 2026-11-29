@@ -686,12 +686,14 @@ export class Engine<Context> {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }
+    const responseKey = field.responseKey;
+    const required = !field.nullable;
     let pendingCount = 0;
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
       const record = records[index];
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
-      const position = this.fieldPosition(field, record);
+      const position = createPosition(record.position, responseKey, required, record.data);
       const parent = record.source;
       try {
         let value: unknown;
@@ -726,6 +728,7 @@ export class Engine<Context> {
           }
           continue;
         }
+        write(position, null);
         if (!pending(value)) {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           this.complete(field.definition.type, position, value, field, valueArgs);

@@ -4677,6 +4677,229 @@ ranges and follow-ups govern this decision. The earlier results
 for temporary synchronous callback designs and transport
 boundaries remain separate.
 
+### Native E2E breadth dispatch trials
+
+The baseline is `0c3d8c1`, built in a detached checkout on Node
+22.23.5 and Apple M3 Ultra. All timed requests use the native
+parse, validate, execute and result boundary. The schema and
+resolver setup stay outside the loop. JSON and response hashes
+check authored results before timing. Each measured arm and
+fixture has a fresh process. The build order reverses for the
+second arm per fixture, and all runs are serial. Native staged
+delivery drains its payloads without encoding them.
+
+Separate V8 CPU and GC profiles before the edits distinguish
+the callback workloads. The table shows approximate sampled
+self time per operation in microseconds.
+
+| Profile | Resolver view | Per-object dispatch | Concrete array completion | Collector |
+| --- | ---: | ---: | ---: | ---: |
+| Flat 50,000 with full-info callbacks | 6,582 | 3,194 | 2,371 | 1,944 |
+| Flat 50,000 with metadata-free callbacks | — | 2,211 | 2,355 | 1,588 |
+| Tree in list 24×512 | 1,732 | 769 | 17 | 473 |
+| Async flat 50,000 | 6,685 | 4,089 | 2,366 | 11,905 |
+| Wide root callback with default descendants | — | 1.60 | 22.43 | 3.99 |
+
+The metadata-free row delta separates view formation from
+per-object dispatch. The depth scan and enqueue work were
+smaller on these shapes. The wide operation still spends much
+of its time on concrete arrays and the existing scalar property
+loops. These profiles are diagnostic and use the same authored
+results as the timing driver.
+
+Five changes were screened independently. The envelope for each
+build used two fresh processes with four 150 ms laps per
+process. Each cell below shows the median of eight laps, their
+min–max, and the changes in the two matched process medians.
+
+- **Batch** extracts batch position collection, invocation and
+  settlement captures from the per-field dispatcher. V8 bytecode
+  for `resolveField` shrank from 1,044 to 416 bytes and lost its
+  entry `CreateFunctionContext`. Batch retains the existing path.
+- **Queue** reads the last enqueued group's depth when there is
+  exactly one ready depth and the group is still present. Other
+  waves use the same minimum-depth scan.
+- **Slot** binds the response key and required bit once per
+  column. It uses the same position shape and defers the initial
+  null write to the general completion boundary. Primitive
+  success writes only the completed value.
+- **Shape** builds a metadata template once per bound per-object
+  callback column. Each callback receives a fresh own-key clone
+  with the existing positional readers and signal descriptor.
+- **Direct** builds the existing default projection from cached,
+  directive-free, unmerged selections rather than paying for
+  general field grouping when those selections are known.
+
+| Native pipeline | Baseline ops/s (range) | Batch | Queue | Slot | Shape | Direct |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| flat 1 | 123,493 (91,853–132,317) | 125,376 (89,380–145,983) / +6.0%, -0.5% | 125,052 (90,298–144,063) / +2.1%, -0.7% | 124,698 (91,939–132,646) / +1.0%, -0.1% | 121,188 (95,348–132,022) / -1.9%, -12.0% | 128,460 (92,807–139,776) / +6.3%, +0.3% |
+| flat 1000 | 3,264 (3,216–3,304) | 3,217 (3,079–3,288) / -1.2%, -3.0% | 3,263 (3,016–3,293) / +0.2%, -0.9% | 3,395 (3,217–3,457) / +4.2%, +2.6% | 3,114 (2,999–3,146) / -5.6%, -4.7% | 3,247 (3,171–3,299) / +0.9%, -1.4% |
+| flat 50000 | 67.0 (65.5–67.8) | 66.2 (63.7–67.6) / +1.4%, -2.7% | 67.3 (64.5–68.0) / +1.8%, +0.2% | 69.3 (64.9–70.2) / +5.5%, +1.6% | 63.0 (58.3–64.1) / -4.2%, -6.3% | 66.2 (65.1–67.7) / +0.6%, -1.6% |
+| flat 50000 metadata-free | 125.2 (107.3–131.9) | 125.2 (114.1–132.2) / -0.6%, +12.2% | 122.8 (112.5–126.1) / -4.8%, +12.1% | 132.0 (122.9–135.7) / -0.6%, +21.1% | 124.6 (118.1–129.0) / -0.7%, +12.2% | 125.6 (123.6–131.0) / -0.6%, +13.5% |
+| flat 1 default properties | 137,341 (132,386–146,288) | 138,396 (129,851–144,413) / +0.8%, +1.6% | 139,219 (128,269–149,571) / +4.3%, -0.2% | 119,790 (95,611–129,767) / -10.8%, -15.9% | 130,308 (100,806–138,443) / -1.4%, -9.2% | 142,659 (100,726–150,679) / -7.1%, +8.0% |
+| flat 50000 default properties | 384.3 (377.7–390.7) | 379.4 (369.3–395.1) / +0.5%, -1.5% | 385.3 (377.2–393.5) / -1.7%, +2.4% | 391.6 (390.0–396.1) / +0.9%, +3.1% | 376.0 (358.0–384.4) / -3.3%, +0.6% | 384.4 (350.4–393.1) / +0.1%, +0.6% |
+| tree in list 24x512 | 261.9 (246.5–275.8) | 266.8 (256.2–278.6) / +4.2%, -0.1% | 262.8 (240.1–278.8) / -2.4%, +1.5% | 285.9 (279.2–295.7) / +9.8%, +8.3% | 249.8 (244.5–263.6) / -4.8%, -4.2% | 271.9 (265.5–282.2) / +4.5%, +1.9% |
+| deep narrow 18 | 24,424 (24,173–24,808) | 24,279 (22,589–25,116) / -0.5%, -2.8% | 24,641 (20,865–26,199) / -0.5%, +1.4% | 24,697 (21,289–25,433) / +2.6%, +0.4% | 24,098 (22,465–24,973) / -3.3%, +0.1% | 24,691 (23,705–25,445) / +1.4%, +0.6% |
+| nested arrays | 3,550 (3,439–3,610) | 3,520 (3,370–3,627) / -1.9%, -0.1% | 3,498 (3,013–3,586) / +0.1%, -11.3% | 3,709 (3,597–3,737) / +4.1%, +5.1% | 3,413 (3,350–3,465) / -4.2%, -3.4% | 3,542 (3,345–3,617) / -1.1%, -0.0% |
+| wide host fixture wide | 16,322 (15,902–16,688) | 16,830 (16,651–16,893) / +3.5%, +2.2% | 16,555 (16,238–17,021) / +1.6%, +1.8% | 16,566 (15,942–17,181) / +3.1%, -0.4% | 16,680 (16,024–16,918) / +1.7%, +1.3% | 16,597 (15,695–17,103) / +3.9%, -0.5% |
+| wide host fixture variables | 14,848 (13,609–15,550) | 15,234 (14,922–15,668) / +1.4%, +2.9% | 14,700 (13,705–15,469) / -1.9%, -2.9% | 15,454 (14,999–15,695) / +3.0%, +3.8% | 15,411 (15,109–15,670) / +2.8%, +3.1% | 14,970 (14,659–15,776) / +0.4%, +0.6% |
+| wide document 8192 | 186.7 (175.1–192.9) | 187.8 (185.4–194.3) / -0.0%, +2.2% | 188.6 (184.2–196.4) / -0.5%, +3.4% | 186.7 (183.3–191.8) / -0.3%, +1.4% | 187.3 (183.2–192.7) / -0.6%, +2.7% | 188.0 (169.1–198.8) / +1.1%, +0.5% |
+| staged nested defers | 50,933 (45,683–53,802) | 50,689 (46,433–53,745) / -1.4%, +1.1% | 51,094 (47,598–53,796) / -1.1%, +2.0% | 47,921 (42,270–52,422) / -8.4%, -2.4% | 49,746 (44,547–53,418) / -4.1%, -0.6% | 49,727 (46,846–52,979) / -5.5%, +2.0% |
+| batch flat 1000 | 4,561 (4,209–4,690) | 4,636 (4,486–4,705) / +2.8%, +0.9% | 4,483 (4,255–4,595) / +1.2%, -3.7% | 4,606 (4,473–4,666) / +1.8%, +0.3% | 4,587 (4,435–4,699) / +1.9%, +0.4% | 4,544 (4,400–4,675) / -0.6%, +0.4% |
+| async flat 50000 | 34.2 (31.3–35.2) | 34.9 (32.5–36.1) / +4.4%, -1.3% | 34.8 (32.5–36.1) / +0.4%, +1.4% | 34.9 (32.7–37.7) / +4.3%, -0.1% | 34.1 (32.8–35.5) / +1.1%, -4.2% | 34.3 (32.4–36.1) / +2.3%, -3.4% |
+
+Batch extraction removed the bytecode context but the flat 1,000
+pairs fell 1.2% and 3.0%. The queue shortcut left the flat callback
+list within overlapping ranges and lost a nested-array pair.
+Shape cloning slowed the full-info 50,000 row by 4.2% and 6.3%
+even though it copied each plan's own metadata in the same order.
+These costs do not qualify for a change. Slot gave the best
+callback-tree and nested-array pairs. Its one-row default control
+lost in both screen orders.
+
+The longer targeted sweep uses four 255 ms laps per process.
+**Hoist** retains the old null placeholder and isolates binding
+the response key and required bit. **Combined** delays the
+placeholder and uses direct collection for the existing cold
+projection. It leaves live resolver binding and wave selection
+on their original paths. All variants passed the scratch order
+witnesses for asynchronous siblings, exact alias key order,
+nullable failure, and retained resolver paths and signals.
+
+| Native pipeline | Baseline ops/s (range) | Slot | Hoist | Direct | Combined |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| flat 1 default properties | 139,495 (135,715–147,672) | 137,659 (127,605–141,918) / -0.8%, -4.5% | 132,459 (128,266–141,813) / -6.4%, -3.9% | 136,059 (109,015–158,102) / -9.7%, +5.1% | 143,480 (75,081–154,102) / -9.3%, +2.9% |
+| flat 1000 | 3,291 (3,157–3,375) | 3,442 (3,171–3,462) / +4.7%, +1.7% | 3,273 (3,147–3,360) / -1.8%, -0.3% | 3,264 (3,078–3,310) / -0.8%, -3.4% | 3,311 (3,166–3,495) / +2.6%, +0.2% |
+| flat 50000 | 61.2 (53.2–67.8) | 62.9 (56.6–70.4) / +1.4%, +4.0% | 66.8 (58.2–67.8) / +16.1%, +0.1% | 66.3 (65.7–68.3) / +14.3%, +0.5% | 69.1 (68.1–70.5) / +19.4%, +5.2% |
+| flat 50000 metadata-free | 124.3 (122.3–127.1) | 135.4 (125.0–137.9) / +9.1%, +6.6% | 124.8 (121.1–127.9) / +1.7%, -3.1% | 125.2 (124.4–127.7) / +0.3%, +1.4% | 136.0 (128.7–137.9) / +9.7%, +5.8% |
+| tree in list 24x512 | 268.5 (264.0–270.1) | 288.2 (267.4–296.1) / +8.1%, +7.6% | 269.3 (266.2–272.4) / -0.4%, +1.4% | 266.9 (260.8–275.8) / -0.4%, +0.2% | 286.8 (280.9–290.4) / +6.3%, +7.8% |
+| wide host fixture wide | 16,518 (15,910–17,152) | 15,668 (14,144–16,606) / -11.9%, -1.5% | 15,418 (14,407–16,914) / -12.1%, +1.1% | 16,583 (16,187–17,048) / +0.6%, -0.0% | 16,709 (16,116–17,228) / +1.6%, +1.7% |
+| staged nested defers | 51,071 (50,298–52,970) | 50,922 (47,868–52,908) / -2.5%, +0.1% | 50,955 (49,772–52,842) / +0.8%, -1.0% | 51,509 (49,855–53,334) / +1.7%, -0.5% | 51,155 (46,641–52,905) / -3.7%, +0.8% |
+
+Hoisting alone did not reproduce the slot trial's improvement on
+the tree. The slot-only wide repeat lost 11.9% and 1.5%, while the
+combination held up in both pairs. The profile does not locate
+that slot-only loss in array completion. The separately profiled
+wide replay measured 15,088 for baseline, 15,807 for slot, and
+15,065 ops/s for the combination. The live root callback registry
+keeps this workload on breadth, so direct collection does not
+account for its timing change.
+
+The profiled cold one-row control shows where the direct collector
+does run. Inclusive `depthPlan` time was approximately 0.92 µs/op
+on baseline, 1.00 with slot alone, and 0.49 with the combination.
+The sampled `mergeGroups` time under it fell from 0.26 µs/op to
+no samples. On the callback tree, the profiled baseline and
+combination measured 254.5 and 272.0 ops/s, with sampled
+`resolvePerObject` self time of 0.79 and 0.68 ms/op. These profiles
+describe implementation costs. The merge gate uses the ordinary
+unprofiled pipeline.
+
+The combination ran all 78 cases from the retained foundation's
+native gate. The two processes for each build and workload each
+warmed for 360 ms and ran four 180 ms or longer laps. Ranges are
+the eight observed laps and the paired changes use their process
+medians. Response hashes matched in every case.
+
+| Native pipeline | Baseline ops/s (range) | Combined |
+| --- | ---: | ---: |
+| flat 1 | 109,875 (91,804–130,927) | 119,033 (79,570–134,619) / +1.0%, +8.3% |
+| flat 10 | 97,233 (96,302–100,008) | 97,316 (94,183–100,547) / -1.4%, +0.1% |
+| flat 100 | 26,758 (25,776–27,037) | 27,438 (25,596–28,294) / +3.9%, +2.4% |
+| flat 1000 | 3,239 (3,197–3,291) | 3,330 (3,231–3,419) / +3.2%, +2.8% |
+| flat 10000 | 334.8 (316.2–345.2) | 347.2 (327.2–357.5) / +3.7%, +6.6% |
+| tree in list 1x10 | 121,672 (115,093–125,957) | 122,842 (116,743–129,243) / +1.0%, +1.1% |
+| tree in list 1x100 | 41,938 (40,620–42,592) | 41,436 (40,730–43,146) / -2.1%, -0.7% |
+| tree in list 6x10 | 30,712 (30,587–31,010) | 30,432 (28,987–31,248) / -1.5%, -0.3% |
+| tree in list 6x100 | 5,409 (5,273–5,562) | 5,531 (5,188–5,658) / +1.8%, +3.5% |
+| tree in list 18x10 | 11,222 (10,982–11,476) | 11,179 (10,485–11,591) / +0.3%, -1.2% |
+| tree in list 18x100 | 1,763 (1,582–1,808) | 1,825 (1,736–1,863) / +3.3%, +3.2% |
+| lazy list 1000 | 3,749 (3,170–3,810) | 3,711 (3,346–3,870) / +1.0%, -0.4% |
+| deep narrow 1 | 164,170 (146,281–166,655) | 144,011 (95,728–163,468) / -24.8%, -1.3% |
+| deep narrow 2 | 117,543 (113,042–123,024) | 117,217 (111,302–123,971) / -2.8%, +2.0% |
+| deep narrow 3 | 93,403 (88,853–94,755) | 94,761 (82,419–96,168) / +1.0%, +2.8% |
+| deep narrow 4 | 80,045 (77,552–83,251) | 80,166 (75,214–81,333) / -2.0%, +0.8% |
+| deep narrow 5 | 62,097 (46,242–67,594) | 64,246 (53,029–68,625) / +7.9%, +5.3% |
+| deep narrow 6 | 56,785 (45,337–59,803) | 53,514 (41,829–56,625) / -9.7%, +1.8% |
+| deep narrow 7 | 54,068 (52,937–54,653) | 53,503 (52,254–55,874) / -0.2%, -0.4% |
+| deep narrow 8 | 49,060 (45,547–49,249) | 48,264 (46,496–49,536) / +0.5%, -1.2% |
+| deep narrow 9 | 44,377 (42,969–45,335) | 44,292 (43,698–45,192) / -1.9%, +1.0% |
+| deep narrow 10 | 40,365 (39,821–41,497) | 39,949 (39,058–40,382) / -0.4%, -1.4% |
+| deep narrow 11 | 36,650 (34,293–37,122) | 36,846 (35,770–37,983) / +2.4%, -1.0% |
+| deep narrow 12 | 34,808 (32,158–35,301) | 34,623 (31,286–35,097) / -3.1%, +2.3% |
+| deep narrow 13 | 32,352 (30,549–32,913) | 32,650 (30,221–33,063) / +2.7%, +0.3% |
+| deep narrow 14 | 29,610 (27,326–30,794) | 30,593 (29,433–31,449) / +6.7%, -0.0% |
+| deep narrow 15 | 28,836 (25,869–29,458) | 28,918 (27,180–29,290) / +0.9%, -0.3% |
+| deep narrow 16 | 27,535 (27,402–28,010) | 27,233 (23,390–27,787) / -8.7%, +0.7% |
+| deep narrow 17 | 26,001 (23,903–26,309) | 25,771 (24,142–26,436) / +1.0%, -0.1% |
+| deep narrow 18 | 24,753 (24,181–24,973) | 24,908 (24,031–25,025) / +0.3%, +1.3% |
+| introspection | 29,655 (26,937–30,487) | 29,364 (27,681–30,403) / -0.6%, -1.5% |
+| few resolvers | 34,805 (34,700–36,819) | 34,803 (34,518–36,081) / +0.6%, -0.3% |
+| many resolvers | 30,853 (26,716–32,212) | 31,050 (28,763–32,376) / +1.1%, +0.7% |
+| nested arrays | 3,574 (3,262–3,626) | 3,698 (3,477–3,785) / +2.1%, +4.9% |
+| catalog 12x24 | 9,679 (7,982–10,131) | 9,707 (8,665–10,065) / -0.1%, +0.3% |
+| catalog 72x48 | 1,106 (1,076–1,129) | 1,116 (1,092–1,131) / +1.6%, +0.7% |
+| catalog 192x1 | 1,310 (1,185–1,340) | 1,309 (1,208–1,358) / +0.3%, -0.8% |
+| catalog 144x96 | 254.8 (244.6–291.8) | 253.9 (235.2–283.9) / -1.4%, -6.3% |
+| catalog 768x1 | 311.8 (280.6–327.2) | 317.8 (312.3–321.8) / +0.4%, +3.5% |
+| flat 50000 | 65.5 (59.0–68.0) | 69.5 (65.7–70.5) / +10.0%, +3.5% |
+| deep narrow 216 | 2,239 (2,153–2,307) | 2,271 (2,257–2,327) / +3.0%, -1.1% |
+| tree in list 24x512 | 266.1 (248.2–273.6) | 288.8 (281.5–294.5) / +8.6%, +8.3% |
+| fragment fan-out 128 | 2,537 (2,448–2,614) | 2,546 (2,512–2,587) / +1.0%, +0.3% |
+| fragment fan-out 1024 | 293.5 (289.6–299.2) | 295.8 (291.4–298.8) / -0.4%, +1.5% |
+| wide document 1024 | 1,606 (1,552–1,666) | 1,628 (1,580–1,649) / -1.3%, +2.7% |
+| wide document 8192 | 186.0 (179.9–190.5) | 193.0 (185.7–196.8) / +3.7%, +3.5% |
+| flat 1 default properties | 126,212 (99,566–134,446) | 143,952 (135,216–150,016) / +19.6%, +15.4% |
+| flat 10 default properties | 124,912 (92,874–135,611) | 133,067 (121,100–141,314) / +20.8%, -0.6% |
+| flat 100 default properties | 73,083 (58,042–84,886) | 80,746 (66,259–88,338) / +3.2%, +32.9% |
+| flat 1000 default properties | 15,934 (14,662–17,360) | 16,813 (15,079–16,932) / +13.3%, -1.1% |
+| flat 10000 default properties | 1,886 (1,836–1,936) | 1,928 (1,908–1,941) / -0.0%, +4.5% |
+| flat 50000 default properties | 386.0 (373.0–393.2) | 381.2 (337.6–392.5) / -0.7%, -4.1% |
+| tree in list 24x512 default properties | 1,576 (1,537–1,608) | 1,648 (1,626–1,664) / +3.5%, +4.8% |
+| flat 50000 metadata-free | 123.2 (117.8–128.1) | 131.2 (124.1–135.1) / +6.9%, +7.6% |
+| async flat 10000 | 208.5 (199.3–216.2) | 204.1 (190.7–214.9) / -1.5%, -2.4% |
+| async flat 50000 | 35.1 (34.0–35.7) | 34.7 (30.9–36.0) / -1.4%, +0.4% |
+| mixed flat 10000 | 254.1 (245.6–258.7) | 259.3 (248.4–263.6) / +5.2%, +0.6% |
+| async tree 24x512 | 188.5 (182.5–197.0) | 188.3 (176.3–199.0) / -0.3%, +1.6% |
+| batch flat 1 | 124,798 (115,665–127,104) | 121,570 (110,954–129,775) / -0.8%, -2.6% |
+| batch flat 1000 | 4,601 (4,392–4,764) | 4,548 (4,462–4,702) / +0.2%, -2.8% |
+| batch flat 50000 | 86.3 (80.4–88.6) | 83.6 (80.5–87.6) / -2.3%, -1.3% |
+| batch tree in list 18x100 | 1,970 (1,817–2,024) | 1,964 (1,737–2,012) / -0.2%, -0.4% |
+| batch tree in list 24x512 | 274.8 (246.2–279.7) | 274.6 (268.7–276.8) / -0.2%, -0.1% |
+| wide host fixture hello | 225,170 (192,736–241,252) | 222,589 (205,398–237,291) / +8.7%, -5.7% |
+| wide host fixture wide | 16,635 (16,231–16,965) | 16,574 (16,063–16,842) / -1.7%, +1.8% |
+| wide host fixture variables | 14,996 (14,606–15,882) | 15,015 (14,481–15,574) / +1.2%, -1.5% |
+| wide host fixture multi-root | 64,042 (62,044–67,716) | 62,399 (52,774–67,736) / -2.7%, -1.3% |
+| wide host fixture wide-arguments | 2,918 (2,785–3,102) | 3,006 (2,746–3,112) / +3.3%, +0.3% |
+| wide host fixture mixed-192 | 1,036 (990.6–1,090) | 1,048 (1,002–1,088) / +0.9%, +2.4% |
+| wide host fixture literal-arguments | 2,170 (2,143–2,225) | 2,183 (2,162–2,223) / +0.6%, +0.1% |
+| wide host fixture aliased | 16,380 (16,199–16,660) | 16,544 (16,425–17,051) / +0.9%, +1.7% |
+| staged nested defers | 49,332 (47,571–52,676) | 50,520 (48,171–53,720) / +3.2%, +1.2% |
+| staged overlapping defer | 63,315 (55,158–68,130) | 63,663 (57,748–67,550) / +4.8%, -1.6% |
+| staged wide streams | 6,563 (6,145–6,660) | 6,435 (6,098–6,601) / -3.5%, -0.2% |
+| staged sync stream | 9,899 (8,797–10,146) | 9,905 (9,314–10,213) / +1.7%, -0.9% |
+| staged object stream | 15,017 (14,155–15,219) | 14,947 (14,608–15,141) / -0.8%, -0.1% |
+| staged async stream | 8,173 (7,774–8,853) | 8,571 (8,077–8,942) / +6.0%, +1.4% |
+| custom scalar 10000 | 1,010 (999.5–1,026) | 1,055 (1,012–1,066) / +3.3%, +4.7% |
+
+Deep narrow 1 and catalog 144×96 triggered the recheck because
+both initial process medians fell and one pair's ranges separated.
+The fresh repeat warms for 600 ms and runs five 300 ms or longer
+laps in each order.
+
+| Native pipeline | Baseline ops/s (range) | Combined |
+| --- | ---: | ---: |
+| deep narrow 1 | 153,313 (112,602–161,233) | 154,871 (117,186–161,200) / +1.8%, -0.8% |
+| catalog 144x96 | 287.8 (268.0–297.6) | 295.0 (281.3–302.3) / +2.7%, +2.2% |
+
+The rechecks showed no reproducible loss outside the observed
+ranges. The combined implementation gained 8.6% and 8.3% on
+the callback tree, 10.0% and 3.5% on the full-info 50,000-row list,
+6.9% and 7.6% on the metadata-free list, and 19.6% and 15.4%
+on one default row. The native wide pair held within 2% in both
+orders. Keep the combination. The isolated batch, queue, shape
+and hoist probes stay out of the runtime.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

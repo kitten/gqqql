@@ -1,6 +1,6 @@
 import { Kind, type TypeRef } from '@gqqql/ast';
 import type { InputType, Object as ObjectType } from '@gqqql/schema';
-import { collectFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { directScopeFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 
 type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
 
@@ -20,11 +20,9 @@ export interface Instruction {
 }
 
 function fieldsFor(plan: OperationPlan, scope: SelectionScope, type: ObjectType): readonly Instruction[] | undefined {
-  if (scope.sets.length !== 1 || type.name.startsWith('__')) return;
-  const set = scope.sets[0];
-  if (set.selections.some(selection => selection.kind !== Kind.Field || selection.directives.length !== 0)) return;
-  const fields = collectFields(plan, scope, type, {});
-  if (fields.length !== set.selections.length) return;
+  if (type.name.startsWith('__')) return;
+  const fields = directScopeFields(plan, scope, type);
+  if (!fields) return;
   const program: Instruction[] = [];
   for (const field of fields) {
     if (!field.coordinate || field.definition.arguments.length !== 0) return;

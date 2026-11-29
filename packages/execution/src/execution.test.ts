@@ -584,6 +584,46 @@ it('keeps ordered own response keys on null-prototype records', async () => {
   expect(JSON.stringify(result)).toBe('{"data":{"items":[{"__proto__":"value","first":"value"}]}}');
 });
 
+it('keeps failed and pending resolver keys in dispatch order', async () => {
+  const pending = deferred<string>();
+  const order: string[] = [];
+  const result = execute({
+    schema,
+    document: parse('{ items { later: waiting __proto__: label } }'),
+    root: { items: [{ id: 'first' }, { id: 'second' }] },
+    resolvers: {
+      'Item.waiting': (_parent, _args, _context, field) => {
+        const path = field.path();
+        order.push(path.join('/'));
+        if (path[1] === 0) throw Error('unavailable');
+        return pending.promise;
+      },
+      'Item.label': (_parent, _args, _context, field) => {
+        order.push(field.path().join('/'));
+        return 'ready';
+      },
+    },
+  });
+
+  expect(order).toEqual(['items/0/later', 'items/1/later', 'items/0/__proto__', 'items/1/__proto__']);
+  pending.resolve('settled');
+  const response = await result;
+  expect(response.errors?.map(error => error.path)).toEqual([['items', 0, 'later']]);
+  const items = response.data!.items as Record<string, unknown>[];
+  expect(items.map(item => Object.keys(item))).toEqual([['later', '__proto__'], ['later', '__proto__']]);
+  expect(items.map(item => [item.later, item.__proto__])).toEqual([[null, 'ready'], ['settled', 'ready']]);
+});
+
+it('merges a repeated alias before reading a default list field', () => {
+  const read = vi.fn(() => 'item');
+  expect(execute({
+    schema,
+    document: parse('{ items { alias: id alias: id } }'),
+    root: { items: [{ get id() { return read(); } }] },
+  })).toEqual({ data: { items: [{ alias: 'item' }] } });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it('drains lazy root values before the next ready depth', () => {
   const schema = schemaFromSDL(parseSchema('type Query { child: Child, label: String } type Child { name: String }'));
   const calls: string[] = [];

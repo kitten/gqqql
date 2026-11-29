@@ -307,6 +307,22 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
   return field ?? undefined;
 }
 
+export function directScopeFields(
+  operation: OperationPlan, scope: SelectionScope, type: ObjectType,
+): readonly FieldPlan[] | undefined {
+  if (operation.bindings || scope.sets.length !== 1) return;
+  const set = scope.sets[0];
+  if (set.selections.some(item => item.kind !== Kind.Field || item.directives.length !== 0)) return;
+  const keys = new Set<string>();
+  const fields: FieldPlan[] = [];
+  for (const item of selections(operation, scope, type, set)) {
+    if (!('field' in item) || keys.has(item.field.responseKey)) return;
+    keys.add(item.field.responseKey);
+    fields.push(item.field);
+  }
+  if (fields.length === set.selections.length) return fields;
+}
+
 export function collectFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
   requireKnownFields = false,

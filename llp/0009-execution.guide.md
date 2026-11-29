@@ -2408,6 +2408,38 @@ Earlier equal-warmup repeats differed in sign. No fixture
 reproduced a loss outside the measured ranges, so performance
 admits the retained foundation under the native merge gate.
 
+### Breadth dispatch and cold projection collection
+
+Per-object dispatch binds the response key and required bit once
+for the column. Its existing primitive-leaf success path can
+write the result without first reserving a null slot. The general
+completion and settlement path reserves the slot before a pending
+result can yield to later fields. Failure still writes through
+the nullable position, so the error and response-key order stay
+at the breadth frontier.
+
+The existing projection compiler can consume the cached
+selections of a single concrete, directive-free selection set
+directly. It rejects unknown fields, repeated response keys and
+fragment bindings before compiling the projection. A rejected
+shape still reaches general collection, including alias merging.
+This avoids the general merge pass when constructing an already
+eligible cold projection.
+
+These changes retain the shapes and ancestry of positions and
+targets, leave wave ordering intact, and preserve the release of
+a projected root's write target. They add no queue buffers or
+per-name dispatch sites. The new tests exercise aliases with
+pending and failed callbacks, and repeated aliases on the
+default-projection boundary.
+
+[Native E2E measurements](0013-benchmark-harness.guide.md#native-e2e-breadth-dispatch-trials)
+show that performance selects the combination. Slot reservation
+alone lost a wide pair. The bundle gained 8.3–8.6% on the callback
+tree and 15.4–19.6% on the cold one-row default case. The longer
+repeats of the downside cases had overlapping ranges or favored
+the combination.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
