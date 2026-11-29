@@ -486,8 +486,12 @@ test('cancels a custom Fetch response with the Node write failure', async () => 
   expect(await canceled.promise).toBe(failure);
 });
 
-test('decodes UTF-8 JSON across native upload chunks', async () => {
-  const base = await listen(createNodeHandler(createRunner({ schema, root })));
+test.each([false, true])('decodes UTF-8 JSON across native upload chunks (paused: %s)', async paused => {
+  const handler = createNodeHandler(createRunner({ schema, root }));
+  const base = await listen((incoming, outgoing) => {
+    if (paused) incoming.pause();
+    handler(incoming, outgoing);
+  });
   const body = Buffer.from(JSON.stringify({ query: '{ greeting } # 🚀' }));
   const split = body.indexOf(Buffer.from('🚀')) + 2;
   const client = send(base, { method: 'POST', headers: { 'content-type': 'application/json' } });
@@ -502,4 +506,28 @@ test('decodes UTF-8 JSON across native upload chunks', async () => {
   const chunks: Buffer[] = [];
   for await (const chunk of incoming) chunks.push(chunk);
   expect(Buffer.concat(chunks).toString()).toBe('{"data":{"greeting":"Olá 🚀"}}');
+});
+
+test('abandons an incomplete native POST before resolving fields', async () => {
+  const closed = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const greeting = vi.fn(() => 'Olá 🚀');
+  const handler = createNodeHandler(createRunner({ schema, resolvers: { 'Query.greeting': greeting } }));
+  const base = await listen((incoming, outgoing) => {
+    incoming.once('close', () => closed.resolve());
+    handler(incoming, outgoing);
+    started.resolve();
+  });
+  const headers = { 'content-type': 'application/json' };
+  const client = send(base, { method: 'POST', headers });
+  client.on('error', () => {});
+  client.write('{"query":"{ greeting }"');
+  await started.promise;
+  client.destroy();
+  await closed.promise;
+  expect(greeting).not.toHaveBeenCalled();
+
+  const response = await fetch(base, { method: 'POST', headers, body: '{"query":"{ greeting }"}' });
+  expect(await response.text()).toBe('{"data":{"greeting":"Olá 🚀"}}');
+  expect(greeting).toHaveBeenCalledOnce();
 });

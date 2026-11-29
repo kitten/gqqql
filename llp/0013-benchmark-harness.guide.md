@@ -6432,16 +6432,68 @@ and Fastify isolates host cost. Bare Node served hot hello at
 8.44k to 8.62k requests/s. The executor, runner and response
 bytes matched across hosts.
 
-The runner-only screen held the compact executor fixed across 32
-hot and cold host comparisons. The upload and Accept candidate
-raised hot hello from 54.1k to 62.6k requests/s on bare Node and
-42.6k to 51.0k on Fastify. Independent longer HTTP repeats cleared
-the three short-screen flags and did not reproduce the earlier
-cold callback loss. The native loopback GET control still had
-higher p99 in both 900 ms repeat orders (62.4 to 82.6 µs and 67.2
-to 71.5 µs), with overlapping lap ranges. The GET non-regression
-gate is inconclusive, so the upload and Accept candidate stays
-local.
+### Direct Node runner candidate recheck
+
+The two runner changes from `f8c56be` were built against `458156d`,
+with lower packages held fixed. The public benawad/node-graphql-benchmarks
+POST comparison at `3e6ac85` used 100 connections, pipelining five and
+60 seconds each for warmup and measurement. It measured +2.7% and
++4.3% throughput with baseline p99 39–53 ms and candidate p99 39 ms
+in both orders. The requests omitted Accept, so the gain is evidence
+for the upload collector.
+
+The GET repeat reused the [loopback request driver](../bench/node-http.mjs)
+with one keep-alive connection, a Fastify raw route as a second host,
+2.2 seconds warmup and four 2.2-second laps per worker on Node 22.23.5
+on Apple M3 Ultra. Fresh worker pairs alternated order. The original
+modern JSON GET used the existing exact modern media route. The
+legacy JSON GET exercised the proposed shortcut. All response hashes
+matched.
+
+| GET host and Accept | Pairs | Baseline ops/s (range) | Candidate ops/s (range) | Baseline p99 µs (range) | Candidate p99 µs (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bare Node, modern | 6 | 21,093 (20,890–21,251) | 21,037 (19,140–21,207) | 62.69 (58.04–70.75) | 62.54 (57.29–84.08) |
+| Fastify, modern | 6 | 20,380 (19,995–20,655) | 20,541 (19,995–20,687) | 64.58 (60.08–75.79) | 63.33 (59.67–73.04) |
+| Bare Node, legacy | 2 | 20,907 (20,271–21,047) | 21,235 (20,911–21,374) | 65.06 (60.38–77.58) | 61.48 (58.17–79.29) |
+| Fastify, legacy | 6 | 20,183 (19,282–20,446) | 20,389 (19,854–20,859) | 63.56 (60.79–83.96) | 63.92 (59.67–81.17) |
+
+The old Node modern-JSON p99 increases, 62.4 to 82.6 µs and
+67.2 to 71.5 µs, did not repeat. The six paired p99 changes were
+−0.3%, −1.1%, −1.2%, +1.5%, −8.0% and +10.6%. Only one
+candidate lap reached 84.08 µs, and it was also the slowest on
+throughput at 19,140 ops/s. Across all six pairs, each worker-median
+throughput change stayed within 0.6%. The legacy comparison bypasses
+media parsing only for the candidate and its longer Fastify repeat
+also showed no consistent p99 increase.
+
+The HTTP matrix held the runner host and workload fixed across
+hot and cold hello, wide, variables, flat lists with and without
+callbacks, deep tree, custom scalars and nested defer. Two mirrored
+pairs per row used two seconds warmup and two seconds measured.
+Exact legacy JSON was used for ordinary POST. All 32 result hashes
+matched. Bare Node hot hello moved from 53,928 to 62,472 requests/s
+and Fastify from 43,072 to 50,504, with respective p99 ranges moving
+from 2.283–2.299 to 1.965–1.983 ms and 2.891–2.895 to 2.449 ms.
+Hot wide gained 1.8–2.1% on bare Node and 2.1–2.8% on Fastify.
+The sole short-run flag was bare Node cold custom scalars, with
+p99 up 5.6% and 5.2%. Three seconds warmup and nine seconds measured
+put the repeat p99 at 9.935–9.983 ms baseline and 9.895–10.263 ms
+candidate, or +2.8% and −0.4% by order, with throughput within 1%.
+
+Separate Fetch and Node controls covered GET, variable-bearing POST,
+Fetch context, custom Fetch, SSE and multipart. The longer direct Fetch
+repeat put gqqql GET at 153,213 → 153,068 ops/s and p99 at
+8.79 → 8.77 µs, and POST at 83,066 → 83,627 ops/s and
+15.96 → 15.88 µs. Loopback POST improved 18,524 → 18,944 ops/s,
+and POST with Fetch context improved 16,350 → 16,754 ops/s.
+Multipart p99 rose in the first longer repeat, so the baseline,
+collector-only and combined builds ran in all six possible orders,
+each with four 2.4-second laps and a 2.4-second warmup. Their median
+throughput was 12,646, 12,631 and 12,641 ops/s. P99 was 116.02 µs
+(99.92–188.42), 112.69 µs (100.67–151.00) and 116.21 µs
+(101.88–153.29), respectively. The combined build's p99 was
+higher in two orders and lower in four. The extended tests support
+retaining both changes.
 
 ### Pure inspection and dispatch cleanup
 

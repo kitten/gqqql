@@ -19,7 +19,44 @@ function requestBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
   }, { highWaterMark: 0 });
 }
 
-async function readBody(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
+function readBody(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
+  if (incoming.readableFlowing !== null || incoming.readableEnded || incoming.destroyed) {
+    return readBodyIterator(incoming);
+  }
+  return new Promise((resolve, reject) => {
+    let first: Buffer | undefined;
+    let chunks: Buffer[] | undefined;
+    const collect = (chunk: Buffer) => {
+      if (!first) first = chunk;
+      else (chunks ??= [first]).push(chunk);
+    };
+    const cleanup = () => {
+      incoming.off('data', collect);
+      incoming.off('end', end);
+      incoming.off('error', fail);
+      incoming.off('close', close);
+    };
+    const end = () => {
+      cleanup();
+      try {
+        resolve(chunks ? Buffer.concat(chunks) : first ?? empty);
+      } catch (cause) {
+        reject(cause);
+      }
+    };
+    const fail = (cause: Error) => {
+      cleanup();
+      reject(cause);
+    };
+    const close = () => fail(new Error('The request closed before the body was read.'));
+    incoming.once('end', end);
+    incoming.once('close', close);
+    incoming.once('error', fail);
+    incoming.on('data', collect);
+  });
+}
+
+async function readBodyIterator(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
   let first: Buffer | undefined;
   let chunks: Buffer[] | undefined;
   for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {

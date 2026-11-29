@@ -133,7 +133,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     const { method, signal } = request;
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(reply, 405, 'Method not allowed.', signal, allow);
     const accept = request.headers.get('Accept') ?? undefined;
-    const choice = accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
+    const choice = accept === legacy ? legacy
+      : accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
     if (!choice) return plain(reply, 406, 'No acceptable GraphQL response media type.', signal);
     let selected: Representation = choice;
     const json = selected === legacy || selected === modern ? selected : mediaType(accept);

@@ -51,9 +51,9 @@ libraries (LLP 0011).
   acceptable, uses the legacy JSON fallback in HTTP §5.1, and sends a
   bodyless HEAD response with the corresponding GET status and headers.
   Mutation requests via GET or HEAD stop before execution.
-- An absent Accept header or exact modern JSON media type takes the default
-  representation directly. Parameterized, weighted and combined ranges use
-  the common negotiation rules. Response headers are supplied to the Fetch
+- An absent Accept header takes the default representation. Exact modern
+  and legacy JSON media types select their representations directly.
+  Parameterized, weighted and combined ranges use the common negotiation rules. Response headers are supplied to the Fetch
   constructor once. Default JSON successes reuse their response initializer,
   with separate headers owned by each response. Tie-breaker: performance.
   [Measured Fetch comparisons](../docs/support/core-performance-second-pass.md#fetch-runner)
@@ -158,8 +158,25 @@ sampled POST allocation from 40,051 to 37,000 bytes per request.
 A 32-connection repeat confirmed the allocation reduction
 (39,113 to 36,220 bytes) but did not establish a throughput gain.
 POST went from 26,609 (22,447–29,456) to 23,766 (17,382–26,486)
-req/s and the unchanged GET path fell 14.9%. Keep the iterator
-and its existing single-buffer path. Performance decides both trials.
+req/s and the unchanged GET path fell 14.9%. That trial retained
+the iterator until the later load and loopback comparisons below.
+Performance decides both trials.
+
+### Fresh Node uploads and exact JSON negotiation
+
+The direct Node handler collects a fresh incoming POST with readable
+events. It keeps the first chunk, concatenates only when more arrive,
+and removes its listeners on end, error or premature close. Streams
+already in use retain iterator consumption. Both paths use the same
+UTF-8 decoding and JSON validation, and a prematurely closed upload
+does not reach execution.
+
+An exact `application/json` Accept value already identifies the legacy
+JSON representation. It takes the direct response path. Other spellings,
+weighted or combined ranges, and streaming media still use general
+negotiation. Status, headers and body remain those of the chosen
+representation. The [recheck](0013-benchmark-harness.guide.md#direct-node-runner-candidate-recheck)
+covers both GET and POST. Performance decides.
 
 ### Content-Type dispatch
 
