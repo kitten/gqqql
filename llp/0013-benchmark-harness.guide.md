@@ -6126,6 +6126,87 @@ and matched the same response hash across builds and hosts.
 | Cold wide · Native in Mercurius with signal | 5,772 (5,767–5,777) | 6,707 (6,703–6,710) | +16.4%, +16.0% | 21.679 (21.551–21.807) | 18.647 (18.591–18.703) |
 | Hot flat 50,000 callbacks · Native Fastify, longer run | 61.1 (60.0–62.2) | 61.2 (60.6–61.7) | −0.7%, +1.0% | 123.967 (116.223–131.711) | 122.527 (121.151–123.903) |
 
+### Post-run-132 baseline
+
+Revision `b787562`, Node 22.23.5 on Apple M3 Ultra. This baseline
+precedes the incremental delivery changes. Each arm uses a fresh
+worker, validated result hashes, and both serial orders. The
+standing shim runs and supplemental native and JIT pairs ran
+serially. Direct rates are operations/s over six 330 ms laps
+after 500 ms warmup per worker. The HTTP cells report requests/s
+with observed worker ranges and p99 ranges in milliseconds.
+Workers used two seconds of warmup and four measured seconds,
+with 64 connections for hello, wide and variables and four for
+larger workloads. Cold HTTP requests use unique source texts,
+so Mercurius with JIT enabled does not compile a cold miss.
+Direct JIT cold includes compilation. The compile-only row
+measures that work independently. Shim on packed Mercurius
+has no legacy incremental entry point, and JIT has no staged
+delivery case here.
+
+The run 132 minimum of 1.190× came from one packed hot callback
+tree pair. Its shim rates were 386 and 291.25 requests/s against
+231.25 and 244.75 for stock. On the same runtime sources here,
+the shim reaches 339.0–341.75 against 206.75–208.50, a ratio of
+1.639× in both orders. The lowest current pair is 1.346× on
+packed hot hello (58.64–59.34k shim versus 43.55–43.85k stock).
+All 30 rows pass. The old low tree worker did not reproduce
+and does not isolate a runtime regression.
+
+#### Direct execution
+
+| Fixture | Native | Shim | GraphQL.js 17.1 | graphql-jit |
+| --- | ---: | ---: | ---: | ---: |
+| Hello · hot | 10,416,044 (10,126,506–10,732,438) | 5,102,755 (4,904,187–5,363,666) | 253,534 (250,107–253,845) | 12,962,406 (12,784,591–13,082,562) |
+| Hello · cold | 169,523 (164,948–178,010) | 87,924 (85,491–88,673) | 19,735 (19,429–20,062) | 14,782 (14,296–14,984) |
+| Wide · hot | 21,068 (20,612–21,611) | 22,926 (21,243–23,843) | 4,997 (4,829–5,095) | 28,031 (27,661–28,537) |
+| Wide · cold | 16,147 (15,541–17,776) | 15,856 (15,533–16,043) | 3,691 (3,623–3,775) | 6,012 (5,750–6,181) |
+| Wide with variables · hot | 20,322 (20,159–20,605) | 23,420 (23,006–23,656) | 4,950 (4,750–5,007) | 26,533 (26,303–26,942) |
+| Wide with variables · cold | 14,432 (14,072–14,894) | 14,196 (13,966–14,551) | 3,544 (3,489–3,648) | 5,367 (5,250–5,640) |
+| Flat 50,000 defaults · hot | 301.0 (295.0–324.0) | 336.7 (330.2–341.4) | 67.1 (63.8–67.8) | 356.5 (351.8–364.5) |
+| Flat 50,000 defaults · cold | 299.8 (281.3–313.4) | 343.3 (334.8–351.0) | 61.4 (53.9–70.4) | 292.1 (277.8–310.3) |
+| Flat 50,000 callbacks · hot | 132.0 (128.3–138.4) | 111.6 (108.2–113.6) | 67.0 (61.0–73.6) | 185.3 (173.8–197.8) |
+| Flat 50,000 callbacks · cold | 125.0 (122.2–128.5) | 107.6 (104.5–110.7) | 68.5 (67.7–68.9) | 149.2 (146.1–153.6) |
+| Tree in list 24×512 · hot | 819.4 (816.0–821.1) | 489.3 (487.3–493.7) | 298.0 (286.0–305.0) | 661.0 (648.2–672.4) |
+| Tree in list 24×512 · cold | 775.4 (760.4–782.1) | 459.5 (449.4–466.4) | 285.0 (275.4–291.7) | 175.4 (134.8–322.6) |
+| Custom scalar 10,000 · hot | 922.1 (882.9–974.9) | 592.0 (487.7–645.3) | 326.0 (300.3–353.7) | 967.2 (924.0–989.7) |
+| Custom scalar 10,000 · cold | 921.9 (885.2–958.8) | 542.0 (512.8–607.0) | 343.0 (288.9–348.2) | 739.8 (724.0–770.0) |
+| Nested defer · hot | 95,445 (94,931–96,831) | 112,144 (110,645–112,772) | 68,493 (66,580–69,125) | — |
+| Nested defer · cold | 39,259 (37,571–40,460) | 36,583 (36,077–37,102) | 13,340 (12,767–13,571) | — |
+
+#### HTTP
+
+| Fixture | Native Fastify | Mercurius shim | Mercurius stock | Mercurius stock, JIT enabled |
+| --- | ---: | ---: | ---: | ---: |
+| Hello · hot | 43,864 (43,704–44,024) / 2.757–2.797 | 58,992 (58,640–59,344) / 2.083–2.099 | 43,700 (43,552–43,848) / 2.811–2.877 | 71,328 (70,992–71,664) / 1.648–1.667 |
+| Hello · cold | 31,330 (31,216–31,444) / 3.857–3.867 | 26,896 (26,796–26,996) / 5.139–5.151 | 11,328 (11,286–11,370) / 6.063–9.623 | 11,761 (11,730–11,792) / 9.111–9.135 |
+| Wide · hot | 7,664 (7,540–7,789) / 16.095–16.687 | 8,533 (8,524–8,542) / 11.791–14.367 | 3,024 (3,004–3,044) / 40.735–41.151 | 9,485 (9,318–9,652) / 12.951–13.279 |
+| Wide · cold | 6,952 (6,940–6,965) / 18.047–18.111 | 6,808 (6,786–6,829) / 18.671–18.815 | 2,392 (2,294–2,488) / 49.055–54.175 | 2,128 (2,124–2,132) / 58.239–58.751 |
+| Wide with variables · hot | 7,889 (7,833–7,945) / 15.959–16.039 | 8,428 (8,416–8,440) / 14.871–14.943 | 2,995 (2,946–3,045) / 40.831–41.759 | 9,338 (9,164–9,512) / 7.387–13.567 |
+| Wide with variables · cold | 6,640 (6,616–6,665) / 18.703–19.119 | 5,928 (5,883–5,972) / 24.927–33.215 | 2,353 (2,338–2,368) / 51.423–55.199 | 2,056 (2,053–2,059) / 60.543–60.927 |
+| Flat 50,000 defaults · hot | 149.6 (148.5–150.8) / 47.775–47.967 | 146.6 (143.8–149.5) / 50.815–55.935 | 41.4 (41.2–41.5) / 175.231–187.903 | 160.4 (160.2–160.5) / 49.599–50.207 |
+| Flat 50,000 defaults · cold | 152.6 (152.5–152.8) / 47.679–57.727 | 150.4 (142.5–158.2) / 52.223–56.511 | 46.0 (45.2–46.8) / 159.487–166.399 | 37.1 (37.0–37.2) / 197.631–262.911 |
+| Flat 50,000 callbacks · hot | 81.5 (78.8–84.2) / 110.143–141.567 | 66.4 (63.0–69.8) / 107.071–174.847 | 41.2 (41.0–41.5) / 188.799–210.431 | 110.5 (102.0–119.0) / 67.647–95.999 |
+| Flat 50,000 callbacks · cold | 76.6 (75.5–77.8) / 117.247–126.911 | 61.6 (61.5–61.8) / 145.023–148.479 | 41.1 (40.8–41.5) / 212.607–215.551 | 37.0 (36.8–37.2) / 281.343–287.743 |
+| Tree in list 24×512 · hot | 527.6 (524.8–530.5) / 12.791–12.895 | 340.4 (339.0–341.8) / 18.575–18.767 | 207.6 (206.8–208.5) / 34.623–34.879 | 410.6 (406.5–414.8) / 16.351–17.407 |
+| Tree in list 24×512 · cold | 486.8 (485.2–488.2) / 14.031–14.399 | 312.4 (310.0–314.8) / 20.063–21.999 | 187.4 (183.0–191.8) / 37.727–40.095 | 185.4 (183.2–187.5) / 38.271–38.623 |
+| Custom scalar 10,000 · hot | 578.6 (561.8–595.5) / 11.183–11.999 | 431.0 (428.0–434.0) / 14.815–15.159 | 208.8 (207.5–210.0) / 40.479–41.023 | 519.4 (512.8–526.0) / 13.655–13.887 |
+| Custom scalar 10,000 · cold | 563.6 (547.5–579.8) / 11.479–11.823 | 390.6 (379.0–402.2) / 17.743–18.975 | 196.1 (195.8–196.5) / 43.583–44.191 | 193.0 (186.2–199.8) / 43.359–46.175 |
+| Nested defer · hot | 14,635 (14,626–14,644) / 0.564–0.570 | — | 18,212 (18,100–18,324) / 1.163–1.167 | — |
+| Nested defer · cold | 11,677 (11,646–11,708) / 0.965–0.981 | — | 7,461 (7,392–7,530) / 1.451–1.462 | — |
+
+#### JIT compilation only
+
+| Fixture | Compilations/s (range) |
+| --- | ---: |
+| Hello | 94,942 (94,435–95,580) |
+| Wide | 20,476 (20,307–20,714) |
+| Wide with variables | 18,716 (18,594–18,826) |
+| Flat 50,000 defaults | 41,356 (40,347–41,606) |
+| Flat 50,000 callbacks | 30,555 (29,026–32,208) |
+| Tree in list 24×512 | 2,727 (2,688–2,750) |
+| Custom scalar 10,000 | 35,179 (34,856–35,266) |
+
 ### Isolated compact native resolver view sweep
 
 The [inherited resolver view](0009-execution.guide.md#per-object-resolver-info)
