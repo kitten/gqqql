@@ -45,7 +45,7 @@ export function mercuriusExecuteCases() {
   });
 }
 
-export function* mercuriusWarmCases() {
+export function* mercuriusWarmCases(phase = 'mercurius-warm') {
   const schema = schemaFromSDL(parseSchema(mercuriusSchema));
   const compatible = shim.buildSchema(mercuriusSchema);
   const reference = buildSchema(mercuriusSchema);
@@ -76,6 +76,41 @@ export function* mercuriusWarmCases() {
     const nativeArgs = { schema, document, variables, plainResolvers, validate: false };
     const shimArgs = { schema: compatible, document: shimDocument, variableValues: variables };
     const stockArgs = { schema: reference, document: referenceDocument, variableValues: variables };
+    if (phase === 'mercurius-cold') {
+      const runStock = (jit) => {
+        const current = parseReference(query, { noLocation: true });
+        const errors = validateReference(reference, current);
+        if (errors.length) throw new Error(JSON.stringify(errors));
+        if (jit) return JSON.stringify(compileQuery(reference, current).query(undefined, undefined, variables));
+        return JSON.stringify(executeSync({ ...stockArgs, document: current }));
+      };
+      const cases = [
+        { name: 'gqqql native pipeline', run() {
+          const current = parse(query);
+          const errors = validate(schema, current);
+          if (errors.length) throw new Error(JSON.stringify(errors));
+          return JSON.stringify(execute({ ...nativeArgs, document: current }));
+        } },
+        { name: 'gqqql shim pipeline', run() {
+          const current = shim.parse(query, { noLocation: true });
+          const errors = shim.validate(compatible, current);
+          if (errors.length) throw new Error(JSON.stringify(errors));
+          return JSON.stringify(shim.executeSync({ ...shimArgs, document: current }));
+        } },
+        { name: 'graphql-js 17 pipeline', run: () => runStock(false) },
+        { name: 'graphql-jit pipeline', run: () => runStock(true) },
+        { name: 'graphql-jit compile and execute', run() {
+          return compileQuery(reference, referenceDocument).query(undefined, undefined, variables);
+        } },
+      ];
+      const expected = JSON.stringify({ data });
+      for (const entry of cases) {
+        const result = entry.run();
+        assert.equal(typeof result === 'string' ? result : JSON.stringify(result), expected, workload + ' / ' + entry.name);
+      }
+      yield { phase, workload, cases };
+      continue;
+    }
     const jit = compileQuery(reference, referenceDocument);
     assert(isCompiledQuery(jit), JSON.stringify(jit.errors));
     const executions = [

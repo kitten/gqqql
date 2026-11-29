@@ -21,6 +21,20 @@ export async function* workloads(phase) {
     const { shimEditableCases } = await import('./mercurius-execute-workloads.mjs');
     for (const fixture of shimEditableCases()) yield { phase, ...fixture };
   }
+  if (phase === 'shim-parse' || phase === 'shim-validate') {
+    const { shimParserCases, shimValidationCases } = await import('./scoreboard-workloads.mjs');
+    for (const fixture of phase === 'shim-parse' ? shimParserCases() : shimValidationCases()) {
+      yield { phase, ...fixture };
+    }
+  }
+  if (phase === 'mercurius-cold') {
+    const { mercuriusWarmCases } = await import('./mercurius-execute-workloads.mjs');
+    yield* mercuriusWarmCases(phase);
+  }
+  if (phase === 'shim-staged') {
+    const { shimStagedCases } = await import('./scoreboard-workloads.mjs');
+    yield* shimStagedCases();
+  }
   if (phase === 'wide-scalars') {
     const { wideScalarCases } = await import('./wide-scalar-workloads.mjs');
     yield* wideScalarCases();
