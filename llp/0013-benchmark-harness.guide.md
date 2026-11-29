@@ -2699,6 +2699,27 @@ and completed successfully. A threshold needs to avoid that read,
 and the optimistic read variant did not win across workloads.
 No runtime changes follow from this trial.
 
+## Shim performance parity gate
+
+Build the workspace, then run the serial
+[scoreboard gate](../bench/scoreboard-gate.mjs) with a report path.
+
+```sh
+pnpm run build
+pnpm --filter ./bench run bench:scoreboard /tmp/gqqql-scoreboard.json
+```
+
+Require at least 1.0× stock GraphQL.js 17 throughput for the shim
+in both mirrored runs on every comparable hot and cold execution
+row. Retain the individual process results and observed ranges.
+Fresh processes use the same fixture, cache boundary, request
+temperature, and authored response. Packed HTTP uses Mercurius with
+JIT disabled in both arms, audits the document cache separately,
+and reports p99. Nested defer is compared directly because the
+packed Mercurius route requires the legacy entry point that the
+shim does not expose. The remaining historical diagnostics below
+retain their original timing boundaries.
+
 ## Current performance scoreboard
 
 Measured runtime `75f91a9` on Apple M3 Ultra, Node 22.23.5 and

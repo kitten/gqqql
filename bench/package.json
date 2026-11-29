@@ -12,6 +12,7 @@
     "bench:gc": "node --expose-gc gc.mjs",
     "bench:record": "node results.mjs record",
     "bench:compare": "node results.mjs compare",
+    "bench:scoreboard": "node scoreboard-gate.mjs",
     "compat": "node compat/run.mjs"
   },
   "devDependencies": {
