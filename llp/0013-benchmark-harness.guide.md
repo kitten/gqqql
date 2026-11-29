@@ -965,6 +965,12 @@ session on today's build gives 71.20 vs 29.37 µs on that throughput
 metric. The matched driver gives 71.74 vs 29.51 µs on that metric.
 The old figure describes an older run. The within-session control
 attributes little of the change to the benchmark boundary.
+In a broader current process that timed hello and multi-root
+alongside wide, baseline native wide was 91.29 µs at lap p50,
+and the selected build was 66.75 µs. The isolated replay measured
+68.71 → 48.60 µs. The mixed result shows that the current build
+can still exhibit the older absolute time range under a different
+process workload. Use the same workload mix on both sides.
 
 The [interpreter follow-up](0009-execution.guide.md#wide-interpreter-follow-up)
 records the selected build, the mirrored retest, and the remaining
@@ -988,6 +994,26 @@ in serial mirrored processes gave these median ops/s and ranges.
 
 The ranges overlap. The selected scalar instructions use the existing
 feature and cancellation boundary.
+
+To check the fallback runtime, remove `String.prototype.isWellFormed`
+before loading either build. In six 270 ms laps per revision, native
+wide measured 8,863 (8,730–8,942) → 10,286 (9,672–10,490) ops/s.
+Wide with variables measured 8,877 (8,819–8,943) → 10,330
+(10,016–10,492). Hello moved from 7.21 to 7.11 million ops/s
+with overlapping ranges. These calls include the UTF-16 scanner on
+both sides and retain the benefit of direct column validation.
+
+### Packed wide interpreter control
+
+The packed Mercurius native control used the original wide query,
+64 connections, a five-second warm-up and a ten-second measurement.
+The four isolated workers ran in baseline/change/change/baseline
+order. Both builds matched the authored byte hash before and after
+timing. Median throughput moved from 6,838 (6,802–6,874) to 8,117
+(8,093–8,140) requests per second, up 18.7%. The two baseline p99
+latencies were 18 ms. The selected workers reported 11 and 14 ms.
+Transport throughput and the in-process execution timing measure
+different boundaries.
 
 ### Wide allocation and collection
 
