@@ -97,3 +97,27 @@ export function* mercuriusWarmCases() {
     ] };
   }
 }
+
+export function* shimEditableCases() {
+  const schema = shim.buildSchema(mercuriusSchema);
+  for (const [name, resolve] of Object.entries(mercuriusResolvers)) {
+    schema.getQueryType().getFields()[name].resolve = resolve;
+  }
+  for (const workload of ['hello', 'wide', 'variables', 'multi-root', 'mixed-192']) {
+    const { query, variables, data } = mercuriusWorkloads[workload];
+    const document = parseReference(query, { noLocation: true });
+    const args = { schema, document, variableValues: variables };
+    const owned = { ...args, document: shim.parse(query) };
+    const cases = [
+      { name: 'editable execute', run: () => shim.executeSync(args) },
+      { name: 'owned execute', run: () => shim.executeSync(owned) },
+      { name: 'fresh editable execute', run: () => shim.executeSync({ ...args, document: structuredClone(document) }) },
+    ];
+    const expected = JSON.stringify({ data });
+    for (const { name, run } of cases) assert.equal(JSON.stringify(run()), expected, workload + ' / ' + name);
+    yield { workload, cases: [
+      ...cases,
+      { name: 'conversion', run: () => shim.toNativeDocument(document) },
+    ] };
+  }
+}

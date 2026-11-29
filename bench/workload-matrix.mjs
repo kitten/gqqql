@@ -17,6 +17,10 @@ export async function* workloads(phase) {
     const { mercuriusWarmCases } = await import('./mercurius-execute-workloads.mjs');
     yield* mercuriusWarmCases();
   }
+  if (phase === 'shim-editable') {
+    const { shimEditableCases } = await import('./mercurius-execute-workloads.mjs');
+    for (const fixture of shimEditableCases()) yield { phase, ...fixture };
+  }
   if (phase === 'wide-scalars') {
     const { wideScalarCases } = await import('./wide-scalar-workloads.mjs');
     yield* wideScalarCases();
