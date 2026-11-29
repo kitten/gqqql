@@ -16,10 +16,18 @@ import {
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
-const singleSignal: PropertyDescriptor = {
+const singleSignal = {
   enumerable: true, configurable: true,
   get(this: ResolverField) { return this.signalAt(0); },
 };
+
+const defineGetter = (Object.prototype as {
+  __defineGetter__?: (this: object, name: string, getter: (this: ResolverField) => AbortSignal) => void;
+}).__defineGetter__;
+const installSingleSignal: (view: ResolverField, name: string, getter: typeof singleSignal.get) => void =
+  typeof defineGetter === 'function'
+    ? Function.call.bind(defineGetter)
+    : (view, name) => { Object.defineProperty(view, name, singleSignal); };
 
 const pendingColumnThreshold = 64;
 
@@ -514,7 +522,7 @@ export class Engine<Context> {
       node: plan.node, children: plan.children,
       args, variables: this.variables,
     }) as ResolverField;
-    Object.defineProperty(view, 'signal', singleSignal);
+    installSingleSignal(view, 'signal', singleSignal.get);
     view.path = (index = 0) => {
       const selected = index === 0 ? position : [position][index];
       if (!selected) throw new RangeError('Invalid resolver batch index.');

@@ -479,6 +479,24 @@ nested arrays 3,827 → 3,887 and wide with field callbacks
 position-bound readers for ordinary callbacks. Performance decides
 whether to change their construction.
 
+Keep direct installation of the shared own `signal` getter. Select
+the getter-install primitive once at module initialization and use
+the shared descriptor on hosts without it. The getter keeps the
+same function object and delegates to the receiver's `signalAt`.
+Each ordinary per-object call still gets fresh view and reader
+identities. Key order, own descriptors, detached path and signal
+reads, and retained response positions are preserved. This leaves
+wave scheduling and the cancellation model unchanged.
+
+The native end-to-end flat 50,000 pipeline went from 65.5 to 74.3
+ops/s, up 12.8% and 12.1% in the two process orders. Sampled view
+construction fell from 6.63 to 4.98 ms/op. Memoizing signals in a
+position-keyed weak cache halved signal-reader throughput. Storing
+the memo beside owned scopes shrank the closure context but left both
+reader controls within overlapping ranges. Keep getter installation
+and retain closure-local memoization. Tie-breaker: performance.
+[Native paired measurements](0013-benchmark-harness.guide.md#native-resolver-view-construction).
+
 Use the response position's existing depth to allocate the path array
 when a caller reads it. Fill from the end while walking parents. The
 path stays a fresh array, including when a detached reader uses it.

@@ -4921,3 +4921,207 @@ from `9083a97`. The candidate was `8e2abdb`.
 
 All eight ranges overlapped. The unchanged GraphQL.js 17 control
 medians moved between −3.0% and +2.9%.
+
+### Native resolver-view construction
+
+Baseline `2dcfb8d`, Node 22.23.5, Apple M3 Ultra. Every timed request
+parses a fresh document, validates against the same prebuilt schema,
+executes, and returns its native result. A staged request drains native
+payloads. Hashes of authored response bytes are checked before timing.
+JSON serialization, HTTP, schema construction, and resolver registration
+are outside the measured interval. Runs are serial, with a fresh
+process per fixture and arm, and the installation order reverses for
+the second pair. Ranges are observed lap extrema.
+
+On flat 50,000 the root list is read as a property and each row calls
+two ordinary resolvers. The callbacks read the parent and never inspect
+the 100,000 resolver views. Each unmerged view has 11 own metadata
+properties, an enumerable and configurable `signal` getter, and two
+fresh, detachable reader functions that share a closure context.
+The readers create paths and signals on demand. Thus the 6.63 ms
+of sampled constructor self time, about 66 ns per view, covers building
+the record, installing the descriptor, and creating the two readers
+and their captured state. It contains no path traversal or controller
+allocation for this input. In the separate native profile the ordinary
+registry reached 63.1 ops/s and the same callbacks in the metadata-free
+registry reached 132.6. V8 GC logs recorded 67.6 versus 28.2 MB allocated,
+4.19 versus 3.18 MB promoted, and 1.73 versus 1.45 ms of pauses per
+operation. These are whole-request totals. The tree spent 1.63 ms/op
+in view construction and the async list spent 6.66 ms/op.
+
+Sharing a view across rows changes object identity and retained paths.
+Putting common metadata on a prototype changes own keys, spread, and
+reflection. The earlier clone trial paid for copying those own keys,
+and the [accessor-literal trial](#earlier-accessor-rewrite) paid for a new
+getter per invocation. These trials retain distinct ordinary objects
+and use one shared getter with the original descriptor and insertion
+order. No plan-field function identities are added at shared sites, so
+they avoid the prior per-name accessor call-site problem.
+
+- **Getter** invokes the host getter-install intrinsic directly. It
+  preserves the shared getter's receiver and the existing lazy readers.
+  Hosts without that intrinsic select ordinary descriptor installation
+  at module initialization.
+- **WeakMap** keeps the descriptor path and moves the three signal memo
+  slots from the eager closure context into a position-keyed weak cache
+  populated on the first signal read.
+- **Position** puts the memo beside the existing owned signal scopes,
+  also allocated on demand. It uses the existing optional slot rather
+  than modifying the ordinary position constructor. Neither memo trial
+  changes the lifetime of the root result target or stores a strong
+  position reference in a plan or process-wide cache.
+
+The initial screen used four laps of at least 225 ms in each process
+and a 450 ms warmup. Cells show the median and range of eight laps.
+The two percentages compare the process medians in order.
+
+| Native pipeline | Baseline ops/s (range) | Getter | WeakMap |
+| --- | ---: | ---: | ---: |
+| flat 50000 | 69.4 (64.2–70.4) | 77.4 (74.3–79.4) / +10.9%, +15.1% | 67.0 (66.0–70.9) / -4.6%, +1.5% |
+| flat 1000 | 3,407 (3,074–3,567) | 3,837 (3,581–3,970) / +12.0%, +12.3% | 3,413 (3,304–3,529) / +0.4%, +0.2% |
+| tree in list 24x512 | 283.1 (272.3–287.7) | 322.7 (297.4–327.9) / +13.1%, +14.5% | 287.4 (281.4–291.8) / +3.6%, +1.0% |
+| nested arrays | 3,726 (3,394–3,817) | 4,054 (3,915–4,111) / +10.5%, +8.5% | 3,710 (3,604–3,786) / +1.1%, -0.1% |
+| async flat 50000 | 35.3 (34.1–35.8) | 37.1 (36.3–38.2) / +5.8%, +3.6% | 35.4 (33.6–37.1) / +0.4%, -1.2% |
+| flat 50000 metadata-free | 136.8 (135.8–139.7) | 133.3 (126.7–135.8) / -3.2%, -2.8% | 134.2 (129.2–139.4) / +0.1%, -4.2% |
+| flat 1 | 134,098 (77,735–144,879) | 107,700 (74,426–125,737) / -11.2%, -24.1% | 124,044 (78,522–130,003) / +1.6%, -12.3% |
+| deep narrow 18 | 24,510 (23,574–25,176) | 24,827 (23,664–25,337) / -0.3%, +3.9% | 24,634 (24,321–25,050) / -0.1%, +3.0% |
+| wide host fixture wide | 16,707 (16,049–17,181) | 16,297 (15,669–16,672) / +0.5%, -4.5% | 16,363 (15,167–16,842) / -1.5%, -1.4% |
+| wide document 8192 | 191.4 (188.0–194.9) | 188.4 (183.7–193.3) / -0.1%, -2.5% | 189.7 (177.7–194.2) / -0.6%, -1.9% |
+| staged nested defers | 49,933 (48,144–51,824) | 50,461 (46,815–52,141) / -0.7%, +3.3% | 50,212 (41,814–52,843) / -0.6%, +2.7% |
+| batch flat 1000 | 4,603 (4,526–4,743) | 4,656 (4,279–4,743) / +1.7%, -0.6% | 4,610 (4,436–4,731) / +0.4%, -1.3% |
+
+The follow-up used 260 ms laps and a 520 ms warmup. The 1,000-row reader
+controls have the same two callbacks per row, with each callback also
+reading the first path key or checking that `signal` equals
+`signalAt(0)`. A focused witness checked descriptor flags, shared
+getter identity, unique views, detachment, index coercion, and
+replacing the receiver's signal reader. Getter also passed with
+the host getter-install intrinsic removed before module import.
+
+| Native pipeline | Baseline ops/s (range) | Getter | WeakMap | Position |
+| --- | ---: | ---: | ---: | ---: |
+| flat 50000 | 68.5 (65.3–69.9) | 75.3 (72.7–77.5) / +8.3%, +12.8% | 69.1 (67.0–71.6) / -1.7%, +3.9% | 70.5 (68.4–72.7) / +1.7%, +4.7% |
+| flat 1000 path readers | 2,883 (2,613–2,932) | 3,301 (3,015–3,380) / +16.0%, +12.6% | 2,915 (2,742–3,026) / +5.3%, -0.9% | 2,977 (2,833–3,022) / +5.1%, +0.8% |
+| flat 1000 signal readers | 1,227 (1,206–1,249) | 1,286 (1,272–1,303) / +5.3%, +4.1% | 561.5 (457.6–629.9) / -56.6%, -52.8% | 1,254 (1,234–1,268) / +2.6%, +1.3% |
+
+V8 bytecode showed the shared reader context still has seven slots
+with Getter. Both memo variants reduced it to four. Position's
+small median gain on the 50,000-row list overlapped baseline and
+neither reader control separated. WeakMap lost 52.8–56.6% when
+the callbacks actually read signals. Reject both memo variants.
+
+In an isolated view-shape probe both getter installs left fast
+properties and shared the same V8 map. On the separate flat 50,000
+profile, Getter reduced sampled `resolverFieldAt` self time from
+6.63 to 4.98 ms/op. Whole-request allocation was 69.9 MB/op,
+promotion 3.97 MB/op and GC pauses 1.69 ms/op, against 67.6 MB,
+4.19 MB and 1.73 ms. This is a reduction in descriptor-install
+work with the same view and reader allocations. The profiles do
+not show a material decrease in GC pauses or a new promotion cost.
+
+Getter ran all 78 native fixtures with 360 ms warmup and four laps
+of at least 180 ms per process. All response hashes matched.
+Thirty-five fixtures improved in both orders, with eleven
+fixtures showing separated ranges in the faster direction. None
+had an entirely lower pooled range.
+
+| Native pipeline | Baseline ops/s (range) | Getter |
+| --- | ---: | ---: |
+| flat 1 | 122,331 (87,831–128,127) | 113,325 (98,292–134,218) / +0.4%, -9.3% |
+| flat 10 | 90,790 (52,847–105,419) | 102,489 (91,625–107,520) / +16.9%, +8.5% |
+| flat 100 | 27,738 (26,636–27,966) | 30,289 (29,430–31,183) / +9.7%, +8.8% |
+| flat 1000 | 3,358 (3,250–3,436) | 3,844 (3,649–3,924) / +13.8%, +13.5% |
+| flat 10000 | 347.9 (338.1–359.7) | 393.0 (357.4–408.3) / +10.2%, +10.2% |
+| tree in list 1x10 | 121,445 (110,848–128,852) | 122,695 (118,975–130,964) / -1.3%, +1.2% |
+| tree in list 1x100 | 42,294 (38,475–43,126) | 45,022 (41,170–46,075) / +9.3%, +2.9% |
+| tree in list 6x10 | 30,926 (29,507–31,212) | 33,041 (31,299–33,644) / +4.3%, +9.0% |
+| tree in list 6x100 | 5,611 (5,498–5,700) | 6,184 (5,738–6,320) / +12.6%, +7.4% |
+| tree in list 18x10 | 11,143 (10,813–11,598) | 12,033 (11,722–12,399) / +6.2%, +11.7% |
+| tree in list 18x100 | 1,846 (1,816–1,872) | 2,045 (1,890–2,078) / +10.6%, +9.2% |
+| lazy list 1000 | 3,723 (3,466–3,823) | 4,017 (3,839–4,099) / +6.8%, +9.1% |
+| deep narrow 1 | 149,795 (99,754–163,255) | 140,578 (97,250–161,248) / -15.1%, +23.1% |
+| deep narrow 2 | 115,443 (99,892–119,925) | 118,907 (107,725–125,788) / -0.7%, +15.8% |
+| deep narrow 3 | 95,449 (92,715–98,280) | 95,984 (76,358–96,425) / -3.2%, +0.8% |
+| deep narrow 4 | 78,463 (77,135–82,209) | 79,970 (74,702–83,024) / +0.5%, +2.6% |
+| deep narrow 5 | 68,026 (66,763–69,386) | 67,514 (60,636–68,165) / -1.7%, -0.5% |
+| deep narrow 6 | 58,490 (44,657–60,216) | 51,918 (41,105–57,727) / -7.2%, -13.1% |
+| deep narrow 7 | 53,392 (52,855–54,714) | 54,238 (50,297–54,998) / +1.0%, +2.2% |
+| deep narrow 8 | 48,887 (46,982–50,102) | 49,132 (45,569–49,570) / -0.4%, +0.5% |
+| deep narrow 9 | 44,097 (43,063–44,784) | 44,954 (41,494–45,667) / -0.9%, +3.4% |
+| deep narrow 10 | 40,793 (40,312–41,371) | 39,876 (37,831–41,925) / -0.6%, -5.2% |
+| deep narrow 11 | 36,778 (35,555–37,148) | 37,610 (33,900–38,115) / +0.5%, +2.0% |
+| deep narrow 12 | 34,962 (34,481–35,370) | 35,035 (32,549–35,625) / -0.1%, -0.4% |
+| deep narrow 13 | 32,551 (32,110–32,792) | 32,400 (30,042–33,864) / -0.7%, +0.7% |
+| deep narrow 14 | 29,633 (24,907–31,378) | 28,523 (26,871–31,333) / -11.0%, +10.1% |
+| deep narrow 15 | 28,942 (25,521–29,144) | 27,373 (25,563–29,288) / -3.1%, -0.8% |
+| deep narrow 16 | 26,090 (18,921–27,648) | 24,979 (21,999–26,258) / +7.1%, -9.0% |
+| deep narrow 17 | 25,825 (24,883–26,359) | 25,730 (24,436–26,964) / -2.6%, +1.7% |
+| deep narrow 18 | 24,610 (23,786–24,891) | 25,361 (22,005–25,654) / +3.6%, +2.4% |
+| introspection | 29,458 (29,327–30,744) | 29,899 (29,333–30,819) / +0.5%, +2.1% |
+| few resolvers | 34,902 (34,132–36,497) | 35,160 (33,925–36,776) / +1.7%, -0.3% |
+| many resolvers | 30,998 (30,580–32,322) | 31,942 (31,679–32,209) / +3.4%, +2.8% |
+| nested arrays | 3,697 (3,627–3,753) | 4,073 (3,900–4,155) / +10.2%, +10.6% |
+| catalog 12x24 | 9,788 (9,181–10,107) | 9,805 (9,177–9,926) / +0.0%, +0.1% |
+| catalog 72x48 | 1,204 (1,109–1,356) | 1,330 (1,286–1,349) / -0.6%, +19.6% |
+| catalog 192x1 | 1,339 (1,246–1,355) | 1,345 (1,320–1,363) / +1.6%, -0.3% |
+| catalog 144x96 | 290.4 (262.2–298.5) | 295.1 (271.2–302.3) / +1.0%, +2.0% |
+| catalog 768x1 | 316.1 (291.9–321.7) | 319.6 (292.3–321.4) / +0.7%, +1.4% |
+| flat 50000 | 65.4 (58.0–70.0) | 74.3 (69.4–77.3) / +12.8%, +12.1% |
+| deep narrow 216 | 2,207 (1,692–2,332) | 2,342 (2,261–2,374) / +12.9%, +0.9% |
+| tree in list 24x512 | 286.9 (275.2–291.8) | 303.5 (270.1–320.1) / +1.5%, +10.6% |
+| fragment fan-out 128 | 2,534 (2,463–2,596) | 2,537 (2,497–2,602) / -0.4%, -0.4% |
+| fragment fan-out 1024 | 295.5 (264.9–304.1) | 295.4 (288.8–299.5) / -0.3%, -0.1% |
+| wide document 1024 | 1,593 (1,561–1,623) | 1,617 (1,580–1,669) / +2.2%, +1.0% |
+| wide document 8192 | 187.1 (179.0–191.1) | 192.3 (189.8–197.6) / +2.3%, +4.9% |
+| flat 1 default properties | 146,835 (133,875–150,247) | 111,748 (42,655–138,420) / -23.9%, -18.8% |
+| flat 10 default properties | 132,115 (122,639–137,314) | 129,590 (92,049–136,786) / +0.5%, -14.9% |
+| flat 100 default properties | 76,446 (61,043–88,538) | 83,201 (61,075–90,025) / +9.1%, +1.1% |
+| flat 1000 default properties | 16,553 (16,419–17,229) | 16,831 (16,354–17,254) / +1.8%, -0.8% |
+| flat 10000 default properties | 1,900 (1,829–1,937) | 1,912 (1,870–1,972) / -1.3%, +2.9% |
+| flat 50000 default properties | 383.0 (358.5–390.5) | 387.0 (345.9–390.4) / +3.0%, -1.8% |
+| tree in list 24x512 default properties | 1,577 (1,480–1,610) | 1,629 (1,503–1,650) / +2.8%, +2.4% |
+| flat 50000 metadata-free | 136.9 (130.0–140.9) | 136.0 (127.4–140.5) / +3.1%, -5.8% |
+| async flat 10000 | 204.4 (189.1–213.9) | 220.9 (215.1–226.1) / +6.9%, +11.8% |
+| async flat 50000 | 34.7 (34.4–35.3) | 37.3 (32.5–38.2) / +7.3%, +4.9% |
+| mixed flat 10000 | 256.7 (231.7–263.4) | 283.4 (273.9–285.4) / +9.4%, +11.4% |
+| async tree 24x512 | 190.1 (184.9–196.8) | 206.6 (202.3–214.4) / +7.2%, +9.9% |
+| batch flat 1 | 121,004 (116,421–127,191) | 118,918 (115,924–129,555) / +0.5%, -1.7% |
+| batch flat 1000 | 4,550 (4,402–4,698) | 4,540 (4,170–4,767) / -4.9%, +2.0% |
+| batch flat 50000 | 77.7 (69.5–87.6) | 72.8 (66.4–82.5) / +4.7%, -11.1% |
+| batch tree in list 18x100 | 1,995 (1,935–2,020) | 1,974 (1,840–2,004) / -2.0%, -1.3% |
+| batch tree in list 24x512 | 276.6 (272.4–278.9) | 276.1 (263.5–281.6) / +0.1%, -1.6% |
+| wide host fixture hello | 227,094 (189,215–232,143) | 223,095 (199,077–227,966) / -1.5%, -1.9% |
+| wide host fixture wide | 16,048 (14,600–17,251) | 16,581 (15,430–16,910) / +2.6%, +0.1% |
+| wide host fixture variables | 15,151 (13,952–15,797) | 15,253 (14,299–15,682) / +1.6%, +1.5% |
+| wide host fixture multi-root | 63,357 (55,247–67,052) | 64,397 (59,269–66,357) / -1.2%, +3.2% |
+| wide host fixture wide-arguments | 3,094 (2,679–3,164) | 3,023 (2,603–3,144) / -4.6%, -2.3% |
+| wide host fixture mixed-192 | 1,043 (992.6–1,098) | 1,021 (991.8–1,088) / -0.7%, -2.2% |
+| wide host fixture literal-arguments | 2,201 (2,119–2,234) | 2,207 (2,180–2,270) / +1.1%, +0.1% |
+| wide host fixture aliased | 16,388 (15,596–16,847) | 16,455 (16,093–16,735) / +1.2%, -0.5% |
+| staged nested defers | 49,225 (46,708–53,003) | 49,785 (47,591–52,379) / +5.2%, -1.7% |
+| staged overlapping defer | 63,929 (61,121–68,281) | 63,077 (57,211–68,258) / -2.4%, -0.6% |
+| staged wide streams | 6,424 (6,008–6,672) | 6,481 (6,133–6,620) / +3.1%, -0.1% |
+| staged sync stream | 10,126 (9,975–10,261) | 9,959 (9,204–10,232) / -0.3%, -4.5% |
+| staged object stream | 14,733 (13,316–15,454) | 14,808 (14,377–15,366) / +2.5%, -1.0% |
+| staged async stream | 8,354 (7,864–8,399) | 8,198 (7,484–8,546) / -2.4%, +1.1% |
+| custom scalar 10000 | 1,040 (940.3–1,064) | 1,059 (1,052–1,071) / +3.0%, +0.0% |
+
+The short screen's one-row and metadata-free controls and the
+full sweep's two-order losses were repeated with 720 ms warmup
+and five laps of at least 360 ms. Deep narrow 6, the one-row
+default-property control and the wide-arguments case did not
+reproduce the short-run losses. The ordinary one-row medians
+were lower in the longer pairs, with overlapping ranges and
+opposite directions in the first full sweep. The hello control
+reversed direction across the longer pairs. These observations
+bound the short-query result. Keep Getter for the repeatable
+callback-heavy wins.
+
+| Native pipeline | Baseline ops/s (range) | Getter |
+| --- | ---: | ---: |
+| deep narrow 6 | 57,935 (45,242–60,433) | 58,779 (49,511–62,348) / +0.6%, +2.3% |
+| flat 1 | 132,069 (101,927–141,499) | 127,556 (100,058–142,612) / -3.8%, -2.1% |
+| flat 1 default properties | 139,984 (79,788–149,395) | 141,291 (135,000–148,916) / -2.4%, +18.3% |
+| flat 50000 metadata-free | 132.9 (129.4–136.1) | 135.4 (123.9–138.8) / +0.7%, +1.7% |
+| wide host fixture hello | 230,174 (189,448–236,949) | 217,661 (210,877–230,227) / -7.7%, +2.4% |
+| wide host fixture wide-arguments | 2,800 (2,654–2,975) | 3,103 (2,905–3,176) / +9.1%, +9.5% |

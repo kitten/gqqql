@@ -200,6 +200,32 @@ it('keeps retained field paths and signals usable after returning the result', a
   expect(first.signal.aborted).toBe(false);
 });
 
+it('keeps the resolver signal accessor own, enumerable and tied to the receiver', () => {
+  const views: ResolverField[] = [];
+  execute({
+    schema, document: parse('{ items { label } }'),
+    root: { items: [{ label: 'first' }, { label: 'second' }] },
+    resolvers: { 'Item.label': (parent, _args, _context, field) => {
+      views.push(field);
+      return (parent as { label: string }).label;
+    } },
+  });
+  const [first, second] = views;
+  const descriptor = Object.getOwnPropertyDescriptor(first, 'signal');
+  expect(descriptor).toEqual({
+    enumerable: true, configurable: true, set: undefined, get: expect.any(Function),
+  });
+  expect(descriptor?.get).toBe(Object.getOwnPropertyDescriptor(second, 'signal')?.get);
+  expect(Object.keys(first).slice(-3)).toEqual(['signal', 'path', 'signalAt']);
+  const signalAt = first.signalAt;
+  const original = first.signal;
+  const replacement = new AbortController().signal;
+  first.signalAt = () => replacement;
+  expect(first.signal).toBe(replacement);
+  expect(signalAt(0)).toBe(original);
+  expect(second.signal).not.toBe(replacement);
+});
+
 it('batches synchronous lazy values and treats application objects as ordinary fields', () => {
   const load = vi.fn((ids: readonly unknown[]) => ids.map(id => 'Item ' + id));
   const result = execute({
