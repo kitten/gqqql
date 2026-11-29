@@ -6157,6 +6157,40 @@ The short-run losses did not repeat in both orders, and each
 flagged control's repeat ranges overlap. The native sweep found no
 repeatable loss beyond the two-percent investigation threshold.
 
+### Same-host Fastify and Mercurius request paths
+
+With the compact executor and the runner upload and Accept candidate,
+hot hello served 50.7k requests/s through the raw Fastify route
+and 60.8k through native execution inside Mercurius. The raw route
+hijacks the reply, collects and decodes its own request body, handles
+disconnects and writes directly to Node. Mercurius uses Fastify's
+event-driven body parser, own cache and context hooks, followed by
+`reply.send` and its compiled response serializer. In the matched
+hello profiles, the raw route spent 20.4% of non-idle self-sample
+time in socket `writev`, 2.8% in runner parameter handling and 1.4%
+in URL construction. Mercurius spent 14.2% in `writev`, 5.8% in
+secure JSON parsing, and 2.5% each in cache lookup and context hooks.
+This is a request and reply path difference on the same Fastify
+host. Native resolver work on the tiny query is already negligible.
+
+For hot wide the two rates were within 1.5% in the HTTP matrix,
+with serialization at 29.6% of raw-route self-sample time versus
+24.8% in Mercurius's serializer. At 16 connections, wide p99
+overlapped (3.597–3.607 versus 3.595–3.653 ms), and wide with
+variables switched p99 order between runs. The larger p99 spread
+at 64 connections did not isolate a runner stage. Hot callback
+list and tree throughput reversed in the profiled repeat (96.8
+versus 94.0 and 577 versus 570 requests/s). Cold callback runs
+already led on rate in the matrix and switched p99 order. Their
+profiles were dominated by execution, serialization and GC.
+
+The separate pair using the same native runner on bare Node
+and Fastify isolates host cost. Bare Node served hot hello at
+62.6k versus 50.8k requests/s, with p99 1.972–1.992 versus
+2.431–2.445 ms. The same host substitution moved hot wide from
+8.44k to 8.62k requests/s. The executor, runner and response
+bytes matched across hosts.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
