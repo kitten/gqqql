@@ -86,8 +86,11 @@ export function responseStream(
         const result = await outcome;
         if (stopped) return done;
         if ('error' in result) {
-          await close(false);
-          throw result.error;
+          try {
+            await close(false);
+          } finally {
+            throw result.error;
+          }
         }
         if (result.value.done) await close(false);
         return result.value;

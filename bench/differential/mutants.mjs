@@ -157,7 +157,19 @@ export const surfaceMutants = [
     id: 'subscription-hide-source-failure',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: '          throw result.error;',
-    replace: '          return done;',
+    find: '            throw result.error;',
+    replace: '            return done;',
+  },
+  {
+    id: 'subscription-cleanup-overrides-source-error',
+    suite: 'subscription.test.ts',
+    file: 'packages/execution/src/stream.ts',
+    find: `          try {
+            await close(false);
+          } finally {
+            throw result.error;
+          }`,
+    replace: `          await close(false);
+          throw result.error;`,
   },
 ];

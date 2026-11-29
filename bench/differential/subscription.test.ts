@@ -30,7 +30,7 @@ const shimDocument = shim.parse(query);
 const stockDocument = stock.parse(query);
 
 const endings = [
-  'complete', 'empty', 'return', 'next-throw', 'next-reject',
+  'complete', 'empty', 'return', 'next-throw', 'next-reject', 'next-and-return-reject',
   'setup-throw', 'setup-reject', 'invalid-source', 'iterator-throw',
 ] as const;
 type Ending = typeof endings[number];
@@ -64,7 +64,8 @@ async function exercise(seed: number, ending: Ending) {
   };
   const root = { updates: [{ id: -1, mode: 'sync' }] };
   const context = { multiplier: 2 + ((seed >>> 16) % 7) };
-  const count = ending === 'empty' ? 0 : 4 + ((seed >>> 24) % 5);
+  const cleanupRejects = ending === 'next-and-return-reject';
+  const count = ending === 'empty' || cleanupRejects ? 0 : 4 + ((seed >>> 24) % 5);
   const readings = Array.from({ length: count }, (_, index): Reading[] => {
     const mode = fieldModes[((seed >>> 4) + index) % fieldModes.length];
     const varied = (index + (seed >>> 12)) % 2;
@@ -84,12 +85,13 @@ async function exercise(seed: number, ending: Ending) {
     });
   });
   const sourceFailure = new Error(`${ending} for seed ${seed}`);
+  const cleanupFailure = new Error(`cleanup failed for seed ${seed}`);
 
   for (const implementation of ['native', 'shim', 'stock'] as const) {
     const label = `${implementation}, ${ending}, seed ${seed}`;
     const setups: { parent: unknown; channel: unknown; context: unknown }[] = [];
     let pulls = 0;
-    let cleanedUp = false;
+    let cleanupCalls = 0;
     let opened = false;
     let reads = 0;
     const setup = (parent: unknown, args: Readonly<Record<string, unknown>>, ctx: unknown) => {
@@ -104,11 +106,12 @@ async function exercise(seed: number, ending: Ending) {
           const index = pulls++;
           if (index < count) return Promise.resolve({ done: false, value: { updates: readings[index] } });
           if (ending === 'next-throw') throw sourceFailure;
-          if (ending === 'next-reject') return Promise.reject(sourceFailure);
+          if (ending === 'next-reject' || cleanupRejects) return Promise.reject(sourceFailure);
           return Promise.resolve({ done: true, value: undefined });
         },
         async return() {
-          cleanedUp = true;
+          cleanupCalls++;
+          if (cleanupRejects) throw cleanupFailure;
           return { done: true, value: undefined } as const;
         },
       };
@@ -155,7 +158,7 @@ async function exercise(seed: number, ending: Ending) {
     assert.equal(setups[0].context, context, label);
     assert.equal(pulls, 0, label);
     assert.equal(reads, 0, label);
-    assert.equal(cleanedUp, false, label);
+    assert.equal(cleanupCalls, 0, label);
     if (iteratorThrows) {
       assert.equal(opened, true, label);
       continue;
@@ -184,13 +187,14 @@ async function exercise(seed: number, ending: Ending) {
     }
     if (ending === 'return') {
       assert.equal((await result.return?.())?.done, true, label);
-      assert.equal(cleanedUp, true, label);
-    } else if (ending === 'next-throw' || ending === 'next-reject') {
+      if (implementation === 'stock') assert.ok(cleanupCalls > 0, label);
+      else assert.equal(cleanupCalls, 1, label);
+    } else if (ending === 'next-throw' || ending === 'next-reject' || cleanupRejects) {
       await assert.rejects(() => result.next(), error => error === sourceFailure, label);
-      assert.equal(cleanedUp, implementation !== 'stock', label);
+      assert.equal(cleanupCalls, implementation === 'stock' ? 0 : 1, label);
     } else {
       assert.equal((await result.next()).done, true, label);
-      assert.equal(cleanedUp, false, label);
+      assert.equal(cleanupCalls, 0, label);
     }
     assert.equal((await result.next()).done, true, label);
     assert.equal(pulls, ending === 'return' ? deliver : deliver + 1, label);

@@ -282,10 +282,13 @@ match exactly. gqqql closes an unexhausted source after a rejected pull.
 GraphQL.js propagates that rejection without calling `return()`.
 
 Spec §6.2.3.2 requires the response stream to complete with the source
-stream's error. If both `next()` and cleanup `return()` reject, gqqql
-currently surfaces the cleanup error instead. The seeded corpus checks
-source rejection with successful cleanup. Error precedence when both
-reject is a known divergence awaiting a decision on public behavior.
+stream's error. Native and shim subscriptions surface that original error
+even if closing the iterator fails after the pull fails. The differential
+regression asserts error identity and checks that gqqql attempts cleanup
+once. The same precedence applies when event execution itself rejects.
+Explicit consumer cancellation retains its existing cleanup behavior.
+Kitt chose the spec reading for this proof-of-concept conformance fix,
+with the public behavior change recorded for Phil to check.
 
 ### Result representation
 
