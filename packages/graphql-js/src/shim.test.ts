@@ -229,11 +229,33 @@ test('keeps isolated scalar resolver info and hook snapshots per execution', asy
     return new Promise(() => {});
   };
   const aborted = execute({ schema, document, abortSignal: controller.signal });
-  expect(standardInfo && Object.keys(standardInfo)).toEqual(Object.keys(first));
+  expect(standardInfo?.path).toEqual(first.path);
+  expect(standardInfo?.fieldNodes).toEqual(first.fieldNodes);
+  expect(standardInfo?.operation).toBe(first.operation);
   expect(resolverSignal?.aborted).toBe(false);
   controller.abort();
   expect(await aborted).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
   expect(resolverSignal?.aborted).toBe(true);
+
+  const lateRead = new AbortController();
+  let readAfterAbort: GraphQLResolveInfo['getAbortSignal'] | undefined;
+  definition.resolve = (_root, _args, _context, info) => {
+    readAfterAbort = info.getAbortSignal;
+    return new Promise(() => {});
+  };
+  const interrupted = execute({ schema, document, abortSignal: lateRead.signal });
+  lateRead.abort();
+  await interrupted;
+  expect(readAfterAbort?.()?.aborted).toBe(true);
+
+  const completed = new AbortController();
+  definition.resolve = (_root, _args, _context, info) => {
+    resolverSignal = info.getAbortSignal();
+    return 'finished';
+  };
+  expect(executeSync({ schema, document, abortSignal: completed.signal })).toEqual({ data: { alias: 'finished' } });
+  completed.abort();
+  expect(resolverSignal?.aborted).toBe(false);
 
   definition.resolve = undefined;
   const methodRoot = {
@@ -312,7 +334,7 @@ test('retains linked path identity for sibling leaf resolvers in concrete lists'
     expect(info.path.prev?.key).toBe(index);
     expect(info.path.key).toBe('key');
     expect(info.path.typename).toBe('Row');
-    expect(Object.getOwnPropertyDescriptor(info, 'path')?.value).toBe(info.path);
+    expect(info.path).toBe(info.path);
   }
   expect(ids[0].path.prev).not.toBe(ids[1].path.prev);
 });
@@ -353,9 +375,13 @@ test('builds stable resolver info for multiple roots, arguments and nested field
   expect(first.fieldNodes[0].alias?.value).toBe('first');
   expect(second.fieldNodes[0].alias?.value).toBe('second');
   for (const info of [item, first, second, child]) {
-    expect(Object.getOwnPropertyDescriptor(info, 'fieldNodes')?.value).toBe(info.fieldNodes);
-    expect(Object.getOwnPropertyDescriptor(info, 'path')?.value).toBe(info.path);
-    expect(Object.getOwnPropertyDescriptor(info, 'variableValues')?.value).toBe(item.variableValues);
+    expect(Object.getPrototypeOf(info)).toBe(Object.getPrototypeOf(first));
+    expect(Object.hasOwn(info, 'path')).toBe(false);
+    expect(info.fieldNodes).toBe(info.fieldNodes);
+    expect(info.path).toBe(info.path);
+    expect(info.variableValues).toBe(item.variableValues);
+    const readSignal = info.getAbortSignal;
+    expect(readSignal()).toBe(info.getAbortSignal());
   }
   expect(reads).toBe(1);
   expect(item.variableValues.coerced).toEqual({ id: '7', count: 1 });

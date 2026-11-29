@@ -221,7 +221,8 @@ interface ScalarRoot {
   binding?: {
     readonly definition: GraphQLField;
     readonly hook: GraphQLFieldResolver<unknown, unknown>;
-    readonly table: Record<string, PlainFieldResolver<ExecutionAdapter>>;
+    plainResolvers?: Record<string, PlainFieldResolver<ExecutionAdapter>>;
+    resolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
   };
 }
 
@@ -249,6 +250,7 @@ interface SchemaRouting {
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
+const compactResolverView = Symbol.for('gqqql.execution.compactResolverView');
 
 function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);
@@ -363,17 +365,29 @@ function operationRouting(
   return routing;
 }
 
-function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver']) {
+function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver'], signalled: boolean) {
   const { route } = root;
   const definition = route.fields[route.name];
   const hook = definition.resolve ?? fallback;
-  if (!hook) return undefined;
-  const prior = root.binding;
-  if (prior?.definition === definition && prior.hook === hook) return prior.table;
-  const table: Record<string, PlainFieldResolver<ExecutionAdapter>> = Object.create(null);
-  table[route.coordinate] = (source, _args, adapter) => adapter.resolveScalarRoot(source, root, definition, hook);
-  if (!fallback) root.binding = { definition, hook, table };
-  return table;
+  if (!hook) return;
+  let binding = root.binding;
+  if (binding?.definition !== definition || binding.hook !== hook) {
+    binding = { definition, hook };
+    if (!fallback) root.binding = binding;
+  }
+  if (signalled) {
+    if (!binding.resolvers) {
+      const table: Record<string, FieldResolver<ExecutionAdapter>> = Object.create(null);
+      table[route.coordinate] = (source, _args, adapter, field) =>
+        adapter.resolveScalarRoot(source, root, definition, hook, field);
+      binding.resolvers = table;
+    }
+  } else if (!binding.plainResolvers) {
+    const table: Record<string, PlainFieldResolver<ExecutionAdapter>> = Object.create(null);
+    table[route.coordinate] = (source, _args, adapter) => adapter.resolveScalarRoot(source, root, definition, hook);
+    binding.plainResolvers = table;
+  }
+  return binding;
 }
 
 function bindResolvers(
@@ -428,6 +442,42 @@ function adaptMethod(
   return resolve.resolve(source, args, field, undefined, false, method);
 }
 
+class LazyResolverInfo implements GraphQLResolveInfo {
+  readonly #adapter: ExecutionAdapter;
+  readonly #field: ResolverField;
+  readonly #parent: GraphQLObjectType;
+  readonly #type: GraphQLOutputType;
+  #path: ResponsePath | undefined;
+  #nodes: readonly FieldNode[] | undefined;
+  #signal: GraphQLResolveInfo['getAbortSignal'] | undefined;
+
+  constructor(adapter: ExecutionAdapter, field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType) {
+    this.#adapter = adapter;
+    this.#field = field;
+    this.#parent = parent;
+    this.#type = type;
+  }
+
+  get fieldName() { return this.#field.name; }
+  get fieldNodes() { return this.#nodes ??= publicFieldNodes(this.#field); }
+  get returnType() { return this.#type; }
+  get parentType() { return this.#parent; }
+  get path() { return this.#path ??= this.#adapter.recordPath(this.#field, this.#parent); }
+  get schema() { return this.#adapter.schema; }
+  get fragments() { return this.#adapter.readFragments(); }
+  get rootValue() { return this.#adapter.rootValue; }
+  get operation() { return this.#adapter.readOperation(); }
+  get variableValues() { return this.#adapter.variableInfo(this.operation, this.#field.variables); }
+  get getAbortSignal() { return this.#signal ??= () => this.#field.signal; }
+  get getAsyncHelpers() { return this.#adapter.readAsyncHelpers(); }
+}
+
+function publicFieldNodes(field: ResolverField): readonly FieldNode[] {
+  return field.mergedNodes
+    ? field.mergedNodes.map(node => viewNativeNode(node) as FieldNode)
+    : [viewNativeNode(field.node) as FieldNode];
+}
+
 class ExecutionAdapter {
   private operation: OperationDefinitionNode | null | undefined;
   private fragments: Record<string, FragmentDefinitionNode> | undefined;
@@ -442,10 +492,11 @@ class ExecutionAdapter {
     private readonly routes: SchemaRouting,
     private readonly concrete: OperationRouting['paths'],
     private readonly compactPaths: boolean,
-    private readonly schema: GraphQLSchema,
+    private readonly lazyInfo: boolean,
+    readonly schema: GraphQLSchema,
     private readonly document: DocumentNode,
     private readonly contextValue: unknown,
-    private readonly rootValue: unknown,
+    readonly rootValue: unknown,
     private readonly variableValues: ExecutionArgs['variableValues'],
   ) {}
 
@@ -468,7 +519,7 @@ class ExecutionAdapter {
     };
   }
 
-  recordPath(field: ResolverField, parent: GraphQLObjectType, roots: PathIndex): ResponsePath {
+  recordPath(field: ResolverField, parent: GraphQLObjectType, roots: PathIndex = this.paths ??= new Map()): ResponsePath {
     const keys = field.path();
     const last = keys.length - 1;
     const terminal = this.compactPaths && this.concrete && field.children === undefined ? keys[last] : undefined;
@@ -495,11 +546,19 @@ class ExecutionAdapter {
     return terminal === undefined ? prev! : { prev, key: terminal, typename: field.parentType.name };
   }
 
-  private readOperation(): OperationDefinitionNode {
+  readAsyncHelpers(): GraphQLResolveInfo['getAsyncHelpers'] {
+    return this.asyncHelpers ??= this.getAsyncHelpers.bind(this);
+  }
+
+  readFragments(): Record<string, FragmentDefinitionNode> {
+    return this.fragments ??= fragmentsOf(this.document);
+  }
+
+  readOperation(): OperationDefinitionNode {
     return (this.operation ??= getOperationAST(this.document, this.args.operationName))!;
   }
 
-  private variableInfo(operation: OperationDefinitionNode, coerced: Readonly<Record<string, unknown>>): VariableValues {
+  variableInfo(operation: OperationDefinitionNode, coerced: Readonly<Record<string, unknown>>): VariableValues {
     if (this.variables) return this.variables;
     const definitions = operation.variableDefinitions;
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
@@ -528,14 +587,19 @@ class ExecutionAdapter {
       operation,
       variableValues,
       getAbortSignal,
-      getAsyncHelpers: this.asyncHelpers ??= this.getAsyncHelpers.bind(this),
+      getAsyncHelpers: this.readAsyncHelpers(),
     };
   }
 
   resolveScalarRoot(
     source: unknown, root: ScalarRoot, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
+    field?: ResolverField,
   ): unknown {
     const { node, route: { parent } } = root;
+    if (field) {
+      const info = new LazyResolverInfo(this, field, parent, definition.type);
+      return hook(source, Object.create(null), this.contextValue, info);
+    }
     let signal: AbortSignal | undefined;
     const info = this.buildInfo(
       node.name, [root.publicNode ??= viewNativeNode(node) as FieldNode], definition.type, parent,
@@ -549,14 +613,11 @@ class ExecutionAdapter {
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
-    const nodes = field.mergedNodes
-      ? field.mergedNodes.map(node => viewNativeNode(node) as FieldNode)
-      : [viewNativeNode(field.node) as FieldNode];
+    if (this.lazyInfo) return new LazyResolverInfo(this, field, parent, type);
     const operation = this.readOperation();
     return this.buildInfo(
-      field.name, nodes, type, parent, path ?? this.recordPath(field, parent, this.paths ??= new Map()),
-      () => field.signal, operation, this.fragments ??= fragmentsOf(this.document),
-      this.variableInfo(operation, field.variables),
+      field.name, publicFieldNodes(field), type, parent, path ?? this.recordPath(field, parent, this.paths ??= new Map()),
+      () => field.signal, operation, this.readFragments(), this.variableInfo(operation, field.variables),
     );
   }
 
@@ -625,18 +686,23 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined, mode === 'incremental');
   const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
-    args, routes, concrete, mode === 'execute', schema, document, contextValue, rootValue, variableValues,
+    args, routes, concrete, mode === 'execute', !!concrete && owned !== undefined && mode === 'execute',
+    schema, document, contextValue, rootValue, variableValues,
   );
-  const scalarRoot = mode === 'execute' && !abortSignal ? planned.scalarRoot : undefined;
+  const scalarRoot = mode === 'execute' ? planned.scalarRoot : undefined;
   if (scalarRoot) {
     const scalars = scalarHooks(schema);
+    const binding = bindScalarRoot(scalarRoot, args.fieldResolver, abortSignal !== undefined);
     return {
       adapter,
       request: {
         schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
         root: rootValue, context: adapter, variables: variableValues ?? undefined,
         scalars: scalars.size ? scalars : undefined,
-        plainResolvers: bindScalarRoot(scalarRoot, args.fieldResolver),
+        signal: abortSignal,
+        plainResolvers: abortSignal ? undefined : binding?.plainResolvers,
+        resolvers: abortSignal ? binding?.resolvers : undefined,
+        [compactResolverView]: abortSignal !== undefined && binding !== undefined,
         [defaultMethod]: adaptMethod,
       } as ExecutionRequest<ExecutionAdapter>,
     };
@@ -663,6 +729,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       root: rootValue, context: adapter, variables: variableValues ?? undefined,
       scalars: scalars.size ? scalars : undefined, signal: abortSignal,
       resolvers, subscribeResolvers, abstractResolvers,
+      [compactResolverView]: resolvers !== undefined,
       validate: false,
       [defaultMethod]: adaptMethod,
     } as ExecutionRequest<ExecutionAdapter>,

@@ -390,7 +390,7 @@ also calls finish and path reset as shared methods.
 
 #### Resolver info with data properties
 
-Use one constructor for resolver info on root and nested fields,
+The earlier implementation used one constructor for resolver info on root and nested fields,
 including object results, merged selections, and fields with arguments
 and variables. Give each invocation a fresh field-node array and its own
 stable response position. Reuse the public operation, request fragment map and
@@ -400,6 +400,27 @@ and coerced maps on the first read of either map, so unused metadata
 does not reread host variables or adapt their values. Keep argument
 conversion and native signal ownership at the dispatch boundary.
 Correctness decides the lifetime of each value.
+
+#### Lazy resolver info
+
+For parser-owned documents with concrete unambiguous paths in ordinary
+execution, each resolver invocation gets its own info object with a
+shared accessor prototype. Property reads retain their GraphQL.js
+values and identity guarantees. Own-key enumeration and object spread
+omit inherited getters. Editable documents, the nonconcrete routing
+path, and staged execution keep the original eager metadata shape.
+The argument map remains fresh and writable, with the original
+source, context and argument order.
+
+The prototype builds a path or field-node array on its first read and
+keeps it for that invocation. Paths keep shared linked ancestors within
+the request, even when a descendant reads its path before an ancestor
+does. The request allocates its path index on first use. Operation,
+fragments and variable metadata are shared within that request.
+Signal and async helper functions can be detached from the info object.
+The native view behind shim dispatch keeps the position and plan
+without allocating path or signal closures. Cancellation still belongs
+to the native engine. Native resolvers retain their existing views.
 
 #### Resolver-info cost after the POC review
 
@@ -473,10 +494,11 @@ operations sampled.
 
 #### Isolated scalar root dispatch
 
-For a parser-owned query with one unconditional scalar root field,
-no variable or argument definitions, and no request abort signal,
-the shim binds the selected hook to the existing native plain-resolver
-entry. The plan supplies the known public operation and field view.
+For a parser-owned query with one unconditional scalar root field and
+no variable or argument definitions, the shim binds the selected hook
+at the scalar entry. Without a request signal it uses the existing
+native plain-resolver entry. The plan supplies the known public
+operation and field view.
 The shared info constructor receives a fresh response path, field-node
 array, fragment map and empty variable metadata maps. Core execution
 still owns completion, error mapping and
@@ -485,8 +507,12 @@ resolver at entry so a replacement between requests takes effect.
 
 With a single scalar position and no request signal, the resolver's
 signal has no sibling, descendant or external cancellation source.
-Create it on first use and retain it for that invocation. Requests
-with an external signal use the existing position-bound metadata path.
+Create it on first use and retain it for that invocation. The signalled
+scalar entry forwards the request signal and uses a compact native
+field position behind the lazy info prototype. A pending resolver sees
+the cancellation, including a first read of its signal after the
+request has aborted. A signal a resolver retained from successfully
+completed work remains live if the external controller aborts later.
 Default source methods still receive ordinary shim metadata and their
 original receiver. Preserve request-local async helpers, context and
 error paths. Correctness decides eligibility. Performance decides to
