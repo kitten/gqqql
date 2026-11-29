@@ -22,7 +22,7 @@ const singleSignal = {
 };
 
 const defineGetter = (Object.prototype as {
-  __defineGetter__?: (this: object, name: string, getter: (this: ResolverField) => AbortSignal) => void;
+  __defineGetter__?: (this: unknown, name: string, getter: (this: ResolverField) => AbortSignal) => void;
 }).__defineGetter__;
 const installSingleSignal: (view: ResolverField, name: string, getter: typeof singleSignal.get) => void =
   typeof defineGetter === 'function'
