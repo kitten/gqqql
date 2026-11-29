@@ -337,8 +337,9 @@ spec-compliant when every row passes. SHOULD-level checks pass too unless an
 LLP records why not. One such record exists: errors outside the parser have
 no `locations` (Q38, LLP 0000), which affects graphql-tla's execution checks
 `errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
-keeps `--strict` and allows exactly those two check ids; any other SHOULD
-failure fails the gate (decided 2026-11-27, Q40; LLP 0012). Spec
+keeps `--strict` and waives only `errorLocationsPresent` (Q40; LLP 0012).
+It accepts an untested accuracy check while there are no applicable
+locations. A reported accuracy failure fails the gate. Spec
 examples are compared without `locations` on non-parser errors.
 The default test run uses only committed fixtures. The published examples
 require the hash-checked local fixture, generated as described in the
@@ -354,7 +355,7 @@ milestone verification.
 | §3.5, §3.9–§3.12, §6.1.2, §6.4.1 | Input coercion | Kit `coerce` zero failures |
 | §4 Introspection | Introspection result for any schema | Kit `introspect` zero failures |
 | §5 Validation | Every rule, no over-strictness | Kit `validate` zero failures except vectors marked `unspecified`, each with a recorded reading |
-| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures outside `errorLocationsPresent` and `errorLocationsAccurate` (Q40 waiver for Q38); breadth model refines `GraphQLResponse.tla` |
+| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures outside `errorLocationsPresent` (Q40 waiver for Q38); breadth model refines `GraphQLResponse.tla` |
 | §6.2.2, §6.3.4 | Serial mutations | Kit `RootFieldsAreSerial` |
 | §6.2.3 Subscription | Source and response streams, unsubscribe | Kit subscription scenarios; gqqql overlapping-event model |
 | §6.4.4, §7.1.4–§7.1.6 | Error placement and propagation | Kit execution checks |

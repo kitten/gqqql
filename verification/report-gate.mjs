@@ -12,7 +12,7 @@ const negativeControls = {
   parse: 10, coordinate: 12, schema: 1015, introspect: 353,
   validate: 15, coerce: 38540, execution: 88,
 };
-const allowedFailures = new Set(['errorLocationsPresent', 'errorLocationsAccurate']);
+const allowedFailures = new Set(['errorLocationsPresent']);
 const fragmentLocationWarning = 'with fragment arguments, errorLocationsPresent: execution errors raised at a field have no locations';
 const untested = {
   schema: ['directiveLocationsDefined', 'schemaExtensionDefined'],

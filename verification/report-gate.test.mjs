@@ -43,13 +43,21 @@ it.each(['crashed', 'malformed'])('rejects an unspecified validation answer reco
   expect(acceptsKitReport('validate', 0, report)).toBe(false);
 });
 
-it('retains only the two execution location waivers', () => {
+it('waives omitted execution locations and rejects inaccurate ones', () => {
   const report = readReport('execution');
+  expect(acceptsKitReport('execution', 1, report)).toBe(true);
   expect(acceptsKitReport('execution', 2, report)).toBe(false);
   const waived = report.checks.find(check => check.id === 'errorLocationsPresent');
   waived.level = 'MUST';
   expect(acceptsKitReport('execution', 1, report)).toBe(false);
   waived.level = 'SHOULD';
+  const accuracy = report.checks.find(check => check.id === 'errorLocationsAccurate');
+  expect(accuracy.status).toBe('untested');
+  const inaccurate = structuredClone(report);
+  Object.assign(inaccurate.checks.find(check => check.id === accuracy.id),
+    { status: 'fail', cases: 1, failing: 1 });
+  inaccurate.findings.find(finding => finding.checks.includes(waived.id)).checks.push(accuracy.id);
+  expect(acceptsKitReport('execution', 1, inaccurate)).toBe(false);
   const other = report.checks.find(check => check.id === 'errorEntries');
   other.status = 'fail';
   other.failing = 1;

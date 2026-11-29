@@ -1638,7 +1638,7 @@ interpreter remains the execution path.
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
-zero failures after the two location-check waivers in LLP 0004. The kit's
+zero failures after the location-presence waiver in LLP 0004. The kit's
 propagation-off fixture requires an experimental capability that the
 non-incremental executor leaves off. The pinned kit reports serial mutation
 evidence under `calledSerially` using stamped traces (the execution
