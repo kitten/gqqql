@@ -2325,6 +2325,38 @@ The all-off pipeline lost throughput in the mixed sweep
 repeat. The flat loss repeats, and the packed wide tail does
 not hold in both orders. Reject and fully remove the trial.
 
+#### Captured-key repeat
+
+Repeat the original ABBA matrix with a freshly timed baseline
+and [source-only, key-capturing accessors](0009-execution.guide.md#bind-the-exact-property-key-once).
+The harness and timing windows are the same as the first
+comparison. Packed response bytes and artifact identity are
+checked again. The p99 units are unchanged.
+
+| Workload | Baseline → captured median rate (observed ranges) | Rate by pair, baseline → captured | p99 by pair, baseline → captured |
+|---|---|---|---|
+| Mixed native wide | 14,320 (13,549–14,646) → 14,131 (13,844–14,427) | 14,242 → 13,949 / 14,555 → 14,386 | 167.6 → 116.5 / 121.4 → 127.2 |
+| Mixed native wide with variables | 14,333 (13,826–14,696) → 14,010 (12,944–14,494) | 14,555 → 14,366 / 13,893 → 13,855 | 118.2 → 109.2 / 121.1 → 124.1 |
+| Mixed shim wide | 16,021 (15,602–16,384) → 16,150 (15,472–16,295) | 15,823 → 16,250 / 16,211 → 16,050 | 813.8 → 818.0 / 811.1 → 846.0 |
+| Mixed shim wide with variables | 15,928 (14,399–16,079) → 15,977 (13,848–16,103) | 15,968 → 16,050 / 15,889 → 15,217 | 829.1 → 816.3 / 848.8 → 893.0 |
+| Native warm 50,000 default properties | 215 (214–219) → 210 (205–217) | 216 → 215 / 215 → 208 | 9,149 → 9,621 / 9,638 → 9,222 |
+| Native cold 8,192-field pipeline | 152 (148–154) → 155 (153–157) | 151 → 153 / 152 → 157 | 8,392 → 8,173 / 8,115 → 8,364 |
+| Isolated shim wide | 19,419 (18,874–19,878) → 19,779 (19,595–20,108) | 19,766 → 19,831 / 19,073 → 19,728 | 117.6 → 134.5 / 136.9 → 116.5 |
+| Isolated shim wide with variables | 19,176 (18,721–19,704) → 19,524 (18,541–19,598) | 18,722 → 19,443 / 19,480 → 19,548 | 202.5 → 199.0 / 211.0 → 191.9 |
+| Packed shim wide | 7,925 (7,914–7,937) → 8,053 (7,991–8,115) | 7,914 → 7,991 / 7,937 → 8,115 | 14 → 15 / 13 → 8 |
+| Packed shim wide with variables | 7,719 (7,713–7,725) → 7,733 (7,730–7,737) | 7,725 → 7,737 / 7,713 → 7,730 | 16 → 16 / 16 → 16 |
+
+The isolated shim with common JSON gained 1.6% and 1.2%
+on wide, with p99 170.6 → 190.0 and 199.5 → 185.8 µs.
+With variables, its JSON rates moved 10,811 → 11,091 and
+11,134 → 11,042, and p99 moved 247.3 → 240.7 and
+264.0 → 248.9 µs. The all-off cold pipeline medians were
+18,752 → 18,897 ops/s. The cold 8,192-field reference also
+rose from 54 to 55 ops/s, with overlapping ranges. Capturing
+the property name is enough to split the load feedback, but
+the captured-key version also loses on the property-only list
+and brings no repeatable mixed native wide gain. Reject it.
+
 ### Compact breadth list diagnosis
 
 Rebuild the original trial on a local branch against `b543a1b`.

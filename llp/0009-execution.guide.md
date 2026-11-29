@@ -2028,6 +2028,35 @@ pairs. Packed wide p99 moved 10 → 14 ms and 8 → 8 ms. Performance
 decides the rejection. Remove the accessor bindings, table and
 dispatch changes together. Keep the existing breadth property reads.
 
+### Bind the exact property key once
+
+The follow-up gives each permanent slot its own factory literal
+and captures the admitted property name in the returned closure.
+The column passes only the source. Aliases refer to the same
+property name, and a name beyond slot capacity retains the
+ordinary bracket read. A bounded name table supplies the reader
+at column admission. The ordinary root does no registration.
+
+The key capture produces the same source-load IC states on wide
+as the fixed slots above. The five sites each read one property
+name, and the two shared names still see two receiver maps.
+TurboFan again logs inlining in the ID, Int and Boolean loops,
+with neither bound reader inlined into the shared String loop.
+The one-argument call bytecode in that loop uses feedback slot 20.
+V8 prints the slot as `Call GENERIC` with its megamorphic sentinel,
+while the corresponding Int call slot is monomorphic.
+Capturing the name solves feedback sharing at the property load
+without removing the shared caller's two targets.
+
+The [matched repeat](0013-benchmark-harness.guide.md#captured-key-repeat)
+does not establish a keep. The 50,000-row list loses throughput
+in both pairs and native wide also moves down. The change
+remains a proof that a bounded handwritten key capture can
+split the load feedback. No accessor code or fallback hook ships.
+Ordered results and proxy reads also match past capacity in
+a 24-name aliased document, including a thrown getter beyond
+the admitted slots.
+
 ## Current wide interpreter floor
 
 At runtime revision `fdf5a20` the matched native interpreter is
