@@ -117,6 +117,19 @@ and named lookup omit unreferenced built-in scalars. Reconstruction from
 introspection carries fields, roots, wrapped types, defaults, and the
 built-in metadata the response exposes.
 
+The [seeded introspection suite](../bench/differential/introspection.test.ts)
+executes the full introspection query with deprecated entries included and
+excluded. Spec §4 makes built-in descriptions optional, and its stable
+ordering guidance follows source declarations. The comparison ignores the
+reference's built-in description prose and synthetic ordering of top-level
+types, built-in directives and interface implementations. It preserves
+declared field, argument, enum, input field, union member and interface
+order. Default literals are compared as GraphQL values. GraphQL.js 17.1
+exposes `FRAGMENT_VARIABLE_DEFINITION` in the default `__DirectiveLocation`
+enum. The comparison removes that one stock-only member as it is absent
+from Spec §4.2.6 and the pinned fragment-arguments proposal uses
+`VARIABLE_DEFINITION` (LLP 0017).
+
 A missing coordinate leaf returns null. A missing container or a container of
 the wrong kind produces a resolution error. This follows the assertions in
 Spec §2.14. The schema pointer retains its stack across unsuccessful field
