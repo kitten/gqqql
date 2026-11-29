@@ -469,6 +469,83 @@ Catalog is still around 3% behind in this session. The selection,
 spread, argument and name trials above did not show a stable gain
 that closes it without affecting another input.
 
+### Module-local cursor and shared empty lists
+
+The synchronous executable and SDL readers share one lexer cursor
+with no callbacks. Grouping the input string, offset and lookahead
+in one fixed-shape module-local record was tested against the
+three separate mutable bindings. The record is allocated once,
+and both layouts clear the input when a parse ends. There is no
+extra branch for a feature profile.
+
+The empty-list control substitutes fresh array literals at all 17
+executable grammar uses of `EMPTY`, including the proposal reader.
+Both arms call the same direct entry point. Serialized ASTs and
+syntax records match. The fresh arrays intentionally change freezing
+and identity for the allocation control. The shipped arrays remain
+shared and frozen, as specified in [LLP 0003](0003-package-architecture.explainer.md#ast-shape).
+The host, profiler and ABBA setup are in
+[LLP 0005](0005-performance-and-benchmarks.explainer.md#non-kernel-transfer-follow-up).
+
+| Empty-list control | Shared ops/s (range) | Fresh ops/s (range) |
+|---|---:|---:|
+| Introspection | 151,128 (146,026–152,942) | 132,597 (126,029–133,283) |
+| Order dashboard | 64,123 (58,557–67,495) | 59,196 (54,655–59,996) |
+| Many small operations | 109,906 (97,944–110,619) | 110,195 (109,827–111,607) |
+| Fragment fan-out 1,024 | 1,977 (1,917–2,011) | 1,786 (1,679–1,803) |
+| Catalog 768×1 | 3,546 (3,482–3,615) | 3,480 (3,454–3,522) |
+| Wide 8,192 | 1,064 (1,049–1,070) | 1,048 (1,034–1,061) |
+
+Keep shared empties. The fresh arrays increase sampled allocation
+from 8,594 to 9,867 bytes/op on kitchen sink, from 35,431 to 41,591
+on many small operations, and from 403,857 to 504,141 on catalog.
+Wide allocation rises from 1,290,974 to 1,813,210 bytes/op. The
+introspection p50/p75/p99 are 4.92/5.00/8.21 versus 5.00/5.08/8.98 μs
+over 288,362 and 252,685 samples. GC accounts for 17.3% and 17.4% of
+wide profiler CPU time. Performance confirms the shared allocation
+decision and correctness preserves frozen identity.
+
+The initial mixed-phase cursor screen improved catalog from
+3,516 to 3,754 ops/s and many small operations from 107,947 to
+114,076. Introspection was mixed at 151,508 to 149,448. The
+follow-up isolated the primary and scaled phases with three
+380 ms laps per process.
+
+| Cursor repeat | Separate bindings ops/s (range) | One record ops/s (range) |
+|---|---:|---:|
+| Kitchen sink | 313,924 (313,477–314,984) | 326,896 (325,922–329,512) |
+| Introspection | 264,952 (238,084–266,892) | 274,163 (270,441–277,219) |
+| Order dashboard | 108,689 (103,062–110,008) | 113,191 (107,681–114,551) |
+| Many small operations | 131,631 (129,315–134,181) | 141,504 (139,575–142,975) |
+| Catalog 768×1 | 4,144 (4,060–4,205) | 4,188 (3,830–4,260) |
+| Wide 8,192 | 1,216 (1,201–1,223) | 1,242 (1,111–1,260) |
+| Fragment fan-out 1,024 | 2,748 (2,705–2,777) | 2,750 (2,721–2,759) |
+| Deep narrow 216 | 30,110 (29,196–30,478) | 30,358 (29,165–30,639) |
+
+In the follow-up, kitchen sink and many small operations gained in
+both process orders, with disjoint ranges and graphql.web controls
+within 0.7% by median. Many small operations p50/p75/p99 fell from
+7.27/7.38/10.06 to 6.79/6.90/9.40 μs over 300,429 and 322,487
+samples. Sampled allocation was 35,347 to 35,296 bytes/op. On the
+wide profile GC CPU share was 16.7% and 17.2% and sampled allocation
+was 1,291,033 and 1,288,336 bytes/op.
+
+Feature-profile controls overlap for the one-row and 250-row pipelines
+in the all-off and all-on settings. The fragment-binding pipeline
+measured 15,462 (15,278–15,717) before and 15,199 (14,804–15,627) after.
+To isolate cost when fragment arguments are off, a separate build
+removes the proposal reader and its retry dispatch while retaining
+the same cursor and ordinary entry. In three 310 ms laps per ABBA
+process, ordinary catalog measured 3,722 (3,709–3,764) with both
+readers compiled and 3,723 (3,648–3,752) stripped. Wide measured
+1,099 (1,071–1,108) and 1,095 (1,055–1,108) respectively.
+Introspection, many small operations, and fan-out ranges also overlap.
+
+Keep the record. It makes the same synchronous cursor writes on
+every grammar, and correct syntax offsets, Unicode failures and
+fragment retries are preserved. Performance decides based on the
+repeatable primary gains and overlapping profile ranges.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through

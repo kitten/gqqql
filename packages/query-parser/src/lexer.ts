@@ -2,9 +2,7 @@
 import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
 import { syntaxError } from '@gqqql/errors';
 
-let source = '';
-let offset = 0;
-let lookahead = 0;
+const state = { source: '', offset: 0, lookahead: 0 };
 
 const surrogateCodeUnit = /[\uD800-\uDFFF]/;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
@@ -16,29 +14,29 @@ export function start(input: string): void {
     const invalid = input.search(loneSurrogate);
     if (invalid !== -1) throw syntaxError(input, invalid, 'Invalid Unicode source character.');
   }
-  source = input;
-  offset = 0;
+  state.source = input;
+  state.offset = 0;
 }
 
 export function finish(): void {
-  source = '';
-  offset = 0;
+  state.source = '';
+  state.offset = 0;
 }
 
 export function position(): number {
-  return offset;
+  return state.offset;
 }
 
-export function fail(expected: string, at = offset): never {
-  throw syntaxError(source, at, 'Expected ' + expected + '.');
+export function fail(expected: string, at = state.offset): never {
+  throw syntaxError(state.source, at, 'Expected ' + expected + '.');
 }
 
 export function atEnd(): boolean {
-  return offset === source.length;
+  return state.offset === state.source.length;
 }
 
 export function peek(): number {
-  return lookahead;
+  return state.lookahead;
 }
 
 export function isNameStart(code: number): boolean {
@@ -51,7 +49,7 @@ function isDigit(code: number): boolean {
 }
 
 export function skipIgnored(): void {
-  afterIgnored(offset, source.charCodeAt(offset) | 0);
+  afterIgnored(state.offset, state.source.charCodeAt(state.offset) | 0);
 }
 
 function afterIgnored(cursor: number, code: number): void {
@@ -65,43 +63,43 @@ function afterIgnored(cursor: number, code: number): void {
         break;
       case 10:
       case 13:
-        code = source.charCodeAt(++cursor) | 0;
-        if (code === 32) code = source.charCodeAt(++cursor) | 0;
-        if (code === 32) code = source.charCodeAt(++cursor) | 0;
+        code = state.source.charCodeAt(++cursor) | 0;
+        if (code === 32) code = state.source.charCodeAt(++cursor) | 0;
+        if (code === 32) code = state.source.charCodeAt(++cursor) | 0;
         if (code === 32) {
           indentation.lastIndex = cursor;
-          indentation.test(source);
+          indentation.test(state.source);
           cursor = indentation.lastIndex;
-          code = source.charCodeAt(cursor) | 0;
+          code = state.source.charCodeAt(cursor) | 0;
         }
         continue;
       case 35:
         do {
           cursor++;
-          const next = source.charCodeAt(cursor);
+          const next = state.source.charCodeAt(cursor);
           if (next === 10 || next === 13) break;
-        } while (cursor < source.length);
+        } while (cursor < state.source.length);
         break;
       default:
-        offset = cursor;
-        lookahead = code;
+        state.offset = cursor;
+        state.lookahead = code;
         return;
     }
-    code = source.charCodeAt(cursor) | 0;
+    code = state.source.charCodeAt(cursor) | 0;
   }
 }
 
 function readName(ignored: boolean): string {
-  const start = offset;
+  const start = state.offset;
   let cursor = start;
-  let code = source.charCodeAt(cursor) | 0;
+  let code = state.source.charCodeAt(cursor) | 0;
   if (!isNameStart(code)) fail('a name');
   do {
-    code = source.charCodeAt(++cursor) | 0;
+    code = state.source.charCodeAt(++cursor) | 0;
   } while (isNameStart(code) || isDigit(code));
   if (ignored) afterIgnored(cursor, code);
-  else offset = cursor;
-  return source.slice(start, cursor);
+  else state.offset = cursor;
+  return state.source.slice(start, cursor);
 }
 
 export function rawName(): string {
@@ -113,29 +111,29 @@ export function name(): string {
 }
 
 export function eatKeyword(keyword: string): boolean {
-  if (!source.startsWith(keyword, offset)) return false;
-  const end = offset + keyword.length;
-  const code = source.charCodeAt(end) | 0;
+  if (!state.source.startsWith(keyword, state.offset)) return false;
+  const end = state.offset + keyword.length;
+  const code = state.source.charCodeAt(end) | 0;
   if (isNameStart(code) || isDigit(code)) return false;
   afterIgnored(end, code);
   return true;
 }
 
 export function take(code: number): boolean {
-  if (source.charCodeAt(offset) !== code) return false;
-  offset++;
+  if (state.source.charCodeAt(state.offset) !== code) return false;
+  state.offset++;
   return true;
 }
 
 export function eat(code: number): boolean {
-  if (lookahead !== code) return false;
-  offset++;
+  if (state.lookahead !== code) return false;
+  state.offset++;
   skipIgnored();
   return true;
 }
 
 export function consumePunctuator(): void {
-  offset++;
+  state.offset++;
   skipIgnored();
 }
 
@@ -148,45 +146,45 @@ export function expectRaw(code: number): void {
 }
 
 export function spread(): void {
-  if (!source.startsWith('...', offset)) fail('"..."');
-  offset += 3;
+  if (!state.source.startsWith('...', state.offset)) fail('"..."');
+  state.offset += 3;
   skipIgnored();
 }
 
 function match(pattern: RegExp): string | undefined {
-  pattern.lastIndex = offset;
-  if (!pattern.test(source)) return undefined;
-  return source.slice(offset, (offset = pattern.lastIndex));
+  pattern.lastIndex = state.offset;
+  if (!pattern.test(state.source)) return undefined;
+  return state.source.slice(state.offset, (state.offset = pattern.lastIndex));
 }
 
 export function numericValue(): LeafValue {
-  const start = offset;
+  const start = state.offset;
   let cursor = start;
-  let code = source.charCodeAt(cursor);
-  if (code === 45) code = source.charCodeAt(++cursor);
+  let code = state.source.charCodeAt(cursor);
+  if (code === 45) code = state.source.charCodeAt(++cursor);
   if (!isDigit(code)) fail('a complete numeric literal', start);
-  if (code === 48) code = source.charCodeAt(++cursor);
-  else do { code = source.charCodeAt(++cursor); } while (isDigit(code));
+  if (code === 48) code = state.source.charCodeAt(++cursor);
+  else do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));
 
   let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
   if (code === 46) {
     kind = Kind.Float;
-    code = source.charCodeAt(++cursor);
+    code = state.source.charCodeAt(++cursor);
     if (!isDigit(code)) fail('a complete numeric literal', start);
-    do { code = source.charCodeAt(++cursor); } while (isDigit(code));
+    do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));
   }
   if (code === 69 || code === 101) {
     kind = Kind.Float;
-    code = source.charCodeAt(++cursor);
-    if (code === 43 || code === 45) code = source.charCodeAt(++cursor);
+    code = state.source.charCodeAt(++cursor);
+    if (code === 43 || code === 45) code = state.source.charCodeAt(++cursor);
     if (!isDigit(code)) fail('a complete numeric literal', start);
-    do { code = source.charCodeAt(++cursor); } while (isDigit(code));
+    do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));
   }
   if (code === 46 || isDigit(code) || isNameStart(code)) {
     fail('a complete numeric literal', start);
   }
   afterIgnored(cursor, code | 0);
-  return { kind, value: source.slice(start, cursor) };
+  return { kind, value: state.source.slice(start, cursor) };
 }
 
 function hexDigit(code: number): number {
@@ -198,30 +196,30 @@ function hexDigit(code: number): number {
 
 function unicodeEscape(start: number): string {
   if (take(123)) {
-    let cursor = offset;
-    let char = source.charCodeAt(cursor) | 0;
+    let cursor = state.offset;
+    let char = state.source.charCodeAt(cursor) | 0;
     let digit = hexDigit(char);
     if (digit < 0) fail('a braced Unicode escape', start);
     let code = 0;
     do {
       code = code * 16 + digit;
-      char = source.charCodeAt(++cursor) | 0;
+      char = state.source.charCodeAt(++cursor) | 0;
       digit = hexDigit(char);
     } while (digit >= 0);
     if (char !== 125) fail('a braced Unicode escape', start);
     if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
       fail('a Unicode scalar value', start);
     }
-    offset = cursor + 1;
+    state.offset = cursor + 1;
     return String.fromCodePoint(code);
   }
 
   const code = hexCode();
   if (code === -1) fail('four hexadecimal digits', start);
   if (code < 0xd800 || code > 0xdfff) return String.fromCharCode(code);
-  if (code >= 0xdc00 || !source.startsWith('\\u', offset)) fail('a Unicode scalar value', start);
+  if (code >= 0xdc00 || !state.source.startsWith('\\u', state.offset)) fail('a Unicode scalar value', start);
 
-  offset += 2;
+  state.offset += 2;
   const low = hexCode();
   if (low < 0xdc00 || low > 0xdfff) fail('an escaped low surrogate', start);
   return String.fromCharCode(code, low);
@@ -230,17 +228,17 @@ function unicodeEscape(start: number): string {
 function hexCode(): number {
   let value = 0;
   for (let count = 0; count < 4; count++) {
-    const digit = hexDigit(source.charCodeAt(offset + count) | 0);
+    const digit = hexDigit(state.source.charCodeAt(state.offset + count) | 0);
     if (digit < 0) return -1;
     value = value * 16 + digit;
   }
-  offset += 4;
+  state.offset += 4;
   return value;
 }
 
 function readEscape(): string {
-  const start = offset - 1;
-  const code = source.charCodeAt(offset++);
+  const start = state.offset - 1;
+  const code = state.source.charCodeAt(state.offset++);
   switch (code) {
     case 34: return '"';
     case 47: return '/';
@@ -289,25 +287,25 @@ function blockStringValue(raw: string): string {
 
 function blockString(): string {
   let value = '';
-  let start = offset;
+  let start = state.offset;
   for (;;) {
-    const delimiter = source.indexOf('"""', start);
+    const delimiter = state.source.indexOf('"""', start);
     if (delimiter === -1) {
-      offset = source.length;
+      state.offset = state.source.length;
       return fail('the closing delimiter of a block string');
     }
-    if (delimiter === start || source.charCodeAt(delimiter - 1) !== 92) {
-      offset = delimiter + 3;
-      return blockStringValue(value + source.slice(start, delimiter));
+    if (delimiter === start || state.source.charCodeAt(delimiter - 1) !== 92) {
+      state.offset = delimiter + 3;
+      return blockStringValue(value + state.source.slice(start, delimiter));
     }
-    value += source.slice(start, delimiter - 1) + '"""';
+    value += state.source.slice(start, delimiter - 1) + '"""';
     start = delimiter + 3;
   }
 }
 
 export function stringValue(): StringValue {
-  const block = source.startsWith('"""', offset);
-  offset += block ? 3 : 1;
+  const block = state.source.startsWith('"""', state.offset);
+  state.offset += block ? 3 : 1;
   const value = block ? blockString() : quotedString();
   skipIgnored();
   return { kind: Kind.String, value, block };
