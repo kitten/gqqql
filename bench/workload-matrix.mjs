@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
 export async function* workloads(phase) {
+  if (phase === 'execution-locations') {
+    const { locationCases } = await import('./execution-location-workloads.mjs');
+    yield* locationCases();
+  }
   if (phase === 'resolver-view') {
     const { resolverViewCases } = await import('./resolver-view-workloads.mjs');
     for (const fixture of resolverViewCases()) yield { phase, ...fixture };

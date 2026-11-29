@@ -34,6 +34,71 @@ Response serialization uses the runtime's JSON encoder. The
 [plan-ordered JSON trials](../docs/support/core-shape-trials.md#plan-ordered-json)
 lost throughput on wide HTTP results.
 
+### Lazy field-error location trial
+
+Spec §7.1.6 recommends locations when an error can be associated with a
+specific point in the document. The prototype retained source text with
+one weak association per parsed document. The first error replayed the
+source against the original selection tree and replaced the source entry
+with a location index by node identity. Merged selections kept distinct
+field starts, aliases used the alias start, and list items used the field
+that produced them. Fragment argument coercion used the spread start.
+Native and shim execution used the same index. The AST stayed position-free
+and successful field dispatch did no location work.
+
+The full prototype passed the pinned strict execution kit. Location shape,
+presence and accuracy each passed all 28,180 applicable cases. The 6,312
+fragment-argument cases also passed, with the spread's error located at
+its actual origin. A focused native and shim test checked merged aliases
+in a query and fragment across CRLF boundaries.
+
+The [execution fixture driver](../bench/execution-location-workloads.mjs)
+reuses the flat and deep execution workloads. Its failure cases make list
+elements nullable and fail the label getter on every other row. Node
+22.23.5 on Apple M3 Ultra ran the built baseline (`4370e09`) and prototype
+in serial baseline/prototype/prototype/baseline order with three 240 ms
+laps per process. Values are median operations per second. A fresh case
+includes parsing a new document and building its execution plan. This
+first run used field locations only. The second run also located spread
+failures, with the same document registration and successful dispatch.
+
+| Execution fixture | Native baseline → prototype | Shim baseline → prototype |
+|---|---:|---:|
+| Flat 1, warm success | 1,167,178 → 1,214,838 | 1,069,773 → 1,080,827 |
+| Flat 1, fresh success | 257,848 → 273,938 | 172,913 → 172,491 |
+| Flat 1,000, warm success | 8,415 → 8,872 | 8,186 → 9,027 |
+| Flat 1,000, fresh success | 8,515 → 8,704 | 8,282 → 8,572 |
+| Deep 18, warm success | 99,826 → 106,167 | 90,583 → 104,573 |
+| Deep 18, fresh success | 37,814 → 41,439 | 31,007 → 33,314 |
+| Flat 1, warm failure | 776,105 → 754,688 (−2.8%) | 133,425 → 125,222 (−6.1%) |
+| Flat 1, fresh failure | 263,350 → 226,643 (−13.9%) | 82,651 → 72,593 (−12.2%) |
+| Flat 1,000, warm failure | 3,470 → 3,038 (−12.4%) | 326 → 316 (−3.2%) |
+
+The first order showed a slower opening baseline arm across several
+success fixtures. A second success-only run reversed the process order,
+used three 360 ms laps per arm, and included the existing parser fixtures.
+Parentheses show the minimum and maximum of the six laps per revision.
+
+| Success control | Baseline ops/s | Prototype ops/s | Median change |
+|---|---:|---:|---:|
+| Flat 1 warm, native | 1,234,615 (1,193,341–1,248,848) | 1,199,114 (1,100,481–1,240,497) | −2.9% |
+| Flat 1 warm, shim | 1,092,269 (1,076,013–1,109,695) | 1,068,172 (952,231–1,100,117) | −2.2% |
+| Flat 1 fresh, native | 269,165 (214,938–271,138) | 268,090 (207,935–273,078) | −0.4% |
+| Flat 1 fresh, shim | 192,820 (187,408–196,142) | 174,656 (161,455–190,399) | −9.4% |
+| Deep 18 fresh, native | 37,876 (37,400–39,378) | 38,413 (36,436–40,593) | +1.4% |
+| Deep 18 fresh, shim | 33,790 (32,937–34,143) | 33,170 (30,874–33,924) | −1.8% |
+| Kitchen-sink parse | 223,235 (215,457–225,911) | 213,583 (197,952–213,991) | −4.3% |
+| Introspection parse | 173,744 (169,193–178,388) | 171,415 (164,741–177,703) | −1.3% |
+| Order-dashboard parse | 68,746 (67,131–69,930) | 66,723 (65,079–69,732) | −2.9% |
+| Many-small-operations parse | 70,987 (68,936–71,951) | 71,111 (68,558–72,328) | +0.2% |
+
+The kitchen-sink ranges separated, and both mirrored comparisons lost
+5% or more. Fresh flat 1 shim throughput fell in both mirrored comparisons
+(3.9% and 14.8%), although its lap ranges overlap. The result shows a cost
+on successful parsing even though location replay runs only on failure.
+Reject the prototype. Performance decides this SHOULD-level trade-off.
+Keep Q38 and the Q40 waiver. No gate check or capability changes.
+
 ## Field plans
 
 Planning is cached by schema, document and operation identity. Field plans
