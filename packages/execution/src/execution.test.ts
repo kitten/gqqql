@@ -254,6 +254,91 @@ it('completes primitive leaf properties in column order alongside deferred value
   expect(trace.at(-1)).toBe('coerce later');
 });
 
+it('preserves scalar property columns across coercion, methods and pending values', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row] }
+    type Row { id: ID!, name: String, score: Int, active: Boolean }
+  `));
+  const document = parse('{ rows { id __proto__: name score active } }');
+  const reads: string[] = [];
+  const rows = Array.from({ length: 8 }, (_, index) => ({
+    get id() {
+      reads.push('id:' + index);
+      if (index === 3) return '\udc00';
+      if (index === 1) return 1n;
+      return index;
+    },
+    get name() {
+      reads.push('name:' + index);
+      if (index === 4) return '\ud800';
+      if (index === 5) return function (this: unknown) {
+        expect(this).toBe(rows[5]);
+        reads.push('method:5');
+        return 'method 😀';
+      };
+      if (index === 6) return Promise.resolve('later');
+      return index === 7 ? null : 'name' + index;
+    },
+    get score() {
+      reads.push('score:' + index);
+      return index === 1 ? 2147483648 : index;
+    },
+    get active() {
+      reads.push('active:' + index);
+      return index === 2 ? 1 : true;
+    },
+  }));
+
+  expect(await execute({ schema, document, root: { rows } })).toEqual({
+    data: {
+      rows: [
+        { id: '0', ['__proto__']: 'name0', score: 0, active: true },
+        { id: '1', ['__proto__']: 'name1', score: null, active: true },
+        { id: '2', ['__proto__']: 'name2', score: 2, active: null },
+        null,
+        { id: '4', ['__proto__']: null, score: 4, active: true },
+        { id: '5', ['__proto__']: 'method 😀', score: 5, active: true },
+        { id: '6', ['__proto__']: 'later', score: 6, active: true },
+        { id: '7', ['__proto__']: null, score: 7, active: true },
+      ],
+    },
+    errors: [
+      { message: 'Expected a result value of type "ID".', path: ['rows', 3, 'id'], extensions: { coordinate: 'Row.id' } },
+      { message: 'Expected a result value of type "String".', path: ['rows', 4, '__proto__'], extensions: { coordinate: 'Row.name' } },
+      { message: 'Expected a result value of type "Int".', path: ['rows', 1, 'score'], extensions: { coordinate: 'Row.score' } },
+      { message: 'Expected a result value of type "Boolean".', path: ['rows', 2, 'active'], extensions: { coordinate: 'Row.active' } },
+    ],
+  });
+  const surviving = [0, 1, 2, 4, 5, 6, 7];
+  expect(reads).toEqual([
+    ...rows.map((_, index) => 'id:' + index),
+    'name:0', 'name:1', 'name:2', 'name:4', 'name:5', 'method:5', 'name:6', 'name:7',
+    ...surviving.map(index => 'score:' + index),
+    ...surviving.map(index => 'active:' + index),
+  ]);
+});
+
+it('stops scalar property reads when a required list item invalidates the list', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { rows: [Row!] ok: Boolean } type Row { score: Int! active: Boolean }'));
+  const reads: string[] = [];
+  const rows = Array.from({ length: 8 }, (_, index) => ({
+    get score() {
+      reads.push('score:' + index);
+      if (index === 2) throw Error('Unreadable score.');
+      return index;
+    },
+    get active() {
+      reads.push('active:' + index);
+      return true;
+    },
+  }));
+  expect(execute({ schema, document: parse('{ rows { score active } ok }'), root: { rows, ok: true } })).toEqual({
+    data: { rows: null, ok: true },
+    errors: [{ message: 'Unreadable score.', path: ['rows', 2, 'score'], extensions: { coordinate: 'Row.score' } }],
+  });
+  expect(reads).toEqual(['score:0', 'score:1', 'score:2']);
+});
+
 it('keeps a reused selection in separate batches at different response depths', () => {
   const item = (label: string) => ({ nested: { label } });
   const batches: string[][] = [];

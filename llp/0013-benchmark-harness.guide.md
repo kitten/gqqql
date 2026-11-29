@@ -966,6 +966,29 @@ metric. The matched driver gives 71.74 vs 29.51 µs on that metric.
 The old figure describes an older run. The within-session control
 attributes little of the change to the benchmark boundary.
 
+The [interpreter follow-up](0009-execution.guide.md#wide-interpreter-follow-up)
+records the selected build, the mirrored retest, and the remaining
+CPU and allocation shares.
+
+### Wide interpreter feature-guard control
+
+The selected build and a diagnostic build used the same all-off
+profile and warm documents. The benchmark omitted the unused OneOf
+argument type's directive from the schema. The diagnostic removed
+the root incremental-admission guards, the property-prefix delivery
+and signal guards, and the fragment-binding guard on the root entry.
+Both builds checked authored response bytes. Six 400 ms laps per arm
+in serial mirrored processes gave these median ops/s and ranges.
+
+| Workload | Selected | Guards removed |
+|---|---:|---:|
+| Hello | 9,078,531 (8,937,210–9,408,461) | 8,966,496 (8,866,135–9,394,104) |
+| Wide | 20,101 (19,326–20,368) | 20,291 (19,845–20,419) |
+| Wide with variables | 20,210 (18,997–20,339) | 20,037 (18,854–20,250) |
+
+The ranges overlap. The selected scalar instructions use the existing
+feature and cancellation boundary.
+
 ### Wide allocation and collection
 
 An instrumented warm native request hit 702 position constructors

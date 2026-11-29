@@ -1503,6 +1503,138 @@ over 4,014 and 3,585 samples respectively. All four feature-profile
 control ranges overlap and the cold fragment losses separated in both
 orders. Performance decides membership storage.
 
+## Wide interpreter follow-up
+
+The [matched baseline](0013-benchmark-harness.guide.md#matched-warm-wide-execution)
+measured 69.98 µs native and 27.58 µs compiled for the same wide result.
+The fixture resolves 600 child records, 101 lists and 1,500 scalar
+positions. The inspected graphql-jit output uses fixed names for eight
+below-root fields, two list mapping sites and seven non-null leaf call sites. It builds
+the entire result in-process. The native baseline profile attributed
+42.9% of sampled time to the primitive-property prefix, 29.9% to
+concrete array completion, 9.5% to per-object dispatch and 5.0% to
+leaf coercer lookup and invocation.
+
+### Scalar instruction and list storage trials
+
+Each trial used serial baseline/change/change/baseline processes
+with three 220–250 ms laps per process on Node 22.23.5 and Apple
+M3 Ultra. Values are native median ops/s. The aliased case selects
+the same values with a different response-key set, and the pipeline
+controls below cover other schemas and resolver arrangements.
+
+| Trial | Wide | Variables | Aliased |
+|---|---:|---:|---:|
+| String and ID output intrinsic alone | 14,058 → 15,109 | 14,050 → 15,080 | 14,204 → 15,216 |
+| Inline property access in one generic site | 14,189 → 13,992 | 14,114 → 13,987 | 14,289 → 14,103 |
+| Four scalar loops with existing coercion | 14,241 → 14,867 | 14,046 → 15,038 | 14,036 → 15,111 |
+| Four scalar loops with direct validation, UTF-16 scanner | 12,806 → 17,645 | 12,844 → 16,768 | 11,838 → 16,310 |
+| Direct validation in one loop, UTF-16 scanner | 14,309 → 15,931 | 14,278 → 15,800 | 14,262 → 15,893 |
+| Direct validation and intrinsic in one loop | 14,102 → 17,854 | 14,274 → 17,673 | 14,124 → 17,799 |
+| Four direct loops and intrinsic, compared with one direct loop and intrinsic | 17,732 → 20,165 | 17,674 → 20,110 | 17,700 → 20,125 |
+| Reuse the last group within an object list | 12,787 → 11,543 | 12,425 → 12,217 | 12,541 → 12,025 |
+| Share list metadata and materialize item positions lazily | 13,230 → 13,291 | 13,870 → 12,628 | 13,416 → 13,258 |
+
+The wide fixed-property load in the one-site baseline became
+megamorphic as names changed from `id` to `name`. With scalar
+splitting, the Int and Boolean loads remained monomorphic, ID saw
+two source maps, and the String load still became megamorphic when
+its key changed from `name` to `team`. The dynamic stores remained
+megamorphic, including at sites that used one response key. The
+one-site inline control shows why moving a load into the loop alone
+does not buy this gain. Direct validation also removes per-row
+coercer lookup and success records. The four-loop trial separates
+coercer call sites as well as property access sites. A sampled wide
+allocation probe moved from 225,905 to 165,562 bytes per operation
+with four direct loops before the string intrinsic.
+
+Retain the four handwritten loops for ID, String, Int and Boolean.
+The timing ranges are tighter in the final one-loop versus four-loop
+comparison than in the first direct trial.
+The retained loop split gains 13.7–13.8% in the same session with
+the string intrinsic and identical validators on both sides.
+Admission uses the existing signal-free, unstaged default-property
+prefix and requires no supplied scalar registry. It chooses one
+instruction per field before visiting rows. The generic loop retains
+registry and enum handling. Each instruction preserves observable
+property reads, error positions, immediate invalidation, and the
+exact row and value at a fallback. The regression checks method
+receivers, promises, invalid scalars, indexed errors and later
+fields suppressed by a required failure. Correctness decides the
+admission and observable order. Performance decides the separate
+instruction sites.
+
+String and ID output use the platform well-formed-string validator
+captured at module initialization. The existing UTF-16 scanner
+remains the fallback and serves input coercion. The test and
+built-package probe covered valid pairs, isolated high and low
+surrogates and integer ID conversion with the intrinsic present
+and absent. The input scanner call count stayed the same. This
+selection adds no runtime feature-profile switch.
+
+Reject both object-list trials. Group reuse had no repeatable win
+and the unchanged compiled wide control lost 7.5% in that pair.
+The compact representation reduced sampled allocation from 225,905
+to 199,851 bytes per operation. Its mirrored wide pairs moved
+in different directions, variables lost 9.0%, and the flat 50,000
+pipeline lost 2.6% (39.2 → 38.2 ops/s). The 24×512 pipeline gained
+1.5% (196.5 → 199.4), with overlapping ranges. Sharing position
+metadata behind a per-target lazy property does not justify
+shipping the extra representation. Keep the existing breadth
+queue and positions.
+
+### Selected build and remaining cost
+
+The isolated wide replay used six 320 ms laps per revision in mirrored
+processes and checked authored bytes. The table reports the median of
+each arm's lap p50s in µs. Native throughput rose 40.7% and shim
+throughput 33.9%. The unchanged compiled control varied across arms
+(27.02 → 30.00 µs). The selected native result is about 19–22 µs
+behind it using the observed control medians. Charging both engines
+for JSON leaves a similar gap. The wide variable case also improved
+in the independent and mixed sweeps.
+
+| Engine | Result, baseline → selected | JSON, baseline → selected |
+|---|---:|---:|
+| Native | 68.71 → 48.60 | 106.60 → 86.25 |
+| Shim | 69.29 → 49.13 | 107.17 → 87.85 |
+| GraphQL.js 17.1 | 196.12 → 195.90 | 281.77 → 282.75 |
+| graphql-jit | 27.02 → 30.00 | 63.60 → 66.90 |
+
+The broader sweep included all eight pipeline cases, 50,000 flat
+rows, the 24×512 tree, ordinary execution and feature profiles,
+incremental consumption and cancellation, subscriptions and the
+Fetch runner. Catalog 192×1 and nested defers fell in the mixed
+processes. A focused reversed-order replay with six 520 ms laps
+per revision did not reproduce those losses:
+
+| Control | Baseline ops/s | Selected ops/s |
+|---|---:|---:|
+| Catalog 192×1 | 1,194 (1,172–1,207) | 1,223 (1,205–1,229) |
+| Deep narrow 18 | 22,595 (21,725–22,833) | 22,244 (21,915–22,651) |
+| Consume nested defers | 101,958 (100,188–104,180) | 100,682 (96,803–103,325) |
+| Initial nested defer and cancel | 195,458 (191,721–201,025) | 197,025 (195,043–200,176) |
+| Cancel pending subscription pull | 236,106 (229,233–240,963) | 237,865 (233,204–241,739) |
+
+In a separate 850 ms profile, the selected native build sampled
+166,016 bytes per operation, compared with 225,709 at the matched
+baseline. The shim sampled 167,496. The shares below are
+time-weighted self samples on the selected native build.
+Multiplying by the isolated 48.60 µs p50 gives approximate
+budgets for further work. These budgets include the work that
+each engine must still perform.
+
+| Remaining native work | Share | Approximate budget | Next interpreter trial |
+|---|---:|---:|---|
+| Concrete array completion | 43.1% | 20.9 µs | Queue indexed runs of captured sources and output slots directly. Measure whether eliminating a record per ordinary item beats the rejected lazy-position getter. Preserve iterator reads and immediate failure handling. |
+| Four scalar loops, shared prefix and string validator | 38.7% | 18.8 µs | Isolate response stores from property loads with an ordered slot representation. Price conversion to the final response object and keep alias order and prototype-sensitive keys. The earlier fixed-key template and JSON stitch trials set the controls. |
+| Per-object dispatch, field positions, field dispatch and generic completion | 9.7% | 4.7 µs | Check whether a known concrete child list can share its field-position setup through the existing plan without replaying reads or changing cancellation and error paths. |
+
+The concrete-array bucket represents about the same 21 µs before
+and after the scalar work. Its larger share reflects a faster
+request. The selected build preserves breadth scheduling and the
+interpreter remains the execution path.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require

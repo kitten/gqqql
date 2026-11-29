@@ -100,6 +100,7 @@ function prepareOperation<Context>(
     return args.coerce(values);
   }
   const coercion: Coercion = {
+    canonicalPropertyLeaves: hooks === undefined,
     arguments: template.hasFragmentArguments
       ? field => coerceArguments(field, scopedVariables(operation, field, variables))
       : coerceArguments,
@@ -138,6 +139,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
   const coerce = compileLeafResultCoercion(leaf);
   const empty = { ok: true, value: EMPTY_VALUES } as const;
   const defaultCoercion: Coercion = {
+    canonicalPropertyLeaves: true,
     arguments: () => empty,
     leaf(_type, value) {
       const result = coerce.coerce(value);

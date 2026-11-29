@@ -7,6 +7,8 @@ import { scalarResult, type CoercionOptions } from './scalars';
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
 export { EMPTY_VALUES } from './result';
 export type { CoercionOptions, ScalarHooks } from './scalars';
+/** @internal */
+export { builtinPropertyResultCoercers } from './scalars';
 
 export interface InputCoercionPlan {
   coerceInput(value: unknown): CoercionResult;

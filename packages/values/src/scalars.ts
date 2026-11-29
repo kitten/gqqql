@@ -27,6 +27,11 @@ function isString(value: unknown): value is string {
   return true;
 }
 
+const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
+const isResultString = typeof isWellFormed === 'function'
+  ? (value: unknown): value is string => typeof value === 'string' && isWellFormed.call(value)
+  : isString;
+
 function integerID(value: unknown): string | undefined {
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'number' && Number.isInteger(value)) {
@@ -88,6 +93,40 @@ export function scalarInput(
   return failure(`Expected an input value of type "${name}".`);
 }
 
+function invalidResult(name: string): string {
+  return `Expected a result value of type "${name}".`;
+}
+
+function stringOrIntegerID(value: unknown): string | undefined {
+  return isResultString(value) ? value : integerID(value);
+}
+
+function canonicalIDResult(value: unknown): string {
+  const id = stringOrIntegerID(value);
+  if (id !== undefined) return id;
+  throw { message: invalidResult('ID') };
+}
+
+function canonicalStringResult(value: unknown): string {
+  if (isResultString(value)) return value;
+  throw { message: invalidResult('String') };
+}
+
+function canonicalIntResult(value: unknown): number {
+  if (isInt(value)) return value;
+  throw { message: invalidResult('Int') };
+}
+
+function canonicalBooleanResult(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  throw { message: invalidResult('Boolean') };
+}
+
+/** @internal */
+export const builtinPropertyResultCoercers = Object.freeze({
+  canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
+});
+
 export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: unknown): CoercionResult {
   switch (name) {
     case 'Int':
@@ -97,14 +136,13 @@ export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: 
       if (isFloat(raw)) return success(raw);
       break;
     case 'String':
-      if (isString(raw)) return success(raw);
+      if (isResultString(raw)) return success(raw);
       break;
     case 'Boolean':
       if (typeof raw === 'boolean') return success(raw);
       break;
     case 'ID': {
-      if (isString(raw)) return success(raw);
-      const id = integerID(raw);
+      const id = stringOrIntegerID(raw);
       if (id !== undefined) return success(id);
       break;
     }
@@ -116,5 +154,5 @@ export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: 
       }
       return failure(`Scalar "${name}" has no result coercion hook.`);
   }
-  return failure(`Expected a result value of type "${name}".`);
+  return failure(invalidResult(name));
 }

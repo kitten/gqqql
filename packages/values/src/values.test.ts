@@ -228,6 +228,30 @@ describe('coercion plans', () => {
     expect(compileInputCoercion(schema, type).coerceInput('unregistered').ok).toBe(false);
   });
 
+  it('checks result strings and IDs without changing valid Unicode or integer IDs', () => {
+    for (const name of ['String', 'ID']) {
+      const scalar = schema.types.get(name);
+      if (scalar?.kind !== Kind.ScalarType) throw new Error('Missing scalar type ' + name);
+      const output = compileLeafResultCoercion(scalar);
+      for (const raw of ['', 'ascii', '\u00e9\u{1f642}'.repeat(2048), 'a\udbff\udfffz']) {
+        expect(value(output.coerce(raw))).toBe(raw);
+      }
+      for (const raw of ['\ud800', '\udc00', 'a\ud800z', '\udc00\ud800']) {
+        expect(output.coerce(raw)).toMatchObject({
+          ok: false, error: { message: `Expected a result value of type "${name}".` },
+        });
+      }
+      if (name === 'ID') {
+        for (const [raw, expected] of [[-0, '0'], [1e21, '1000000000000000000000'], [9007199254740993n, '9007199254740993']] as const) {
+          expect(value(output.coerce(raw))).toBe(expected);
+        }
+        expect(output.coerce(1.5).ok).toBe(false);
+      } else {
+        expect(output.coerce(1).ok).toBe(false);
+      }
+    }
+  });
+
   it('reports errors for invalid input and result leaves', () => {
     expect(compileInputCoercion(schema, parseType('Int')).coerceInput(2147483648).ok).toBe(false);
     expect(compileInputCoercion(schema, parseType('String')).coerceInput('\ud800').ok).toBe(false);

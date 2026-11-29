@@ -3,13 +3,17 @@ import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from '@gqqql/response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
-import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
+import {
+  builtinPropertyResultCoercers, EMPTY_VALUES, type CoercionResult,
+} from '@gqqql/values';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
   type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
+
+const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
 const singleSignal: PropertyDescriptor = {
   enumerable: true, configurable: true,
@@ -79,6 +83,7 @@ interface Deferred<Context> {
 }
 
 export interface Coercion {
+  readonly canonicalPropertyLeaves: boolean;
   arguments(field: FieldPlan): CoercionResult<Arguments>;
   leaf(type: Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>, value: unknown): unknown;
 }
@@ -528,6 +533,14 @@ export class Engine<Context> {
   private completePropertyLeafPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
   ): readonly [index: number, property: unknown] | undefined {
+    if (this.coercion.canonicalPropertyLeaves && leaf.kind === Kind.ScalarType) {
+      switch (leaf.name) {
+        case 'ID': return this.completePropertyIDPrefix(field, records);
+        case 'String': return this.completePropertyStringPrefix(field, records);
+        case 'Int': return this.completePropertyIntPrefix(field, records);
+        case 'Boolean': return this.completePropertyBooleanPrefix(field, records);
+      }
+    }
     const key = field.responseKey;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
@@ -542,6 +555,110 @@ export class Engine<Context> {
           return [index, value];
         } else {
           record.data[key] = this.coercion.leaf(leaf, value);
+        }
+      } catch (cause) {
+        this.fail(this.fieldPosition(field, record), field, cause);
+      }
+    }
+  }
+
+  private completePropertyIDPrefix(
+    field: FieldPlan, records: readonly Target[],
+  ): readonly [index: number, property: unknown] | undefined {
+    const { responseKey: key, name } = field;
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      try {
+        const source = record.source;
+        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
+          ? (source as Record<string, unknown>)[name] : undefined;
+        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+        if (value == null) {
+          if (!field.nullable) return [index, value];
+          record.data[key] = null;
+        } else if (typeof value === 'object' || typeof value === 'function') {
+          return [index, value];
+        } else {
+          record.data[key] = canonicalIDResult(value);
+        }
+      } catch (cause) {
+        this.fail(this.fieldPosition(field, record), field, cause);
+      }
+    }
+  }
+
+  private completePropertyStringPrefix(
+    field: FieldPlan, records: readonly Target[],
+  ): readonly [index: number, property: unknown] | undefined {
+    const { responseKey: key, name } = field;
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      try {
+        const source = record.source;
+        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
+          ? (source as Record<string, unknown>)[name] : undefined;
+        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+        if (value == null) {
+          if (!field.nullable) return [index, value];
+          record.data[key] = null;
+        } else if (typeof value === 'object' || typeof value === 'function') {
+          return [index, value];
+        } else {
+          record.data[key] = canonicalStringResult(value);
+        }
+      } catch (cause) {
+        this.fail(this.fieldPosition(field, record), field, cause);
+      }
+    }
+  }
+
+  private completePropertyIntPrefix(
+    field: FieldPlan, records: readonly Target[],
+  ): readonly [index: number, property: unknown] | undefined {
+    const { responseKey: key, name } = field;
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      try {
+        const source = record.source;
+        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
+          ? (source as Record<string, unknown>)[name] : undefined;
+        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+        if (value == null) {
+          if (!field.nullable) return [index, value];
+          record.data[key] = null;
+        } else if (typeof value === 'object' || typeof value === 'function') {
+          return [index, value];
+        } else {
+          record.data[key] = canonicalIntResult(value);
+        }
+      } catch (cause) {
+        this.fail(this.fieldPosition(field, record), field, cause);
+      }
+    }
+  }
+
+  private completePropertyBooleanPrefix(
+    field: FieldPlan, records: readonly Target[],
+  ): readonly [index: number, property: unknown] | undefined {
+    const { responseKey: key, name } = field;
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      try {
+        const source = record.source;
+        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
+          ? (source as Record<string, unknown>)[name] : undefined;
+        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+        if (value == null) {
+          if (!field.nullable) return [index, value];
+          record.data[key] = null;
+        } else if (typeof value === 'object' || typeof value === 'function') {
+          return [index, value];
+        } else {
+          record.data[key] = canonicalBooleanResult(value);
         }
       } catch (cause) {
         this.fail(this.fieldPosition(field, record), field, cause);
