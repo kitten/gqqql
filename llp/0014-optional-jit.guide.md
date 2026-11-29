@@ -71,7 +71,7 @@ the same semantics as the interpreter. Correctness decided.
 separate breadth-column and depth-first closed-subtree builds, their
 paired measurements against the interpreter and reference engines, and
 the scheduling and bailout trade-offs. Both use closures in their local
-executor builds. The code-generation decision above remains in effect.
+executor builds. Phil parked both designs and kept the interpreter.
 
 ## Rules for a future experiment
 

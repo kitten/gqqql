@@ -339,6 +339,10 @@ mixed arguments. The wider cache offered no measured reason to keep it.
   the associated native compatibility entry points. Subscription results
   remain available through `subscribe`.
 
+Phil kept the retired entry points removed. This includes native
+`openSubscription`, shim `createSourceEventStream` and
+`validateSubscriptionArgs`, and the `ValidatedSubscriptionArgs` type.
+
 The removed Proxy was the only production Proxy in the shim or resolver
 boundary. The shim passes source objects directly. Resolver info is a
 plain object with own enumerable fields.

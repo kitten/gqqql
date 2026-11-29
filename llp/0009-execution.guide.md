@@ -1013,8 +1013,8 @@ unusual value or throwing read is already observed. Any later
 design must transfer that value or error and continuation state
 without replaying earlier callbacks or reads. It must preserve
 batch semantics, cancellation and delivery boundaries, including
-all already published data. Correctness leaves the choice between
-closed-subtree and breadth-preserving kernels open for Phil.
+all already published data. The closure kernel comparison below records
+the trials and Phil's decision.
 
 | Stage | Current grouping | Per-position work |
 |---|---|---|
@@ -1206,7 +1206,7 @@ views and the ability to resume the interpreter limits what both
 prototypes can elide. B also pays for request-local closure construction
 and continuation handling. The shim row for B measures the fallback
 build. The results are specific to these implementations and fixtures.
-Adoption and the choice of kernel are open.
+Phil parked both kernels. The interpreter stays as the execution engine.
 
 ### Remaining breadth work
 
