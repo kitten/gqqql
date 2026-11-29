@@ -54,7 +54,7 @@ Audit of the plans (2026-11-27):
 | Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
 | Per-field instrumentation | Dropped; phase-level only | LLP 0016 |
 | Deprecated graphql-js positional APIs | Dropped | LLP 0011 |
-| Dev-only diagnostics | Behind `process.env.NODE_ENV !== 'production'` | below |
+| Dev-only diagnostics | No debug stack or warning pipeline in the core | below |
 
 New plans add rows here when they find work of either kind.
 
@@ -71,8 +71,6 @@ From graphcache and graphql.web
 - module-level cursor state only in synchronous, non-reentrant code (parser);
 - precompute per document and per schema once, cache in `WeakMap`s;
 - `Map`/`Set` keyed by strings for lookups; shared frozen empty constants;
-- dev-only diagnostics behind `process.env.NODE_ENV !== 'production'`, with
-  numeric error codes;
 - synchronous fast paths when values are already settled (graphql-breadth-js
   `ExecutionPromise`).
 
@@ -96,7 +94,7 @@ original transfers. The remaining-technique review starts at `f26b42c`.
 | Per-document precomputation | Concrete layouts and named return types are planned once as needed. Eager directive indexes increased parse work in the [parser trials](../docs/support/parser-validation-performance.md#parser), linked from [LLP 0006 design notes](0006-query-parser.guide.md#design-notes). |
 | Coercion plan as data and literal argument folding | Applied, with built-in and enum folding, request-dependent slots and lazy custom scalar hooks. [LLP 0009 field plans](0009-execution.guide.md#field-plans) includes the cold/warm comparisons and the rejected whole-map literal specialization. |
 | Skip/include as plan predicates | Rejected after the cold regression measured in the [conditional predicate trial](../docs/support/execution-incremental-performance.md#conditional-predicates). [LLP 0009 field plans](0009-execution.guide.md#field-plans) retains literal/coerced-variable reads at collection and records the explicit-null behavior. |
-| Null trimming as a post-pass | Inapplicable to the executor's live null boundaries. [LLP 0009 remaining breadth work](0009-execution.guide.md#remaining-breadth-work) records the abort and resolver-order constraint. [LLP 0010 delivery decisions](0010-incremental-delivery.guide.md#execution-and-validation-decisions) records the already-published boundary. |
+| Null trimming as a post-pass | Inapplicable to the executor's live null boundaries. [LLP 0009 remaining breadth work](0009-execution.guide.md#remaining-breadth-work) records the abort and resolver-order constraint. [LLP 0010 delivery decisions](0010-incremental-delivery.guide.md#execution-and-validation-decisions) records the already-published boundary. [The physical-write-only trial](0009-execution.guide.md#finalizing-only-the-physical-null-write) also failed to show a repeatable win. |
 | Plan-ordered JSON | Rejected under [LLP 0009 cached shape serialization](0009-execution.guide.md#cached-shape-serialization-at-scale). |
 | Debug stacks and error construction | Core response errors are plain records and keep a resolver's original cause out of band. The GraphQL.js shim exposes an Error API to callers, including the original Error. See [LLP 0003 error records](0003-package-architecture.explainer.md#error-records) and [LLP 0011](0011-graphql-js-shim.guide.md). The diagnostic control below measures the existing plain-record path. |
 
@@ -117,6 +115,33 @@ With V8 stack capture disabled for that process it reached 3.31
 million (3.26–3.43 million). This isolates the shape of error
 creation and formatting from parsing. Keep the existing records
 without an executor stack-capture option. Performance decides.
+
+### Non-kernel transfer follow-up
+
+The baseline is `7819f7b` on Apple M3 Ultra, arm64 Darwin 27.0.0,
+Node 22.23.5, with Low Power Mode off. Each comparison uses built
+entry points in fresh processes in ABBA order. The first passes use
+three 320 ms laps per process. The benchmark harness checks authored
+results, or exact ASTs and syntax records for parser variants, before
+timing. The ranges below are observed throughput ranges. Allocation
+and GC samples come from separate 320 ms profiler windows. Earlier
+measured rows in the inventory retain their decisions.
+
+| Remaining transfer | Decision and evidence |
+|---|---|
+| Module-local cursor layout | Keep one fixed-shape record. The phase-isolated repeat gained 4.1% on kitchen sink and 7.5% on many small operations. [LLP 0006 cursor comparison](0006-query-parser.guide.md#module-local-cursor-and-shared-empty-lists). The parser remains synchronous with one module-owned cursor. |
+| Shared frozen empties | Keep. The fresh-array control slowed introspection 12.3% and fragment fan-out 9.6%, and allocated 40.4% more bytes on wide 8,192. [LLP 0006 empty-list comparison](0006-query-parser.guide.md#module-local-cursor-and-shared-empty-lists). |
+| String-keyed membership | Keep the native collector's `Set<string>`. Its null-prototype alternative was 10.7–11.7% slower on the two cold overlap cases. [LLP 0009 membership comparison](0009-execution.guide.md#fragment-visit-membership-storage). |
+| Deferred and monomorphic shim schema metadata | Keep direct accessor descriptors for 28.9% faster cold concrete wrapping. Reject lazy abstract maps after a 4.1% warm lookup loss. [LLP 0011 schema-view measurements](0011-graphql-js-shim.guide.md#schema-view-construction). |
+| Development-only warnings and numeric codes | The browser-safe core has no debug-warning or fresh-stack path to compile out. Syntax and execution error messages remain part of the response. The plain-record, stack-on and stack-off controls are [above](#stack-capture-in-native-diagnostics). |
+
+**Kernel-blocked.** Per-type opcode programs for generated or
+closure-built projection and completion, and GraphQL result building
+that relies on the selected kernel's closed-subtree or column schedule,
+wait for the A/B decision. [LLP 0009 Stage 0](0009-execution.guide.md#stage-0-reading-on-completion-order).
+The ordinary completion contract still covers resolver observability,
+cancellation and publication. The post-pass null-write and plan-ordered
+JSON trials are already measured and do not wait on that decision.
 
 ## Measurement rules
 

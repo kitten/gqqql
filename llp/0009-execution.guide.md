@@ -1230,6 +1230,32 @@ boundary array is unnecessary without a repeatable win.
 Correctness decides the propagation boundary and performance
 decides the physical write.
 
+### Fragment visit membership storage
+
+The ordinary field collector records names of the named fragments it
+has included. The trial used a null-prototype record in place of the
+`Set<string>`. It retained directive evaluation, defer identity, and
+the first-included expansion and response order. A focused check passed
+with names `__proto__` and `constructor` and an initially skipped spread.
+The scoped collector remains separate. See [LLP 0005](0005-performance-and-benchmarks.explainer.md#non-kernel-transfer-follow-up)
+for the host and ABBA setup.
+
+| Workload | Set ops/s (range) | Null-prototype record ops/s (range) |
+|---|---:|---:|
+| Six-fragment overlap, warm | 260,446 (257,942–264,330) | 262,823 (258,758–266,947) |
+| Six-fragment overlap, cold parse and execute | 68,245 (67,408–70,417) | 60,245 (53,871–63,773) |
+| 384-fragment overlap, warm | 8,097 (8,006–8,238) | 7,727 (7,529–7,827) |
+| 384-fragment overlap, cold parse and execute | 2,088 (2,018–2,166) | 1,864 (1,796–1,962) |
+| 1,024-fragment pipeline | 278.9 (271.4–289.6) | 272.6 (267.7–278.8) |
+| Single-row pipeline, all features off | 55,491 (50,326–56,008) | 54,104 (53,182–54,362) |
+| 250 warm rows, all features off | 32,955 (32,362–33,104) | 33,128 (31,902–33,787) |
+
+Keep the Set. On the 384-fragment warm case, sampled allocation rose
+from 438,887 to 450,112 bytes/op. Cold p99 rose from 1.52 to 1.98 ms
+over 4,014 and 3,585 samples respectively. All four feature-profile
+control ranges overlap and the cold fragment losses separated in both
+orders. Performance decides membership storage.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
