@@ -395,6 +395,80 @@ it lowered fan-out from 3,207 to 2,539 ops/s and wide from 1,450
 to 1,442 with the flag off. Keep the shared loop.
 [Profile controls](0017-feature-profiles.guide.md#fragment-traffic-after-the-scaled-parser-trials).
 
+### Standalone catalog and wide repeat
+
+On Apple M3 Ultra with Node 22.23.5 and Low Power Mode off,
+`bench:measure pipeline-scale` compared the built ESM parser with
+graphql.web 1.3.4 using `noLocation: true`. Each fixture ran in
+three isolated processes with three 350 ms laps per parser. Values
+below are the median and observed range in ops/s.
+
+| Fixture | gqqql | graphql.web | gqqql / graphql.web by process |
+|---|---:|---:|---:|
+| Catalog 768×1 | 4,156 (3,851–4,218) | 4,259 (3,819–4,363) | 96.6%, 97.0%, 96.9% |
+| Wide document 8,192 | 1,220 (1,080–1,242) | 1,260 (1,020–1,275) | 96.8%, 113.6%, 96.8% |
+
+Catalog retained a small paired gap. Wide crossed parity between
+isolated processes and led in the field-opener comparison's baseline
+at 1,211 versus 1,159 ops/s. The wide deficit does not reproduce
+across measurement orders.
+
+The 350 ms CPU sample attributed 26.7% to name reads, 10.1% to
+selection reads and 9.0% to argument reads on catalog. Name reads
+accounted for 44.7% on wide. Garbage collection accounted for 13.6%
+and 18.0% respectively. Allocation sampling was approximately 402
+and 1,289 kB per gqqql parse, against 747 and 1,933 kB per graphql.web
+parse. These profiles identify candidate work within the existing
+location-free AST contract. Timing decides whether changing it pays.
+
+The field-opener variant isolates consuming the known `(` from the
+earlier all-suffix trial. The name-tail variant replaces the digit
+range's two comparisons with one unsigned range test after the input
+is already converted to an integer. Numeric literals still use their
+existing EOF-sensitive check. Both changes are shared by the ordinary
+and proposal parsers. Each initial comparison ran in ABBA order with
+three 300 ms laps per process.
+
+| Trial | Catalog ops/s | Wide ops/s | Fan-out 1,024 ops/s | Deep 216 ops/s |
+|---|---:|---:|---:|---:|
+| Known argument opener | 4,199 → 4,113 | 1,211 → 1,166 | 2,760 → 2,704 | 30,066 → 29,085 |
+| Unsigned digit range | 4,177 → 4,182 | 1,197 → 1,227 | 2,721 → 2,779 | 30,401 → 30,537 |
+
+Reject the known argument opener. The catalog medians moved down
+2.0% while graphql.web was within 0.4%, and the wide ranges separated
+(1,191–1,219 before and 1,103–1,182 after). Catalog pays for the same
+argument parsing and AST construction after the opener, so eliminating
+its duplicate check had no demonstrated throughput benefit.
+
+The initial unsigned-range wide and fan-out gains came with a
+graphql.web control that dropped by 9.2% and 12.8% respectively.
+A second ABBA comparison used three 370 ms laps per process and
+separate processes for the scaled and primary fixtures.
+
+| Fixture | Current ops/s (range) | Unsigned range ops/s (range) | graphql.web with current build ops/s (range) |
+|---|---:|---:|---:|
+| Catalog 768×1 | 4,172 (4,136–4,191) | 4,184 (4,166–4,203) | 4,309 (4,196–4,368) |
+| Wide document 8,192 | 1,207 (1,184–1,213) | 1,213 (1,209–1,220) | 1,163 (1,152–1,173) |
+| Fragment fan-out 1,024 | 2,732 (2,716–2,765) | 2,762 (2,571–2,818) | 2,575 (2,471–2,629) |
+| Deep narrow 216 | 29,969 (27,664–30,547) | 29,154 (27,310–30,694) | 32,132 (31,812–32,742) |
+| Kitchen sink | 317,821 (305,182–321,282) | 315,086 (300,635–319,527) | 260,959 (257,645–265,174) |
+| Introspection | 267,166 (258,960–269,656) | 266,432 (257,211–270,812) | 176,684 (170,126–181,782) |
+| Order dashboard | 109,080 (106,496–109,679) | 109,652 (107,250–110,313) | 74,586 (73,688–76,669) |
+| Many small operations | 131,194 (116,641–133,367) | 131,269 (128,465–132,051) | 105,584 (93,985–106,467) |
+
+Reject the unsigned range. All eight before and after ranges overlap.
+Catalog gained 0.3% on repeat while its reference moved from 4,309
+to 4,281 ops/s. The change only affects the digit part of a name tail
+and leaves the name slice and ignored-token work in place. The deep
+median moved down 2.7%. Performance decides both rejections.
+
+Keep the current parser and feature-off path byte-for-byte. The mixed
+repeat put wide 3.8% ahead of graphql.web with disjoint lap ranges.
+Given the isolated-process crossover, that lead depends on warmup.
+Catalog is still around 3% behind in this session. The selection,
+spread, argument and name trials above did not show a stable gain
+that closes it without affecting another input.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through
