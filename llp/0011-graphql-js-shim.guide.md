@@ -420,7 +420,8 @@ fragments and variable metadata are shared within that request.
 Signal and async helper functions can be detached from the info object.
 The native view behind shim dispatch keeps the position and plan
 without allocating path or signal closures. Cancellation still belongs
-to the native engine. Native resolvers retain their existing views.
+to the native engine. The internal view is shared with ordinary native
+resolvers. See [LLP 0009](0009-execution.guide.md#per-object-resolver-info).
 
 #### Resolver-info cost after the POC review
 

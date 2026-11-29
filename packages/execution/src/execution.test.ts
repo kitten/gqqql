@@ -290,18 +290,18 @@ it('keeps retained field paths and signals usable after returning the result', a
   });
   expect(result).toEqual({ data: { alias: [{ label: 'first' }, { label: 'second' }] } });
   const [first, second] = views;
-  const { path, signalAt } = first;
-  expect(path()).toEqual(['alias', 0, 'label']);
+  expect(first).not.toBe(second);
+  expect(first.path()).toEqual(['alias', 0, 'label']);
   expect(second.path()).toEqual(['alias', 1, 'label']);
-  expect(signalAt(0)).toBe(first.signal);
+  expect(first.signalAt(0)).toBe(first.signal);
   expect(first.signal).not.toBe(second.signal);
   expect(first.signal.aborted).toBe(false);
 });
 
-it('keeps the resolver signal accessor own, enumerable and tied to the receiver', () => {
+it('shares inherited field info and keeps signal reads tied to the receiver', () => {
   const views: ResolverField[] = [];
   execute({
-    schema, document: parse('{ items { label } }'),
+    schema, document: parse('{ items { caption: label } }'),
     root: { items: [{ label: 'first' }, { label: 'second' }] },
     resolvers: { 'Item.label': (parent, _args, _context, field) => {
       views.push(field);
@@ -309,13 +309,16 @@ it('keeps the resolver signal accessor own, enumerable and tied to the receiver'
     } },
   });
   const [first, second] = views;
-  expect(Object.keys(first)).toContain('signal');
-  const signalAt = first.signalAt;
+  expect(first.responseKey).toBe('caption');
+  expect(Object.getPrototypeOf(first)).toBe(Object.getPrototypeOf(second));
+  expect(first.path).toBe(second.path);
+  expect(Reflect.ownKeys(first)).toEqual([]);
+  expect({ ...first }).toEqual({});
   const original = first.signal;
+  expect(first.signalAt(0)).toBe(original);
   const replacement = new AbortController().signal;
   first.signalAt = () => replacement;
   expect(first.signal).toBe(replacement);
-  expect(signalAt(0)).toBe(original);
   expect(second.signal).not.toBe(replacement);
 });
 
@@ -1231,15 +1234,14 @@ it('keeps per-object field views bound while sibling resolvers overlap', async (
     resolvers: {
       async 'Item.label'(_parent, _args, _context, field) {
         views.push(field);
-        const readPath = field.path;
         await release.promise;
-        return readPath().join('.');
+        return field.path().join('.');
       },
     },
   });
   expect(views).toHaveLength(2);
   expect(views[0]).not.toBe(views[1]);
-  expect(Object.keys(views[0])).toContain('signal');
+  expect(Object.hasOwn(views[0], 'signal')).toBe(false);
   release.resolve();
   expect(await result).toEqual({ data: { items: [{ label: 'items.0.label' }, { label: 'items.1.label' }] } });
 });

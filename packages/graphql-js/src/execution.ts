@@ -250,7 +250,6 @@ interface SchemaRouting {
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
-const compactResolverView = Symbol.for('gqqql.execution.compactResolverView');
 
 function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);
@@ -702,7 +701,6 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         signal: abortSignal,
         plainResolvers: abortSignal ? undefined : binding?.plainResolvers,
         resolvers: abortSignal ? binding?.resolvers : undefined,
-        [compactResolverView]: abortSignal !== undefined && binding !== undefined,
         [defaultMethod]: adaptMethod,
       } as ExecutionRequest<ExecutionAdapter>,
     };
@@ -729,7 +727,6 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       root: rootValue, context: adapter, variables: variableValues ?? undefined,
       scalars: scalars.size ? scalars : undefined, signal: abortSignal,
       resolvers, subscribeResolvers, abstractResolvers,
-      [compactResolverView]: resolvers !== undefined,
       validate: false,
       [defaultMethod]: adaptMethod,
     } as ExecutionRequest<ExecutionAdapter>,

@@ -385,15 +385,25 @@ propagation can null the result while work is active. After drain, an
 old-generation slot still pointing at the new data makes minor GC
 treat the result graph as live until major GC can reclaim the slot.
 
-Per-object resolver views keep their arguments, position, base path
-and signal scope through independent callbacks. The path and signal
-callbacks do not capture the engine, its request context or its
-coercion and scheduling caches. Detached callbacks still work after
-execution completes. Signal creation, response paths, accessor
-enumerability and failure order retain their existing contracts.
-The engine resolves its optional delivery signal at construction.
-Tie-breaker: performance, with correctness limiting what can be
-released. [Promotion measurements](0013-benchmark-harness.guide.md#packed-resolver-promotion-and-native-entry)
+### Per-object resolver info
+
+Each ordinary native per-object invocation receives a distinct,
+position-bound view. Its field and request metadata, including
+the response alias and signal, are inherited from a shared prototype.
+Own-key enumeration and object spread omit that metadata. Call
+`info.path()` and `info.signalAt(index)` with the view as their
+receiver. Detaching the methods can throw.
+
+Reading metadata through a retained view works across overlapping
+callbacks and after execution. Paths are built on demand. Signals
+are created on demand and retain their per-invocation identity and
+cancellation behavior. The view retains the plan, arguments,
+variables, position and signal scope without retaining the engine
+or its scheduling caches. Resolver signatures, invocation counts
+and the selection of errors stay the same. Batch and abstract
+resolver views keep their existing interfaces. Performance decides
+the shared shape, and correctness decides the position binding.
+[Shim differences](../packages/graphql-js/README.md#differences-from-graphqljs-171)
 
 ### Metadata-free per-object resolvers
 
@@ -408,8 +418,8 @@ own signatures. The native runner forwards both registries. Tie-breaker:
 performance, measured on callback-heavy result trees.
 [Paired measurements](../docs/support/direct-pipeline-performance.md#metadata-free-resolver-trial).
 
-Standard callbacks already construct paths and per-position signals on
-demand. They still receive a field view. A proxy delaying the whole
+Standard callbacks construct paths and per-position signals on
+demand. They receive a field view. A proxy delaying the whole
 view increased the cost even for metadata-free callbacks and had much
 slower path and signal reads. JavaScript callbacks may observe their
 fourth argument via defaults, rest parameters or `arguments`, so
@@ -424,23 +434,17 @@ binding. A cursor reused as the fourth argument would change what earlier
 callbacks observe after a later callback starts. Tie-breaker: correctness.
 [Graphcache reference](../docs/support/references/graphcache.md#resolver-info).
 
-The standard view keeps its shared getter descriptor. Building the view
-with an accessor literal and building it with an existing getter applied
-to a placeholder slot both lost throughput on per-object calls.
-Forking position-bound views from a frozen field-group prototype helped
-flat lists but slowed deep execution and shim resolvers. It also removed
-inherited plan and request data from object spreads. Reject that fork.
-Tie-breaker: performance. Ordinary callbacks can continue to ignore
-metadata without adopting a second signature. Property-only resolution
-already skips the field view entirely.
+Earlier trials retained the ordinary view's own getter descriptor.
+Building it with an accessor literal and applying the getter to a
+placeholder slot both lost throughput on per-object calls. Forking
+position-bound views from a frozen field-group prototype helped flat
+lists but slowed deep execution and shim resolvers. That fork also
+omitted inherited data from object spread, which the earlier
+contract required. Property-only resolution skips the field view.
 [View construction measurements](../docs/support/direct-pipeline-performance.md#resolver-view-construction).
 
-The shim can select a compact native position view at engine
-construction. That view retains the plan, position and signal scope.
-Its methods are shared, and it leaves path and signal materialization
-to metadata reads. The native resolver interface and its ordinary view
-shape stay unchanged. The shim presents the public info shape defined
-in [LLP 0011](0011-graphql-js-shim.guide.md#lazy-resolver-info).
+Shim dispatch uses the same internal per-object view and presents
+the public info shape defined in [LLP 0011](0011-graphql-js-shim.guide.md#lazy-resolver-info).
 
 #### Resolver-view cost after the POC review
 

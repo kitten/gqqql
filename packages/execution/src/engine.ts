@@ -16,23 +16,9 @@ import {
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
-const singleSignal = {
-  enumerable: true, configurable: true,
-  get(this: ResolverField) { return this.signalAt(0); },
-};
-
-const defineGetter = (Object.prototype as {
-  __defineGetter__?: (this: unknown, name: string, getter: (this: ResolverField) => AbortSignal) => void;
-}).__defineGetter__;
-const installSingleSignal: (view: ResolverField, name: string, getter: typeof singleSignal.get) => void =
-  typeof defineGetter === 'function'
-    ? Function.call.bind(defineGetter)
-    : (view, name) => { Object.defineProperty(view, name, singleSignal); };
-
 const pendingColumnThreshold = 64;
 
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
-const compactResolverView = Symbol.for('gqqql.execution.compactResolverView');
 type MethodAdapter<Context> =
   (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 
@@ -133,46 +119,65 @@ function signalFor(
   return deliverySignal ? AbortSignal.any([controller.signal, deliverySignal]) : controller.signal;
 }
 
-class CompactResolverView implements ResolverField {
+class PositionResolverView implements ResolverField {
+  readonly #plan: FieldPlan;
+  readonly #args: Arguments;
+  readonly #variables: Arguments;
+  readonly #position: Position;
+  readonly #basePath: ResponsePath | undefined;
+  readonly #signals: Set<SignalScope>;
+  readonly #deliverySignal: AbortSignal | undefined;
   #signal: AbortSignal | undefined;
   #batchSignal: AbortSignal | undefined;
+  #otherSignals: Map<number, AbortSignal> | undefined;
 
   constructor(
-    private readonly plan: FieldPlan,
-    readonly args: Arguments,
-    readonly variables: Arguments,
-    private readonly position: Position,
-    private readonly basePath: ResponsePath | undefined,
-    private readonly signals: Set<SignalScope>,
-    private readonly deliverySignal: AbortSignal | undefined,
-  ) {}
+    plan: FieldPlan, args: Arguments, variables: Arguments, position: Position, basePath: ResponsePath | undefined,
+    signals: Set<SignalScope>, deliverySignal: AbortSignal | undefined,
+  ) {
+    this.#plan = plan;
+    this.#args = args;
+    this.#variables = variables;
+    this.#position = position;
+    this.#basePath = basePath;
+    this.#signals = signals;
+    this.#deliverySignal = deliverySignal;
+  }
 
-  get name() { return this.plan.name; }
-  get responseKey() { return this.plan.responseKey; }
-  get definition() { return this.plan.definition; }
-  get parentType() { return this.plan.parentType; }
-  get namedReturnType() { return this.plan.namedReturnType; }
-  get coordinate() { return this.plan.coordinate; }
-  get nullable() { return this.plan.nullable; }
-  get node() { return this.plan.node; }
-  get children() { return this.plan.children; }
-  get mergedNodes() { return this.plan.mergedNodes; }
+  get name() { return this.#plan.name; }
+  get responseKey() { return this.#plan.responseKey; }
+  get definition() { return this.#plan.definition; }
+  get parentType() { return this.#plan.parentType; }
+  get namedReturnType() { return this.#plan.namedReturnType; }
+  get coordinate() { return this.#plan.coordinate; }
+  get nullable() { return this.#plan.nullable; }
+  get node() { return this.#plan.node; }
+  get children() { return this.#plan.children; }
+  get mergedNodes() { return this.#plan.mergedNodes; }
+  get streamSuppressed() { return this.#plan.streamSuppressed; }
+  get args() { return this.#args; }
+  get variables() { return this.#variables; }
   get signal() { return this.signalAt(0); }
 
   path(index = 0): ResponsePath {
-    if (index !== 0) throw new RangeError('Invalid resolver batch index.');
-    return fullPath(this.position, this.basePath);
+    const position = index === 0 ? this.#position : [this.#position][index];
+    if (!position) throw new RangeError('Invalid resolver batch index.');
+    return fullPath(position, this.#basePath);
   }
 
   signalAt(index: number): AbortSignal {
-    if (index === 0) return this.#signal ??= this.createSignal();
-    if (index === -1) return this.#batchSignal ??= this.createSignal();
-    throw new RangeError('Invalid resolver batch index.');
+    if (index === 0) return this.#signal ??= this.#createSignal(this.#position);
+    if (index === -1) return this.#batchSignal ??= this.#createSignal(this.#position);
+    const position = [this.#position][index];
+    if (!position) throw new RangeError('Invalid resolver batch index.');
+    const otherSignals = this.#otherSignals ??= new Map();
+    let signal = otherSignals.get(index);
+    if (!signal) otherSignals.set(index, signal = this.#createSignal(position));
+    return signal;
   }
 
-  private createSignal(): AbortSignal {
-    const position = this.position;
-    return signalFor([position], position.ownedSignals ??= [], this.signals, this.deliverySignal);
+  #createSignal(position: Position): AbortSignal {
+    return signalFor([position], position.ownedSignals ??= [], this.#signals, this.#deliverySignal);
   }
 }
 
@@ -229,9 +234,6 @@ export class Engine<Context> {
     if (plan.bindings) {
       const resolve = this.resolveRecord;
       this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
-    }
-    if ((options as ResolverOptions<Context> & { [compactResolverView]?: true })[compactResolverView]) {
-      this.resolverFieldAt = this.compactResolverFieldAt;
     }
     this.context = options.context as Context;
     this.deliverySignal = delivery?.signal;
@@ -556,40 +558,8 @@ export class Engine<Context> {
     return createPosition(record.position, key, !field.nullable, record.data);
   }
 
-  private compactResolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
-    return new CompactResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal);
-  }
-
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
-    const basePath = this.basePath;
-    const signals = this.signals;
-    const deliverySignal = this.deliverySignal;
-    let batch: AbortSignal | undefined;
-    let signal: AbortSignal | undefined;
-    let otherSignals: Map<number, AbortSignal> | undefined;
-    const view = (plan.mergedNodes ? { ...plan, args, variables: this.variables } : {
-      name: plan.name, responseKey: plan.responseKey, definition: plan.definition, parentType: plan.parentType,
-      namedReturnType: plan.namedReturnType, coordinate: plan.coordinate, nullable: plan.nullable,
-      node: plan.node, children: plan.children,
-      args, variables: this.variables,
-    }) as ResolverField;
-    installSingleSignal(view, 'signal', singleSignal.get);
-    view.path = (index = 0) => {
-      const selected = index === 0 ? position : [position][index];
-      if (!selected) throw new RangeError('Invalid resolver batch index.');
-      return fullPath(selected, basePath);
-    };
-    view.signalAt = (index: number) => {
-      if (index === -1) return batch ??= signalFor([position], position.ownedSignals ??= [], signals, deliverySignal);
-      if (index === 0) return signal ??= signalFor([position], position.ownedSignals ??= [], signals, deliverySignal);
-      const selected = [position][index];
-      if (!selected) throw new RangeError('Invalid resolver batch index.');
-      const extra = otherSignals ??= new Map();
-      let result = extra.get(index);
-      if (!result) extra.set(index, result = signalFor([selected], position.ownedSignals ??= [], signals, deliverySignal));
-      return result;
-    };
-    return view;
+    return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal);
   }
 
   private completePropertyLeafPrefix(
