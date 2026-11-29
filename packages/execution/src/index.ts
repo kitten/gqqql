@@ -165,6 +165,8 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
     },
   };
   return (request, prepared) => {
+    if ((request.batchResolvers || request.resolvers) &&
+        (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
     const resolver = lookup(request.plainResolvers, coordinate);
     if (!resolver) return;
     const coercion = prepared?.coercion ?? defaultCoercion;
@@ -184,8 +186,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
 }
 
 function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: OperationPlan): PlainRootEntry | null {
-  if (!request.plainResolvers || request.resolvers || request.batchResolvers || request.fallbackResolver ||
-    request.signal || operation.operation.operation !== 'query') return null;
+  if (!request.plainResolvers || request.signal?.aborted || operation.operation.operation !== 'query') return null;
   let entry = plainRootEntries.get(operation);
   if (entry === undefined) plainRootEntries.set(operation, entry = bindPlainRoot(operation));
   return entry;
