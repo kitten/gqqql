@@ -58,9 +58,9 @@ See [LLP 0015](../../llp/0015-trusted-documents.guide.md).
 
 ## WebSocket subscriptions
 
-The proposed `@gqqql/runner/websocket` entry implements
+The `@gqqql/runner/websocket` entry implements
 `graphql-transport-ws`. Create an attach function with
-`createWebSocketHandler({ schema, subscribeResolvers })`. After the host
+`createWebSocketRunner({ schema, subscribeResolvers })`. After the host
 accepts a WebSocket upgrade and negotiates the protocol, pass the attach
 function the socket's `protocol`, `send(text)` and `close(code, reason)`
 methods. Forward incoming text to `receive(text)` and call `closed()` on
@@ -69,5 +69,5 @@ so result streaming waits for the transport.
 
 Configure authorization and any connection context at the host's upgrade
 boundary. This entry has its own configuration, including when the host
-requires trusted documents on the HTTP endpoint. The API remains provisional
-pending Q41. See [LLP 0016](../../llp/0016-runner.guide.md#websocket-adapter).
+requires trusted documents on the HTTP endpoint.
+See [LLP 0016](../../llp/0016-runner.guide.md#websocket-adapter).

@@ -5,7 +5,7 @@ import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
-import { createWebSocketHandler, graphqlTransportWs, type WebSocketOptions } from '../src/websocket';
+import { createWebSocketRunner, graphqlTransportWs, type WebSocketOptions } from '../src/websocket';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { greeting: String! values: [Int!]! }
@@ -15,7 +15,7 @@ const schema = schemaFromSDL(parseSchema(`
 
 async function withSocket(options: Partial<WebSocketOptions>, run: (client: WebSocket) => Promise<void>,
   protocol: string = graphqlTransportWs) {
-  const attach = createWebSocketHandler({ schema, root: { greeting: 'héllo', values: [3, 4, 5] }, ...options });
+  const attach = createWebSocketRunner({ schema, root: { greeting: 'héllo', values: [3, 4, 5] }, ...options });
   const server = createServer();
   const webSocketServer = new WebSocketServer({ server });
   webSocketServer.on('connection', socket => {
@@ -83,7 +83,7 @@ test('orders result frames after a delivered acknowledgement with pending backpr
   const frames: string[] = [];
   const close = vi.fn();
   const greeting = vi.fn(() => 'hello');
-  const attach = createWebSocketHandler({ schema, resolvers: { 'Query.greeting': greeting } });
+  const attach = createWebSocketRunner({ schema, resolvers: { 'Query.greeting': greeting } });
   const connection = attach({
     protocol: graphqlTransportWs,
     send(text) {
@@ -124,7 +124,7 @@ test('waits for promised result writes before pulling the next event', async () 
   const complete = Promise.withResolvers<void>();
   const pulls: number[] = [];
   const events: number[] = [];
-  const attach = createWebSocketHandler({
+  const attach = createWebSocketRunner({
     schema,
     subscribeResolvers: {
       'Subscription.number': async function* () {
@@ -169,7 +169,7 @@ test('rejects duplicate initialization while acknowledgement is pending', async 
   const ack = Promise.withResolvers<void>();
   const close = vi.fn();
   const send = vi.fn(() => ack.promise);
-  const connection = createWebSocketHandler({ schema })({ protocol: graphqlTransportWs, send, close });
+  const connection = createWebSocketRunner({ schema })({ protocol: graphqlTransportWs, send, close });
   const init = JSON.stringify({ type: 'connection_init' });
   const pending = connection.receive(init);
   try {

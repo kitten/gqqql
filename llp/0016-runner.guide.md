@@ -325,15 +325,12 @@ decides.
 
 ## WebSocket adapter
 
-Open question Q41 asks Phil to confirm the proposed `@gqqql/runner/websocket` subpath and
-`createWebSocketHandler(options)` name and shape. The implementation uses
-those names provisionally. A separate entry is recommended because the
-Fetch handler, Node HTTP adapter and SSE path can load and run without any
-WebSocket code. The adapter accepts sockets after the host handles the
-upgrade and negotiates `graphql-transport-ws`. The review alternative is
-`createWebSocketRunner`, since this factory takes its own options and
-returns a socket attach function. By comparison, `createNodeHandler` takes
-an existing Fetch handler. Q41 remains open for Phil.
+Phil chose `createWebSocketRunner(options)` for Q41 on 2026-11-29. The
+factory takes its own options and returns a socket attach function. The
+`@gqqql/runner/websocket` subpath keeps WebSocket code outside the Fetch,
+Node HTTP and SSE paths. The feature-profile runtime exposes the same
+factory name. The rename replaces the provisional `createWebSocketHandler`
+export and leaves the existing options and socket protocol intact.
 
 The handler attaches to a socket with its selected protocol and send and
 close functions. The host forwards decoded text to `receive` and calls

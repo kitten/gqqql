@@ -1,9 +1,8 @@
 # Subscription transports (for the runner, LLP 0016)
 
 LLP 0016 serves SSE in graphql-sse's distinct connections mode. A separate
-adapter implements `graphql-transport-ws`; the proposed public entry and
-handler are open for Phil (Q41). SSE single connection mode is outside the
-plan. The GraphQL over HTTP draft puts subscriptions out of scope (HTTP §1).
+adapter implements `graphql-transport-ws`. See the [runner entry](../../../llp/0016-runner.guide.md#websocket-adapter)
+and the GraphQL over HTTP draft's scope (HTTP §1).
 
 | Protocol | Source, read at | Facts |
 |---|---|---|

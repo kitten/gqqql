@@ -3,7 +3,7 @@ import { on, once } from 'node:events';
 import { createServer } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { writeFile } from 'node:fs/promises';
-import { createWebSocketHandler, graphqlTransportWs } from '@gqqql/runner/websocket';
+import { createWebSocketRunner, graphqlTransportWs } from '@gqqql/runner/websocket';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -15,7 +15,7 @@ assert(output && Number.isFinite(duration) && duration >= 50,
 const rows = [];
 
 const schema = schemaFromSDL(parseSchema('type Query { count: Int! } type Subscription { count: Int! }'));
-const attach = createWebSocketHandler({
+const attach = createWebSocketRunner({
   schema,
   root: { count: 4 },
   connectionInitWaitTimeout: 0,

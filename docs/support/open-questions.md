@@ -1,7 +1,5 @@
 # Question index
 
-- [Q41: WebSocket adapter](../../llp/0016-runner.guide.md#websocket-adapter)
-
 | Closed question | Governing LLP |
 |---|---|
 | Q1 | [LLP 0003](../../llp/0003-package-architecture.explainer.md) |
@@ -39,4 +37,5 @@
 | Q38 | [LLP 0000](../../llp/0000-boundaries.explainer.md), [LLP 0003](../../llp/0003-package-architecture.explainer.md), [LLP 0006](../../llp/0006-query-parser.guide.md), [LLP 0008](../../llp/0008-validation.guide.md), [LLP 0009](../../llp/0009-execution.guide.md), [LLP 0011](../../llp/0011-graphql-js-shim.guide.md) |
 | Q39 | [LLP 0003](../../llp/0003-package-architecture.explainer.md), [LLP 0008](../../llp/0008-validation.guide.md), [LLP 0009](../../llp/0009-execution.guide.md) |
 | Q40 | [LLP 0004](../../llp/0004-conformance-and-verification.explainer.md), [LLP 0012](../../llp/0012-tla-verification.guide.md) |
+| Q41 | [LLP 0016](../../llp/0016-runner.guide.md#websocket-adapter) |
 | Q42 | [LLP 0017](../../llp/0017-feature-profiles.guide.md#control-surface-q42) |

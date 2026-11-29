@@ -226,7 +226,7 @@ test('validates and plans trusted sources with the endpoint profile before servi
 
 test.each([false, true])('WebSocket observes incremental profile %s', async incrementalDelivery => {
   const runtime = createGraphQL({ features: { incrementalDelivery } });
-  const attach = runtime.createWebSocketHandler({ schema: runtime.schemaFromSDL(sdl), root, connectionInitWaitTimeout: 0 });
+  const attach = runtime.createWebSocketRunner({ schema: runtime.schemaFromSDL(sdl), root, connectionInitWaitTimeout: 0 });
   const messages: { type: string; payload?: unknown }[] = [];
   let finish!: () => void;
   const completed = new Promise<void>(resolve => { finish = resolve; });

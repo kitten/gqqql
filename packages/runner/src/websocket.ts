@@ -40,7 +40,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function createWebSocketHandler<Context = unknown>(options: WebSocketOptions<Context>) {
+export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
   const { schema } = options;
   const profile = schemaProfile(schema);
   const incremental = profile?.incrementalDelivery === true;

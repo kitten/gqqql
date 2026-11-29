@@ -3,7 +3,7 @@ import { fragmentArgumentsOption, requiresIncrementalDelivery, resolveFeatures, 
 import { execute, executeIncrementally, plan, subscribe, type ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { createRunner, type RunnerOptions } from '@gqqql/runner';
-import { createWebSocketHandler, type WebSocketOptions } from '@gqqql/runner/websocket';
+import { createWebSocketRunner, type WebSocketOptions } from '@gqqql/runner/websocket';
 import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
@@ -85,8 +85,8 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     createRunner<Context>(options: RunnerOptions<Context>) {
       return createRunner({ ...options, schema: bind(options.schema) });
     },
-    createWebSocketHandler<Context>(options: WebSocketOptions<Context>) {
-      return createWebSocketHandler({ ...options, schema: bind(options.schema) });
+    createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {
+      return createWebSocketRunner({ ...options, schema: bind(options.schema) });
     },
   });
 }
