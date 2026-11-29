@@ -558,7 +558,6 @@ export class Engine<Context> {
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       try {
         const value = readFieldProperty(record.source, field.name);
-        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
         if (value == null) {
           if (!field.nullable) return [index, value];
           record.data[key] = null;
@@ -584,7 +583,6 @@ export class Engine<Context> {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
           ? (source as Record<string, unknown>)[name] : undefined;
-        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
         if (value == null) {
           if (!field.nullable) return [index, value];
           record.data[key] = null;
@@ -610,7 +608,6 @@ export class Engine<Context> {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
           ? (source as Record<string, unknown>)[name] : undefined;
-        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
         if (value == null) {
           if (!field.nullable) return [index, value];
           record.data[key] = null;
@@ -636,7 +633,6 @@ export class Engine<Context> {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
           ? (source as Record<string, unknown>)[name] : undefined;
-        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
         if (value == null) {
           if (!field.nullable) return [index, value];
           record.data[key] = null;
@@ -662,7 +658,6 @@ export class Engine<Context> {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
           ? (source as Record<string, unknown>)[name] : undefined;
-        if (this.errors.length !== 0 && !isAlive(record.position)) continue;
         if (value == null) {
           if (!field.nullable) return [index, value];
           record.data[key] = null;
@@ -712,7 +707,7 @@ export class Engine<Context> {
     if (leaf && plain && !this.delivery && !this.completion) {
       prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
       if (!prefetched) return;
-    } else if (leaf && useProperty && !plain && !resolve && records.length >= 8 && !this.delivery && !this.options.signal) {
+    } else if (leaf && useProperty && !plain && !resolve && records.length >= 8 && !this.delivery) {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }

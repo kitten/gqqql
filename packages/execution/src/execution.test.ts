@@ -1076,6 +1076,23 @@ it('dispatches ready descendants and cancels individual positions in a large pen
   for (const index of cancelled) waiting[index].reject(new Error('late ' + index));
 });
 
+it('suppresses default property reads when a pending parent is cancelled', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { tag: Int rows: [Row!]! } type Row { value: Int! }'));
+  const controller = new AbortController();
+  const parent = deferred<object[]>();
+  const read = vi.fn(() => 1);
+  const rows = Array.from({ length: 8 }, () => Object.defineProperty({}, 'value', { get: read }));
+  const result = execute({
+    schema, document: parse('{ tag rows { value } }'), signal: controller.signal,
+    root: { rows: parent.promise },
+  });
+
+  controller.abort();
+  parent.resolve(rows);
+  expect(await result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(read).not.toHaveBeenCalled();
+});
+
 it('aborts a grouped column without waiting for abandoned thenables', async () => {
   const controller = new AbortController();
   const waiting = Array.from({ length: 80 }, () => deferred<string>());

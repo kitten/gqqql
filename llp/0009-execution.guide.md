@@ -708,7 +708,7 @@ dispatch so a native resolver can update a later native callback.
 
 For a default-property scalar or enum column with at least eight
 parents, complete the initial primitive values without a field position
-when there is no active delivery or request abort signal. The first
+outside incremental delivery. The first
 method, object, or required null enters the ordinary loop with its
 already-read value. A throwing getter or coercer materializes the error
 position. Nullable null is written directly. Required null and
@@ -732,12 +732,15 @@ are ops/s with six 320 ms laps across the pair.
 | Root-only schedule, packed hello | 51,853 (51,629–52,077) | 53,901 (53,689–54,113) | Keep |
 | Root-only schedule, native diagnostic hello | 64,455 (64,321–64,588) | 68,026 (67,791–68,262) | 5.5% gain |
 
-The isolated prefix trial excluded incremental delivery. The integrated
-build also excludes requests with an abort signal to preserve the
-ordinary method path if a property getter aborts the operation. The
-narrower root variant leaves all deeper field collection unchanged.
-Refer to [LLP 0013](0013-benchmark-harness.guide.md#native-dispatch-and-completion-through-mercurius)
-for the combined comparison, feature guards, and remaining cost.
+The original integrated prefix excluded requests carrying an abort
+signal. Ordinary property inspection is side-effect-free and cannot
+synchronously abort the request. Cancellation still invalidates work
+at the engine's existing dispatch and settlement boundaries. A field
+failure can invalidate later parents in the current column, so the
+loop still skips dead rows after an error. The
+[signal-gate comparison](0013-benchmark-harness.guide.md#wide-http-with-a-request-abort-signal)
+isolates the effect in native Fastify and in the same Mercurius host.
+The narrower root variant leaves all deeper field collection unchanged.
 
 ### Concrete object and list completion trials
 

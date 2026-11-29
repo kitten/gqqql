@@ -5884,3 +5884,85 @@ metadata-free list and other suspects. The shared entry removes
 five production source lines across the engine and compiler while
 extending the supported object-root case. Keep it under the native
 gate, with the same frontier for observable work.
+
+### Wide HTTP with a request abort signal
+
+The [scoreboard](#current-performance-scoreboard) compares two HTTP
+stacks and separately includes native execution inside the shim's
+Mercurius installation. The latter originally replaced the shim's
+executor with a live `plainResolvers` table and omitted a signal.
+The Fastify native route supplied a signal through the Node adapter.
+The shim supplied its prepared resolver binding so the default
+descendants could project depth-first. Neither comparison held
+resolver admission and signal presence constant.
+
+The follow-up isolates these inputs on the `cb9d23f` baseline.
+In the same packed Mercurius route, an unused shared signal
+moved wide from 8,054 (8,021–8,087) to 6,765 (6,733–6,797)
+req/s. Wide with variables moved from 8,009 (8,008–8,009) to
+6,650 (6,571–6,729). The shared signal excludes controller
+creation as the explanation. In-process, with a validated wide
+document, that signal moved native plain execution from 47.8
+(47.6–50.2) to 70.3 (69.8–71.8) µs/op. The signal disabled
+the property column's position-free prefix.
+
+Changing only the prepared marker on a native ordinary resolver
+table in Mercurius moved wide from 7,176 (7,152–7,200) to
+8,571 (8,560–8,582) req/s. The packed shim measured 8,460
+(8,432–8,488). The native prepared path selects the same pure
+descendant projection. In-process, native prepared was 43.5
+(42.6–45.2) µs/op and native prepared with the shared signal was
+43.5 (42.1–43.9). The measured signal cost came from the breadth
+fast-path guard.
+
+The removal admits position-free property completion with a
+signal and omits the post-read probes for a getter aborting the
+request. Default value inspection follows the existing purity
+boundary. Cancellation while a parent is pending still prevents
+the next wave from reading its fields. Error invalidation between
+items of an active column retains its liveness check. The Node
+adapter still installs its request abort signal. The same-host
+control still injects its shared signal throughout.
+
+Node 22.23.5 on Apple M3 Ultra. Each arm uses a fresh
+process, run serially in both orders. Packed HTTP workers warm
+for two seconds and measure four, with 64 connections for wide,
+variables and hello and four for the large and staged controls.
+Cells show the median and both worker extrema. The HTTP client
+records every eighth successful response at 64 connections and
+every response at four. In-process checks warm for 500 ms and
+run three 450 ms laps per process. They return the result without
+JSON encoding. Every fixture checks authored response bytes, or
+normalized staged data and both patches, before and after timing.
+
+| Hot HTTP workload | Base req/s (range) | Candidate req/s (range) | Paired change | Base p99 ms (range) | Candidate p99 ms (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wide · Native Fastify | 6,412 (6,404–6,420) | 7,636 (7,608–7,663) | +19.7%, +18.5% | 19.519 (19.471–19.567) | 16.431 (16.335–16.527) |
+| Wide · Native in Mercurius with signal | 6,776 (6,766–6,787) | 8,136 (8,086–8,186) | +19.5%, +20.6% | 18.495 (18.447–18.543) | 10.507 (8.407–12.607) |
+| Variables · Native Fastify | 6,403 (6,391–6,415) | 7,568 (7,556–7,581) | +18.6%, +17.8% | 19.575 (19.551–19.599) | 16.583 (16.575–16.591) |
+| Variables · Native in Mercurius with signal | 6,679 (6,627–6,731) | 7,992 (7,988–7,995) | +18.7%, +20.6% | 18.799 (18.671–18.927) | 14.411 (13.239–15.583) |
+| Hello · Native Fastify | 42,076 (42,064–42,088) | 41,848 (41,688–42,008) | -0.1%, -1.0% | 2.959 (2.959–2.959) | 2.971 (2.965–2.977) |
+| Wide · Packed shim | 8,469 (8,448–8,490) | 8,477 (8,468–8,486) | -0.0%, +0.2% | 14.835 (14.775–14.895) | 14.887 (14.767–15.007) |
+| Flat 50,000 defaults · Native Fastify | 184.4 (183.8–185.0) | 185.0 (181.0–189.0) | -2.2%, +2.9% | 35.071 (34.527–35.615) | 35.391 (33.087–37.695) |
+| Flat 50,000 callbacks · Native Fastify | 61.1 (60.5–61.8) | 59.4 (59.0–59.8) | -1.2%, -4.5% | 135.487 (135.295–135.679) | 146.111 (145.791–146.431) |
+| Nested defer · Native Fastify | 14,718 (14,556–14,880) | 14,939 (14,922–14,956) | +0.5%, +2.5% | 0.517 (0.484–0.550) | 0.517 (0.504–0.530) |
+
+| In-process workload | Base µs/op (range) | Candidate µs/op (range) |
+| --- | ---: | ---: |
+| wide, plain | 48.274 (47.342–52.532) | 49.265 (47.939–52.668) |
+| wide, plain with signal | 70.977 (69.388–73.036) | 47.629 (46.988–48.330) |
+| variables, plain | 48.630 (48.023–49.373) | 48.459 (46.813–49.850) |
+| variables, plain with signal | 70.663 (70.229–71.834) | 47.357 (47.278–48.429) |
+
+The wide and variables gains reproduced in both orders. The packed
+shim already bypassed the guard on these queries and held steady.
+A longer repeat of the full-info callback control (three seconds
+warmup, seven measured) overlapped the baseline in throughput and p99.
+The cold wide control used a distinct operation name for each request
+and matched the same response hash across builds and hosts.
+
+| Follow-up HTTP control | Base req/s (range) | Candidate req/s (range) | Paired change | Base p99 ms (range) | Candidate p99 ms (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold wide · Native Fastify | 5,859 (5,816–5,902) | 6,856 (6,840–6,872) | +18.2%, +15.9% | 21.199 (21.135–21.263) | 18.175 (18.127–18.223) |
+| Cold wide · Native in Mercurius with signal | 5,772 (5,767–5,777) | 6,707 (6,703–6,710) | +16.4%, +16.0% | 21.679 (21.551–21.807) | 18.647 (18.591–18.703) |
+| Hot flat 50,000 callbacks · Native Fastify, longer run | 61.1 (60.0–62.2) | 61.2 (60.6–61.7) | −0.7%, +1.0% | 123.967 (116.223–131.711) | 122.527 (121.151–123.903) |
