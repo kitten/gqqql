@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { Session } from 'node:inspector/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { createHistogram } from 'node:perf_hooks';
 import process from 'node:process';
 import {
   checkMercuriusWorkload, mercuriusHeaders, mercuriusWorkloads, requestBody, startMercurius,
@@ -133,7 +134,19 @@ async function measure(mode, name, smoke, profileDirectory) {
       worker.send('start-profile');
       assert((await started).profiling);
     }
-    const result = await autocannon({ ...options, duration: 10 });
+    const latency = process.env.GQQQL_BENCH_PRECISE_P99 === '1' ? createHistogram() : undefined;
+    const measurement = { ...options, duration: 10 };
+    const result = latency ? await new Promise((resolve, reject) => {
+      let responses = 0;
+      autocannon(measurement, (error, summary) => {
+        if (error) reject(error);
+        else resolve(summary);
+      }).on('response', (_client, status, _bytes, milliseconds) => {
+        if (status >= 200 && status < 300 && (responses++ & 7) === 0) {
+          latency.record(Math.max(1, Math.round(milliseconds * 1000)));
+        }
+      });
+    }) : await autocannon(measurement);
     if (profileDirectory) {
       const stopped = receive();
       worker.send('stop-profile');
@@ -151,7 +164,10 @@ async function measure(mode, name, smoke, profileDirectory) {
     }
     assert.equal(await checkMercuriusWorkload(url, workload, index++), hash);
     await checkCompilation();
-    console.log(JSON.stringify({ mode, workload: name, sha256: hash, node: process.version, result }));
+    console.log(JSON.stringify({
+      mode, workload: name, sha256: hash, node: process.version, result,
+      ...(latency && { p99Microseconds: latency.percentile(99), sampledLatencies: latency.count }),
+    }));
   } finally {
     if (worker.connected) worker.disconnect();
     await exited;

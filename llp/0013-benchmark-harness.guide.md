@@ -2815,6 +2815,138 @@ with a much smaller change visible through the packed HTTP route.
 The stock JIT tail remains one millisecond lower at the driver's
 millisecond precision.
 
+#### Separate Mercurius dispatch from the host path
+
+Repeat the packed POST at gqqql `ba2b333` with the same Mercurius,
+Fastify, response bytes and 64 connections. Read the response event
+before Autocannon records its integer-millisecond histogram. The
+optional `GQQQL_BENCH_PRECISE_P99=1` driver records every eighth
+successful response in an integer-microsecond histogram and prints
+`p99Microseconds` and `sampledLatencies`. This is sampled client
+latency under load.
+
+The two warm POST branches use the same HTTP route and body schema,
+the same query LRU, and the same lifecycle context and error
+finalizer. The LRU hit skips GraphQL parse and document validation.
+Omitted variables skip variable validation in both. No user
+lifecycle or reply callbacks run on this fixture. The ordinary
+branch builds execution arguments, awaits `execute`, and checks
+`initialResult`. The JIT branch checks its cached binding and
+awaits `query`. Both hand the result to Fastify. A counter on the
+compiled query's `stringify` recorded zero calls. Fastify's
+serializer for the Mercurius POST response schema runs in both
+arms and serializes the arbitrary `data` record through its
+additional-property path. The JIT compiler's optional
+query-specific serializer is outside this route.
+
+The diagnostic workers replace either executor with a function
+returning a fresh ordinary result. The compiled-slot control
+installs that function in the same cache slot during warmup.
+It reaches the JIT dispatch branch without generating a query
+function. The plain control returns the same result from
+`execute`. The real stock JIT control uses one compilation and
+the real shim uses its interpreter. Each worker verifies the
+same response bytes before and after load.
+
+Four fresh workers per case ran in alternating forward and reverse
+order, warming for 4 s and measuring for 6 s. Values are medians
+and full worker ranges.
+
+| Installation and callback | Requests/s | p99 µs |
+| --- | ---: | ---: |
+| Stock, actual JIT | 71,397 (70,752–71,445) | 1,736 (1,729–1,750) |
+| Stock, compiled-slot fresh result | 71,947 (71,733–72,192) | 1,724 (1,716–1,733) |
+| Stock, plain fresh result | 71,957 (71,499–72,363) | 1,722 (1,713–1,734) |
+| Shim, actual interpreter | 59,323 (58,336–60,245) | 2,094 (2,067–2,129) |
+| Shim, compiled-slot fresh result | 63,541 (61,989–63,707) | 1,962 (1,948–2,004) |
+| Shim, plain fresh result | 61,171 (60,405–62,448) | 2,034 (1,980–2,057) |
+
+On stock the two fresh-result callbacks delivered effectively
+the same throughput. On the shim installation the compiled
+slot gained 3.9% by median, equivalent to 0.61 µs of reciprocal
+throughput. The same plain callback across both installations
+still differed by 10,786 req/s, equivalent to 2.45 µs of
+reciprocal throughput. The shim plain callback and stock actual
+JIT differed by 298 µs at p99. The integer histogram's apparent
+2 ms versus 1 ms exaggerates that difference.
+
+Isolate host steps on the shim installation with the plain
+fresh-result callback. Each row uses two mirrored pairs,
+with 3 s warmup and 5 s measurement. Each temporary change
+applies only to this authored success request. The controls
+keep the normal HTTP listener and verify the same bytes.
+
+| Host ablation | Requests/s by pair, before → trial | p99 µs by pair, before → trial |
+| --- | ---: | ---: |
+| Fastify response schema serializer → `JSON.stringify` | 61,162 → 60,509 / 61,782 → 64,042 | 2,041 → 1,970 / 2,015 → 1,942 |
+| Fastify response schema serializer → prebuilt JSON bytes | 62,774 → 64,922 / 61,488 → 64,522 | 1,973 → 1,917 / 2,018 → 1,913 |
+| Mercurius LRU hit → single cached entry | 63,024 → 62,147 / 61,078 → 63,997 | 1,973 → 2,008 / 2,029 → 1,934 |
+| Install only the four empty request hook slots | 61,334 → 63,203 / 61,450 → 63,344 | 2,023 → 1,963 / 2,018 → 1,966 |
+| Bypass success error and resolution checks, preserving the async return | 60,739 → 61,194 / 61,277 → 63,171 | 2,042 → 2,025 / 2,032 → 1,949 |
+| Bypass Fastify's empty pre-serialization and on-send hook guards | 63,952 → 60,650 / 61,059 → 60,694 | 1,951 → 2,049 / 2,033 → 2,045 |
+| Omit Mercurius's async POST on-request hook with CSRF disabled | 61,494 → 62,230 / 60,688 → 62,282 | 2,032 → 2,001 / 2,038 → 1,987 |
+| Remove the POST body schema, retaining its response schema | 61,213 → 72,941 / 61,264 → 63,280 | 2,034 → 1,713 / 2,019 → 1,963 |
+| Replace secure JSON parsing with the fixture's already parsed body | 60,950 → 63,146 / 63,293 → 64,042 | 2,033 → 1,972 / 1,962 → 1,949 |
+
+The fixed-byte result saves about 0.65 µs of reciprocal throughput
+by median. It omits actual serialization. Replacing the schema
+serializer with ordinary JSON had no repeatable throughput benefit.
+Reducing empty lifecycle setup saves about 0.48 µs and belongs to
+Mercurius, which owns those context slots. Cache, error-guard and
+reply-guard edits show mixed or host-sized changes. Removing the
+body schema changes the HTTP route's setup as well as validation.
+The body parser and body validation are shared Fastify request
+checks. The measured ablations do not establish an additive
+per-step budget and do not replace those checks in production.
+
+For a narrower validation control, keep both route schemas and
+replace only Fastify's body-validator call with its successful
+return. In three mirrored pairs, requests/s were 60,987 → 62,683,
+61,376 → 62,613 and 61,248 → 63,691. p99 was 2,036 → 1,979,
+2,027 → 1,978 and 2,029 → 1,955 µs. The median saving is about
+0.37 µs of reciprocal throughput. The larger gain in the
+72,941 req/s worker appeared only with the schema registration
+change.
+
+With V8's optimizing tiers disabled in the server worker, the
+same plain fresh-result callback measured 20,354 (20,216–20,491)
+req/s on stock and 20,267 (20,190–20,344) on the shim installation.
+Their p99 medians were 6,139 and 6,161 µs. These two mirrored
+pairs put the same-callback installation gap below 0.5% in
+that diagnostic. Disabling optimization is a diagnostic control.
+
+Load both GraphQL packages before Mercurius registers its routes.
+Keep the synthetic plain callback. Compare using the installation's
+own API with selecting the other package's API for schema and
+document setup. The load-only arm leaves all Mercurius imports
+pointing to their original exports.
+
+| Host installation | Package used for setup | Requests/s median (range) | p99 µs median (range) |
+| --- | --- | ---: | ---: |
+| Stock | Stock, plus unused shim import | 72,211 (72,058–72,365) | 1,722 (1,717–1,726) |
+| Stock | Shim, both loaded | 71,718 (71,571–71,866) | 1,728 (1,726–1,730) |
+| Shim | Shim, plus unused stock import | 71,866 (71,021–72,710) | 1,722 (1,711–1,733) |
+| Shim | Stock, both loaded | 71,936 (71,763–72,109) | 1,726 (1,720–1,732) |
+
+The unused stock import moves the shim's fresh-result throughput
+into the stock range while retaining the shim's own schema and
+document APIs. Selecting the other API adds no repeatable gain in
+these controls. The actual shim interpreter also responds to the
+unused import. Two mirrored pairs rose from 57,904 to 67,989
+and from 58,853 to 68,277 req/s, with p99 2,131 → 1,818 and
+2,115 → 1,822 µs. No operation compiled in any of those four
+workers. Combined with the V8 tier control, this makes
+startup-sensitive optimization of the shared host path the main
+observed source of the installation gap. The exact V8 optimization
+decision remains unidentified. The untouched shim plain controls
+across the ablation blocks ranged from 60,688 to 63,952 req/s,
+a spread of about 5.4%. Effects under 2% in single pairs are
+within that variation. The fixed-byte, lifecycle and validation
+trials quantify work owned by Fastify or Mercurius. Production
+keeps the same request and serialization path. Loading an unused
+implementation to steer the optimizer is a diagnostic and creates
+an additional dependency without removing request work.
+
 ### Packed Mercurius scoreboard
 
 Separate Mercurius 16.13.0 and Fastify 5.12.8 workers use 64
