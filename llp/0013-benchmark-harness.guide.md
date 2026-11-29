@@ -6191,6 +6191,17 @@ and Fastify isolates host cost. Bare Node served hot hello at
 8.44k to 8.62k requests/s. The executor, runner and response
 bytes matched across hosts.
 
+The runner-only screen held the compact executor fixed across 32
+hot and cold host comparisons. The upload and Accept candidate
+raised hot hello from 54.1k to 62.6k requests/s on bare Node and
+42.6k to 51.0k on Fastify. Independent longer HTTP repeats cleared
+the three short-screen flags and did not reproduce the earlier
+cold callback loss. The native loopback GET control still had
+higher p99 in both 900 ms repeat orders (62.4 to 82.6 µs and 67.2
+to 71.5 µs), with overlapping lap ranges. The GET non-regression
+gate is inconclusive, so the upload and Accept candidate stays
+local.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
