@@ -142,6 +142,9 @@ How these become CI jobs is a later-phase detail.
 
 ## Milestone pushes
 
+The [shim parity scoreboard](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
+is part of the milestone gate.
+
 After all milestone gates pass from a clean checkout and the working tree
 is clean, inspect `git remote -v` and push the current branch with
 `git push origin <branch>`. Use a normal push and include the origin URL

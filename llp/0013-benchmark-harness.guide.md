@@ -2699,7 +2699,9 @@ and completed successfully. A threshold needs to avoid that read,
 and the optimistic read variant did not win across workloads.
 No runtime changes follow from this trial.
 
-## Shim performance parity gate
+## Current performance scoreboard
+
+### Shim performance parity gate
 
 Build the workspace, then run the serial
 [scoreboard gate](../bench/scoreboard-gate.mjs) with a report path.
@@ -2720,7 +2722,143 @@ packed Mercurius route requires the legacy entry point that the
 shim does not expose. The remaining historical diagnostics below
 retain their original timing boundaries.
 
-## Current performance scoreboard
+### Measured shim parity
+
+Measured `df99856` on Apple M3 Ultra using Node 22.23.5.
+Direct arms ran three 330 ms laps after 500 ms warmup. Packed
+Mercurius 16.13.0 and Fastify 5.12.8 workers ran four measured
+seconds after two seconds of warmup. The load used 64 connections
+for hello, wide and variables, and four for the other workloads.
+Each order used a fresh process, and both engines matched the
+authored bytes and document-cache checks. A range is the observed
+minimum and maximum, pooled across the two arms.
+
+#### In-process operations/s
+
+| Workload | Request | GraphQL.js 17 (range) | Shim (range) | Shim/stock | Mirrored ratios |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Hello | hot | 256,319.6 (255,260.0–257,400.9) | 4,990,377.2 (4,856,700.6–5,280,615.5) | 19.47× | 19.10× / 20.01× |
+| Hello | cold | 19,152.3 (18,429.2–19,892.5) | 87,182.1 (85,688.5–87,972.7) | 4.55× | 4.41× / 4.51× |
+| Wide | hot | 4,749.8 (4,628.7–4,805.3) | 23,360.6 (21,950.2–23,879.8) | 4.92× | 4.99× / 4.80× |
+| Wide | cold | 3,717.9 (3,648.1–3,758.3) | 15,798.0 (15,601.4–16,212.0) | 4.25× | 4.18× / 4.33× |
+| Wide with variables | hot | 4,931.3 (4,701.1–5,053.5) | 22,933.0 (22,437.1–23,025.3) | 4.65× | 4.54× / 4.69× |
+| Wide with variables | cold | 3,610.0 (3,499.4–3,652.3) | 14,244.8 (13,873.6–14,353.6) | 3.95× | 3.93× / 3.96× |
+| Flat 50,000 defaults | hot | 70.3 (69.1–72.5) | 334.8 (325.0–341.8) | 4.76× | 4.64× / 4.82× |
+| Flat 50,000 defaults | cold | 65.9 (62.1–70.2) | 330.2 (325.6–336.3) | 5.01× | 4.93× / 4.99× |
+| Flat 50,000 callbacks | hot | 69.3 (68.9–72.7) | 110.0 (107.5–115.0) | 1.59× | 1.63× / 1.58× |
+| Flat 50,000 callbacks | cold | 69.1 (68.7–70.7) | 111.0 (106.8–112.2) | 1.61× | 1.59× / 1.62× |
+| Tree in list 24×512 | hot | 279.8 (274.0–289.1) | 495.3 (491.6–500.7) | 1.77× | 1.78× / 1.73× |
+| Tree in list 24×512 | cold | 282.2 (277.4–291.5) | 455.1 (437.4–463.9) | 1.61× | 1.62× / 1.61× |
+| Custom scalar 10,000 | hot | 311.9 (301.8–352.0) | 655.9 (651.3–660.1) | 2.10× | 1.89× / 2.15× |
+| Custom scalar 10,000 | cold | 311.4 (290.9–342.6) | 619.3 (596.1–637.8) | 1.99× | 2.11× / 1.84× |
+| Nested defer | hot | 68,797.4 (67,020.2–69,178.1) | 109,672.0 (107,462.5–112,417.4) | 1.59× | 1.60× / 1.57× |
+| Nested defer | cold | 13,210.6 (12,929.4–13,686.4) | 36,316.7 (34,576.6–36,748.8) | 2.75× | 2.65× / 2.79× |
+
+#### Packed Mercurius requests/s and p99 ms
+
+| Workload | Request | GraphQL.js 17 (range) | Shim (range) | Shim/stock | Mirrored ratios | GraphQL.js p99 (range) | Shim p99 (range) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hello | hot | 43,656.0 (43,640.0–43,672.0) | 60,296.0 (60,128.0–60,464.0) | 1.38× | 1.39× / 1.38× | 2.846 (2.845–2.847) | 2.066 (2.055–2.077) |
+| Hello | cold | 11,325.0 (11,260.0–11,390.0) | 26,780.0 (26,760.0–26,800.0) | 2.36× | 2.35× / 2.38× | 9.923 (8.767–11.079) | 5.191 (5.111–5.271) |
+| Wide | hot | 3,049.0 (3,048.5–3,049.5) | 8,522.0 (8,514.0–8,530.0) | 2.80× | 2.80× / 2.79× | 40.815 (40.607–41.023) | 11.411 (8.407–14.415) |
+| Wide | cold | 2,462.5 (2,441.5–2,483.5) | 6,806.5 (6,803.0–6,810.0) | 2.76× | 2.79× / 2.74× | 50.319 (49.695–50.943) | 18.879 (18.639–19.119) |
+| Wide with variables | hot | 3,033.5 (3,025.0–3,042.0) | 8,372.0 (8,312.0–8,432.0) | 2.76× | 2.79× / 2.73× | 41.055 (40.895–41.215) | 11.407 (8.415–14.399) |
+| Wide with variables | cold | 2,289.5 (2,213.0–2,366.0) | 5,898.0 (5,834.0–5,962.0) | 2.58× | 2.52× / 2.64× | 53.119 (50.719–55.519) | 30.431 (29.695–31.167) |
+| Flat 50,000 defaults | hot | 46.6 (46.5–46.8) | 161.9 (161.2–162.5) | 3.47× | 3.47× / 3.48× | 161.855 (158.847–164.863) | 49.375 (49.247–49.503) |
+| Flat 50,000 defaults | cold | 46.0 (46.0–46.0) | 160.0 (159.5–160.5) | 3.48× | 3.49× / 3.47× | 161.023 (159.871–162.175) | 51.631 (50.879–52.383) |
+| Flat 50,000 callbacks | hot | 47.0 (46.2–47.8) | 71.1 (70.5–71.8) | 1.51× | 1.55× / 1.48× | 164.543 (157.311–171.775) | 116.159 (113.151–119.167) |
+| Flat 50,000 callbacks | cold | 46.5 (46.0–47.0) | 68.5 (67.5–69.5) | 1.47× | 1.47× / 1.48× | 161.983 (158.847–165.119) | 115.807 (112.447–119.167) |
+| Tree in list 24×512 | hot | 238.2 (232.0–244.5) | 375.9 (371.2–380.5) | 1.58× | 1.56× / 1.60× | 30.343 (29.375–31.311) | 18.135 (17.103–19.167) |
+| Tree in list 24×512 | cold | 214.2 (209.2–219.2) | 350.9 (346.8–355.0) | 1.64× | 1.70× / 1.58× | 33.471 (32.735–34.207) | 19.055 (18.351–19.759) |
+| Custom scalar 10,000 | hot | 238.4 (237.0–239.8) | 511.5 (511.0–512.0) | 2.15× | 2.13× / 2.16× | 34.655 (34.367–34.943) | 13.587 (13.551–13.623) |
+| Custom scalar 10,000 | cold | 228.4 (224.8–232.0) | 501.0 (500.0–502.0) | 2.19× | 2.22× / 2.16× | 36.655 (36.447–36.863) | 13.723 (13.695–13.751) |
+
+### Resolver-heavy attribution and trials
+
+The first hot CPU profiles sampled `b09410b` and stock GraphQL.js
+17.1.0 separately at 149 µs. Timed samples used four 320 ms laps.
+The three shim losses remained present with the new baseline.
+Eager compatibility paths walked every ancestor and interned
+linked objects before any resolver requested its path. The
+tree magnified that work with depth. Native view construction
+copied field-plan metadata and created path and signal closures
+for all callbacks, including those that ignored info.
+
+| Profiled hot workload | Shim ops/s (range) | Stock ops/s (range) | Shim path recording | Native view in shim | Shim dispatch and argument adaptation | Shim GC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Flat 50,000 callbacks | 39.0 (38.6–39.4) | 66.5 (63.4–68.6) | 14.7% | 20.0% | 10.0% | 9.1% |
+| Tree in list 24×512 | 64.9 (63.5–65.2) | 287.2 (268.7–288.9) | 57.6% | 7.8% | 5.4% | 8.7% |
+| Custom scalar 10,000 | 295.2 (294.6–298.4) | 341.4 (339.0–360.2) | 15.2% | 14.3% | 7.4% | 13.1% |
+
+The dispatch column is the adapter's `resolve` frame, which
+includes argument and context forwarding. Info assembly itself
+took 9.0%, 3.9% and 8.2% in the same order. The custom scalar
+coercion and wrapper frames accounted for about 6% on that
+fixture. Error mapping and promise wrapping were absent in
+these successful synchronous cases. The stock executor's view
+assembly took 3.2% on the flat list. A shared prototype removes
+eager path work, and the compact native view removes the eager
+closures. The existing resolver binding continues to dispatch
+the callback. Accessors share their implementations across
+fields.
+
+| Hot screen, ops/s (range) | Lazy public info | Lazy info and compact native view |
+| --- | ---: | ---: |
+| Flat 50,000 callbacks | 69.3 (68.9–70.1) | 93.7 (86.2–102.3) |
+| Tree in list 24×512 | 285.4 (277.8–289.9) | 478.7 (475.4–480.3) |
+| Custom scalar 10,000 | 463.5 (460.7–465.9) | 656.8 (632.9–658.1) |
+
+The screens used one fresh process per arm and four laps, at
+480 ms for lazy info and 360 ms with compact views. Lazy public
+info alone left the list and tree near stock. The compact
+view created the room for both packed and direct parity. The
+[compatibility contract](0011-graphql-js-shim.guide.md#lazy-resolver-info)
+records the accessor shape and ownership.
+
+The first signalled scalar shortcut forwarded the native signal
+through eagerly constructed public info. It lost 5.4% and 3.0%
+when the callback read the signal. The selected variant uses
+the lazy info shape for that route and allocates its path index
+on demand. Two fresh processes per arm used four 300 ms laps
+after 600 ms warmup.
+
+| Signalled scalar callback | Prior route ops/s (range) | Forwarded shortcut ops/s (range) | Mirrored changes |
+| --- | ---: | ---: | ---: |
+| Ignores signal | 3.176M (2.989M–3.289M) | 3.290M (3.159M–3.351M) | +6.4%, −0.2% |
+| Reads signal | 2.521M (2.364M–2.547M) | 2.535M (2.392M–2.638M) | −3.8%, +4.6% |
+
+The final CPU samples on all three callback-heavy cases have
+no `recordPath` samples. The remaining work is chiefly native
+completion, callback dispatch and GC. GC took 18.5%, 20.7%
+and 23.1% of the shorter final profiles. Those relative shares
+describe the faster runs.
+
+### Native controls for compact shim views
+
+Compare native `b09410b` and the compact-view build on all 78
+parse, validate, execute and result fixtures. Each ABBA worker
+warmed for 360 ms and ran three 180 ms laps. All response hashes
+matched. Two short controls flagged for further measurement.
+The longer repeats used five 400 ms laps after 800 ms warmup per
+worker.
+
+| Native pipeline repeat | Baseline ops/s (range) | Candidate ops/s (range) | Mirrored changes |
+| --- | ---: | ---: | ---: |
+| Deep narrow 15 | 29,331 (24,136–29,887) | 29,525 (28,380–29,902) | +0.7%, +0.3% |
+| Flat 1,000 default properties | 16,766 (16,218–17,528) | 17,021 (16,540–17,571) | +3.4%, −0.9% |
+
+The first screen had paired changes of −2.6% and −9.1% on depth
+15 and −2.8% and −3.1% on the 1,000-row control. Those losses
+did not reproduce. The warmed native scoreboard repeats used
+the same hot request path and six 330 ms laps across two
+processes per build. Of eight fixtures, only wide with variables
+flagged in both orders, −4.4% and −3.0%. A five-lap, 520 ms
+repeat after 1.1 s warmup in each process put baseline at
+24,364 (23,370–24,641) and the candidate at 23,914
+(22,924–24,544) ops/s, with paired changes of −3.1% and +1.2%.
+The longer ranges overlap.
+
+## Run 122 hot and cold scoreboard
 
 Measured runtime `75f91a9` on Apple M3 Ultra, Node 22.23.5 and
 pnpm 12.14.0. The packed comparison uses Fastify 5.12.8, Mercurius

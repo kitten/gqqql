@@ -435,6 +435,13 @@ metadata without adopting a second signature. Property-only resolution
 already skips the field view entirely.
 [View construction measurements](../docs/support/direct-pipeline-performance.md#resolver-view-construction).
 
+The shim can select a compact native position view at engine
+construction. That view retains the plan, position and signal scope.
+Its methods are shared, and it leaves path and signal materialization
+to metadata reads. The native resolver interface and its ordinary view
+shape stay unchanged. The shim presents the public info shape defined
+in [LLP 0011](0011-graphql-js-shim.guide.md#lazy-resolver-info).
+
 #### Resolver-view cost after the POC review
 
 The [resolver-view benchmark](../bench/resolver-view-workloads.mjs)
