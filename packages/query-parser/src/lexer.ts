@@ -92,7 +92,7 @@ function afterIgnored(cursor: number, code: number): void {
 function readName(ignored: boolean): string {
   const start = state.offset;
   let cursor = start;
-  let code = state.source.charCodeAt(cursor) | 0;
+  let code = ignored ? state.lookahead : state.source.charCodeAt(cursor) | 0;
   if (!isNameStart(code)) fail('a name');
   do {
     code = state.source.charCodeAt(++cursor) | 0;

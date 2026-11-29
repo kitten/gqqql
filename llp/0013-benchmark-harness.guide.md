@@ -2478,6 +2478,43 @@ Its preflight compares the converted shim tree against native.
 | fragment fan-out 1024 | 4,669 (4,360–4,737) | 3,627 (3,500–3,668) | 3,893 (3,858–3,936) | 2,323 (2,277–2,349) |
 | wide document 8192 | 2,225 (1,974–2,270) | 1,699 (1,566–1,740) | 1,741 (1,505–1,757) | 1,004 (866.4–1,021) |
 
+#### Mixed fragment fan-out replay
+
+The same three-engine mixed sweep on `71c896e` measured 1,980
+(1,826–2,045) ops/s for gqqql, 2,414 (2,151–2,453) for
+graphql.web and 1,298 (1,129–1,352) for GraphQL.js 17 on fan-out
+1,024. Fresh workers timing only that fixture measured 2,698
+(2,451–2,734), 2,419 (2,232–2,656) and 1,426 (1,284–1,459),
+respectively. Each range covers six timed laps on the same
+machine and the same source, with locations disabled.
+
+Relative to graphql.web, catalog 768×1 was 9.5% behind in the
+mixed sweep and 1.1% behind in isolation. Wide 8,192 was 0.8%
+behind mixed and 18.9% ahead isolated. Deep 216 was 21.5% ahead
+mixed and 11.5% behind isolated. [LLP 0006](0006-query-parser.guide.md#mixed-fragment-fan-out-follow-up)
+records the ranges and the profiles. The same fan-out query
+spends more sampled time in native name scanning and GC in the
+mixed process, with different V8 inlining choices across the
+two histories. A single isolated rate does not predict the mixed
+rate.
+
+| Fan-out trial | Mixed process medians, baseline → trial | Isolated process medians, baseline → trial |
+|---|---|---|
+| Use the cached name-start character, first split | 2,055 → 2,121 / 2,043 → 2,071 | — |
+| Read the two characters of `on` directly | 2,055 → 2,010 / 2,043 → 2,017 | — |
+| Split and simplify the raw-coordinate reader | 2,056 → 2,048 / 2,055 → 2,105 | 2,760 → 2,194 / 2,672 → 2,814 |
+| Reuse the first character in the shared scanner | 2,064 → 2,085 / 1,997 → 2,107 | 2,713 → 2,778 / 2,724 → 2,832 |
+
+Keep the shared scanner change. Its mixed score increased from
+2,032 (1,978–2,068) to 2,094 (2,073–2,113) ops/s. Against
+the same-process graphql.web controls, the deficit fell from
+16.1% to 14.1%. In isolation, gqqql increased from 2,719
+(2,697–2,737) to 2,809 (2,767–2,841) against graphql.web at
+2,672 (2,623–2,702) after the change. Reject direct keyword
+reads and the split scanner for their inconsistent or slower
+controls. The ranked table below retains the earlier scoreboard
+so all of its rows use the same measured revision.
+
 ### Validation and input coercion scoreboard
 
 All validation arms use prepared schemas and parsed documents. The two shim

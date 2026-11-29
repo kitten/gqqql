@@ -551,6 +551,138 @@ measured 3,698 → 3,717, paired −0.5% and +0.8%. Absolute lap
 ranges overlapped for these three targets. Reject the trial on
 performance grounds.
 
+### Mixed fragment fan-out follow-up
+
+Re-measure runtime `71c896e` on Apple M3 Ultra, Node 22.23.5,
+with graphql.web 1.3.4 and GraphQL.js 17.1.0 in the same workers.
+Use the location-free parser entries, three 330 ms laps in each
+of two fresh processes per history, and the exact primary and
+scaled parse sweep from [LLP 0013](0013-benchmark-harness.guide.md#parser-scoreboard).
+The isolated history runs one existing scaled fixture per process.
+
+| Workload and history | gqqql ops/s (range) | graphql.web ops/s (range) |
+|---|---:|---:|
+| Fragment fan-out 1,024, mixed | 1,980 (1,826–2,045) | 2,414 (2,151–2,453) |
+| Fragment fan-out 1,024, isolated | 2,698 (2,451–2,734) | 2,419 (2,232–2,656) |
+| Catalog 768×1, mixed | 3,713 (3,698–3,738) | 4,105 (3,968–4,142) |
+| Catalog 768×1, isolated | 4,183 (4,017–4,232) | 4,230 (3,965–4,336) |
+| Wide 8,192, mixed | 1,083 (1,071–1,093) | 1,092 (1,030–1,105) |
+| Wide 8,192, isolated | 1,194 (1,031–1,244) | 1,004 (879–1,070) |
+| Deep 216, mixed | 35,252 (33,847–36,048) | 29,016 (28,613–29,830) |
+| Deep 216, isolated | 30,250 (29,497–32,422) | 34,197 (33,180–34,559) |
+
+The mixed fan-out deficit is 18.0%. In isolation each gqqql
+process median exceeds its graphql.web counterpart, with overlap
+across all laps. The mixed introspection deficit is 13.9%, and
+isolated catalog is within 1.1%. Fan-out remains the largest
+reproduced mixed parser deficit.
+
+The profile follows the same warmup and samples the final
+fan-out lap. Excluding the inspector startup frame, the native
+name frames account for 39.9% of mixed CPU and 37.3% in
+isolation. Their sampled time changes from about 206 to 145 µs
+per parse, and sampled GC changes from 86 to 47 µs per parse.
+In graphql.web, the mixed samples are spread across name reading
+and wrapping (34.8%), selection descent (20.9%), ignored-token
+scanning (18.5%) and definitions (10.6%). Its sampled GC is about
+14 µs per parse in both histories. These are sampled estimates
+from a separate run, with 641 mixed and 1,378 isolated native
+parses, so the estimates do not sum to a stage-by-stage budget
+for the throughput run. Independent isolated heap sampling
+reports 579 kB per native parse and 975 kB per graphql.web parse.
+The native mixed loss cannot be inferred from isolated bytes
+allocated. The mixed trace shows bounds bailouts in `readName`
+and `afterIgnored`, followed by TurboFan recompilation. A separate
+inlining trace shows `name` inlined into `readFragment` in the isolated
+process and into `readSelection` in the mixed process. The warm
+fan-out lap has no repeat bailout at these sites. Different code
+and GC histories accompany the gap, without isolating the
+cost of any one inlining decision.
+
+The first mirrored screen compares two changes with the same
+baseline, in base, lookahead, keyword, keyword, lookahead, base
+order with three 320 ms laps per worker. The lookahead reader
+uses the cursor's known first character for executable and SDL
+names. Raw coordinate names still read that character directly.
+The keyword reader checks the two characters of `on` directly
+instead of calling `startsWith`. It retains the full name-boundary
+check for fragment and spread names.
+
+| Mixed fixture | Baseline ops/s | Lookahead ops/s | Keyword ops/s |
+|---|---:|---:|---:|
+| Fan-out 1,024 | 2,049 (2,024–2,060) | 2,090 (2,061–2,143) | 2,016 (1,980–2,039) |
+| Catalog 768×1 | 3,735 (3,686–3,747) | 3,962 (3,881–3,978) | 3,701 (3,611–3,749) |
+| Wide 8,192 | 1,090 (1,084–1,101) | 1,158 (1,129–1,164) | 1,092 (1,068–1,102) |
+| Deep 216 | 35,486 (34,887–35,643) | 37,619 (37,574–37,921) | 35,172 (34,502–35,553) |
+
+The fan-out process medians were 2,055 → 2,010 and
+2,043 → 2,017 for the keyword reader. The graphql.web control
+moved 2,458 → 2,429 and 2,433 → 2,443.
+Reject direct keyword reads. They remove one prefix call while
+leaving name scanning, collection, and mixed warmup costs in place.
+The lookahead screen has stronger gains on the scaled controls
+than on fan-out itself.
+
+The cleaned-up split gives raw coordinate names a dedicated
+loop and keeps the lookahead reader for executable and SDL names.
+Repeat in ABBA order with three 330 ms laps per worker and both
+mixed and isolated controls.
+
+| Fixture and history | Baseline ops/s (range) | Split scanner ops/s (range) | Process medians by pair, before → trial |
+|---|---:|---:|---|
+| Fan-out 1,024, mixed | 2,056 (2,038–2,067) | 2,097 (1,833–2,130) | 2,056 → 2,048 / 2,055 → 2,105 |
+| Fan-out 1,024, isolated | 2,715 (2,642–2,773) | 2,496 (2,180–2,814) | 2,760 → 2,194 / 2,672 → 2,814 |
+| Catalog 768×1, mixed | 3,684 (3,451–3,716) | 3,682 (3,091–3,986) | 3,659 → 3,378 / 3,709 → 3,969 |
+| Wide 8,192, mixed | 1,095 (1,026–1,102) | 984 (890–1,149) | 1,100 → 892 / 1,090 → 1,133 |
+| Deep 216, isolated | 29,825 (29,363–30,033) | 32,359 (31,424–33,475) | 29,954 → 31,428 / 29,697 → 33,432 |
+| Kitchen sink, mixed | 244,308 (237,097–249,445) | 231,146 (223,107–242,931) | 247,499 → 237,019 / 243,897 → 226,904 |
+
+The split's mixed fan-out result changes direction between pairs.
+The unchanged reference also varies, with mixed fan-out process
+medians of 2,486 → 2,254 and 2,414 → 2,449. The split loses
+on kitchen sink in both orders, and the scaled mixed controls
+no longer reproduce the first screen's gains. Reject the
+split scanner on performance.
+
+Keep the smaller lookahead change in the shared scanner. It
+selects the initial code unit from the cursor only for readers
+that already skip ignored tokens. Raw coordinates still start
+by reading the current offset. Both use the same name-tail loop,
+and the ordinary and proposal grammar entries remain separate.
+There is no new feature test. Performance decides between these
+layouts after the exact AST and syntax comparisons.
+
+| Shared scanner trial | Baseline ops/s (range) | Cached start ops/s (range) | Process medians by pair, before → trial |
+|---|---:|---:|---|
+| Fan-out 1,024, mixed | 2,032 (1,978–2,068) | 2,094 (2,073–2,113) | 2,064 → 2,085 / 1,997 → 2,107 |
+| Fan-out 1,024, isolated | 2,719 (2,697–2,737) | 2,809 (2,767–2,841) | 2,713 → 2,778 / 2,724 → 2,832 |
+| Catalog 72×48, mixed | 36,978 (36,022–38,358) | 39,132 (38,767–39,566) | 38,345 → 39,300 / 36,353 → 38,963 |
+| Catalog 144×96, mixed | 19,174 (18,401–19,522) | 20,229 (19,968–20,340) | 19,466 → 20,216 / 18,697 → 20,243 |
+| Catalog 768×1, mixed | 3,611 (3,529–3,759) | 3,868 (3,818–3,902) | 3,748 → 3,864 / 3,582 → 3,873 |
+| Wide 8,192, mixed | 1,091 (1,069–1,096) | 1,132 (1,121–1,140) | 1,094 → 1,128 / 1,085 → 1,136 |
+| Deep 216, mixed | 35,217 (34,267–35,560) | 36,821 (33,809–37,642) | 35,468 → 36,318 / 34,975 → 37,045 |
+
+This comparison used three 240 ms laps per worker in ABBA order.
+The four primary mixed cases showed no repeatable loss beyond
+2%. The native fan-out medians gained 3.0% mixed and 3.3%
+isolated, with separated lap ranges. The mixed graphql.web
+control gained 0.7%, from 2,422 to 2,438 ops/s. The matched
+deficit fell from 16.1% to 14.1%; the isolated native medians
+remain ahead. The change removes one character read per name
+without addressing the whole mixed-process cost.
+
+The 11,526 exact comparisons cover both document entries,
+scaled documents, cut-off syntax, Unicode, ignored-token
+boundaries, values, types, and raw coordinates. A separate
+stripped build removes the proposal reader and its retry.
+Three 230 ms laps per worker in stripped, intact, intact,
+stripped order put ordinary fan-out at 2,049 (1,993–2,103)
+versus 2,092 (2,023–2,111) ops/s. Catalog, kitchen sink,
+introspection and many-small-operations ranges overlap.
+The latter loses 5.0% in one order and gains 0.3% in the other,
+while its graphql.web control falls in both orders. The
+comparison shows no repeatable proposal-off cost.
+
 ## Verification and completion
 
 Kit `parse` and `coordinate` (parse half) with zero failures, compared through
