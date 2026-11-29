@@ -1,5 +1,6 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
+import { Next, type Visitor } from '@gqqql/visitor';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -316,6 +317,29 @@ export const specifiedRules: readonly ValidationRule[] = Object.freeze([
   ][i], implementation)),
 ]);
 
+// @ref LLP 0011#dispatch-for-specified-validation-rules
+const specifiedNativeRules = specifiedRules.map(view => adapters.get(view)!);
+const visitSpecifiedRules: NativeRule = context => {
+  const entering: Visitor[] = [];
+  const leaving: Visitor[] = [];
+  for (const factory of specifiedNativeRules) {
+    const visitor = factory(context);
+    if (visitor.enter) entering.push(visitor);
+    if (visitor.leave) leaving.push(visitor);
+  }
+  return {
+    enter(node, info) {
+      for (const visitor of entering) visitor.enter!(node, info);
+      return Next;
+    },
+    leave(node, info) {
+      for (const visitor of leaving) visitor.leave!(node, info);
+      return Next;
+    },
+  };
+};
+const groupedSpecifiedRules = [visitSpecifiedRules];
+
 export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   Field(node) {
     if (node.kind === 'Field' && (node.name.value === '__schema' || node.name.value === '__type')) {
@@ -332,12 +356,15 @@ export function validate(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
   options?: ValidationOptions,
 ): readonly GraphQLError[] {
-  const native: NativeRule[] = [];
+  const useSpecified = rules === specifiedRules;
+  const native: NativeRule[] = useSpecified ? groupedSpecifiedRules : [];
   const custom: ValidationRule[] = [];
-  for (const view of rules) {
-    const implementation = adapters.get(view);
-    if (implementation) native.push(implementation);
-    else custom.push(view);
+  if (!useSpecified) {
+    for (const view of rules) {
+      const implementation = adapters.get(view);
+      if (implementation) native.push(implementation);
+      else custom.push(view);
+    }
   }
   const max = options?.maxErrors ?? 100;
   const nativeLimit = Number.isSafeInteger(max) && max >= 0 && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;

@@ -330,6 +330,9 @@ importers:
       '@gqqql/values':
         specifier: workspace:*
         version: link:../values
+      '@gqqql/visitor':
+        specifier: workspace:*
+        version: link:../visitor
     devDependencies:
       graphql:
         specifier: 17.1.0

@@ -86,6 +86,52 @@ consumer does not look, there is no view.
   The shim's `validate` appends a truncation error when an additional
   validation issue would exceed `maxErrors`.
 
+### Dispatch for specified validation rules
+
+For the frozen shim `specifiedRules` array, group the adapted native
+visitors by enter and leave within one visitor. Use the existing factory
+order and create fresh rule state for each validation. The adapted
+visitors only return `Next` (LLP 0008), so phase dispatch can call each
+hook in order without checking per-rule traversal flow. The native
+schema context and reference recorder still surround the rule hooks,
+and the same visit info reaches every hook. This preserves the error
+prefix at every cap in a single validation pass.
+
+Keep the native configured-rule path to preserve the shim's authored
+ordering and feature behavior. The native default schedule places some
+diagnostics differently and installs an incremental-delivery rule for
+enabled profiles. Other rule arrays retain independent dispatch.
+Correctness decides the identity boundary and traversal contract.
+Performance decides to keep the grouped dispatch. The composed walk
+accounted for 49.8–51.3% of valid wide CPU samples in the baseline.
+Grouping removes most of the per-node visitor-link traversal while
+leaving the original hook evaluations.
+
+Two mirrored built-package pairs from runtime baseline `53d799b`,
+three 220 ms laps per process, on Apple M3 Ultra and Node 22.23.5.
+The two percentage columns compare process medians in each pair.
+Ranges and p99s use the six laps per build.
+
+| Fixture and API boundary | Before ops/s (range) | After ops/s (range) | Paired changes | p99 µs before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Wide, parser-owned | 18,553 (17,941–18,994) | 23,925 (23,508–24,791) | +31.4% / +27.4% | 83.9 → 58.0 |
+| Wide, editable | 17,741 (17,177–18,128) | 23,168 (22,546–23,622) | +31.1% / +30.1% | 74.2 → 57.3 |
+| Deep, parser-owned | 10,648 (10,328–10,771) | 14,343 (14,059–14,635) | +35.1% / +35.6% | 212.1 → 93.2 |
+| Input and directives, parser-owned | 2,874 (2,830–2,922) | 3,928 (3,822–3,991) | +37.5% / +34.8% | 517.6 → 424.0 |
+| Overlapping fragments, parser-owned | 5,140 (4,955–5,223) | 6,731 (6,669–6,875) | +28.4% / +34.4% | 297.3 → 232.1 |
+| Shared fragments, parser-owned | 571.7 (553.0–585.1) | 638.7 (616.1–642.8) | +10.7% / +12.0% | 2,180 → 1,951 |
+| Invalid selections, parser-owned | 2,668 (2,445–2,754) | 2,750 (2,688–2,877) | +1.7% / +2.5% | 971.2 → 983.6 |
+| Cold hello pipeline | 70,290 (66,075–73,845) | 82,845 (79,570–84,589) | +16.8% / +18.4% | 19.3 → 16.4 |
+| Cold wide with variables | 6,583 (6,034–7,181) | 7,234 (7,151–7,397) | +19.2% / +5.1% | 1,105 → 991.5 |
+| Cold multi-root pipeline | 22,312 (20,889–24,972) | 27,155 (25,416–27,795) | +29.8% / +12.1% | 64.1 → 50.9 |
+
+The native validation control retains its original rule dispatcher.
+Both the valid and invalid comparisons use the same diagnostics contract.
+The invalid throughput ranges overlap because constructing compatibility
+errors remains the dominant cost. The cold pipelines also include parsing,
+validation, execution and common JSON serialization.
+
+
 ### Concrete result list allocation
 
 The shim publishes native result arrays directly. The executor uses one

@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { fragmentArgumentsOption } from '@gqqql/ast';
+import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
+import { profileSchemaFromSDL } from '@gqqql/schema';
 import {
   GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
@@ -7,6 +8,7 @@ import {
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
 } from './index';
 import { validateExecutionArgs } from './execution';
+import { toNativeSchema, wrapSchema } from './schema/index';
 
 test('executes deep edits on the same document with fresh plans and resolver info', () => {
   const schema = buildSchema('type Query { parent(value: Int!): Parent! } type Parent { a: Int! b: Int! }');
@@ -850,6 +852,35 @@ test('reports validation truncation only when an additional issue exceeds maxErr
       if (node.name.value === 'value') context.reportError(new GraphQLError('Custom rule failure'));
     },
   })], options).map(error => error.message)).toEqual(['Field missing is not defined on Query.', limit]);
+});
+
+test('matches the explicit specified rules at every error cap in authored order', () => {
+  const schema = buildSchema('input Filter { required: Int! } type Query { value(filter: Filter): Int }');
+  const document = parse(`query ($unused: Int) { value(filter: { extra: 1, extra: 2 }) }
+    fragment Unused on Query { value }`);
+  const explicit = [...specifiedRules];
+  const messages = validate(schema, document, explicit).map(issue => issue.message);
+  expect(messages.indexOf('Duplicate input field extra.')).toBeGreaterThanOrEqual(0);
+  expect(messages.indexOf('Unknown input field extra.')).toBeGreaterThan(messages.indexOf('Duplicate input field extra.'));
+  for (let maxErrors = 0; maxErrors <= messages.length + 1; maxErrors++) {
+    const options = { maxErrors };
+    const expected = validate(schema, document, explicit, options).map(issue => issue.toJSON());
+    expect(validate(schema, document, undefined, options).map(issue => issue.toJSON())).toEqual(expected);
+    expect(validate(schema, document, specifiedRules, options).map(issue => issue.toJSON())).toEqual(expected);
+  }
+});
+
+test('keeps specified validation feature behavior for bound profiles', () => {
+  const schema = wrapSchema(profileSchemaFromSDL(
+    toNativeSchema(buildSchema('type Query { value: Int }')).source,
+    resolveFeatures({ incrementalDelivery: true }),
+  ));
+  const incremental = parse('{ value @stream }');
+  const fragment = parse('{ ...F(n: 1) } fragment F($n: Int) on Query { value }', {
+    [fragmentArgumentsOption]: true,
+  });
+  expect(validate(schema, incremental)).toEqual([]);
+  expect(validate(schema, fragment).map(issue => issue.message)).toEqual(['Fragment arguments are disabled.']);
 });
 
 test('wraps execution and syntax errors with native paths, causes and lazy source Locations', async () => {
