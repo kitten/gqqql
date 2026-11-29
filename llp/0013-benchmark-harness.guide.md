@@ -1864,6 +1864,84 @@ The trace also contains fixture preparation and runtime internals.
 Use optimization events and element transitions to locate a candidate,
 and run the paired uninstrumented timing separately.
 
+### Wide execution V8 replay
+
+[The fixed-count wide probe](../bench/wide-v8.mjs) uses warm validated
+plans, checks exact output bytes, inventories the actual result,
+and optionally prints the User and Friend maps. Run each engine in a
+fresh process. IC log addresses can be joined to code-creation
+records before grouping by function and source location. In this
+V8 version `1`, `P`, and `N` denote monomorphic, polymorphic,
+and megamorphic states.
+
+```sh
+pnpm run build
+pnpm exec node --allow-natives-syntax --expose-gc --log-ic --log-code \
+  --log-maps --log-maps-details --no-logfile-per-isolate --logfile=/tmp/wide-ic.log \
+  --trace-opt --trace-deopt --trace-file-names --trace-turbo-inlining \
+  bench/wide-v8.mjs 'gqqql native' 1800
+GQQQL_V8_MAPS=1 pnpm exec node --allow-natives-syntax --expose-gc \
+  --trace-gc-nvp --trace-pretenuring-statistics \
+  bench/wide-v8.mjs 'gqqql shim' 18000
+```
+
+Use a separate log for `graphql-jit` and the native CJS control
+(`gqqql native CJS`). The [site comparison](0009-execution.guide.md#v8-site-comparison-against-the-compiled-wide-query)
+matches the generated handlers to the interpreter. It uses
+`--print-bytecode` to identify literal and closure operations,
+and `--trace-turbo --trace-turbo-filter=completeObjectArray`
+to follow allocations through escape analysis. Trace files belong
+outside the checkout. The paired benchmarks run without tracing.
+
+Two fixed-work processes per engine warmed 3,000 calls and forced a
+collection before each window of 18,000 measured calls. The table
+sums V8's allocation, promotion, and stop-the-world pause values
+between the run markers and divides by the count. It excludes the
+uncollected allocation after the last logged GC. The Inspector
+sampling run is separate and includes objects collected during its
+window. Allocation quantities use decimal kB.
+
+| Wide engine | V8 allocated kB/request | Inspector sampled kB/request | Promoted bytes/request | GC pause µs/request | Major collections per window |
+|---|---:|---:|---:|---:|---:|
+| Native | 164.8–164.8 | 165.7 | 1.0–1.1 | 1.07–1.13 | 0 |
+| Native CJS | 164.6–164.8 | | 1.2 | 1.04–1.18 | 0 |
+| Shim | 167.6–172.9 | 168.6 | 52,121–52,252 | 13.18–13.22 | 14 |
+| graphql-jit | 353.5–365.8 | 301.1 | 3.3 | 1.79–2.27 | 0 |
+
+The shim spends roughly 12 µs more pause time per request than
+native at fixed work even though it allocates a similar number of
+bytes. Native CJS also has negligible promotion, so the module
+format does not account for the shim behavior in this control.
+The compiled run allocates more than either interpreter run and
+promotes little. The recorded promotion and pause counts explain
+why allocation volume alone does not identify the Float trial's
+tail risk. The traces do not identify which specific surviving
+objects caused old-space growth.
+
+| Retained wide engine | Result p50 | Shared JSON p50 | Result p99 |
+|---|---:|---:|---:|
+| Native | 47.54 µs | 85.42 µs | 95.40 µs |
+| Shim | 47.90 µs | 86.38 µs | 441.77 µs |
+| GraphQL.js 17.1 | 196.27 µs | 282.67 µs | 347.33 µs |
+| graphql-jit 0.10.1 | 26.15 µs | 62.42 µs | 97.23 µs |
+
+These are medians of six separate 300 ms laps from the baseline
+arms of the last key trial. Only the warm result or common
+`JSON.stringify` is timed. The respective gaps to the compiled
+version are 21.39 and 23.00 µs natively. The packed experiment
+below measures the separate HTTP boundary.
+
+The packed Mercurius refresh alternated stock `jit: 1`, the native
+control, and the shim, then reversed the order. Each fresh worker
+used 64 connections, a five-second warmup and a ten-second window.
+All six runs matched the authored response hash.
+
+| Wide packed mode | Requests/s (range) | p50 | p99 by run |
+|---|---:|---:|---:|
+| Native control | 8,086 (8,027–8,145) | 7 ms | 8, 8 ms |
+| Shim | 8,029 (7,997–8,062) | 7 ms | 15, 10 ms |
+| Stock `jit: 1` | 9,608 (9,507–9,709) | 6 ms | 7, 13 ms |
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes
