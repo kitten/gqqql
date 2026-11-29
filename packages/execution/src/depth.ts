@@ -1,3 +1,4 @@
+import { Kind } from '@gqqql/ast';
 import { builtinPropertyResultCoercers } from '@gqqql/values';
 import type { Coercion } from './engine';
 import { depthPlan, OutputKind, type Instruction, type Output } from './depth-plan';
@@ -6,7 +7,6 @@ import { isFieldFailure, isLazy, pending, type ResolverOptions } from './resolve
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } =
   builtinPropertyResultCoercers;
-const preparedResolvers = Symbol.for('gqqql.execution.preparedResolvers');
 
 const bail = Symbol('depth completion fallback');
 const arrayIterator = Array.prototype[Symbol.iterator];
@@ -102,16 +102,29 @@ function store(data: Record<string, unknown>, field: Instruction, value: unknown
 export function tryDepthCompletion<Context>(
   plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,
 ): unknown {
-  if (options.batchResolvers || options.plainResolvers || options.fallbackResolver ||
-      arrayIteratorPrototype.next !== arrayIteratorNext || 'return' in arrayIteratorPrototype) return undefined;
-  const { resolvers } = options;
-  if (resolvers && (options as ResolverOptions<Context> & { [preparedResolvers]?: unknown })[preparedResolvers] !== resolvers) return;
-  const program = depthPlan(plan, field);
-  if (!program) return;
-  if (resolvers) {
-    for (const coordinate of program.coordinates) if (Object.hasOwn(resolvers, coordinate)) return;
-  }
+  if (options.fallbackResolver || arrayIteratorPrototype.next !== arrayIteratorNext ||
+      'return' in arrayIteratorPrototype) return;
+  const { resolvers, plainResolvers, batchResolvers } = options;
   try {
+    if (resolvers || plainResolvers || batchResolvers) {
+      const first = field.children?.sets[0].selections[0];
+      const type = field.namedReturnType;
+      if (type && first?.kind === Kind.Field) {
+        const coordinate = type.name + '.' + first.name;
+        if (resolvers && Object.hasOwn(resolvers, coordinate) ||
+            plainResolvers && Object.hasOwn(plainResolvers, coordinate) ||
+            batchResolvers && Object.hasOwn(batchResolvers, coordinate)) return;
+      }
+    }
+    const program = depthPlan(plan, field);
+    if (!program) return;
+    if (resolvers || plainResolvers || batchResolvers) {
+      for (const coordinate of program.coordinates) {
+        if (resolvers && Object.hasOwn(resolvers, coordinate) ||
+            plainResolvers && Object.hasOwn(plainResolvers, coordinate) ||
+            batchResolvers && Object.hasOwn(batchResolvers, coordinate)) return;
+      }
+    }
     const result = project(program.output, value, coercion);
     return result === bail ? undefined : result;
   } catch {
