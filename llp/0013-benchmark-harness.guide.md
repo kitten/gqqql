@@ -1942,6 +1942,159 @@ All six runs matched the authored response hash.
 | Shim | 8,029 (7,997–8,062) | 7 ms | 15, 10 ms |
 | Stock `jit: 1` | 9,608 (9,507–9,709) | 6 ms | 7, 13 ms |
 
+### Shim wide result list promotion
+
+On Node 22.23.5, replay `bench/wide-v8.mjs` for 18,000 warm requests
+per process. The generation census examines one request in 257
+without retaining its result. The rich native CJS control registers
+the same root callback in `resolvers` instead of `plainResolvers`.
+Both controls and the packed run check the authored response.
+
+```sh
+GQQQL_V8_GENERATIONS=1 pnpm exec node --allow-natives-syntax --expose-gc \
+  --trace-gc-nvp bench/wide-v8.mjs 'gqqql shim' 18000
+GQQQL_V8_HEAP_SAMPLE=/tmp/wide-surviving.heapprofile \
+  pnpm exec node --allow-natives-syntax --expose-gc bench/wide-v8.mjs 'gqqql shim' 18000
+GQQQL_V8_ARRAY_SNAPSHOT=/tmp/wide-owner.heapsnapshot \
+  pnpm exec node --allow-natives-syntax --expose-gc bench/wide-v8.mjs 'gqqql shim' 18000
+```
+
+Take the owner snapshot on the baseline or use the rich native CJS
+mode. The snapshot forces a full collection, so the probe first
+finds one already-old output list with young records and explicitly
+pins it under `retainerProbe.oldUsersArray` during the snapshot.
+That artificial root exposes the actual retaining edges. Its
+lifetime does not estimate the lifetime of unpinned requests.
+
+The old result `JSArray` holds its `elements` backing store, which
+holds 100 projected User records. Each User's `friends` property
+holds another old list with an element backing store pointing to
+five projected Friend records. The captured graph comprised 600
+56-byte records, 101 32-byte list wrappers, 16,336 bytes of array
+elements and 100 40-byte User property arrays, or about 57 kB
+of containers. Its strings and other shared values are outside
+that sum. Marked young records can move to old space while their
+owner is awaiting major collection. A live shim request or an
+ever-growing cache is unnecessary for that retention.
+
+In 69 of 70 sampled shim publications, both the users list and
+the first friends list were already old. The response wrapper,
+root dictionary and sampled User and Friend records were young.
+The baseline TurboFan graph for `completeObjectArray` contains
+`Allocate[Any, Old]` at the result's empty array literal after
+escape analysis. The same graph with the shim allocator had no
+old-space allocation node. The generation census identifies the
+old arrays before the snapshot forces a major collection.
+The rich CJS control had the same counts and promoted 51.8 kB
+per request with 14 major collections. The plain CJS control
+observed zero old objects in the censused cohort and the prior
+fixed-count trace promoted around one byte per request.
+
+The Inspector profile kept samples collected by major GC and
+excluded those discarded by minor GC. The shim attributed
+21.6 kB per request to concrete-array completion and 4.0 kB
+to the String property loop, out of 26.0 kB sampled. These
+allocation stacks include result records and the out-of-object
+property storage visible in the snapshot. The info object
+construction site attributed about 14 B per request. Omitting
+info construction, dropping the signal closure, using a direct
+synchronous return, or replacing and clearing the top wrapper
+each left 51.9–52.1 kB promoted per request and 14 major
+collections. The cause sits in the array storage, beneath
+those compatibility shapes. Emptying the output list backing
+references removed the repeated promotion. Scratch experiments
+that changed the native array allocator also removed the steady
+promotion. They are outside the shim fix.
+
+Two mirrored runs per build measured the selected shim allocator
+at the concrete object-array completion site. The native path used
+its existing array literal. It had about 1.2 B/request of promotion
+and zero major collections in both builds.
+
+| Fixed-count shim measurement | Baseline | Shim allocator |
+|---|---:|---:|
+| Allocation per request | 168.2–172.3 kB | 177.55 kB |
+| Promotion per request | 51,985–52,127 B | 1,787 B |
+| Major collections per 18,000 | 14 | 0 |
+| GC pause per request | 11.37–11.50 µs | 1.62–1.68 µs |
+| Published requests with old users and first friends arrays | 69 of 70 | 0 of 70 |
+
+The remaining promotion was concentrated at the start of the
+measured window. The second half of the logged minor collections
+promoted 1,832 bytes per process in total with the allocator.
+The higher total allocation in the shim goes through the young
+generation, where the results die without recurring promotion.
+
+The warm paired sweep used six 220 ms laps per revision. Figures
+below are medians across the laps. The selected wide result-only
+ranges separated for both shim revisions (14,521–16,218 and
+18,729–19,663 ops/s). Native wide ranged from 13,727–14,667
+to 14,294–14,755 ops/s.
+
+| Warm workload | Ops/s baseline → selected | p50 baseline → selected | p99 baseline → selected |
+|---|---:|---:|---:|
+| Wide, native | 14,525 → 14,694 | 66.92 → 65.96 µs | 117 → 103 µs |
+| Wide, shim | 15,485 → 19,406 | 50.15 → 49.21 µs | 853 → 190 µs |
+| Wide, shim and shared JSON | 9,865 → 10,915 | 87.81 → 89.08 µs | 800 → 221 µs |
+| Wide with variables, shim | 15,402 → 19,190 | 50.40 → 49.56 µs | 869 → 190 µs |
+| Aliased wide, shim | 16,073 → 19,692 | 48.90 → 49.17 µs | 845 → 176 µs |
+| Wide, graphql-jit | 35,468 → 35,767 | 25.94 → 26.23 µs | 108 → 122 µs |
+
+Native nested defers measured 95,479 → 94,614 ops/s and wide
+stream consumption 5,944 → 6,048, with overlapping ranges.
+The all-off 250-row control measured 41,893 → 42,357 and
+the all-on control 41,592 → 42,609. The constructor-time method
+selection trial had a native cost in the broad sweep
+(98,693 → 90,344 nested defers and 6,026 → 5,665 wide streams
+per second). The selected allocation site leaves the constructor
+alone.
+
+In the longer reversed-order replay, flat 50,000 measured
+51.5 (50.4–52.8) → 52.2 (51.9–52.8) ops/s. The shim
+resolver-info control measured 331,080 (327,323–334,116) →
+326,590 (322,360–330,464) and the property control was within
+1.1% with overlapping ranges.
+
+A separate native-only sweep used six 530 ms laps per build.
+Wide measured 14,420 (14,278–14,652) → 14,471
+(14,375–14,592) ops/s, and flat 50,000 measured 40.4
+(39.7–40.9) → 40.7 (40.2–41.1). Native wide with JSON
+and the two variable controls changed between −0.6% and +0.7%
+with overlapping ranges.
+
+Packed Mercurius used fresh workers with 64 connections, a
+five-second warmup and a ten-second measurement. Baseline and
+allocator each ran twice in mirrored order and matched the
+same authored response hash. Stock `jit: 1` and the native
+control ran on both sides.
+
+| Packed wide mode | Requests/s (range) | p50 | p99 by run |
+|---|---:|---:|---:|
+| Native control | 8,077 (8,074–8,081) | 7 ms | 8, 8 ms |
+| Baseline shim | 8,043 (8,035–8,051) | 7 ms | 11, 11 ms |
+| Shim allocator | 7,942 (7,905–7,978) | 7 ms | 15, 15 ms |
+| Stock `jit: 1` | 9,585 (9,542–9,628) | 6 ms | 13, 8 ms |
+
+The packed allocator loses 1.3% throughput and adds 4 ms to
+p99 in these pairs. In a separate traced packed comparison,
+the baseline promoted 4.3 B/request and the allocator 9.5 B,
+with zero major collections across both workers' ten-second
+windows and approximately 257 and 263 kB total allocation per
+request. The packed baseline did not reproduce the steady
+in-process promotion. The measured gain applies to the tight
+execution replay, while the packed result has a transport
+throughput and tail trade-off.
+
+A factory using a slice of a private empty array reduced the
+fixed-count allocation to 167.8 kB/request and promotion to
+1.65 kB, with zero major collections. Its warm in-process shim
+result improved from 16,479 to 18,501 ops/s and p99 from 780 to
+166 µs, with p50 rising from 48.42 to 52.21 µs. Its packed
+pairs moved from 8,005 to 7,823 req/s and from 7 to 8 ms p50.
+Prefer the empty-array constructor factory on performance
+grounds. It removes repeated promotion, preserves the packed
+p50, and has the smaller measured packed throughput loss.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

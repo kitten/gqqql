@@ -1,12 +1,40 @@
 import { expect, test, vi } from 'vitest';
 import { fragmentArgumentsOption } from '@gqqql/ast';
 import {
-  GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
+  GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   type GraphQLResolveInfo,
 } from './index';
 import { validateExecutionArgs } from './execution';
+
+test('preserves nested list projection and opaque scalar values across response publication', async () => {
+  const opaque = Object.freeze(['custom scalar']);
+  const scalar = new GraphQLScalarType({
+    name: 'Opaque',
+    coerceOutputValue: value => value,
+  });
+  const itemType = new GraphQLObjectType({
+    name: 'Item',
+    fields: { value: { type: new GraphQLNonNull(GraphQLString) }, opaque: { type: scalar } },
+  });
+  const source = [[{ value: 'ok', opaque }, { value: null }], null];
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({
+      name: 'Query',
+      fields: { rows: { type: new GraphQLList(new GraphQLList(itemType)), resolve: () => Promise.resolve(source) } },
+    }),
+  });
+  const result = await execute({ schema, document: parse('{ nested: rows { value opaque } }') });
+  expect(result).toMatchObject({
+    data: { nested: [[{ value: 'ok', opaque }, null], null] },
+    errors: [{ path: ['nested', 0, 1, 'value'] }],
+  });
+  const nested = result.data?.nested as ({ opaque: unknown } | null)[][];
+  expect(nested[0][0]?.opaque).toBe(opaque);
+  expect(nested).not.toBe(source);
+  expect(source[0]).toHaveLength(2);
+});
 
 test('keeps isolated scalar resolver info and hook snapshots per execution', async () => {
   const schema = buildSchema('type Query { value: String!, other: String }');

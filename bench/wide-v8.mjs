@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { mercuriusWarmCases } from './mercurius-execute-workloads.mjs';
 import { mercuriusResolvers, mercuriusSchema, mercuriusWorkloads } from './compat/mercurius-workloads.mjs';
 
-function nativeCjs() {
+function nativeCjs(withResolverInfo) {
   const require = createRequire(import.meta.url);
   const { execute } = require('@gqqql/execution');
   const { parse } = require('@gqqql/query-parser');
@@ -13,7 +13,7 @@ function nativeCjs() {
     schema: schemaFromSDL(parseSchema(mercuriusSchema)),
     document: parse(mercuriusWorkloads.wide.query),
     variables: {},
-    plainResolvers: Object.fromEntries(Object.entries(mercuriusResolvers)
+    [withResolverInfo ? 'resolvers' : 'plainResolvers']: Object.fromEntries(Object.entries(mercuriusResolvers)
       .map(([name, resolve]) => ['Query.' + name, resolve])),
     validate: false,
   };
@@ -31,16 +31,70 @@ for (const fixture of mercuriusWarmCases()) {
   }
 }
 assert(cases, 'Missing wide fixture');
-const run = engine === 'gqqql native CJS' ? nativeCjs() : cases.find(({ name }) => name === engine)?.run;
-assert(run, 'Choose gqqql native, gqqql native CJS, gqqql shim or graphql-jit');
+const run = engine === 'gqqql native CJS' ? nativeCjs(false)
+  : engine === 'gqqql native CJS rich' ? nativeCjs(true)
+  : cases.find(({ name }) => name === engine)?.run;
+assert(run, 'Choose gqqql native, gqqql native CJS, gqqql native CJS rich, gqqql shim or graphql-jit');
 const expected = JSON.stringify({ data: mercuriusWorkloads.wide.data });
+const samplePath = process.env.GQQQL_V8_HEAP_SAMPLE;
+const snapshotPath = process.env.GQQQL_V8_ARRAY_SNAPSHOT;
+const observe = snapshotPath || process.env.GQQQL_V8_GENERATIONS;
 for (let i = 0; i < 3000; i++) run();
 global.gc();
+let session;
+if (samplePath) {
+  const { Session } = await import('node:inspector/promises');
+  session = new Session();
+  session.connect();
+  await session.post('HeapProfiler.startSampling', {
+    samplingInterval: 8192,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: false,
+  });
+}
 console.log('BEGIN WIDE');
 let result;
-for (let i = 0; i < count; i++) result = run();
+let oldUsersArray;
+let seen = 0;
+const old = Object.create(null);
+function observeResult(value) {
+  seen++;
+  const { data } = value;
+  const user = data.users[0];
+  for (const [kind, object] of [
+    ['response wrapper', value], ['response root', data], ['users list', data.users],
+    ['user record', user], ['friends list', user.friends], ['friend record', user.friends[0]],
+  ]) {
+    if (!%InYoungGeneration(object)) old[kind] = (old[kind] ?? 0) + 1;
+  }
+}
+if (observe) {
+  for (let i = 0; i < count; i++) {
+    result = run();
+    if (i % 257 === 19) observeResult(result);
+    if (snapshotPath && i > count - 100 && !oldUsersArray &&
+        !%InYoungGeneration(result.data.users) && %InYoungGeneration(result.data.users[0])) {
+      oldUsersArray = result.data.users;
+    }
+  }
+} else {
+  for (let i = 0; i < count; i++) result = run();
+}
 console.log('END WIDE');
 assert.equal(JSON.stringify(result), expected);
+if (observe) console.log(JSON.stringify({ sampledRequests: seen, old }));
+if (session) {
+  const { profile } = await session.post('HeapProfiler.stopSampling');
+  session.disconnect();
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(samplePath, JSON.stringify(profile));
+}
+if (snapshotPath) {
+  assert(oldUsersArray, 'No old result array with young records was observed');
+  globalThis.retainerProbe = { oldUsersArray };
+  const { writeHeapSnapshot } = await import('node:v8');
+  writeHeapSnapshot(snapshotPath);
+}
 
 const users = result.data.users;
 for (const [name, object] of [

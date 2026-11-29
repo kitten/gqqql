@@ -86,6 +86,31 @@ consumer does not look, there is no view.
   The shim's `validate` appends a truncation error when an additional
   validation issue would exceed `maxErrors`.
 
+### Concrete result list allocation
+
+The rich resolver route can cause V8 to allocate native concrete
+object result arrays in old space. Their element backing stores
+then keep young result records alive through minor GC. The shim
+selects its own empty-array factory through an internal
+symbol-keyed execution option. Only the concrete object-array
+completion site reads that option. Requests without it use the
+original array literal. The factory returns a standard empty array,
+and the native loop owns all writes, iteration, null propagation
+and lifetime. The shim keeps the usual resolver info and publishes
+the native response directly. Resolver signatures, cancellation,
+custom scalar values and error paths are unchanged.
+
+An earlier shim-only remedy copied concrete list results at
+publication and emptied the original arrays. It reduced promotion,
+but packed throughput fell from 8,046 to 7,630 requests/s and
+p99 went from 13–15 to 16 ms. Reject that result traversal.
+The first allocation hook selected a method in every Engine
+constructor. The native staged controls lost throughput on the
+paired sweep. Limit the lookup to concrete object-array completion
+so those engines keep the original construction path.
+The [retainer analysis and paired measurements](0013-benchmark-harness.guide.md#shim-wide-result-list-promotion)
+record where the memory survives and compare both allocation routes.
+
 ### Resolver routing by coordinate
 
 Compile the set of routing coordinates once per schema and native document.
