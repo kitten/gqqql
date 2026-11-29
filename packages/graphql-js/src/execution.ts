@@ -246,6 +246,7 @@ interface SchemaRouting {
   readonly abstract: readonly string[];
   readonly fields: Record<string, FieldRouting | undefined>;
   readonly documents: WeakMap<NativeDocument, OperationRouting>;
+  stagedDocuments?: WeakMap<NativeDocument, OperationRouting>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
@@ -283,8 +284,10 @@ function fieldRouting(schema: GraphQLSchema, routes: SchemaRouting, coordinate: 
 
 function operationRouting(
   schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean,
+  staged: boolean,
 ): OperationRouting {
-  const existing = routes.documents.get(document);
+  const cache = staged ? (owned ? routes.stagedDocuments ??= new WeakMap() : undefined) : routes.documents;
+  const existing = cache?.get(document);
   if (existing) return existing;
 
   const byCoordinate = new Map<string, FieldRouting>();
@@ -293,10 +296,16 @@ function operationRouting(
     if (!byCoordinate.has(coordinate)) byCoordinate.set(coordinate, fieldRouting(schema, routes, coordinate));
   }
 
-  function concretePaths(parent: NativeObject, set: SelectionSet): ReadonlyMap<string, PathRecipe> | undefined {
-    const paths = new Map<string, PathRecipe>();
+  function concretePaths(
+    parent: NativeObject, set: SelectionSet, paths = new Map<string, PathRecipe>(),
+  ): ReadonlyMap<string, PathRecipe> | undefined {
     for (const node of set.selections) {
-      if (node.kind !== Kind.Field || node.directives.length !== 0) return;
+      if (staged && node.kind === Kind.InlineFragment) {
+        if ((node.typeCondition !== null && node.typeCondition !== parent.name) ||
+          !concretePaths(parent, node.selectionSet, paths)) return;
+        continue;
+      }
+      if (node.kind !== Kind.Field || (!staged && node.directives.length !== 0)) return;
       const definition = parent.fieldMap.get(node.name);
       const key = node.alias ?? node.name;
       if (!definition || paths.has(key)) return;
@@ -319,7 +328,7 @@ function operationRouting(
       paths = concretePaths(root, operation.selectionSet);
       const selections = operation.selectionSet.selections;
       const node = selections[0];
-      if (owned && paths && operation.operation === 'query' && operation.variables.length === 0 &&
+      if (!staged && owned && paths && operation.operation === 'query' && operation.variables.length === 0 &&
           selections.length === 1 && node.kind === Kind.Field && node.arguments.length === 0) {
         const field = root.fieldMap.get(node.name);
         const type = field?.type.kind === Kind.NonNullType ? field.type.type : field?.type;
@@ -351,7 +360,7 @@ function operationRouting(
     }
   }
   const routing = { paths, fields: [...byCoordinate.values()], scalarRoot };
-  routes.documents.set(document, routing);
+  cache?.set(document, routing);
   return routing;
 }
 
@@ -614,8 +623,8 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const native = toNativeSchema(schema);
   const nativeSchema = compatibilitySchema(native, nativeDocument, mode === 'incremental');
   const routes = routing(schema, native);
-  const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined);
-  const concrete = mode !== 'incremental' ? planned.paths : undefined;
+  const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined, mode === 'incremental');
+  const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
     args, routes, concrete, mode === 'execute', schema, document, contextValue, rootValue, variableValues,
   );
@@ -655,6 +664,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       root: rootValue, context: adapter, variables: variableValues ?? undefined,
       scalars: scalars.size ? scalars : undefined, signal: abortSignal,
       resolvers, subscribeResolvers, abstractResolvers,
+      validate: false,
       [defaultMethod]: adaptMethod,
     } as ExecutionRequest<ExecutionAdapter>,
   };
@@ -751,32 +761,77 @@ export interface ExperimentalIncrementalExecutionResults {
   readonly subsequentResults: AsyncGenerator<SubsequentIncrementalExecutionResult, void, void>;
 }
 
+function incrementalEntries<T extends { readonly errors?: GraphQLResult['errors'] }>(entries: readonly T[] | undefined) {
+  let mapped: (T | IncrementalWithErrors<T>)[] | undefined;
+  if (entries) for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index];
+    if (entry.errors) {
+      mapped ??= entries.slice();
+      mapped[index] = { ...entry, errors: entry.errors.map(error => fromResponseError(error)) };
+    }
+  }
+  return mapped;
+}
+
 function incrementalView(payload: IncrementalPayload) {
-  const mapErrors = (records: NonNullable<GraphQLResult['errors']>) =>
-    records.map(record => fromResponseError(record));
+  const errors = payload.errors?.map(error => fromResponseError(error));
+  const incremental = incrementalEntries(payload.incremental);
+  const completed = incrementalEntries(payload.completed);
+  if (!errors && !incremental && !completed) return payload;
   return {
     ...payload,
-    ...(payload.errors && { errors: mapErrors(payload.errors) }),
-    ...(payload.incremental && { incremental: payload.incremental.map(patch => ({
-      ...patch, ...(patch.errors && { errors: mapErrors(patch.errors) }),
-    })) }),
-    ...(payload.completed && { completed: payload.completed.map(entry => ({
-      ...entry, ...(entry.errors && { errors: mapErrors(entry.errors) }),
-    })) }),
+    ...(errors && { errors }),
+    ...(incremental && { incremental }),
+    ...(completed && { completed }),
   };
+}
+
+class SubsequentResults implements AsyncGenerator<SubsequentIncrementalExecutionResult, void, void> {
+  readonly #source: AsyncIterableIterator<IncrementalPayload>;
+  readonly #adapter: ExecutionAdapter;
+
+  constructor(source: AsyncIterableIterator<IncrementalPayload>, adapter: ExecutionAdapter) {
+    this.#source = source;
+    this.#adapter = adapter;
+  }
+
+  readonly #view = (step: IteratorResult<IncrementalPayload>): IteratorResult<SubsequentIncrementalExecutionResult, void> => {
+    if (step.done) return { done: true, value: undefined };
+    const payload = step.value;
+    if (!payload.hasNext) this.#adapter.finish();
+    const value = incrementalView(payload) as SubsequentIncrementalExecutionResult;
+    return value === payload
+      ? step as IteratorYieldResult<SubsequentIncrementalExecutionResult>
+      : { done: false, value };
+  };
+
+  [Symbol.asyncIterator](): this { return this; }
+
+  next(): Promise<IteratorResult<SubsequentIncrementalExecutionResult, void>> {
+    return this.#source.next().then(this.#view);
+  }
+
+  async return(): Promise<IteratorResult<SubsequentIncrementalExecutionResult, void>> {
+    await this.#source.return?.();
+    return { done: true, value: undefined };
+  }
+
+  async throw(cause: unknown): Promise<never> {
+    await this.#source.return?.();
+    throw cause;
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> { await this.return(); }
 }
 
 export function experimentalExecuteIncrementally(args: ExecutionArgs): PromiseOrValue<ExecutionResult | ExperimentalIncrementalExecutionResults> {
   const adapted = adapt(args, 'incremental');
   const { request } = adapted;
-  return map(executeNativeIncrementally({ ...request, validate: false }), result => {
+  return map(executeNativeIncrementally(request), result => {
     if (!('next' in result)) { adapted.adapter.finish(); return resultView(result); }
     return result.next().then(initial => ({
       initialResult: incrementalView(initial.value) as InitialIncrementalExecutionResult,
-      subsequentResults: mapStream(result, item => {
-        if (!item.hasNext) adapted.adapter.finish();
-        return incrementalView(item) as SubsequentIncrementalExecutionResult;
-      }),
+      subsequentResults: new SubsequentResults(result, adapted.adapter),
     }));
   });
 }

@@ -261,6 +261,33 @@ export function toNativeNode(node: ASTNode): Node | string {
   const original = nativeByView.get(node);
   if (original) return original;
 
+  switch (node.kind) {
+    case Kind.SELECTION_SET:
+      return { kind: NativeKind.SelectionSet, selections: toField(node.selections, 'nodes') } as Node;
+    case Kind.FIELD:
+      return {
+        kind: NativeKind.Field,
+        alias: node.alias?.value ?? null,
+        name: node.name?.value ?? null,
+        arguments: toField(node.arguments, 'nodes'),
+        directives: toField(node.directives, 'nodes'),
+        selectionSet: toField(node.selectionSet, 'node'),
+      } as Node;
+    case Kind.INLINE_FRAGMENT:
+      return {
+        kind: NativeKind.InlineFragment,
+        typeCondition: node.typeCondition?.name.value ?? null,
+        directives: toField(node.directives, 'nodes'),
+        selectionSet: toField(node.selectionSet, 'node'),
+      } as Node;
+    case Kind.DIRECTIVE:
+      return {
+        kind: NativeKind.Directive,
+        name: node.name?.value ?? null,
+        arguments: toField(node.arguments, 'nodes'),
+      } as Node;
+  }
+
   const [kind, fields, defaults] = layouts[node.kind];
   const result: Record<string, unknown> = { kind, ...defaults };
   const source = node as unknown as Record<string, unknown>;

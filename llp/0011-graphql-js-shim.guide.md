@@ -114,9 +114,12 @@ For a single operation with concrete, unambiguous selections, also compile
 a response-key tree with the parent typename at each field. Aliases select
 the edge by response key and numeric list indices keep their own typeless
 path nodes. Build a request-local linked path when a callback needs a
-resolver-info object. For fragments, abstract types, merged selections and staged
-delivery, record concrete ancestors during execution. Those documents
-still use the plain resolver table.
+resolver-info object. An incremental operation can use the same recipe
+across field directives and inline fragments on the current concrete type.
+Cache that recipe separately for immutable documents. Keep the path
+scope across all of the operation's payloads. For named fragments,
+abstract types and merged selections, record concrete ancestors during
+execution. Those documents still use the plain resolver table.
 
 Select field and subscription hooks at execution entry. Reuse a plain
 coordinate table from the document plan when the field entries, hooks
@@ -403,9 +406,28 @@ parsing checks the contents of each token-delimited SDL production.
 Conversion layouts preserve the public visitor property order, with
 wrappers for names stored as strings on native nodes.
 
-Editable conversion retains the common shape traversal. Indexed layout
-iteration and reused list callbacks showed overlapping conversion results.
+Editable conversion reads the current AST on each call. Selection sets,
+fields, inline fragments and directives construct native objects directly
+in the layout's property order. Other nodes use the common shape
+traversal. Indexed layout iteration and reused list callbacks showed
+overlapping conversion results.
 [Measurements](../docs/support/performance-continuation.md#editable-shim-conversion).
+
+### Incremental payload adaptation
+
+Native success payloads already have the shim's public shape. Deliver
+them without rebuilding their records, patch arrays or completion arrays.
+Convert errors to `GraphQLError` on initial payloads, patches and
+completion entries. Copy only the containers that carry converted errors.
+Use the native iterator for pull ordering and cancellation, and map each
+result in one continuation. A delivered final payload still signals async
+work completion through the adapter.
+
+Correctness preserves payload grouping, path identity and error
+publication. Performance decides when to allocate a compatibility
+object. [Combined timings and profiles](0013-benchmark-harness.guide.md#shim-incremental-delivery)
+separate the editable-document conversion from reusable parser-owned
+plans and from payload adaptation.
 
 ### Runtime checks
 

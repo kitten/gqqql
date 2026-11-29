@@ -2486,6 +2486,104 @@ compile-and-run entry with the matching GraphQL.js input coercion.
 | nested variables, compiled plan | 26,578 (25,778–26,961) | 17,472 (17,041–17,733) | 6,520 (6,189–6,673) | 1.52× |
 | nested variables, compile and run | 26,792 (26,367–26,987) | 17,472 (17,041–17,733) | 6,520 (6,189–6,673) | 1.53× |
 
+### Shim incremental delivery
+
+Compare the nested-defer fixture from
+[`incremental-workloads.ts`](../bench/incremental-workloads.ts) against
+baseline `8162076` on Apple M3 Ultra, Node 22.23.5 and GraphQL.js 17.1.0.
+Time the built packages in separate processes in ABBA order. Each case
+warms for half a measurement window and runs three measured laps per
+process. The reported spread is the observed range across six laps.
+
+The scoreboard case consumes all stages through its common iterator
+interface and observes initial and patch data. The direct case drains
+each engine's own iterator and counts payloads. Run both with the shim's
+editable GraphQL.js document and with an immutable document from
+`parse`. Native and stock retain prepared inputs. Preflight checks
+initial and patch data, pending counts and completion counts. Native
+and the shim each emit three payloads with two patches. Stock sends the
+same two patches in two payloads. Amortized time per payload divides
+whole-operation time by the packet count. It includes request setup,
+execution and cancellation cleanup.
+
+The editable direct baseline's inclusive CPU samples put 14.0% in
+request adaptation, including 6.6% in AST conversion and 4.8% in
+operation routing. The shim iterator handoff used 1.8% and its packet
+view 0.8%. Error mapping had no work on these success payloads.
+Garbage collection used 19.6% and abort cleanup's `DOMException`
+construction 11.1%. Sampling showed 54.9 kB allocated per operation
+(18.3 kB per payload), compared with 37.9 kB (12.6 kB per payload)
+in native and 51.0 kB (25.5 kB per payload) in stock GraphQL.js.
+The initial-payload-and-cancel probe put 18.4% in adaptation, including
+9.0% in AST conversion. That probe includes early cleanup, so taking
+the difference between it and a full drain does not isolate patch cost.
+
+| Nested defer, editable shim input | Ops/s before → after (range) | p99 µs before → after (range) | Amortized µs/payload before → after |
+| --- | ---: | ---: | ---: |
+| Shim, scoreboard | 50,857 (49,301–51,537) → 64,093 (63,023–64,507) | 30.9 (29.1–36.0) → 24.9 (24.3–25.5) | 6.55 → 5.20 |
+| GraphQL.js 17, scoreboard | 61,474 (61,010–62,580) → 61,619 (60,419–62,319) | 23.0 (21.0–24.0) → 24.3 (22.1–25.3) | 8.13 → 8.11 |
+| Native, scoreboard | 105,043 (100,607–108,369) → 106,934 (105,189–108,137) | 12.4 (12.2–12.7) → 12.4 (12.3–12.8) | 3.17 → 3.12 |
+| Shim, direct | 58,253 (57,493–58,865) → 74,155 (72,800–75,087) | 25.9 (25.4–26.5) → 20.9 (19.2–21.8) | 5.72 → 4.50 |
+| GraphQL.js 17, direct | 68,781 (67,908–70,279) → 69,063 (64,990–69,735) | 21.0 (19.1–21.6) → 21.0 (18.8–21.8) | 7.27 → 7.24 |
+| Native, direct | 112,994 (110,133–113,646) → 114,529 (108,804–115,993) | 11.6 (11.5–11.9) → 11.5 (11.5–12.0) | 2.95 → 2.91 |
+
+The shim's mirrored scoreboard pairs were 51,233 → 64,135 and
+50,482 → 64,050 ops/s with p99 31.5 → 25.2 and 29.9 → 24.6 µs.
+Direct pairs were 58,630 → 73,898 and 58,066 → 74,955 ops/s with
+p99 26.2 → 21.3 and 25.4 → 20.3 µs. The updated shim beats
+stock throughput by 4.0% through the scoreboard and 7.4% directly.
+Its direct p99 sits in stock's observed range.
+
+In the exploratory screen, forwarding successful payloads and mapping
+one continuation increased editable scoreboard throughput from 51,190
+to 53,102 ops/s. Adding concrete path recipes and folding the shim's
+request setup into its adapter increased it to 57,268. Direct
+construction for common editable selection nodes then reached 63,222
+ops/s. These are sequential screens. The table measures the combined
+change in mirrored runs.
+
+| Parser-owned input, direct drain | Ops/s before → after (range) | p99 µs before → after (range) | Amortized µs/payload before → after |
+| --- | ---: | ---: | ---: |
+| Nested defer, shim | 88,942 (87,107–89,351) → 108,062 (107,124–109,041) | 14.5 (14.0–17.4) → 12.3 (11.9–12.4) | 3.75 → 3.08 |
+| Nested defer, native | 110,970 (109,860–113,153) → 112,784 (103,115–113,904) | 11.9 (11.5–12.1) → 11.8 (11.5–12.4) | 3.00 → 2.96 |
+| Wide streams, shim | 6,109 (5,098–6,767) → 7,427 (7,347–7,580) | 344.0 (256.5–438.4) → 202.6 (196.8–206.0) | 1.35 → 1.11 |
+| Wide streams, native | 6,955 (6,028–7,630) → 7,650 (7,501–7,852) | 266.1 (213.2–300.8) → 201.0 (191.5–214.5) | 1.19 → 1.08 |
+
+Parser-owned shim direct pairs were 88,730 → 107,901 and
+89,154 → 108,223 ops/s with p99 14.7 → 12.3 and 14.4 → 12.2 µs.
+The shim sits 4.2% below native by median, with overlapping ranges.
+In the initial-and-cancel probe its throughput went from
+142,953 (134,888–144,180) to 195,883 (192,648–198,982) ops/s.
+Wide streams emitted 121 payloads for both engines. Shim pairs were
+5,718 → 7,382 and 6,761 → 7,525 ops/s with p99 381.5 → 201.6 and
+256.6 → 203.7 µs. Native also varied, so the full stream delta
+includes a faster session. Both pairs reduced the shim's direct
+latency relative to native.
+
+On the final editable direct profile, adaptation used 9.7% of CPU,
+including 3.4% in AST conversion and 4.7% in operation routing.
+The iterator handoff fell from 1.8% to 0.3% and packet mapping
+from 0.8% to under 0.1%. Garbage collection fell to 11.9%.
+Sampled allocation fell to 48.6 kB per operation, or 16.2 kB
+per payload. The parser-owned shim used 38.7 kB per operation
+against native's 37.6 kB. Its adaptation used 2.3% of CPU
+and garbage collection 2.2%. Its largest samples were abort
+cleanup (20.3%) and native leaf-array completion (16.2%).
+Editable inputs still need conversion and fresh routing because
+callers can change the AST between requests. No payload grouping,
+resolver signatures or native execution changed.
+
+The isolated editable-to-native conversion control measured
+1.071 million (1.053–1.095) → 1.650 million (1.601–1.663)
+ops/s, with p99 1.21 → 0.79 µs. Warm shim wide measured 20,277
+(19,483–20,591) → 20,205 (20,087–20,410) ops/s. Its variables
+control measured 19,527 (18,740–20,046) → 19,668 (19,367–19,798).
+The first hello control ran at about twice its usual throughput
+in one baseline process. In two dedicated mirrored pairs,
+hello measured 2.64 → 2.81 and 2.78 → 2.73 million ops/s, with
+baseline and candidate ranges overlapping. The default-property and
+resolver-info controls also showed overlapping ranges.
+
 ### Execution scoreboard
 
 The current native wide interpreter floor on this query is about
@@ -2678,13 +2776,10 @@ the wide execution workload.
    and compact trial locate a real per-row cost. The tested
    admission rule had both mixed-workload and correctness failures,
    which limits confidence in a general win.
-2. **Shim staged delivery.** Nested defer runs at 48.4k ops/s
-   through the shim, 59.7k through GraphQL.js, and 105.5k
-   natively. Native and shim both deliver three payloads with two
-   patches. GraphQL.js delivers the same data in two payloads.
-   The same-shape native comparison makes compatibility
-   presentation and staged consumption plausible costs. The
-   stock comparison includes different packet grouping.
+2. **Shim staged delivery.** The [follow-up comparison](#shim-incremental-delivery)
+   isolates editable AST conversion from packet adaptation. Nested
+   defer now runs ahead of GraphQL.js, with a remaining gap to native
+   concentrated at the editable-document boundary.
 3. **Packed small-query path.** The packed shim's hello median
    is 58.6k req/s against 71.3k compiled (18% lower) and 60.7k
    through the native diagnostic. Shim-specific headroom within

@@ -426,10 +426,79 @@ test('adapts enum values lazily across async stream pulls and keeps per-item err
   expect(invalid).toMatchObject({
     value: { incremental: [{ items: [null], errors: [{ path: ['colors', 1] }] }] },
   });
+  expect(invalid.value?.incremental?.[0].errors?.[0]).toBeInstanceOf(GraphQLError);
   expect(pulled).toHaveBeenCalledTimes(2);
   await result.subsequentResults.return();
   expect(returned).toHaveBeenCalledTimes(1);
   expect(pulled).toHaveBeenCalledTimes(2);
+});
+
+test('preserves resolver paths below default properties across streamed and deferred payloads', async () => {
+  const schema = buildSchema(`
+    type Query { groups: [Group!]! }
+    type Group { box: Box! }
+    type Box { value: Int, later: Int }
+  `);
+  const paths: GraphQLResolveInfo['path'][] = [];
+  const box = schema.getType('Box') as GraphQLObjectType;
+  box.getFields().value.resolve = (source, _args, _context, info) => {
+    paths.push(info.path);
+    return source.value;
+  };
+  const item = {
+    box: {
+      value: 1,
+      later(this: { value: number }, _args: unknown, _context: unknown, info: GraphQLResolveInfo) {
+        paths.push(info.path);
+        return this.value + 1;
+      },
+    },
+  };
+  const args = {
+    schema,
+    document: parse('{ aliased: groups @stream(initialCount: 1) { renamed: box { value ... on Box @defer { later } } } }'),
+    rootValue: { groups: [item, item] },
+  };
+  for (let execution = 0; execution < 2; execution++) {
+    paths.length = 0;
+    const result = await experimentalExecuteIncrementally(args);
+    if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+    expect(result.initialResult.data).toEqual({ aliased: [{ renamed: { value: 1 } }] });
+    for await (const payload of result.subsequentResults) {
+      expect(payload.errors).toBeUndefined();
+    }
+    expect(paths).toHaveLength(4);
+    for (const index of [0, 1]) {
+      const value = paths.find(path => path.key === 'value' && path.prev?.prev?.key === index);
+      const later = paths.find(path => path.key === 'later' && path.prev?.prev?.key === index);
+      expect(later?.prev).toBe(value?.prev);
+      expect(later).toEqual({
+        key: 'later', typename: 'Box',
+        prev: {
+          key: 'renamed', typename: 'Group',
+          prev: { key: index, typename: undefined, prev: { key: 'aliased', typename: 'Query', prev: undefined } },
+        },
+      });
+    }
+  }
+});
+
+test('converts initial and completed incremental errors to GraphQLError', async () => {
+  const schema = buildSchema('type Query { row: Row, other: Int } type Row { title: Int, required: Int! }');
+  const initialError = new Error('initial');
+  const result = await experimentalExecuteIncrementally({
+    schema,
+    document: parse('{ other row { title ... @defer { required } } }'),
+    rootValue: { row: { title: 1, required: null }, get other() { throw initialError; } },
+  });
+  if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
+  expect(result.initialResult.errors?.[0]).toBeInstanceOf(GraphQLError);
+  expect(result.initialResult.errors?.[0].path).toEqual(['other']);
+  expect(result.initialResult.errors?.[0].originalError).toBe(initialError);
+  const patch = await result.subsequentResults.next();
+  const error = patch.value?.completed?.[0].errors?.[0];
+  expect(error).toBeInstanceOf(GraphQLError);
+  expect(error?.path).toEqual(['row', 'required']);
 });
 
 test('checks streamed object types as items are pulled', async () => {
