@@ -132,6 +132,39 @@ errors remains the dominant cost. The cold pipelines also include parsing,
 validation, execution and common JSON serialization.
 
 
+### Error descriptors without source metadata
+
+Error instances without source, path or cause reuse the same descriptor
+definitions. Each instance still owns its name and metadata properties,
+gets its own native `Error` stack, and holds an independent mutable
+extensions object. Writing locations replaces the accessor on that
+instance. Errors with a source or positions retain the lazy location
+lookup. Correctness sets the metadata boundary. Performance decides to
+share the descriptor definitions on that boundary.
+
+On the 64-invalid-selection fixture, constructing `GraphQLError`
+accounted for 77.3–77.5% of baseline shim CPU samples and 62.2–63.6%
+of sampled allocated bytes. The first isolated descriptor trial moved
+parser-owned throughput 2,709 → 2,766 ops/s (paired +2.8% / +1.4%),
+with median p99 946.5 → 572.8 µs. Editable throughput was
+2,712 → 2,756 ops/s and p99 947.2 → 532.4 µs.
+
+The final confirmation uses grouped dispatch on both arms and includes
+the descriptor changes only in the candidate. Two mirrored built-package
+pairs, three 350 ms laps per process on the same M3 Ultra and Node 22.23.5.
+
+| Invalid selections | Before ops/s (range) | After ops/s (range) | Paired changes | Before p99 µs (range) | After p99 µs (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Parser-owned | 2,772 (2,729–2,851) | 2,858 (2,811–2,954) | +6.6% / +0.7% | 969.7 (961.0–989.4) | 547.4 (452.8–727.3) |
+| Editable | 2,793 (2,513–2,812) | 2,891 (2,796–2,951) | +10.2% / +1.2% | 991.1 (968.6–1,265) | 470.8 (420.1–599.1) |
+
+The throughput ranges overlap and the second pair is within 2%.
+The lower p99 ranges repeat from the isolated trial. Keep the change
+for that tail reduction. Valid deep and overlapping-fragment parser-owned
+throughput medians moved by +0.2% and −0.1%, with overlapping p99
+ranges. The new regression checks property attributes, stack,
+location writes and independent extensions.
+
 ### Concrete result list allocation
 
 The shim publishes native result arrays directly. The executor uses one

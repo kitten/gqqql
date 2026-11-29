@@ -28,6 +28,22 @@ function extensionsOf(cause: unknown): GraphQLErrorExtensions | undefined {
   return result && typeof result === 'object' ? result as GraphQLErrorExtensions : undefined;
 }
 
+function replaceLocations(this: GraphQLError, value: readonly SourceLocation[] | undefined) {
+  Object.defineProperty(this, 'locations', { value, enumerable: true, configurable: true, writable: true });
+}
+
+const emptyErrorProperties: PropertyDescriptorMap = {
+  name: { value: 'GraphQLError', configurable: true, writable: true },
+  message: { enumerable: true, writable: true },
+  path: { value: undefined, enumerable: true, configurable: true, writable: true },
+  nodes: { value: undefined, configurable: true, writable: true },
+  source: { value: undefined, configurable: true, writable: true },
+  positions: { value: undefined, configurable: true, writable: true },
+  originalError: { value: undefined, configurable: true, writable: true },
+  extensions: { value: undefined, enumerable: true, configurable: true, writable: true },
+  locations: { enumerable: true, configurable: true, set: replaceLocations, get() { return undefined; } },
+};
+
 export class GraphQLError extends Error {
   declare readonly locations: readonly SourceLocation[] | undefined;
   declare readonly path: readonly (string | number)[] | undefined;
@@ -44,24 +60,28 @@ export class GraphQLError extends Error {
     const source = options.source ?? nodes?.find(node => node.loc)?.loc?.source;
     const positions = options.positions ?? nodes?.flatMap(node => node.loc ? [node.loc.start] : []);
     const extensions = options.extensions ?? extensionsOf(cause) ?? Object.create(null);
+    const path = options.path ?? undefined;
+    const originalError = options.originalError ?? (cause instanceof Error ? cause : undefined);
+    if (!nodes && source === undefined && positions === undefined && path === undefined && originalError === undefined &&
+        cause === undefined) {
+      Object.defineProperties(this, emptyErrorProperties);
+      this.extensions = extensions;
+      return;
+    }
     let locations: readonly SourceLocation[] | undefined;
     Object.defineProperties(this, {
       name: { value: 'GraphQLError', configurable: true, writable: true },
       message: { enumerable: true, writable: true },
-      path: { value: options.path ?? undefined, enumerable: true, configurable: true, writable: true },
+      path: { value: path, enumerable: true, configurable: true, writable: true },
       nodes: { value: nodes?.length ? nodes : undefined, configurable: true, writable: true },
       source: { value: source, configurable: true, writable: true },
       positions: { value: positions?.length ? positions : undefined, configurable: true, writable: true },
-      originalError: { value: options.originalError ?? (cause instanceof Error ? cause : undefined), configurable: true, writable: true },
+      originalError: { value: originalError, configurable: true, writable: true },
       extensions: { value: extensions, enumerable: true, configurable: true, writable: true },
       locations: {
         enumerable: true,
         configurable: true,
-        set(value: readonly SourceLocation[] | undefined) {
-          Object.defineProperty(this, 'locations', {
-            value, enumerable: true, configurable: true, writable: true,
-          });
-        },
+        set: replaceLocations,
         get() {
           if (!source || !positions?.length) return undefined;
           if (options.positions) {

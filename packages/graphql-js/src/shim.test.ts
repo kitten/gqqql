@@ -883,6 +883,24 @@ test('keeps specified validation feature behavior for bound profiles', () => {
   expect(validate(schema, fragment).map(issue => issue.message)).toEqual(['Fragment arguments are disabled.']);
 });
 
+test('keeps validation error metadata and location writes private to each error', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const document = parse('{ missing }');
+  const [first] = validate(schema, document);
+  const [second] = validate(schema, document);
+  expect(first).toBeInstanceOf(GraphQLError);
+  expect(first.stack).toContain(first.message);
+  expect(Object.keys(first)).toEqual(['message', 'path', 'extensions', 'locations']);
+  expect(Object.getOwnPropertyDescriptor(first, 'nodes')).toMatchObject({
+    value: undefined, configurable: true, enumerable: false, writable: true,
+  });
+  expect(Reflect.set(first, 'locations', [{ line: 1, column: 3 }])).toBe(true);
+  expect(first.toJSON().locations).toEqual([{ line: 1, column: 3 }]);
+  expect(second.locations).toBeUndefined();
+  first.extensions.extra = true;
+  expect(second.extensions.extra).toBeUndefined();
+});
+
 test('wraps execution and syntax errors with native paths, causes and lazy source Locations', async () => {
   const schema = buildSchema('type Query { greeting: String }');
   const original = new Error('private message');
