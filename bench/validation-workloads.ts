@@ -104,13 +104,13 @@ export async function warmValidationRequest() {
   const warm = await cachedRunner(new Request(requestURL));
   assert.equal(warm.status, 200);
   assert('data' in await warm.json());
-  const document = parseCache.get(source)!;
+  const [key, document] = parseCache.entries().next().value!;
   const profile = validationCache.get(schema)?.get(document)?.standard;
   assert.deepEqual(profile, []);
 
   const hit = await cachedRunner(new Request(requestURL));
   assert('data' in await hit.json());
-  assert.equal(parseCache.get(source), document);
+  assert.equal(parseCache.get(key), document);
   assert.equal(validationCache.get(schema)?.get(document)?.standard, profile);
 
   return async () => {

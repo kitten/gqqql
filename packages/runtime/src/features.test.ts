@@ -1,4 +1,4 @@
-import { Kind } from '@gqqql/ast';
+import { Kind, type Document } from '@gqqql/ast';
 import { describe, expect, test, vi } from 'vitest';
 import { createGraphQL } from './index';
 
@@ -116,21 +116,46 @@ describe('fragment argument profile', () => {
     expect(nested).toMatchObject({ data: { item: null }, errors: [{ path: ['item'] }] });
   });
 
-  test('shares host caches without crossing parser or validation profiles', async () => {
-    const parseCache = new Map();
+  test('keeps fragment syntax confined to its namespace in a shared host cache', async () => {
+    const parseCache = new Map<string, Document>();
     const validationCache = new WeakMap();
     const query = '{ ...F(n: 5) } fragment F($n: Int!) on Query { echo(n: $n) }';
     const off = ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), resolvers, parseCache, validationCache });
     const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache, validationCache });
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
-    const cached = parseCache.get(query);
-    expect(cached).toBeDefined();
+    expect(parseCache.size).toBe(1);
+    const [key, cached] = parseCache.entries().next().value!;
     expect((await off(post(query))).status).toBe(400);
-    expect(parseCache.get(query)).toBe(cached);
+    expect(parseCache.size).toBe(1);
+    expect(parseCache.get(key)).toBe(cached);
     parseCache.clear();
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
-    expect(parseCache.get(query)).toBeDefined();
-    expect(parseCache.get(query)).not.toBe(cached);
+    expect(parseCache.size).toBe(1);
+    expect(parseCache.values().next().value).not.toBe(cached);
+  });
+
+  test('shares documents only within the same feature profile', async () => {
+    const parseCache = new Map<string, Document>();
+    const query = '{ echo(n: 5) }';
+    const seen = new Set<Document>();
+    for (let mask = 0; mask < 8; mask++) {
+      const features = {
+        fragmentArguments: Boolean(mask & 1), oneOf: Boolean(mask & 2), incrementalDelivery: Boolean(mask & 4),
+      };
+      const first = createGraphQL({ features });
+      const second = createGraphQL({ features });
+      const run = first.createRunner({ schema: first.schemaFromSDL(sdl), resolvers, parseCache });
+      const reuse = second.createRunner({ schema: second.schemaFromSDL(sdl), resolvers, parseCache });
+      expect(await (await run(post(query))).json()).toEqual({ data: { echo: 5 } });
+      const [key, document] = [...parseCache].at(-1)!;
+      expect(key).toBe(mask + ':' + query);
+      expect(seen.has(document)).toBe(false);
+      seen.add(document);
+      expect(await (await reuse(post(query))).json()).toEqual({ data: { echo: 5 } });
+      expect(parseCache.size).toBe(seen.size);
+      expect(parseCache.get(key)).toBe(document);
+    }
+    expect(parseCache.size).toBe(8);
   });
 });
 

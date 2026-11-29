@@ -64,15 +64,19 @@ libraries (LLP 0011).
   Subscription request errors on an accepted SSE connection travel as
   `next` followed by `complete`. These choices preserve client and HTTP
   semantics. Tie-breaker: correctness.
-- The default parse cache keeps the most recent 256 insertions and indexes by
-  source text. The runner caches validation by immutable schema and document,
+- The default parse cache keeps the most recent 256 insertions. Parse keys
+  combine the effective feature profile with the exact query text. The
+  runner computes the profile prefix once at construction. The prefix is
+  a decimal bit mask followed by `:`, with bits 1, 2 and 4 representing
+  fragment arguments, OneOf and incremental delivery. The runner caches
+  validation by immutable schema and document,
   and uses the executor's plan cache. Hosts can replace or disable the parse
   and validation caches independently. Tie-breaker: performance.
-  A supplied parse cache receives the source key and document under either
-  fragment profile. Its owner controls retention and eviction. An off-profile
-  runner checks a host cache hit for fragment syntax and reparses incompatible
-  hits with its grammar so they receive the ordinary syntax error.
-  The default per-runner cache needs no profile check.
+  A supplied parse cache receives the same profile-scoped keys and
+  immutable parsed documents. Its owner controls retention and eviction.
+  Runners with the same profile can share a document for the same text.
+  Distinct profiles have distinct keys, including when they both accept
+  the query. Correctness decides the isolation boundary.
 - `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its
@@ -322,6 +326,35 @@ win. Quadrupling capacity gained more on rollout at the expense
 of substantially more retained heap. Hosts already supply a
 custom cache when their document mix warrants it. Performance
 decides.
+
+### Profile-scoped parse-cache measurements
+
+The [Fetch benchmark](../bench/runner-profile-cache.mjs) reuses the
+`hello`, `wide`, and `mixed-192` queries and compares response bytes
+before timing. It sends fresh POST requests against warm runner-owned
+and caller-owned maps. The final build keeps parsing and eviction out
+of the hit path and binds optional parse timing once when the runner
+is created. It retains no auxiliary key cache.
+
+Compare `4337ba3` with this change in serial baseline/change/change/
+baseline order on Apple M3 Ultra, Node 22.23.5. Each revision has six
+720 ms laps. Results are median requests per second with observed ranges.
+
+| Workload | Cache | Previous main | Profile-scoped keys | Change |
+|---|---|---:|---:|---:|
+| hello | runner | 102,113 (100,873–103,719) | 101,413 (89,278–102,893) | −0.7% |
+| hello | caller | 101,784 (100,110–103,203) | 101,320 (99,077–102,680) | −0.5% |
+| wide | runner | 7,021 (6,946–7,117) | 7,010 (6,933–7,047) | −0.2% |
+| wide | caller | 7,051 (6,863–7,114) | 7,007 (6,781–7,045) | −0.6% |
+| mixed-192 | runner | 5,658 (5,574–5,691) | 5,636 (5,535–5,696) | −0.4% |
+| mixed-192 | caller | 5,663 (5,463–5,705) | 5,631 (5,475–5,648) | −0.6% |
+
+All six ranges overlap. The first version, which put miss handling in
+the lookup function, lost about 2.9% on mixed-192. Reusing the last
+compound key still lost 2.8–3.1% on the same workload. Keeping miss
+handling separate reduced that loss to 1.2–1.3%. Binding the optional
+timing wrapper at construction reduced the observed difference to
+within the run's noise. Performance decided the hit-path structure.
 
 ## WebSocket adapter
 

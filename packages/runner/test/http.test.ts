@@ -333,7 +333,7 @@ test('shares validation caches across runners without crossing validation profil
   const rejected = await incremental(post({ query }));
   expect(rejected.status).toBe(422);
   expect(await rejected.text()).toContain('@stream requires a list field');
-  expect(parseCache.size).toBe(1);
+  expect(parseCache.size).toBe(2);
 });
 
 test('default JSON replies have independent Fetch headers', async () => {

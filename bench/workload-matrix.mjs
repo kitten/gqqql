@@ -157,6 +157,10 @@ ${types.join('\n')}`);
       yield { phase: 'runner', workload, cases };
     }
   }
+  if (phase === 'runner-profile-cache') {
+    const { runnerProfileCacheCases } = await import('./runner-profile-cache.mjs');
+    yield* runnerProfileCacheCases();
+  }
   if (phase === 'all' || phase === 'runner-cache') {
     const { warmValidationRequest } = await import('./validation-workloads.ts');
     yield { phase: 'runner', workload: 'validation cache hit',
