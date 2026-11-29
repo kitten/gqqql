@@ -62,6 +62,13 @@ export const mutants = [
     replace: '    if (fields.length > 0) return first;',
   },
   {
+    id: 'collect-ignore-fragment-bindings',
+    file: 'packages/execution/src/plan.ts',
+    find: `      const variables = node.kind === Kind.FragmentSpread
+        ? fragmentVariables(operation, node, fragment!, current.variables) : current.variables;`,
+    replace: '      const variables = current.variables;',
+  },
+  {
     id: 'null-omit-bubbling',
     file: 'packages/execution/src/engine.ts',
     find: '    while (nullable.required && nullable.parent) nullable = nullable.parent;',
@@ -90,5 +97,11 @@ export const mutants = [
     file: 'packages/graphql-js/src/execution.ts',
     find: '    errors: records.map(record => {',
     replace: '    errors: records.slice(0, 0).map(record => {',
+  },
+  {
+    id: 'incremental-overshoot-initial-count',
+    file: 'packages/execution/src/incremental.ts',
+    find: "    return { initialCount, label: typeof result.value.label === 'string' ? result.value.label : undefined };",
+    replace: "    return { initialCount: initialCount + 1, label: typeof result.value.label === 'string' ? result.value.label : undefined };",
   },
 ];
