@@ -413,6 +413,128 @@ traversal. Indexed layout iteration and reused list callbacks showed
 overlapping conversion results.
 [Measurements](../docs/support/performance-continuation.md#editable-shim-conversion).
 
+### Editable execution snapshots
+
+An execution of a caller-owned document reads its current executable AST
+properties in conversion order. On the first call, use the normal
+conversion. On subsequent calls, compare the new native projection with the
+last immutable execution snapshot for that document. Reuse the snapshot only
+when all projected keys, array slots and scalar values match, including the
+order of definitions, selections and arguments. Source locations are absent
+from native nodes under Q38. Document identity alone proves nothing about
+the current AST.
+
+The weak cache holds one snapshot per live source document. An edit creates
+a separate snapshot and plan, so a deferred payload already in flight can
+finish using its prior selection. The ordinary and staged routing tables
+retain their separate cache entries. Resolver hook snapshots are still
+checked at execution entry. The public conversion helper still returns a
+fresh result for editable documents. An executable snapshot owns its graph
+and freezes its nodes and lists before publishing any resolver views. An AST
+that embeds an existing native view or uses an application-defined list
+projection takes the uncached route. Resolver metadata that came from the
+caller document, such as `info.operation`, still uses that document.
+
+Correctness decides what can be reused. Root identity, a mutation counter
+for edits the shim observes, and hashing without an exact check cannot
+account for all in-place writes. Freezing the graph does not make getters
+constant. Performance decides when to adopt the exact check. Per-node reuse
+still walked the whole AST and assembled another parent on a mismatch. A
+document-level check gets the warm routing and plan reuse with fewer
+allocations on each hit.
+
+#### Measurements
+
+Node 22.23.5 on Apple M3 Ultra, baseline `4e4899e`. The synchronous
+fixtures use the existing Mercurius documents, schema, resolvers and
+authored response bytes in the `shim-editable` phase. The editable input
+is a GraphQL.js 17.1 AST. The parser-owned input and a fresh clone on each
+execution are controls. The staged runs consume the existing nested-defer
+and wide-stream fixtures. Both builds emit the same 3 and 121 payloads
+respectively, with identical data, pending and completed counts.
+
+The baseline CPU profile samples below are inclusive for each named stack
+group. Groups can overlap. Conversion also ran on its own in the same
+fixture. Dividing execute throughput by conversion throughput estimates
+the conversion-only share. It omits the allocation, routing and planning
+that follow a fresh conversion.
+
+| Existing workload | AST conversion CPU | Shim routing CPU | Native plan lookup/build CPU | Public AST view CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 4.2% | 6.0% | 5.0% | 15.4% |
+| Wide | 0.7% | 2.0% | 0.6% | 1.7% |
+| Wide with variables | 1.3% | 2.2% | 0.6% | 1.3% |
+| Multi-root | 5.8% | 7.5% | 1.8% | 15.3% |
+| Mixed-192 | 14.5% | 2.5% | <0.1% | 12.4% |
+| Nested defer | 4.1% | 5.1% | 2.2% | 0.0% |
+| Wide streams | 0.5% | 0.3% | 0.6% | 0.0% |
+
+Conversion alone costs roughly 0.27 µs on hello, 0.51 µs on wide,
+0.87 µs with variables, 0.81 µs on multi-root and 159 µs on mixed-192.
+That is about 6%, 1%, 1%, 5% and 14% of baseline execution time.
+Reusing an exact projection also keeps the routing and native plan warm
+and lets resolver views reuse their native field nodes. Wide streams spend
+most of the time in delivery after conversion.
+
+**Trial screen.** Serial baseline, two processes per trial, mirrored
+baseline. Each process used three 300 ms samples on editable clones of
+the same parser-owned ASTs. Cells show median ops/s and median p99 in µs.
+The freeze trial uses frozen inputs and the other columns use mutable inputs.
+
+| Workload | Baseline | Whole-document exact check | Per-node reconstruction | Frozen identity | Direct construction cases |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hello | 226,838 / 4.71 | 618,899 / 2.12 | 548,245 / 2.38 | 1,631,042 / 0.81 | 192,445 / 4.85 |
+| Wide | 16,853 / 383.98 | 18,804 / 125.71 | 18,479 / 127.23 | 20,511 / 141.06 | 16,693 / 461.04 |
+| Wide with variables | 16,424 / 417.96 | 17,983 / 200.04 | 17,642 / 190.56 | 20,022 / 210.40 | 15,813 / 500.98 |
+| Multi-root | 60,241 / 19.46 | 117,481 / 10.90 | 109,116 / 11.83 | 249,111 / 4.98 | 52,799 / 20.65 |
+| Mixed-192 | 837 / 2910.69 | 1,310 / 975.12 | 1,203 / 1034.85 | 3,053 / 519.06 | 855 / 2737.27 |
+
+A shallow-frozen identity cache gave unchanged mutable throughput and
+the frozen hits above. Even deeply frozen documents can expose names or
+values that change through accessor state. The accessor regression
+exercises that case. A partial mutation check can miss any rewritten
+deep argument, directive, selection, variable definition or fragment
+spread tested here. Reject both as freshness proofs. Reconstructing
+from shared subtrees was slower than reusing one checked immutable
+projection for each document. The direct-construction trial regressed
+hello and multi-root without a reproducible gain on mixed-192. Sharing
+cache-specific conversion branches with the public bridge also lost
+7–26% in standalone conversion on the first matched pair, so the public
+bridge keeps its original implementation.
+
+**Final mirrored check.** ABBA order, independent serial processes, three
+350 ms laps per process. Each throughput and p99 cell has its median and
+observed range. Pair changes compare process medians. About 2% is the
+throughput noise floor.
+
+| Reused editable workload | Baseline ops/s | Snapshot ops/s | Pair changes | Baseline p99 µs | Snapshot p99 µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hello | 208,120 [183,685–243,936] | 672,872 [657,043–679,898] | +238.1% / +206.8% | 5.27 [4.88–6.25] | 1.92 [1.92–2.04] |
+| Wide | 16,421 [16,162–16,985] | 18,862 [18,325–18,899] | +16.1% / +14.7% | 413.06 [377.42–425.12] | 140.40 [124.50–142.13] |
+| Wide with variables | 16,091 [15,706–16,437] | 17,812 [17,148–17,948] | +12.0% / +10.0% | 449.48 [430.71–459.67] | 215.44 [206.58–236.42] |
+| Multi-root | 57,927 [56,145–59,050] | 125,283 [122,479–127,593] | +126.2% / +113.7% | 19.77 [19.29–20.92] | 10.27 [10.00–10.58] |
+| Mixed-192 | 850 [822–873] | 1,384 [1,296–1,472] | +65.8% / +60.1% | 2,711.38 [2,377.96–3,165.00] | 961.37 [852.67–1,124.79] |
+| Nested defers | 72,794 [69,854–74,848] | 77,693 [76,199–78,703] | +6.9% / +4.8% | 21.27 [20.25–22.04] | 17.19 [16.83–17.42] |
+| Wide streams | 6,581 [6,074–6,621] | 6,773 [6,619–6,922] | +2.1% / +5.2% | 278.31 [273.00–345.17] | 215.27 [210.13–227.25] |
+
+The mixed sweep's fresh-wide pair changes were −3.1% and −1.3%
+with overlapping sample ranges. A fresh-only ABBA repeat at 450 ms put
+them at −0.1% and +1.5%, with 14,246 → 14,486 median ops/s and
+419 → 405 µs p99. Fresh mixed-192 was 320 → 345 ops/s and
+5,201 → 4,892 µs p99 in the repeat, with overlapping ranges.
+On an isolated conversion-only repeat the hello, wide and mixed-192
+ranges overlapped. The medians were 4.28M → 4.27M, 1.99M → 2.04M
+and 6,483 → 6,528 ops/s respectively. Parser-owned wide and variables
+were within 1% in both mixed pairs. Parser-owned multi-root and
+mixed-192 moved in opposite directions across pairs.
+
+Reproduce the synchronous rows with
+`GQQQL_MEASURE_MS=350 pnpm --filter ./bench run bench:measure shim-editable <report>`
+after building each revision. The conversion-only and fresh-clone rows
+measure the public bridge and the first-use execution boundary in the
+same harness. Comparisons use the same execute-only boundary, with
+serialization for byte checks outside timing.
+
 ### Incremental payload adaptation
 
 Native success payloads already have the shim's public shape. Deliver

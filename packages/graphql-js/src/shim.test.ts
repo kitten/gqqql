@@ -4,9 +4,118 @@ import {
   GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
-  type GraphQLResolveInfo,
+  toNativeDocument, toNativeNode, type GraphQLResolveInfo,
 } from './index';
 import { validateExecutionArgs } from './execution';
+
+test('executes deep edits on the same document with fresh plans and resolver info', () => {
+  const schema = buildSchema('type Query { parent(value: Int!): Parent! } type Parent { a: Int! b: Int! }');
+  const document = structuredClone(parse(`
+    query Example($value: Int = 1) {
+      parent(value: $value) { a @include(if: true) ...First }
+    }
+    fragment First on Parent { b }
+    fragment Second on Parent { alternate: b }
+  `));
+  const operation = getOperationAST(document)!;
+  const field = operation.selectionSet.selections[0];
+  if (field.kind !== Kind.FIELD || !field.selectionSet) throw new Error('Expected parent field');
+  const selections = field.selectionSet.selections;
+  const [selected, spread] = selections;
+  if (selected.kind !== Kind.FIELD || spread.kind !== Kind.FRAGMENT_SPREAD) throw new Error('Expected nested selections');
+  const argument = field.arguments?.[0];
+  const condition = selected.directives?.[0]?.arguments?.[0]?.value;
+  const defaultValue = operation.variableDefinitions?.[0].defaultValue;
+  if (!argument || condition?.kind !== Kind.BOOLEAN || defaultValue?.kind !== Kind.INT) throw new Error('Expected input values');
+
+  const infos: GraphQLResolveInfo[] = [];
+  schema.getQueryType()!.getFields().parent.resolve = (_, args, __, info) => {
+    infos.push(info);
+    return { a: args.value, b: Number(args.value) * 2 };
+  };
+  const run = () => executeSync({ schema, document });
+
+  const initial = run();
+  expect(initial).toEqual({ data: { parent: { a: 1, b: 2 } } });
+  expect(run()).toEqual(initial);
+  Object.assign(defaultValue, { value: '3' });
+  expect(run()).toEqual({ data: { parent: { a: 3, b: 6 } } });
+  Object.assign(argument, { value: { kind: Kind.INT, value: '5' } });
+  expect(run()).toEqual({ data: { parent: { a: 5, b: 10 } } });
+  Object.assign(condition, { value: false });
+  expect(run()).toEqual({ data: { parent: { b: 10 } } });
+  Object.assign(spread.name, { value: 'Second' });
+  expect(run()).toEqual({ data: { parent: { alternate: 10 } } });
+  Object.assign(selections, { 0: { kind: Kind.FIELD, name: { kind: Kind.NAME, value: 'a' } } });
+  expect(run()).toEqual({ data: { parent: { a: 5, alternate: 10 } } });
+  expect(initial).toEqual({ data: { parent: { a: 1, b: 2 } } });
+  expect(infos.every(info => info.operation === operation)).toBe(true);
+  expect(infos[0].fieldNodes[0].arguments?.[0].value.kind).toBe(Kind.VARIABLE);
+  expect(infos.at(-1)?.fieldNodes[0].arguments?.[0].value).toMatchObject({ kind: Kind.INT, value: '5' });
+});
+
+test('observes changed accessor-backed names even when a document is frozen', () => {
+  const schema = buildSchema('type Query { first: Int! second: Int! }');
+  let value = 'first';
+  const document = Object.freeze({
+    kind: Kind.DOCUMENT,
+    definitions: Object.freeze([Object.freeze({
+      kind: Kind.OPERATION_DEFINITION,
+      operation: 'query' as const,
+      selectionSet: Object.freeze({
+        kind: Kind.SELECTION_SET,
+        selections: Object.freeze([Object.freeze({
+          kind: Kind.FIELD,
+          name: Object.freeze({ kind: Kind.NAME, get value() { return value; } }),
+        })]),
+      }),
+    })]),
+  });
+  const run = () => executeSync({ schema, document, rootValue: { first: 1, second: 2 } });
+  expect(run()).toEqual({ data: { first: 1 } });
+  value = 'second';
+  expect(run()).toEqual({ data: { second: 2 } });
+});
+
+test('keeps executable snapshots private from the public conversion bridge', () => {
+  const schema = buildSchema('type Query { first: Int! second: Int! }');
+  const document = structuredClone(parse('{ first }'));
+  const args = { schema, document, rootValue: { first: 1, second: 2 } };
+  expect(executeSync(args)).toEqual({ data: { first: 1 } });
+  schema.getQueryType()!.getFields().first.resolve = (_, __, ___, info) => {
+    expect(Reflect.set(toNativeNode(info.fieldNodes[0]), 'name', 'second')).toBe(false);
+    return 1;
+  };
+  expect(executeSync(args)).toEqual({ data: { first: 1 } });
+  expect(executeSync(args)).toEqual({ data: { first: 1 } });
+
+  const native = toNativeDocument(document);
+  expect(toNativeDocument(document)).not.toBe(native);
+  const operation = getOperationAST(document)!;
+  const field = operation.selectionSet.selections[0];
+  if (field.kind !== Kind.FIELD) throw new Error('Expected field');
+  Object.assign(field.name, { value: 'second' });
+  expect(executeSync(args)).toEqual({ data: { second: 2 } });
+});
+
+test('keeps deferred work on its original snapshot across in-place document edits', async () => {
+  const schema = buildSchema('type Query { first: Int! second: Int! }');
+  const document = structuredClone(parse('{ ... @defer { first } }'));
+  const operation = getOperationAST(document)!;
+  const defer = operation.selectionSet.selections[0];
+  if (defer.kind !== Kind.INLINE_FRAGMENT) throw new Error('Expected inline fragment');
+  const field = defer.selectionSet.selections[0];
+  if (field.kind !== Kind.FIELD) throw new Error('Expected field');
+
+  const args = { schema, document, rootValue: { first: 1, second: 2 } };
+  const first = await experimentalExecuteIncrementally(args);
+  if (!('subsequentResults' in first)) throw new Error('Expected incremental results');
+  Object.assign(field.name, { value: 'second' });
+  const second = await experimentalExecuteIncrementally(args);
+  if (!('subsequentResults' in second)) throw new Error('Expected incremental results');
+  expect((await first.subsequentResults.next()).value?.incremental).toEqual([{ id: '0', data: { first: 1 } }]);
+  expect((await second.subsequentResults.next()).value?.incremental).toEqual([{ id: '0', data: { second: 2 } }]);
+});
 
 test('preserves nested list projection and opaque scalar values across response publication', async () => {
   const opaque = Object.freeze(['custom scalar']);

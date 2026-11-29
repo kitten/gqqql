@@ -9,10 +9,10 @@ import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, Subs
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
-  getOperationAST, toNativeDocument, type DocumentNode, type NativeDocument,
+  getOperationAST, type DocumentNode, type NativeDocument,
   type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
 } from './language/index';
-import { nativeDocumentView, viewNativeNode } from './language/conversion';
+import { executionDocument, nativeDocumentView, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
   getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
@@ -286,7 +286,7 @@ function operationRouting(
   schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean,
   staged: boolean,
 ): OperationRouting {
-  const cache = staged ? (owned ? routes.stagedDocuments ??= new WeakMap() : undefined) : routes.documents;
+  const cache = staged ? routes.stagedDocuments ??= new WeakMap() : routes.documents;
   const existing = cache?.get(document);
   if (existing) return existing;
 
@@ -619,7 +619,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const { schema, document, contextValue, rootValue, variableValues } = args;
   const abortSignal = args.abortSignal ?? undefined;
   const owned = nativeDocumentView(document);
-  const nativeDocument = owned ?? toNativeDocument(document);
+  const nativeDocument = owned ?? executionDocument(document);
   const native = toNativeSchema(schema);
   const nativeSchema = compatibilitySchema(native, nativeDocument, mode === 'incremental');
   const routes = routing(schema, native);

@@ -317,6 +317,121 @@ export function toNativeDocument(document: DocumentNode): NativeDocument {
   };
 }
 
+interface Projection {
+  reusable: boolean;
+}
+
+const arrayMap = Array.prototype.map;
+
+function projectList(source: readonly ASTNode[], projection: Projection): readonly (Node | string)[] {
+  const map = source.map;
+  if (!projection.reusable || !Array.isArray(source) || map !== arrayMap ||
+      Object.getPrototypeOf(source) !== Array.prototype || Object.hasOwn(source, 'constructor')) {
+    projection.reusable = false;
+    return Reflect.apply(map, source, [toNativeNode]);
+  }
+  const result = Reflect.apply(map, source, [(child: ASTNode) => projectNode(child, projection)]);
+  if (!Array.isArray(result) || Object.getPrototypeOf(result) !== Array.prototype) projection.reusable = false;
+  return result;
+}
+
+function projectValue(value: unknown, shape: Shape, projection: Projection): unknown {
+  switch (shape) {
+    case 'nodes':
+    case 'fragmentArguments':
+      return value == null ? EMPTY : projectList(value as readonly ASTNode[], projection);
+    case 'node':
+      return value == null ? null : projectNode(value as ASTNode, projection);
+    case 'names':
+    case 'namedTypes':
+      projection.reusable = false;
+      return toField(value, shape);
+    default: {
+      const scalar = toField(value, shape);
+      if (scalar !== null && (typeof scalar === 'object' || typeof scalar === 'function')) projection.reusable = false;
+      return scalar;
+    }
+  }
+}
+
+function projectNode(node: ASTNode, projection: Projection): Node | string {
+  if (!projection.reusable) return toNativeNode(node);
+  const kind = node.kind;
+  if (kind === Kind.NAME || kind === Kind.DOCUMENT || nativeByView.has(node)) {
+    projection.reusable = false;
+    return toNativeNode(node);
+  }
+  const [nativeKind, fields, defaults] = layouts[kind];
+  const projected: Record<string, unknown> = { kind: nativeKind, ...defaults };
+  const source = node as unknown as Record<string, unknown>;
+  for (const [key, shape, nativeKey = key] of fields) {
+    const value = source[key];
+    if (value === undefined && defaults && Object.hasOwn(defaults, nativeKey)) continue;
+    projected[nativeKey] = projectValue(value, shape, projection);
+  }
+  return projected as unknown as Node;
+}
+
+const builtinArraySpecies = Object.getOwnPropertyDescriptor(Array, Symbol.species)?.get;
+const executableSnapshots = new WeakMap<DocumentNode, NativeDocument | null>();
+
+function freezeSnapshot(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || value === EMPTY) return value;
+  if (Array.isArray(value)) {
+    const copy = new Array(value.length);
+    for (let index = 0; index < value.length; index++) {
+      if (Object.hasOwn(value, index)) copy[index] = freezeSnapshot(value[index]);
+    }
+    return Object.freeze(copy);
+  }
+  const copy: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) copy[key] = freezeSnapshot(child);
+  return Object.freeze(copy);
+}
+
+function equalSnapshot(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left) && left.length !== (right as unknown[]).length) return false;
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  const keys = Object.keys(a);
+  const priorKeys = Object.keys(b);
+  if (keys.length !== priorKeys.length) return false;
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index];
+    if (key !== priorKeys[index] || !equalSnapshot(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+export function executionDocument(document: DocumentNode): NativeDocument {
+  const previous = executableSnapshots.get(document);
+  if (previous === undefined) {
+    const native = toNativeDocument(document);
+    executableSnapshots.set(document, null);
+    return native;
+  }
+  if (Array.prototype.constructor !== Array ||
+      Object.getOwnPropertyDescriptor(Array, Symbol.species)?.get !== builtinArraySpecies) {
+    return toNativeDocument(document);
+  }
+  const projection = { reusable: true };
+  const native = {
+    kind: NativeKind.Document,
+    definitions: projectList(document.definitions, projection) as NativeDocument['definitions'],
+  } as const;
+  if (!projection.reusable) {
+    executableSnapshots.set(document, null);
+    return native;
+  }
+  if (previous && equalSnapshot(native, previous)) return previous;
+  const result = freezeSnapshot(native) as NativeDocument;
+  executableSnapshots.set(document, result);
+  return result;
+}
+
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {
   return fromNative(document, true, undefined, tokenCount) as DocumentNode;
 }
