@@ -2263,6 +2263,68 @@ At the slowest cold compile rates each lap contains few operations,
 so its reported p99 is a coarse order statistic. The packed runs
 and native wide and profile controls suffice to reject the trial.
 
+### Handwritten leaf accessor trial
+
+Compare runtime `f582daa` with the [fixed handwritten sites](0009-execution.guide.md#handwritten-leaf-property-accessors).
+The one-literal variant did not split the feedback and stops at
+the IC screen. Use Node 22.23.5 on Apple M3 Ultra and serial
+ABBA processes. The mixed sweep uses three 270 ms laps per worker
+and retains GraphQL.js 17 and graphql-jit references where available.
+The isolated shim uses three 380 ms laps. The 50,000-row assay uses
+the existing flat fixture's default root properties without passing
+resolver callbacks, with a 500 ms warmup and three 450 ms laps.
+The cold 8,192-field pipeline includes fresh parsing, validation,
+plan building, execution and JSON.
+
+Packed Mercurius 16.13.0 runs the same shim integration and
+response hashes at 64 connections, warming for 5 seconds and
+sampling for 10 seconds per worker. Match each packed execution
+artifact to its unpacked build. All in-process arms check authored
+result bytes. In-process p99 is in microseconds. Packed p99 is
+in milliseconds at autocannon's resolution.
+
+| Workload | Baseline → fixed median rate (observed ranges) | Rate by pair, baseline → fixed | p99 by pair, baseline → fixed |
+|---|---|---|---|
+| Mixed native wide | 14,546 (14,172–14,779) → 14,567 (14,496–14,729) | 14,600 → 14,655 / 14,493 → 14,521 | 122.1 → 118.9 / 133.1 → 126.9 |
+| Mixed native wide with variables | 14,548 (14,256–14,746) → 14,617 (14,447–14,781) | 14,487 → 14,610 / 14,608 → 14,735 | 164.4 → 142.9 / 119.4 → 117.5 |
+| Mixed shim wide | 16,065 (15,442–16,301) → 16,294 (16,122–16,361) | 15,528 → 16,256 / 16,144 → 16,356 | 833.1 → 822.8 / 789.7 → 806.7 |
+| Mixed shim wide with variables | 16,002 (15,737–16,111) → 15,950 (15,545–16,291) | 16,036 → 15,975 / 15,972 → 15,926 | 827.0 → 839.3 / 834.6 → 830.3 |
+| Native warm 50,000 default properties | 225 (221–230) → 219 (215–229) | 225 → 222 / 227 → 218 | 9,327 → 9,493 / 8,769 → 9,034 |
+| Native cold 8,192-field pipeline | 151 (149–157) → 152 (139–154) | 155 → 146 / 150 → 153 | 8,702 → 8,327 / 8,516 → 8,550 |
+| Isolated shim wide | 19,919 (19,211–20,559) → 20,352 (19,872–20,966) | 19,503 → 20,198 / 20,265 → 20,618 | 120.8 → 125.6 / 116.0 → 118.5 |
+| Isolated shim wide with variables | 19,309 (18,967–19,694) → 20,133 (19,906–20,415) | 19,235 → 20,108 / 19,364 → 20,360 | 195.3 → 201.5 / 178.1 → 182.1 |
+| Packed shim wide | 7,991 (7,952–8,031) → 8,070 (8,068–8,072) | 7,952 → 8,068 / 8,031 → 8,072 | 10 → 14 / 8 → 8 |
+| Packed shim wide with variables | 7,660 (7,611–7,708) → 7,769 (7,758–7,779) | 7,708 → 7,758 / 7,611 → 7,779 | 16 → 15 / 16 → 15 |
+
+The rates are operations per second in-process and requests per
+second packed. The result-only native gains are at most 0.9% in
+both pairs. Native wide with common JSON moved 9,389 → 9,283 and
+9,093 → 9,236 ops/s. Wide with variables and JSON moved
+9,340 → 9,462 and 9,200 → 9,325. Shim wide with common JSON
+in isolation gained 1.7% and 4.1%, with lower tails, but the
+isolated variables-and-JSON rate changed direction and its p99
+was 232.1 → 251.3 and 233.8 → 235.6 µs. The unchanged wide
+graphql-jit control itself varied by −13.8% and +1.9%; report
+same-engine pairs rather than infer a change to the compiled
+reference gap from those movements.
+
+Repeat the property-only list and the cold controls in three
+serial pairs in AB, BA, AB order. Use three 650 ms flat and
+480 ms cold laps per worker.
+
+| Repeat fixture | Baseline → fixed median ops/s (observed ranges) | Process medians by pair, baseline → fixed |
+|---|---|---|
+| Native warm 50,000 default properties | 222.7 (210.4–225.4) → 218.4 (209.1–220.8) | 222.2 → 219.1 / 222.6 → 215.2 / 223.0 → 214.8 |
+| Native cold 8,192-field pipeline | 149.6 (143.5–154.7) → 153.3 (144.3–156.0) | 152.0 → 155.0 / 149.0 → 154.4 / 149.6 → 151.1 |
+| Cold feature profile 250, all off | 19,240 (18,868–19,499) → 19,199 (18,599–19,668) | 19,268 → 19,488 / 19,131 → 19,126 / 19,368 → 19,157 |
+
+The cold ranges overlap. The 8,192-field reference also rose
+from 53.7 to 55.9 ops/s and does not support a cold win.
+The all-off pipeline lost throughput in the mixed sweep
+(12,999 → 12,145 ops/s) and was within 0.3% in the dedicated
+repeat. The flat loss repeats, and the packed wide tail does
+not hold in both orders. Reject and fully remove the trial.
+
 ### Compact breadth list diagnosis
 
 Rebuild the original trial on a local branch against `b543a1b`.

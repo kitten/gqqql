@@ -1968,6 +1968,66 @@ therefore serves as an optimistic performance control. The
 [follow-up measurements](0013-benchmark-harness.guide.md#compact-breadth-list-diagnosis)
 reject the cutoff on performance as well. Keep the ordinary scheduler.
 
+## Handwritten leaf property accessors
+
+Test the source-property loads in the existing breadth prefix
+against runtime `f582daa`. The trial does not alter the four scalar
+coercers, output stores, array completion, or scheduler. Both variants
+resolve their readers as nested concrete field plans are compiled.
+The definition-keyed weak cache leaves public plans and resolver
+views intact. The ordinary root scope has one target and does not
+register a reader. Indexing by the source name allows aliases to share it.
+
+The first variant closes over each definition's name with one
+function literal. Different closure instances still share an IC.
+The second gives 16 handwritten functions permanent slots by
+source-name spelling. It selects the reader once per column and uses
+the shared bracket reader for names beyond capacity. No slot is
+reassigned. The weak table holds definition bindings for the lifetime
+of the schema fields, and the slot table retains at most 16 names.
+
+Both variants retain the object/function guard and the ordinary
+bracket lookup on the original receiver. The read stays inside the
+same error boundary and a prefetched unusual value still reaches
+fallback without a second read. The fixed-slot probe compared full
+results and property observations for inherited getters, proxies,
+synchronous and asynchronous methods, required null propagation and
+aliased error paths.
+
+On Node 22.23.5 and V8 12.4.254.21-node.57, replay the native
+wide fixture with the same byte preflight, 3,000 warm operations
+and 3,500 measured operations. Map `--log-ic` records to code
+creation entries. The table covers source-property loads. Dynamic
+response stores are outside the trial.
+
+| Reader | Keys observed before the final IC state | Maps | Transition |
+|---|---|---:|---|
+| Baseline String prefix | `name`, `team` | 1 | `0 → 1 → N` |
+| Baseline ID prefix | `id` | 2 | `0 → 1 → P` |
+| Same-literal closures | `id`, `name` | 1 | `0 → 1 → N` |
+| Fixed slots, two separate sites | `id` and `name`, respectively | 2 each | `0 → 1 → P` |
+| Fixed slots, three separate sites | `score`, `active` and `team`, respectively | 1 each | `0 → 1` |
+
+`N` is megamorphic and `P` is polymorphic. The fixed slots split
+the property-read feedback for this fixture. They also replace the
+inline source expression with a call in each row loop, and they leave
+the already-stable Int and Boolean feedback with no megamorphism to
+remove. TurboFan logged inlining for the ID, Int and Boolean readers
+in their loops, with no observed inlining of either reader into the
+two-target String loop. This is consistent with moving some work
+from property feedback into call dispatch. The timing does not
+isolate the cost of that call. Per-type tables backed by the same
+literal would not by themselves separate the shared site's keys.
+
+The [matched trial](0013-benchmark-harness.guide.md#handwritten-leaf-accessor-trial)
+left mixed native wide and wide with variables within 1% by throughput.
+The 50,000-row property-only list moved from 225 to 219 ops/s
+and lost throughput in all three longer repeat pairs.
+Isolated shim wide gained throughput but had higher p99 in both
+pairs. Packed wide p99 moved 10 → 14 ms and 8 → 8 ms. Performance
+decides the rejection. Remove the accessor bindings, table and
+dispatch changes together. Keep the existing breadth property reads.
+
 ## Current wide interpreter floor
 
 At runtime revision `fdf5a20` the matched native interpreter is
