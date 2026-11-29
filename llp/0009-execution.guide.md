@@ -1006,15 +1006,13 @@ A future depth-first refinement would need to account for its
 admission boundary in that model. Stage 0 changes neither the
 models nor the contractual breadth schedule.
 
-A schema and selection plan alone cannot prove JavaScript reads
-are pure. Getters, proxy traps, methods, custom iterators and coercion
-hooks can observe an execution trace. On a fallback, the first
-unusual value or throwing read is already observed. Any later
-design must transfer that value or error and continuation state
-without replaying earlier callbacks or reads. It must preserve
-batch semantics, cancellation and delivery boundaries, including
-all already published data. The closure kernel comparison below records
-the trials and Phil's decision.
+Stage 0 treated default property reads as observable JavaScript effects.
+The [default-property scheduling contract](#default-property-scheduling-contract)
+supersedes that assumption for resolver results. Callable default fields,
+iterators, loaders and coercion hooks remain real callbacks. Fallback
+preserves their dispatch, cancellation and delivery semantics, including
+already published data. The closure kernel comparison below records the
+earlier trials.
 
 | Stage | Current grouping | Per-position work |
 |---|---|---|
@@ -2218,6 +2216,9 @@ The preceding sections retain each trial's detailed controls.
 
 ## Depth-first completion admission under breadth
 
+This earlier trial predates the
+[default-property scheduling contract](#default-property-scheduling-contract).
+
 A default-resolver plan can rule out abstract types and staged
 selections. It cannot identify plain JavaScript inputs or prove a
 child's data stays stable before its breadth wave. ECMAScript
@@ -2259,6 +2260,74 @@ plain inputs. The interpreter and model keep the breadth schedule.
 The [admission timings and V8 evidence](0013-benchmark-harness.guide.md#depth-first-admission-cost)
 measure the guard in isolation. No active execution variant qualifies
 for a paired throughput or p99 comparison.
+
+## Default-property scheduling contract
+
+Default property reads on resolver results follow the normal execution
+purity contract in Spec §§6.3.3–6.3.4. The executor may move independent,
+idempotent data reads and successful completion ahead of their logical
+breadth wave. This applies to reading a property through a getter or
+proxy as well as an ordinary object. The executor uses ordinary property
+access. Subtree eligibility is a plan and resolver-binding decision.
+
+Resolver callbacks, including a function returned by default property
+access, execute at the breadth frontier with the original batch grouping.
+Custom iterators, lazy loaders, promise settlement and scalar hooks also
+stay on the ordinary path in the prototype. The purity of resolver
+results does not extend to caller-owned resolver registries. A registry
+accessor must still run at dispatch.
+
+Field failures are applied and published in logical wave order. Errors
+use the original field and list order within the wave. The first live
+failure to bubble to a shared nullable boundary owns the null and its
+error path. Later failures under that boundary are suppressed. Sorting
+a finished error list cannot recover that choice. The prototype writes
+speculative values into a private result and uses the ordinary breadth
+path for the entire island if any part fails or needs a callback.
+Failed speculation has no effect on the published value or boundary.
+
+The [schedule model](../packages/execution/tla/BreadthSchedule.tla)
+allows hidden preparation of an eligible default job. The bounded
+[default-work driver](../packages/execution/tla/BreadthDefault.tla)
+can prepare one successful leaf while a shallower resolver is ready.
+Three mutants independently admit real-resolver preparation, publish
+ahead of the frontier, and choose a later error for a shared null.
+Existing logical dispatch and whole-batch invariants still apply.
+
+### Local depth-first foundation
+
+The prototype keeps the plan boundary in
+[depth-plan.ts](../packages/execution/src/depth-plan.ts) and the private
+completion walk in [depth.ts](../packages/execution/src/depth.ts). A
+single root object-list query bounds the island for these trials. The
+plan closes over concrete, unconditional, argumentless child fields
+and their output types. It caches field coordinates independently of
+runtime resolver bindings. A caller-owned registry keeps breadth.
+The shim can identify its own prepared registry, and the plan checks
+its selected coordinates for real callbacks after the root resolves.
+Abstract types, incremental delivery, custom scalar registries and
+arbitrary iterators keep the existing path.
+
+Successful work writes a private result by field key and list order.
+The subtree uses a fixed set of handwritten property-read sites and
+handles eligible scalar leaves directly. It allocates no breadth
+position or target per row. Unsupported values, a throwing read or
+coercion, or a non-null failure discard the private result and replay
+only ordinary data reads on the breadth path. Callable defaults and
+custom iterators execute once, through breadth. The sibling mutation
+witness now returns the earlier value on the depth-first path. The
+non-null error witness still publishes `rows/1/child/a` first.
+
+Performance keeps the direct scalar implementation on a local branch.
+The [paired trials](0013-benchmark-harness.guide.md#default-property-depth-first-trials)
+showed isolated shim gains with unresolved packed GC and fallback
+costs. The next breadth-dispatch round can measure the cost of
+remaining on breadth, particularly callback-heavy flat lists and
+deferred work. Admitting synchronous callbacks or scalar hooks will
+require binding each call at the island boundary and preserving its
+continuation without replay. Generalizing island selection can then
+reuse the separate structural plan and completion program without
+re-introducing source-object admission checks.
 
 ## Verification and completion
 

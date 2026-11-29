@@ -13,6 +13,8 @@ Peers(ready, job) == {p \in ready : p.plan = job.plan}
 AtFrontier(ready, job) ==
   \A p \in ready : Depth(job) <= Depth(p)
 
+MayPrepareDefault(ready, eligible, job) == job \in ready \cap eligible
+
 Dispatch(ready, job) ==
   LET batch == Peers(ready, job) IN
   /\ AtFrontier(ready, job)

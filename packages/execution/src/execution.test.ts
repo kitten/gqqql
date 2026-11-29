@@ -243,7 +243,7 @@ it('reads a default property once and passes metadata to a returned method', () 
   expect(reads).toBe(1);
 });
 
-it('observes a sibling getter updating a plain child before its breadth wave', () => {
+it('may complete a default child before a sibling getter mutates it', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { rows: [Row] }
     type Row { child: Child gate: Int }
@@ -258,7 +258,7 @@ it('observes a sibling getter updating a plain child before its breadth wave', (
     },
   }];
   expect(execute({ schema, document: parse('{ rows { child { value } gate } }'), root: { rows } })).toEqual({
-    data: { rows: [{ child: { value: 2 }, gate: 3 }] },
+    data: { rows: [{ child: { value: 1 }, gate: 3 }] },
   });
 });
 
@@ -286,6 +286,58 @@ it('keeps nested scalar failures in breadth order and suppresses dead rows', () 
     data: { rows: null },
     errors: [first],
   });
+});
+
+it('invokes a callable default field only on the breadth path', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID! }'));
+  const calls: ResponsePath[] = [];
+  const item = {
+    id(_args: unknown, _context: unknown, info: ResolverField) {
+      calls.push(info.path());
+      return 'value';
+    },
+  };
+  expect(execute({ schema, document: parse('{ items { id } }'), root: { items: [item] } })).toEqual({
+    data: { items: [{ id: 'value' }] },
+  });
+  expect(calls).toEqual([['items', 0, 'id']]);
+});
+
+it('consumes a custom iterator in a default subtree only on fallback', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row] }
+    type Row { items: [Item] }
+    type Item { id: ID! }
+  `));
+  let iterations = 0;
+  const items = [{ id: 'unused' }];
+  items[Symbol.iterator] = function* (): Generator<{ id: string }, undefined, unknown> {
+    iterations++;
+    yield { id: 'from iterator' };
+    return undefined;
+  };
+  expect(execute({ schema, document: parse('{ rows { items { id } } }'), root: { rows: [{ items }] } })).toEqual({
+    data: { rows: [{ items: [{ id: 'from iterator' }] }] },
+  });
+  expect(iterations).toBe(1);
+});
+
+it('reads a caller-owned resolver registry only at dispatch', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID! }'));
+  const trace: string[] = [];
+  const resolvers = {
+    get ['Item.id']() {
+      trace.push('lookup');
+      return () => {
+        trace.push('call');
+        return 'from resolver';
+      };
+    },
+  };
+  expect(execute({ schema, document: parse('{ items { id } }'), root: { items: [{ id: 'stored' }] }, resolvers })).toEqual({
+    data: { items: [{ id: 'from resolver' }] },
+  });
+  expect(trace).toEqual(['lookup', 'call']);
 });
 
 it('completes primitive leaf properties in column order alongside deferred values', async () => {
@@ -355,6 +407,7 @@ it('preserves scalar property columns across coercion, methods and pending value
     },
   }));
 
+  rows[Symbol.iterator] = () => rows.values();
   expect(await execute({ schema, document, root: { rows } })).toEqual({
     data: {
       rows: [
@@ -535,6 +588,7 @@ it('keeps wide leaf property reads ordered through a failure and a thenable', as
       return index === 3 ? Promise.resolve(index) : index;
     },
   }));
+  items[Symbol.iterator] = () => items.values();
   const result = await execute({ schema, document: parse('{ items { alias: id } }'), root: { items } });
   expect(result).toMatchObject({
     data: { items: items.map((_, index) => index === 1 ? null : { alias: String(index) }) },

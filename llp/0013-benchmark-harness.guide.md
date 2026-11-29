@@ -3904,6 +3904,160 @@ reached 118 ops/s with p99 9.12 ms. These are baseline controls.
 The correctness witnesses disqualified the scratch admission, so
 there is no before/after execution or packed-p99 result for it.
 
+## Default-property depth-first trials
+
+The [scheduling contract](0009-execution.guide.md#default-property-scheduling-contract)
+permits hidden completion of successful default work. These trials
+use one root object-list island. A failed attempt discards its private
+result and runs the breadth path for the entire island, which
+preserves error order and the live error that owns a shared null.
+
+The runtime baseline is `2ea55d9`, measured with Node 22.23.5 on
+Apple M3 Ultra. The in-process driver uses the warmed Mercurius
+wide fixture, both 50,000-row forms, the 24×512 tree and the full
+nested-defer drain. The fair wide comparison keeps result-only
+and result-plus-JSON arms separate and verifies authored bytes.
+Three 290 ms laps ran per process, reversing case order in the
+second process. Baseline bracketed the first generic, flat and
+switch measurements. The unrolled and root-dispatch series used
+the same baseline laps and mirrored workload order in subsequent
+processes. A new baseline bracket surrounds the scalar and split
+follow-ups. Each candidate cell gives six-lap median ops/s and two
+changes against the corresponding baseline process median.
+
+The generic walk recursively dispatches a single property-read site.
+The flat trial has its own loop for scalar-only list items. The
+eight-site switch and unrolled trials split keyed-load feedback across
+fixed source sites. The root-dispatch variant selects the unrolled
+route at root entry, leaving the ordinary array completion routine
+intact. All four nested variants complete a private result before
+publication. The initial generic variant missed the existing
+iterability membership check and had the wider completion entry.
+The later nested builds preserve that check.
+
+| Workload / engine | Baseline ops/s (range) | Generic walk | Flat scalar list | Eight-site switch | Unrolled reads | Root dispatch selection |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| wide / gqqql native | 12,360 (11,326–12,802) | 15,719 (+35.0%, +26.4%) | 11,245 (-2.5%, -10.4%) | 12,742 (+9.4%, +3.4%) | 13,341 (+17.1%, +5.0%) | 12,723 (+14.6%, +0.9%) |
+| wide / gqqql shim | 11,159 (10,933–11,364) | 15,891 (+40.4%, +42.4%) | 12,279 (+10.8%, +9.5%) | 12,380 (+10.9%, +10.9%) | 13,144 (+16.8%, +18.7%) | 13,170 (+18.6%, +16.7%) |
+| wide / gqqql native with JSON | 8,413 (8,266–8,558) | 9,797 (+17.1%, +15.8%) | 7,699 (-7.0%, -10.1%) | 8,447 (+1.2%, -0.4%) | 8,788 (+5.4%, +3.5%) | 8,574 (+2.4%, +1.4%) |
+| wide / gqqql shim with JSON | 7,739 (7,562–7,965) | 9,780 (+21.5%, +23.8%) | 8,295 (+9.4%, +3.2%) | 8,442 (+8.6%, +7.0%) | 8,799 (+14.4%, +10.4%) | 8,630 (+12.5%, +8.6%) |
+| variables / gqqql native with JSON | 8,368 (7,482–8,568) | 9,707 (+16.5%, +14.2%) | 7,622 (-8.4%, -10.2%) | 8,479 (+1.4%, -0.1%) | 8,721 (+5.2%, +2.4%) | 8,530 (+5.3%, -0.5%) |
+| variables / gqqql shim with JSON | 7,546 (6,922–7,775) | 9,683 (+30.9%, +26.1%) | 8,110 (+13.0%, +5.6%) | 8,283 (+11.6%, +8.0%) | 8,720 (+17.5%, +13.6%) | 8,541 (+17.1%, +11.3%) |
+| flat 50000 default properties / native | 162.8 (150.2–165.2) | 220.0 (+35.9%, +34.7%) | 247.6 (+56.1%, +49.8%) | 184.4 (+9.0%, +13.1%) | 190.3 (+22.8%, +14.2%) | 186.0 (+23.7%, +9.2%) |
+| flat 50000 default properties / shim | 171.8 (168.5–175.6) | 230.8 (+32.9%, +36.4%) | 244.9 (+45.1%, +44.6%) | 181.8 (+3.0%, +9.1%) | 194.5 (+13.0%, +14.2%) | 188.6 (+10.3%, -0.8%) |
+| flat 50000 / native | 59.0 (55.5–59.7) | 58.1 (+0.9%, -5.3%) | 63.1 (+8.0%, +6.0%) | 59.7 (+0.5%, +1.7%) | 60.2 (+1.6%, +2.5%) | 56.2 (+1.5%, -14.4%) |
+| flat 50000 / shim | 19.1 (18.7–19.5) | 19.1 (-0.9%, +0.7%) | 18.5 (-5.0%, -1.8%) | 18.8 (-2.1%, -1.7%) | 18.8 (-2.2%, -1.1%) | 17.5 (-2.0%, -15.5%) |
+| tree in list 24x512 / native | 260.0 (257.8–268.9) | 247.7 (-4.5%, -6.4%) | 260.9 (+0.1%, -1.1%) | 247.8 (-4.1%, -7.2%) | 250.7 (-3.5%, -4.8%) | 247.0 (-4.4%, -7.1%) |
+| tree in list 24x512 / shim | 41.0 (39.8–41.5) | 43.5 (+6.4%, +6.0%) | 41.5 (+2.3%, -0.1%) | 43.3 (+5.2%, +5.5%) | 43.3 (+6.1%, +4.8%) | 43.4 (+6.5%, +4.8%) |
+| nested defers / native drain | 105,403 (95,043–108,866) | 100,417 (-4.8%, -6.1%) | 107,912 (+3.9%, -3.2%) | 102,271 (-1.6%, -7.7%) | 102,866 (-2.2%, -6.3%) | 98,631 (-6.5%, -8.9%) |
+| nested defers / shim parser-owned drain | 102,134 (89,833–104,057) | 94,155 (-6.7%, -8.2%) | 102,896 (+0.7%, +0.8%) | 95,482 (-4.0%, -8.7%) | 95,567 (-4.7%, -6.6%) | 94,212 (-7.9%, -7.7%) |
+
+The generic walk improved isolated native wide with JSON by 16–17%
+and the native default-property list by about 35%. Deep-tree native
+lost 4–6% and shim nested defer lost 7–8% in the paired comparisons.
+The flat trial improved the default-property list by 50–56% and
+lost 7–10% on native wide with JSON. In the fixed-count unrolled wide
+replay, the `id` and `name` load sites each saw two maps and became
+polymorphic. Four other sites stayed monomorphic. An unrelated
+shared load still became megamorphic. Sampling with 500 ms CPU and
+heap windows put native wide at 165,739 → 61,572 allocated bytes/op.
+The baseline's `completeObjectArray` accounted for 87.7% of sampled
+allocation. The unrolled build spent 67.5% of sampled CPU in
+`project` and 22.6% in its result-write helper. These are isolated
+measurements. The packed results below use a different boundary.
+
+The packed Mercurius 16.13.0 / Fastify 5.12.8 shim measures 64
+connections, five seconds of warmup and ten seconds per fresh worker.
+Two pairs per build ran in forward and reverse order with identical
+authored response hashes. The harness samples one in eight successful
+response latencies at microsecond precision.
+
+| Packed build | Paired throughput, req/s | Paired p99, ms |
+| --- | ---: | ---: |
+| Unrolled reads | 7,950 → 7,415 / 7,985 → 7,463 | 11.967 → 15.847 / 8.687 → 15.999 |
+| Root dispatch selection | 7,950 → 7,475 / 7,985 → 7,454 | 11.967 → 15.871 / 8.687 → 15.839 |
+
+### Locating the packed cost
+
+A second diagnostic used the same two packed installations, warmed
+Mercurius schema and ordinary wide bytes. It compared the installed
+CommonJS shim directly, the same call with JSON, Fastify's in-process
+inject path, and a separate injected path returning one prebuilt
+authored result. It ran three 400 ms laps per process in baseline,
+unrolled, unrolled, baseline order. Each cell shows the two pairs'
+medians. GC time is the sum of observed GC event durations normalized
+per thousand calls, including their collection work.
+
+| Boundary | Paired ops/s | Paired GC ms per thousand calls |
+| --- | ---: | ---: |
+| Packed CommonJS, execute | 20,614 → 17,370 / 19,861 → 17,661 | 0.84 → 11.93 / 0.89 → 11.39 |
+| Packed CommonJS, execute and JSON | 11,397 → 10,386 / 11,386 → 10,500 | 1.41 → 12.72 / 1.30 → 11.82 |
+| Mercurius inject | 7,730 → 7,226 / 7,489 → 7,436 | 7.01 → 17.66 / 7.58 → 15.47 |
+| Mercurius inject with prebuilt result | 13,211 → 13,339 / 12,926 → 13,348 | 4.45 → 4.45 / 4.66 → 4.50 |
+
+The packed CommonJS regression is present before response
+serialization. The inject p99 moved from 388 to 912 µs and from
+432 to 836 µs. The prebuilt experiment leaves the transport and
+serializer active while removing per-call execution and allocation.
+These controls implicate packed execution and GC. They do not
+isolate the effect of a single allocation site.
+
+### Direct scalar writes and list allocation sites
+
+The direct scalar variant keeps unrolled reads, dispatches object
+leaves without recursing through the generic projector, and separates
+the structural plan from runtime bindings. It only trusts an absent
+resolver registry or the shim's own prepared resolver table.
+The native wide fixture with a caller-provided registry consequently
+uses breadth in both follow-up variants. The second variant further
+separates the outer and nested array allocation sites. Neither
+variant changes the null-propagation or callback rules.
+
+| Workload / engine | Baseline ops/s (range) | Direct scalar writes | Split list allocations |
+| --- | ---: | ---: | ---: |
+| wide / gqqql native | 12,460.7 (12,239.0–12,556.1) | 10,977.5 (10,792.1–11,146.2) / -12.5%, -9.7% | 10,820.4 (10,702.7–10,887.0) / -13.3%, -11.5% |
+| wide / gqqql shim | 11,031.0 (10,538.8–11,149.4) | 13,533.9 (13,339.0–13,666.9) / +22.7%, +26.3% | 13,377.4 (13,276.8–13,472.4) / +20.8%, +25.6% |
+| wide / gqqql native with JSON | 8,301.0 (8,106.7–8,415.1) | 7,709.9 (7,560.3–7,846.7) / -6.2%, -8.7% | 7,555.6 (7,343.1–7,755.9) / -9.1%, -8.9% |
+| wide / gqqql shim with JSON | 7,719.2 (7,362.6–7,843.3) | 8,823.9 (8,233.0–8,967.2) / +18.0%, +12.9% | 8,786.8 (8,668.2–8,813.2) / +16.7%, +12.5% |
+| variables / gqqql native with JSON | 8,322.2 (8,183.5–8,520.3) | 7,648.4 (6,961.2–7,739.2) / -10.7%, -7.4% | 7,538.5 (7,427.6–7,625.8) / -10.0%, -9.0% |
+| variables / gqqql shim with JSON | 7,604.3 (7,394.3–7,687.9) | 8,693.6 (8,459.1–8,899.2) / +14.1%, +14.3% | 8,726.5 (8,411.4–8,819.8) / +14.2%, +15.8% |
+| flat 50000 default properties / native | 164.4 (156.0–165.6) | 166.6 (153.4–168.6) / -1.7%, +2.1% | 165.9 (162.7–171.5) / +3.9%, -0.5% |
+| flat 50000 default properties / shim | 171.2 (164.2–178.2) | 197.0 (192.6–199.1) / +16.4%, +13.2% | 200.5 (190.2–209.4) / +18.9%, +15.0% |
+| flat 50000 / native | 58.7 (55.9–60.1) | 63.6 (59.5–64.3) / +9.5%, +8.1% | 58.9 (50.6–64.0) / +9.2%, -13.7% |
+| flat 50000 / shim | 19.3 (19.1–19.5) | 19.1 (17.4–19.3) / -2.5%, -0.1% | 17.8 (14.4–18.9) / -3.1%, -21.2% |
+| tree in list 24x512 / native | 264.5 (254.3–267.8) | 260.1 (253.8–266.2) / -1.2%, -1.0% | 262.4 (259.3–266.2) / +0.9%, +0.1% |
+| tree in list 24x512 / shim | 41.1 (39.5–41.9) | 43.4 (42.5–44.6) / +7.1%, +4.3% | 43.7 (43.3–44.6) / +6.5%, +7.4% |
+| nested defers / native drain | 106,691.4 (104,271.1–106,833.5) | 104,592.9 (90,558.3–108,766.6) / -0.7%, -3.2% | 105,945.1 (104,871.8–106,739.0) / -0.7%, -0.7% |
+| nested defers / shim parser-owned drain | 99,741.2 (97,096.9–103,131.0) | 96,507.8 (79,684.8–98,118.8) / -5.1%, -3.2% | 96,147.0 (92,418.9–97,411.7) / -5.8%, -3.8% |
+
+| Packed build | Pair throughput, req/s | Pair p99, ms |
+| --- | ---: | ---: |
+| Direct scalar writes | 7,950 → 7,534 / 8,027 → 7,551 | 15.263 → 15.767 / 8.607 → 15.815 |
+| Split list allocations | 7,950 → 7,513 / 8,027 → 7,557 | 15.263 → 15.631 / 8.607 → 15.783 |
+
+A separate V8 generation probe sampled 108 requests per build and
+checked each result against the same wide bytes. After one await,
+the baseline had 107 old outer arrays and 107 old child arrays.
+The unrolled and direct-scalar variants had zero old arrays in
+both positions. Splitting the sites changed this to 108 old outer
+arrays and zero old child arrays. The sampled row objects stayed
+young in these await arms. The direct, no-await probe showed the
+same array split, with one old sample at both positions for the
+direct-scalar build. Changing tenure did not restore HTTP throughput
+or p99.
+
+The direct scalar design is the local foundation. It improved
+isolated shim wide throughput by 23–26% across the two pairs and
+kept the native deep-tree throughput within 1.2%. Disabling the
+speculative route for arbitrary registries also exposed the
+remaining breadth control cost on native wide. Both follow-up
+builds lost about 5–6% on packed wide throughput. The second
+packed pair also retained a clear p99 gap. The split allocation
+variant added a second site without resolving that cost and had
+a slower callback-list pair. The local branch preserves the
+simpler plan and completer while the later breadth-control and
+packed execution work remain measurable.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

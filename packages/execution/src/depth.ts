@@ -1,0 +1,120 @@
+import { builtinPropertyResultCoercers } from '@gqqql/values';
+import type { Coercion } from './engine';
+import { depthPlan, OutputKind, type Instruction, type Output } from './depth-plan';
+import type { FieldPlan, OperationPlan } from './plan';
+import { isFieldFailure, isLazy, pending, type ResolverOptions } from './resolvers';
+
+const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } =
+  builtinPropertyResultCoercers;
+const preparedResolvers = Symbol.for('gqqql.execution.preparedResolvers');
+
+const bail = Symbol('depth completion fallback');
+const arrayIterator = Array.prototype[Symbol.iterator];
+const arrayIteratorPrototype = Object.getPrototypeOf(arrayIterator.call([]));
+const arrayIteratorNext = arrayIteratorPrototype.next;
+
+function project(output: Output, value: unknown, coercion: Coercion): unknown {
+  if (value == null) return output.required ? bail : null;
+  const kind = output.kind;
+  if (typeof value === 'object') {
+    if (kind !== OutputKind.List && kind !== OutputKind.Object ||
+        isFieldFailure(value) || isLazy(value) || pending(value)) return bail;
+    if (kind === OutputKind.List) {
+      if (!Array.isArray(value) || !(Symbol.iterator in value) || value[Symbol.iterator] !== arrayIterator) return bail;
+      const results: unknown[] = [];
+      for (const entry of value) {
+        const result = project(output.item, entry, coercion);
+        if (result === bail) return bail;
+        results.push(result);
+      }
+      return results;
+    }
+    const data = Object.setPrototypeOf({}, null) as Record<string, unknown>;
+    const source = value as Record<string, unknown>;
+    const fields = output.fields;
+    let index = 0;
+    while (index < fields.length) {
+      let field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      if (!store(data, field, source[field.name], coercion)) return bail;
+    }
+    return data;
+  }
+  if (typeof value === 'function') return bail;
+  switch (kind) {
+    case OutputKind.Boolean: return canonicalBooleanResult(value);
+    case OutputKind.ID: return canonicalIDResult(value);
+    case OutputKind.Int: return canonicalIntResult(value);
+    case OutputKind.String: return canonicalStringResult(value);
+    case OutputKind.Leaf: return coercion.leaf(output.leaf, value);
+    default: return bail;
+  }
+}
+
+function store(data: Record<string, unknown>, field: Instruction, value: unknown, coercion: Coercion): boolean {
+  const { key, output } = field;
+  if (value == null) {
+    if (output.required) return false;
+    data[key] = null;
+    return true;
+  }
+  switch (output.kind) {
+    case OutputKind.List:
+    case OutputKind.Object: {
+      const result = project(output, value, coercion);
+      if (result === bail) return false;
+      data[key] = result;
+      return true;
+    }
+    default:
+      if (typeof value === 'function' || typeof value === 'object') return false;
+  }
+  switch (output.kind) {
+    case OutputKind.Boolean: data[key] = canonicalBooleanResult(value); break;
+    case OutputKind.ID: data[key] = canonicalIDResult(value); break;
+    case OutputKind.Int: data[key] = canonicalIntResult(value); break;
+    case OutputKind.String: data[key] = canonicalStringResult(value); break;
+    case OutputKind.Leaf: data[key] = coercion.leaf(output.leaf, value); break;
+  }
+  return true;
+}
+
+export function tryDepthCompletion<Context>(
+  plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,
+): unknown {
+  if (options.batchResolvers || options.plainResolvers || options.fallbackResolver ||
+      arrayIteratorPrototype.next !== arrayIteratorNext || 'return' in arrayIteratorPrototype) return undefined;
+  const { resolvers } = options;
+  if (resolvers && (options as ResolverOptions<Context> & { [preparedResolvers]?: unknown })[preparedResolvers] !== resolvers) return;
+  const program = depthPlan(plan, field);
+  if (!program) return;
+  if (resolvers) {
+    for (const coordinate of program.coordinates) if (Object.hasOwn(resolvers, coordinate)) return;
+  }
+  try {
+    const result = project(program.output, value, coercion);
+    return result === bail ? undefined : result;
+  } catch {
+    return undefined;
+  }
+}

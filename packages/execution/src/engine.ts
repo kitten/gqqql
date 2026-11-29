@@ -8,6 +8,7 @@ import {
 } from '@gqqql/values';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
+import { tryDepthCompletion } from './depth';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
   type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
@@ -864,8 +865,17 @@ export class Engine<Context> {
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
     args: Arguments, object: ObjectType,
   ): void {
-    const result: unknown[] = [];
     const scope = field.children;
+    if (position.parent === this.rootPosition && scope && !this.delivery &&
+        this.plan.operation.operation === 'query' && this.coercion.canonicalPropertyLeaves &&
+        field === rootFieldSchedule(this.plan)) {
+      const projected = tryDepthCompletion(this.plan, field, entries, this.options, this.coercion);
+      if (projected !== undefined) {
+        write(position, projected);
+        return;
+      }
+    }
+    const result: unknown[] = [];
     write(position, result);
     for (const entry of entries) {
       if (this.errors.length !== 0 && !isAlive(position)) break;
