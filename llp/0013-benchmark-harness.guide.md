@@ -5125,3 +5125,257 @@ callback-heavy wins.
 | flat 50000 metadata-free | 132.9 (129.4–136.1) | 135.4 (123.9–138.8) / +0.7%, +1.7% |
 | wide host fixture hello | 230,174 (189,448–236,949) | 217,661 (210,877–230,227) / -7.7%, +2.4% |
 | wide host fixture wide-arguments | 2,800 (2,654–2,975) | 3,103 (2,905–3,176) / +9.1%, +9.5% |
+
+### Native synchronous leaf completion after the getter change
+
+Baseline `793e972`, Node 22.23.5 on Apple M3 Ultra. Each measured
+operation parses a fresh document, validates it against a prebuilt
+schema, executes, and returns the native result. Staged fixtures
+drain native payloads. JSON encoding verifies authored bytes before
+timing. There is no HTTP or timed serialization. Each build and
+fixture uses a fresh process, all timings are serial, and the second
+pair reverses the build order. Tables report median ops/s, observed
+lap extrema, and the two paired changes in process medians.
+
+The run 114 journal witnesses still set the schedule boundary.
+Prebinding a live registry can run a later getter before an earlier
+resolver reads its input. A non-null failure in one row can suppress
+a different row's sibling scalar hook. Journaling results cannot
+unrun that hook or restore cancellation ownership to a detached
+position. A resolver can also return a thenable despite using an
+ordinary function. The experiments therefore advance terminal leaf
+completion within the selected column. They never call a resolver
+or a hook ahead of its breadth frontier.
+
+- **Prefix** ports the run 114 metadata-free leaf loop and routes
+  throws directly to the existing field failure path. A successful
+  primitive result is coerced and written without creating a field
+  position. The first null, object, or function goes to ordinary
+  completion with its value already captured.
+- **Full info** admits rich leaf callbacks to the same kind of
+  prefix using their real response positions and views. The first
+  exceptional value carries its original position into settlement.
+- **Fused** moves the positionless write into the generic loop,
+  resuming direct completion on later rows even after the column
+  has needed a position or scheduled a thenable.
+
+The screen used 470 ms warmup and three laps of at least 235 ms in
+each process. Every variant matched the run 114 probes for live
+binding, suppressed scalar hooks, signal cancellation and retained
+paths, thenable getter reads, and rejection containment.
+
+| Native pipeline | Baseline ops/s (range) | Prefix | Full info | Fused |
+| --- | ---: | ---: | ---: | ---: |
+| flat 50000 metadata-free | 133.5 (130.2–137.5) | 182.6 (180.2–184.7) / +37.1%, +36.9% | 173.9 (165.1–184.0) / +34.6%, +26.3% | 175.9 (163.7–178.3) / +33.9%, +31.3% |
+| custom scalar 10000 | 1,059 (1,042–1,070) | 1,119 (1,108–1,147) / +4.1%, +8.4% | 1,135 (1,112–1,154) / +4.7%, +9.0% | 1,135 (1,050–1,154) / +6.4%, +8.3% |
+| flat 50000 | 78.0 (77.2–78.8) | 77.4 (71.0–78.9) / -0.6%, -2.1% | 76.5 (70.0–77.3) / -1.4%, -2.1% | 78.1 (75.6–78.9) / +0.5%, +0.3% |
+| tree in list 24x512 | 324.3 (318.4–328.1) | 325.6 (318.3–327.0) / -0.4%, +0.9% | 312.7 (306.4–318.1) / -3.2%, -4.4% | 324.0 (316.9–326.1) / -0.8%, +0.4% |
+| async flat 50000 | 37.5 (36.5–37.7) | 37.3 (36.3–38.0) / -0.7%, -0.8% | 36.3 (34.1–37.1) / -2.6%, -4.0% | 37.4 (35.8–37.7) / +0.0%, -1.0% |
+| wide host fixture wide | 15,213 (14,461–16,731) | 16,208 (15,205–16,776) / -3.6%, +13.9% | 15,017 (14,428–16,671) / -10.8%, +9.5% | 15,579 (14,550–16,459) / -11.4%, +10.8% |
+| wide host fixture variables | 14,669 (14,173–15,419) | 15,206 (14,870–15,586) / +7.1%, +1.7% | 15,084 (14,757–15,286) / +4.9%, +1.7% | 15,371 (15,139–15,574) / +7.2%, +2.9% |
+| flat 1 | 117,837 (79,808–126,581) | 115,895 (81,241–128,778) / +0.8%, -4.0% | 124,148 (103,966–138,557) / +13.9%, -5.6% | 120,483 (105,602–133,731) / +4.1%, -3.1% |
+| flat 1 default properties | 144,922 (142,299–155,210) | 119,509 (117,035–133,893) / -16.9%, -18.1% | 142,254 (139,441–152,373) / -2.0%, -1.7% | 120,268 (87,240–135,472) / -14.4%, -19.6% |
+| staged nested defers | 51,110 (48,669–52,276) | 51,549 (49,802–52,828) / +1.9%, +0.3% | 51,073 (48,711–52,823) / +2.0%, -0.6% | 50,091 (49,533–52,062) / -1.6%, -0.1% |
+| nested arrays | 4,068 (3,939–4,110) | 4,103 (4,036–4,151) / +0.5%, +3.2% | 4,116 (3,941–4,209) / +1.1%, +3.2% | 4,048 (3,985–4,147) / -0.8%, +1.8% |
+| wide document 8192 | 192.2 (187.8–196.0) | 189.7 (180.4–196.1) / +2.1%, -5.5% | 196.0 (179.7–198.1) / +2.8%, +0.3% | 193.1 (178.5–196.1) / +1.0%, -0.9% |
+
+The full-info prefix retained the position and resolver view on every
+successful row. On the callback tree it lost 3.2% and 4.4% in the screen.
+The separate CPU profiles show view construction rising from 1.27 to
+1.42 ms/op, with whole-request allocation rising from 13.4 to 14.8 MB.
+GC pauses were 0.42 ms/op on both builds. The new loop saves neither
+position nor view allocation on this workload. Fused gained 31–34%
+on the large metadata-free list compared with 37% in both orders for
+Prefix. It put the extra branch in the shared row loop and lost
+14–20% on the one-row default control in the screen. Prefix also lost
+there in that screen, but the longer repetitions below did not
+confirm that loss.
+
+The refined prefix binds the key and nullability for the prefix,
+and creates the ordinary position only when reporting a throw or
+handing a captured value back. It ran the original 78-fixture native
+pipeline gate and gained 35.2% and 33.7% on flat 50,000 metadata-free
+and 8.9% and 9.4% on custom scalar 10,000. In a separate run with
+longer laps it measured wide with variables at +0.7% and -19.0%,
+with overlapping ranges. The full sweep gave -1.1% and +3.9%.
+That query has a root callback returning a list and no selected
+plain scalar callback. It never enters the new prefix. The separate
+profile showed 0.4 µs/op more GC pause time, while sampled
+concrete-array completion measured 23.2 versus 23.1 µs/op.
+That does not account for the outlying 19% throughput pair.
+
+The flat 50,000 metadata-free profile shows why the leaf driver helps.
+V8 GC traces show allocated bytes dropping from 32.4 to 16.4 MB/op,
+promotion staying at 3.22–3.27 MB/op, and pauses falling from 1.44 to
+0.89 ms/op. Successful leaves no longer allocate positions. On custom
+scalar 10,000, allocation fell from 4.27 to 3.47 MB/op and pauses
+from 0.077 to 0.059 ms/op. Scalar hooks still run once at the ordinary
+coercion point.
+
+The refined prefix's first sweep also had two-order short-lap
+drops on catalog 12×24 and 72×48, at -9.6%/-9.3% and -10.2%/-15.0%.
+Neither catalog enters the prefix. The CPU/GC profiles did not
+reproduce a change of that size. For 72×48, concrete-array completion
+was 130 versus 132 µs/op and GC pauses were 0.180 versus 0.176 ms/op.
+The longer repeat brought these controls back into overlapping
+ranges.
+
+The **isolated** leaf driver leaves the generic row loop intact
+and continues writing primitives directly after an exceptional row.
+It retains the same pending-column thresholds and settles values
+through the same helpers. It reads the engine suspension state
+at admission rather than probing a caller's signal property.
+The longer bracket ran four laps of at least 375 ms in each process,
+after 750 ms warmup.
+
+| Native pipeline | Baseline ops/s (range) | Refined prefix | Isolated |
+| --- | ---: | ---: | ---: |
+| catalog 12x24 | 9,918 (9,574–10,048) | 9,950 (9,774–10,105) / +0.7%, +0.6% | 9,981 (9,338–10,104) / +1.8%, -2.6% |
+| catalog 72x48 | 1,118 (1,084–1,129) | 1,112 (1,068–1,130) / -0.7%, +0.2% | 1,115 (1,086–1,130) / +0.6%, -1.5% |
+| catalog 768x1 | 314.5 (306.6–319.5) | 314.1 (305.7–317.9) / -2.0%, +1.4% | 314.0 (309.3–317.1) / -1.3%, +1.0% |
+| custom scalar 10000 | 990.8 (911.9–1,066) | 1,154 (1,084–1,157) / +25.8%, +8.2% | 1,148 (1,139–1,162) / +25.4%, +7.7% |
+| deep narrow 1 | 153,694 (116,575–163,824) | 151,765 (105,036–164,532) / -0.4%, +1.2% | 151,840 (115,815–164,681) / -9.5%, +5.4% |
+| deep narrow 216 | 2,354 (2,306–2,410) | 2,342 (2,255–2,375) / +0.0%, -0.8% | 2,345 (2,297–2,366) / -0.2%, -0.7% |
+| deep narrow 6 | 58,161 (48,400–61,781) | 56,669 (50,393–60,258) / -0.4%, -4.0% | 58,215 (51,393–63,401) / +1.3%, -0.7% |
+| deep narrow 7 | 53,908 (52,281–55,597) | 53,959 (51,884–55,279) / +1.4%, -1.0% | 53,796 (51,794–55,988) / +1.3%, -1.1% |
+| deep narrow 9 | 45,245 (44,946–45,977) | 44,942 (44,201–45,710) / -1.5%, -1.0% | 44,323 (42,777–44,929) / -2.8%, -2.9% |
+| flat 1 default properties | 144,463 (116,057–151,282) | 145,820 (142,511–152,330) / -0.1%, +1.9% | 141,924 (98,787–150,988) / -3.6%, +2.6% |
+| flat 50000 default properties | 381.0 (376.6–389.5) | 386.3 (371.9–396.7) / +0.6%, +2.8% | 380.6 (371.6–395.3) / +3.9%, -1.6% |
+| flat 50000 metadata-free | 134.6 (130.1–137.5) | 181.0 (156.0–185.6) / +36.9%, +26.4% | 165.1 (145.0–183.5) / +37.8%, +6.2% |
+| wide host fixture variables | 15,593 (15,142–15,974) | 15,226 (14,949–15,973) / -2.9%, +0.6% | 15,474 (14,786–16,022) / +0.6%, -1.7% |
+
+On a separate mixed plain control, one in sixteen callbacks for
+`Widget.id` returns an already resolved promise. There are 10,000
+rows and the `label` callback is synchronous. The two fresh
+processes per build each ran four laps of at least 310 ms, after
+620 ms of warmup.
+
+| Native pipeline | Baseline ops/s (range) | Refined prefix | Fused | Isolated |
+| --- | ---: | ---: | ---: | ---: |
+| mixed plain 10000 | 928.9 (891.0–941.3) | 951.6 (929.0–970.8) / +3.1%, +3.5% | 973.1 (913.4–981.8) / +1.8%, +6.3% | 1,008 (999.7–1,015) / +8.3%, +9.7% |
+
+Isolated's larger mixed win comes from continuing direct writes
+after the first promise. It also duplicates exceptional settlement
+dispatch and lost 2.8% and 2.9% on deep narrow 9 with separated
+ranges. That fixture never enters the isolated loop. The separate
+loop does not remove the control-workload variation. Keep a single
+exceptional path through normal completion.
+
+The final prefix uses the engine's suspension state. Before the
+first suspension a caller abort listener cannot interrupt a resolver
+at this frontier. Later drains and incremental delivery keep the
+ordinary path. This avoids adding reads of a caller's `signal`
+property. The thenable regression covers a captured rejecting value
+whose field is suppressed by a later non-null failure. The captured
+value is subscribed once, the failure path stays on the live row,
+and suppressed callbacks and hooks do not run.
+
+All 78 fixtures were repeated with this exact runtime, with 360 ms
+warmup and four laps of at least 180 ms per process. Every response
+hash matched.
+
+| Native pipeline | Baseline ops/s (range) | Final prefix |
+| --- | ---: | ---: |
+| flat 1 | 123,984 (100,603–148,602) | 117,030 (91,044–129,503) / +2.7%, -9.5% |
+| flat 10 | 103,212 (99,180–105,447) | 103,729 (100,322–105,816) / +2.9%, -2.2% |
+| flat 100 | 30,228 (28,158–30,838) | 30,343 (29,786–30,883) / +1.6%, +0.1% |
+| flat 1000 | 3,742 (3,513–3,857) | 3,799 (3,731–3,863) / +3.8%, +0.1% |
+| flat 10000 | 391.2 (367.0–399.9) | 390.6 (385.2–398.8) / +0.8%, -1.0% |
+| tree in list 1x10 | 125,640 (118,775–128,067) | 125,500 (115,306–128,865) / +3.6%, -2.8% |
+| tree in list 1x100 | 44,660 (42,885–46,502) | 44,717 (43,906–46,480) / +3.1%, +0.2% |
+| tree in list 6x10 | 32,976 (31,079–33,342) | 32,989 (32,204–33,275) / +1.4%, -0.9% |
+| tree in list 6x100 | 6,116 (5,680–6,297) | 6,240 (6,143–6,363) / +7.0%, -0.3% |
+| tree in list 18x10 | 12,100 (11,382–12,368) | 12,141 (11,515–12,398) / +1.4%, -1.6% |
+| tree in list 18x100 | 2,063 (1,870–2,090) | 2,062 (2,039–2,080) / +3.3%, -1.4% |
+| lazy list 1000 | 4,039 (3,888–4,215) | 3,994 (3,874–4,087) / -3.6%, +1.0% |
+| deep narrow 1 | 146,762 (69,861–165,716) | 147,578 (98,289–169,824) / +10.5%, -0.5% |
+| deep narrow 2 | 122,058 (113,278–123,633) | 120,090 (113,156–122,241) / -0.8%, -1.5% |
+| deep narrow 3 | 88,598 (80,213–97,016) | 95,754 (91,670–97,099) / +0.6%, +16.8% |
+| deep narrow 4 | 80,254 (77,921–81,896) | 81,566 (77,072–83,493) / +2.5%, +0.7% |
+| deep narrow 5 | 65,805 (46,442–69,791) | 68,385 (65,043–69,749) / +14.1%, -0.1% |
+| deep narrow 6 | 54,139 (46,038–57,957) | 53,968 (45,454–57,466) / +0.2%, -2.4% |
+| deep narrow 7 | 54,887 (53,077–55,792) | 54,907 (53,993–56,064) / +0.4%, +0.3% |
+| deep narrow 8 | 49,585 (49,148–50,259) | 49,074 (48,371–50,053) / -1.2%, -1.0% |
+| deep narrow 9 | 45,094 (43,203–46,220) | 45,151 (43,557–46,112) / -0.5%, +0.3% |
+| deep narrow 10 | 40,892 (39,352–42,237) | 40,745 (37,083–41,816) / -4.2%, +0.4% |
+| deep narrow 11 | 37,735 (37,109–38,164) | 37,513 (36,491–38,164) / -1.1%, +0.2% |
+| deep narrow 12 | 35,368 (32,016–36,192) | 34,929 (33,108–35,363) / -1.6%, -2.0% |
+| deep narrow 13 | 32,884 (31,559–33,157) | 32,938 (32,648–33,428) / +0.7%, +0.5% |
+| deep narrow 14 | 31,075 (27,922–31,487) | 31,213 (29,539–31,420) / -1.4%, +3.0% |
+| deep narrow 15 | 29,372 (28,064–29,630) | 26,618 (25,692–27,506) / -9.7%, -7.6% |
+| deep narrow 16 | 27,759 (25,842–28,538) | 27,216 (23,179–28,103) / -9.3%, +2.2% |
+| deep narrow 17 | 24,243 (22,877–26,399) | 24,053 (22,721–27,067) / -0.3%, +2.6% |
+| deep narrow 18 | 25,264 (23,287–25,911) | 25,174 (24,917–25,392) / -1.3%, +3.3% |
+| introspection | 29,666 (29,286–30,292) | 29,813 (27,937–30,721) / -0.1%, +0.8% |
+| few resolvers | 34,152 (29,227–36,308) | 34,597 (33,065–36,177) / +5.3%, +0.9% |
+| many resolvers | 31,638 (29,309–32,203) | 31,085 (29,658–32,795) / -0.2%, -3.0% |
+| nested arrays | 4,014 (3,894–4,168) | 4,050 (4,008–4,154) / +0.8%, +0.9% |
+| catalog 12x24 | 9,883 (8,977–10,352) | 9,717 (9,140–10,042) / +0.4%, -5.0% |
+| catalog 72x48 | 1,171 (1,109–1,318) | 1,210 (1,096–1,358) / +1.7%, +1.2% |
+| catalog 192x1 | 1,340 (1,313–1,365) | 1,352 (1,321–1,385) / +1.8%, -0.9% |
+| catalog 144x96 | 287.8 (279.8–293.7) | 294.8 (275.6–300.1) / +4.1%, -1.4% |
+| catalog 768x1 | 321.8 (313.7–334.1) | 315.3 (305.1–321.9) / -3.9%, -2.2% |
+| flat 50000 | 78.3 (74.7–80.3) | 75.4 (69.3–78.6) / -0.9%, -5.8% |
+| deep narrow 216 | 2,173 (1,558–2,371) | 2,334 (2,231–2,369) / +16.9%, +1.5% |
+| tree in list 24x512 | 322.1 (309.8–324.4) | 320.5 (316.7–323.6) / -0.8%, -0.7% |
+| fragment fan-out 128 | 2,526 (2,465–2,625) | 2,523 (2,479–2,622) / -2.6%, +3.2% |
+| fragment fan-out 1024 | 293.6 (289.7–296.9) | 294.4 (288.3–300.7) / -0.3%, +1.2% |
+| wide document 1024 | 1,616 (1,575–1,657) | 1,608 (1,557–1,648) / -1.3%, +1.6% |
+| wide document 8192 | 193.2 (188.5–198.9) | 183.9 (173.4–194.2) / -5.7%, -3.9% |
+| flat 1 default properties | 143,888 (134,506–152,670) | 133,843 (113,373–148,514) / -17.4%, +1.0% |
+| flat 10 default properties | 129,620 (30,007–138,700) | 130,677 (122,256–136,444) / +13.9%, -0.9% |
+| flat 100 default properties | 78,642 (58,705–88,654) | 78,402 (60,413–87,119) / -0.7%, +1.2% |
+| flat 1000 default properties | 17,121 (16,804–17,238) | 16,655 (14,973–17,338) / -3.7%, -0.7% |
+| flat 10000 default properties | 1,891 (1,766–1,973) | 1,931 (1,869–1,953) / -1.2%, +6.4% |
+| flat 50000 default properties | 385.7 (377.0–395.4) | 384.7 (348.0–394.2) / +0.2%, -0.5% |
+| tree in list 24x512 default properties | 1,450 (1,254–1,592) | 1,551 (1,514–1,615) / -0.1%, +16.1% |
+| flat 50000 metadata-free | 125.6 (113.2–137.1) | 176.8 (159.2–188.9) / +48.9%, +31.5% |
+| async flat 10000 | 220.8 (214.7–222.9) | 219.2 (202.6–229.2) / -2.2%, -0.7% |
+| async flat 50000 | 36.9 (34.3–38.0) | 36.7 (35.6–37.5) / +1.0%, -1.7% |
+| mixed flat 10000 | 283.8 (275.0–289.2) | 286.8 (271.5–289.9) / +2.6%, -1.7% |
+| async tree 24x512 | 210.0 (195.3–214.9) | 205.8 (194.2–212.5) / +0.2%, -4.4% |
+| batch flat 1 | 122,867 (114,047–129,652) | 124,182 (118,283–131,081) / +2.3%, +0.2% |
+| batch flat 1000 | 4,598 (4,393–4,652) | 4,523 (4,309–4,626) / -2.0%, -1.4% |
+| batch flat 50000 | 81.9 (76.7–85.3) | 86.0 (84.2–87.7) / +3.6%, +6.6% |
+| batch tree in list 18x100 | 1,976 (1,928–2,009) | 1,991 (1,885–2,013) / +1.5%, -0.0% |
+| batch tree in list 24x512 | 276.6 (249.2–280.3) | 273.4 (271.6–279.5) / -2.4%, +0.5% |
+| wide host fixture hello | 221,819 (194,494–230,411) | 217,021 (110,866–230,015) / -10.4%, +4.3% |
+| wide host fixture wide | 16,272 (15,282–16,681) | 16,524 (15,329–16,803) / +2.2%, +0.3% |
+| wide host fixture variables | 14,798 (13,733–15,583) | 15,044 (14,196–15,774) / +1.3%, +0.2% |
+| wide host fixture multi-root | 63,111 (55,239–67,458) | 62,768 (54,480–66,647) / -0.5%, -1.4% |
+| wide host fixture wide-arguments | 3,018 (2,759–3,105) | 3,013 (2,644–3,147) / +0.1%, -0.6% |
+| wide host fixture mixed-192 | 1,042 (971.3–1,091) | 1,042 (999.5–1,098) / -0.8%, +0.4% |
+| wide host fixture literal-arguments | 2,215 (2,166–2,276) | 2,216 (2,176–2,253) / -1.4%, +0.5% |
+| wide host fixture aliased | 16,415 (16,151–16,825) | 16,554 (15,985–17,030) / +1.5%, -0.7% |
+| staged nested defers | 49,615 (45,251–53,424) | 50,736 (49,624–53,477) / +1.5%, +3.9% |
+| staged overlapping defer | 64,600 (57,855–68,866) | 63,734 (57,572–68,875) / +2.7%, -4.6% |
+| staged wide streams | 6,423 (6,188–6,651) | 6,668 (6,140–6,741) / +4.6%, +2.9% |
+| staged sync stream | 9,910 (9,464–10,204) | 10,156 (9,781–10,393) / +4.5%, -0.1% |
+| staged object stream | 14,819 (14,133–15,011) | 15,042 (14,871–15,624) / +2.1%, +1.3% |
+| staged async stream | 8,647 (8,131–8,876) | 8,243 (7,621–8,549) / -0.1%, -10.5% |
+| custom scalar 10000 | 1,024 (942.0–1,059) | 1,153 (1,131–1,167) / +12.7%, +10.8% |
+
+The final repeat ran 740 ms of warmup and five laps of at least
+370 ms per process on the suspect controls. The short-sweep deep
+narrow 15 loss did not reproduce. The one-row and catalog controls
+that do not call the prefix remain sensitive to process and lap
+length. The measurements do not attribute those short-run shifts
+to additional scalar or resolver work.
+
+| Native pipeline | Baseline ops/s (range) | Final prefix |
+| --- | ---: | ---: |
+| catalog 12x24 | 9,788 (9,452–10,004) | 9,891 (9,442–10,072) / +0.2%, +2.9% |
+| catalog 72x48 | 1,115 (1,077–1,134) | 1,128 (1,083–1,139) / -2.3%, +1.7% |
+| catalog 768x1 | 316.9 (312.4–320.2) | 313.7 (298.6–317.6) / -1.9%, -0.5% |
+| deep narrow 12 | 35,335 (33,881–35,759) | 35,495 (34,019–36,261) / +0.6%, +0.3% |
+| deep narrow 15 | 29,404 (28,709–29,737) | 29,560 (28,390–30,026) / +0.6%, +0.4% |
+| flat 1 default properties | 128,131 (60,145–150,642) | 140,961 (99,686–150,456) / +1.6%, +46.1% |
+| flat 1000 default properties | 16,728 (16,210–17,432) | 16,648 (15,028–17,122) / -0.4%, -2.6% |
+| flat 50000 | 76.0 (70.9–77.2) | 76.9 (75.1–78.5) / +0.8%, +2.8% |
+| wide document 8192 | 190.0 (178.7–195.0) | 189.2 (184.9–193.4) / +2.5%, -3.1% |
+| wide host fixture variables | 15,186 (14,638–15,983) | 15,442 (14,461–15,878) / -1.0%, +0.3% |
+
+The flat 50,000 metadata-free and custom-scalar gains separated
+in the final sweep. The larger losses from that sweep did not
+repeat outside the measured ranges. Keep the final prefix under
+the same native merge gate as the retained default foundation.

@@ -180,6 +180,60 @@ it('keeps variable and scalar coercion on the prepared entry boundary', () => {
   expect(plainResolvers['Query.value']).toHaveBeenCalledTimes(3);
 });
 
+it('hands a captured plain thenable to breadth and suppresses later scalar hooks', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    scalar Token
+    type Query { rows: [Row!] }
+    type Row { a: Token!, b: Token! }
+  `));
+  const trace: string[] = [];
+  let signalReads = 0;
+  const result = execute({
+    schema, document: parse('{ rows { a b } }'), root: { rows: [0, 1, 2, 3] },
+    get signal() {
+      signalReads++;
+      return undefined;
+    },
+    scalars: new Map([['Token', { coerceResult(value: unknown) {
+      trace.push('coerce ' + value);
+      if (value === 'a2') throw Error('invalid token');
+      return value;
+    } }]]),
+    plainResolvers: {
+      get 'Row.a'() {
+        trace.push('bind a');
+        return (row: unknown) => {
+          trace.push('a ' + row);
+          if (row === 1) {
+            return {
+              get then() {
+                trace.push('get then');
+                return (_resolve: (value: unknown) => void, reject: (error: Error) => void) => {
+                  trace.push('subscribe');
+                  reject(Error('suppressed'));
+                };
+              },
+            };
+          }
+          return 'a' + row;
+        };
+      },
+      'Row.b': () => {
+        trace.push('b');
+        return 'b0';
+      },
+    },
+  });
+  expect(await result).toEqual({
+    data: { rows: null },
+    errors: [{ message: 'Scalar "Token" rejected the value.', path: ['rows', 2, 'a'], extensions: { coordinate: 'Row.a' } }],
+  });
+  expect(signalReads).toBe(3);
+  expect(trace).toEqual([
+    'bind a', 'a 0', 'coerce a0', 'a 1', 'get then', 'get then', 'a 2', 'coerce a2', 'subscribe',
+  ]);
+});
+
 it('keeps retained field paths and signals usable after returning the result', async () => {
   const views: ResolverField[] = [];
   const result = await execute({

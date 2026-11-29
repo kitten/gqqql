@@ -2405,6 +2405,37 @@ control, with uneven results across the native pipeline sweep.
 The retained foundation keeps its existing callback and hook
 dispatch.
 
+#### Direct completion of synchronous plain leaves
+
+At the ordinary breadth frontier, complete the initial primitive
+scalar and enum values from metadata-free callbacks directly into
+the response. Use the existing output coercer, including custom
+scalar hooks. Report a throw through an ordinary position at the
+same row. Pass the first null, object or function to the interpreter
+with the captured value, so thenable detection, settlement and
+cancellation use the same path and the resolver is called once.
+Full-info callbacks still receive their actual positions and views.
+Keep incremental delivery and execution after suspension on the
+ordinary completion path.
+
+Live registry lookup still runs at column dispatch. Advancing
+arbitrary callbacks or scalar hooks across columns can invoke work
+that an earlier breadth failure suppresses. The prefix changes the
+representation of successful leaf work while preserving the
+actions governed by `AtFrontier` and `PreparedPurely` in the
+[schedule models](../packages/execution/tla/BreadthDefault.tla).
+A future island selector can use the same frontier distinction:
+pure output work may be prepared internally, while observable
+callback work requires the live frontier.
+
+The metadata-free 50,000-row request went from 125.6 to 176.8 ops/s
+and the custom scalar control went from 1,024 to 1,153 ops/s.
+The full-info prefix increased allocations on the callback tree.
+The fused and separate loops did not beat the final prefix across
+the controls. Keep the smaller change and retain ordinary
+settlement for mixed values. Tie-breaker: performance.
+[Paired native gate](0013-benchmark-harness.guide.md#native-synchronous-leaf-completion-after-the-getter-change).
+
 ### Native gate for the retained foundation
 
 The [native pipeline gate](0013-benchmark-harness.guide.md#native-end-to-end-gate-for-the-retained-foundation)

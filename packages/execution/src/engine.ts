@@ -11,7 +11,7 @@ import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
-  type Arguments, type LazyValue, type Loader, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  type Arguments, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
@@ -677,6 +677,25 @@ export class Engine<Context> {
     }
   }
 
+  private completePlainScalarPrefix(
+    field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
+    resolve: PlainFieldResolver<Context>, args: Arguments,
+  ): readonly [number, unknown] | undefined {
+    const key = field.responseKey;
+    const required = !field.nullable;
+    for (let i = 0; i < records.length; i++) {
+      const { position, source, data } = records[i];
+      if (this.errors.length && !isAlive(position)) continue;
+      try {
+        const value = resolve(source, args, this.context);
+        if (value == null || typeof value === 'object' || typeof value === 'function') return [i, value];
+        data[key] = this.coercion.leaf(leaf, value);
+      } catch (cause) {
+        this.fail(createPosition(position, key, required, data), field, cause);
+      }
+    }
+  }
+
   private resolvePerObject(
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments,
   ): void {
@@ -690,7 +709,10 @@ export class Engine<Context> {
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     let prefetched: readonly [number, unknown] | undefined;
-    if (leaf && useProperty && !plain && !resolve && records.length >= 8 && !this.delivery && !this.options.signal) {
+    if (leaf && plain && !this.delivery && !this.completion) {
+      prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
+      if (!prefetched) return;
+    } else if (leaf && useProperty && !plain && !resolve && records.length >= 8 && !this.delivery && !this.options.signal) {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }
@@ -706,7 +728,7 @@ export class Engine<Context> {
       try {
         let value: unknown;
         if (plain) {
-          value = plain(parent, valueArgs, this.context);
+          value = prefetched?.[0] === index ? prefetched[1] : plain(parent, valueArgs, this.context);
         } else if (resolve) {
           value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
         } else if (useProperty) {
