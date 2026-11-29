@@ -2947,6 +2947,128 @@ keeps the same request and serialization path. Loading an unused
 implementation to steer the optimizer is a diagnostic and creates
 an additional dependency without removing request work.
 
+#### Trace the two Mercurius startups
+
+At `32ed69c`, compare the fresh ordinary result callback on the
+same packed shim installation, with and without the unused stock
+import before route registration. Mercurius uses the shim in
+both cases. Keep the 64-connection POST and check the authored
+bytes and zero compile count before and after load.
+
+The first attempt uses two mirrored pairs with a 3 s warmup and
+4 s measurement. Record `--trace-opt`, `--trace-deopt`,
+`--trace-file-names`, `--trace-turbo-inlining`, `--log-code`
+and `--log-ic` in the server worker. Take a CPU profile at a
+100 µs sampling interval during the measured segment. With those
+diagnostics the pairs measured 58,776 → 67,376 and
+56,216 → 67,508 req/s, with p99 2,127 → 1,852 and
+2,217 → 1,843 µs.
+
+Map the IC program counters to their logged JavaScript code
+regions, retaining transitions and source positions. All four
+workers have the same state tallies at the mapped host sites.
+For example, `fastifyGraphQl` has 22 monomorphic sites and two
+sites logged in state `X`. `rawBody` has seven monomorphic and
+two polymorphic sites. `ContentTypeParser.run` has four
+monomorphic sites. No mapped site in those functions, the
+secure parser or Fastify's validation or pre-handler continuation
+went megamorphic in either startup. This test holds result
+allocation and shape constant.
+
+CPU profile samples attributed to Node's `nextTick` dropped from
+2.10 to 0.17 µs per completed request. The samples span request
+read, write completion and stream teardown callers. The secure
+JSON parser's `_parse` self samples dropped from 1.00 to 0.39 µs
+and Mercurius's `fastifyGraphQl` from 0.39 to 0.17 µs.
+These are sample attributions, which can move across frames
+when V8 changes inlining.
+
+TurboFan compiles `nextTick` in all four workers. Its logged code
+size is 1,912 and 2,012 bytes without the stock import and 1,740
+bytes in both imported workers. `ContentTypeParser.run` goes from
+3,756 bytes in each control to 2,000 in each imported worker.
+Fastify's `validationCompleted` inlines the pre-handler and
+`wrapThenable` in both imported workers. Its compiled body is
+1,260 bytes there. Only one control emits a standalone optimized
+body, at 480 bytes. Both startups show isolated wrong-map
+bailouts on request stream paths. The differing code sizes
+and inlining identify candidates for a causal test.
+
+The second attempt pairs the same startups without profiler
+sampling. Each worker warms for 2 s and measures for 4 s.
+Exclusion uses the negative TurboFan name filter. It prevents
+standalone compilation of that function while leaving callers
+eligible for inlining. Global inlining suppression is a
+separate control.
+
+| Server control | Requests/s by pair, plain → import | p99 µs by pair, plain → import |
+| --- | ---: | ---: |
+| Default optimizer | 61,040 → 71,280 / 60,832 → 71,104 | 2,033 → 1,736 / 2,041 → 1,737 |
+| Disable TurboFan inlining | 49,000 → 55,408 / 49,520 → 55,296 | 2,553 → 2,249 / 2,513 → 2,239 |
+| Compile synchronously, 3 s warmup and 5 s measurement | 62,922 → 72,083 / 61,501 → 72,109 | 1,961 → 1,716 / 2,013 → 1,731 |
+| Exclude `nextTick` | 58,952 → 66,144 / 59,072 → 66,396 | 2,105 → 1,878 / 2,099 → 1,866 |
+| Exclude `validationCompleted` | 61,456 → 72,432 / 61,808 → 71,824 | 2,026 → 1,707 / 2,024 → 1,721 |
+| Exclude `ContentTypeParser.run` | 62,472 → 70,784 / 56,896 → 71,264 | 1,977 → 1,732 / 1,787 → 1,744 |
+| Exclude `_parse` | 60,680 → 72,288 / 61,848 → 72,080 | 2,049 → 1,718 / 2,023 → 1,714 |
+| Load the stock modules after warmup | 62,864 → 63,208 / 62,472 → 61,112 | 1,963 → 1,958 / 1,982 → 2,032 |
+
+Turning off JS inlining preserves about 2.2 µs of the default
+2.4 µs reciprocal-throughput difference. Excluding `nextTick`
+narrows it to about 1.9 µs, through lower throughput on the
+imported workers. The other individual exclusions preserve
+the gap. The standalone `nextTick` code is implicated in
+part of the effect. The trace does not establish that a
+specific inlining decision explains the remaining gap.
+Synchronous compilation retains the fast and slow regimes.
+Loading the same modules after warmup produces mixed changes
+within the measured host variation.
+
+Separate `--print-opt-code --print-opt-code-filter=nextTick`
+replays reproduce the 1,912 and 2,012 byte instruction bodies
+in the controls and 1,740 bytes in both imported workers.
+All four disassemblies list the same 13 inlined functions,
+including `newAsyncId` and the queue helpers. The shorter body
+contains two exits with the generic deopt reason versus five or
+six in the controls. The trace shows no `nextTick` bailout.
+Code size and the presence of a deopt exit do not establish how
+much time its hot instruction sequence takes.
+
+Bisect the cold import while keeping Mercurius's modules
+pointed at the original shim exports. A screen of the stock
+top-level `graphql/graphql` and `graphql/harness` modules
+reached 72,080 and 72,838 req/s. Importing only
+`graphql/validation/validate` was also sufficient. No call
+to the imported validation function is necessary. Importing
+the stock execution entry, language entry, type entry, type
+validation, or either diagnostics module alone measured
+61,192–63,702 req/s. Importing the shim's own execution
+subpath earlier measured 63,984.
+
+Narrower screens of stock `specifiedRules`, `TypeInfo` and
+`ValidationContext` measured 61,501, 61,520 and 63,894 req/s,
+respectively. The smallest sufficient import tested was
+`graphql/validation/validate` with its transitive module graph.
+In 3 s warmup and 5 s measurement pairs, the narrower entry
+and its parent reproduced the improvement.
+
+| Cold module import | Requests/s by pair, plain → import | p99 µs by pair, plain → import |
+| --- | ---: | ---: |
+| `graphql/graphql` | 61,533 → 72,250 / 62,006 → 72,147 | 2,023 → 1,722 / 2,011 → 1,724 |
+| `graphql/validation/validate` | 60,867 → 72,224 / 60,995 → 68,202 | 2,046 → 1,722 / 2,032 → 1,747 |
+
+The narrow validation import also reproduces the 1,740 byte
+`nextTick` body with the same 13 inlined functions. It moves
+the host into its fast regime while all warmed GraphQL results
+come from the same authored callback. The two attempts locate
+the effect in startup-sensitive optimization of shared Node
+and Fastify code. They do not isolate a single compiler decision
+that explains the full gap. Code specialization distributed
+across request reading, tick scheduling and reply continuations
+remains a candidate. Concurrent compilation alone and a
+changed property IC at the mapped sites are unsupported by
+these controls. There is no measured change to a shim object
+or call pattern to carry into production.
+
 ### Packed Mercurius scoreboard
 
 Separate Mercurius 16.13.0 and Fastify 5.12.8 workers use 64
