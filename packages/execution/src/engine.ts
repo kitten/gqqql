@@ -91,9 +91,10 @@ function isAlive(position: Position): boolean {
 }
 
 function path(position: Position): Key[] {
-  const keys: Key[] = [];
-  for (let current = position; current.parent; current = current.parent) keys.push(current.key);
-  return keys.reverse();
+  const keys = new Array<Key>(position.depth);
+  let index = position.depth;
+  for (let current = position; current.parent; current = current.parent) keys[--index] = current.key;
+  return keys;
 }
 
 function fullPath(position: Position, basePath: ResponsePath | undefined): ResponsePath {

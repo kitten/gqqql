@@ -324,6 +324,67 @@ metadata without adopting a second signature. Property-only resolution
 already skips the field view entirely.
 [View construction measurements](../docs/support/direct-pipeline-performance.md#resolver-view-construction).
 
+#### Resolver-view cost after the POC review
+
+The [resolver-view benchmark](../bench/resolver-view-workloads.mjs)
+warms the plan, checks authored response bytes and uses the same
+callbacks for both native registries. Baseline `ed8cbf1`, Node 22.23.5,
+M3 Ultra. Each arm ran three 255 ms laps in each of two processes in
+baseline, comparison, comparison, baseline order. Ranges are observed
+ops/s. The wide field-callback case uses the Mercurius wide document
+with accessors registered as explicit per-field callbacks. The unchanged
+Mercurius workload only registers a root resolver.
+
+| Warm workload | Native with field views | Native metadata-free |
+|---|---:|---:|
+| Flat 50,000 | 58.3 (57.4–58.8) | 111.5 (109.0–113.4) |
+| Tree in list 24×512 | 238.6 (236.9–240.0) | 504.4 (491.0–514.8) |
+| Nested arrays | 3,899 (3,847–3,966) | 7,133 (6,703–7,242) |
+| Wide with field callbacks | 3,625 (3,497–3,670) | 7,035 (7,007–7,300) |
+| Mercurius wide | 9,080 (8,836–9,219) | 9,041 (8,995–9,182) |
+
+The original parse, validate, execute and serialize pipeline still
+shows the gap. Paired 310 ms laps measured 50.0 → 78.9 ops/s for flat
+50,000, 233.4 → 483.7 for the 24×512 tree and 3,253 → 5,224 for nested
+arrays. All three pairs had disjoint ranges. In the separate profiles,
+field-view construction was 38–40% of sampled native CPU in the
+callback-dense workloads. Flat 50,000 sampled 59.4 MB/op with views
+and 24.0 MB/op with the metadata-free registry.
+
+A shared request scope combined the view callbacks' path prefix and
+cancellation configuration. It also deferred the view's signal cache
+record to the first signal read. Sampled allocations on flat 50,000
+fell from 59.4 to 56.5 MB/op. Warm throughput was 58.3 → 58.0 ops/s on
+the list and 3,625 → 3,607 on wide with field callbacks. Nested arrays
+measured 3,899 → 3,909. Path readers on the large list measured
+52.0 → 51.0. All these ranges overlapped. Reject the extra state for
+this throughput result.
+
+A plain constructor with the same prototype, initial own keys and
+shared signal descriptor also failed to help. In paired 280 ms laps,
+flat 50,000 measured 58.2 → 57.3 ops/s, the tree 241.8 → 236.2,
+nested arrays 3,827 → 3,887 and wide with field callbacks
+3,657 → 3,653. All ranges overlapped. Keep one distinct view and its
+position-bound readers for ordinary callbacks. Performance decides
+whether to change their construction.
+
+Use the response position's existing depth to allocate the path array
+when a caller reads it. Fill from the end while walking parents. The
+path stays a fresh array, including when a detached reader uses it.
+The independent trial measured 162.3 (153.3–164.6) → 178.0
+(174.6–180.7) ops/s for path readers on the 24×512 tree, in paired
+230 ms laps. Flat 50,000 path readers measured 51.1 → 53.3 and
+wide path readers measured 3,109 → 3,312, with overlapping ranges.
+With the [shim change](0011-graphql-js-shim.guide.md#resolver-info-cost-after-the-poc-review),
+the tree repeat measured 166.2 (163.0–167.6) → 175.6 (169.5–182.3).
+Keep the depth-sized array for path reads. The view-building cost
+for callbacks that ignore metadata remains in the registry comparison.
+In the focused nested-array repeat, ordinary views measured 4,478
+(3,964–4,510) → 4,217 (3,719–4,525) ops/s while the unchanged
+metadata-free control moved 9,100 (8,062–9,191) → 8,068 (7,235–9,133).
+The overlapping ranges and larger movement in the control do not
+isolate a regression in view construction.
+
 ## Wide response dispatch
 
 Per-object dispatch consumes the ready records of a field group directly.
