@@ -48,11 +48,11 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     let astNode: Node | undefined;
     let extensions: readonly Extension[] | undefined;
     return {
-      get astNode() {
+      astNode() {
         const definition = source(name).find(definition => !definition.extension);
         return definition === undefined ? undefined : astNode ??= nodeView<Node>(definition);
       },
-      get extensionASTNodes() {
+      extensionASTNodes() {
         return extensions ??= source(name).filter(definition => definition.extension).map(node => nodeView<Extension>(node));
       },
     };
@@ -120,9 +120,11 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     readonly astNode: Node | undefined;
     readonly extensionASTNodes: readonly Extension[];
   } {
-    return Object.defineProperties(base, Object.getOwnPropertyDescriptors(metadata<Node, Extension>(name))) as T & {
-      readonly astNode: Node | undefined; readonly extensionASTNodes: readonly Extension[];
-    };
+    const { astNode, extensionASTNodes } = metadata<Node, Extension>(name);
+    return Object.defineProperties(base, {
+      astNode: { get: astNode, enumerable: true, configurable: true },
+      extensionASTNodes: { get: extensionASTNodes, enumerable: true, configurable: true },
+    }) as T & { readonly astNode: Node | undefined; readonly extensionASTNodes: readonly Extension[] };
   }
 
   function type(name: string): GraphQLNamedType | undefined {
@@ -223,7 +225,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
   return {
     type, directive, directives: () => directiveList ??= [...schema.directives.keys()].map(name => directive(name)!),
     description: schema.description,
-    get astNode() { return schemaMetadata.astNode; },
-    get extensionASTNodes() { return schemaMetadata.extensionASTNodes; },
+    get astNode() { return schemaMetadata.astNode(); },
+    get extensionASTNodes() { return schemaMetadata.extensionASTNodes(); },
   };
 }

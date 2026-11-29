@@ -399,6 +399,50 @@ routing, and cached bindings still compare current hook and field identities.
 Keep profile and feature selection, iterator completion, error classification,
 and validation limits as execution decisions.
 
+### Schema view construction
+
+The shim builds type and directive AST metadata lazily. Install the two
+accessor descriptors directly on the view config. Both continue to
+capture the same source definitions, return the same cached AST views,
+and leave the other config properties in place. This removes
+`Object.getOwnPropertyDescriptors` and preserves the config's getters,
+including directive arguments. The change is confined to the shim.
+
+The separate lazy-map trial left the possible-type and implementation
+maps unallocated until the corresponding abstract-type accessor ran.
+It reduced sampled concrete wrapper allocation from 14,029 to 13,618
+bytes/op, but every cached lookup then checked for initialization.
+The descriptor trial retains eager maps and removes the reflection
+from config construction. Both use the host and ABBA setup in
+[LLP 0005](0005-performance-and-benchmarks.explainer.md#non-kernel-transfer-follow-up).
+The concrete descriptor comparison uses three 370 ms laps per process.
+The abstract fixture wraps a schema with an interface, a subinterface
+and two implementing object types. The warm case repeats both cached
+lookups. It checks their order and the cached identities before timing.
+
+| Trial and workload | Baseline ops/s (range) | Trial ops/s (range) |
+|---|---:|---:|
+| Lazy maps, new wrapper and concrete field | 144,933 (142,203–148,213) | 152,397 (141,951–156,230) |
+| Lazy maps, first abstract lookups on a new wrapper | 131,068 (126,943–135,078) | 133,035 (129,095–136,597) |
+| Lazy maps, cached abstract lookups | 17.07M (16.86–17.12M) | 16.37M (15.25–16.76M) |
+| Direct descriptors, new wrapper and concrete field | 148,753 (142,079–153,390) | 191,703 (183,893–194,932) |
+| Direct descriptors, first abstract lookups on a new wrapper | 131,923 (118,171–137,040) | 208,293 (205,561–211,173) |
+| Direct descriptors, cached abstract lookups | 17.08M (16.71–17.13M) | 17.06M (16.60–17.19M) |
+| Direct descriptors, warm execution reading resolver info | 430,255 (427,309–439,571) | 429,342 (406,874–440,237) |
+
+Reject lazy maps. The new-wrapper medians moved in opposite directions
+in the two concrete pairs and cached abstract lookups lost 4.1%, with
+disjoint ranges. Keep direct descriptors. Both process orders gained
+27.6–30.3% on concrete wrappers and 56.9–60.7% on new wrappers with
+abstract lookups. Concrete wrapper p50/p75/p99 moved from
+4.50/4.58/7.60 to 3.08/3.17/5.48 μs across 330,460 and 423,002
+operations. Sampled allocation fell from 13,887 to 12,103 bytes/op.
+GC CPU share rose from 26.4% to 32.5% in the time-limited profile,
+which executes more operations in the same window. Cached schema
+view and default property controls have overlapping throughput ranges.
+Performance decides. Correctness preserves source metadata,
+extension ordering and resolver behavior.
+
 ## Verification and completion
 
 Type tests show the shim's declarations accept code written against graphql's
