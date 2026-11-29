@@ -430,7 +430,16 @@ async function cancel(seed: number, pendingRead: boolean) {
           };
         },
       } } };
-      const { first, remaining } = await open(implementation, query, { start }, root);
+      const opening = open(implementation, query, { start }, root);
+      if (implementation !== 'stock' && await Promise.race([
+        opening.then(() => false),
+        started.then(() => true),
+      ])) {
+        release({ done: true, value: undefined });
+        await opening.then(parts => parts.remaining.return?.(), () => undefined);
+        assert.fail('blocked stream pull before initial delivery');
+      }
+      const { first, remaining } = await opening;
       try {
         const initial = { view: { rows: Array.from({ length: start }, (_, index) => ({ token: seed % 1000 + index })) } };
         assert.deepEqual(json(first.data), initial);
