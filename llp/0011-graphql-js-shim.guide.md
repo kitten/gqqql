@@ -315,6 +315,12 @@ arguments through a rest parameter, a defaulted parameter, or
 declared arity. Native callers can choose the explicit metadata-free
 registry in LLP 0009.
 
+Native projection checks selected coordinates independently of who
+supplied the table. The shim uses the same admission and needs no
+private resolver-table marker. The default abstract resolver still
+checks typename presence and preserves its `isTypeOf` fallback.
+It uses the name from a single property read.
+
 #### Synchronous request and result trial
 
 The trial returned the native request directly from the adapter and ran

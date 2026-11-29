@@ -707,8 +707,8 @@ staged execution retain their collectors. Resolver lookup stays live at
 dispatch so a native resolver can update a later native callback.
 
 For a default-property scalar or enum column with at least eight
-parents, complete the initial primitive values without a field position
-outside incremental delivery. The first
+parents, complete the initial primitive values without a field position.
+The first
 method, object, or required null enters the ordinary loop with its
 already-read value. A throwing getter or coercer materializes the error
 position. Nullable null is written directly. Required null and
@@ -733,9 +733,8 @@ are ops/s with six 320 ms laps across the pair.
 | Root-only schedule, native diagnostic hello | 64,455 (64,321–64,588) | 68,026 (67,791–68,262) | 5.5% gain |
 
 The original integrated prefix excluded requests carrying an abort
-signal. Ordinary property inspection is side-effect-free and cannot
-synchronously abort the request. Cancellation still invalidates work
-at the engine's existing dispatch and settlement boundaries. A field
+signal. The [scheduling contract](#default-property-scheduling-contract)
+supersedes that rationale. A field
 failure can invalidate later parents in the current column, so the
 loop still skips dead rows after an error. The
 [signal-gate comparison](0013-benchmark-harness.guide.md#wide-http-with-a-request-abort-signal)
@@ -1238,9 +1237,10 @@ the storage for a dispatch result while preserving those evaluation
 points and error paths.
 
 Keep one application abstract-resolver call and independently settling
-result per position. An implicit typename getter can install the hook
-that the next item sees, and an asynchronous hook need not block
-another item's ready descendants. The implicit-string trial removes
+result per position. An asynchronous hook need not block another item's
+ready descendants. The earlier requirement to observe a hook installed by
+an implicit typename getter is historical under the
+[scheduling contract](#default-property-scheduling-contract). The implicit-string trial removes
 settlement bookkeeping only after reading the registry and the current
 value. It still verifies that the name identifies an allowed object.
 
@@ -1459,6 +1459,8 @@ in the array already detached from the queue. It appended the live
 positions during the same pass, then read keys in a separate pass
 to preserve when user-provided getters run. The cancellation, loader
 settlement and result alignment paths stayed in place.
+The getter-order rationale is historical under the
+[scheduling contract](#default-property-scheduling-contract).
 
 The first serial screen appeared to gain 14.6–21.7% on the four
 1,000-item lazy cases. The repeat used two fresh processes per
@@ -1677,8 +1679,10 @@ writer still checks non-null leaves and handles iteration and null
 errors. It avoids allocating and queueing a breadth target and
 position for each concrete item. Some of its generated list
 expressions reread source properties. Gqqql
-preserves the single property read, observable getter and iterator
-order, immediate null invalidation, and pending or lazy continuation.
+preserved property-read order in this trial. The current
+[scheduling contract](#default-property-scheduling-contract) supersedes
+that rationale. Iterator results, immediate null invalidation and
+pending or lazy continuation still matter.
 See the [matched benchmark](0013-benchmark-harness.guide.md#indexed-list-and-scalar-trials).
 
 | Interpreter trial | Wide ops/s | Variables ops/s | Aliased ops/s | Flat 50,000 ops/s | Tree 24×512 ops/s |
@@ -1946,9 +1950,11 @@ boundary, so later columns skip the same dead rows.
 The retained trace is the existing breadth trace. Queue storage adds
 no resolver or failure event, and its transitions keep the same ready
 depth, wave ordering, paths, null propagation and mutation sequencing.
-The trace checks cover iterator effects, ordered leaf getters and
-errors, later resolver installation, and method settlement without a
-second getter read. The differential corpus, mutation replay, strict
+The historical trace checks included getter order and resolver
+installation during a request. The current
+[scheduling contract](#default-property-scheduling-contract) supersedes
+those two requirements. The remaining checks cover iterator results,
+published errors and settlement of the captured method result. The differential corpus, mutation replay, strict
 kit and TLA+ gates exercise the same observable transitions.
 
 Reject the trial on performance grounds. The
@@ -2185,10 +2191,12 @@ inline their fixed validators. Registry workload allocation
 is approximately 481 kB/op in all arms. Binding removes cache
 work while retaining the compiled serializers' result records.
 
-The getter probe matches all 24 ordered observations, including
+The historical getter probe matched all 24 ordered observations, including
 the lazy registry lookup after a null and a later primitive,
 the hook receiver and replacement method, single-read method
-fallback, and aliased error paths.
+fallback, and aliased error paths. The
+[scheduling contract](#default-property-scheduling-contract) supersedes
+its exact observation-order requirement.
 
 The [matched timings](0013-benchmark-harness.guide.md#plan-bound-scalar-completion-trials)
 reject plan binding alone after overlapping wide results and
@@ -2263,11 +2271,11 @@ failure after the list becomes null. Sorting emitted errors would
 leave the wrong surviving path. Delaying exceptions would need to
 preserve original failure, suppression and publication points.
 The [breadth regressions](../packages/execution/src/execution.test.ts)
-cover sibling mutation, both scalar nullability cases and proxy
-reads. The custom iterator and scalar registry tests still cover
-their separate observable effects.
+retain both scalar nullability cases and the value supplied by proxy
+reads. The sibling mutation witness records the earlier contract.
 
-Correctness rejects this admission. A successful own-descriptor test
+Under the earlier contract, correctness rejected this admission.
+A successful own-descriptor test
 would establish a property at the time of the check. It would supply
 no guarantee against mutation by an outstanding sibling callback.
 The sibling getter remains ready at a shallower depth than the
@@ -2284,19 +2292,27 @@ for a paired throughput or p99 comparison.
 
 ## Default-property scheduling contract
 
-Default property reads on resolver results follow the normal execution
-purity contract in Spec §§6.3.3–6.3.4. The executor may move independent,
-idempotent data reads and successful completion ahead of their logical
-breadth wave. This applies to reading a property through a getter or
-proxy as well as an ordinary object. The executor uses ordinary property
-access. Subtree eligibility is a plan and resolver-binding decision.
+Execution assumes side-effect-free, stable resolver and scalar callbacks,
+property inspection (including getters, proxy traps and thenable
+classification), resolver registries, request options and intrinsics
+for the duration of a request (Spec §§6.3.3–6.3.4). A pure inspection
+may throw or supply a different value from an underlying object.
+Code may omit repeated probes or move independent reads ahead of their
+logical breadth wave. Synchronously aborting from an inspection or
+using one to mutate a sibling or rebind a resolver is outside the
+contract. Callers may change bindings and inputs between requests.
 
-Resolver callbacks, including a function returned by default property
-access, execute at the breadth frontier with the original batch grouping.
-Custom iterators, lazy loaders, promise settlement and scalar hooks also
-stay on the ordinary path in the prototype. The purity of resolver
-results does not extend to caller-owned resolver registries. A registry
-accessor must still run at dispatch.
+The engine checks cancellation at real dispatch and settlement
+boundaries. Synchronous failures can still invalidate later rows in
+the same wave. Each resolver is invoked once per dispatch, each
+thenable is subscribed once, and custom iterators retain their values
+and cleanup. Field failures, paths, abort signals, and mutation
+sequencing retain their publication and lifetime guarantees.
+
+Resolver callbacks, including callable defaults, use the live
+breadth frontier and its batch grouping. Scalar hooks, custom
+iterators, loaders and pending values use their existing
+completion and settlement paths.
 
 Field failures are applied and published in logical wave order. Errors
 use the original field and list order within the wave. The first live
@@ -2311,9 +2327,14 @@ The [schedule model](../packages/execution/tla/BreadthSchedule.tla)
 allows hidden preparation of an eligible default job. The bounded
 [default-work driver](../packages/execution/tla/BreadthDefault.tla)
 can prepare one successful leaf while a shallower resolver is ready.
-Three mutants independently admit real-resolver preparation, publish
-ahead of the frontier, and choose a later error for a shared null.
-Existing logical dispatch and whole-batch invariants still apply.
+Its mutants independently admit real-resolver preparation, publish
+ahead of the frontier, choose a later error for a shared null, and
+write after an earlier row invalidates its list. The existing
+[cancellation model](../packages/execution/tla/cancel.ts) observes
+resumption before or after cancellation, with a synchronous prefix
+as one transition. Its mutants cover both skipping a live resumed
+prefix and running one for a cancelled pull. The same models cover
+the retained dispatch and publication boundaries.
 
 ### Local depth-first foundation
 
@@ -2323,9 +2344,9 @@ completion walk in [depth.ts](../packages/execution/src/depth.ts). A
 single root object-list query bounds the island for these trials. The
 plan closes over concrete, unconditional, argumentless child fields
 and their output types. It caches field coordinates independently of
-runtime resolver bindings. A caller-owned registry keeps breadth.
-The shim can identify its own prepared registry, and the plan checks
-its selected coordinates for real callbacks after the root resolves.
+runtime resolver bindings. In the original implementation a
+caller-owned registry kept breadth, while the shim marked its
+prepared table for coordinate checks.
 Abstract types, incremental delivery, custom scalar registries and
 arbitrary iterators keep the existing path.
 
@@ -2372,8 +2393,11 @@ foundation keeps its existing runtime implementation.
 
 ### Synchronous callback and scalar projection trials
 
-The trials permit a side-effect-free synchronous resolver body to
-run during hidden preparation. Live caller-owned registry access
+These historical trials permitted a side-effect-free synchronous
+resolver body to run during hidden preparation. The
+[scheduling contract](#default-property-scheduling-contract) supersedes
+their concern about a registry accessor mutating a later input.
+In these trials live caller-owned registry access
 still belongs to the dispatch frontier. A pure callback can read a
 value changed by a registry accessor, so eagerly binding that
 registry can change data even when the callback itself only reads.
@@ -2450,23 +2474,19 @@ purity or bindings.
 The solitary query root now uses one projection entry for a
 returned concrete object or an object list. The root resolver or
 method runs at its ordinary dispatch point. A settled value is
-eligible for the same entry. The compiled closed tree establishes
-the shape and checks the projected coordinates against a prepared
-binding when present. The compiler records this footprint while
-building the tree. Arbitrary callback registries, abstract outputs,
-custom scalar hooks and staged work retain their ordinary paths.
-A metadata-free primitive prefix remains the positionless path at
-the live frontier, including when it calls a custom scalar.
+eligible for the same entry. The compiled closed tree records the
+selected descendant coordinates. Execution checks those coordinates
+against explicit, plain and batch resolver tables. An immediate
+selected binding can stop admission before the tree is compiled.
+The plan owns the footprint and the request owns the binding decision.
+Selected own keys and a fallback resolver retain breadth dispatch.
+Abstract outputs, custom scalar registries and staged work remain
+outside depth-first projection.
 
-This projection assumes stable request option values and pure
-inspection of returned data, including accessing `then` to classify
-a value. Changing the registry returned by an option accessor
-between reads or using a `then` getter to communicate across fields
-can change results. Promise and resolver invocation still happen
-through the normal dispatch and settlement paths. The
+The [scheduling contract](#default-property-scheduling-contract)
+defines the observation boundary. The
 [paired probes](0013-benchmark-harness.guide.md#native-completion-grouping)
-distinguish these compatibility limits from a GraphQL specification
-requirement about JavaScript getter order.
+measured the original admission designs.
 
 A successful island writes into the private execution result and
 releases its position's write target. If preparation encounters a
@@ -2477,6 +2497,29 @@ live error and preserves response paths and cancellation. The
 hidden preparation still applies only to successful default jobs.
 The extra admitted shape changes neither the visible dispatch
 transition nor failure publication.
+
+### Cleaning up convention-only execution guards
+
+Under the [scheduling contract](#default-property-scheduling-contract),
+the primitive prefixes run in live resumed and staged waves. A
+nullable null stays in the plain prefix. Hand off a required null,
+method, pending value or other nonprimitive value at its existing
+position, with the captured value. Keep the pre-row liveness test
+after an error and settle pending work through its original stage.
+The ordinary primitive path has no second liveness test between a
+synchronous callback or read and leaf completion.
+
+The native argumentless singleton shortcut uses the selected
+coordinate's dispatch precedence. A live signal can use that
+shortcut. A pre-aborted request follows normal validation, coercion
+and abort handling. Pending and failing results enter the engine
+without a second resolver invocation. Known synchronous values
+skip repeat thenable classification, and known pending values use
+the usual promise assimilation and ticket settlement.
+
+The [isolated and paired results](0013-benchmark-harness.guide.md#pure-inspection-and-dispatch-cleanup)
+separate convention-only guards from observable ownership and
+input behaviour.
 
 The shared entry gains 31.1–42.2% on the depth-18 sync object-method
 control, while the default 50,000-row list remains within its

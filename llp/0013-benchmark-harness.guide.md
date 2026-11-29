@@ -5966,3 +5966,167 @@ and matched the same response hash across builds and hosts.
 | Cold wide · Native Fastify | 5,859 (5,816–5,902) | 6,856 (6,840–6,872) | +18.2%, +15.9% | 21.199 (21.135–21.263) | 18.175 (18.127–18.223) |
 | Cold wide · Native in Mercurius with signal | 5,772 (5,767–5,777) | 6,707 (6,703–6,710) | +16.4%, +16.0% | 21.679 (21.551–21.807) | 18.647 (18.591–18.703) |
 | Hot flat 50,000 callbacks · Native Fastify, longer run | 61.1 (60.0–62.2) | 61.2 (60.6–61.7) | −0.7%, +1.0% | 123.967 (116.223–131.711) | 122.527 (121.151–123.903) |
+
+### Pure inspection and dispatch cleanup
+
+The baseline is `72bc36c`, which already admitted live signals to
+the default-property column. Node 22.23.5 on Apple M3 Ultra. The
+isolated native and shim runs used distinct processes in ABBA order
+and three 160 ms laps after a 280 ms warmup. Follow-up variants
+used three 210 ms laps after 350 ms warmup. Each arm checked the
+response before timing. Rates are operations/s, with pooled
+median and observed range. Pair changes are process-median deltas.
+
+| Isolated change and target | Baseline | Trial | Pairs |
+| --- | ---: | ---: | ---: |
+| Registry membership without a prepared marker, root-only bindings | 31,301 (31,074–31,558) | 41,261 (40,907–42,067) | +33.7%, +31.2% |
+| Same membership change, native warm wide | 20,440 (18,773–20,790) | 23,825 (23,244–23,966) | +14.1%, +23.0% |
+| Same membership change, shim warm wide | 22,895 (22,778–23,654) | 23,517 (23,221–23,816) | +2.3%, +1.7% |
+| Remove post-callback liveness recheck, full-info column | 9,859 (9,572–9,990) | 9,698 (9,609–9,771) | −1.9%, −1.5% |
+| Remove post-callback liveness recheck, plain mixed column | 24,551 (24,097–24,932) | 22,956 (22,448–25,377) | −6.5%, +2.4% |
+| Admit plain prefix after suspension | 22,666 (22,400–22,959) | 24,735 (24,444–25,116) | +7.4%, +11.0% |
+| Admit default scalar prefix in staged engines | 18,535 (18,024–18,702) | 22,089 (20,446–22,181) | +18.6%, +19.8% |
+| Admit plain scalar prefix in staged engines | 15,727 (14,067–18,343) | 19,102 (18,655–20,229) | +36.3%, +13.2% |
+| Drop the second synchronous cursor check, staged initial list | 11,807 (11,712–12,081) | 11,796 (11,553–11,974) | −0.6%, +0.7% |
+| Native scalar shortcut with a live signal | 4,359,991 (4,091,345–4,439,325) | 13,358,577 (12,031,495–13,482,414) | +187.2%, +201.7% |
+| Same native shortcut, no signal | 14,002,908 (13,536,514–14,094,535) | 13,731,496 (13,587,440–14,121,192) | +0.2%, −2.1% |
+| Same native shortcut, unrelated bindings and fallback present | 3,325,844 (3,270,119–3,371,134) | 8,629,529 (8,135,389–9,350,778) | +170.7%, +146.9% |
+| Abstract hook cache, hooked list | 4,211 (4,136–4,272) | 4,188 (4,123–4,268) | −1.1%, −0.5% |
+| Remove implicit typename presence check, native abstract list | 24,368 (23,664–24,857) | 24,586 (23,358–25,103) | −1.5%, +0.2% |
+| Read shim typename once, keeping membership check | 3,062 (2,841–3,096) | 3,064 (2,741–3,123) | +4.9%, −2.8% |
+| Bind method adapter in constructor, method-backed column | 14,001 (13,208–14,211) | 14,230 (14,049–14,424) | +1.0%, +3.2% |
+| Single thenable classification, full-info column | 9,780 (9,630–9,898) | 9,875 (9,742–10,014) | +1.6%, +1.0% |
+| Single thenable classification, resumed column | 22,386 (21,972–23,106) | 22,576 (22,251–23,058) | +0.9%, +0.4% |
+| Skip iterator membership check, default projection | 40,532 (38,227–40,994) | 40,668 (39,836–41,583) | −0.6%, +2.6% |
+| Nullable null stays in the plain prefix | 25,198 (24,810–25,884) | 25,982 (25,168–26,382) | +2.8%, +3.1% |
+
+Reading values in each registry during projection is unnecessary.
+A selected own key conservatively blocks projection, even if the
+binding resolves to undefined. A throwing proxy membership probe
+falls back to the ordinary dispatch. Stable custom iterators still
+supply their own sequence and own cleanup. Dropping the global
+iterator-intrinsic guard and the membership check together moved
+the targeted fixture by −1.5% and −0.5%. That first fixture kept
+its ordinary native registry, so it could not attribute a
+projection benefit. The second trial measures only membership on
+an eligible list. Its longer repeat used four 420 ms laps and
+840 ms warmup per process. On the 50,000-row default list,
+membership removal fell from 385.7 (381.0–390.4) to
+374.8 (336.9–376.9) ops/s, −2.4% and −5.5%. Keep the probe.
+
+The native singleton shortcut's first version paid additional
+generic lookups on the no-signal arm and fell 2.0% and 7.1%.
+Checking for competing tables first collapses the common case.
+The shim shortcut still lacks a resolver-visible request signal.
+Routing a signalled shim request through that shortcut would drop
+cancellation ownership. It continues to use the normal request
+adaptation. The existing parser-owned scalar route measures
+259 ns/op (251–263) without a signal and 281 ns/op (275–306)
+with one. These are two four-lap processes per case, and the
+difference includes all request adaptation and engine work.
+
+The abstract cache allocates and looks up entries to save a stable
+hook lookup. The hooked case showed no gain, so keep the original
+lookup. Preserve typename presence semantics for stable proxies
+that supply distinct membership and read results. The shim scalar
+type decision can use its already-read name. Constructor binding
+would read the adapter on every request before any method runs.
+A second trial retained the first invocation boundary and kept the
+adapter in a column-local variable. The method-backed case moved
+from 14,235 (13,887–14,340) to 14,309 (14,163–14,438) ops/s,
++1.2% and −0.1%. Keep the existing lookup.
+
+The incremental cursor check can move to resumed reads, but this
+does not shorten the implementation or improve the staged cursor
+screen. Keep the cursor guard. Mixed columns preserve the handoff of the
+captured callable or pending value to ordinary completion, and the
+nullable-null change avoids the handoff for that common case.
+
+Editable AST lists can use custom map and species to return different
+structures even with stable inputs. The same shim scalar request
+takes 1,039 ns/op (1,032–1,046) on a warm editable document,
+with conversion, exact snapshot comparison, and routing included.
+This measures the full editable request including those checks.
+The runner's transport reflection measures 12.6 ns per adapter
+construction (12.5–12.9). Exact handler ownership still matters
+because a forwarding proxy can override invocation.
+See [LLP 0011](0011-graphql-js-shim.guide.md#key-order-stored-with-the-immutable-snapshot)
+and [LLP 0016](0016-runner.guide.md#shape).
+
+The first integrated trial compiled a closed tree before consulting
+its binding footprint. Cold deep narrow 18 fell from 25,041
+(23,863–26,262) to 23,360 (22,863–24,008) ops/s, −6.5% and −7.8%.
+Native warm wide improved in isolation, so the cold cost called
+for an earlier rejection. A selected first field now rejects
+projection before that compilation. The retest used four 240 ms
+laps per process and put deep narrow 18 at 25,202
+(24,772–25,651), against 24,898 (23,336–25,599), +0.1% and +2.7%.
+The same revision improved the native wide parse, validate and
+execute pipeline by +10.2% and +15.2%. The shorter mixed-field
+probe and the cold 50,000-row default case prompted longer
+controls. The repeated timing ranges below include that variation.
+
+The selected build restored the iterator probe and used the early
+coordinate check. The native gate ran all 78 parse, validate,
+execute and result fixtures in fresh ABBA processes with a 360 ms
+warmup and three 180 ms laps. Responses matched in all four arms.
+The two suspect controls had longer repeats. The metadata-free
+list came within 2% on the longer pooled run, with overlapping
+ranges. Deep narrow 2 varied between processes. The last repeat
+put one order within 0.1% and one down 2.3%, with overlapping
+ranges. The smaller and larger deep controls held their ranges.
+
+
+| Native pipeline | Baseline ops/s (range) | Candidate ops/s (range) | Paired change |
+| --- | ---: | ---: | ---: |
+| deep narrow 2 | 121,241.2 (113,098.2–122,496.9) | 117,554.0 (112,091.7–118,483.7) | -3.2%, -2.9% |
+| deep narrow 18 | 24,796.0 (22,738.8–25,128.0) | 24,725.7 (24,398.0–25,171.9) | -1.5%, +2.8% |
+| tree in list 24x512 | 318.0 (312.0–320.7) | 317.7 (306.3–323.5) | -0.1%, +1.6% |
+| wide document 8192 | 186.1 (163.8–194.8) | 191.2 (184.3–195.3) | +2.3%, +2.4% |
+| flat 50000 default properties | 382.5 (353.7–390.5) | 397.3 (394.0–401.4) | +2.4%, +5.3% |
+| wide host fixture wide | 16,740.7 (15,783.0–16,947.7) | 17,887.0 (16,362.4–18,739.9) | +6.2%, +10.5% |
+| wide host fixture variables | 15,349.4 (15,039.8–15,783.9) | 16,723.8 (16,258.2–17,462.2) | +8.2%, +9.4% |
+| wide host fixture mixed-192 | 1,041.3 (998.8–1,056.9) | 1,037.3 (998.5–1,052.9) | +0.7%, -1.3% |
+| staged nested defers | 50,053.1 (47,824.1–52,810.4) | 49,240.1 (46,114.5–52,709.2) | -2.9%, -0.4% |
+
+The longest three native repeats used five 425 ms laps and an
+850 ms warmup per process. The extra deep-narrow repeats used
+four 290 ms laps and a 580 ms warmup.
+
+| Longer native controls | Baseline ops/s (range) | Candidate ops/s (range) | Paired change |
+| --- | ---: | ---: | ---: |
+| deep narrow 2 | 119,371.2 (108,760.3–122,424.9) | 104,509.9 (91,833.3–120,256.0) | -18.7%, -1.5% |
+| flat 50000 metadata-free | 182.1 (177.1–187.3) | 179.2 (170.7–183.4) | -2.2%, -1.5% |
+| flat 50000 default properties | 381.9 (376.0–398.7) | 392.8 (388.3–396.2) | -0.8%, +3.4% |
+| Deep narrow 2, second repeat | 120,065.2 (111,047.1–122,422.8) | 115,430.1 (108,273.3–121,705.9) | -5.1%, -1.5% |
+| Deep narrow 2, third repeat | 120,902.4 (114,503.7–121,855.7) | 119,203.1 (118,427.4–122,568.9) | -2.3%, +0.1% |
+
+The isolated shim controls used four 240 ms laps and a 550 ms
+warmup per fresh process. The staged cases drain all payloads.
+
+| Shim control | Baseline ops/s (range) | Candidate ops/s (range) | Paired change |
+| --- | ---: | ---: | ---: |
+| hello · warm shim execute | 5,414,693.0 (5,011,067.3–5,484,636.5) | 5,334,989.4 (5,228,735.7–5,410,038.8) | -2.9%, -0.5% |
+| wide · warm shim execute | 22,890.1 (22,369.8–23,624.9) | 23,197.5 (22,609.3–23,439.2) | +1.0%, +0.9% |
+| variables · warm shim execute | 22,248.8 (21,854.7–22,713.1) | 21,871.1 (21,105.8–22,383.0) | -2.5%, -0.9% |
+| hello · editable execute | 761,218.1 (724,664.5–765,666.8) | 761,538.2 (748,932.3–768,085.5) | -0.1%, +2.2% |
+| mixed-192 · editable execute | 1,493.9 (1,474.8–1,510.7) | 1,505.3 (1,457.1–1,517.0) | +0.5%, +0.8% |
+| nested defers · shim parser-owned drain | 109,647.7 (108,501.9–110,367.2) | 107,143.6 (101,071.6–109,987.8) | -0.5%, -2.7% |
+| nested defers · shim editable drain | 79,246.5 (73,025.8–80,334.1) | 79,582.1 (76,776.3–79,899.5) | +0.7%, -0.4% |
+| wide streams · shim parser-owned drain | 6,985.0 (6,215.7–7,056.7) | 7,086.2 (7,001.8–7,092.8) | +1.5%, +3.0% |
+
+The packed Mercurius 16.13.0 workers used the same requests and
+response hashes in separate processes at 64 connections. Each
+short run warmed for two seconds and timed four. The wide repeat
+warmed for three seconds and timed seven. One short baseline wide
+process had a much lower p99. The longer repeat showed one
+near-flat pair and one improvement. Mercurius's legacy incremental
+entry is unavailable in the shim, so staged comparison uses the
+direct drain above.
+
+| Packed shim | Baseline req/s (range) | Candidate req/s (range) | Paired change | Baseline p99 ms (range) | Candidate p99 ms (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hello | 60,000.0 (59,504.0–60,496.0) | 60,128.0 (59,944.0–60,312.0) | -0.3%, +0.7% | 2.078 (2.061–2.095) | 2.074 (2.067–2.081) |
+| Wide | 8,476.0 (8,440.0–8,512.0) | 8,482.0 (8,480.0–8,484.0) | +0.5%, -0.4% | 11.547 (8.247–14.847) | 14.879 (14.847–14.911) |
+| Wide with variables | 8,244.2 (8,182.0–8,306.5) | 8,164.2 (8,161.5–8,167.0) | -0.3%, -1.7% | 14.919 (14.575–15.263) | 14.123 (13.087–15.159) |
+| Wide, longer repeat | 8,610.9 (8,503.4–8,718.3) | 8,512.6 (8,408.6–8,616.6) | -1.2%, -1.1% | 14.355 (13.823–14.887) | 12.363 (10.823–13.903) |
