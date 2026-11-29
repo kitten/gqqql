@@ -127,9 +127,8 @@ export function defaultFieldResolver(
 }
 
 export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (value, context, info, abstract) => {
-  if (typeof value === 'object' && value !== null && '__typename' in value && typeof value.__typename === 'string') {
-    return value.__typename;
-  }
+  const name = typeof value === 'object' && value !== null && '__typename' in value ? value.__typename : undefined;
+  if (typeof name === 'string') return name;
   const possible = info.schema.getPossibleTypes(abstract);
   const checks = possible.map(type => type.isTypeOf?.(value, context, info) ?? false);
   const find = (success: readonly boolean[]) => possible[success.indexOf(true)]?.name;

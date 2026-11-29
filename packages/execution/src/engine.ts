@@ -214,7 +214,7 @@ export class Engine<Context> {
           resolved => this.complete(field.definition.type, position, resolved, field, EMPTY_VALUES),
           cause => this.fail(position, field, cause));
       } else {
-        this.complete(field.definition.type, position, value, field, EMPTY_VALUES);
+        this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
       }
     } catch (cause) {
       this.fail(position, field, cause);
@@ -683,7 +683,12 @@ export class Engine<Context> {
       if (this.errors.length && !isAlive(position)) continue;
       try {
         const value = resolve(source, args, this.context);
-        if (value == null || typeof value === 'object' || typeof value === 'function') return [i, value];
+        if (value == null) {
+          if (required) return [i, value];
+          data[key] = null;
+          continue;
+        }
+        if (typeof value === 'object' || typeof value === 'function') return [i, value];
         data[key] = this.coercion.leaf(leaf, value);
       } catch (cause) {
         this.fail(createPosition(position, key, required, data), field, cause);
@@ -704,10 +709,10 @@ export class Engine<Context> {
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     let prefetched: readonly [number, unknown] | undefined;
-    if (leaf && plain && !this.delivery && !this.completion) {
+    if (leaf && plain) {
       prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
       if (!prefetched) return;
-    } else if (leaf && useProperty && !plain && !resolve && records.length >= 8 && !this.delivery) {
+    } else if (leaf && useProperty && !plain && !resolve && records.length >= 8) {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }
@@ -744,19 +749,17 @@ export class Engine<Context> {
         }
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          if (this.errors.length === 0 || isAlive(position)) {
-            try {
-              write(position, this.coercion.leaf(leaf, value));
-            } catch (cause) {
-              this.fail(position, field, cause);
-            }
+          try {
+            write(position, this.coercion.leaf(leaf, value));
+          } catch (cause) {
+            this.fail(position, field, cause);
           }
           continue;
         }
         write(position, null);
         if (!pending(value)) {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          this.complete(field.definition.type, position, value, field, valueArgs);
+          this.complete(field.definition.type, position, value, field, valueArgs, true, true);
           continue;
         }
         if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
@@ -781,7 +784,7 @@ export class Engine<Context> {
   }
 
   private complete(
-    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true,
+    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
   ): void {
     if (this.errors.length !== 0 && !isAlive(position)) return;
     try {
@@ -793,7 +796,7 @@ export class Engine<Context> {
         this.completeLazy(type, position, value, field, args, fieldValue);
         return;
       }
-      if (pending(value)) {
+      if (!synchronous && pending(value)) {
         this.completePending(type, position, value, field, args, fieldValue);
         return;
       }
@@ -889,7 +892,7 @@ export class Engine<Context> {
   private completePending(
     type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
-    this.settle(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
+    this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
       cause => this.fail(position, field, cause));
   }
 
