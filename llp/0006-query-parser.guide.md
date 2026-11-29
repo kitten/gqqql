@@ -397,21 +397,10 @@ to 1,442 with the flag off. Keep the shared loop.
 
 ### Standalone catalog and wide repeat
 
-On Apple M3 Ultra with Node 22.23.5 and Low Power Mode off,
-`bench:measure pipeline-scale` compared the built ESM parser with
-graphql.web 1.3.4 using `noLocation: true`. Each fixture ran in
-three isolated processes with three 350 ms laps per parser. Values
-below are the median and observed range in ops/s.
-
-| Fixture | gqqql | graphql.web | gqqql / graphql.web by process |
-|---|---:|---:|---:|
-| Catalog 768×1 | 4,156 (3,851–4,218) | 4,259 (3,819–4,363) | 96.6%, 97.0%, 96.9% |
-| Wide document 8,192 | 1,220 (1,080–1,242) | 1,260 (1,020–1,275) | 96.8%, 113.6%, 96.8% |
-
-Catalog retained a small paired gap. Wide crossed parity between
-isolated processes and led in the field-opener comparison's baseline
-at 1,211 versus 1,159 ops/s. The wide deficit does not reproduce
-across measurement orders.
+The [current parser scoreboard](0013-benchmark-harness.guide.md#parser-scoreboard)
+includes both the serial suite and the isolated catalog and wide cases.
+The earlier isolated catalog gaps were small and the wide result
+crossed parity between process orders.
 
 The 350 ms CPU sample attributed 26.7% to name reads, 10.1% to
 selection reads and 9.0% to argument reads on catalog. Name reads

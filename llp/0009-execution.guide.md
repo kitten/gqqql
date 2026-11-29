@@ -1621,14 +1621,14 @@ In a separate 850 ms profile, the selected native build sampled
 baseline. The shim sampled 167,496. The shares below are
 time-weighted self samples on the selected native build.
 Multiplying by the isolated 48.60 µs p50 gives approximate
-budgets for further work. These budgets include the work that
+budgets for the measured profile. These budgets include the work that
 each engine must still perform.
 
-| Remaining native work | Share | Approximate budget | Next interpreter trial |
-|---|---:|---:|---|
-| Concrete array completion | 43.1% | 20.9 µs | Queue indexed runs of captured sources and output slots directly. Measure whether eliminating a record per ordinary item beats the rejected lazy-position getter. Preserve iterator reads and immediate failure handling. |
-| Four scalar loops, shared prefix and string validator | 38.7% | 18.8 µs | Isolate response stores from property loads with an ordered slot representation. Price conversion to the final response object and keep alias order and prototype-sensitive keys. The earlier fixed-key template and JSON stitch trials set the controls. |
-| Per-object dispatch, field positions, field dispatch and generic completion | 9.7% | 4.7 µs | Check whether a known concrete child list can share its field-position setup through the existing plan without replaying reads or changing cancellation and error paths. |
+| Remaining native work | Share | Approximate budget |
+|---|---:|---:|---| |
+| Concrete array completion | 43.1% | 20.9 µs |
+| Four scalar loops, shared prefix and string validator | 38.7% | 18.8 µs |
+| Per-object dispatch, field positions, field dispatch and generic completion | 9.7% | 4.7 µs |
 
 The concrete-array bucket represents about the same 21 µs before
 and after the scalar work. Its larger share reflects a faster
@@ -1751,12 +1751,10 @@ The four original scalar instructions stay in the interpreter.
 
 ### Remaining interpreter cost
 
-Keep the previous production interpreter on performance grounds.
-The [fresh exact-wide replay](0013-benchmark-harness.guide.md#indexed-list-and-scalar-trials)
-measures 48.33 µs native against 26.35 µs compiled with warm plans
-and result-only handling. The 21.98 µs gap remains. An 850 ms
-CPU and allocation profile sampled 165,764 bytes per native
-request and 167,782 per shim request.
+The retained build's 850 ms CPU and allocation profile sampled
+165,764 bytes per native request and 167,782 per shim request.
+The [current wide result boundary](#current-wide-interpreter-floor)
+uses the same document and output.
 
 | Native CPU self samples | Share | Approximate native time |
 |---|---:|---:|
@@ -1879,14 +1877,11 @@ The shim result p50 rose from 47.90 to 49.10 µs. This buys
 different IC feedback without a throughput win. Reject both trials
 on performance grounds and keep the previous interpreter.
 
-The retained build's current wide replay measures 47.54 µs
-native and 26.15 µs compiled, or a 21.39 µs gap at the result
-boundary. Native array completion is 41.4% of the fresh profile
-(about 19.7 µs at that median). The two largest scalar sites are
-String (15.6%) and ID (14.6%). The measured array allocation
-and generated control explain why another field-key tweak alone
-cannot close the gap. See the
-[matched warm and GC measurements](0013-benchmark-harness.guide.md#wide-execution-v8-replay).
+In the response-key trial's retained profile, native array
+completion accounted for 41.4% of CPU samples. The two largest
+scalar sites were String (15.6%) and ID (14.6%). The profile and
+generated control locate the costs behind the
+[current interpreter floor](#current-wide-interpreter-floor).
 
 Concrete object-array completion keeps its empty array literal for all
 callers. Removing the shim allocator removes the option lookup at this
@@ -1960,6 +1955,42 @@ length read raised an error before iteration. The length screen
 therefore serves as an optimistic performance control. The
 [follow-up measurements](0013-benchmark-harness.guide.md#compact-breadth-list-diagnosis)
 reject the cutoff on performance as well. Keep the ordinary scheduler.
+
+## Current wide interpreter floor
+
+At runtime revision `fdf5a20` the matched native interpreter is
+about 21 µs behind graphql-jit on the warm wide result. The lap
+p50 medians are 47.83 µs and 26.65 µs. With common JSON they
+are 85.83 µs and 63.52 µs. These are the observed timings
+for the existing breadth scheduler and this document. They exclude
+compilation and HTTP.
+
+The wide native CPU profiles attribute about 42% to concrete-array
+completion and about 40% to scalar property work. The array cost
+includes per-item positions and targets that survive the allocation
+loop and carry ordered writes, liveness and cancellation into later
+columns. The native wide shape contains 600 records and 101 lists.
+The compiled reference uses static field names and completes an item
+in its writer before advancing. The compact breadth trial measured
+the value of eliminating row positions and targets separately. Its
+one long run won, while wide paid for capture and dispatch across
+100 short runs.
+
+| Trial since the matched run 85 boundary | Result |
+|---|---|
+| Built-in String and ID intrinsic and the four direct scalar columns | Retained. Four loops with the same validators and intrinsic gained 13.7–13.8% over a single direct loop. The generic inline property load lost about 1%. Scanner-only and one-loop variants left speed on the table. |
+| Removing feature guards in an all-off control | The wide, variables and hello throughput ranges overlapped. The shipped feature and cancellation guards stayed. |
+| Last-group reuse and lazy shared list-position metadata | Reuse lost wide throughput. Lazy materialization reduced sampled allocation by 12%, but variables lost 9% and flat 50,000 lost 2.6%. |
+| Single outcome classification, fused target/position, and hoisted depth and consecutive indexes | Small or overlapping gains. The isolated classifier's unchanged JIT control rose 12.6%. The dense slot-write combination gained 2.7% on native wide with overlapping ranges and had a losing flat-list pair. |
+| Group source/output runs, with generic coercion or split scalar instructions | Generic loops lost 9.5–10.5% on wide and variables. Splitting the scalar instructions recovered wide into overlapping ranges and still lost 2.3% on flat 50,000. |
+| Direct concrete child-list dispatch | Wide pairs gained 0.2% and 2.2%. The spread did not justify extra fallback state. |
+| Primitive-first, direct Float, and combined Float/array trials | Primitive-first barely moved wide. Direct Float helped the Float fixture and lost 16.3% on isolated shim wide, with p99 118 → 797 µs. The combined array and Float patch also regressed shim wide, nested defer and the tree. |
+| Canonicalized response keys at plan construction or only in wide columns | Early canonicalization added allocations to every planned field and lost 36.2% on cold wide 8,192. Late caching changed IC feedback and lost 11.9% in isolated shim wide. |
+| Shim promotion changes | Removing info, signal closures, or replacing the outer result left about 52 kB/request promoted in-process. Copying list results at publication lost packed throughput and p99. Selecting the allocator in every Engine regressed staged controls. Slice allocation slowed packed throughput. The shipped constructor factory was reverted after six mirrored packed pairs raised p99 by 1–8 ms in every pair. |
+| Inline breadth completion and the 32,768-row cutoff | The original gained 30–37% on the default-property flat 50,000 and lost 19–21% on native wide. Capturing 100 short runs dominated wide. Uniform Work shape recovered only 1.5%, with no fallback or post-warmup wide deoptimizations. The cutoff improved packed tail but regressed native wide with JSON and introduced an observable array-length read before iteration. |
+
+See [the current scoreboard and measurement boundaries](0013-benchmark-harness.guide.md#current-performance-scoreboard).
+The preceding sections retain each trial's detailed controls.
 
 ## Verification and completion
 
