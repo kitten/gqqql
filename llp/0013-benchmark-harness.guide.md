@@ -6321,6 +6321,28 @@ two orders. Multi-root moved from 52,590 (51,738–54,106) to
 52,735 (51,392–54,750), up 0.7% and down 1.0%. Neither slowdown
 reproduced.
 
+#### Clean-checkout shim scoreboard
+
+The first final scoreboard passed 29 of 30 rows, including all packed
+HTTP rows. The cold direct 50,000-callback shim worker measured 82.5
+ops/s in one order and 48.0 in the other, against 55.3 and 56.5 for
+stock. Another benchmark process was active on the host. Longer laps
+in separate checkouts cleared stock but still showed a baseline-to-
+candidate difference. With only the execution bundle swapped in the
+same checkout, the baseline medians were 96.2 and 90.0 ops/s and the
+candidate medians were 98.5 and 94.3. Their pooled ranges were
+86.7–99.9 and 91.4–101.4. All payload hashes matched.
+
+The second full scoreboard on `c861c6f` ran with 1 s warmup and five
+500 ms direct laps per worker, with the baseline HTTP setup. All 30
+rows cleared both orders. The lowest pair was 1.284× on packed hot
+hello, with 54,720–62,368 shim requests/s against 42,632–45,896 for
+stock. The shim p99 was 1.872–2.081 ms against 2.603–2.691 ms.
+Cold direct 50,000 callbacks cleared stock at 1.573× and 1.494×.
+Nested defer reached 91,893 ops/s hot (89,363–93,950) and 29,138 cold
+(28,686–29,357) in the shim. Stock reached 54,715 (53,701–55,928)
+and 10,971 (10,780–11,022), respectively.
+
 #### Legacy multipart assessment
 
 The native runner's existing multipart response carries modern payloads.
