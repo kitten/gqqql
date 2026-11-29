@@ -1625,7 +1625,7 @@ budgets for the measured profile. These budgets include the work that
 each engine must still perform.
 
 | Remaining native work | Share | Approximate budget |
-|---|---:|---:|---| |
+|---|---:|---:|
 | Concrete array completion | 43.1% | 20.9 µs |
 | Four scalar loops, shared prefix and string validator | 38.7% | 18.8 µs |
 | Per-object dispatch, field positions, field dispatch and generic completion | 9.7% | 4.7 µs |
