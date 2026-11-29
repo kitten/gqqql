@@ -318,6 +318,68 @@ it('preserves scalar property columns across coercion, methods and pending value
   ]);
 });
 
+it('uses finite Float, enum and custom result coercion across property columns', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { rows: [Row!]! }
+    type Row { value: Float tag: Tag code: Code }
+    enum Tag { ON OFF }
+    scalar Code
+  `));
+  const document = parse('{ rows { number: value, tag, code } }');
+  const calls: string[] = [];
+  const floatValues = [1.5, Infinity, NaN, -0, -Infinity, '2.5', undefined, Promise.resolve(2.5)];
+  const rows = Array.from({ length: floatValues.length }, (_, index) => ({
+    get value() {
+      calls.push('value:' + index);
+      return floatValues[index];
+    },
+    get tag() {
+      calls.push('tag:' + index);
+      return index === 2 ? 'INVALID' : 'ON';
+    },
+    get code() {
+      calls.push('code:' + index);
+      return index;
+    },
+  }));
+  const fieldsRead = ['value', 'tag', 'code'].flatMap(name => rows.map((_, index) => name + ':' + index));
+  const expectedErrors = (message: string, indices: number[], alias: string, coordinate: string) =>
+    indices.map(index => ({ message, path: ['rows', index, alias], extensions: { coordinate } }));
+  const expectedFloatAndEnumErrors = [
+    ...expectedErrors('Expected a result value of type "Float".', [1, 2, 4, 5], 'number', 'Row.value'),
+    ...expectedErrors('Expected a result enum value of type "Tag".', [2], 'tag', 'Row.tag'),
+  ];
+  const floatResults = [1.5, null, null, -0, null, null, null, 2.5];
+  const expectedData = (code: (index: number) => string | null) => ({
+    rows: floatResults.map((number, index) => ({ number, tag: index === 2 ? null : 'ON', code: code(index) })),
+  });
+  const request = { schema, document, root: { rows } };
+  expect(await execute(request)).toEqual({
+    data: expectedData(() => null),
+    errors: [
+      ...expectedFloatAndEnumErrors,
+      ...expectedErrors('Scalar "Code" has no result coercion hook.', rows.map((_, index) => index), 'code', 'Row.code'),
+    ],
+  });
+  expect(calls).toEqual(fieldsRead);
+
+  calls.length = 0;
+  const scalars = new Map([['Code', { coerceResult(value: unknown) {
+    if (value === 3) throw new Error('Bad code.');
+    return 'code:' + value;
+  } }]]);
+  const get = vi.spyOn(scalars, 'get');
+  expect(await execute({ ...request, scalars })).toEqual({
+    data: expectedData(index => index === 3 ? null : 'code:' + index),
+    errors: [
+      ...expectedFloatAndEnumErrors,
+      ...expectedErrors('Scalar "Code" rejected the value.', [3], 'code', 'Row.code'),
+    ],
+  });
+  expect(calls).toEqual(fieldsRead);
+  expect(get.mock.calls).toEqual([['Float'], ['Code']]);
+});
+
 it('stops scalar property reads when a required list item invalidates the list', () => {
   const schema = schemaFromSDL(parseSchema('type Query { rows: [Row!] ok: Boolean } type Row { score: Int! active: Boolean }'));
   const reads: string[] = [];
