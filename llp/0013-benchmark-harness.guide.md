@@ -2297,6 +2297,166 @@ At the slowest cold compile rates each lap contains few operations,
 so its reported p99 is a coarse order statistic. The packed runs
 and native wide and profile controls suffice to reject the trial.
 
+### Compact breadth list diagnosis
+
+Rebuild the original trial on a local branch against `b543a1b`.
+Profile the native wide and default-property flat 50,000 operations
+in isolated Node 22.23.5 processes on the same M3 Ultra. Check the
+authored bytes before and after each run. Capture CPU samples every
+100 µs in a 1.4 s run after a warmup and explicit collection. In
+separate runs record `--log-ic --trace-deopt --trace-opt` and mark
+the measured window. Keep instrumentation out of the timing runs.
+Counts below come from a separate counter build.
+
+| Native operation | Old array completion CPU | Trial capture CPU | Trial compact leaf CPU | Admitted runs | Captured rows | Materializations |
+|---|---:|---:|---:|---:|---:|---:|
+| Wide | 42.5% | 29.4% | 23.2% | 100 | 500 | 0 |
+| Flat 50,000 | 51.7% | 38.1% | 22.6% | 1 | 50,000 | 0 |
+
+The previous trial also sampled 165.8 → 114.8 kB allocation on
+native wide, while its native promotion and major-collection counts
+were essentially unchanged. The CPU share tables describe where
+sampled time moves, while the paired timings measure the net effect.
+
+V8 logged `readFieldProperty` as monomorphic then megamorphic
+(`0 → 1 → N`) on wide with `friends` and `id` on two receiver maps.
+Flat reached the same state with `id` and `label` on one map.
+The trial's keyed result store in `resolveInline` also reached
+`N` on both. The `queuedWork` depth, scope and type loads in wide
+changed from monomorphic to polymorphic (`1 → P`) with two Work
+maps. Preseeding `inline: undefined` in Work made the depth load
+monomorphic and left the generic property load unchanged.
+Wide moved only 18,269 → 18,542 and 18,874 → 19,144 ops/s in
+the shape-only pairs. The wide baseline and original trial each
+logged one warmup `collect` wrong-map deoptimization and zero
+deoptimizations in the marked measurement. The flat trial's
+`resolveInline` feedback bailout and `readFieldProperty`
+wrong-name bailout were warmup events. Recurring deoptimization
+does not explain wide's loss.
+
+Disable compact admission entirely in an otherwise unchanged trial
+build. Isolated wide moved 20,358 → 20,584 and 20,113 → 20,188
+ops/s against baseline. This control retains the general queue
+changes while removing capture and compact dispatch. The separate
+shape-only and blocked-admission runs have a different warmup and
+code cache from the original multi-workload trial. Their rates
+measure the interventions in isolated processes. A mixed 32-row
+fixture with an explicit second-column callback materialized once,
+whereas neither target workload did.
+
+Sweep synthetic two-leaf lists split across groups with about
+2,400 total leaf rows. The parent count changes with width. Also
+measure single lists and a six-by-8,192 comparison near 50,000
+total leaf rows. Use three laps in each process and
+baseline/trial/trial/baseline process order. The first sweep used
+145–155 ms laps, and the larger sweep used 230 ms. All rates are
+ops/s in baseline → trial direction.
+
+| Leaf grouping | Pair 1 ops/s | Pair 2 ops/s | Baseline → trial ranges |
+|---|---:|---:|---:|
+| 1 per group | 2,796 → 2,151 | 2,744 → 2,174 | 2,612–2,806 → 2,082–2,186 |
+| 2 per group | 4,006 → 3,410 | 4,105 → 3,433 | 3,829–4,176 → 3,307–3,471 |
+| 5 per group | 5,387 → 4,449 | 5,322 → 4,551 | 5,137–5,424 → 4,079–4,688 |
+| 8 per group | 5,749 → 4,904 | 5,808 → 5,242 | 5,319–5,873 → 4,659–5,280 |
+| 16 per group | 6,533 → 5,735 | 6,431 → 5,779 | 6,235–6,600 → 5,429–5,934 |
+| 32 per group | 6,687 → 6,062 | 6,728 → 5,991 | 6,525–6,866 → 5,757–6,117 |
+| 64 per group | 6,765 → 6,298 | 6,701 → 6,307 | 6,527–6,857 → 6,155–6,366 |
+| 128 per group | 6,621 → 6,187 | 6,819 → 6,084 | 6,500–6,873 → 5,948–6,239 |
+| 256 per group | 7,095 → 6,525 | 6,909 → 6,323 | 6,870–7,211 → 6,114–6,575 |
+| 512 per group | 6,243 → 6,063 | 6,270 → 6,137 | 6,087–6,318 → 5,815–6,175 |
+| 1024 per group | 7,655 → 7,434 | 7,789 → 7,552 | 7,609–7,998 → 7,211–7,660 |
+| 2400 per group | 6,805 → 6,128 | 6,916 → 6,392 | 6,721–7,006 → 5,899–6,409 |
+| Single 2,400 ID + String | 6,919 → 6,349 | 6,998 → 6,395 | 6,788–7,014 → 6,092–6,412 |
+| Single 8,192 ID + String | 1,892 → 1,828 | 1,929 → 1,878 | 1,837–1,942 → 1,795–1,916 |
+| Single 8,192 Int + String | 2,046 → 1,957 | 1,986 → 1,898 | 1,891–2,050 → 1,868–1,964 |
+| Six lists of 8,192 ID + String | 232.8 → 243.4 | 234.5 → 250.7 | 225.3–236.2 → 236.7–253.6 |
+| Six lists of 8,192 Int + String | 240.5 → 249.7 | 229.6 → 246.9 | 228.6–243.1 → 239.6–254.0 |
+| Single 32,768 ID + String | 356.4 → 437.0 | 340.6 → 442.6 | 318.8–359.6 → 415.9–443.8 |
+| Single 32,768 Int + String | 347.0 → 442.8 | 367.4 → 446.6 | 343.5–371.8 → 433.2–449.4 |
+| Single 50,000 ID + String | 206.9 → 234.9 | 207.1 → 237.2 | 188.9–210.3 → 231.4–240.3 |
+| Single 50,000 Int + String | 189.3 → 237.9 | 211.3 → 210.6 | 176.0–214.0 → 210.0–240.3 |
+| 32 per group with custom callback | 5,433 → 4,664 | 5,329 → 4,880 | 5,143–5,472 → 4,630–4,897 |
+
+A separate 1.25 s GC trace per arm reports bytes and GC pause per
+measured operation. Major counts are per traced window.
+
+| Operation | Allocated kB | Promoted kB | GC pause µs | Major GCs |
+|---|---:|---:|---:|---:|
+| Flat 50,000 | 12,093.5 → 5,230.3 | 3,083.9 → 3,182.1 | 804.9 → 906.0 | 25 → 9 |
+| Wide | 165.8 → 115.2 | 0.0 → 0.0 | 1.0 → 0.7 | 0 → 0 |
+| Single 8,192 | 2,056.8 → 1,026.5 | 0.0 → 0.0 | 45.7 → 18.1 | 0 → 0 |
+| Single 32,768 | 7,639.4 → 3,452.8 | 1,623.9 → 574.5 | 433.5 → 187.5 | 33 → 4 |
+
+The flat trial cut allocated bytes by 57% even though recorded GC
+pause per operation increased slightly. Its win does not require
+less GC pause. The 32,768-row synthetic trial reduced both total
+allocation and pause. The single 8,192-row trial saved allocation
+and GC pause and still lost throughput. This separates the memory
+benefit of position and target elision from the cost of capture and
+generic leaf dispatch.
+
+The 32,768-row length cutoff is the first sampled single-list size
+with throughput wins in both pairs for both leaf mixes. It rejects
+short lists before schedule lookup. These figures screen the direct
+pre-iteration length read before adding the machinery a
+semantics-preserving guard would need. The built in-process
+comparisons use three 220 ms laps per process, with 400 ms for the
+default-property flat diagnostic. Packed pairs use the same
+Mercurius driver, 64 connections, five seconds of warmup and a
+ten-second measurement. All packed arms returned the authored bytes.
+The two process pairs are in baseline → candidate direction with
+execution order reversed in pair 2. Packed rows use req/s and ms.
+
+| Guard workload | Rates by pair | Rate ranges | p99 by pair | p99 ranges |
+|---|---:|---:|---:|---:|
+| mercurius-warm / wide / gqqql native | 14,268.5 → 14,296.0 / 13,665.0 → 14,406.7 | 13,559.7–14,355.5 → 14,185.2–14,445.3 | 112.2 → 102.8 / 172.5 → 108.7 | 101.7–239.1 → 99.2–155.1 |
+| mercurius-warm / wide / gqqql shim | 11,998.4 → 12,182.4 / 10,953.2 → 12,154.9 | 10,342.4–12,511.3 → 11,852.8–12,631.2 | 841.7 → 839.4 / 190.8 → 855.2 | 141.7–849.0 → 798.5–861.3 |
+| mercurius-warm / wide / gqqql native with JSON | 9,207.5 → 9,078.5 / 9,111.7 → 8,784.5 | 9,061.5–9,243.0 → 8,483.1–9,240.1 | 224.5 → 227.3 / 219.4 → 242.0 | 206.4–258.4 → 199.9–243.5 |
+| mercurius-warm / wide / gqqql shim with JSON | 8,402.2 → 8,453.5 / 7,807.6 → 8,316.6 | 7,745.4–8,416.9 → 7,889.1–8,549.4 | 792.9 → 797.8 / 415.9 → 828.4 | 377.6–793.7 → 762.9–940.8 |
+| mercurius-warm / aliased / gqqql native | 14,759.8 → 14,293.4 / 14,223.4 → 14,396.2 | 14,208.3–14,786.9 → 14,085.9–14,434.8 | 101.4 → 103.7 / 106.2 → 105.7 | 98.2–111.5 → 96.5–131.8 |
+| mercurius-warm / aliased / gqqql shim | 12,744.1 → 12,593.7 / 11,184.9 → 12,548.6 | 10,631.4–12,794.0 → 12,465.5–12,608.1 | 815.8 → 816.3 / 251.0 → 837.0 | 134.6–839.0 → 814.5–860.4 |
+| mercurius-warm / aliased / gqqql native with JSON | 9,356.9 → 9,252.4 / 9,078.1 → 9,083.6 | 8,971.8–9,434.2 → 9,079.6–9,255.6 | 207.1 → 203.1 / 256.7 → 212.3 | 194.5–260.5 → 197.0–246.2 |
+| mercurius-warm / aliased / gqqql shim with JSON | 8,449.0 → 8,399.4 / 7,825.1 → 8,254.5 | 7,784.3–8,471.5 → 8,151.5–8,403.2 | 790.1 → 793.5 / 412.8 → 803.0 | 372.5–799.7 → 768.1–846.4 |
+| pipeline-scale / catalog 144x96 / gqqql pipeline | 171.5 → 173.5 / 173.6 → 172.6 | 168.4–174.7 → 169.4–174.1 | 6,984.8 → 6,763.8 / 6,708.3 → 6,883.2 | 6,595.3–7,015.0 → 6,411.0–7,681.9 |
+| pipeline-scale / catalog 768x1 / gqqql pipeline | 280.1 → 287.6 / 278.8 → 284.5 | 269.7–287.3 → 281.4–296.5 | 6,732.2 → 5,435.8 / 8,628.4 → 6,400.7 | 5,199.7–9,114.6 → 4,258.0–6,718.1 |
+| pipeline-scale / flat 50000 / gqqql pipeline | 49.0 → 52.2 / 49.6 → 52.1 | 47.7–49.7 → 51.7–52.6 | 20,999.6 → 19,495.8 / 21,105.0 → 19,407.9 | 20,657.5–21,225.1 → 19,268.0–19,663.7 |
+| pipeline-scale / tree in list 24x512 / gqqql pipeline | 225.4 → 221.8 / 229.7 → 230.3 | 223.5–229.8 → 221.5–231.8 | 4,860.5 → 5,106.7 / 5,005.8 → 4,801.4 | 4,701.0–6,002.7 → 4,779.6–5,149.5 |
+| pipeline-scale / wide document 8192 / gqqql pipeline | 140.7 → 145.3 / 148.6 → 148.4 | 140.1–152.6 → 144.1–150.0 | 8,282.7 → 8,417.6 / 8,245.4 → 8,372.8 | 7,160.1–9,715.6 → 7,871.3–8,740.2 |
+| resolver-view / flat 50000 / native view | 59.4 → 63.7 / 57.1 → 62.3 | 54.3–60.7 → 60.4–64.5 | 17,605.9 → 16,150.6 / 18,025.8 → 17,092.6 | 16,667.9–18,605.8 → 15,354.5–17,680.9 |
+| resolver-view / flat 50000 / native plain | 106.1 → 121.0 / 101.4 → 117.2 | 101.2–108.1 → 115.2–123.5 | 13,777.4 → 9,723.8 / 14,275.1 → 10,046.7 | 9,985.0–15,110.1 → 9,488.6–13,237.0 |
+| resolver-view / flat 50000 / shim info | 19.0 → 19.5 / 19.3 → 19.2 | 18.8–19.4 → 19.0–19.5 | 52,553.4 → 51,432.4 / 52,041.9 → 52,178.7 | 51,623.0–53,212.5 → 50,953.2–52,979.8 |
+| incremental / nested defers / consume stages | 96,200.9 → 94,211.7 / 92,750.6 → 92,916.6 | 91,743.9–97,846.9 → 89,837.0–96,328.6 | 13.6 → 13.8 / 14.1 → 14.0 | 13.4–17.4 → 11.8–17.5 |
+| feature-profiles / warm execution 250 / all off | 43,457.7 → 43,587.2 / 41,749.8 → 43,672.9 | 41,607.7–43,597.2 → 43,528.4–44,022.3 | 30.8 → 30.7 / 32.3 → 30.4 | 26.6–32.5 → 26.0–30.7 |
+| feature-profiles / warm execution 250 / all on | 43,233.2 → 43,412.2 / 42,357.5 → 43,432.0 | 38,885.7–43,292.8 → 43,323.8–43,930.5 | 31.1 → 30.7 / 31.3 → 29.5 | 30.6–32.0 → 29.3–30.8 |
+| feature-profiles / fragment arguments pipeline 250 / enabled construct | 16,621.5 → 16,248.2 / 16,656.7 → 16,383.9 | 16,257.0–17,478.3 → 15,756.2–17,314.6 | 110.0 → 102.8 / 103.5 → 111.6 | 73.0–114.1 → 74.6–133.0 |
+| Default-property flat 50,000 | 222.4 → 234.8 / 213.5 → 238.8 | 212.5–226.8 → 221.7–239.5 | 9,244.8 → 8,268.5 / 7,933.5 → 8,006.5 | 7,254.0–9,492.4 → 7,777.5–9,964.8 |
+| Packed shim | 7,996.9 → 8,136.7 / 8,060.6 → 8,024.2 | 7,996.9–8,060.6 → 8,024.2–8,136.7 | 15.0 → 8.0 / 12.0 → 8.0 | 12.0–15.0 → 8.0–8.0 |
+| Packed shim-native-control | 8,011.8 → 8,161.5 / 8,076.9 → 8,174.4 | 8,011.8–8,076.9 → 8,161.5–8,174.4 | 10.0 → 8.0 / 15.0 → 14.0 | 10.0–15.0 → 8.0–14.0 |
+
+The cutoff recovers the wide result-only native rate and retains
+throughput gains on the default-property flat list. Native wide
+with JSON lost 1.4% and 3.6% and its paired p99s rose from 225
+to 227 µs and 219 to 242 µs. The packed shim traded a small
+throughput gain and loss across the two pairs while reaching 8 ms
+p99 in both. The packed native diagnostic gained throughput in
+both pairs. Neither the packed improvement nor the large-list gain
+establishes a win across workloads.
+
+A five-row run has substantial setup and revisit cost. Short-run
+overhead does not explain the whole crossover. Even a single
+8,192-row list lost in both leaf mixes, while six such lists with
+roughly 50,000 result rows gained. Single-list wins first separated
+at 32,768 rows in this screen, and the 50,000-row Int and String
+synthetic control still had one neutral pair. The crossover depends
+on the allocation and live-output volume as well as the list length.
+
+Reject the cutoff. An added read of a proxy array's length raised
+an error before its custom iterator could produce the valid row.
+The same input on the existing scheduler invoked only the iterator
+and completed successfully. A threshold needs to avoid that read,
+and the optimistic read variant did not win across workloads.
+No runtime changes follow from this trial.
+
 ## Post-POC review pipeline control
 
 The original eight built pipelines ran in separate Node 22.23.5 processes

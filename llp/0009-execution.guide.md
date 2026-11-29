@@ -1931,6 +1931,36 @@ show the compact entry can help some list shapes, yet the native wide
 and all-off controls have repeatable losses. The shipped interpreter
 keeps ordinary breadth queue entries for all rows.
 
+#### CPU and inline-cache follow-up
+
+Wide admitted 100 compact runs of five friends each and left its
+100-user outer list on the ordinary path. The default-property flat
+fixture admitted one compact run of 50,000 rows. Neither workload
+materialized rows or fell back to a custom resolver or unusual value.
+The flat fixture amortizes one run header and one capture array over
+50,000 saved positions and targets. Wide allocates 100 headers and
+capture arrays, initializes 100 queue runs and revisits them for each
+leaf column, for 500 saved positions and targets. The sampled cost
+of capture and dispatch erases the allocation saving on wide.
+
+Mixed Work shapes made the queue's depth, scope and type loads
+polymorphic on wide. Giving ordinary and compact Work records the
+same shape restored the monomorphic depth load and left most of the
+wide slowdown. The shared keyed source read became megamorphic even
+in flat, where it saw two keys on one map. Neither wide trace had an
+execution deoptimization after warmup. The evidence supports capture
+and short-run dispatch overhead as the main wide cost. It does not
+assign the full loss to cache state or fallback.
+
+A length rule would need to use already-observed iterator progress
+or another observation with the same semantics. Reading array length
+at admission can add an observable read before the iterator. In the
+proxy probe an independent iterator returned a row, while the extra
+length read raised an error before iteration. The length screen
+therefore serves as an optimistic performance control. The
+[follow-up measurements](0013-benchmark-harness.guide.md#compact-breadth-list-diagnosis)
+reject the cutoff on performance as well. Keep the ordinary scheduler.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
