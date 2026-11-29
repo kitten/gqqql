@@ -380,7 +380,12 @@ When the host returns a promise from `send`, the adapter waits for it
 before pulling another result or completing the operation. A host whose
 write finishes synchronously can return `void` and continue without a
 microtask hop. A client can receive the acknowledgement before the host’s promise settles.
-Queued operations start after settlement and can be cancelled in the meantime. See
+The protocol's Subscribe rule closes with 4401 until the acknowledgement
+has been handed to the host's `send`. In particular, receiving
+`connection_init` alone does not authorize a same-turn `subscribe`.
+Once the write starts, queued operations wait for its settlement and
+can be cancelled in the meantime. Correctness decides the handshake
+boundary. See
 [the paired measurements](../docs/support/performance-continuation.md#websocket-result-writes).
 
 ## Not in scope

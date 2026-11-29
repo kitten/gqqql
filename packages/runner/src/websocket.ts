@@ -66,6 +66,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
     const active = new Map<string, Operation>();
     let acknowledgement: Promise<void> | undefined;
+    let acknowledgementDispatched = false;
     let acknowledged = false;
     let disconnected = false;
 
@@ -191,7 +192,10 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
           // NOTE(@kitten): Frame delivery and completion of the host send can occur on different turns.
-          acknowledgement = Promise.resolve().then(() => send({ type: 'connection_ack' })).then(() => {
+          acknowledgement = Promise.resolve().then(() => {
+            acknowledgementDispatched = true;
+            return send({ type: 'connection_ack' });
+          }).then(() => {
             acknowledged = true;
           });
           return await acknowledgement;
@@ -209,7 +213,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             (payload.operationName != null && typeof payload.operationName !== 'string') ||
             (payload.variables != null && !record(payload.variables)) ||
             (payload.extensions != null && !record(payload.extensions))) return close(4400, 'Invalid message');
-        if (!acknowledgement) return close(4401, 'Unauthorized');
+        if (!acknowledgementDispatched) return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
         const operation = { controller: new AbortController() };
         active.set(id, operation);

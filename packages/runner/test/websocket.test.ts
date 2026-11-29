@@ -76,6 +76,28 @@ test('acknowledges, echoes ping payload, executes requests and sends terminal er
   });
 });
 
+test('rejects an operation received before the acknowledgement write starts', async () => {
+  const send = vi.fn();
+  const close = vi.fn();
+  const greeting = vi.fn(() => 'hello');
+  const connection = createWebSocketRunner({ schema, resolvers: { 'Query.greeting': greeting } })({
+    protocol: graphqlTransportWs, send, close,
+  });
+  try {
+    await Promise.all([
+      connection.receive(JSON.stringify({ type: 'connection_init' })),
+      connection.receive(JSON.stringify({
+        type: 'subscribe', id: 'early', payload: { query: '{ greeting }' },
+      })),
+    ]);
+    expect(close).toHaveBeenCalledExactlyOnceWith(4401, 'Unauthorized');
+    expect(send).not.toHaveBeenCalled();
+    expect(greeting).not.toHaveBeenCalled();
+  } finally {
+    connection.closed();
+  }
+});
+
 test('orders result frames after a delivered acknowledgement with pending backpressure', async () => {
   const ack = Promise.withResolvers<void>();
   const delivered = Promise.withResolvers<void>();
