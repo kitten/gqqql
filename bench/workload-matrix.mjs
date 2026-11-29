@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
 export async function* workloads(phase) {
+  if (phase === 'resolver-view') {
+    const { resolverViewCases } = await import('./resolver-view-workloads.mjs');
+    for (const fixture of resolverViewCases()) yield { phase, ...fixture };
+  }
   if (phase === 'mercurius-execute') {
     const { mercuriusExecuteCases } = await import('./mercurius-execute-workloads.mjs');
     for (const fixture of mercuriusExecuteCases()) yield { phase, ...fixture };
