@@ -653,6 +653,15 @@ create fresh list and non-null type wrappers for each metadata map.
 Read editable definitions from their current AST each time. Scalar
 resolver arguments pass through as coerced.
 
+When native and public definitions for multiple arguments agree in
+name and order, write adapted values straight into the callback's fresh
+argument map. Remember which entries are ordinary scalar definitions
+for the most recent matching layout within the execution. Classify
+those entries from data descriptors so inspecting the layout does not
+read the type of an omitted argument through an accessor. Use the
+copy-and-adapt path for a lone argument or differing layouts to preserve
+native key order and public conversion order.
+
 Share adapted input objects and lists across callbacks in one execution
 when parser-owned operation variable definitions establish native
 ownership. Key reuse by native value identity and equivalent input type.

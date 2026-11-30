@@ -301,6 +301,21 @@ test('executes fragment arguments on an unbound schema with declared delivery di
     .toEqual({ data: { value: 4 } });
 });
 
+test('preserves native argument keys when the public argument layout is reordered', () => {
+  const schema = buildSchema('type Query { value(first: Int, absent: Int, last: Int = 5): String! }');
+  const definition = schema.getQueryType()!.getFields().value;
+  definition.resolve = (_source, args) => JSON.stringify(args);
+  const document = parse('{ a: value(first: 1) b: value(first: 2, last: null) }');
+  const expected = { data: { a: '{"first":1,"last":5}', b: '{"first":2,"last":null}' } };
+  expect(executeSync({ schema, document })).toEqual(expected);
+  const readType = vi.fn(() => { throw new Error('Omitted argument type was read'); });
+  Object.defineProperty(definition.args[1], 'type', { get: readType });
+  expect(executeSync({ schema, document })).toEqual(expected);
+  expect(readType).not.toHaveBeenCalled();
+  Object.assign(definition, { args: [...definition.args].reverse() });
+  expect(executeSync({ schema, document })).toEqual(expected);
+});
+
 test('shares coerced variable inputs and separates outer arguments and executions', () => {
   const schema = buildSchema(`
     input Config { nums: [Int!]! = [3] }
