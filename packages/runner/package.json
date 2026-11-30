@@ -31,6 +31,17 @@
         "default": "./dist/node.cjs"
       }
     },
+    "./operation": {
+      "source": "./src/operation.ts",
+      "import": {
+        "types": "./dist/operation.d.ts",
+        "default": "./dist/operation.js"
+      },
+      "require": {
+        "types": "./dist/operation.d.cts",
+        "default": "./dist/operation.cjs"
+      }
+    },
     "./websocket": {
       "source": "./src/websocket.ts",
       "import": {

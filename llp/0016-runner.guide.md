@@ -44,6 +44,48 @@ libraries (LLP 0011).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter (Q36). See the proposed API below.
 
+## Decoded operations
+
+The separate `@gqqql/runner/operation` entry serves an already decoded
+query or mutation and returns one structured result. The host supplies
+context and cancel signal and owns batch policy, media negotiation,
+HTTP status and serialization. With the incremental profile, complete the
+operation inline. Subscription sources remain on the streaming transports.
+The decoded entry accepts query text. Trusted-document endpoints keep the
+existing registration and dispatch entry.
+
+Run native validation first, then the configured validation rules on an
+otherwise valid document. Snapshot the rule list and keep successful and
+failed validation outcomes local to the configured runner, keyed by
+parsed document. Use the same 256-entry FIFO parse retention as the HTTP
+runner. None of the cached entries depend on context or variables.
+
+Report request, parse, operation selection, validation, input preparation,
+and execution phases independently of changes to the result. Input
+preparation failures have no data after successful operation selection and
+validation. An optional synchronous result formatter receives the result,
+selected operation when known, and host context before serialization.
+Invoke it once per returned outcome, outside the execution error handler.
+Unexpected exceptions reject to the host. LLP 0003's response error causes
+remain available on the original errors.
+
+Keep this entry out of the default Fetch, Node and WebSocket bundles.
+Default requests take the existing paths and perform no checks for decoded
+operation options. Tie-breaker: performance.
+
+Compare all six ESM and CommonJS JavaScript outputs for those transports
+against `74f0804`. The outputs match byte for byte. On Node 22.23.5 and
+Apple M3 Ultra, run fresh processes in baseline, updated, updated,
+baseline order with one second warmup and four 420 ms laps. Check the
+complete response and status on each Fetch workload. Hot Hello pooled
+medians are 112,929 and 112,364 ops/s. Fresh Hello measures 64,072 and
+63,209 ops/s. Fresh multi-root measures 35,937 and 36,356 ops/s. Hot
+multi-root is noisy and initially measures 84,016 and 82,338 ops/s.
+The two longer repeated pairs pool to 83,908 and 79,056, then 85,116
+and 84,822 ops/s. When both labels load the same installed artifact
+directly, paired hot multi-root changes range from -3.5% to +2.3%.
+The decoded options add no work to the default bundles.
+
 ## Decisions
 
 - The Fetch handler defaults to `application/graphql-response+json` when

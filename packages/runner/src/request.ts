@@ -38,7 +38,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function assertParameters(value: unknown, trusted: boolean): RequestParameters {
+export function assertParameters(value: unknown, trusted: boolean): RequestParameters {
   if (!isObject(value)) throw new HTTPRequestError(422, 'Invalid GraphQL request parameters.');
   const documentKey = trusted ? value.documentId : value.query;
   const { operationName, variables, extensions } = value;

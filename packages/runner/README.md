@@ -47,6 +47,25 @@ result, while later payloads follow consumer demand.
 Hosts control routing, authentication, request limits and network timeouts.
 See [LLP 0016](../../llp/0016-runner.guide.md).
 
+## Decoded operations
+
+```ts
+import { createOperationRunner } from '@gqqql/runner/operation';
+
+const run = createOperationRunner({
+  schema,
+  resolvers,
+  validationRules: [limitAliases],
+  formatResult(outcome, { context }) {
+    return formatApplicationResult(outcome.result, outcome.phase, context);
+  },
+});
+
+const { phase, result } = await run(parsedBody, { context, signal });
+```
+
+See [decoded operations](../../llp/0016-runner.guide.md#decoded-operations).
+
 ## Trusted documents
 
 Pass `trustedDocuments` as a map from host-supplied IDs to GraphQL source to
