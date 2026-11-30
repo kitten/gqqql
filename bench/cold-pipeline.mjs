@@ -7,10 +7,11 @@ import { performance } from 'node:perf_hooks';
 
 const [engine, boundary, id, mode = 'time', detailFlag] = process.argv.slice(2);
 const shimDetail = detailFlag === 'shim-detail';
+const listDetail = detailFlag === 'list-detail';
 assert(['native', 'shim', 'stock', 'jit'].includes(engine) &&
-  ['direct', 'fetch'].includes(boundary) && ['time', 'alloc', 'raw'].includes(mode) &&
-  (detailFlag === undefined || shimDetail && boundary === 'direct' && (engine === 'native' || engine === 'shim')),
-  'Usage: node cold-pipeline.mjs <native|shim|stock|jit> <direct|fetch> <fixture> [time|alloc|raw] [shim-detail]');
+  ['direct', 'fetch'].includes(boundary) && (['time', 'alloc', 'raw'].includes(mode) || listDetail && mode === 'cpu') &&
+  (detailFlag === undefined || boundary === 'direct' && (listDetail || shimDetail && (engine === 'native' || engine === 'shim'))),
+  'Usage: node cold-pipeline.mjs <native|shim|stock|jit> <direct|fetch> <fixture> [time|alloc|raw|cpu] [shim-detail|list-detail]');
 if (mode === 'alloc') {
   assert(process.execArgv.includes('--no-turbo-inlining') && process.execArgv.includes('--no-maglev-inlining'),
     'Keep stage markers on allocation stacks with --no-turbo-inlining --no-maglev-inlining.');
@@ -20,6 +21,7 @@ const stages = ['parse', 'validate', 'plan', 'execute', 'serialise', 'other'];
 if (shimDetail) stages.push(
   'ast', 'routing', 'routeDocument', 'bindResolvers', 'coreValidation', 'resolverView', 'info', 'errors', 'result',
 );
+if (listDetail) stages.push('projection');
 const fresh = () => Object.fromEntries(stages.map(stage => [stage, 0]));
 let times;
 let calls;
@@ -60,6 +62,9 @@ if (shimDetail) Object.assign(probe, {
   errors: function coldErrors(call, args) { return observe('errors', call, args); },
   result: function coldResult(call, args) { return observe('result', call, args); },
 });
+if (listDetail) Object.assign(probe, {
+  projection: function coldProjection(call, args) { return observe('projection', call, args); },
+});
 const probeKey = Symbol.for('gqqql.bench.cold-pipeline');
 globalThis[probeKey] = probe;
 
@@ -88,6 +93,7 @@ if (mode !== 'raw') {
   for (const url of execution) moduleProbes.set(url, [
     ['planOperation', 'plan'], ['depthPlan', 'plan'], ['collectFields', 'plan'],
     ['rootFieldSchedule', 'plan'], ['wideRootSchedule', 'plan'],
+    ...(listDetail ? [['tryDepthCompletion', 'projection']] : []),
     ...(engine === 'native' && boundary === 'fetch' ? [['execute', 'execute']] : []),
   ]);
   if (engine === 'native' && boundary === 'fetch') {
@@ -145,6 +151,11 @@ const hook = mode === 'raw' ? undefined : registerHooks({
 
 const { requestText, scoreFixture } = await import('./scoreboard-fixtures.mjs');
 let fixture = scoreFixture(id);
+if (id === 'flat10000' || id === 'flat10000-callbacks') {
+  const { flat } = await import('./execution-workloads.ts');
+  fixture = flat(10_000);
+  if (id === 'flat10000') fixture = { ...fixture, resolvers: {} };
+}
 if (id === 'tree10') {
   const { tree } = await import('./execution-workloads.ts');
   fixture = tree(1, 10);
@@ -224,7 +235,18 @@ async function fetchBytes(source) {
 }
 const run = boundary === 'direct' ? resultBytes : fetchBytes;
 const authored = JSON.stringify({ data: expected });
+if (listDetail && mode === 'time') {
+  times = fresh();
+  calls = fresh();
+}
+const firstStart = performance.now();
 assert.equal(await run(requestText(query, sequence++)), authored);
+const first = listDetail && mode === 'time' ? {
+  totalUs: (performance.now() - firstStart) * 1000,
+  stagesUs: Object.fromEntries(stages.map(stage => [stage, times[stage] * 1000])),
+} : undefined;
+times = undefined;
+calls = undefined;
 assert.equal(await run(requestText(query, sequence++)), authored);
 
 const duration = Number(process.env.GQQQL_COLD_LAP_MS ?? 180);
@@ -257,7 +279,17 @@ async function lap(ms, timed) {
 
 await lap(duration * 2, mode === 'alloc');
 const digest = createHash('sha256').update(authored).digest('hex');
-if (mode === 'alloc') {
+if (mode === 'cpu') {
+  const session = new Session();
+  session.connect();
+  await session.post('Profiler.enable');
+  await session.post('Profiler.setSamplingInterval', { interval: 101 });
+  await session.post('Profiler.start');
+  const { count } = await lap(duration * 3, true);
+  const { profile } = await session.post('Profiler.stop');
+  session.disconnect();
+  console.log(JSON.stringify({ engine, boundary, id, mode, digest, node: process.version, count, profile }));
+} else if (mode === 'alloc') {
   const session = new Session();
   session.connect();
   await session.post('HeapProfiler.startSampling', {
@@ -283,7 +315,7 @@ if (mode === 'alloc') {
     const { stage, frame } = stageById.get(sample.nodeId) ?? { stage: 'other' };
     const bytes = sample.size / count;
     stageBytes[stage] += bytes;
-    if (shimDetail && frame) {
+    if ((shimDetail || listDetail) && frame) {
       const key = JSON.stringify([stage, frame.functionName, frame.url, frame.lineNumber + 1, frame.columnNumber + 1]);
       sites.set(key, (sites.get(key) ?? 0) + bytes);
     }
@@ -296,5 +328,5 @@ if (mode === 'alloc') {
 } else {
   const laps = [];
   for (let index = 0; index < 3; index++) laps.push(await lap(duration, mode === 'time'));
-  console.log(JSON.stringify({ engine, boundary, id, mode, digest, node: process.version, laps }));
+  console.log(JSON.stringify({ engine, boundary, id, mode, digest, node: process.version, first, laps }));
 }
