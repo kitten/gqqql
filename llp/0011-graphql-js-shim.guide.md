@@ -658,6 +658,14 @@ enum values. Containers reached through opaque scalar values, editable
 documents, or fragment-local bindings without operation-variable
 provenance retain ordinary adaptation.
 
+Expose typed resolver arguments through recursively readonly properties and
+lists. Keep the compatibility default for untyped GraphQL.js callbacks.
+Pass a readonly variable map to scalar literal parsers. Raw scalar values
+enter hooks as `unknown`, and context and schema construction keep their
+existing types. TypeScript checks writes through these typed arguments.
+It cannot enforce purity through an explicit cast, an opaque object's
+methods, or JavaScript callers.
+
 The native plan can reuse frozen argument literals and schema defaults
 across executions. Their occurrence in a resolver argument alone gives
 the shim no ownership proof for a writable projection. Keep that

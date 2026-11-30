@@ -1,26 +1,27 @@
+import type { ValueMap } from '@gqqql/values';
 import type { FieldPlan } from './plan';
 
 export type PromiseOrValue<T> = T | PromiseLike<T>;
-export type Arguments = Readonly<Record<string, unknown>>;
+export type Arguments<T extends object = Record<string, unknown>> = ValueMap<T>;
 export type ResponsePath = readonly (string | number)[];
 
-export interface ResolverField extends FieldPlan {
-  readonly args: Arguments;
+export interface ResolverField<TArgs extends object = Record<string, unknown>> extends FieldPlan {
+  readonly args: Arguments<TArgs>;
   readonly signal: AbortSignal;
   readonly variables: Arguments;
   path(index?: number): ResponsePath;
   signalAt(index: number): AbortSignal;
 }
 
-export type FieldResolver<Context = unknown> =
-  (parent: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
-export type PlainFieldResolver<Context = unknown> =
-  (parent: unknown, args: Arguments, context: Context) => unknown;
-export type BatchResolver<Context = unknown> =
-  (field: ResolverField, parents: readonly unknown[], context: Context) => PromiseOrValue<readonly unknown[]>;
+export type FieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
+  (parent: unknown, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => unknown;
+export type PlainFieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
+  (parent: unknown, args: Arguments<TArgs>, context: Context) => unknown;
+export type BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
+  (field: ResolverField<TArgs>, parents: readonly unknown[], context: Context) => PromiseOrValue<readonly unknown[]>;
 export type ResolverRegistry<T> = Readonly<Record<string, T | undefined>>;
-export type AbstractResolver<Context = unknown> =
-  (value: unknown, context: Context, field: ResolverField) => PromiseOrValue<string | null | undefined>;
+export type AbstractResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
+  (value: unknown, context: Context, field: ResolverField<TArgs>) => PromiseOrValue<string | null | undefined>;
 
 export interface ResolverOptions<Context = unknown> {
   readonly context?: Context;

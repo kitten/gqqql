@@ -287,7 +287,7 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
 
 export type GraphQLScalarSerializer<T> = (value: unknown) => Maybe<T>;
 export type GraphQLScalarValueParser<T> = (value: unknown) => Maybe<T>;
-export type GraphQLScalarLiteralParser<T> = (node: ValueNode, variables?: Maybe<Record<string, unknown>>) => Maybe<T>;
+export type GraphQLScalarLiteralParser<T> = (node: ValueNode, variables?: Maybe<Readonly<Record<string, unknown>>>) => Maybe<T>;
 export type GraphQLScalarOutputValueCoercer<T> = GraphQLScalarSerializer<T>;
 export type GraphQLScalarInputValueCoercer<T> = GraphQLScalarValueParser<T>;
 export type GraphQLScalarInputLiteralCoercer<T> = (node: ConstValueNode) => Maybe<T>;

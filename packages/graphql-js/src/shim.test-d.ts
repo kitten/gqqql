@@ -1,7 +1,7 @@
 import { expectTypeOf } from 'vitest';
 import type { ExecutionArgs as UpstreamExecutionArgs, ExecutionResult as UpstreamExecutionResult } from 'graphql';
 import {
-  GraphQLError, GraphQLObjectType, GraphQLString, buildSchema, execute, parse, subscribe, validate,
+  GraphQLError, GraphQLObjectType, GraphQLScalarType, GraphQLString, buildSchema, execute, parse, subscribe, validate,
   type ExecutionArgs, type ExecutionResult, type GraphQLFieldResolver, type GraphQLResolveInfo,
 } from './index';
 
@@ -24,3 +24,30 @@ const args = { schema: buildSchema('type Query { output: String }'), document: p
 expectTypeOf(validate(args.schema, args.document)).toEqualTypeOf<readonly GraphQLError[]>();
 expectTypeOf<Awaited<ReturnType<typeof execute>>>().toEqualTypeOf<ExecutionResult>();
 expectTypeOf<Awaited<ReturnType<typeof subscribe>>>().toExtend<ExecutionResult | AsyncIterable<ExecutionResult>>();
+
+type ResolverInputs = { config: { ids: string[]; filter: { limit: number } } };
+const readInputs: GraphQLFieldResolver<unknown, { count: number }, ResolverInputs> = (_source, args, context) => {
+  expectTypeOf(args.config.ids).toEqualTypeOf<readonly string[]>();
+  expectTypeOf(args.config.filter).toEqualTypeOf<{ readonly limit: number }>();
+  // @ts-expect-error
+  args.config = { ids: [], filter: { limit: 0 } };
+  // @ts-expect-error
+  args.config.ids.push('other');
+  // @ts-expect-error
+  args.config.filter.limit++;
+  context.count++;
+  return [...args.config.ids];
+};
+expectTypeOf(readInputs).toBeFunction();
+
+
+new GraphQLScalarType({
+  name: 'ReadInputs',
+  parseLiteral(_literal, variables) {
+    if (variables) {
+      // @ts-expect-error
+      variables.input = 1;
+    }
+    return null;
+  },
+});

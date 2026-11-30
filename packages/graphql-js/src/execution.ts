@@ -6,6 +6,7 @@ import {
   type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
+import type { ValueMap } from '@gqqql/values';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
@@ -27,7 +28,7 @@ export interface ResponsePath {
 }
 
 export type GraphQLFieldResolver<TSource, TContext, TArgs = any, TResult = unknown> =
-  (source: TSource, args: TArgs, context: TContext, info: GraphQLResolveInfo) => TResult;
+  (source: TSource, args: ValueMap<TArgs>, context: TContext, info: GraphQLResolveInfo) => TResult;
 export type GraphQLTypeResolver<TSource, TContext> =
   (value: TSource, context: TContext, info: GraphQLResolveInfo, abstractType: GraphQLAbstractType) => PromiseOrValue<string | undefined>;
 export type GraphQLIsTypeOfFn<TValue, TContext> =
@@ -45,7 +46,7 @@ export interface GraphQLResolveInfo {
   readonly parentType: GraphQLObjectType;
   readonly path: ResponsePath;
   readonly schema: GraphQLSchema;
-  readonly fragments: Record<string, FragmentDefinitionNode>;
+  readonly fragments: Readonly<Record<string, FragmentDefinitionNode>>;
   readonly rootValue: unknown;
   readonly operation: OperationDefinitionNode;
   readonly variableValues: VariableValues;

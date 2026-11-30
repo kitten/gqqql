@@ -229,6 +229,19 @@ immutable results. JavaScript `undefined` denotes an omitted value, including
 when counting supplied OneOf keys. Explicit null is supplied. An ordinary
 input object still rejects unknown keys, and list slots preserve position.
 
+Native ordinary, plain, batch and abstract callbacks can declare their
+argument shape. The value-map type exposes typed input records and lists
+as recursively readonly. Keep opaque scalar arguments as `unknown` in
+untyped maps and keep the mutable context type. Scalar literal hooks
+already receive the readonly native AST and a readonly variable map.
+See [shim input adaptation](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
+
+Share a native argument map across live parents in the same field group.
+Independent fragment scopes still compose a map to preserve shadowing,
+omission, and the caller's operation variables. That copy establishes
+scope. Frozen native literal and default values can also be shared
+across executions.
+
 Singleton list promotion receives a present, non-null value after the outer
 coercer has handled variable references. Element coercion still maps a sparse
 slot or an omitted variable to null at its index. Keep raw input shape, scalar
