@@ -18,7 +18,7 @@ only at a construction boundary. They do not expose separate feature knobs.
 
 | Key | Default | Disabled behavior |
 |---|---|---|
-| `fragmentArguments` | Off | The parser rejects fragment declarations and spreads that use the extension. Validation or planning rejects equivalent externally supplied ASTs, including when execution skips ordinary validation. |
+| `fragmentArguments` | Off | The parser rejects fragment declarations and spreads that use the extension. Validation on a profile-bound schema and operation planning reject equivalent externally supplied ASTs. Planning still checks when execution skips validation. |
 | `oneOf` | On | No built-in `@oneOf`, OneOf schema semantics, coercion or introspection field. Reject declarations and applications of the reserved directive name and imports explicitly marked OneOf. |
 | `incrementalDelivery` | Off | No `@defer` or `@stream` schema directives or staged execution. An incompatible transport request cannot enable the feature. Ordinary subscription SSE remains available. |
 
@@ -30,7 +30,7 @@ programmatic and introspection input. A previously marked input object
 never silently becomes an ordinary input object. Omit `__Type.isOneOf`
 and the built-in directive from the disabled introspection schema.
 
-## Boundaries and migration
+## Profile boundaries
 
 | Boundary | Binding |
 |---|---|
@@ -41,20 +41,18 @@ and the built-in directive from the disabled introspection schema.
 | graphql-js shim | Translate compatibility inputs, such as `fragmentArguments` and explicit incremental execution, at unbound GraphQL.js-compatible entry points. A profile-bound shim respects its host's policy and cannot use those inputs to enable a disabled feature. Preserve public AST, schema and error shapes required by LLP 0011. |
 
 The native parser, validator, Fetch runner and WebSocket runner have no
-separate feature options. Phil kept the parser's former `experimental`
-option and the validator and runner factories' former `incremental`
-options retired. The schema carries the selected profile.
-Phil kept the schema profile helpers internal. This includes
+separate feature options. The schema carries the selected profile.
+Use the runtime for profile selection. Internal cross-package helpers include
 `profileSchemaFromSDL`, `profileSchemaFromConfig`,
 `profileSchemaFromIntrospection`, `schemaProfile` and
-`withoutIncrementalDirectives`. Public profile selection stays on
-`createGraphQL({ features })`.
+`withoutIncrementalDirectives`. Package entry points export these helpers
+for workspace use.
 `createGraphQL` accepts schemas built by that profile and imports unbound
 schemas once per runtime from their source. It rejects schemas built by a
 different profile. Both module formats share the profile metadata key.
 The ordinary and staged execution entry points have distinct result
-types. The packed shim binds the approved fragment-arguments key and translates
-explicit incremental execution at compatibility entry points. Trusted documents validate and plan against the
+types. The shim translates `fragmentArguments` and explicit incremental execution
+at compatibility entry points. Trusted documents validate and plan against the
 effective profile.
 
 For an unbound shim schema, ordinary fragment-argument execution uses a

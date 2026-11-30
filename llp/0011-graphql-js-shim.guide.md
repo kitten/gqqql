@@ -12,7 +12,7 @@
   consumers. Packed requests verify plain server configurations.
 - It targets the graphql 17.1 API.
 - Unimplemented exports are omitted, so an import of one fails at build
-  time. There are no throwing stubs and no re-exports from a real `graphql`.
+  time. The shim provides its own implementation of the supported exports.
 - graphql's directory layout is kept only for deep imports the target
   consumers use (envelop's fragment-arguments plugin imports
   `graphql/language/parser`). The export map follows graphql-web-lite's
@@ -46,9 +46,9 @@ consumer does not look, there is no view.
   Tools executor.
 - Errors: `GraphQLError` views over error records. `locations` is set only
   for parser errors (from the recorded offset, computed when read) and is
-  `undefined` otherwise, which `GraphQLError` already allows; yoga's and
-  apollo-server's tracing plugins read it as `locations || []`. `nodes`,
-  `source` and `positions` follow the same rule (Q38). The shim's `execute` and
+  `undefined` on adapted validation and execution errors. Parser adapters
+  provide `source` and `positions`; neither the native syntax record nor
+  the adapter attaches AST nodes (Q38). The shim's `execute` and
   `subscribe` return results carrying `GraphQLError`s, which is the contract
   envelop's result-processing plugins (`useMaskedErrors`,
   `usePayloadFormatter`) rely on. Field failures with primitive causes
@@ -66,9 +66,7 @@ consumer does not look, there is no view.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
-  gqqql's AST has no positions, so views and the converter omit `loc`
-  (graphql-js's `noLocation` shape). Re-parsing the source to fill `loc` is
-  added only when a tested consumer needs it (decided 2026-11-27, Q37).
+  Native views and their conversions omit `loc` (Q37).
 - Utilities in the consumers' surface (`buildClientSchema`, `getOperationAST`,
   `TypeInfo`, `valueFromAST` and others) are implemented here on top of
   gqqql, not in lower packages. GraphQL Tools' HTTP executor uses the shim's
@@ -86,9 +84,13 @@ Configured rules retain independent visitor ordering and control.
 
 ### Variable and argument adaptation
 
-Adapt input values using native coercion. Convert application-visible
-argument and variable records at the shim boundary. Reuse prepared values
-within the request while preserving omission, defaults and hook results.
+Coerce inputs natively and give application callbacks a fresh, writable
+outer argument record. Adapt lists and input objects at the boundary.
+A request-local index identifies containers owned by coerced variables.
+Reuse an adapted copy of those containers at a compatible input type,
+including when building `info.variableValues`, if adaptation did not read
+mutable enum mappings or traverse an unowned container. Opaque scalar
+values retain their identity.
 
 ### Resolver routing by coordinate
 
@@ -98,8 +100,11 @@ documents are projected to an immutable native snapshot before reuse.
 
 ### Lazy resolver info
 
-Resolver metadata is exposed through shared prototype accessors.
-Paths, field nodes and other derived public shapes are built on demand.
+Each applicable callback receives a `GraphQLResolveInfo` view. Shared
+prototype getters lazily build field nodes, paths, variables and helpers.
+The adapter may record an abstract or composite ancestor path during
+dispatch so later descendants can recover its concrete type. A resolver
+can retain its view after execution or a later subscription event.
 
 ### Subscription boundary
 

@@ -8,8 +8,9 @@
 ## Decisions (2026-11-27)
 
 Use a host-supplied identifier for allowlisted exact query text. Ordinary
-parse, validate and execute cache by document identity. The runner does
-not derive trust from an AST fingerprint or a normalized print.
+Fetch requests cache parses by exact source and effective profile,
+and validation by schema, parsed document, and mode. The
+executor caches plans by schema, document, and operation identity.
 
 ## Runner admission policy
 
@@ -18,24 +19,19 @@ mapping host-supplied identifiers to exact GraphQL source. It is off by
 default. An opted-in runner accepts one registered `documentId` and rejects
 query text and unknown IDs. Text remains required for ordinary runners.
 
-The runner snapshots registrations at construction, validates each document
-under the profile required by its operations, and primes each operation
-plan. A replacement schema requires constructing a new runner and therefore
-fresh validation and planning. The ordinary immutable-schema contract also
-applies to the opted-in runner.
+The Fetch runner snapshots registrations at construction. Register
+nonempty string IDs mapped to documents with at least one operation. It
+validates each document against the profiles its operations require and
+primes each operation plan. Create a fresh runner with the registrations
+after replacing the schema.
 
 IDs are case sensitive. A `sha256:` identifier must contain the lower-case
 hexadecimal SHA-256 of the exact UTF-8 source. The Fetch runner awaits all
 digest checks before serving any registered operation. A syntax or validation
 failure throws during construction. A failed asynchronous digest check
 prevents the registry from serving and produces a generic HTTP 500 for
-otherwise valid requests. No internal hash is used for registration or cache
-selection. Correctness determined admission and schema binding.
-
-Digest verification starts at construction. The runner observes rejection
-at that point and retains it for the Fetch request path to report.
-
-The registration promise is retained after successful verification.
+requests that reach the registry. The runner retains the readiness promise
+when there are digest IDs. Correctness determines admission and schema binding.
 
 ## Verification and completion
 

@@ -13,13 +13,20 @@
   can invoke its shared processing directly. Node-only APIs stay in the
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
-  schema, context factory, caches, instrumentation callbacks, flags.
+  schema, `context` factory, `parseCache`, `validationCache`, `onPhase`,
+  `trustedDocuments` and execution options. Bind features on the schema
+  through LLP 0017.
 
 ## Scope
 
 - GraphQL over HTTP: GET and POST (HTTP §4.3, §4.4), media types and `Accept`
   negotiation (HTTP §3.1, §4.2, §5.1), and status codes (HTTP §5.4) through
   the runner’s response helpers. Mutations over GET get 405.
+- For custom transports, import `serialize`, `httpStatus`, `mediaType`,
+  `negotiateMediaType`, `encodeMultipart` and `encodeEventStream` from
+  `@gqqql/runner/response`. `httpStatus` returns 422 for a request error
+  by default (or 400 if selected), 294 when data and errors are present,
+  and 200 otherwise.
 - A parse cache keyed by the effective feature profile and exact source
   text. Validation and plan caches are keyed on the parsed
   `Document` object (`WeakMap`) and the schema (LLP 0005, LLP 0009,
@@ -38,42 +45,40 @@
 
 ## Decoded operations
 
-The separate `@gqqql/runner/operation` entry serves an already decoded
-query or mutation and returns one structured result. The host supplies
-context and cancel signal and owns batch policy, media negotiation,
-HTTP status and serialization. With the incremental profile, complete the
-operation inline. Subscription sources remain on the streaming transports.
-The decoded entry accepts query text. Trusted-document endpoints keep the
-existing registration and dispatch entry.
+Import `createOperationRunner` from `@gqqql/runner/operation` to run
+already decoded queries and mutations. Pass `{ query, operationName?,
+variables?, extensions? }` and a host argument `{ context, signal? }`.
+The entry accepts null for optional parameters. A non-null `extensions`
+value must be an object and is discarded after decoding. The host owns batching, media negotiation, status and encoding. Enabled
+incremental operations complete inline. Subscription selection returns
+an operation-phase error. Trusted-document admission uses the Fetch entry.
 
-Run native validation first, then the configured validation rules on an
+Run native validation first, then the optional `validationRules` on an
 otherwise valid document. Snapshot the rule list and keep successful and
 failed validation outcomes local to the configured runner, keyed by
 parsed document. Use the same 256-entry FIFO parse retention as the HTTP
 runner. None of the cached entries depend on context or variables.
 
-Report request, parse, operation selection, validation, input preparation,
-and execution phases independently of changes to the result. Input
-preparation failures have no data after successful operation selection and
-validation. An optional synchronous result formatter receives the result,
-selected operation when known, and host context before serialization.
-Invoke it once per returned outcome, outside the execution error handler.
-Unexpected exceptions reject to the host. LLP 0003's response error causes
-remain available on the original errors.
+Read `OperationResult.phase` as `request`, `parse`, `operation`,
+`validation`, `input` or `execution`. A result without data after native
+execution is classified as `input`. Supply `formatResult(outcome, host)`
+to replace its `GraphQLResult`. The synchronous formatter sees the phase,
+selected operation when known, and original result once per returned
+outcome. An exception in the formatter or an unexpected execution
+exception rejects to the host. Read original causes with
+`responseErrorCause` before replacing an error object (LLP 0003).
 
 Keep this entry out of the default Fetch, Node and WebSocket bundles.
-Default requests take the existing paths and perform no checks for decoded
-operation options. Tie-breaker: performance.
+The default transports do not import this entry or read its options.
+Tie-breaker: performance.
 
 ## Decisions
 
 - The Fetch handler defaults to `application/graphql-response+json` when
-  `Accept` is absent. It returns 406 when no offered representation is
-  acceptable, uses the legacy JSON fallback in HTTP §5.1, and sends a
-  bodyless HEAD response with the corresponding GET status and headers.
+  `Accept` is absent and returns 406 when negotiation fails. HEAD runs the
+  request and discards the body. Subscriptions reject HEAD with 406.
   Mutation requests via GET or HEAD stop before execution.
-- An absent Accept header takes the default representation. Exact modern
-  and legacy JSON media types select their representations directly.
+- Exact modern and legacy JSON media types select their representations directly.
   An exact legacy JSON header also selects the modern JSON fallback
   directly when an error uses a 4xx status. Parameterized, weighted and
   combined ranges use the common negotiation rules.
@@ -161,9 +166,9 @@ On GET and HEAD, the URL search API supplies string or null values and
 the JSON decoder already checks the object parameters. Construct the same
 internal request parameters directly from those results.
 
-Keep the distinction between absent and empty search values, the trusted
-identifier registry and query-text prohibition, and the Fetch and Node URL
-and body variants. The Node adapter selects the transport protocol from
+Reject an absent query key. An empty ordinary query reaches the parser.
+An empty trusted ID or a request with both an ID and query is rejected at
+parameter decoding. Parse Fetch and Node URL and body variants the same way. The Node adapter selects the transport protocol from
 a public handler and a Fetch response can supply a reader instead of a native
 iterator. Body consumption, iterator completion, cancellation and network
 errors are runtime states. The HTTP and WebSocket adapters also distinguish
@@ -188,5 +193,5 @@ status, framing and cleanup. Correctness decides those guards.
 - [Node contract tests](../packages/runner/test/node.test.ts) check
   Fetch interoperability, exact response bytes, backpressure and disconnect
   cleanup for custom and native handlers.
-- LLP 0013 compares the runner, Yoga + graphql-js, and Yoga + shim on the same
-  GET and POST workloads.
+- Use [LLP 0013](0013-benchmark-harness.guide.md#workloads) for native
+  Fetch and packed server benchmark commands.

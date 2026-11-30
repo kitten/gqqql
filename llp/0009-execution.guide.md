@@ -18,17 +18,21 @@ delivery uses LLP 0010. The response encoders belong to LLP 0016.
 Plan by schema, document and operation identity. Compile fields lazily per
 concrete type. Fields hold their response key, definition, child scope and
 nullability. Collection evaluates directives and merges in first-seen
-response order. Ordinary execution can reuse a fixed collection after
-checking for variable-dependent inclusion. An ordinary query with the warm
-collector probes admitted fixed schedules before its request-local cache.
-Dynamic scopes, fragment bindings, staged collection and subscription
-source selection retain their own collection behavior.
+response order. The first collection for an unbound plan uses the general collector. Later
+collections can retain a fixed field list for each scope and concrete type
+once the selections have no variable-dependent inclusion. Ordinary query
+engines using that collector probe the fixed schedule before consulting the
+request-local field map. A miss falls back to ordinary collection and
+caching. Fragment bindings and staged collection stay on their scoped paths.
 
 Compile input coercion per operation and scalar registry. Coerce variables
 per request. Cache argument coercion plans by field definition and node,
 with request-local argument results where a dispatch can be repeated.
 Fragment bindings are part of the argument scope (LLP 0017).
-Argumentless calls share the immutable empty map.
+Argumentless native calls share the frozen empty map. Pass arguments as
+read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
+type, including nested input objects and lists. Repeated field dispatch can
+share coerced values within the request.
 
 ## Executor
 
@@ -41,8 +45,9 @@ nullable ancestor and invalidates its descendants immediately.
 
 A response position carries its enclosing write target and ancestry. Output
 records are updated in place. Ordinary scalar property completion can write
-synchronous primitives without a field position. Use the general leaf
-coercer for short groups and canonical built-in loops for wider groups.
+synchronous primitives without a field position. The breadth property loop tries canonical built-in coercion for groups of
+at least eight when no scalar registry is supplied. Other groups use the
+ordinary leaf coercer.
 An exceptional value is handed to ordinary completion using the value
 already read. Failures, promises and callable defaults retain their
 positions and paths.
@@ -66,10 +71,12 @@ The runner maps that failure to its transport representation (LLP 0016).
 
 ### Result representation
 
-Execution results have data and optional errors. Request errors have errors
-and no data. Response data maps use a null prototype. On final drain, move the
-completed data into the result and release the engine’s root write target. Error records expose
-response paths and schema coordinates. LLP 0003 describes error causes and
+Import `ExecutionResult`, `RequestError`, `GraphQLResult` and incremental
+payload types from `@gqqql/execution`. `ExecutionResult` has data and
+optional errors. `RequestError` has errors and omits data. Response data
+maps use a null prototype. On final drain, the engine puts completed data
+into the result and releases its root write target. Error records expose
+paths and coordinates where applicable. See LLP 0003 for error causes and
 Q38's source-location boundary.
 
 ## Default-property scheduling contract

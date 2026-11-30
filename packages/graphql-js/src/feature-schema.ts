@@ -1,4 +1,4 @@
-// @ref LLP 0017#boundaries-and-migration
+// @ref LLP 0017#profile-boundaries
 import { fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
 import { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, type Schema } from '@gqqql/schema';
 import type { NativeDocument } from './language/index';

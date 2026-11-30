@@ -10,8 +10,8 @@
 Enable `incrementalDelivery` when constructing the runtime (LLP 0017).
 The `executeIncrementally` entry point runs against the resulting schema.
 The runner encodes the wire formats clients consume. Incremental delivery stays opt-in under LLP 0000.
-Neither the draft nor the September 2026 edition defines these directives
-(Spec §3.13), so with the flag off gqqql behaves exactly per the draft. Evidence:
+The ordinary schema omits the built-in incremental directives. Use the
+RFC reading below for the enabled profile. Evidence:
 [incremental delivery notes](../docs/support/references/incremental-delivery.md),
 [RFC snapshot](../docs/support/rfcs.md),
 [GraphQL over HTTP index](../docs/support/http-spec-sections.md). LLPs cite that
@@ -27,20 +27,21 @@ draft as `HTTP §N.N`.
   `data`/`items` format), behind the flag: initial result, then payloads with `pending`, `incremental`
   (`id`, `subPath`, `data` or `items`, `errors`), `completed` (`id`,
   `errors`), `hasNext`, `extensions`.
-- Encoders in `@gqqql/runner/response`: `application/graphql-response+json` for
-  single results (HTTP §3.1, §5.1), and, experimental, `multipart/mixed` with
-  boundary framing and `text/event-stream` with `data:` events, matching what
+- Import single-result serialization and the `multipart/mixed` and
+  `text/event-stream` encoders from `@gqqql/runner/response`. The stream
+  encoders emit boundary framing and SSE `data:` events matching what
   urql's `fetchSource.ts` parses. The GraphQL over HTTP draft does not define
   either streaming format and warns that undescribed formats may conflict with
   future versions (HTTP §6.3); they follow the separate RFC documents listed in
   the [RFC snapshot](../docs/support/rfcs.md#graphql-over-http-and-related).
-- Decided: `httpStatus` computes a streamed response's status code from the
-  initial result under HTTP §5.4. What else to send is the host's decision,
-  or the runner's (LLP 0016).
+- Pass the initial execution result to `httpStatus` for the stream's HTTP
+  status. The runner passes it after confirming the initial payload has
+  data (LLP 0016).
 - Cancellation: stopping the stream calls `return()` on source iterators and
   aborts pending work.
 
-Execution exports a flat `IncrementalPayload` union. Its initial
+Import `IncrementalPayload`, `InitialIncrementalPayload` and
+`SubsequentIncrementalPayload` from `@gqqql/execution`. Its initial
 payload combines a `GraphQLResult` with `pending` and `hasNext: true`.
 Subsequent payloads carry `hasNext` and optional `pending`, `incremental`,
 `completed`, and `extensions` fields. `encodeMultipart` includes the next
@@ -52,8 +53,8 @@ encoder (default `-`).
 
 ## Execution and validation decisions
 
-The immutable incremental schema view contains the canonical definitions.
-The ordinary schema and introspection are unchanged. The incremental entry
+The enabled schema exposes the incremental directive definitions.
+The ordinary transport schema view omits them. The incremental entry
 point validates by default and accepts explicit `validate: false` for a
 prevalidated request. Hosts pass `{ inline: true }` as the second argument
 when serving clients that accept a single JSON result. Inline execution
@@ -124,12 +125,12 @@ also verifies pending-ID lifetimes, nested groups, terminal errors and
 pruning, source rejection, and return before or during a blocked pull.
 It checks native and shim frame sequences against each other and applies
 the same authored data, error path and completion expectations to the
-GraphQL.js 17.1 oracle where the algorithms agree. The oracle can batch
+GraphQL.js 17.1 comparison where the delivery contracts agree. The comparison engine can batch
 adjacent items and begin one pull ahead. Native and shim require a
 consumer read for each stage and report explicit item indices. If a
 deferred non-null failure crosses a shared published parent, gqqql
 completes an already announced sibling stream without pulling from it
-again. The oracle still delivers sibling items in that fixture. The
+again. The
 mixed-delivery model and its defer and stream checks govern pruning and
 preserve published data here. Correctness decides which work remains
 eligible after the failure.
