@@ -8002,3 +8002,38 @@ repeat. The smaller win on the broad 8,192-field test does not justify
 that loss. Both candidates stop at the native screen or sweep and do
 not proceed to packed tails. These measurements leave the runtime
 unchanged.
+
+### Hot Mercurius hello parity recheck at `160fd6e`
+
+Compare both sides of a parity ratio in the same session. The lowest
+pair at both milestones was packed Mercurius `hello` with a hot
+document and GraphQL.js 17.1 in interpreter mode. At `ce3e0e7` its
+two ratios were 1.339× and 1.378×. In the cursor-entry measurement
+for `160fd6e` they were 1.269× and 1.371×. The 1.269× reading
+combined 55,120 shim req/s with 43,424 stock req/s. The reverse
+pair reached 59,640 shim req/s and 43,504 stock req/s.
+
+Repeat the row in four serial mirrored pairs on Node 22.23.5 and
+Apple M3 Ultra. Use 64 connections, five seconds of warmup, and
+12 measured seconds per fresh process. Swap only the validation
+artifact in the same packed shim installation. Run the same stock
+installation between the two shim processes in each pair. Require
+equal response hashes and confirm a single document miss followed
+by three cache hits in the separate preflight for each arm. Mercurius
+parses and validates on the miss. The measured hot requests use its
+document cache.
+
+| Pair | `ce3e0e7` req/s | `160fd6e` req/s | Stock req/s | Shim change | Shim / stock | Shim p99 µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 59,712 | 58,867 | 43,579 | −1.42% | 1.370 → 1.351 | 2,089 → 2,079 |
+| 2 | 59,659 | 60,264 | 43,680 | +1.01% | 1.366 → 1.380 | 2,087 → 2,065 |
+| 3 | 60,013 | 59,787 | 45,043 | −0.38% | 1.332 → 1.327 | 2,069 → 2,081 |
+| 4 | 59,992 | 60,200 | 44,045 | +0.35% | 1.362 → 1.367 | 2,073 → 2,077 |
+
+Shim throughput holds across the mirrored pairs. Its medians are
+59,852 and 59,993 req/s with overlapping observed ranges
+(59,659–60,013 and 58,867–60,264). Stock varies from 43,579 to
+45,043 req/s and lowers both ratios in pair 3. Pooled shim p99
+holds at 2,080 and 2,078 µs. Use the longer paired measurements
+when comparing the milestones. The historical 1.269× outlier
+does not reproduce.

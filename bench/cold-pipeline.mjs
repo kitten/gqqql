@@ -5,29 +5,32 @@ import { Session } from 'node:inspector/promises';
 import { createRequire, registerHooks } from 'node:module';
 import { performance } from 'node:perf_hooks';
 
-const [engine, boundary, id, mode = 'time'] = process.argv.slice(2);
+const [engine, boundary, id, mode = 'time', detailFlag] = process.argv.slice(2);
+const shimDetail = detailFlag === 'shim-detail';
 assert(['native', 'shim', 'stock', 'jit'].includes(engine) &&
-  ['direct', 'fetch'].includes(boundary) && ['time', 'alloc', 'raw'].includes(mode),
-  'Usage: node cold-pipeline.mjs <native|shim|stock|jit> <direct|fetch> <fixture> [time|alloc|raw]');
+  ['direct', 'fetch'].includes(boundary) && ['time', 'alloc', 'raw'].includes(mode) &&
+  (detailFlag === undefined || shimDetail && boundary === 'direct' && (engine === 'native' || engine === 'shim')),
+  'Usage: node cold-pipeline.mjs <native|shim|stock|jit> <direct|fetch> <fixture> [time|alloc|raw] [shim-detail]');
 if (mode === 'alloc') {
   assert(process.execArgv.includes('--no-turbo-inlining') && process.execArgv.includes('--no-maglev-inlining'),
     'Keep stage markers on allocation stacks with --no-turbo-inlining --no-maglev-inlining.');
 }
 
 const stages = ['parse', 'validate', 'plan', 'execute', 'serialise', 'other'];
+if (shimDetail) stages.push('ast', 'routing', 'coreValidation', 'resolverView', 'info', 'errors', 'result');
 const fresh = () => Object.fromEntries(stages.map(stage => [stage, 0]));
 let times;
 let calls;
 let active;
 
-function observe(phase, call, args) {
-  if (!times || phase === active) return call(...args);
+function observe(phase, call, args, receiver) {
+  if (!times || phase === active) return receiver === undefined ? call(...args) : call.apply(receiver, args);
   const start = performance.now();
   const parent = active;
   active = phase;
   calls[phase]++;
   try {
-    return call(...args);
+    return receiver === undefined ? call(...args) : call.apply(receiver, args);
   } finally {
     const elapsed = performance.now() - start;
     active = parent;
@@ -44,6 +47,15 @@ const probe = {
   serialise: function coldSerialise(call, args) { return observe('serialise', call, args); },
   wireJSON: function coldWireJSON(...args) { return observe('serialise', JSON.stringify, args); },
 };
+if (shimDetail) Object.assign(probe, {
+  ast: function coldAST(call, args) { return observe('ast', call, args); },
+  routing: function coldRouting(call, args) { return observe('routing', call, args); },
+  coreValidation: function coldCoreValidation(call, args) { return observe('coreValidation', call, args); },
+  resolverView: function coldResolverView(call, args, receiver) { return observe('resolverView', call, args, receiver); },
+  info: function coldInfo(call, args, receiver) { return observe('info', call, args, receiver); },
+  errors: function coldErrors(call, args) { return observe('errors', call, args); },
+  result: function coldResult(call, args) { return observe('result', call, args); },
+});
 const probeKey = Symbol.for('gqqql.bench.cold-pipeline');
 globalThis[probeKey] = probe;
 
@@ -55,6 +67,13 @@ function wrap(source, functions) {
       '(coldPipeline_' + name + ', args); }\nfunction coldPipeline_' + name + '(');
   }
   return source;
+}
+
+function wrapMethod(source, name, phase) {
+  const anchor = '\n    ' + name + '(';
+  assert.equal(source.split(anchor).length, 2, name + ' method profile anchor changed');
+  return source.replace(anchor, anchor + '...args) { return coldPipelineProbe.' + phase +
+    '(this.coldPipeline_' + name + ', args, this); }\n    coldPipeline_' + name + '(');
 }
 
 const require = createRequire(import.meta.url);
@@ -72,6 +91,9 @@ if (mode !== 'raw') {
     moduleProbes.set(import.meta.resolve('@gqqql/validation'), [['validate', 'validate']]);
     moduleProbes.set(import.meta.resolve('@gqqql/response'), [['serialize', 'serialise']]);
   }
+  if (shimDetail && engine === 'shim') for (const name of ['index.js', 'index.cjs']) {
+    moduleProbes.set(pathFor('@gqqql/validation', name), [['validate', 'coreValidation']]);
+  }
   if (engine === 'stock') for (const suffix of ['js', 'mjs']) {
     moduleProbes.set(import.meta.resolve('graphql').replace(/index\.m?js$/, 'execution/collectFields.' + suffix), [
       ['collectFields', 'plan'], ['collectSubfields', 'plan'],
@@ -83,10 +105,27 @@ const hook = mode === 'raw' ? undefined : registerHooks({
     const loaded = nextLoad(url, context);
     const shimExecution = engine === 'shim' && url.startsWith(pathFor('@gqqql/graphql-js', '_chunks/execution-')) &&
       url.endsWith('.cjs');
-    const functions = shimExecution ? [['adapt', 'plan']] : moduleProbes.get(url);
+    let functions = shimExecution ? [['adapt', shimDetail ? 'routing' : 'plan']] : moduleProbes.get(url);
     const httpResult = engine !== 'native' && boundary === 'fetch' && url.endsWith('/graphql-http/lib/handler.mjs');
-    if (!functions && !httpResult) return loaded;
+    const shimChunk = shimDetail && engine === 'shim' &&
+      url.startsWith(pathFor('@gqqql/graphql-js', '_chunks/')) && url.endsWith('.cjs');
+    if (!functions && !httpResult && !shimChunk) return loaded;
     let source = loaded.source?.toString() ?? readFileSync(new URL(url), 'utf8');
+    if (shimChunk) {
+      functions = [...functions ?? []];
+      for (const name of ['viewNativeDocument', 'viewNativeNode', 'nativeDocumentView', 'toNativeDocument', 'executionDocument']) {
+        if (source.includes('function ' + name + '(')) functions.push([name, 'ast']);
+      }
+      for (const name of ['fromErrorRecord', 'fromResponseError']) {
+        if (source.includes('function ' + name + '(')) functions.push([name, 'errors']);
+      }
+      if (shimExecution) {
+        functions.push(['resultView', 'result']);
+        source = wrapMethod(source, 'info', 'info');
+      }
+      if (!functions.length) return loaded;
+    }
+    if (shimDetail && execution.has(url)) source = wrapMethod(source, 'resolverFieldAt', 'resolverView');
     if (functions) source = wrap(source, functions);
     if (httpResult) {
       const anchor = "JSON.stringify('errors' in resultOrErrors";
@@ -101,6 +140,10 @@ const hook = mode === 'raw' ? undefined : registerHooks({
 
 const { requestText, scoreFixture } = await import('./scoreboard-fixtures.mjs');
 let fixture = scoreFixture(id);
+if (id === 'tree10') {
+  const { tree } = await import('./execution-workloads.ts');
+  fixture = tree(1, 10);
+}
 if (!fixture && ['catalog72x48', 'wide8192', 'fanout1024'].includes(id)) {
   const { scaledDocuments } = await import('./pipeline-workloads.mjs');
   const names = { catalog72x48: 'catalog 72x48', wide8192: 'wide document 8192', fanout1024: 'fragment fan-out 1024' };
@@ -135,7 +178,9 @@ if (engine === 'native') {
   }
   for (const [name, hook] of Object.entries(scalarOutputs ?? {})) schema.getType(name).coerceOutputValue = hook;
   parse = source => graphql.parse(source, { noLocation: true });
-  validate = document => graphql.validate(schema, document);
+  validate = engine === 'shim' && process.env.GQQQL_SHIM_RULES_COPY === '1'
+    ? document => graphql.validate(schema, document, [...graphql.specifiedRules])
+    : document => graphql.validate(schema, document);
   const compile = engine === 'jit' ? require('graphql-jit').compileQuery : undefined;
   const run = args => {
     if (!compile) return graphql.executeSync(args);
