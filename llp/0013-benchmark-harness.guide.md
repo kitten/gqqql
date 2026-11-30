@@ -6610,6 +6610,35 @@ and selection field order matched. Cached shell layouts and
 pre-initialized properties are outside the shared constructor
 change.
 
+#### V8 profile after the scalar and constructor changes
+
+The exact wide native query used `2169d7e` and `30b2814` in opposite
+orders in two fresh Node 22.23.5 processes. Each arm used 650 ms
+warmup and a 1.7 s window at a requested 150 µs V8 sampling
+interval, with authored response bytes checked in both builds.
+
+| Order | Build | Ticks | ObjectSetPrototypeOf | KeyedStoreIC_Megamorphic | GC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Baseline first | Baseline | 7,436 | 29.4% | 26.2% | 0.6% |
+| Baseline first | Shipped | 7,431 | 30.2% | 22.7% | 1.0% |
+| Shipped first | Shipped | 7,426 | 31.2% | 22.3% | 0.8% |
+| Shipped first | Baseline | 7,435 | 30.5% | 24.7% | 0.7% |
+
+These are sample fractions. The constructor still clears the
+prototype before each projected record's first write. Actual User
+and Friend outputs in both builds had fast properties, a null
+prototype, and equal maps between siblings. A separate six-write
+probe found dictionary properties with `Object.create(null)` and
+a null-prototype literal. Clearing the prototype on an empty
+ordinary object or derived instance kept fast properties.
+
+Splitting writes at existing projection positions could change
+keyed-store feedback without caching response keys. A useful
+comparison needs aliases, reordered fields and multiple documents
+in the same process. Replacing prototype setup with direct
+null-prototype allocation would have to offset dictionary writes.
+The shape probe alone gives no performance basis for that change.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
