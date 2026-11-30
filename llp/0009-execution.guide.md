@@ -2609,6 +2609,17 @@ success record. This adds no document memoisation or field-specific
 functions. [Paired measurements](0013-benchmark-harness.guide.md#static-scalar-writes-and-projected-records)
 include rich callbacks, default reads and fresh documents.
 
+### Projected response records
+
+Allocate each projected output record from one shared empty derived
+constructor. Clear its prototype before writing selected response keys.
+The projector still writes own enumerable keys in response order,
+including aliases such as `__proto__`, and uses no layout cache or slot
+initialisation. Breadth positions and output allocation stay on the
+usual path. [Paired measurements](0013-benchmark-harness.guide.md#static-scalar-writes-and-projected-records)
+cover hot and fresh documents, packed p99 and the cases that fall back to
+breadth.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
