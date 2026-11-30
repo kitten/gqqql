@@ -8705,3 +8705,8 @@ response hashes match in both orders.
 | --- | ---: | ---: | ---: | ---: |
 | Nested arrays | 3,052.5–3,301 | 4,991–5,029 | 2.163–2.591 | 1.335–1.353 |
 | Mixed-192 | 3,686.5–3,794.5 | 2,628–2,857.5 | 32.927–33.759 | 43.327–48.927 |
+
+In the candidate's hot mixed-192 CPU profile, bound argument
+evaluation includes 21.9% of sampled time, shim input conversion
+includes 20.4%, and shim resolver dispatch itself accounts for 18.6%.
+Read the first two percentages as inclusive shares.
