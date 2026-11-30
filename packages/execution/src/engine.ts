@@ -737,6 +737,8 @@ export class Engine<Context> {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }
+    const canonical = resolve && this.coercion.canonicalPropertyLeaves && leaf?.kind === Kind.ScalarType
+      ? leaf.name : undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
     let pendingCount = 0;
@@ -771,7 +773,13 @@ export class Engine<Context> {
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           try {
-            write(position, this.coercion.leaf(leaf, value));
+            switch (canonical) {
+              case 'Boolean': write(position, canonicalBooleanResult(value)); break;
+              case 'ID': write(position, canonicalIDResult(value)); break;
+              case 'Int': write(position, canonicalIntResult(value)); break;
+              case 'String': write(position, canonicalStringResult(value)); break;
+              default: write(position, this.coercion.leaf(leaf, value));
+            }
           } catch (cause) {
             this.fail(position, field, cause);
           }

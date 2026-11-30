@@ -6495,6 +6495,121 @@ throughput was 12,646, 12,631 and 12,641 ops/s. P99 was 116.02 µs
 higher in two orders and lower in four. The extended tests support
 retaining both changes.
 
+### Static scalar writes and projected records
+
+The baseline was `2169d7e`, built with Node 22.23.5 on Apple M3 Ultra.
+Each candidate changed only the execution bundle. The 78 native fixtures
+ran both hot and fresh for each isolated candidate and the combination.
+Hot reused one validated document. Each fresh operation parsed a unique
+source, validated it and executed it against the same schema. Staged
+fixtures drained complete payloads. Fresh workers alternated order, with
+240 ms warmup and three 120 ms laps each. Flagged rows used 750 ms
+warmup and five 375 ms laps, with additional repeats for unstable controls.
+Native result hashes matched in every pair.
+
+The scalar trial binds the canonical scalar name once at rich callback
+dispatch. Its four call sites bypass the generic leaf lookup and result
+unwrapping at the existing primitive write. The constructor trial gives
+the projector one shared empty derived constructor and clears the output
+prototype before writing any fields. It leaves breadth allocations alone.
+The trials add no generated code, closures per field, or new caches.
+
+The exact scoreboard workloads also ran against the constructor and
+combined builds using their regular request boundary. Each worker had
+750 ms warmup and four 400 ms laps. Rate from the broad sweep and latency
+from this focused comparison are reported separately.
+
+Independent scalar throughput, in ops/s.
+
+| Phase | Fixture | Baseline (range) | Static scalar (range) | Paired changes |
+| --- | --- | ---: | ---: | ---: |
+| hot | flat 50000 | 139.3 (131.3–144.3) | 156.6 (143.0–170.5) | +18.0%, +12.7% |
+| hot | tree in list 24x512 | 983.1 (962.1–989.8) | 1,041.7 (1,030.0–1,055.3) | +5.0%, +7.6% |
+| fresh | flat 50000 | 132.1 (124.4–136.0) | 146.0 (139.3–149.5) | +4.5%, +12.6% |
+| fresh | tree in list 24x512 | 908.1 (799.5–915.0) | 984.6 (968.8–997.9) | +8.4%, +9.2% |
+
+Exact native scoreboard latency, in µs/op.
+
+| Trial | Fixture | Phase | Baseline (range) | Candidate (range) | Paired changes |
+| --- | --- | --- | ---: | ---: | ---: |
+| Constructor | wide | hot | 44.173 (41.536–48.095) | 40.498 (39.543–42.999) | -3.5%, -11.8% |
+| Constructor | variables | hot | 41.307 (40.419–45.856) | 40.645 (39.350–44.633) | +7.2%, -4.1% |
+| Constructor | flat50000 | hot | 2972.404 (2912.556–3138.771) | 2682.962 (2601.045–2730.743) | -8.9%, -11.9% |
+| Constructor | flat50000-callbacks | hot | 6290.180 (6132.027–6547.052) | 6381.900 (6285.027–6503.592) | +1.0%, +0.6% |
+| Constructor | deep-tree | hot | 1072.361 (1051.775–1097.833) | 1069.031 (1051.768–1082.225) | +0.7%, -2.2% |
+| Constructor | wide | cold | 54.218 (52.679–55.181) | 52.212 (51.917–53.389) | -4.1%, -1.7% |
+| Constructor | variables | cold | 58.007 (57.417–61.316) | 57.228 (56.270–57.667) | -1.9%, -1.9% |
+| Constructor | flat50000 | cold | 2896.823 (2847.690–2986.322) | 2651.912 (2588.534–2669.794) | -9.5%, -8.1% |
+| Constructor | flat50000-callbacks | cold | 6293.262 (6229.765–6573.054) | 6320.136 (6241.513–6493.462) | -0.4%, +2.1% |
+| Constructor | deep-tree | cold | 1120.269 (1107.162–1157.239) | 1125.204 (1112.883–1144.103) | +0.3%, +0.1% |
+| Combined | wide | hot | 41.420 (40.438–44.179) | 40.472 (39.546–42.128) | +0.7%, -6.1% |
+| Combined | variables | hot | 43.031 (42.427–43.904) | 40.327 (39.815–42.091) | -5.8%, -7.0% |
+| Combined | flat50000 | hot | 2923.246 (2863.779–3119.541) | 2651.969 (2619.548–2778.053) | -8.0%, -10.2% |
+| Combined | flat50000-callbacks | hot | 6292.336 (6177.814–6457.205) | 5306.177 (5204.498–5395.814) | -16.9%, -15.7% |
+| Combined | deep-tree | hot | 1075.716 (1062.385–1113.157) | 1006.182 (973.830–1010.710) | -7.5%, -7.4% |
+| Combined | wide | cold | 53.419 (52.986–55.458) | 52.398 (51.588–54.520) | -2.5%, -1.6% |
+| Combined | variables | cold | 57.579 (56.478–58.835) | 56.176 (55.945–57.224) | -0.3%, -3.2% |
+| Combined | flat50000 | cold | 2907.229 (2827.852–2973.751) | 2665.373 (2602.944–2723.463) | -9.2%, -7.7% |
+| Combined | flat50000-callbacks | cold | 6233.629 (6175.533–6590.778) | 5453.635 (5381.907–5595.248) | -12.9%, -12.2% |
+| Combined | deep-tree | cold | 1123.314 (1107.680–1150.430) | 1046.911 (1035.549–1073.692) | -6.8%, -6.8% |
+
+The scalar's short and first longer repeats flagged fresh one-row
+default projection. Three additional mirrored comparisons with
+650 ms laps gave paired changes of +3.9%/+2.3%, +0.5%/−4.5% and
+−3.6%/−15.9%. Across 36 laps per arm its median was 138,906 ops/s
+(78,623–145,481) against 141,021 (131,209–147,116), a 1.5%
+difference. Both V8 traces inlined the same projection functions and
+declined to inline `resolvePerObject` at its caller. The traces also
+showed below-median baseline laps. They did not isolate a change to the
+projection algorithm or a consistent loss. The constructor's first
+direct hot hello comparison was 0.083 → 0.088 µs. Six longer pairs
+ranged from −6.8% to +0.7% in latency, with no repeatable increase.
+
+Each packed comparison used Fastify 5.12.8 and Mercurius 16.13.0
+with separate workers. The standing shim gate tests 30 fixture,
+boundary and temperature rows against GraphQL.js 17.1. Matched
+before-and-after trials also checked p99 at the same packed module
+paths. They covered all 14 shim HTTP rows and eight native route
+controls, with two seconds warmup and measurement, then nine
+measured seconds for flags. The scalar's packed native hot wide
+repeat held rate (−0.6%/+0.8%) and p99 (+0.5%/−0.7%). The packed
+shim callback list gained 8.0% in each order and p99 fell 15.2%
+and 2.6%. In the constructor's cold shim controls, the wide p99
+repeat fell 2.2% and 2.0%. The callback tree p99 changed by
++16.4% and −12.7%, with pooled p99 23.775 → 23.839 ms and
+throughput 343.1 → 343.3 requests/s.
+
+The standing shim gate passed 30 of 30 rows for each arm. The lowest
+paired shim/GraphQL.js ratios were 1.348× for static scalar writes,
+1.372× for the constructor and 1.356× for the combination, all on
+packed hot hello. The combined native sweep flagged three controls.
+Their longer paired results were +0.8%/+3.2% on hot deep narrow 9,
++0.5%/+0.5% on hot catalog 144×96, and +0.7%/+0.7% on fresh deep
+narrow 17. The combined packed shim callback list gained 6.4% and
+10.5% on hot requests, with p99 down 6.3% and 7.7%.
+
+Combined cold wide with variables initially raised packed shim p99
+41–83%. Its longer repeat gained 0.8% and 1.4% of rate while p99
+fell 1.3% and 2.3%. Hot custom scalars reached a slower worker mode
+in the combined arm, with 392 versus 500 requests/s and 24.415
+versus 13.311 ms p99 in the first longer pair. The reverse pair
+held (+0.8% rate, −2.0% p99). Three more mirrored runs measured
+442 requests/s (363–503) and 15.699 ms p99 (13.367–27.647) on
+baseline versus 477 (380–502) and 14.667 ms (13.207–25.391) on
+combined. The slow mode appeared on both builds. Registered scalar
+hooks bypass the changed coercion and allocation sites in this
+fixture. Separate GC traces showed one major collection per worker,
+908–921 ms total pauses, and 14.8–15.1 MiB promoted in each run,
+with no build-specific separation. The traces did not isolate the
+cause of the slow mode. The matched run evidence supports keeping
+both changes.
+
+Schema-prepared output records remain rejected. The earlier
+research trials lost 35.9–42.5% in hot wide, including when schema
+and selection field order matched. Cached shell layouts and
+pre-initialized properties are outside the shared constructor
+change.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to

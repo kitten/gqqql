@@ -2592,6 +2592,23 @@ tree and 15.4–19.6% on the cold one-row default case. The longer
 repeats of the downside cases had overlapping ranges or favored
 the combination.
 
+### Primitive writes after a rich callback
+
+At the per-object dispatch frontier, identify canonical built-in scalar
+completion once for the column. For a non-null primitive returned by a
+rich resolver, call the Boolean, ID, Int or String coercer directly when
+the request has no scalar registry. Other scalars and enums keep the
+existing coercion plan. Nulls, object values, promises and failures
+keep their existing completion paths. Retain the resolver view, signal
+release, write position and error handler. Scalar validation runs before
+the write, so the field's failure retains its response path and wave order.
+
+Keep separate call sites for the four serializers. The successful write
+uses the coerced value directly and skips the general leaf lookup and
+success record. This adds no document memoisation or field-specific
+functions. [Paired measurements](0013-benchmark-harness.guide.md#static-scalar-writes-and-projected-records)
+include rich callbacks, default reads and fresh documents.
+
 ## Verification and completion
 
 Run `pnpm run verify:kit` for native coercion and strict execution. Require
