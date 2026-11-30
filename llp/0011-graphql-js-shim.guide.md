@@ -1599,3 +1599,104 @@ Keep scope-level path recipes. Performance decides on the
 28% sampled routing allocation reduction without a reproduced
 throughput or tail loss. Preserve the existing schema coordinate
 lookup and binding.
+
+### Local option for child-field diagnostics below leaves
+
+For this option, the shim's `FieldsOnCorrectTypeRule` reports an
+unresolved field only when the native validation cursor has a
+composite parent type. GraphQL.js 17.1 clears its public
+`TypeInfo` parent at the selection set below a leaf. The shim's
+public `TypeInfo` already does so. Restrict the rule adapter's
+report rather than changing the shared cursor or pruning the
+selection tree. The shim keeps `ScalarLeafsRule` on the field
+that declares the invalid selection set. It keeps checks for
+unknown directives, input values, conflicting aliases, and
+fields under a new composite fragment condition. Native
+diagnostics are outside this option.
+
+In the shim, `{ count { name } }` on `count: Int` produces
+one leaf-selection error. It no longer consumes another slot
+or appends the truncation sentinel at `maxErrors: 1`. Wrapped
+enum fields, aliases, and `__typename` inside a leaf's
+selection follow the same rule. The sibling composite scope
+still reports missing fields. The two regression tests cover
+the default array, an explicit copy, an isolated
+`FieldsOnCorrectTypeRule`, and caps one and two.
+
+#### Diagnostic replay
+
+Compare every validation vector in the pinned kit at
+`81efe9d` and with the option. Both shim revisions match all
+3,370 kit accept/reject verdicts. Of those, 3,333 also match
+the GraphQL.js 17.1 verdict. The 37 existing differences are
+23 field-merge, six input-value, four possible-spread and
+four variable-usage vectors. There are no added or removed
+verdict differences.
+
+On full validation, the diagnostic-count tuple at default,
+one and two matches GraphQL.js for 3,289 vectors, up from
+3,268. An explicit copy of the specified list gives the same
+figures. Isolated field-rule counts match on all 3,370
+vectors, up from 3,349. These are the 21 changed vector IDs.
+
+- `LeafFieldSelections-8` through `LeafFieldSelections-18`
+- `LeafFieldSelections-20`
+- `LeafFieldSelections-30` through `LeafFieldSelections-32`
+- `LeafFieldSelections-34`, `LeafFieldSelections-35`
+- `LeafFieldSelections-37` through `LeafFieldSelections-39`
+- `LeafFieldSelections-spec-2`
+
+The exact formatted full-validation result matches on 1,101
+vectors in both arms. The option keeps the shim's message
+wording, coordinate extensions and location policy. Its sole
+change is the dropped child-field diagnostic and the
+resulting cap behavior. Replaying the existing parity probe
+with default, copied and reordered rules at the same caps
+also changes just the 21 listed shim vectors. Every native
+result in that probe is byte-identical.
+
+Verify independently reportable errors inside the invalid
+selection. A directive error or a conflict between reused
+aliases still appears. A named or inline fragment that
+introduces a composite type still checks fields in that
+scope. Non-composite fragment conditions remain invalid.
+The remaining message and location differences in these
+examples follow the existing shim diagnostic policy.
+
+A mixed case still exposes the existing order of the
+directive and merge rules. On
+`{ count { x: one @unknown x: two } }`, the shim reports the
+directive error before the alias conflict, while GraphQL.js
+reports the conflict first. With `maxErrors: 2`, each
+returns the leaf error, a different second error, and the
+truncation sentinel. The option does not reorder these rules.
+
+#### Timing the local option
+
+Compare against `81efe9d` in separate Node 22.23.5 processes
+on Apple M3 Ultra. Reuse the fresh direct pipeline in LLP 0013
+with a new document per request, four mirrored pairs, 1.1 s
+of warm-up and three 550 ms laps per process. Each row matches
+the authored response hash. Report medians and ranges in
+milliseconds per operation, with changes between process
+medians in paired order.
+
+| Fresh shim fixture | Rules | Base ms (range) | Option ms (range) | Paired latency |
+| --- | --- | ---: | ---: | ---: |
+| 8,192 fields | default | 8.161 (8.063–9.160) | 8.156 (8.032–8.594) | +2.1%, +2.2%, -0.6%, -8.2% |
+| 8,192 fields | copy | 9.346 (9.162–9.554) | 9.343 (9.219–9.713) | -0.9%, +0.6%, +1.7%, -2.9% |
+| Fan-out 1,024 | default | 4.994 (4.946–5.771) | 4.982 (4.925–5.591) | -13.2%, +11.6%, -0.4%, +0.2% |
+| Fan-out 1,024 | copy | 5.777 (5.649–5.936) | 5.740 (5.640–6.325) | -0.9%, -0.2%, -1.3%, -0.1% |
+
+For cold packed hello, serve a fresh operation name per
+request through Mercurius 16.13.0 on Fastify 5.12.8 at 64
+connections. Run the same four mirrored pairs, 5 s warm-up
+and 12 s measured per process. Response hashes match and
+the document-cache probe sees four misses. Throughput is
+27,019 req/s (26,911–27,124) at base and 27,148 req/s
+(27,065–27,376) on the option. Paired changes are +1.1%,
+0.0%, −0.2% and +1.6%. Median p99 falls from 5.219 ms
+(5.191–5.423) to 5.163 ms (5.111–5.199). Paired p99
+changes are −1.4%, +0.2%, −4.6% and −1.9%. The direct
+ranges overlap, and the packed ranges and pairs give
+no evidence of a regression.
