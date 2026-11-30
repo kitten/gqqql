@@ -7132,6 +7132,66 @@ The two earlier fresh losses did not repeat here, and the short
 probe does not supersede the longer paired hot-catalog loss. Keep
 [the prior rejection](#static-scalar-calls-inside-primitive-arrays).
 
+#### GraphQL.js 17 result shape
+
+Keep the immediate null prototype and own alias guarantees checked by
+[the execution tests](../packages/execution/src/execution.test.ts#L677).
+Check the stock package pinned in [the bench workspace](../bench/package.json)
+with `execute` on a plain query, an aliased query, and a mutation.
+Use both synchronous and promise-returning field values. Inspect the
+result envelope, root data, and the first child of a list. Run the
+same cases through native gqqql and the shim.
+
+| Observation | GraphQL.js 17.1.0 | gqqql native and shim |
+| --- | --- | --- |
+| Immediate prototype of successful execution envelope | `Object.prototype` | `Object.prototype` |
+| Immediate prototype of root data and selected list item | `null` | `null` |
+| `__proto__` absent from the selection | Absent as both an own and inherited property of data | Same |
+| `__proto__` used as a response alias | Own writable, enumerable, configurable data property at root and on the list item | Same |
+| Aliased mutation root | Immediate null prototype and own `__proto__` data property | Same |
+
+The probes produce identical JSON, including
+`{"data":{"__proto__":"Hello","items":[{"__proto__":"row","again":"row"}]}}`
+for the aliased query. An inherited accessor and a null-prototype
+object used as a *parent* would both yield a different observable
+result. Keep the existing result-shape tests.
+
+#### Reuse of receiver maps
+
+Check receiver maps with `%HaveSameMap` and
+`%HasFastProperties` in a bench-only process on Node 22.23.5.
+Use separately parsed documents and new output rows with the shared
+projector constructor. Siblings and two fresh documents selecting
+`id name score` used the same fast map. The reordered selection
+`score name id`, the alias `id __proto__: name score`, and the
+subset `id name` each used a different fast map. All retained
+the immediate null prototype and correct key order.
+
+Reuse already follows the ordered key prefix that leads to a
+write. On wide, User and Friend can share the empty map before
+writing `id` and the one-key map before writing `name`.
+Pre-seeding complete layouts separates those two receiver maps
+at the `id` site. It also leaves separate `name` and `team`
+spellings for the shared String site. A cache keyed by the
+complete interned key list would duplicate the transition sharing
+that V8 already provides and would retain more selections,
+including arbitrary aliases. Sorting keys to reuse one layout
+would change response order.
+
+Probe pre-seeding separately with the same constructor and three
+keys. Seeding with undefined initially kept fast properties, but
+the tested overwrite sequence turned that record into a dictionary.
+Typed placeholders retained fast properties. Copying the entries
+with `Object.assign` into a fresh null-prototype constructed
+record produced the same fast map as ordinary writes. It still
+performed all three inserts before the three value overwrites.
+Spreading the seed used `Object.prototype`; inheriting from
+it published no own entries. Reject those alternatives on shape.
+No evidence warrants another timed pre-seed trial. The earlier
+[schema-prepared layout trial](#static-scalar-writes-and-projected-records)
+lost 35.9–42.5% even with matching schema order. Keep the shared
+constructor and one ordered insertion per response field.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
