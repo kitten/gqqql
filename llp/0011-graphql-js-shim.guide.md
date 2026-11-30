@@ -511,8 +511,6 @@ wide with variables from 5,910 to 5,960 req/s. Unchanged wide
 ranges overlapped at 6,004 and 5,982 req/s. The final adapter
 also calls finish and path reset as shared methods.
 
-#### Resolver info with data properties
-
 #### Lazy resolver info
 
 Every shim resolver invocation receives a distinct info object on the same

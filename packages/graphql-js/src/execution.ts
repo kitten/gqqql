@@ -190,7 +190,7 @@ interface PathEntry {
   children: PathIndex | undefined;
 }
 type PathIndex = Map<string | number, PathEntry>;
-interface PathScope { index?: PathIndex }
+class PathScope { index: PathIndex | undefined; }
 const emptyCoercedValues: Readonly<Record<string, unknown>> = Object.freeze(Object.create(null));
 
 interface FieldRouting {
@@ -448,21 +448,19 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   readonly #source: ResolverField | ScalarRoot;
   readonly #parent: GraphQLObjectType;
   readonly #type: GraphQLOutputType;
-  readonly #pathScope: PathScope;
-  #path: ResponsePath | undefined;
+  #path: ResponsePath | PathScope | undefined;
   #nodes: readonly FieldNode[] | undefined;
   #signal: GraphQLResolveInfo['getAbortSignal'] | undefined;
 
   constructor(
     adapter: ExecutionAdapter, source: ResolverField | ScalarRoot, parent: GraphQLObjectType,
-    type: GraphQLOutputType, path?: ResponsePath,
+    type: GraphQLOutputType, path?: ResponsePath | PathScope,
   ) {
     this.#adapter = adapter;
     this.#source = source;
     this.#parent = parent;
     this.#type = type;
     this.#path = path;
-    this.#pathScope = adapter.readPathScope();
   }
 
   get fieldName() { return this.#source.node.name; }
@@ -475,8 +473,10 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   get parentType() { return this.#parent; }
   get path() {
     const source = this.#source;
-    return this.#path ??= 'path' in source
-      ? this.#adapter.recordPath(source, this.#parent, this.#pathScope)
+    const path = this.#path;
+    if (path && !(path instanceof PathScope)) return path;
+    return this.#path = 'path' in source
+      ? this.#adapter.recordPath(source, this.#parent, path)
       : { prev: undefined, key: source.node.alias ?? source.node.name, typename: this.#parent.name };
   }
   get schema() { return this.#adapter.schema; }
@@ -523,6 +523,7 @@ class ExecutionAdapter {
     private readonly routes: SchemaRouting,
     private readonly concrete: OperationRouting['paths'],
     private readonly compactPaths: boolean,
+    private subscriptionPaths: PathScope | undefined,
     readonly schema: GraphQLSchema,
     private readonly document: DocumentNode,
     private readonly contextValue: unknown,
@@ -549,7 +550,7 @@ class ExecutionAdapter {
     };
   }
 
-  readPathScope(): PathScope { return this.paths ??= {}; }
+  private readPathScope(): PathScope { return this.subscriptionPaths ?? (this.paths ??= new PathScope()); }
 
   recordPath(field: ResolverField, parent: GraphQLObjectType, scope = this.readPathScope()): ResponsePath {
     const keys = field.path();
@@ -619,7 +620,7 @@ class ExecutionAdapter {
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
-    return new LazyResolverInfo(this, field, parent, type, path);
+    return new LazyResolverInfo(this, field, parent, type, path ?? this.subscriptionPaths);
   }
 
   resolve(
@@ -660,7 +661,7 @@ class ExecutionAdapter {
   }
 
   resetPaths(): void {
-    this.paths = undefined;
+    this.subscriptionPaths = new PathScope();
   }
 
   finish(): void {
@@ -687,7 +688,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined, mode === 'incremental');
   const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
-    args, routes, concrete, mode === 'execute',
+    args, routes, concrete, mode === 'execute', mode === 'subscribe' ? new PathScope() : undefined,
     schema, document, contextValue, rootValue, variableValues,
   );
   if (!owned) adapter.captureEditableInfo();
