@@ -13,7 +13,7 @@
   can invoke its shared processing directly. Node-only APIs stay in the
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
-  schema, `context` factory, `parseCache`, `validationCache`, `onPhase`,
+  schema, `context` factory, `parseCache`, `onPhase`,
   `trustedDocuments`, `validationRules`, `formatResult` and execution options. Bind features on the schema
   through LLP 0017.
 
@@ -28,8 +28,8 @@
   by default (or 400 if selected), 294 when data and errors are present,
   and 200 otherwise.
 - Decoded, Fetch and Node calls share the runner’s bounded parse cache.
-  Runners without configured validation rules also reuse standard validation
-  results. Trusted-document admission uses the registered document (LLP 0015).
+  Successful standard validation can travel with an immutable parsed
+  document. Trusted-document admission uses a fixed source registry (LLP 0015).
 - Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
@@ -104,19 +104,18 @@ Tie-breaker: performance.
   Subscription request errors on an accepted SSE connection travel as
   `next` followed by `complete`. These choices preserve client and HTTP
   semantics. Tie-breaker: correctness.
-- The default parse cache keeps the most recent 256 insertions. Parse keys
-  combine the effective feature profile with the exact query text. The
-  runner computes the profile prefix once at construction. The prefix is
-  a decimal bit mask followed by `:`, with bits 1, 2 and 4 representing
-  fragment arguments, OneOf and incremental delivery. The runner caches
-  validation by immutable schema and document,
-  and uses the executor's plan cache. Hosts can replace or disable the parse
-  and validation caches independently. Tie-breaker: performance.
-  A supplied parse cache receives the same profile-scoped keys and
-  immutable parsed documents. Its owner controls retention and eviction.
-  Runners with the same profile can share a document for the same text.
-  Distinct profiles have distinct keys, including when they both accept
-  the query. Correctness decides the isolation boundary.
+- The default parse cache keeps the 256 most recently inserted distinct
+  source keys in FIFO order. A hit keeps its insertion position. The key is
+  the exact query text prefixed with the effective profile bit mask and
+  `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
+  delivery. A supplied parse cache uses the same keys and leaves eviction
+  to its owner.
+- A runner-owned cached AST is immutable and can hold one successful
+  standard-validation stamp with a weak reference to the exact schema.
+  Check the private AST brand before reading the stamp. Validate unmarked
+  documents and foreign ASTs. Configured rules
+  run the standard and configured passes and never use a stamp.
+  WebSocket uses the same stamp policy on its bounded parse FIFO.
 - `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its

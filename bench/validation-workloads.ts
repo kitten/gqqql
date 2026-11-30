@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parse } from '@gqqql/query-parser';
-import { createRunner, type ValidationCache } from '@gqqql/runner';
+import { createRunner } from '@gqqql/runner';
 import { schemaFromSDL, validateSchema } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { specifiedRules, validate } from '@gqqql/validation';
@@ -97,21 +97,17 @@ export function validationReferences() {
 export async function warmValidationRequest() {
   const schema = validationSchema();
   const parseCache = new Map<string, ReturnType<typeof parse>>();
-  const validationCache: ValidationCache = new WeakMap();
-  const cachedRunner = createRunner({ schema, parseCache, validationCache });
+  const cachedRunner = createRunner({ schema, parseCache });
   const source = validationFixtures[0].source;
   const requestURL = 'http://localhost/graphql?' + new URLSearchParams({ query: source });
   const warm = await cachedRunner(new Request(requestURL));
   assert.equal(warm.status, 200);
   assert('data' in await warm.json());
   const [key, document] = parseCache.entries().next().value!;
-  const profile = validationCache.get(schema)?.get(document)?.standard;
-  assert.deepEqual(profile, []);
 
   const hit = await cachedRunner(new Request(requestURL));
   assert('data' in await hit.json());
   assert.equal(parseCache.get(key), document);
-  assert.equal(validationCache.get(schema)?.get(document)?.standard, profile);
 
   return async () => {
     const response = await cachedRunner(new Request(requestURL));

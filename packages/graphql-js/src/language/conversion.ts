@@ -317,133 +317,24 @@ export function toNativeDocument(document: DocumentNode): NativeDocument {
   };
 }
 
-interface Projection {
-  reusable: boolean;
-  compared: number;
-}
-
-const arrayMap = Array.prototype.map;
-
-function projectList(source: readonly ASTNode[], projection: Projection): readonly (Node | string)[] {
-  const map = source.map;
-  if (!projection.reusable || !Array.isArray(source) || map !== arrayMap ||
-      Object.getPrototypeOf(source) !== Array.prototype || Object.hasOwn(source, 'constructor')) {
-    projection.reusable = false;
-    return Reflect.apply(map, source, [toNativeNode]);
-  }
-  const result = Reflect.apply(map, source, [(child: ASTNode) => projectNode(child, projection)]);
-  if (!Array.isArray(result) || Object.getPrototypeOf(result) !== Array.prototype) projection.reusable = false;
-  return result;
-}
-
-function projectValue(value: unknown, shape: Shape, projection: Projection): unknown {
-  switch (shape) {
-    case 'nodes':
-    case 'fragmentArguments':
-      return value == null ? EMPTY : projectList(value as readonly ASTNode[], projection);
-    case 'node':
-      return value == null ? null : projectNode(value as ASTNode, projection);
-    case 'names':
-    case 'namedTypes':
-      projection.reusable = false;
-      return toField(value, shape);
-    default: {
-      const scalar = toField(value, shape);
-      if (scalar !== null && (typeof scalar === 'object' || typeof scalar === 'function')) projection.reusable = false;
-      return scalar;
-    }
-  }
-}
-
-function projectNode(node: ASTNode, projection: Projection): Node | string {
-  if (!projection.reusable) return toNativeNode(node);
-  const kind = node.kind;
-  if (kind === Kind.NAME || kind === Kind.DOCUMENT || nativeByView.has(node)) {
-    projection.reusable = false;
-    return toNativeNode(node);
-  }
-  const [nativeKind, fields, defaults] = layouts[kind];
-  const projected: Record<string, unknown> = { kind: nativeKind, ...defaults };
-  const source = node as unknown as Record<string, unknown>;
-  for (const [key, shape, nativeKey = key] of fields) {
-    const value = source[key];
-    if (value === undefined && defaults && Object.hasOwn(defaults, nativeKey)) continue;
-    projected[nativeKey] = projectValue(value, shape, projection);
-  }
-  return projected as unknown as Node;
-}
-
-const builtinArraySpecies = Object.getOwnPropertyDescriptor(Array, Symbol.species)?.get;
-interface Snapshot {
-  readonly document: NativeDocument;
-  readonly keys: readonly (readonly string[])[];
-}
-
-const executableSnapshots = new WeakMap<DocumentNode, Snapshot | null>();
-
-function freezeSnapshot(value: unknown, keys: (readonly string[])[]): unknown {
+function freezeSnapshot(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || value === EMPTY) return value;
-  const slot = keys.length;
-  keys.push(EMPTY);
-  let copy: unknown[] | Record<string, unknown>;
   if (Array.isArray(value)) {
-    copy = new Array(value.length);
+    const copy = new Array(value.length);
     for (let index = 0; index < value.length; index++) {
-      if (Object.hasOwn(value, index)) copy[index] = freezeSnapshot(value[index], keys);
+      if (Object.hasOwn(value, index)) copy[index] = freezeSnapshot(value[index]);
     }
-  } else {
-    copy = {};
-    for (const [key, child] of Object.entries(value)) copy[key] = freezeSnapshot(child, keys);
+    return Object.freeze(copy);
   }
-  keys[slot] = Object.keys(copy);
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    copy[key] = freezeSnapshot((value as Record<string, unknown>)[key]);
+  }
   return Object.freeze(copy);
 }
 
-function equalSnapshot(left: unknown, right: unknown, keys: Snapshot['keys'], state: Projection): boolean {
-  if (right === EMPTY && left === EMPTY) return true;
-  if (right === null || typeof right !== 'object') return Object.is(left, right);
-  if (!left || typeof left !== 'object') return false;
-  if (Array.isArray(left) !== Array.isArray(right)) return false;
-  if (Array.isArray(left) && left.length !== (right as unknown[]).length) return false;
-  const a = left as Record<string, unknown>;
-  const b = right as Record<string, unknown>;
-  const fields = Object.keys(a);
-  const prior = right === EMPTY ? EMPTY : keys[state.compared++];
-  if (fields.length !== prior.length) return false;
-  for (let index = 0; index < fields.length; index++) {
-    const key = fields[index];
-    if (key !== prior[index] || !equalSnapshot(a[key], b[key], keys, state)) return false;
-  }
-  return true;
-}
-
-function compareExecutionDocument(document: DocumentNode, previous: Snapshot | null): NativeDocument {
-  if (Array.prototype.constructor !== Array ||
-      Object.getOwnPropertyDescriptor(Array, Symbol.species)?.get !== builtinArraySpecies) {
-    return toNativeDocument(document);
-  }
-  const projection = { reusable: true, compared: 0 };
-  const native = {
-    kind: NativeKind.Document,
-    definitions: projectList(document.definitions, projection) as NativeDocument['definitions'],
-  } as const;
-  if (!projection.reusable) {
-    executableSnapshots.set(document, null);
-    return native;
-  }
-  if (previous && equalSnapshot(native, previous.document, previous.keys, projection)) return previous.document;
-  const keys: (readonly string[])[] = [];
-  const result = freezeSnapshot(native, keys) as NativeDocument;
-  executableSnapshots.set(document, { document: result, keys });
-  return result;
-}
-
-export function executionDocument(document: DocumentNode): NativeDocument {
-  const previous = executableSnapshots.get(document);
-  if (previous !== undefined) return compareExecutionDocument(document, previous);
-  const native = toNativeDocument(document);
-  executableSnapshots.set(document, null);
-  return native;
+export function snapshotExecutableDocument(document: DocumentNode): NativeDocument {
+  return freezeSnapshot(toNativeDocument(document)) as NativeDocument;
 }
 
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {

@@ -16,8 +16,8 @@ export function registerTrustedDocuments(
   sources: ReadonlyMap<string, string>, schema: Schema, incrementalSchema: Schema, incremental: boolean,
   parse: (source: string) => Document,
   policy?: ValidationOptions,
-): { documents: ReadonlyMap<string, Document>; ready: Promise<void> | undefined } {
-  const documents = new Map<string, Document>();
+): { sources: ReadonlyMap<string, string>; ready: Promise<void> | undefined } {
+  const admitted = new Map<string, string>();
   const digests: [string, string][] = [];
   for (const [id, source] of sources) {
     if (typeof id !== 'string' || !id || typeof source !== 'string') {
@@ -48,10 +48,10 @@ export function registerTrustedDocuments(
       }
       plan(activeSchema, document, operation.name);
     }
-    documents.set(id, document);
+    admitted.set(id, source);
   }
 
   const ready = digests.length ? Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(() => {}) : undefined;
   void ready?.catch(() => {});
-  return { documents, ready };
+  return { sources: admitted, ready };
 }

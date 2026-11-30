@@ -4,7 +4,7 @@ import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
   EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
-  type LeafResultCoercionPlan, type ScalarHooks, type ValueMap, type VariableCoercionPlan,
+  type LeafResultCoercionPlan, type ScalarHooks, type ValueMap,
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { IncrementalDelivery } from './incremental';
@@ -45,14 +45,13 @@ type PreparationObserver<Context> = ExecutionRequest<Context> & {
 };
 
 interface CoercionCache {
-  readonly variables: VariableCoercionPlan;
   readonly fields: WeakMap<Field, { definition: SchemaField; plan: ArgumentCoercionPlan }>;
   alternatives?: WeakMap<SchemaField, WeakMap<Field, ArgumentCoercionPlan>>;
   readonly leaves: WeakMap<Enum | ScalarType, LeafResultCoercionPlan>;
 }
 
 const defaultScalars: ReadonlyMap<string, ScalarHooks> = new Map();
-const coercionPlans = new WeakMap<OperationPlan, WeakMap<ReadonlyMap<string, ScalarHooks>, CoercionCache>>();
+const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 const quietSignal = new AbortController().signal;
 
 function requestError(errors: readonly ErrorRecord[]): RequestError {
@@ -83,36 +82,29 @@ function prepareOperation<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, hooks: ReadonlyMap<string, ScalarHooks> | undefined,
 ) {
   const scalars = hooks ?? defaultScalars;
-  let options = coercionPlans.get(template);
-  if (!options) coercionPlans.set(template, options = new WeakMap());
-  let compiled = options.get(scalars);
-  if (!compiled) {
-    compiled = {
-      variables: compileVariableCoercion(request.schema, template.operation.variables, hooks && { scalars: hooks }),
-      fields: new WeakMap(), leaves: new WeakMap(),
-    };
-    options.set(scalars, compiled);
-  }
-
-  const coerced = compiled.variables.coerce(request.variables);
+  const coerced = template.operation.variables.length
+    ? compileVariableCoercion(request.schema, template.operation.variables, hooks && { scalars: hooks }).coerce(request.variables)
+    : emptyArguments;
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
   if (variables !== EMPTY_VALUES) (request as PreparationObserver<Context>)[preparedVariables]?.(variables);
   const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
-  const cache = compiled;
-  const { fields, leaves } = cache;
+  let fields: CoercionCache['fields'] | undefined;
+  let leaves: CoercionCache['leaves'] | undefined;
+  let alternatives: CoercionCache['alternatives'];
   function coerceArguments(field: FieldPlan, values = variables) {
-    const prior = fields.get(field.node);
+    const primary = fields ??= new WeakMap();
+    const prior = primary.get(field.node);
     if (!prior) {
       const args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, hooks && { scalars: hooks });
-      fields.set(field.node, { definition: field.definition, plan: args });
+      primary.set(field.node, { definition: field.definition, plan: args });
       return args.coerce(values);
     }
     if (prior.definition === field.definition) return prior.plan.coerce(values);
 
-    const alternatives = cache.alternatives ??= new WeakMap();
-    let nodes = alternatives.get(field.definition);
-    if (!nodes) alternatives.set(field.definition, nodes = new WeakMap());
+    const secondary = alternatives ??= new WeakMap();
+    let nodes = secondary.get(field.definition);
+    if (!nodes) secondary.set(field.definition, nodes = new WeakMap());
     let args = nodes.get(field.node);
     if (!args) {
       args = compileArgumentCoercion(request.schema, field.definition.arguments, field.node.arguments, hooks && { scalars: hooks });
@@ -126,8 +118,9 @@ function prepareOperation<Context>(
       ? field => coerceArguments(field, scopedVariables(operation, field, variables))
       : coerceArguments,
     leaf(type, value) {
-      let leaf = leaves.get(type);
-      if (!leaf) leaves.set(type, leaf = compileLeafResultCoercion(type, { scalars }));
+      const plans = leaves ??= new WeakMap();
+      let leaf = plans.get(type);
+      if (!leaf) plans.set(type, leaf = compileLeafResultCoercion(type, { scalars }));
       const result = leaf.coerce(value);
       if (!result.ok) throw result.error;
       return result.value;
@@ -146,7 +139,6 @@ type PlainRootEntry = <Context>(
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ) => PromiseOrValue<GraphQLResult> | undefined;
 
-const plainRootEntries = new WeakMap<OperationPlan, PlainRootEntry | null>();
 const primitiveRootCoercers = new Map<string, (value: unknown) => unknown>([
   ['Boolean', builtinPropertyResultCoercers.canonicalBooleanResult],
   ['ID', builtinPropertyResultCoercers.canonicalIDResult],
@@ -163,7 +155,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
     leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return null;
   const { coordinate, responseKey } = field;
-  const coerce = compileLeafResultCoercion(leaf);
+  let coerce: LeafResultCoercionPlan | undefined;
   const builtin = leaf.kind === Kind.ScalarType ? primitiveRootCoercers.get(leaf.name) : undefined;
   const empty = { ok: true, value: EMPTY_VALUES } as const;
   const defaultCoercion: Coercion = {
@@ -171,7 +163,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
     arguments: () => empty,
     leaf(_type, value) {
       if (builtin) return builtin(value);
-      const result = coerce.coerce(value);
+      const result = (coerce ??= compileLeafResultCoercion(leaf)).coerce(value);
       if (!result.ok) throw result.error;
       return result.value;
     },
@@ -199,9 +191,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
 
 function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: OperationPlan): PlainRootEntry | null {
   if (!request.plainResolvers || request.signal?.aborted || operation.operation.operation !== 'query') return null;
-  let entry = plainRootEntries.get(operation);
-  if (entry === undefined) plainRootEntries.set(operation, entry = bindPlainRoot(operation));
-  return entry;
+  return bindPlainRoot(operation);
 }
 
 export function execute<Context>(

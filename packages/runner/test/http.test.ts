@@ -2,7 +2,7 @@
 import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test, vi } from 'vitest';
-import { createRunner, type ValidationCache } from '../src';
+import { createRunner } from '../src';
 
 const endpoint = 'https://example.test/graphql';
 const modern = 'application/graphql-response+json';
@@ -320,11 +320,10 @@ test('returns a non-GraphQL 500 when no well-formed response can be produced (HT
   expect(await response.text()).toBe('Unable to produce a GraphQL response.');
 });
 
-test('shares validation caches across runners without crossing validation profiles', async () => {
+test('scopes shared parse caches to their feature profiles', async () => {
   const augmented = withIncrementalDirectives(schema);
   const parseCache = new Map();
-  const validationCache: ValidationCache = new WeakMap();
-  const options = { schema, root: { greeting: 'Hi' }, parseCache, validationCache };
+  const options = { schema, root: { greeting: 'Hi' }, parseCache };
   const query = '{ greeting @stream }';
   const disabled = await createRunner(options)(post({ query }));
   expect(disabled.status).toBe(422);

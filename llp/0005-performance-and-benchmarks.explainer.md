@@ -10,9 +10,9 @@
 
 High performance is one of the two top goals and the second tie-breaker after
 correctness (LLP 0000). Performance comes from data structures and
-algorithms first: per-document precomputation, the schema pointer,
+algorithms first: request-local precomputation, the schema pointer,
 single-pass validation, breadth-first execution and allocation discipline.
-The executor is an interpreter. Ordinary caches use document identity.
+The executor is an interpreter. Bounded runner parse caches reuse exact query text.
 Trusted-document registration is opt-in (LLP 0015).
 
 ## graphql-query-rs principles, not graphql-js shapes
@@ -45,7 +45,7 @@ Apply the following boundaries when changing a hot path:
 | Errors under already-nulled positions | Never collected | LLP 0009 |
 | Field plans for abstract selections | Per resolved concrete type, on first use | LLP 0009 |
 | Schema validation | Cache default schema validation by schema identity | LLP 0007 |
-| Validation and planning | The runner caches validation by schema, document and mode. Execution owns the per-operation plan cache. | LLP 0008, LLP 0016 |
+| Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Execution prepares plans per request or delivery. | LLP 0008, LLP 0016 |
 | Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
 | Per-field instrumentation | Dropped; phase-level only | LLP 0016 |
 | Deprecated graphql-js positional APIs | Dropped | LLP 0011 |
@@ -61,7 +61,6 @@ From graphcache and graphql.web
 - explicit stacks and iterators instead of deep recursion where depth is
   input-controlled;
 - module-level cursor state only in synchronous, non-reentrant code (parser);
-- precompute per document and per schema once, cache in `WeakMap`s;
 - `Map`/`Set` keyed by strings for lookups; shared frozen empty constants;
 - synchronous fast paths when values are already settled (graphql-breadth-js
   `ExecutionPromise`).

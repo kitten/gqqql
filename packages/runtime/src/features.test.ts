@@ -118,10 +118,9 @@ describe('fragment argument profile', () => {
 
   test('keeps fragment syntax confined to its namespace in a shared host cache', async () => {
     const parseCache = new Map<string, Document>();
-    const validationCache = new WeakMap();
     const query = '{ ...F(n: 5) } fragment F($n: Int!) on Query { echo(n: $n) }';
-    const off = ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), resolvers, parseCache, validationCache });
-    const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache, validationCache });
+    const off = ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), resolvers, parseCache });
+    const on = fragmentRuntime.createRunner({ schema, resolvers, parseCache });
     expect(await (await on(post(query))).json()).toEqual({ data: { echo: 5 } });
     expect(parseCache.size).toBe(1);
     const [key, cached] = parseCache.entries().next().value!;

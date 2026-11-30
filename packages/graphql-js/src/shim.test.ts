@@ -625,7 +625,7 @@ test('checks scalar variables and literal arguments before resolver adaptation',
   expect(resolve).toHaveBeenCalledTimes(1);
 });
 
-test('preserves custom parseLiteral results and argument error paths', () => {
+test('coerces custom literals per request and preserves argument error paths', () => {
   const parseLiteral = vi.fn((node: { readonly kind: string; readonly value?: unknown }) => {
     if (node.kind !== Kind.STRING) throw new Error('Expected a string token');
     return node.value;
@@ -649,7 +649,7 @@ test('preserves custom parseLiteral results and argument error paths', () => {
     data: { alias: null },
     errors: [{ path: ['alias'], extensions: { inputPath: ['input'] } }],
   });
-  expect(parseLiteral).toHaveBeenCalledTimes(2);
+  expect(parseLiteral).toHaveBeenCalledTimes(3);
 });
 
 test('keeps retained lazy info in the subscription event that created it', async () => {

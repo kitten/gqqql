@@ -27,8 +27,8 @@ function request(parameters: { query: string } | { documentId: string }) {
 export function trustedDocumentCases() {
   const firstVerifiedResponse = () => createRunner(verified)(request({ documentId: digestId }));
   const variants = [
-    { name: 'ordinary warm caches', handle: createRunner(options), parameters: { query } },
-    { name: 'ordinary uncached', handle: createRunner({ ...options, parseCache: false, validationCache: false }), parameters: { query } },
+    { name: 'ordinary parse FIFO and standard stamp', handle: createRunner(options), parameters: { query } },
+    { name: 'ordinary uncached', handle: createRunner({ ...options, parseCache: false }), parameters: { query } },
     { name: 'registered identifier', handle: createRunner(trusted), parameters: { documentId } },
   ];
   return [{ workload: 'repeated trusted document', source: query, cases: [

@@ -96,7 +96,9 @@ values retain their identity.
 
 Bind installed hooks by concrete coordinate at execution entry. The default
 property route handles fields without an application hook. Editable
-documents are projected to an immutable native snapshot before reuse.
+documents are converted for each execution. Build document routing and resolver
+bindings for that execution or delivery. Schema-coordinate metadata and AST
+provenance retain their identity across calls.
 
 ### Lazy resolver info
 

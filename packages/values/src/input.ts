@@ -87,7 +87,6 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
 }
 
 function inputCompiler(schema: Schema, options: CoercionOptions) {
-  const types = new WeakMap<TypeRef, Coerce>();
   const objects = new Map<InputObject, {
     coerce: Coerce;
     fields: Map<string, Coerce>;
@@ -157,12 +156,6 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
   }
 
   function compileType(type: TypeRef): Coerce {
-    let result = types.get(type);
-    if (!result) types.set(type, result = buildType(type));
-    return result;
-  }
-
-  function buildType(type: TypeRef): Coerce {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
     let nonNull: Coerce;

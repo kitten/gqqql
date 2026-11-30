@@ -7,10 +7,8 @@
 
 ## Decisions (2026-11-27)
 
-Use a host-supplied identifier for allowlisted exact query text. Ordinary
-Fetch requests cache parses by exact source and effective profile,
-and validation by schema, parsed document, and mode. The
-executor caches plans by schema, document, and operation identity.
+Use a host-supplied identifier for allowlisted exact query text. Ordinary parsing and validation stamps follow LLP 0016. Execution builds a
+plan for each request or delivery.
 
 ## Runner admission policy
 
@@ -22,8 +20,11 @@ query text and unknown IDs. Text remains required for ordinary runners.
 The runner snapshots registrations at construction. Register
 nonempty string IDs mapped to documents with at least one operation. It
 validates each document against the profiles and policy its operations
-require and primes each operation plan. Create a fresh runner with the registrations
-after replacing the schema.
+require and checks that each operation can be planned before admitting its
+source text. Registered ASTs and plans are released after admission. The
+runner can parse admitted source through its own bounded FIFO. A caller
+parse cache cannot supply the AST for an admitted source. Create a fresh
+runner with the registrations after replacing the schema.
 
 IDs are case sensitive. A `sha256:` identifier must contain the lower-case
 hexadecimal SHA-256 of the exact UTF-8 source. Fetch, Node, and decoded calls await all

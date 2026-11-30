@@ -153,7 +153,7 @@ host, or the shim's compatibility surface. Evidence:
 | `onSchemaChange`, `useSchema` | `@gqqql/schema` (immutable) | Resolver wrapping only through the shim's graphql-js objects; no `execute` middleware |
 | `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/runner/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
 | `@envelop/instrumentation` | Runner phase callbacks; hosts wrap phase calls | Phase level only, no per-field hook |
-| `parser-cache`, `validation-cache` | Runner caches; `plan()` is cacheable | In the runner, not a package |
+| Parser reuse | Runner parse FIFO with validation stamps | Execution plans live for one execution or delivery |
 | `usePersistedOperations`, `useAPQ` | Fetch runner trusted-document registry (LLP 0015) | Host IDs identify pre-registered exact query text |
 | `@envelop/testing` | None; private test helpers only | No public testing package |
 
@@ -204,8 +204,8 @@ Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
   to the parser, which keeps its offset in its own state and records it on a
   syntax error; line and column are computed from the source only when that
   error is reported. Native nodes carry no lexer or source objects.
-- Keep operation plans and document feature requirements in identity caches
-  beside the AST. Rule context builds its own indexes for validation.
+- Keep operation plans and validation-rule indices within their execution
+  and validation lifetimes.
 
 Tie-breaker: performance. The shim offers lazy look-alike views of the AST
 only where a consumer reads documents, and a full `DocumentNode` converter as

@@ -73,7 +73,6 @@ interface Work {
 }
 
 const end = { done: true, value: undefined } as const;
-const directivePlans = new WeakMap<OperationPlan, WeakMap<Directive, ArgumentCoercionPlan>>();
 
 function byPath(prefix: ResponsePath, path: ResponsePath): boolean {
   return prefix.length <= path.length && prefix.every((key, index) => path[index] === key);
@@ -83,6 +82,7 @@ export class IncrementalDelivery<Context> {
   private readonly controller = new AbortController();
   private readonly work = new Map<string, Work>();
   private readonly sources = new Set<ListCursor>();
+  private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
   private announcementsPending = false;
@@ -131,8 +131,7 @@ export class IncrementalDelivery<Context> {
   streamOptions(field: FieldPlan): { initialCount: number; label?: string } | undefined {
     const directive = field.node.directives.find(value => value.name === 'stream');
     if (!directive) return undefined;
-    let plans = directivePlans.get(this.plan);
-    if (!plans) directivePlans.set(this.plan, plans = new WeakMap());
+    const plans = this.directivePlans ??= new WeakMap();
     let plan = plans.get(directive);
     if (!plan) {
       const definition = this.plan.schema.directives.get('stream')!;

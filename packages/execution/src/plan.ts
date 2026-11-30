@@ -86,8 +86,6 @@ export interface OperationPlan {
   readonly bindings?: FragmentBindings;
 }
 
-const plans = new WeakMap<Schema, WeakMap<ValidationDocument, WeakMap<Operation, OperationPlan>>>();
-
 function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionScope {
   for (const set of sets) {
     let next = index.rest.get(set);
@@ -102,13 +100,6 @@ export function plan(schema: Schema, document: ValidationDocument, operationName
 }
 
 export function planOperation(schema: Schema, document: ValidationDocument, operation: Operation): OperationPlan {
-  let documents = plans.get(schema);
-  if (!documents) plans.set(schema, documents = new WeakMap());
-  let operations = documents.get(document);
-  if (!operations) documents.set(document, operations = new WeakMap());
-  const existing = operations.get(operation);
-  if (existing) return existing;
-
   const profile = schemaProfile(schema);
   const hasFragmentArguments = requiresFragmentArguments(document);
   if (hasFragmentArguments && profile?.fragmentArguments !== true) {
@@ -121,9 +112,7 @@ export function planOperation(schema: Schema, document: ValidationDocument, oper
     if (definition.kind === Kind.Fragment && !fragments.has(definition.name)) fragments.set(definition.name, definition);
   }
   const scopes = { rest: new WeakMap<SelectionSet, ScopeIndex>() };
-  const result: OperationPlan = { schema, document, operation, rootType: root, root: scopeFor(scopes, [operation.selectionSet]), fragments, scopes, hasFragmentArguments };
-  operations.set(operation, result);
-  return result;
+  return { schema, document, operation, rootType: root, root: scopeFor(scopes, [operation.selectionSet]), fragments, scopes, hasFragmentArguments };
 }
 
 function fieldPlan(operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField): FieldPlan {
@@ -266,20 +255,9 @@ function mergeGroups(
   });
 }
 
-const rootSchedules = new WeakMap<OperationPlan, FieldPlan | null>();
-const wideRootSchedules = new WeakMap<OperationPlan, readonly FieldPlan[] | null>();
-const seenWideRoots = new WeakSet<OperationPlan>();
-
 export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
   const set = operation.operation.selectionSet;
   if (set.selections.length < 16 || operation.bindings) return undefined;
-  const cached = wideRootSchedules.get(operation);
-  if (cached !== undefined) return cached ?? undefined;
-  if (!seenWideRoots.has(operation)) {
-    seenWideRoots.add(operation);
-    return undefined;
-  }
-  wideRootSchedules.set(operation, null);
   const keys = new Set<string>();
   const fields: FieldPlan[] = [];
   for (const item of selections(operation, operation.root, operation.rootType, set)) {
@@ -288,14 +266,11 @@ export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[]
     fields.push(item.field);
   }
   if (fields.length !== set.selections.length) return undefined;
-  wideRootSchedules.set(operation, fields);
   return fields;
 }
 
 export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
   if (operation.bindings) return undefined;
-  const cached = rootSchedules.get(operation);
-  if (cached !== undefined) return cached ?? undefined;
   const set = operation.operation.selectionSet;
   const node = set.selections[0];
   let field: FieldPlan | null = null;
@@ -303,7 +278,6 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
     const selected = selections(operation, operation.root, operation.rootType, set)[0];
     if ('field' in selected) field = selected.field;
   }
-  rootSchedules.set(operation, field);
   return field ?? undefined;
 }
 
@@ -330,13 +304,9 @@ export function collectFields(
   return mergeGroups(operation, collect(operation, scope, type, variables, requireKnownFields));
 }
 
-const inlineOverlaps = new WeakMap<SelectionScope, WeakMap<ObjectType, IncrementalSelection>>();
-
 export function collectIncrementalFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
 ): IncrementalSelection {
-  const inline = inlineOverlaps.get(scope)?.get(type);
-  if (inline) return inline;
   const deferred: DeferredSelection[] = [];
   const groups = collect(operation, scope, type, variables, false, deferred);
   if (deferred.length === 0) return { fields: mergeGroups(operation, groups, true), deferred };
@@ -347,13 +317,7 @@ export function collectIncrementalFields(
     if (!group.size) continue;
     for (const key of group.keys()) {
       if (keys ? keys.has(key) : groups.has(key)) {
-        const selection = { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
-        if (!operation.bindings && operation.operation.variables.length === 0) {
-          let types = inlineOverlaps.get(scope);
-          if (!types) inlineOverlaps.set(scope, types = new WeakMap());
-          types.set(type, selection);
-        }
-        return selection;
+        return { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
       }
       keys?.add(key);
     }

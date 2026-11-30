@@ -1,5 +1,5 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { Kind, type Field as NativeField, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Field as NativeField, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
 import {
   fieldFailure, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
@@ -13,7 +13,7 @@ import {
   getOperationAST, type DocumentNode, type NativeDocument,
   type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode, type VariableDefinitionNode,
 } from './language/index';
-import { executionDocument, nativeDocumentView, viewNativeNode } from './language/conversion';
+import { nativeDocumentView, snapshotExecutableDocument, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
   getNamedType, type GraphQLAbstractType, type GraphQLArgument, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
@@ -213,20 +213,12 @@ interface OperationRouting {
   readonly paths?: PathRecipe;
   readonly fields: readonly FieldRouting[];
   readonly scalarRoot?: ScalarRoot;
-  bindings?: ResolverBindings;
 }
 
 interface ScalarRoot {
   readonly route: FieldRouting;
   readonly node: NativeField;
-  readonly operation: OperationDefinitionNode;
-  publicNode?: FieldNode;
-  binding?: {
-    readonly definition: GraphQLField;
-    readonly hook: GraphQLFieldResolver<unknown, unknown>;
-    plainResolvers?: Record<string, PlainFieldResolver<ExecutionAdapter>>;
-    resolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
-  };
+  readonly operation: NativeOperation;
 }
 
 interface BoundField {
@@ -238,9 +230,6 @@ interface BoundField {
 }
 
 interface ResolverBindings {
-  readonly fields: readonly BoundField[];
-  readonly subscriptionType: GraphQLObjectType | undefined;
-  readonly concrete: boolean;
   readonly resolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
   readonly subscribeResolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
 }
@@ -248,8 +237,6 @@ interface ResolverBindings {
 interface SchemaRouting {
   readonly abstract: readonly string[];
   readonly fields: Record<string, FieldRouting | undefined>;
-  readonly documents: WeakMap<NativeDocument, OperationRouting>;
-  stagedDocuments?: WeakMap<NativeDocument, OperationRouting>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
@@ -262,7 +249,7 @@ function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
     for (const type of native.types.values()) {
       if (type.kind === Kind.InterfaceType || type.kind === Kind.UnionType) abstract.push(type.name);
     }
-    result = { abstract, fields: Object.create(null), documents: new WeakMap() };
+    result = { abstract, fields: Object.create(null) };
     routingBySchema.set(schema, result);
   }
   return result;
@@ -287,12 +274,26 @@ function fieldRouting(schema: GraphQLSchema, routes: SchemaRouting, coordinate: 
 }
 
 function operationRouting(
-  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean,
-  staged: boolean,
+  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean, staged: boolean,
 ): OperationRouting {
-  const cache = staged ? routes.stagedDocuments ??= new WeakMap() : routes.documents;
-  const existing = cache?.get(document);
-  if (existing) return existing;
+
+  const operation = document.definitions[0];
+  const single = document.definitions.length === 1 && operation?.kind === Kind.Operation && operation.directives.length === 0;
+  if (!staged && owned && single && operation.operation === 'query' && operation.variables.length === 0) {
+    const selections = operation.selectionSet.selections;
+    const node = selections[0];
+    const root = rootType(native, 'query');
+    if (root && selections.length === 1 && node.kind === Kind.Field && node.arguments.length === 0 &&
+        node.directives.length === 0 && node.selectionSet === null) {
+      const field = root.fieldMap.get(node.name);
+      const type = field?.type.kind === Kind.NonNullType ? field.type.type : field?.type;
+      if (field?.arguments.length === 0 && type?.kind === Kind.NamedType &&
+          native.types.get(type.name)?.kind === Kind.ScalarType) {
+        const route = fieldRouting(schema, routes, root.name + '.' + node.name);
+        return { fields: [route], scalarRoot: { route, node, operation } };
+      }
+    }
+  }
 
   const byCoordinate = new Map<string, FieldRouting>();
   function add(parent: NativeObject, name: string) {
@@ -323,27 +324,8 @@ function operationRouting(
     return paths;
   }
 
-  const operation = document.definitions[0];
-  let paths: OperationRouting['paths'];
-  let scalarRoot: ScalarRoot | undefined;
-  if (document.definitions.length === 1 && operation?.kind === Kind.Operation && operation.directives.length === 0) {
-    const root = rootType(native, operation.operation);
-    if (root) {
-      paths = concretePaths(root, operation.selectionSet);
-      const selections = operation.selectionSet.selections;
-      const node = selections[0];
-      if (!staged && owned && paths && operation.operation === 'query' && operation.variables.length === 0 &&
-          selections.length === 1 && node.kind === Kind.Field && node.arguments.length === 0) {
-        const field = root.fieldMap.get(node.name);
-        const type = field?.type.kind === Kind.NonNullType ? field.type.type : field?.type;
-        if (field?.arguments.length === 0 && type?.kind === Kind.NamedType &&
-            native.types.get(type.name)?.kind === Kind.ScalarType) {
-          const route = byCoordinate.get(root.name + '.' + node.name);
-          if (route) scalarRoot = { route, node, operation: viewNativeNode(operation) as OperationDefinitionNode };
-        }
-      }
-    }
-  }
+  const root = single ? rootType(native, operation.operation) : undefined;
+  const paths = single && root ? concretePaths(root, operation.selectionSet) : undefined;
   if (!paths) {
     byCoordinate.clear();
     const names = new Set<string>();
@@ -363,9 +345,7 @@ function operationRouting(
       for (const name of names) if (type.fieldMap.has(name)) add(type, name);
     }
   }
-  const routing = { paths, fields: [...byCoordinate.values()], scalarRoot };
-  cache?.set(document, routing);
-  return routing;
+  return { paths, fields: [...byCoordinate.values()] };
 }
 
 function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver'], signalled: boolean) {
@@ -373,46 +353,21 @@ function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver
   const definition = route.fields[route.name];
   const hook = definition.resolve ?? fallback;
   if (!hook) return;
-  let binding = root.binding;
-  if (binding?.definition !== definition || binding.hook !== hook) {
-    binding = { definition, hook };
-    if (!fallback) root.binding = binding;
-  }
   if (signalled) {
-    if (!binding.resolvers) {
-      const table: Record<string, FieldResolver<ExecutionAdapter>> = Object.create(null);
-      table[route.coordinate] = (source, _args, adapter, field) =>
-        adapter.resolveScalarRoot(source, root, definition, hook, field);
-      binding.resolvers = table;
-    }
-  } else if (!binding.plainResolvers) {
-    const table: Record<string, PlainFieldResolver<ExecutionAdapter>> = Object.create(null);
-    table[route.coordinate] = (source, _args, adapter) => adapter.resolveScalarRoot(source, root, definition, hook);
-    binding.plainResolvers = table;
+    const resolvers: Record<string, FieldResolver<ExecutionAdapter>> = Object.create(null);
+    resolvers[route.coordinate] = (source, _args, adapter, field) =>
+      adapter.resolveScalarRoot(source, root, definition, hook, field);
+    return { resolvers };
   }
-  return binding;
+  const plainResolvers: Record<string, PlainFieldResolver<ExecutionAdapter>> = Object.create(null);
+  plainResolvers[route.coordinate] = (source, _args, adapter) => adapter.resolveScalarRoot(source, root, definition, hook);
+  return { plainResolvers };
 }
 
 function bindResolvers(
   plan: OperationRouting, concrete: boolean, subscriptionType: GraphQLObjectType | undefined,
   fallback: ExecutionArgs['fieldResolver'], subscribeFallback: ExecutionArgs['subscribeFieldResolver'],
 ): ResolverBindings {
-  const cacheable = !fallback && !subscribeFallback;
-  const prior = cacheable ? plan.bindings : undefined;
-  if (prior?.concrete === concrete && prior.subscriptionType === subscriptionType) {
-    let same = true;
-    for (const { route, definition, hook, subscribe, check } of prior.fields) {
-      const current = route.fields[route.name];
-      if (current !== definition || current.resolve !== hook || route.object?.isTypeOf !== check ||
-        (route.parent === subscriptionType && current.subscribe !== subscribe)) {
-        same = false;
-        break;
-      }
-    }
-    if (same) return prior;
-  }
-
-  const fields: BoundField[] = [];
   let resolvers: ResolverBindings['resolvers'];
   let subscribeResolvers: ResolverBindings['subscribeResolvers'];
   for (const route of plan.fields) {
@@ -422,7 +377,6 @@ function bindResolvers(
       route, definition, hook: definition.resolve ?? fallback, check: route.object?.isTypeOf,
       subscribe: isSource ? definition.subscribe ?? subscribeFallback : undefined,
     };
-    fields.push(binding);
     if (binding.hook || binding.check || route.enumOutput || route.composite && !concrete) {
       const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
         resolve.resolve(source, args, field, binding);
@@ -434,9 +388,7 @@ function bindResolvers(
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }
   }
-  const result = { fields, subscriptionType, concrete, resolvers, subscribeResolvers };
-  if (cacheable) plan.bindings = result;
-  return result;
+  return { resolvers, subscribeResolvers };
 }
 
 function adaptMethod(
@@ -469,7 +421,7 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   get fieldNodes() {
     const source = this.#source;
     return this.#nodes ??= 'path' in source ? publicFieldNodes(source)
-      : [source.publicNode ??= viewNativeNode(source.node) as FieldNode];
+      : [viewNativeNode(source.node) as FieldNode];
   }
   get returnType() { return this.#type; }
   get parentType() { return this.#parent; }
@@ -484,7 +436,7 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   get schema() { return this.#adapter.schema; }
   get fragments() { return this.#adapter.readFragments(); }
   get rootValue() { return this.#adapter.rootValue; }
-  get operation() { return 'path' in this.#source ? this.#adapter.readOperation() : this.#source.operation; }
+  get operation() { return 'path' in this.#source ? this.#adapter.readOperation() : viewNativeNode(this.#source.operation) as OperationDefinitionNode; }
   get variableValues() {
     const values = 'path' in this.#source ? this.#source.variables : emptyCoercedValues;
     return this.#adapter.variableInfo(this.operation, values);
@@ -742,7 +694,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const { schema, document, contextValue, rootValue, variableValues } = args;
   const abortSignal = args.abortSignal ?? undefined;
   const owned = nativeDocumentView(document);
-  const nativeDocument = owned ?? executionDocument(document);
+  const nativeDocument = owned ?? snapshotExecutableDocument(document);
   const native = toNativeSchema(schema);
   const nativeSchema = compatibilitySchema(native, nativeDocument, mode === 'incremental');
   const routes = routing(schema, native);

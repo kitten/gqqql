@@ -5,7 +5,6 @@ import { parseDocument, parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
 import { collectFields, collectIncrementalFields } from './plan';
-import { fieldCollectorFor } from './breadth-schedule';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { items: [Item], item: Item }
@@ -21,7 +20,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-it('reuses plans while collecting conditional fields with request variables', () => {
+it('builds independent plans and collects conditional fields with request variables', () => {
   const document = parse(`
     query Read($show: Boolean!) { items { id ...Labels @include(if: $show) } }
     fragment Labels on Item { label }
@@ -29,7 +28,7 @@ it('reuses plans while collecting conditional fields with request variables', ()
   const field = vi.fn((parent: unknown, args: Readonly<Record<string, unknown>>) =>
     `${args.prefix}${(parent as { id: number }).id}`);
   const request = { schema, document, root: { items: [{ id: 1 }, { id: 2 }] }, resolvers: { 'Item.label': field } };
-  expect(plan(schema, document)).toBe(plan(schema, document, 'Read'));
+  expect(plan(schema, document)).not.toBe(plan(schema, document, 'Read'));
   expect(execute({ ...request, variables: { show: false } })).toEqual({ data: { items: [{ id: '1' }, { id: '2' }] } });
   expect(field).not.toHaveBeenCalled();
   expect(execute({ ...request, variables: { show: true } })).toEqual({
@@ -39,7 +38,7 @@ it('reuses plans while collecting conditional fields with request variables', ()
   expect(field).toHaveBeenCalledTimes(2);
 });
 
-it('reuses ordered breadth groups across requests with merged fragments, live arguments and errors', async () => {
+it('collects ordered breadth groups per request with merged fragments, live arguments and errors', async () => {
   const document = parse(`
     query Read($prefix: String) {
       item {
@@ -60,11 +59,7 @@ it('reuses ordered breadth groups across requests with merged fragments, live ar
   const scope = item.children!;
   const type = item.namedReturnType;
   if (type?.kind !== Kind.ObjectType) throw Error('Expected an object type');
-  const cold = fieldCollectorFor(operation)(operation, scope, type, {});
-  const collectOnReuse = fieldCollectorFor(operation);
-  const scheduled = collectOnReuse(operation, scope, type, {});
-  expect(scheduled).not.toBe(cold);
-  expect(collectOnReuse(operation, scope, type, {})).toBe(scheduled);
+  const scheduled = collectFields(operation, scope, type, {});
   expect(scheduled.map(field => field.responseKey)).toEqual(['first', 'branch', 'middle', 'last']);
   expect(scheduled[1].mergedNodes).toHaveLength(2);
   const staged = collectIncrementalFields(operation, scope, type, {});

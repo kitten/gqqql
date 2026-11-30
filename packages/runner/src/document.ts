@@ -1,0 +1,42 @@
+// @ref LLP 0016#decisions
+import { EMPTY, type Document } from '@gqqql/ast';
+import type { ErrorRecord } from '@gqqql/errors';
+import type { Schema } from '@gqqql/schema';
+import { validate } from '@gqqql/validation';
+
+function freezeTree(value: unknown): void {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;
+  for (const child of Object.values(value)) freezeTree(child);
+  Object.freeze(value);
+}
+
+const parsedByRunner = {};
+export let validateStandard: (schema: Schema, document: Document) => readonly ErrorRecord[];
+
+class CachedDocument implements Document {
+  readonly kind: Document['kind'];
+  readonly definitions: Document['definitions'];
+  #validatedSchema?: WeakRef<Schema>;
+
+  constructor(document: Document, origin: object) {
+    if (origin !== parsedByRunner) throw new TypeError('Expected a runner-owned document.');
+    freezeTree(document.definitions);
+    this.kind = document.kind;
+    this.definitions = document.definitions;
+    Object.freeze(this);
+  }
+
+  static {
+    validateStandard = (schema, document) => {
+      if (!(#validatedSchema in document)) return validate(schema, document);
+      if (document.#validatedSchema?.deref() === schema) return EMPTY;
+      const issues = validate(schema, document);
+      if (!issues.length) document.#validatedSchema = new WeakRef(schema);
+      return issues;
+    };
+  }
+}
+
+export function cacheableDocument(document: Document): Document {
+  return new CachedDocument(document, parsedByRunner);
+}

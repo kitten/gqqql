@@ -46,49 +46,22 @@ export function stripIgnoredCharacters(source: string | Source): string {
   return compact;
 }
 
-interface OperationIndex {
-  readonly only: OperationDefinitionNode | null;
-  readonly name: string | null;
-  readonly named?: ReadonlyMap<string, NativeOperation>;
-}
-
-const operationIndexes = new WeakMap<DocumentNode, OperationIndex>();
-
-function indexOperations(document: DocumentNode): OperationIndex | undefined {
-  const native = nativeDocumentView(document);
-  if (!native) return undefined;
-  let first: NativeOperation | undefined;
-  let named: Map<string, NativeOperation> | undefined;
-  for (const definition of native.definitions) {
-    if (definition.kind !== NativeKind.Operation) continue;
-    if (!first) {
-      first = definition;
-      continue;
-    }
-    if (!named) {
-      named = new Map();
-      if (first.name !== null) named.set(first.name, first);
-    }
-    if (definition.name !== null && !named.has(definition.name)) named.set(definition.name, definition);
-  }
-  const index = {
-    only: first && !named ? viewNativeNode(first) as OperationDefinitionNode : null,
-    name: first?.name ?? null,
-    named,
-  };
-  operationIndexes.set(document, index);
-  return index;
-}
-
 export function getOperationAST(
   document: DocumentNode, operationName?: string | null,
 ): OperationDefinitionNode | null {
-  const index = operationIndexes.get(document) ?? indexOperations(document);
-  if (index) {
-    if (operationName == null) return index.only;
-    if (!index.named) return index.name === operationName ? index.only : null;
-    const operation = index.named.get(operationName);
-    return operation ? viewNativeNode(operation) as OperationDefinitionNode : null;
+  const native = nativeDocumentView(document);
+  if (native) {
+    let selected: NativeOperation | undefined;
+    for (const definition of native.definitions) {
+      if (definition.kind !== NativeKind.Operation) continue;
+      if (operationName != null) {
+        if (definition.name === operationName) return viewNativeNode(definition) as OperationDefinitionNode;
+      } else {
+        if (selected) return null;
+        selected = definition;
+      }
+    }
+    return selected ? viewNativeNode(selected) as OperationDefinitionNode : null;
   }
   let operation: OperationDefinitionNode | null = null;
   for (const definition of document.definitions) {

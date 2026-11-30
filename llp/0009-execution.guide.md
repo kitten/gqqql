@@ -15,19 +15,15 @@ delivery uses LLP 0010. The response encoders belong to LLP 0016.
 
 ## Field plans
 
-Plan by schema, document and operation identity. Compile fields lazily per
-concrete type. Fields hold their response key, definition, child scope and
-nullability. Collection evaluates directives and merges in first-seen
-response order. The first collection for an unbound plan uses the general collector. Later
-collections can retain a fixed field list for each scope and concrete type
-once the selections have no variable-dependent inclusion. Ordinary query
-engines using that collector probe the fixed schedule before consulting the
-request-local field map. A miss falls back to ordinary collection and
-caching. Fragment bindings and staged collection stay on their scoped paths.
+Build one operation plan for each execution or delivery. Compile fields lazily
+per concrete type and selection scope. Fields hold the response key,
+definition, child scope and nullability. Collection evaluates directives and
+merges in first-seen response order. Reuse collected fields within the
+execution and across events of the same subscription. A later execution
+builds its own plan, even when it receives the same parsed document.
 
-Compile input coercion per operation and scalar registry. Coerce variables
-per request. Cache argument coercion plans by field definition and node,
-with request-local argument results where a dispatch can be repeated.
+Compile variables for the current operation and scalar registry. Reuse
+argument and leaf coercion programs only within that execution or delivery.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the frozen empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`

@@ -27,12 +27,7 @@ function nativeCacheProof(stats) {
   };
   const parseCache = new Map();
   parseCache.get = read(Map.prototype.get, 'parse');
-  const validationCache = new WeakMap();
-  validationCache.set = function (schema, documents) {
-    documents.get = read(WeakMap.prototype.get, 'validation');
-    return WeakMap.prototype.set.call(this, schema, documents);
-  };
-  return { parseCache, validationCache };
+  return { parseCache };
 }
 
 function mercuriusCacheProof(require, stats) {
@@ -84,7 +79,7 @@ async function prepare(mode, fixture, stats, audit) {
         Object.keys(fixture.resolvers).length ? fixture.resolvers : undefined,
       scalars: fixture.scalarOutputs && new Map(Object.entries(fixture.scalarOutputs)
         .map(([name, coerceResult]) => [name, { coerceResult }])),
-      ...(mode === 'native-uncached' ? { parseCache: false, validationCache: false }
+      ...(mode === 'native-uncached' ? { parseCache: false }
         : audit ? nativeCacheProof(stats) : {}),
     }));
     server.removeContentTypeParser('application/json');
@@ -125,7 +120,7 @@ async function prepare(mode, fixture, stats, audit) {
 
 async function serve(mode, fixture, audit) {
   const stats = { compiled: 0, ...(native(mode)
-    ? { parse: cacheTotals(), validation: cacheTotals() }
+    ? { parse: cacheTotals() }
     : { documents: cacheTotals() }) };
   let server;
   try {
@@ -232,10 +227,8 @@ async function measure(mode, fixture, temperature, checkOnly) {
       if (native(mode)) {
         if (mode !== 'native-uncached') {
           assert.deepEqual(preflight.parse, expectedCache);
-          assert.deepEqual(preflight.validation, expectedCache);
         } else {
           assert.deepEqual(preflight.parse, cacheTotals());
-          assert.deepEqual(preflight.validation, cacheTotals());
         }
       } else {
         assert.deepEqual(preflight.documents, expectedCache);

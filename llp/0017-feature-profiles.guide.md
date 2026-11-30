@@ -34,9 +34,9 @@ and the built-in directive from the disabled introspection schema.
 
 | Boundary | Binding |
 |---|---|
-| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Cache document feature requirements by identity on first use by validation, planning or delivery selection. |
+| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Scan the document for feature requirements at validation, planning or delivery selection. |
 | Schema build and extension | Select built-in directives and introspection types once. Resolve OneOf markings into type metadata through the schema builder. Preserve the profile across extension. |
-| Validation, coercion and planning | Choose rule schedules and compile coercion and execution plans at the document or schema boundary. Existing plan and cache identity must distinguish incompatible profiles, including host caches and trusted-document registration. [LLP 0016](0016-runner.guide.md#shape) defines the profile-scoped parse-cache keys. |
+| Validation, coercion and planning | Select rules from the bound schema and compile execution and coercion plans per request or delivery. The schema identity protects standard validation stamps across profiles. [LLP 0016](0016-runner.guide.md#shape) defines the profile-scoped parse-cache keys. |
 | Execution and transports | Use the prepared operation and the selected ordinary or incremental entry. Preserve resolver signatures. HTTP negotiation still selects encodings and inline delivery on an enabled endpoint. It cannot override the endpoint profile. |
 | graphql-js shim | Translate compatibility inputs, such as `fragmentArguments` and explicit incremental execution, at unbound GraphQL.js-compatible entry points. A profile-bound shim respects its host's policy and cannot use those inputs to enable a disabled feature. Preserve public AST, schema and error shapes required by LLP 0011. |
 

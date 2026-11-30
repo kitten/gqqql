@@ -123,7 +123,7 @@ const hook = mode === 'raw' ? undefined : registerHooks({
     let source = loaded.source?.toString() ?? readFileSync(new URL(url), 'utf8');
     if (shimChunk) {
       functions = [...functions ?? []];
-      for (const name of ['viewNativeDocument', 'viewNativeNode', 'nativeDocumentView', 'toNativeDocument', 'executionDocument']) {
+      for (const name of ['viewNativeDocument', 'viewNativeNode', 'nativeDocumentView', 'snapshotExecutableDocument']) {
         if (source.includes('function ' + name + '(')) functions.push([name, 'ast']);
       }
       for (const name of ['fromErrorRecord', 'fromResponseError']) {

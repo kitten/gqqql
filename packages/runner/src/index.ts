@@ -6,6 +6,7 @@ import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrem
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { validate, type ValidationRule } from '@gqqql/validation';
+import { cacheableDocument, validateStandard } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
@@ -18,10 +19,6 @@ import { attachTransport, type Reply, type RunnerRequest } from './transport';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
-
-export type ValidationCache = WeakMap<Schema, WeakMap<Document, ValidationProfiles>>;
-
-type ValidationProfiles = Partial<Record<'standard' | 'incremental', readonly ErrorRecord[]>>;
 
 type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution';
 
@@ -41,7 +38,6 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
   readonly context?: (request: Request) => PromiseOrValue<Context>;
   readonly trustedDocuments?: ReadonlyMap<string, string>;
   readonly parseCache?: Map<string, Document> | false;
-  readonly validationCache?: ValidationCache | false;
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
   readonly validationRules?: readonly ValidationRule[];
   readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context>) => GraphQLResult;
@@ -105,7 +101,6 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const ownParseCache = configuredParseCache === undefined;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
-  const validationCache = options.validationCache ?? new WeakMap<Schema, WeakMap<Document, ValidationProfiles>>();
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
 
   function measured<T>(phase: RunnerPhase, call: () => T): T {
@@ -119,7 +114,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function cacheDocument(source: string, key: string, cache: Map<string, Document>): Document {
-    const document = parseQuery(source);
+    const document = cacheableDocument(parseQuery(source));
     if (ownParseCache && cache.size >= 256) cache.delete(cache.keys().next().value!);
     cache.set(key, document);
     return document;
@@ -133,29 +128,16 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   const readDocument = onPhase ? (source: string) => measured('parse', () => parseDocument(source)) : parseDocument;
 
-  function validateDocument(document: Document, activeSchema: Schema, incremental: boolean): readonly ErrorRecord[] {
-    if (!validationCache) return validate(activeSchema, document);
-    let documents = validationCache.get(activeSchema);
-    if (!documents) validationCache.set(activeSchema, documents = new WeakMap());
-    const profiles = documents.get(document);
-    const profile = incremental ? 'incremental' : 'standard';
-    const result = profiles?.[profile];
-    if (result) return result;
-    const issues = validate(activeSchema, document);
-    documents.set(document, { ...profiles, [profile]: issues });
-    return issues;
-  }
-
+  const validateDocument = extraRules
+    ? (activeSchema: Schema, document: Document) => {
+      const issues = validate(activeSchema, document);
+      if (issues.length) return issues;
+      return validate(activeSchema, document, extraRules);
+    }
+    : validateStandard;
   const checkDocument = onPhase
-    ? (schema: Schema, document: Document, incremental: boolean) =>
-      measured('validate', () => checkRules(schema, document, incremental))
-    : checkRules;
-
-  function checkRules(schema: Schema, document: Document, incremental: boolean) {
-    if (!extraRules) return validateDocument(document, schema, incremental);
-    const issues = validate(schema, document);
-    return issues.length ? issues : validate(schema, document, extraRules);
-  }
+    ? (schema: Schema, document: Document) => measured('validate', () => validateDocument(schema, document))
+    : validateDocument;
 
   async function formatHTTP<Output>(
     request: RunnerRequest, fetchRequest: (() => Promise<Request>) | undefined, reply: Reply<Output>,
@@ -176,9 +158,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function registeredDocument(id: string): Document {
-    const document = trusted!.documents.get(id);
-    if (!document) throw new HTTPRequestError(422, 'Unknown documentId.');
-    return document;
+    const source = trusted!.sources.get(id);
+    if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
+    return configuredParseCache
+      ? measured('parse', () => parseQuery(source))
+      : readDocument(source);
   }
 
   function executionRequest(
@@ -223,7 +207,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const activeSchema = incremental ? active : schema;
       phase = 'validation';
-      const issues = trusted ? undefined : checkDocument(activeSchema, document, incremental);
+      const issues = trusted ? undefined : checkDocument(activeSchema, document);
       if (issues?.length) return { phase, operation, result: { errors: issues.map(formatError) } };
       phase = 'input';
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
@@ -302,7 +286,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const useIncremental = incremental && !subscription;
       const activeSchema = useIncremental ? active : schema;
       phase = 'validation';
-      const issues = trusted ? undefined : checkDocument(activeSchema, document, useIncremental);
+      const issues = trusted ? undefined : checkDocument(activeSchema, document);
       const events = (source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) => measured('serialise', () =>
         reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format), signal));
       if (issues?.length) {

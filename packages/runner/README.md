@@ -39,8 +39,9 @@ The handler takes execution options such as `root`, `resolvers`,
 `batchResolvers`, `abstractResolvers`, `subscribeResolvers` and `scalars`.
 The `context(request)` factory runs for requests that reach execution or
 need a GraphQL error formatted.
-Supply custom `parseCache` or `validationCache` maps, or pass `false` for
-either. Use `onPhase(phase, durationMs)` for parse, validation, planning,
+Use the default parse cache, supply a `parseCache` map, or set it to
+`false`. Runner-owned cached documents can carry a successful standard
+validation stamp. Use `onPhase(phase, durationMs)` for parse, validation, planning,
 execution and serialization timings. For streaming responses the execution
 and serialization measurements cover setup and the initial incremental
 result, while later payloads follow consumer demand.
@@ -74,7 +75,7 @@ Pass `trustedDocuments` as a map from host-supplied IDs to GraphQL source to
 enable the allowlist. Send `documentId` instead of `query` on GET, POST,
 or in the decoded operation.
 An opted-in handler rejects query text and unknown IDs. It validates and
-plans the snapshot before serving, including exact UTF-8 digest verification
+checks the registered source before serving, including exact UTF-8 digest verification
 for `sha256:` IDs. Create a new handler when replacing the schema or registry.
 See [LLP 0015](../../llp/0015-trusted-documents.guide.md).
 

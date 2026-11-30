@@ -6,10 +6,9 @@ import { introspectSchema, introspectType, type InputType, type IntrospectionObj
 import {
   builtinPropertyResultCoercers, EMPTY_VALUES, type CoercionResult,
 } from '@gqqql/values';
-import { collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
-import { collectFixedFields, fieldCollectorFor, fixedFieldsFor } from './breadth-schedule';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
   type Arguments, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
@@ -209,7 +208,6 @@ export class Engine<Context> {
   private queue: Map<number, Wave> | undefined;
   private lastEnqueued: Work | undefined;
   private fields: CollectedFields = new Map();
-  private fieldCollector: ReturnType<typeof fieldCollectorFor> | undefined;
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
   private readonly active = new Set<Pending | PendingColumn>();
   private pendingIndex: PendingIndex | undefined;
@@ -416,21 +414,8 @@ export class Engine<Context> {
     let concrete = this.fields.get(scope);
     if (!concrete) this.fields.set(scope, concrete = new Map());
     let fields = concrete.get(type);
-    if (!fields) {
-      let collect = this.fieldCollector;
-      if (!collect) {
-        this.fieldCollector = collect = fieldCollectorFor(this.plan);
-        if (collect === collectFixedFields && !this.delivery && this.plan.operation.operation === 'query') {
-          this.fieldsFor = this.warmFieldsFor;
-        }
-      }
-      concrete.set(type, fields = collect(this.plan, scope, type, this.variables));
-    }
+    if (!fields) concrete.set(type, fields = collectFields(this.plan, scope, type, this.variables));
     return fields;
-  }
-
-  private warmFieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
-    return fixedFieldsFor(scope, type) ?? Engine.prototype.fieldsFor.call(this, scope, type);
   }
 
   private resolveScopedRecord(work: Work, resolve: (work: Work) => void): void {

@@ -5,7 +5,7 @@ import { execute, executeIncrementally, getOperation, isRequestProblem, subscrib
 import type { ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
-import { validate } from '@gqqql/validation';
+import { cacheableDocument, validateStandard } from './document';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
 
@@ -30,12 +30,6 @@ interface Operation {
   iterator?: AsyncIterator<unknown>;
 }
 
-interface CachedDocument {
-  readonly document: Document;
-  standard?: readonly ErrorRecord[];
-  incremental?: readonly ErrorRecord[];
-}
-
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -53,14 +47,14 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
   }
 
-  const documents = new Map<string, CachedDocument>();
-  function readDocument(source: string): CachedDocument {
+  const documents = new Map<string, Document>();
+  function readDocument(source: string): Document {
     const cached = documents.get(source);
     if (cached) return cached;
-    const entry = { document: parseQuery(source) };
+    const document = cacheableDocument(parseQuery(source));
     if (documents.size >= 256) documents.delete(documents.keys().next().value!);
-    documents.set(source, entry);
-    return entry;
+    documents.set(source, document);
+    return document;
   }
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
@@ -124,13 +118,11 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           await acknowledgement;
           if (!current()) return;
         }
-        const entry = readDocument(payload.query);
-        const { document } = entry;
+        const document = readDocument(payload.query);
         const selected = getOperation(document, payload.operationName);
         const useIncremental = incremental === true && selected.operation !== 'subscription';
-        const profile = useIncremental ? 'incremental' : 'standard';
         const activeSchema = useIncremental ? schema : standardSchema;
-        const issues = entry[profile] ??= validate(activeSchema, document);
+        const issues = validateStandard(activeSchema, document);
         if (issues.length) {
           await terminal('error', issues.map(formatError));
           return;

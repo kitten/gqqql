@@ -207,14 +207,10 @@ interface VariableLayout {
   readonly hasDefault: boolean;
 }
 
-const variableLayouts = new WeakMap<readonly VariableDefinitionNode[], readonly VariableLayout[]>();
-
 function variableLayout(nodes: readonly VariableDefinitionNode[]): readonly VariableLayout[] | undefined {
-  const existing = variableLayouts.get(nodes);
-  if (existing) return existing;
   const native = nativeVariableDefinitions(nodes);
   if (!native) return;
-  const layout = native.map(node => {
+  return native.map(node => {
     const wrappers: VariableLayout['wrappers'][number][] = [];
     let hasList = false;
     let type = node.type;
@@ -232,8 +228,6 @@ function variableLayout(nodes: readonly VariableDefinitionNode[]): readonly Vari
       hasList, hasDefault: node.defaultValue !== null,
     };
   });
-  variableLayouts.set(nodes, layout);
-  return layout;
 }
 
 function resolveVariableType(named: GraphQLType | undefined, layout: VariableLayout): GraphQLType | undefined {
@@ -299,26 +293,11 @@ type VariableResult =
   { readonly variableValues: VariableValues; readonly errors?: never } |
   { readonly variableValues?: never; readonly errors: readonly GraphQLError[] };
 
-const variablePlans = new WeakMap<GraphQLSchema, WeakMap<readonly NativeVariable[], VariableCoercionPlan>>();
-
 function variablePlan(schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[]): VariableCoercionPlan {
   const owned = nativeVariableDefinitions(nodes);
-  let plans = owned && variablePlans.get(schema);
-  const existing = owned && plans?.get(owned);
-  if (existing) return existing;
-
   const definitions = owned ?? nodes.map(node => toNativeNode(node) as NativeVariable);
   const scalars = scalarHooks(schema);
-  const result = compileVariableCoercion(toNativeSchema(schema), definitions, scalars.size ? { scalars } : undefined);
-  if (owned && owned.every(definition => {
-    let type = definition.type;
-    while (type.kind !== NativeKind.NamedType) type = type.type;
-    return specifiedScalars.has(type.name);
-  })) {
-    if (!plans) variablePlans.set(schema, plans = new WeakMap());
-    plans.set(owned, result);
-  }
-  return result;
+  return compileVariableCoercion(toNativeSchema(schema), definitions, scalars.size ? { scalars } : undefined);
 }
 
 export function getVariableValues(

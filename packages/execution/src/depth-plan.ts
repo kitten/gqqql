@@ -66,14 +66,8 @@ export interface DepthPlan {
   readonly coordinates: ReadonlySet<string>;
 }
 
-const plans = new WeakMap<FieldPlan, DepthPlan | null>();
-
 export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan | null {
-  const previous = plans.get(field);
-  if (previous !== undefined) return previous;
   const coordinates = new Set<string>();
   const output = compile(operation, field, field.definition.type, coordinates);
-  const plan = output ? { output, coordinates } : null;
-  plans.set(field, plan);
-  return plan;
+  return output ? { output, coordinates } : null;
 }

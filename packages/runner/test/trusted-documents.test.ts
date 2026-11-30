@@ -1,3 +1,4 @@
+import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test, vi } from 'vitest';
@@ -22,7 +23,7 @@ async function result(run: FetchHandler, body: object) {
   return [response.status, await response.json()];
 }
 
-test('a trusted runner takes an immutable snapshot and skips request parse and validation', async () => {
+test('a trusted runner takes an immutable snapshot and reuses admitted source and skips request validation', async () => {
   const sources = new Map([['read', 'query Echo($text: String!) { echo(text: $text) } query Greeting { greeting }']]);
   const phases = new Set<string>();
   const run = createRunner({
@@ -36,7 +37,7 @@ test('a trusted runner takes an immutable snapshot and skips request parse and v
   expect(await result(run, { documentId: 'read', operationName: 'Greeting' }))
     .toEqual([200, { data: { greeting: 'Hello' } }]);
   expect(await result(run, { documentId: 'new' })).toEqual([422, { errors: [{ message: 'Unknown documentId.' }] }]);
-  expect(phases).toEqual(new Set(['plan', 'execute', 'serialise']));
+  expect(phases).toEqual(new Set(['parse', 'plan', 'execute', 'serialise']));
 });
 
 test('query text, missing identifiers, and unregistered identifiers never reach execution', async () => {
@@ -64,6 +65,17 @@ test('ordinary runners continue to require query text', async () => {
   expect(await result(run, { documentId: 'read', query: '{ greeting }' }))
     .toEqual([200, { data: { greeting: 'Hello' } }]);
   expect((await result(run, { documentId: 'read' }))[0]).toBe(422);
+});
+
+test('trusted execution uses the admitted source even if the host parse cache disagrees', async () => {
+  const source = '{ greeting }';
+  const run = createRunner({
+    schema,
+    root: { greeting: 'Hello' },
+    trustedDocuments: new Map([['read', source]]),
+    parseCache: new Map([['2:' + source, parse('{ __typename }')]]),
+  });
+  expect(await result(run, { documentId: 'read' })).toEqual([200, { data: { greeting: 'Hello' } }]);
 });
 
 test('registration verifies the SHA-256 of exact UTF-8 source text before serving any entry', async () => {
