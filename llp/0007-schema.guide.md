@@ -24,15 +24,15 @@
 
 - Name-keyed type map; each type a discriminated union by `kind`.
 - Field and argument maps per type, plus arrays in definition order (order
-  preserved everywhere; RFC #1063 room).
+  preserved for declared entries).
 - `TypeRef` chains (`named | list | nonNull`) resolved through the schema;
   input and output positions typed separately.
 - Possible-type sets and interface implementation sets computed once at build.
 - Schema objects are immutable after build; `extendSchema` returns a new one.
   Decided: there is no resolver middleware or mutation hook. Wrapping
   resolvers is possible only through the shim's graphql-js objects (LLP 0011).
-- Schema validation (Spec §3) runs once per schema and its result is kept
-  with the schema, never per request.
+- Default schema validation caches its result by schema identity. Filtered
+  rule checks run separately.
 - Plain metadata records, not graphql-js-style classes (`GraphQLSchema`,
   `GraphQLObjectType`, field thunks, `instanceof` guards). The shim wraps the
   schema in those classes (LLP 0011).
@@ -156,10 +156,9 @@ Kit `schema` (with `schema-extensions`), `introspect` and `coordinate` with zero
 failures; a gqqql spec for SDL-to-schema building (LLP 0012); spec examples of
 §3 and §4 pass.
 
-The pinned kit passed all 2,847 parse vectors, 501 schema vectors,
-210 coordinate vectors, and 71 introspection vectors. The kit marks four
-schema vectors unspecified. The SDL build model and its direct comparison with
-the pinned TypeSystem reference are documented in
+Find current vector coverage in [the verification reports](../verification/reports/).
+The SDL build model and its comparison with the pinned TypeSystem reference
+are documented in
 [the schema model notes](../packages/schema/tla/README.md).
 
 The published example suite isolates Spec §3.6 example 56 from request

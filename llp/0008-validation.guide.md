@@ -58,8 +58,9 @@ ever comparing a binding.
 ## Validation API
 
 `validate(schema, document, options?)` returns native error records. The
-options support a rule array and a maximum error count. An explicit rule
-array replaces the default schedule. Hosts that need both standard rules and
+options are `rules` and `maxErrors`. An explicit rule array replaces the
+default schedule. An empty array or zero limit returns no errors. The count
+must be a non-negative safe integer or `Infinity` (the default). Hosts that need both standard rules and
 extra policy can use the decoded runner (LLP 0016). Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).

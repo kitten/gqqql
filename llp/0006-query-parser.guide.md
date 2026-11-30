@@ -9,10 +9,12 @@
 ## Scope
 
 The [query parser](../packages/query-parser/src/index.ts) parses executable
-documents, values, types and schema coordinates under Spec §2 and Appendix C.
+documents (`parse`), values (`parseValue`, `parseConstValue`), types
+(`parseType`) and coordinates (`parseSchemaCoordinate`) under Spec §2 and
+Appendix C.
 SDL uses the schema parser (LLP 0007). The fragment-argument entry shares the
 ordinary grammar and retries with the proposal walker when the ordinary
-parser reports a syntax error at the fragment argument introducer (LLP 0017).
+parser reports a syntax error at an opening parenthesis (LLP 0017).
 
 ## Design notes
 
