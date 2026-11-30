@@ -535,6 +535,24 @@ test('re-evaluates custom scalar defaults through the current coercion hook', ()
   expect(getVariableValues(schema, nodes, {}).variableValues?.coerced.input).toBe('second');
 });
 
+test('keeps scalar variable metadata fresh and distinguishes omitted raw variables', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const operation = getOperationAST(parse('query Read($n: Int! = 1, $omitted: Int, $explicit: Int) { value }'))!;
+  const definitions = operation.variableDefinitions!;
+  const read = (n: number) => getVariableValues(schema, definitions, { n, explicit: undefined }).variableValues!;
+  const first = read(2);
+  const second = read(3);
+  expect(first.sources.n.signature.type).toBeInstanceOf(GraphQLNonNull);
+  expect(first.sources.n.signature.type).not.toBe(second.sources.n.signature.type);
+  expect(first.sources.n.signature.default).toEqual({ literal: definitions[0].defaultValue });
+  expect(first.sources.n.value).toBe(2);
+  expect(second.sources.n.value).toBe(3);
+  expect(Object.hasOwn(first.sources.omitted, 'value')).toBe(false);
+  expect(Object.hasOwn(first.sources.explicit, 'value')).toBe(true);
+  expect(first.coerced).toEqual({ n: 2 });
+  expect(second.coerced).toEqual({ n: 3 });
+});
+
 test('coerces changed variables independently during validation and execution', () => {
   const parseValue = vi.fn((value: unknown) => ({ value }));
   const scalar = new GraphQLScalarType({ name: 'Custom', parseValue });

@@ -6,9 +6,9 @@ import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, 
 import { nativeVariableDefinitions } from './language/conversion';
 import { specifiedScalars } from './schema/builtins';
 import {
-  GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType,
+  GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLSchema,
   isInputType, scalarHooks, toNativeSchema,
-  type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLSchema, type GraphQLType,
+  type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedType, type GraphQLType,
 } from './schema/index';
 
 type ObjMap = Readonly<Record<string, unknown>>;
@@ -203,28 +203,41 @@ interface VariableLayout {
   readonly name: string;
   readonly typeName: string;
   readonly wrappers: readonly ('ListType' | 'NonNullType')[];
+  readonly hasList: boolean;
+  readonly hasDefault: boolean;
 }
 
 const variableLayouts = new WeakMap<readonly VariableDefinitionNode[], readonly VariableLayout[]>();
 
 function variableLayout(nodes: readonly VariableDefinitionNode[]): readonly VariableLayout[] | undefined {
   const existing = variableLayouts.get(nodes);
-  if (existing || !nativeVariableDefinitions(nodes)) return existing;
-  const layout = nodes.map(node => {
+  if (existing) return existing;
+  const native = nativeVariableDefinitions(nodes);
+  if (!native) return;
+  const layout = native.map(node => {
     const wrappers: VariableLayout['wrappers'][number][] = [];
+    let hasList = false;
     let type = node.type;
-    while (type.kind !== 'NamedType') {
-      wrappers.push(type.kind);
+    while (type.kind !== NativeKind.NamedType) {
+      if (type.kind === NativeKind.ListType) {
+        hasList = true;
+        wrappers.push('ListType');
+      } else {
+        wrappers.push('NonNullType');
+      }
       type = type.type;
     }
-    return { name: node.variable.name.value, typeName: type.name.value, wrappers: wrappers.reverse() };
+    return {
+      name: node.name, typeName: type.name, wrappers: wrappers.reverse(),
+      hasList, hasDefault: node.defaultValue !== null,
+    };
   });
   variableLayouts.set(nodes, layout);
   return layout;
 }
 
-function resolveVariableType(schema: GraphQLSchema, layout: VariableLayout): GraphQLType | undefined {
-  let type: GraphQLType | undefined = schema.getType(layout.typeName);
+function resolveVariableType(named: GraphQLType | undefined, layout: VariableLayout): GraphQLType | undefined {
+  let type = named;
   for (const wrapper of layout.wrappers) {
     if (!type) return undefined;
     type = wrapper === 'ListType' ? new GraphQLList(type)
@@ -239,19 +252,45 @@ export function variableMetadata(
   adaptation?: VariableInputs | null,
 ): VariableValues {
   const layout = variableLayout(nodes);
+  const stableTypes = layout && schema.getType === GraphQLSchema.prototype.getType;
   const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
   const coerced = Object.create(null) as Record<string, unknown>;
-  let index = 0;
-  for (const node of nodes) {
-    const entry = layout?.[index++];
-    const name = entry ? entry.name : node.variable.name.value;
-    const type = entry ? resolveVariableType(schema, entry) : typeFromAST(schema, node.type);
-    if (!isInputType(type)) continue;
-    sources[name] = {
-      signature: { name, type, default: node.defaultValue && { literal: node.defaultValue } },
-      ...(inputs && Object.hasOwn(inputs, name) && { value: inputs[name] }),
-    };
-    if (Object.hasOwn(values, name)) coerced[name] = inputValue(type, values[name], adaptation);
+  let lastName: string | undefined;
+  let lastType: GraphQLNamedType | undefined;
+  for (let index = 0; index < nodes.length; index++) {
+    const entry = layout?.[index];
+    let name: string;
+    let type: GraphQLInputType;
+    let literal: ConstValueNode | undefined;
+    let scalar = false;
+    if (entry) {
+      name = entry.name;
+      if (!stableTypes || entry.typeName !== lastName) {
+        lastName = entry.typeName;
+        lastType = schema.getType(lastName);
+      }
+      const named = lastType;
+      if (!entry.hasList && named instanceof GraphQLScalarType) {
+        type = entry.wrappers.length ? new GraphQLNonNull(named) : named;
+        scalar = true;
+      } else {
+        const resolved = resolveVariableType(named, entry);
+        if (!isInputType(resolved)) continue;
+        type = resolved;
+      }
+      literal = entry.hasDefault ? nodes[index].defaultValue : undefined;
+    } else {
+      const node = nodes[index];
+      name = node.variable.name.value;
+      const resolved = typeFromAST(schema, node.type);
+      if (!isInputType(resolved)) continue;
+      type = resolved;
+      literal = node.defaultValue;
+    }
+    const signature = { name, type, default: literal && { literal } };
+    sources[name] = inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
+    const value = values[name];
+    if (value !== undefined) coerced[name] = scalar ? value : inputValue(type, value, adaptation);
   }
   return { sources, coerced };
 }

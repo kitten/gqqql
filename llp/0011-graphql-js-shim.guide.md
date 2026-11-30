@@ -644,14 +644,19 @@ Capture successfully coerced variables from the native preparation
 step when the async completion hook is installed. Build that hook's
 validated-argument envelope from the execution snapshot and share its
 variable metadata with resolver info. The hook still waits for tracked
-work. No-variable scalar entries use the empty snapshot.
+work. Operations without variables use the empty snapshot directly.
 
 Share the variable metadata layout between validation and lazy
 resolver-info construction for parser-owned definition lists. Cache
-names and type syntax. Resolve the current public schema types and
-create fresh list and non-null type wrappers for each metadata map.
-Read editable definitions from their current AST each time. Scalar
-resolver arguments pass through as coerced.
+names, type syntax and default presence from the native definitions.
+Read the public AST when a default literal needs its public view.
+Resolve current public schema types and create fresh list and non-null
+wrappers for each metadata map. With the standard schema lookup, reuse
+the last resolved named type within the same metadata build. Non-list
+scalar variables pass through as coerced. Preserve explicit raw input
+presence independently of coerced presence. Read editable definitions
+from their current AST each time. Scalar resolver arguments pass
+through as coerced.
 
 When native and public definitions for multiple arguments agree in
 name and order, write adapted values straight into the callback's fresh
