@@ -85,11 +85,17 @@ try {
   assert.deepEqual(test(), [], 'Unmutated corpus must pass');
   const report = [];
   for (const mutant of mutations) {
-    const file = join(checkout, mutant.file);
-    const source = readFileSync(file, 'utf8');
-    assert.equal(source.split(mutant.find).length, 2, `${mutant.id} must match exactly once`);
+    let target = mutant;
+    let file = join(checkout, target.file);
+    let source = readFileSync(file, 'utf8');
+    if (target.previous && !source.includes(target.find)) {
+      target = target.previous;
+      file = join(checkout, target.file);
+      source = readFileSync(file, 'utf8');
+    }
+    assert.equal(source.split(target.find).length, 2, `${mutant.id} must match exactly once`);
     try {
-      writeFileSync(file, source.replace(mutant.find, () => mutant.replace));
+      writeFileSync(file, source.replace(target.find, () => target.replace));
       checked('pnpm', ['run', 'check']);
       const failures = test();
       const caught = failures.some(failure => deliveryProtocolBefore || !mutant.suite || failure.suite === mutant.suite);

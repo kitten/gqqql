@@ -15,9 +15,14 @@ export const mutants = [
   },
   {
     id: 'validate-unknown-field',
-    file: 'packages/validation/src/structure.ts',
-    find: "      context.report('Field ' + node.name + ' is not defined on ' + parent.name + '.', parent.name);",
+    file: 'packages/validation/src/context.ts',
+    find: "  if (parent) report('Field ' + name + ' is not defined on ' + parent.name + '.', parent.name);",
     replace: '',
+    previous: {
+      file: 'packages/validation/src/structure.ts',
+      find: "      context.report('Field ' + node.name + ' is not defined on ' + parent.name + '.', parent.name);",
+      replace: '',
+    },
   },
   {
     id: 'validate-subscription-root-count',
