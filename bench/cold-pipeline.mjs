@@ -17,7 +17,9 @@ if (mode === 'alloc') {
 }
 
 const stages = ['parse', 'validate', 'plan', 'execute', 'serialise', 'other'];
-if (shimDetail) stages.push('ast', 'routing', 'coreValidation', 'resolverView', 'info', 'errors', 'result');
+if (shimDetail) stages.push(
+  'ast', 'routing', 'routeDocument', 'bindResolvers', 'coreValidation', 'resolverView', 'info', 'errors', 'result',
+);
 const fresh = () => Object.fromEntries(stages.map(stage => [stage, 0]));
 let times;
 let calls;
@@ -50,6 +52,8 @@ const probe = {
 if (shimDetail) Object.assign(probe, {
   ast: function coldAST(call, args) { return observe('ast', call, args); },
   routing: function coldRouting(call, args) { return observe('routing', call, args); },
+  routeDocument: function coldRouteDocument(call, args) { return observe('routeDocument', call, args); },
+  bindResolvers: function coldBindResolvers(call, args) { return observe('bindResolvers', call, args); },
   coreValidation: function coldCoreValidation(call, args) { return observe('coreValidation', call, args); },
   resolverView: function coldResolverView(call, args, receiver) { return observe('resolverView', call, args, receiver); },
   info: function coldInfo(call, args, receiver) { return observe('info', call, args, receiver); },
@@ -120,6 +124,7 @@ const hook = mode === 'raw' ? undefined : registerHooks({
         if (source.includes('function ' + name + '(')) functions.push([name, 'errors']);
       }
       if (shimExecution) {
+        functions.push(['operationRouting', 'routeDocument'], ['bindResolvers', 'bindResolvers']);
         functions.push(['resultView', 'result']);
         source = wrapMethod(source, 'info', 'info');
       }
@@ -265,18 +270,29 @@ if (mode === 'alloc') {
   session.disconnect();
   const named = new Map(Object.entries(probe).map(([phase, fn]) => [fn.name, phase === 'wireJSON' ? 'serialise' : phase]));
   const stageById = new Map();
-  function visit(node, inherited) {
+  const sites = new Map();
+  function visit(node, inherited, parentFrame) {
+    const frame = node.callFrame.url ? node.callFrame : parentFrame;
     const stage = named.get(node.callFrame.functionName) ?? inherited;
-    stageById.set(node.id, stage);
-    for (const child of node.children) visit(child, stage);
+    stageById.set(node.id, { stage, frame });
+    for (const child of node.children) visit(child, stage, frame);
   }
   visit(profile.head, 'other');
   const stageBytes = fresh();
   for (const sample of profile.samples) {
-    const stage = stageById.get(sample.nodeId) ?? 'other';
-    stageBytes[stage] += sample.size / count;
+    const { stage, frame } = stageById.get(sample.nodeId) ?? { stage: 'other' };
+    const bytes = sample.size / count;
+    stageBytes[stage] += bytes;
+    if (shimDetail && frame) {
+      const key = JSON.stringify([stage, frame.functionName, frame.url, frame.lineNumber + 1, frame.columnNumber + 1]);
+      sites.set(key, (sites.get(key) ?? 0) + bytes);
+    }
   }
-  console.log(JSON.stringify({ engine, boundary, id, mode, digest, node: process.version, count, stageBytes }));
+  const allocationSites = [...sites].sort((a, b) => b[1] - a[1]).map(([key, bytes]) => {
+    const [stage, name, url, line, column] = JSON.parse(key);
+    return { stage, name, url, line, column, bytes };
+  });
+  console.log(JSON.stringify({ engine, boundary, id, mode, digest, node: process.version, count, stageBytes, allocationSites }));
 } else {
   const laps = [];
   for (let index = 0; index < 3; index++) laps.push(await lap(duration, mode === 'time'));
