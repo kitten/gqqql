@@ -53,7 +53,11 @@ libraries (LLP 0011).
   Mutation requests via GET or HEAD stop before execution.
 - An absent Accept header takes the default representation. Exact modern
   and legacy JSON media types select their representations directly.
-  Parameterized, weighted and combined ranges use the common negotiation rules. Response headers are supplied to the Fetch
+  An exact legacy JSON header also selects the modern JSON fallback
+  directly when an error uses a 4xx status. Parameterized, weighted and
+  combined ranges use the common negotiation rules.
+  [Paired HTTP measurements](0013-benchmark-harness.guide.md#reuse-exact-json-selection-on-request-errors)
+  cover bare Node and Fastify. Response headers are supplied to the Fetch
   constructor once. Default JSON successes reuse their response initializer,
   with separate headers owned by each response. Tie-breaker: performance.
   [Measured Fetch comparisons](../docs/support/core-performance-second-pass.md#fetch-runner)

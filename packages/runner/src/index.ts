@@ -150,7 +150,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             encodeMultipart(prepend(result), boundary), signal, allowed);
         }
         if (media === sse) return plain(reply, status, result.errors?.[0]?.message ?? 'Request failed.', signal, allowed);
-        const legacyFailure = media === legacy && status >= 400 && !negotiateMediaType(accept, [jsonOffers[0]]);
+        const legacyFailure = media === legacy && status >= 400 &&
+          (accept === legacy || !negotiateMediaType(accept, [jsonOffers[0]]));
         return reply(status, (legacyFailure ? modern : media) + '; charset=utf-8', serialize(result), signal, allowed);
       });
     }

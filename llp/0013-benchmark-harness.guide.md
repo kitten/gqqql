@@ -6843,6 +6843,73 @@ Reject the initial-stage checks. The case that avoids both pieces of
 work has overlapping ranges and reverses with order. Keep the
 existing announcement and invalidation conditions.
 
+#### Reuse exact JSON selection on request errors
+
+When an exact `application/json` request reaches the existing legacy
+error fallback, the modern JSON media type cannot match that header.
+Use the known comparison there and give the same modern response.
+Accept lists, weights, parameters and wildcards keep negotiation.
+Successful replies take the existing write path. Status, media type
+and response bytes match the baseline.
+
+Loopback used Node 22.23.5 on Apple M3 Ultra, one keep-alive connection,
+fresh workers in both orders, and Fastify's raw-stream route and bare
+`node:http`. Each arm compared the HTTP response with Fetch for status,
+content type and body. For an invalid GET with exact JSON, both
+implementations sent 422 with the modern content type. The initial
+bare-Node pairs gained 2.0% and 2.6% over four 1.3 s laps. The longer
+repeat used four 3.2 s laps and one lap of warmup. Rate and p99 are
+pooled medians with observed ranges, followed by paired changes.
+
+| Host | Case | Baseline → trial req/s | Baseline → trial p99 (µs) | Throughput pairs | p99 pairs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bare Node | Invalid GET | 21,073.4 (20,838.6–21,237.8) → 21,550.4 (21,490.8–21,665.6) | 61.0 (58.1–71.2) → 59.5 (58.5–66.4) | +1.9%, +2.5% | −1.8%, −2.6% |
+| Fastify | Invalid GET | 20,629.2 (18,490.8–20,768.0) → 20,814.5 (20,765.2–20,897.6) | 63.8 (60.0–87.6) → 62.4 (61.3–64.3) | +0.9%, +4.2% | +1.6%, −14.1% |
+| Bare Node | Valid GET | 21,139.7 (20,983.6–21,264.6) → 21,143.0 (21,077.6–21,229.0) | 61.6 (58.0–66.4) → 60.6 (58.9–64.0) | +0.0%, −0.1% | −1.4%, −0.8% |
+| Fastify | Valid GET | 20,524.7 (20,323.8–20,716.5) → 20,564.7 (20,391.9–20,632.3) | 62.4 (59.8–65.4) → 62.0 (61.0–65.0) | −1.0%, +1.4% | −0.9%, +1.4% |
+| Bare Node | Valid POST | 19,119.8 (19,001.3–19,461.6) → 19,141.6 (18,774.6–19,266.9) | 70.1 (66.1–80.6) → 67.3 (64.7–86.5) | +0.0%, −0.0% | −1.2%, −2.3% |
+| Fastify | Valid POST | 18,763.3 (17,016.5–19,172.0) → 18,824.3 (18,673.3–19,995.9) | 74.7 (66.3–147.3) → 78.3 (66.5–163.5) | +8.2%, −0.5% | +32.2%, +4.6% |
+
+The Fastify POST tail flagged. Six more alternating pairs used 3.5 s
+warmup and four 3.5 s measured laps. Throughput pairs were −1.0%,
+−1.2%, +1.3%, +0.1%, +0.2% and +0.2%. The p99 pairs were +21.7%,
++1.4%, −1.2%, +0.7%, +1.9% and −2.8%. Baseline p99 was 68.9 µs
+(65.7–80.2), against 70.7 µs (65.3–92.9) in the trial. Only one
+pair was slower by more than 2%; the other five did not reproduce
+the original two-order loss.
+
+The 78-fixture native sweep ran hot and fresh, with response hashes
+matching across 624 workers. The two arms used byte-identical
+execution artifacts and the direct fixture imported no runner.
+Six apparent losses in the short screen repeated with five 375 ms
+laps. Every repeat had overlapping ranges. Paired throughput deltas
+ranged from −7.8% to +6.8%, and none lost more than 2% in both
+orders. The identical artifacts give an A/A control for interpreting
+that spread.
+
+The standing shim gate passed all 30 rows against GraphQL.js 17.1.
+The lowest ratio was packed hot hello, 60,296 vs 43,712 req/s
+(1.379× overall, 1.381× and 1.378× paired). Also compare packed
+native baseline and trial on all 16 hot and cold HTTP rows. Payload
+hashes matched. The packed screen used two seconds of warmup and
+two seconds of load per arm. The one flagged row, hot flat 50,000
+callbacks, uses its longer three-second warmup and nine-second
+load repeat in the table below. These are p99 ranges across
+workers and paired changes, in microseconds and percent.
+
+| Packed native case | Baseline → trial p99 (µs) | Throughput pairs | p99 pairs |
+| --- | ---: | ---: | ---: |
+| Hot hello | 2,446 (2,445–2,447) → 2,469 (2,465–2,473) | −0.8%, −1.3% | +1.1%, +0.8% |
+| Hot wide | 14,835 (14,799–14,871) → 14,723 (14,663–14,783) | +0.3%, +1.1% | −0.6%, −0.9% |
+| Hot wide with variables | 14,859 (14,807–14,911) → 14,807 (14,799–14,815) | +0.2%, +0.5% | −0.1%, −0.6% |
+| Hot flat 50,000 callbacks, longer repeat | 73,727 (73,471–73,983) → 73,663 (73,279–74,047) | −0.3%, +0.3% | +0.1%, −0.3% |
+| Cold wide | 16,583 (16,479–16,687) → 16,695 (16,655–16,735) | +0.8%, −1.1% | −0.2%, +1.6% |
+| Cold wide with variables | 17,287 (17,247–17,327) → 17,303 (17,295–17,311) | −0.2%, +0.9% | −0.2%, +0.4% |
+
+Keep the exact-header shortcut in the shared runner error response.
+It saves a second media negotiation for that header. Other request
+paths keep the current handling.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
