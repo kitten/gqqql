@@ -186,7 +186,7 @@ export class IncrementalDelivery<Context> {
     });
   }
 
-  stream(field: FieldPlan, type: TypeRef, cursor: ListCursor, start: number, label: string | undefined,
+  stream(field: FieldPlan, type: TypeRef, args: Arguments, cursor: ListCursor, start: number, label: string | undefined,
     path: ResponsePath, boundary: ResponsePath): void {
     let index = start;
     this.add(path, label, cursor.alive, async id => {
@@ -201,7 +201,7 @@ export class IncrementalDelivery<Context> {
         };
       }
       if (item.done || this.closed) return { complete: true };
-      const result = await this.engine(path, boundary).runItem(field, type, index, item.value);
+      const result = await this.engine(path, boundary).runItem(field, type, args, index, item.value);
       if (result.data === null) return { complete: true, errors: result.errors, invalidate: boundary };
       const { errors } = result;
       return {

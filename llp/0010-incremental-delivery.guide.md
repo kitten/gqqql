@@ -70,6 +70,7 @@ validation draft's explanatory text and formal condition disagree on the
 
 The executor runs each deferred group or stream item through the ordinary
 breadth scheduler in a separate stage. Each consumer read admits one stage.
+Detached items receive the coerced arguments captured at the original field.
 It rotates a stream to the back of the pending queue after each item. Group
 overlaps inline at that response position to preserve merged field semantics.
 Nested mutation work inlines to preserve serial root completion. Tie-breaker

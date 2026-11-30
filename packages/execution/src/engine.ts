@@ -285,12 +285,10 @@ export class Engine<Context> {
     return this.start();
   }
 
-  runItem(field: FieldPlan, type: TypeRef, index: number, source: unknown): PromiseOrValue<ExecutionResult> {
+  runItem(field: FieldPlan, type: TypeRef, args: Arguments, index: number, source: unknown): PromiseOrValue<ExecutionResult> {
     const data = this.result.data!;
     const item = createPosition(this.rootPosition, index, type.kind === Kind.NonNullType, data, 'item');
-    const args = field.definition.arguments.length === 0 ? emptyArguments : this.coercion.arguments(field);
-    if (args.ok) this.complete(type, item, source, field, args.value, false);
-    else this.fail(item, field, args.error);
+    this.complete(type, item, source, field, args, false);
     return this.start();
   }
 
@@ -1033,7 +1031,7 @@ export class Engine<Context> {
     try {
       this.settle(read(), [position], () => {
         if (stream && isAlive(position) && cursor.hasRemainder()) {
-          delivery.stream(field, type, cursor, result.length, stream.label, this.responsePath(position), this.boundaryPath(position));
+          delivery.stream(field, type, args, cursor, result.length, stream.label, this.responsePath(position), this.boundaryPath(position));
         } else {
           delivery.release(cursor);
         }

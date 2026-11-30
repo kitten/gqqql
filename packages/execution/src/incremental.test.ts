@@ -26,6 +26,28 @@ async function payloads(result: IncrementalExecutionResult): Promise<Incremental
   return values;
 }
 
+it('reuses field arguments for detached stream items', async () => {
+  const schema = withIncrementalDirectives(schemaFromSDL(parseSchema(`
+    scalar Filter
+    type Query { items(filter: Filter!): [Int!]! }
+  `)));
+  const coerceLiteral = vi.fn((_value, variables) => variables.id);
+  const resolve = vi.fn((_source, args) => [args.filter, 2, 3]);
+  const result = await executeIncrementally({
+    schema,
+    document: parse('query($id: Int!) { items(filter: { id: $id }) @stream(initialCount: 1) }'),
+    variables: { id: 1 },
+    scalars: new Map([['Filter', { coerceLiteral }]]),
+    resolvers: { 'Query.items': resolve },
+  });
+  const [initial, second, third] = await payloads(result);
+  expect(initial).toMatchObject({ data: { items: [1] } });
+  expect(second).toMatchObject({ incremental: [{ items: [2], subPath: [1] }] });
+  expect(third).toMatchObject({ incremental: [{ items: [3], subPath: [2] }] });
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect(coerceLiteral).toHaveBeenCalledTimes(1);
+});
+
 it('completes mixed leaf columns inside a deferred payload with absolute error paths', async () => {
   const method = vi.fn(function (this: { years: number }) { return this.years; });
   const friends = Array.from({ length: 8 }, (_, index) => ({
