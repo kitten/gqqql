@@ -8792,9 +8792,9 @@ document and executes one pass of variable coercion. A prepared
 native execution value would carry the coerced snapshot and its
 schema, operation and scalar bindings together.
 
-The shim runs the input scalar twice when `asyncWorkFinished` is
-registered, once for execution and once when the hook arguments
-are rebuilt. A probe with one custom scalar variable observes one
+Before the hook snapshot, the shim ran the input scalar once for
+execution and again to rebuild the `asyncWorkFinished` arguments.
+A probe with one custom scalar variable observes one
 call against GraphQL.js 17.1. The hook is absent from the mixed-192
 benchmark. See [the shim hook](../packages/graphql-js/src/execution.ts)
 and [argument adaptation](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
@@ -8804,10 +8804,133 @@ ratio of 1.275× for packed hot hello. The mixed-192 row is an
 additional comparison. The native executor, values, and runner
 runtime bundles are byte-identical in the sharing comparison.
 
-A native stream probe returns three items from one resolver call.
+A baseline native stream probe returns three items from one resolver call.
 It passes a variable-bearing literal to a custom scalar argument.
 The scalar literal hook runs once with ordinary completion and
 three times with `@stream(initialCount: 1)`. The initial field
 and each detached item prepare the same field arguments. The
 duplicate occurs at the completion-engine boundary.
 [Stream item entry](../packages/execution/src/engine.ts)
+
+### Aligned shim argument maps
+
+Measure against `1d7598f` with fresh Node 22.23.5 processes and
+matching response hashes. Keep source and built bundles at the same
+checkout path across both orders. For the direct screen, use 800 ms
+warmup and four 500 ms laps. Report order-specific medians and the
+observed range across both orders.
+
+The baseline hot mixed-192 CPU samples attribute 20.7% of self
+time to native bound-argument evaluation, 19.4% to shim resolver
+dispatch, 8.8% to input adaptation, and 11.5% to the fixture's
+resolver body. The diagnostic that skipped input adaptation while
+still producing a fresh outer map took 129.2 and 141.6 µs versus
+169.7 and 168.5 µs. Removing info construction took 169.6 and
+163.5 µs in the same orders. The adaptation bypass only works
+for the probe as written. The shipped bridge retains resolver
+values and each call's map. Selecting scalar list item copies
+or bypassing enum adaptation in isolation gave no repeatable gain.
+
+| Direct latency in µs | Baseline A / B (range) | Aligned A / B (range) | GraphQL.js 17.1 A / B (range) |
+| --- | ---: | ---: | ---: |
+| Hot mixed-192 | 185.90 / 181.43 (166.52–199.18) | 149.42 / 146.81 (145.47–159.58) | 159.63 / 151.03 (149.67–167.61) |
+| Fresh mixed-192 | 2,040.27 / 2,072.09 (2,005.82–2,188.41) | 1,956.31 / 2,070.18 (1,909.39–2,166.90) | — |
+| Hot wide with variables | 32.00 / 32.32 (31.57–34.60) | 32.07 / 32.74 (31.56–33.01) | — |
+| Fresh hello | 10.42 / 10.02 (9.82–10.80) | 10.24 / 10.13 (10.00–11.37) | — |
+
+Use the one-pass [aligned argument map](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation)
+for matching multi-argument layouts. A layout allocation and scalar
+classification for lone argument fields increased the variables
+control by 2.6% and 3.1%. Keep the original adaptation for those fields.
+The two former duplicate coercion sites above each call the tested
+scalar once with the [stream handoff](0010-incremental-delivery.guide.md)
+and [shim hook snapshot](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
+
+In packed Mercurius at 64 connections, use two seconds of warmup,
+then measure for four seconds per worker. The hot mixed-192 arm
+retains the same response hash and improves in both orders. Its
+throughput remains below stock on this request boundary.
+
+| Packed hot mixed-192 | Order A | Order B |
+| --- | ---: | ---: |
+| Baseline → aligned, req/s | 3,246 → 3,326 | 3,099 → 3,305 |
+| GraphQL.js 17.1, req/s | 3,775 | 3,565 |
+| Baseline → aligned, p99 ms | 38.46 → 36.80 | 39.74 → 36.77 |
+| GraphQL.js 17.1, p99 ms | 32.61 | 34.18 |
+
+Replay the packed CommonJS executors in process with the same document
+and response hash. Aligned execution takes 150.13 and 150.65 µs versus
+157.79 and 157.04 µs for stock. Add the separate variable preflight
+that Mercurius calls on this query to both arms. Aligned execution plus preflight
+takes 205.46 and 209.73 µs versus 178.02 and 179.59 µs for stock.
+Preflight alone takes 56.30 and 57.67 µs in the shim and 21.38 and
+20.91 µs in stock. The packed shim profile attributes 56.0% of
+preflight samples to `variableMetadata` self time and 3.8% to
+`inputValue` self time. The extra cost is in the public variable
+metadata of the separate preflight call. Keep each call's coercion
+independent across the Mercurius `preExecution` boundary.
+
+Use the [native variable layout](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation)
+to skip public AST reads without a declared default. Create fresh
+public wrapper and signature objects. Use the previous named type
+for adjacent definitions with the same type name during one metadata
+build with the standard schema method. The layout and scalar
+pass-through screen took 33.11 and 32.75 µs. The separate type-lookup
+probe took 25.40 and 27.57 µs, versus 35.30 and 37.89 µs in its
+paired controls. In the final clean build the isolated shim preflight
+takes 26.09 and 26.79 µs, versus 21.00 and 21.99 µs in GraphQL.js.
+
+Repeat packed hot mixed-192 with three seconds of warmup and seven
+seconds of measurement. Keep the 64 connections and response hash.
+
+| Packed hot mixed-192, final | Order A | Order B |
+| --- | ---: | ---: |
+| Baseline → updated shim, req/s | 3,264 → 3,656 | 3,201 → 3,768 |
+| GraphQL.js 17.1, req/s | 3,781 | 3,867 |
+| Baseline → updated shim, p99 ms | 38.02 → 33.02 | 38.50 → 32.64 |
+| GraphQL.js 17.1, p99 ms | 32.58 | 31.92 |
+
+| Packed CommonJS replay, µs | Baseline A / B (range) | Updated A / B (range) | GraphQL.js 17.1 A / B (range) |
+| --- | ---: | ---: | ---: |
+| Execute | 171.51 / 170.83 (166.44–175.01) | 151.65 / 154.96 (147.85–158.87) | 156.98 / 150.87 (149.99–169.41) |
+| Preflight then execute | 219.19 / 230.00 (218.57–239.13) | 183.32 / 181.86 (179.43–198.21) | 176.83 / 183.03 (175.36–188.50) |
+
+The final packed throughput is 2.6–3.3% below stock with p99
+1.4–2.3% higher. The isolate that includes preflight has overlapping
+ranges. The remaining isolated preflight difference is about 5 µs.
+
+| Packed control | Baseline A / B, req/s | Updated A / B, req/s | Baseline A / B, p99 ms | Updated A / B, p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh mixed-192 | 282 / 276 | 396 / 397 | 1,903 / 1,920 | 1,456 / 1,449 |
+| Fresh hello | 28,568 / 28,264 | 28,080 / 27,968 | 5.11 / 5.23 | 5.52 / 5.36 |
+| Hot wide | 9,428 / 9,552 | 9,522 / 9,480 | 13.30 / 7.23 | 12.67 / 13.31 |
+| Hot wide with variables | 9,346 / 9,688 | 9,394 / 9,330 | 12.23 / 7.22 | 11.90 / 13.19 |
+| Fresh custom scalars | 456 / 362 | 465 / 490 | 19.28 / 26.70 | 15.54 / 14.12 |
+| Fresh deep tree | 371 / 338 | 353 / 333 | 18.70 / 30.99 | 25.78 / 20.67 |
+
+Repeat fresh hello with four seconds of warmup and nine seconds
+of measurement in two mirrored pairs. Throughput medians pool
+to 28,288 and 28,372 req/s. Baseline p99 was 5.10 and 5.02 ms
+in the first pair and 5.32 and 5.13 ms in the second. Updated p99
+was 5.09 and 5.71 ms, then 5.01 and 5.41 ms. The p99 windows overlap
+and neither pair shows an increase in both orders.
+
+Only observe a prepared variable map when it differs from the
+empty-variable sentinel. Reading the observer slot unconditionally
+slowed native hot Deep 1 by 5.6% and 5.0% in the longer control.
+The sentinel check measured +0.3% and +0.2% in throughput for
+that row. The shim completion hook already uses the empty snapshot
+for operations without variables.
+
+Run the 78 native fixtures hot and fresh in both orders with
+three 65 ms laps per process. All 624 response hashes match.
+Repeat the 15 flagged rows with four 270 ms laps. Fresh flat 100
+default properties is the one row still flagged there. With five
+520 ms laps it measures −1.9% and +6.0% throughput in the two
+orders. Its final baseline and updated ranges overlap. Hot
+nested defer measures +1.9% and +3.9% on the longer rerun.
+
+The 30-row shim parity matrix against GraphQL.js 17.1 passes
+both orders on every row. Packed hot hello sets the lowest
+paired ratio at 1.366×. Report mixed-192 separately because it
+is outside that matrix.
