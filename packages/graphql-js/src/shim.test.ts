@@ -984,6 +984,21 @@ test.each(['value', 'missing'])('preserves extra rule diagnostics on %s alongsid
   expect(extra).toHaveBeenCalledOnce();
 });
 
+test('reports directive errors before alias conflicts inside invalid leaf selections', () => {
+  const schema = buildSchema('type Query { count: Int }');
+  const document = parse('{ count { x: one @unknown x: two } }');
+  const leaf = 'Leaf field count must not have a selection set.';
+  const directive = 'Unknown directive @unknown.';
+  const conflict = 'Fields with response name "x" conflict because "one" and "two" are different fields.';
+  const limit = 'Too many validation errors, error limit reached. Validation aborted.';
+  for (const rules of [undefined, [...specifiedRules]]) {
+    expect(validate(schema, document, rules).map(error => error.message))
+      .toEqual([leaf, directive, conflict]);
+    expect(validate(schema, document, rules, { maxErrors: 2 }).map(error => error.message))
+      .toEqual([leaf, directive, limit]);
+  }
+});
+
 test('keeps specified validation feature behavior for bound profiles', () => {
   const schema = wrapSchema(profileSchemaFromSDL(
     toNativeSchema(buildSchema('type Query { value: Int }')).source,
