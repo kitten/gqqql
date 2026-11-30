@@ -6987,6 +6987,45 @@ execution. On this V8 build, removing the transition via direct
 null allocation trades fast properties for a name dictionary, even
 though both results satisfy the JavaScript contract.
 
+#### Retain the shared projected-record allocator
+
+Compare the shape-preserving `Reflect.setPrototypeOf` and
+`Object.create(null)` variants independently against the shared
+constructor. The direct-null trial measures the dictionary tradeoff.
+Each pair uses fresh processes in both orders, five 460 ms laps,
+920 ms warmup and matched response hashes. Both variants also pass
+the mixed-layout parity check including the own `__proto__`
+descriptor and child null prototypes. Values are ops/s with
+observed ranges and per-order deltas.
+
+| Allocator and fixture | Baseline | Trial | Pairs |
+| --- | ---: | ---: | ---: |
+| Reflect, hot wide | 25,366 (25,097–25,703) | 25,385 (25,030–25,708) | +0.5%, ≈0% |
+| Reflect, hot wide with variables | 25,099 (24,931–25,480) | 24,988 (24,541–25,400) | −1.3%, +1.6% |
+| Reflect, hot flat 50,000 defaults | 400.0 (379.7–402.0) | 402.8 (390.3–406.7) | +0.8%, +0.7% |
+| Reflect, fresh wide | 19,257 (19,128–19,738) | 19,234 (17,901–19,706) | +0.2%, −0.2% |
+| Reflect, fresh 8,192 fields | 190.0 (171.8–194.9) | 189.4 (181.1–192.6) | −0.5%, +0.6% |
+| Direct null, hot wide | 24,908 (23,922–25,704) | 27,652 (27,392–27,875) | +13.7%, +7.9% |
+| Direct null, hot wide with variables | 25,285 (24,610–25,455) | 27,744 (27,071–27,967) | +9.2%, +10.3% |
+| Direct null, hot flat 50,000 defaults | 399.8 (383.9–404.9) | 335.7 (324.7–338.6) | −15.9%, −16.4% |
+| Direct null, fresh wide | 19,050 (18,758–19,492) | 5,202 (5,068–5,350) | −72.6%, −72.6% |
+| Direct null, fresh 8,192 fields | 188.8 (163.9–194.6) | 187.5 (166.4–191.9) | +12.6%, −5.8% |
+
+The direct-null profile confirms why eliminating the named builtin
+is an insufficient gate. Fresh wide prototype samples fall from
+23.21% to 0.02%, while 71.30% of the trial's ticks land below
+`store` in unresolved native frames. Of those, 2,696 of 6,114
+total ticks decode to the ID assignment in the caller. The fresh
+trial records 3.11% GC against 5.58% in the baseline. The loss
+sits on named property writes in dictionary-backed records.
+The trace does not resolve the native leaf under the ID store.
+
+Reject direct null allocation for the fresh and 50,000-row
+losses and retain the fast-property representation. The Reflect
+variant keeps the transition at the same position and yields
+no measurable benefit. Keep the current allocator. Neither
+allocation trial advances to the full release matrix.
+
 #### Keyed output stores and write families
 
 Trace the seven assignments in [the projector's store](../packages/execution/src/depth.ts)
@@ -7060,6 +7099,38 @@ dynamic sites or a new cache. The earlier
 already paid for internalized names and failed the cold and shim
 controls. Keep that rejection. Do not add a new partition by
 scalar, ordinal or runtime abstract type.
+
+#### Keep static scalar calls out of primitive list completion
+
+The prior prototype changes only `completeLeafArray`. Its
+classification is already lazy with respect to planning. The
+request reads the eligible scalar name only when it reaches
+a concrete leaf array. Flat 100 and deep narrow 18 have no
+scalar list and never enter that method.
+
+Use one short mirrored probe. In its plan-only arm, time
+`plan(schema, document)` on batches of 512 separately parsed
+and validated documents. Each process uses an untimed warmup
+lap and four measured laps of 4,096 documents. The full fresh
+arm uses the same fixtures but times parse, validate and execute
+over five 280 ms laps. Both orders match response hashes.
+Rates are pooled ops/s with observed ranges.
+
+| Scope and fixture | Baseline | Scalar list trial | Pairs |
+| --- | ---: | ---: | ---: |
+| Plan only, flat 100 | 2.12M (1.48–3.43M) | 1.86M (0.83–3.30M) | −45.8%, +33.9% |
+| Plan only, deep narrow 18 | 1.55M (1.09–2.20M) | 1.54M (1.12–2.24M) | +0.7%, +1.1% |
+| Plan only, catalog 72×48 | 421k (395–464k) | 417k (384–453k) | −4.7%, +2.0% |
+| Full fresh, flat 100 | 64,242 (48,449–65,957) | 64,402 (46,394–68,508) | −2.2%, +4.0% |
+| Full fresh, deep narrow 18 | 24,769 (23,006–26,720) | 25,118 (22,937–26,696) | +3.7%, +1.3% |
+| Full fresh, catalog 72×48 | 1,188 (1,078–1,356) | 1,236 (1,101–1,294) | +16.3%, −9.7% |
+
+The probe finds no additional plan-build work to defer. The planner
+and field collection are identical between arms, including lazy
+field-plan materialisation outside the plan-only measurement.
+The two earlier fresh losses did not repeat here, and the short
+probe does not supersede the longer paired hot-catalog loss. Keep
+[the prior rejection](#static-scalar-calls-inside-primitive-arrays).
 
 ### Pure inspection and dispatch cleanup
 
