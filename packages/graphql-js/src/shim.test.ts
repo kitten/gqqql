@@ -529,6 +529,44 @@ test('preserves custom parseLiteral results and argument error paths', () => {
   expect(parseLiteral).toHaveBeenCalledTimes(2);
 });
 
+test('keeps retained lazy info in the subscription event that created it', async () => {
+  const schema = buildSchema(`
+    type Query { idle: Boolean }
+    type Subscription { item: Item! }
+    type Item { name: String! }
+  `);
+  const subscription = schema.getSubscriptionType()!;
+  const item = schema.getType('Item') as GraphQLObjectType;
+  const seen: GraphQLResolveInfo[] = [];
+  let sourceInfo: GraphQLResolveInfo | undefined;
+  subscription.getFields().item.subscribe = async function* (_root, _args, _context, info) {
+    sourceInfo = info;
+    yield { item: { name: 'first' } };
+    yield { item: { name: 'second' } };
+  };
+  item.getFields().name.resolve = (row, _args, _context, info) => {
+    seen.push(info);
+    return row.name;
+  };
+  const result = await subscribe({
+    schema,
+    document: parse('subscription { event: item { ...Names } } fragment Names on Item { a: name b: name }'),
+  });
+  if (!('next' in result)) throw new Error('Expected subscription events');
+  expect((await result.next()).value).toEqual({ data: { event: { a: 'first', b: 'first' } } });
+  expect((await result.next()).value).toEqual({ data: { event: { a: 'second', b: 'second' } } });
+  expect((await result.next()).done).toBe(true);
+  expect(seen).toHaveLength(4);
+  const [firstA, firstB, secondA, secondB] = seen;
+  expect(firstA.path.prev).toBe(firstB.path.prev);
+  expect(secondA.path.prev).toBe(secondB.path.prev);
+  expect(firstA.path.prev).not.toBe(secondA.path.prev);
+  expect(firstA.path.prev).toEqual({ prev: undefined, key: 'event', typename: 'Subscription' });
+  expect(sourceInfo?.path).toEqual(firstA.path.prev);
+  expect({ ...firstA }).toEqual({});
+  expect(Object.getPrototypeOf(sourceInfo)).toBe(Object.getPrototypeOf(firstA));
+});
+
 test('retains concrete ancestor types through streamed items and nested deferred fields', async () => {
   const schema = buildSchema(`
     interface Node { value: Int }
@@ -758,7 +796,24 @@ test('checks streamed object types as items are pulled', async () => {
   await result.subsequentResults.return();
 });
 
-test('resolves through wrappers with retained field info and original request context', () => {
+test('retains editable resolver metadata when the caller replaces definitions after execution', () => {
+  const schema = buildSchema('type Query { field(n: Int): Int }');
+  const document = structuredClone(parse('query Original($n: Int) { ...Fields } fragment Fields on Query { field(n: $n) }'));
+  const [operation, fragment] = document.definitions;
+  let saved: GraphQLResolveInfo | undefined;
+  schema.getQueryType()!.getFields().field.resolve = (_root, args, _context, info) => {
+    saved = info;
+    return args.n;
+  };
+  expect(executeSync({ schema, document, variableValues: { n: 9 } })).toEqual({ data: { field: 9 } });
+  Object.assign(document, { definitions: structuredClone(parse('query Replacement { field }')).definitions });
+  expect(saved?.operation).toBe(operation);
+  expect(saved?.fragments.Fields).toBe(fragment);
+  expect(saved?.variableValues.coerced.n).toBe(9);
+  expect(saved?.path).toEqual({ prev: undefined, key: 'field', typename: 'Query' });
+});
+
+test('passes lazy resolver info for merged fields with the original request context', () => {
   const schema = buildSchema('type Query { label(id: ID!): String! }');
   const query = schema.getQueryType()!;
   const definition = query.getFields().label;
@@ -778,13 +833,8 @@ test('resolves through wrappers with retained field info and original request co
     expect(info.fieldNodes[0]).toBe(info.operation.selectionSet.selections[0]);
     expect(responsePathAsArray(info.path)).toEqual(['alias']);
     expect(info.variableValues.coerced.id).toBe('123');
-    const proxy = new Proxy(info, {});
-    expect(proxy.path).toBe(info.path);
-    expect(proxy.variableValues).toBe(info.variableValues);
-    const copy = { ...proxy };
-    expect(copy.fieldNodes).toBe(info.fieldNodes);
-    expect(copy.operation).toBe(info.operation);
-    expect(Object.getOwnPropertySymbols(copy)).toEqual([]);
+    expect({ ...info }).toEqual({});
+    expect(Object.getOwnPropertyDescriptor(info, 'path')).toBeUndefined();
     return 'ok';
   });
   definition.resolve = resolve;

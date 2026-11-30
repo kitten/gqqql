@@ -10,7 +10,7 @@ import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
   getOperationAST, type DocumentNode, type NativeDocument,
-  type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
+  type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode, type VariableDefinitionNode,
 } from './language/index';
 import { executionDocument, nativeDocumentView, viewNativeNode } from './language/conversion';
 import {
@@ -190,6 +190,8 @@ interface PathEntry {
   children: PathIndex | undefined;
 }
 type PathIndex = Map<string | number, PathEntry>;
+interface PathScope { index?: PathIndex }
+const emptyCoercedValues: Readonly<Record<string, unknown>> = Object.freeze(Object.create(null));
 
 interface FieldRouting {
   readonly coordinate: string;
@@ -443,31 +445,60 @@ function adaptMethod(
 
 class LazyResolverInfo implements GraphQLResolveInfo {
   readonly #adapter: ExecutionAdapter;
-  readonly #field: ResolverField;
+  readonly #source: ResolverField | ScalarRoot;
   readonly #parent: GraphQLObjectType;
   readonly #type: GraphQLOutputType;
+  readonly #pathScope: PathScope;
   #path: ResponsePath | undefined;
   #nodes: readonly FieldNode[] | undefined;
   #signal: GraphQLResolveInfo['getAbortSignal'] | undefined;
 
-  constructor(adapter: ExecutionAdapter, field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType) {
+  constructor(
+    adapter: ExecutionAdapter, source: ResolverField | ScalarRoot, parent: GraphQLObjectType,
+    type: GraphQLOutputType, path?: ResponsePath,
+  ) {
     this.#adapter = adapter;
-    this.#field = field;
+    this.#source = source;
     this.#parent = parent;
     this.#type = type;
+    this.#path = path;
+    this.#pathScope = adapter.readPathScope();
   }
 
-  get fieldName() { return this.#field.name; }
-  get fieldNodes() { return this.#nodes ??= publicFieldNodes(this.#field); }
+  get fieldName() { return this.#source.node.name; }
+  get fieldNodes() {
+    const source = this.#source;
+    return this.#nodes ??= 'path' in source ? publicFieldNodes(source)
+      : [source.publicNode ??= viewNativeNode(source.node) as FieldNode];
+  }
   get returnType() { return this.#type; }
   get parentType() { return this.#parent; }
-  get path() { return this.#path ??= this.#adapter.recordPath(this.#field, this.#parent); }
+  get path() {
+    const source = this.#source;
+    return this.#path ??= 'path' in source
+      ? this.#adapter.recordPath(source, this.#parent, this.#pathScope)
+      : { prev: undefined, key: source.node.alias ?? source.node.name, typename: this.#parent.name };
+  }
   get schema() { return this.#adapter.schema; }
   get fragments() { return this.#adapter.readFragments(); }
   get rootValue() { return this.#adapter.rootValue; }
-  get operation() { return this.#adapter.readOperation(); }
-  get variableValues() { return this.#adapter.variableInfo(this.operation, this.#field.variables); }
-  get getAbortSignal() { return this.#signal ??= () => this.#field.signal; }
+  get operation() { return 'path' in this.#source ? this.#adapter.readOperation() : this.#source.operation; }
+  get variableValues() {
+    const values = 'path' in this.#source ? this.#source.variables : emptyCoercedValues;
+    return this.#adapter.variableInfo(this.operation, values);
+  }
+  get getAbortSignal() {
+    if (!this.#signal) {
+      const source = this.#source;
+      if ('path' in source) {
+        this.#signal = () => source.signal;
+      } else {
+        let signal: AbortSignal | undefined;
+        this.#signal = () => signal ??= new AbortController().signal;
+      }
+    }
+    return this.#signal;
+  }
   get getAsyncHelpers() { return this.#adapter.readAsyncHelpers(); }
 }
 
@@ -481,7 +512,8 @@ class ExecutionAdapter {
   private operation: OperationDefinitionNode | null | undefined;
   private fragments: Record<string, FragmentDefinitionNode> | undefined;
   private variables: VariableValues | undefined;
-  private paths: PathIndex | undefined;
+  private editableDefinitions: readonly VariableDefinitionNode[] | undefined;
+  private paths: PathScope | undefined;
   private tracked: Set<Promise<unknown>> | undefined;
   private helpers: GraphQLResolveInfoHelpers | undefined;
   private asyncHelpers: GraphQLResolveInfo['getAsyncHelpers'] | undefined;
@@ -491,7 +523,6 @@ class ExecutionAdapter {
     private readonly routes: SchemaRouting,
     private readonly concrete: OperationRouting['paths'],
     private readonly compactPaths: boolean,
-    private readonly lazyInfo: boolean,
     readonly schema: GraphQLSchema,
     private readonly document: DocumentNode,
     private readonly contextValue: unknown,
@@ -518,13 +549,15 @@ class ExecutionAdapter {
     };
   }
 
-  recordPath(field: ResolverField, parent: GraphQLObjectType, roots: PathIndex = this.paths ??= new Map()): ResponsePath {
+  readPathScope(): PathScope { return this.paths ??= {}; }
+
+  recordPath(field: ResolverField, parent: GraphQLObjectType, scope = this.readPathScope()): ResponsePath {
     const keys = field.path();
     const last = keys.length - 1;
     const terminal = this.compactPaths && this.concrete && field.children === undefined ? keys[last] : undefined;
     const end = terminal === undefined ? last : last - 1;
     let prev: ResponsePath | undefined;
-    let entries = roots;
+    let entries = scope.index ??= new Map();
     let recipe = this.concrete;
     for (let index = 0; index <= end; index++) {
       const key = keys[index];
@@ -558,9 +591,14 @@ class ExecutionAdapter {
     return (this.operation ??= getOperationAST(this.document, this.args.operationName))!;
   }
 
+  captureEditableInfo(): void {
+    this.editableDefinitions = this.readOperation()?.variableDefinitions ?? [];
+    this.readFragments();
+  }
+
   variableInfo(operation: OperationDefinitionNode, coerced: Readonly<Record<string, unknown>>): VariableValues {
     if (this.variables) return this.variables;
-    const definitions = operation.variableDefinitions;
+    const definitions = this.editableDefinitions ?? operation.variableDefinitions;
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
     let values: VariableValues | undefined;
     const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced);
@@ -570,55 +608,18 @@ class ExecutionAdapter {
     };
   }
 
-  private buildInfo(
-    fieldName: string, fieldNodes: readonly FieldNode[], type: GraphQLOutputType, parent: GraphQLObjectType,
-    path: ResponsePath, getAbortSignal: GraphQLResolveInfo['getAbortSignal'],
-    operation: OperationDefinitionNode, fragments: Record<string, FragmentDefinitionNode>, variableValues: VariableValues,
-  ): GraphQLResolveInfo {
-    return {
-      fieldName,
-      fieldNodes,
-      returnType: type,
-      parentType: parent,
-      path,
-      schema: this.schema,
-      rootValue: this.rootValue,
-      fragments,
-      operation,
-      variableValues,
-      getAbortSignal,
-      getAsyncHelpers: this.readAsyncHelpers(),
-    };
-  }
-
   resolveScalarRoot(
     source: unknown, root: ScalarRoot, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
     field?: ResolverField,
   ): unknown {
-    const { node, route: { parent } } = root;
-    if (field) {
-      const info = new LazyResolverInfo(this, field, parent, definition.type);
-      return hook(source, Object.create(null), this.contextValue, info);
-    }
-    let signal: AbortSignal | undefined;
-    const info = this.buildInfo(
-      node.name, [root.publicNode ??= viewNativeNode(node) as FieldNode], definition.type, parent,
-      { prev: undefined, key: node.alias ?? node.name, typename: parent.name },
-      () => signal ??= new AbortController().signal, root.operation,
-      Object.create(null), { sources: Object.create(null), coerced: Object.create(null) },
-    );
+    const info = new LazyResolverInfo(this, field ?? root, root.route.parent, definition.type);
     return hook(source, Object.create(null), this.contextValue, info);
   }
 
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
-    if (this.lazyInfo) return new LazyResolverInfo(this, field, parent, type);
-    const operation = this.readOperation();
-    return this.buildInfo(
-      field.name, publicFieldNodes(field), type, parent, path ?? this.recordPath(field, parent, this.paths ??= new Map()),
-      () => field.signal, operation, this.readFragments(), this.variableInfo(operation, field.variables),
-    );
+    return new LazyResolverInfo(this, field, parent, type, path);
   }
 
   resolve(
@@ -632,7 +633,7 @@ class ExecutionAdapter {
     const { parent, name, composite, enumOutput } = route;
     const adaptOutput = !subscription && (enumOutput || !!check);
     const type = definition.type;
-    const path = composite && !this.concrete ? this.recordPath(field, parent, this.paths ??= new Map()) : undefined;
+    const path = composite && !this.concrete ? this.recordPath(field, parent) : undefined;
     let callback = resolver || method;
     let property: unknown;
     if (!callback && source !== null && (typeof source === 'object' || typeof source === 'function')) {
@@ -686,9 +687,10 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined, mode === 'incremental');
   const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
-    args, routes, concrete, mode === 'execute', !!concrete && owned !== undefined && mode === 'execute',
+    args, routes, concrete, mode === 'execute',
     schema, document, contextValue, rootValue, variableValues,
   );
+  if (!owned) adapter.captureEditableInfo();
   const scalarRoot = mode === 'execute' ? planned.scalarRoot : undefined;
   if (scalarRoot) {
     const scalars = scalarHooks(schema);

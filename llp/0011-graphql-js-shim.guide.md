@@ -513,38 +513,25 @@ also calls finish and path reset as shared methods.
 
 #### Resolver info with data properties
 
-The earlier implementation used one constructor for resolver info on root and nested fields,
-including object results, merged selections, and fields with arguments
-and variables. Give each invocation a fresh field-node array and its own
-stable response position. Reuse the public operation, request fragment map and
-variable metadata across callbacks in the same execution. Variable
-metadata is a data property on the info object. Materialize its source
-and coerced maps on the first read of either map, so unused metadata
-does not reread host variables or adapt their values. Keep argument
-conversion and native signal ownership at the dispatch boundary.
-Correctness decides the lifetime of each value.
-
 #### Lazy resolver info
 
-For parser-owned documents with concrete unambiguous paths in ordinary
-execution, each resolver invocation gets its own info object with a
-shared accessor prototype. Property reads retain their GraphQL.js
-values and identity guarantees. Own-key enumeration and object spread
-omit inherited getters. Editable documents, the nonconcrete routing
-path, and staged execution keep the original eager metadata shape.
-The argument map remains fresh and writable, with the original
-source, context and argument order.
+Every shim resolver invocation receives a distinct info object on the same
+shared accessor prototype. Read metadata on the actual view. Own-key
+enumeration and object spread omit inherited metadata. The resolver
+signature, argument order and original context remain the same.
 
-The prototype builds a path or field-node array on its first read and
-keeps it for that invocation. Paths keep shared linked ancestors within
-the request, even when a descendant reads its path before an ancestor
-does. The request allocates its path index on first use. Operation,
-fragments and variable metadata are shared within that request.
-Signal and async helper functions can be detached from the info object.
-The native view behind shim dispatch keeps the position and plan
-without allocating path or signal closures. Cancellation still belongs
-to the native engine. The internal view is shared with ordinary native
-resolvers. See [LLP 0009](0009-execution.guide.md#per-object-resolver-info).
+Materialise each field-node array and linked path on its first read.
+Retain their identities for that invocation. Preserve the indexed ancestor
+nodes that identify a concrete parent, including when a child asks for its
+path before its parent reads info. A retained subscription info view keeps
+the path scope of its own event. The request allocates the path index on
+first use. Keep operation, fragments and variable metadata shared within the
+request. Materialise variable metadata maps on first read of either map.
+
+Signals and async helpers remain detachable functions. Create them on demand
+and leave cancellation with native execution. The scalar-root shortcut uses
+the same prototype and materialises its path and idle signal locally.
+[Native resolver views](0009-execution.guide.md#per-object-resolver-info).
 
 #### Resolver-info cost after the POC review
 
