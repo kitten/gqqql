@@ -389,10 +389,12 @@ treat the result graph as live until major GC can reclaim the slot.
 
 Each ordinary native per-object invocation receives a distinct,
 position-bound view. Its field and request metadata, including
-the response alias and signal, are inherited from a shared prototype.
-Own-key enumeration and object spread omit that metadata. Call
-`info.path()` and `info.signalAt(index)` with the view as their
-receiver. Detaching the methods can throw.
+the response alias and signal, are inherited read-only accessors.
+Own-key enumeration and object spread omit that metadata. Read
+the accessors and call `info.path()` and `info.signalAt(index)`
+with the actual view as the receiver. The view's private state
+requires that receiver, including when a caller uses a wrapper
+or a detached method.
 
 Reading metadata through a retained view works across overlapping
 callbacks and after execution. Paths are built on demand. Signals
@@ -2595,9 +2597,11 @@ the combination.
 ### Primitive writes after a rich callback
 
 At the per-object dispatch frontier, identify canonical built-in scalar
-completion once for the column. For a non-null primitive returned by a
-rich resolver, call the Boolean, ID, Int or String coercer directly when
-the request has no scalar registry. Other scalars and enums keep the
+completion once for the column when a rich resolver or fallback is
+available. Call the Boolean, ID, Int or String coercer directly for a
+non-null primitive when the request has no scalar registry. A plain
+callback that has left the synchronous prefix can also use these calls
+when a fallback is present. Other scalars and enums keep the
 existing coercion plan. Nulls, object values, promises and failures
 keep their existing completion paths. Retain the resolver view, signal
 release, write position and error handler. Scalar validation runs before
@@ -2611,8 +2615,8 @@ include rich callbacks, default reads and fresh documents.
 
 [The primitive array extension](0013-benchmark-harness.guide.md#static-scalar-calls-inside-primitive-arrays)
 improved the largest catalog and nested defer but lost the smaller
-hot catalog and two fresh-document controls. The direct calls stay in
-the rich callback path.
+hot catalog and two fresh-document controls. Keep these direct calls
+at the resolver column frontier.
 
 ### Projected response records
 

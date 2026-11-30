@@ -314,6 +314,10 @@ it('shares inherited field info and keeps signal reads tied to the receiver', ()
   expect(first.path).toBe(second.path);
   expect(Reflect.ownKeys(first)).toEqual([]);
   expect({ ...first }).toEqual({});
+  expect(Reflect.set(first, 'responseKey', 'changed')).toBe(false);
+  expect(first.responseKey).toBe('caption');
+  expect(() => Reflect.apply(first.path, undefined, [])).toThrow(TypeError);
+  expect(() => Reflect.apply(first.signalAt, Object.create(first), [0])).toThrow(TypeError);
   const original = first.signal;
   expect(first.signalAt(0)).toBe(original);
   const replacement = new AbortController().signal;
@@ -589,6 +593,34 @@ it('preserves scalar property columns across coercion, methods and pending value
   });
   expect(reads).toEqual(['method:5']);
 });
+
+it.each(['rich', 'resumed plain'] as const)(
+  'preserves callback scalar failure order and null bubbling for %s resolvers',
+  async mode => {
+    const schema = schemaFromSDL(parseSchema('type Query { rows: [Row] } type Row { id: ID! score: Int }'));
+    const rows = [0, 1, 2];
+    const id = vi.fn((parent: unknown) => parent === 0 ? Promise.resolve(0) : parent === 1 ? 1.5 : 2n);
+    const score = vi.fn((parent: unknown) => parent === 0 ? 2147483648 : 2);
+    const callbacks = { 'Row.id': id, 'Row.score': score };
+    const fallbackResolver = vi.fn((_parent, _args, _context, field: ResolverField) => {
+      expect(field.coordinate).toBe('Query.rows');
+      return rows;
+    });
+    const options = mode === 'rich' ? { resolvers: callbacks } : { plainResolvers: callbacks, fallbackResolver };
+    expect(await execute({
+      schema, document: parse('{ rows { key: id points: score } }'), root: { rows }, ...options,
+    })).toEqual({
+      data: { rows: [{ key: '0', points: null }, null, { key: '2', points: 2 }] },
+      errors: [
+        { message: 'Expected a result value of type "ID".', path: ['rows', 1, 'key'], extensions: { coordinate: 'Row.id' } },
+        { message: 'Expected a result value of type "Int".', path: ['rows', 0, 'points'], extensions: { coordinate: 'Row.score' } },
+      ],
+    });
+    expect(id.mock.calls.map(([parent]) => parent)).toEqual([0, 1, 2]);
+    expect(score.mock.calls.map(([parent]) => parent)).toEqual([0, 2]);
+    expect(fallbackResolver).toHaveBeenCalledTimes(mode === 'rich' ? 0 : 1);
+  },
+);
 
 it('uses finite Float, enum and custom result coercion across property columns', async () => {
   const schema = schemaFromSDL(parseSchema(`

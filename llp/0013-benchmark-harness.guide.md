@@ -7331,9 +7331,11 @@ pnpm exec node --expose-gc bench/response-key-retention.mjs native retain
 Keep one schema and request entry live. Warm up with 10,000 documents,
 then send another 100,000 in batches of 10,000. Use a seeded permutation
 of 32-bit suffixes so every alias is unique and the run is repeatable.
-Check each alias and ordinary field in the response. Collect three
-times after each batch and record heap use before taking the final
-snapshot. Inspect the snapshot string table for exact generated
+First require the projection interning step to observe both a probe
+alias and an unaliased field. Restore the ordinary key extractor
+before the warmup and collection measurements. Check each alias
+and ordinary field in the response. Collect three times after each
+batch and record heap use before taking the final snapshot. Inspect the snapshot string table for exact generated
 names. The runner uses its default parse cache and consumes each
 Fetch response. The positive control roots every measured result row.
 
@@ -7463,6 +7465,27 @@ adds a megamorphic store and the packed callback tail remains
 higher on repeat. Keep the shared String assignment. The clean
 wide win shows the value of reducing key diversity at that
 store, with mixed IC state and packed callbacks as controls.
+
+
+### Correctness review of f92069e through 360e868
+
+The independent read-only Claude Opus 5.5 review found no runtime
+correctness regressions in the compact resolver view, incremental
+pending scan, runner paths, primitive result coercion, or projected
+records and response names. Resolve the coverage and contract findings
+as follows.
+
+| Finding | Resolution |
+| --- | --- |
+| Canonical scalar calls also admit a resumed plain column with a fallback binding. | Describe that condition in LLP 0009. The plain synchronous prefix still uses the existing coercion entry. Test invalid ID and Int responses, nullable rows, wave-ordered aliased errors, and exact resolver-call counts through rich and resumed plain callbacks. Use a fractional number for the invalid ID. Integer BigInt IDs already serialize to strings. |
+| The heap probe could pass on breadth without exercising projection. | Require an untimed observation of both compiled keys before the retained-heap run. Restore the extractor before any churn samples. |
+| Compact view metadata was described only in terms of inheritance and spreading. | State the read-only accessor and receiver requirements in LLP 0009. Assert the getter-only alias and the detached and substituted-receiver cases on an ordinary retained view. |
+| First reading a retained view's signal after release creates a late signal scope. | Keep the existing lifetime. Both the closure and compact-view versions retain the scope through the live view, and lazy per-position reads reuse the signal. The review found no new retention across requests. |
+| The legacy-JSON error status and media choice predates the shortcut. | Keep the existing HTTP selection. The exact shortcut changes only how the already-selected fallback is reached. |
+
+The reviewer did not execute the oracle or models. Include the strict
+kit, conformance examples, mutation checks and TLA+ in the clean
+milestone gate.
 
 ### Pure inspection and dispatch cleanup
 

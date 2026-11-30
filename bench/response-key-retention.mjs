@@ -38,6 +38,24 @@ if (mode === 'shim') {
   run = source => execute({ schema: nativeSchema, document: parse(source), root });
 }
 
+const probeAlias = 'internerProbe';
+const interned = [];
+const ownKeys = Object.keys;
+Object.keys = object => {
+  const keys = ownKeys(object);
+  const [key] = keys;
+  if (keys.length === 1 && (key === probeAlias || key === 'label') && object[key] === 0) interned.push(key);
+  return keys;
+};
+try {
+  const result = await run('{ items { ' + probeAlias + ': value label } }');
+  assert.equal(result.data.items[0][probeAlias], 42);
+  assert.equal(result.data.items[0].label, 'row');
+} finally {
+  Object.keys = ownKeys;
+}
+assert.deepEqual(interned, [probeAlias, 'label'], 'Preflight must exercise projected response-key interning.');
+
 async function batch(start, end) {
   for (let i = start; i < end; i++) {
     const suffix = (Math.imul(i + 0x15df36, 0x9e3779b1) >>> 0).toString(16).padStart(8, '0');
