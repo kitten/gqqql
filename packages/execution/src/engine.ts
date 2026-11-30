@@ -9,7 +9,7 @@ import {
 import { collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
-import { fieldCollectorFor } from './breadth-schedule';
+import { collectFixedFields, fieldCollectorFor, fixedFieldsFor } from './breadth-schedule';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
   type Arguments, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
@@ -417,10 +417,20 @@ export class Engine<Context> {
     if (!concrete) this.fields.set(scope, concrete = new Map());
     let fields = concrete.get(type);
     if (!fields) {
-      const collect = this.fieldCollector ??= fieldCollectorFor(this.plan);
+      let collect = this.fieldCollector;
+      if (!collect) {
+        this.fieldCollector = collect = fieldCollectorFor(this.plan);
+        if (collect === collectFixedFields && !this.delivery && this.plan.operation.operation === 'query') {
+          this.fieldsFor = this.warmFieldsFor;
+        }
+      }
       concrete.set(type, fields = collect(this.plan, scope, type, this.variables));
     }
     return fields;
+  }
+
+  private warmFieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
+    return fixedFieldsFor(scope, type) ?? Engine.prototype.fieldsFor.call(this, scope, type);
   }
 
   private resolveScopedRecord(work: Work, resolve: (work: Work) => void): void {
@@ -568,7 +578,7 @@ export class Engine<Context> {
   private completePropertyLeafPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
   ): readonly [index: number, property: unknown] | undefined {
-    if (this.coercion.canonicalPropertyLeaves && leaf.kind === Kind.ScalarType) {
+    if (records.length >= 8 && this.coercion.canonicalPropertyLeaves && leaf.kind === Kind.ScalarType) {
       switch (leaf.name) {
         case 'ID': return this.completePropertyIDPrefix(field, records);
         case 'String': return this.completePropertyStringPrefix(field, records);
@@ -736,7 +746,7 @@ export class Engine<Context> {
     if (leaf && plain) {
       prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
       if (!prefetched) return;
-    } else if (leaf && useProperty && !plain && !resolve && records.length >= 8) {
+    } else if (leaf && useProperty && !plain && !resolve) {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }

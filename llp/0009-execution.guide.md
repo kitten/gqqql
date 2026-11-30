@@ -112,6 +112,14 @@ checking applicable selections for variable-driven inclusion or exclusion.
 Dynamic scopes keep collecting per request. Argument and resolver bindings
 stay request-local.
 
+For an ordinary query, install fixed-schedule lookup on the engine when
+its collector first admits reuse. Later collections on that engine read
+an already admitted fixed schedule before consulting request-local
+storage. Cache misses and variable-dependent scopes use the ordinary
+request-local path. The first engine for a plan keeps that path for all
+its scopes. Performance selects this placement.
+[Paired measurements](0013-benchmark-harness.guide.md#install-fixed-lookup-at-collector-admission).
+
 Correctness limits reuse to ordinary collection. Fragment arguments bind
 variables to individual fields and child scopes. Staged collection registers
 deferred work and suppresses streaming on merged fields. Subscription source
@@ -744,15 +752,23 @@ Mutation roots retain their serial entry. Bound fragment scopes and
 staged execution retain their collectors. Resolver lookup stays live at
 dispatch so a native resolver can update a later native callback.
 
-For a default-property scalar or enum column with at least eight
-parents, complete the initial primitive values without a field position.
-The first
+For a default-property scalar or enum column, complete the initial
+primitive values without a field position, including singleton groups
+and short lists. Use the general leaf coercer below eight parents and
+retain the canonical built-in loops for wider columns. The first
 method, object, or required null enters the ordinary loop with its
 already-read value. A throwing getter or coercer materializes the error
 position. Nullable null is written directly. Required null and
 non-primitive values use the ordinary completion and settlement rules.
 The optimization preserves value validation and the order of property
 reads, output keys and errors.
+
+Performance selects the general loop for short columns. Extending
+the canonical loops to short columns slowed the native deep tree.
+Extending speculative projection to sibling root fields
+changed the observed order of a root loader and a getter and repeated
+reads on a failing list. [Paired measurements](0013-benchmark-harness.guide.md#primitive-writes-in-short-breadth-columns)
+cover multi-root and the existing broad and solitary query paths.
 
 The independent sweeps used pairs of built processes in mirrored order
 on Node 22.23.5 and an Apple M3 Ultra. HTTP rows are req/s. Direct rows

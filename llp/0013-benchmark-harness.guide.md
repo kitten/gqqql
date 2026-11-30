@@ -8934,3 +8934,219 @@ The 30-row shim parity matrix against GraphQL.js 17.1 passes
 both orders on every row. Packed hot hello sets the lowest
 paired ratio at 1.366×. Report mixed-192 separately because it
 is outside that matrix.
+
+### Primitive writes in short breadth columns
+
+Compare `a844c11` with extending the general default-property prefix
+to short scalar and enum columns. The canonical built-in loops keep
+their existing width threshold. The direct scoreboard runs a fresh
+process per arm and fixture on Node 22.23.5 on Apple M3 Ultra. Each
+fixture runs in baseline, updated, updated, baseline order. Allow 450 ms
+of warmup and take three 260 ms laps per process. Each pair checks the
+same response digest. Hot runs reuse the validated document. Fresh
+runs time parse, validation and execution.
+
+| Fixture | Engine | Baseline ops/s | Updated ops/s | Paired changes |
+| --- | --- | ---: | ---: | ---: |
+| Multi-root, hot | Native | 675,578 | 693,551 | +3.2%, +1.4% |
+| Multi-root, fresh | Native | 57,835 | 58,269 | -1.0%, +2.5% |
+| Hello, hot | Native | 11,987,319 | 12,110,943 | -1.5%, +2.3% |
+| Deep 18, hot | Native | 215,264 | 214,075 | -0.6%, -0.5% |
+| Wide, hot | Native | 31,358 | 31,435 | +2.6%, -3.5% |
+| Flat 50,000 defaults, hot | Native | 460 | 459 | +0.1%, +0.1% |
+| Flat 50,000 callbacks, hot | Native | 182 | 183 | -3.3%, +2.6% |
+| Tree in list, hot | Native | 1,016 | 1,011 | +1.6%, -1.5% |
+| Custom scalars, hot | Native | 1,101 | 1,105 | +1.2%, -0.6% |
+| Nested defer, hot | Native | 116,438 | 119,293 | +0.7%, +3.0% |
+
+The full canonical prefix trial gained 12.0% and 10.2% in hot
+native multi-root and lost 4.4% and 3.7% on the native deep tree.
+Combining
+the general prefix with early fixed root dispatch gained 6.6%
+and 5.7% in the longer native multi-root repeats but lost 2.7%
+and 3.7% on native flat 50,000 callbacks. A separate trial read
+default properties before allocating a position in the general
+resolver loop. With the same early root dispatch, it gained 6.1%
+and 4.9% on hot native multi-root in the longer repeats. The
+nested-defer comparison moved -8.1% and +3.9%. Retain the
+narrower change at the ordinary field frontier.
+
+### Multi-root allocation and queue controls
+
+Profile hot native Dashboard with the short-column change. Sample one
+isolated Node 22.23.5 process for five 850 ms timing laps after warmup.
+Self samples account for 13.8% in the default-property prefix, 9.6% in
+object-array completion, 11.7% in per-object dispatch, 4.8% in queue
+drain and 3.5% in engine construction. Coercion and argument-plan
+dispatch appear separately. Inlining and startup affect attribution.
+
+The queue control keeps the first two distinct ready depths inline
+until competing groups at one depth or a third depth promote the
+request to the existing maps. Its narrower variant also starts an
+isolated list root on the original queue. Both preserve the shallowest
+ready depth, group insertion order and loader drain boundaries. Compare
+against the short-column build in separate processes in both orders
+with 450 ms warmup and three 255 ms laps. The broad variant increases
+hot native multi-root by 3.0% and 4.7%, and deep 18 by 10.0% and 16.8%.
+It reduces flat 50,000 callback throughput by 7.4% and 4.9%. With the
+list restriction, multi-root gains 1.8% and 4.8% and the large callback
+case still loses 4.5% and 2.9%. Reject both representations on
+performance grounds.
+
+Use a handwritten fixed-shape control to estimate the cost of request
+coercion and response allocation independently of scheduling. It
+calls the same root resolvers, retains built-in output coercion, and
+matches native data and prototypes at limits 0, 1, 2, 4, 8 and 100.
+Each value below pools five 350 ms laps from each of two fresh
+processes in mirrored order after 650 ms warmup.
+
+| Dashboard control | Median ops/s |
+| --- | ---: |
+| Native executor, short columns | 695,597 |
+| Fixed resolver and output walk, standard input coercion | 1,492,602 |
+| Fixed walk, fused valid Int input and frozen argument record | 1,617,962 |
+| Fixed walk, static output literals with null prototypes, standard input coercion | 2,376,446 |
+| Fixed walk, computed response keys with null prototypes, standard input coercion | 781,386 |
+
+The fixed controls measure valid inputs and exclude general resolver
+dispatch, settlement, and failure handling. They isolate record layout
+as well as queue work. The gap between static and computed writes
+does not establish that the interpreter can obtain the static record
+layout for arbitrary response keys. The 4× target from the original
+675,578 ops/s baseline is about 2.70 million ops/s.
+
+### Crossed input and response-layout controls
+
+Run the same Dashboard resolver calls and built-in result coercers with
+static or computed response keys and standard or fused input coercion.
+Both fused arms use the same frozen null-prototype argument record.
+They close over this operation's Int variable and default, and use the
+native executor for invalid input. Check results at limits 0, 1, 2, 4,
+8, and 100, plus missing, null and out-of-range inputs. Each cell pools
+five 350 ms laps from each of two fresh Node 22.23.5 processes in
+mirrored order after 650 ms warmup.
+
+| Variant | Valid ops/s | Defaulted ops/s | Invalid ops/s |
+| --- | ---: | ---: | ---: |
+| Native executor | 686,548 | 689,812 | 7,288,426 |
+| Static keys, standard input | 2,199,760 | 2,155,166 | 5,565,184 |
+| Static keys, fused input | 2,404,365 | 2,439,047 | 6,947,440 |
+| Computed keys, standard input | 777,767 | 794,250 | 5,475,769 |
+| Computed keys, fused input | 795,674 | 793,236 | 6,237,552 |
+
+The best valid median is about 416 ns per request. The fixed arms
+still exclude general scheduling, resolver metadata, settlement and
+failure handling. The invalid cohort times each control's check and
+native fallback. Treat 4× as a reference point for the experiment.
+Throughput gains below it still qualify for investigation.
+
+### Isolated response-record construction
+
+Supply precomputed primitive values and retain 128 records in a ring.
+Compare static literals, computed literals, and allocation followed by
+ordered assignments. Set the result prototype to null in each arm.
+Stable calls use one pair of keys. Rotated calls use eight ordered
+pairs, including reversed fields and `__proto__`. Check enumeration
+order and own writable, configurable, enumerable descriptors. Pool
+four 250 ms laps from each of two fresh processes after 400 ms warmup.
+These rates count two-field records.
+
+| Builder | Stable records/s | Rotated records/s |
+| --- | ---: | ---: |
+| Static literal | 33,506,112 | |
+| Computed literal | 30,092,810 | 5,909,183 |
+| Allocate and assign | 33,707,532 | 22,595,224 |
+
+Separate V8 diagnostics find fast properties on all 128 retained
+records for every arm. Stable builders produce one receiver map.
+Both rotating builders produce eight. GC interval estimates are
+about 40 allocated bytes per static record versus 56 for either
+dynamic builder, including with rotated keys. The assignment sites
+go from monomorphic in the stable run to megamorphic in the rotating
+run. The IC log does not expose comparable computed-literal stores.
+The large rotating throughput gap persists with similar measured
+allocation and fast-property outcomes. This does not identify the
+instruction-level cause. Keep ordered assignment for arbitrary keys.
+
+### Fixed-field lookup and deferred row positions
+
+Test separate bundle variants against the retained short-column
+engine. The lookup variant reads an admitted fixed schedule before
+consulting the request-local map for ordinary queries. The deferred
+variant retains the existing ready batches and response records, and
+gives ordinary concrete root-list rows a shared parent, result and
+required bit. Each row memoizes its position on first access. The
+combined variant uses both changes. A separate counting run constructs
+zero row positions for two primitive rows and two for the same rows
+with a rich resolver. Both runs still allocate two queued targets.
+
+For the size sweep, reuse validated Dashboard documents and vary the
+list limit. The rotated case interleaves four alias combinations,
+including `__proto__`. Each variant runs in its own process in each
+order after 350 ms warmup and takes three 220 ms laps. Compare serialized
+results for every document. The same differential witnesses compare
+resolver and loader traces, null failure order, batch grouping, pending
+settlement, array iterator cleanup, abort, retained paths and signals,
+and concurrent requests with different variables and bindings.
+
+| Rows and keys | Baseline ops/s | Fixed lookup | Deferred positions | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| 0 stable | 1,144,558 | 1,223,490 | 1,131,621 | 1,203,839 |
+| 0 rotated | 1,093,173 | 1,134,827 | 1,055,494 | 1,070,924 |
+| 1 stable | 885,052 | 948,287 | 863,742 | 881,885 |
+| 1 rotated | 761,988 | 859,196 | 765,400 | 837,959 |
+| 4 stable | 666,208 | 733,836 | 680,256 | 718,397 |
+| 4 rotated | 596,601 | 644,992 | 605,832 | 655,212 |
+| 100 stable | 114,172 | 134,083 | 125,773 | 136,000 |
+| 100 rotated | 114,048 | 133,945 | 139,067 | 137,869 |
+
+Repeat selected direct scoreboard cases in both orders with four
+350 ms laps after 600 ms warmup. The lookup bypass improves warm
+native Dashboard by 9.4% and 7.2%, and deep 18 by 28.5% and 25.3%.
+It slows fresh native Dashboard by 3.8% and 6.4%. Deferred positions alone move hot native
+Dashboard +2.1% and -1.2%. They reduce position allocations, with a
+target allocation still needed per row.
+
+Restricting the fixed-schedule probe to engines that already select
+the warm collector yields +6.6% and +4.2% on hot native Dashboard
+and +25.5% and +26.1% on deep 18. Fresh Dashboard moves -1.3% and
+-7.6%, and flat 50,000 callbacks fall 1.5% and 2.7% in the two
+orders. Use three 300 ms laps after 500 ms warmup for this comparison.
+Retain the existing engine dispatch and queue representation.
+
+The earlier paired controls for the shim in these trials used a bundle
+selector that intercepted only the ESM executor. The shim loads the
+CJS executor. Those runs timed the same build in both arms, so exclude
+them from decisions about the variants.
+
+### Install fixed lookup at collector admission
+
+Choose the fixed lookup method only when ordinary breadth collection
+first selects the warm collector for a query. The first collection
+keeps its request-local entry. Subsequent fixed hits can bypass that
+entry, and misses and dynamic scopes use the ordinary lookup. A separate
+counter run observed zero promotions in fresh native and shim Dashboard
+and promotions in both hot routes. Skipping the cache write alone leaves
+the repeated lookup in place and moved hot native Dashboard -1.7% and
+-2.3% in the screen.
+
+Compare the built change with the retained short-column engine in
+mirrored fresh processes after 550 ms warmup and four 330 ms laps per
+arm. The bundle selector handles ESM and CJS explicitly. The authored
+response digest matches in each cell.
+
+| Fixture | Baseline ops/s | Updated ops/s | Paired changes |
+| --- | ---: | ---: | ---: |
+| Dashboard fresh, native | 51,957 | 61,189 | +16.2%, +2.3% |
+| Dashboard hot, native | 709,270 | 732,142 | +3.5%, +2.9% |
+| Dashboard hot, shim | 589,190 | 596,337 | +2.2%, +0.4% |
+| Deep narrow 18 hot, native | 213,880 | 255,938 | +19.0%, +19.3% |
+| Flat 50,000 callbacks hot, native | 181 | 185 | +1.4%, +2.0% |
+| Wide hot, native | 32,672 | 32,882 | +1.1%, -0.5% |
+| Nested defer hot, native | 112,453 | 108,521 | +0.8%, +11.7% |
+| Dashboard fresh, shim | 38,607 | 39,255 | +1.1%, +1.7% |
+
+Fresh native Dashboard and nested defer vary by process order. The
+nested-defer pooled median is lower while both process pairs favor
+the update. The measured warm gain and absence of the earlier paired
+fresh loss select installation at collector admission.

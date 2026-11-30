@@ -146,6 +146,27 @@ it('reevaluates directives and merges repeated response keys at a wide root', ()
   }
 });
 
+it('reevaluates a nested variable selection after the root field schedule warms', () => {
+  const document = parse(`
+    query($show: Boolean!) {
+      item { id ...Details }
+      other: item { id }
+    }
+    fragment Details on Item {
+      label @include(if: $show)
+    }
+  `);
+  const root = { item: { id: 'item', label: 'visible' } };
+  for (const show of [false, true, false, true]) {
+    expect(execute({ schema, document, root, variables: { show } })).toEqual({
+      data: {
+        item: { id: 'item', ...(show ? { label: 'visible' } : {}) },
+        other: { id: 'item' },
+      },
+    });
+  }
+});
+
 it('keeps concrete argument defaults separate for a shared selection node', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { items: [Item!]! }
@@ -484,6 +505,33 @@ it('publishes the shallower failure when a solitary object projection bails', ()
     root: { row: { child: { value: 'invalid child' }, side: 'invalid sibling' } },
   });
   expect(result).toMatchObject({ data: null, errors: [{ path: ['row', 'side'] }] });
+});
+
+it('preserves root response order and reads a pending list field once per execution', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { viewer: User! roster: [User!]! broken: [Entry!] }
+    type User { name: String! }
+    type Entry { id: ID! }
+  `));
+  const document = parse('{ person: viewer { name } roster { name } broken { key: id } }');
+  const id = vi.fn(() => Promise.resolve(null));
+  const readId = vi.fn(() => id);
+  const viewer = vi.fn(() => ({ name: 'Ada' }));
+  const executeRequest = () => execute({
+    schema, document,
+    root: { viewer, roster: [{ name: 'Grace' }], broken: [{ get id() { return readId(); } }] },
+  });
+  for (let run = 0; run < 2; run++) {
+    const result = await executeRequest();
+    expect(result).toMatchObject({
+      data: { person: { name: 'Ada' }, roster: [{ name: 'Grace' }], broken: null },
+      errors: [{ path: ['broken', 0, 'key'] }],
+    });
+    expect(Object.keys(result.data!)).toEqual(['person', 'roster', 'broken']);
+  }
+  expect(viewer).toHaveBeenCalledTimes(2);
+  expect(readId).toHaveBeenCalledTimes(2);
+  expect(id).toHaveBeenCalledTimes(2);
 });
 
 it('keeps deeply selected resolver coordinates on breadth', () => {

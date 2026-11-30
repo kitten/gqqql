@@ -36,7 +36,12 @@ export function fieldCollectorFor(operation: OperationPlan): typeof collectField
   return collectFields;
 }
 
-function collectFixedFields(
+export function fixedFieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] | undefined {
+  const concrete = scope.concrete.get(type);
+  return concrete && (fixedSchedules.get(concrete) ?? undefined);
+}
+
+export function collectFixedFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
 ): readonly FieldPlan[] {
   const concrete = scope.concrete.get(type);
