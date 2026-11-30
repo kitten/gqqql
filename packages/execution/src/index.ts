@@ -93,7 +93,7 @@ function prepareOperation<Context>(
   const coerced = compiled.variables.coerce(request.variables);
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
-  (request as PreparationObserver<Context>)[preparedVariables]?.(variables);
+  if (variables !== EMPTY_VALUES) (request as PreparationObserver<Context>)[preparedVariables]?.(variables);
   const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
   const cache = compiled;
   const { fields, leaves } = cache;
