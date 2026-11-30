@@ -8532,3 +8532,58 @@ Node path-normalisation deopt that goes away in the trial. These
 traces do not isolate the cause of the execution loss. Retain the
 existing chunk layout and stop before the full performance acceptance
 gates.
+
+### Fixed breadth field schedules
+
+Compare `1b53b67` and `5fc1cfd` on Node 22.23.5 on the same host.
+Run a fresh process per arm in each order. Hot runs reuse a parsed and
+validated document. Fresh runs parse and validate a new document before
+executing it. Assert the response digest in every arm. Run all 78 native
+fixtures at both temperatures, using three 90 ms laps per process, and
+repeat flagged rows with five 330 ms laps. All 624 initial responses
+match. The longer repeats find no reproducible throughput loss. The
+standing shim scoreboard passes all 30 rows. Its lowest mirrored ratio
+is 1.349× GraphQL.js 17.1.
+
+Use three 330 ms laps after 500 ms warmup for the direct target replay.
+These are pooled medians and observed ranges, in operations per second.
+
+| Fixture | Engine | Baseline | Reuse | Mirrored change |
+| --- | --- | ---: | ---: | ---: |
+| Deep 18, hot | Native | 107,491 (104,475–108,315) | 203,416 (196,877–210,095) | +88.9%, +93.8% |
+| Deep 18, hot | Shim | 93,485 (92,768–96,633) | 165,891 (164,391–170,024) | +75.8%, +78.1% |
+| Multi-root, hot | Native | 428,451 (412,115–432,863) | 681,327 (666,323–696,270) | +57.4%, +61.9% |
+| Multi-root, hot | Shim | 363,606 (345,479–379,613) | 495,085 (478,345–538,469) | +34.5%, +39.1% |
+| Multi-root, fresh | Shim | 39,146 (36,844–39,686) | 39,301 (37,457–40,107) | +2.8%, −1.2% |
+| Flat 1,000, hot | Shim | 7,825 (7,619–7,867) | 7,867 (7,713–7,902) | −0.4%, +1.1% |
+
+Check packed shim tails against the baseline in both orders. Hot
+multi-root gains 7.7% and 1.7%, with p99 at 3.029 → 2.823 ms and
+2.661 → 2.795 ms. Cold hello p99 is 5.199 → 5.231 ms and
+5.307 → 5.239 ms. Cold wide p99 changes +5.4% and −27.0%.
+The longer cold deep-tree repeat gives +62.2% and −0.5% throughput
+with −47.2% and +13.7% p99. Its throughput and p99 ranges overlap.
+Use the mirrored results to distinguish the loss in one order from a
+repeatable tail regression.
+
+Keep schedule admission at the first ordinary breadth collection
+in each engine. Reject the narrow width cutoff and the earlier
+concrete-scope promotion on fresh catalog 768×1. The latter loses
+6.3% and 10.3% in longer pairs. Reject the private plan-cache-hit
+variant on hot default-property rows. Its longer repeats lose
+3.6% and 5.4% on flat 50,000, and 5.6% and 5.8% on the 24×512 tree.
+
+Keep the schedule implementation separate from the ordinary planner.
+The earlier scope-local candidate loses 15.7% and 14.4% on the default
+24×512 tree when both bundles run from the same path. The emitted JS
+projector is identical, but TurboFan emits 6,240 → 6,696 bytes and
+118 → 142 deopt points for its reoptimised function with the same
+seven inlined functions. The default-property CPU profiles sample
+the projector and no breadth collector frames. The standalone
+schedule-module trial restores the projector's bundle position
+and clears that tree control in the longer repeat (−0.4%, −0.6%).
+Its per-scope admission still loses on fresh Deep 5 (−16.7%, −14.2%).
+Choosing the isolated collector once per engine clears the cold
+target in the longer targeted pair (+2.0%, −1.4%). See
+[LLP 0010](0010-incremental-delivery.guide.md) for staged collection's
+separate execution contract.
