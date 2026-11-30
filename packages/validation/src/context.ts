@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import {
   createSchemaPointer, inputType, type Directive, type Field,
-  type OutputType, type Schema, type SchemaPointer,
+  isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema';
 import { Next, type Visitor } from '@gqqql/visitor';
 
@@ -53,7 +53,22 @@ export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, a
   };
 }
 
-export function createContext(schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments = false) {
+export function reportUnknownField(name: string, parent: OutputType | undefined, report: RuleContext['report']): void {
+  if (parent) report('Field ' + name + ' is not defined on ' + parent.name + '.', parent.name);
+}
+
+export function reportLeafShape(
+  node: Extract<Node, { kind: typeof Kind.Field }>, composite: boolean,
+  owner: string | undefined, report: RuleContext['report'],
+): void {
+  report(composite ? 'Field ' + node.name + ' requires a selection set.' :
+    'Leaf field ' + node.name + ' must not have a selection set.', owner);
+}
+
+export function createContext(
+  schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
+  checkFields: boolean,
+) {
   const fragments = new Map<string, Fragment>();
   let mixed = false;
   let operations = 0;
@@ -133,9 +148,19 @@ export function createContext(schema: Schema, document: RuleContext['document'],
           pointer?.selectCondition(node.typeCondition);
           break;
         case Kind.Field: {
-          frame.field = pointer?.selectField(node.name);
-          if (frame.field && !frame.field.name.startsWith('__') && frame.parentType) {
-            frame.owner = frame.parentType.name + '.' + frame.field.name;
+          const field = frame.field = pointer?.selectField(node.name);
+          if (field && !field.name.startsWith('__') && frame.parentType) {
+            frame.owner = frame.parentType.name + '.' + field.name;
+          }
+          if (checkFields) {
+            if (field) {
+              const type = pointer?.current ?? schema.types.get(unwrapType(field.type));
+              if (type && isCompositeType(type) !== (node.selectionSet !== null)) {
+                reportLeafShape(node, isCompositeType(type), frame.owner, report);
+              }
+            } else {
+              reportUnknownField(node.name, frame.parentType, report);
+            }
           }
           break;
         }

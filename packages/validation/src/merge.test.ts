@@ -44,6 +44,22 @@ describe('Spec §5.3.2', () => {
     }
   });
 
+  it('reports field shape before descendant and argument diagnostics', () => {
+    const document = parse('{ box { count { name } missing child(extra: 1) } }');
+    const errors = validate(schema, document, { rules: Object.values(specifiedRules) });
+    expect(errors.map(error => error.message)).toEqual([
+      'Leaf field count must not have a selection set.',
+      'Field name is not defined on Int.',
+      'Field missing is not defined on Box.',
+      'Field child requires a selection set.',
+      'Unknown argument extra.',
+    ]);
+    expect(validate(schema, document)).toEqual(errors);
+    for (let maxErrors = 1; maxErrors < errors.length; maxErrors++) {
+      expect(validate(schema, document, { maxErrors })).toEqual(errors.slice(0, maxErrors));
+    }
+  });
+
   it('checks unused fragments and reports a concrete field coordinate', () => {
     expect(conflicts('query { box { name } } fragment Bad on Box { key: name key: label }')).toEqual([
       {

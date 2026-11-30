@@ -124,7 +124,8 @@ function schedule(routes: readonly RuleRoute[], useMergeGate: boolean) {
     !useMergeGate && route === registrations.fieldSelectionMerging ? route.rule : route.scheduledRule ?? route.rule) };
 }
 
-const standardRoutes = Object.values(registrations);
+const standardRoutes = Object.values(registrations).filter(route =>
+  route !== registrations.fieldSelections && route !== registrations.leafFieldSelections);
 const incrementalRoutes = [...standardRoutes, entering(incrementalDelivery, Kind.Operation, Kind.Directive)];
 const standardSchedule = schedule(standardRoutes, false);
 const incrementalSchedule = schedule(incrementalRoutes, false);
@@ -150,7 +151,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const { context, enter, leave, operations } = createContext(schema, document, (message, coordinate) => {
     errors.push(Object.freeze({ message, ...(coordinate === undefined ? {} : { coordinate }) }));
     if (errors.length >= maxErrors) throw limit;
-  }, fragmentArguments);
+  }, fragmentArguments, customRules === undefined);
   const defaults = profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate);

@@ -4,7 +4,7 @@ import {
 } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
-import { type RuleContext, type BuiltInValidationRule } from './context';
+import { reportLeafShape, reportUnknownField, type RuleContext, type BuiltInValidationRule } from './context';
 
 type Named = { readonly name: string };
 type WithDirectives = { readonly directives: readonly AppliedDirective[] };
@@ -104,8 +104,7 @@ export const singleRootField: BuiltInValidationRule = context => ({
 export const fieldSelections: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field && context.frame.parentType && !context.frame.field) {
-      const parent = context.frame.parentType;
-      context.report('Field ' + node.name + ' is not defined on ' + parent.name + '.', parent.name);
+      reportUnknownField(node.name, context.frame.parentType, context.report);
     }
     return Next;
   },
@@ -116,11 +115,7 @@ export const leafFieldSelections: BuiltInValidationRule = context => ({
     if (node.kind === Kind.Field && context.frame.field) {
       const type = context.schema.types.get(unwrapType(context.frame.field.type));
       if (type && isCompositeType(type) !== (node.selectionSet !== null)) {
-        context.report(
-          isCompositeType(type) ? 'Field ' + node.name + ' requires a selection set.' :
-            'Leaf field ' + node.name + ' must not have a selection set.',
-          context.frame.owner,
-        );
+        reportLeafShape(node, isCompositeType(type), context.frame.owner, context.report);
       }
     }
     return Next;
