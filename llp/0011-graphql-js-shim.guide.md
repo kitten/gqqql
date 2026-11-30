@@ -1062,3 +1062,172 @@ compatibility scope.
 [Consumer suite results](../docs/support/llp-0013-compatibility.md) track the
 remaining compatibility gaps. [The recorded Fetch and conversion
 measurements](../docs/support/llp-0011-benchmarks.md) cover the built shim.
+
+### Fresh parser-owned request costs at `160fd6e`
+
+Use the [cold pipeline probe](../bench/cold-pipeline.mjs) with
+`shim-detail` to isolate shim adaptation from native work. Use the
+same fresh named operation, schema and result bytes on native and
+shim. Run separate processes in mirrored order with a 720 ms warmup
+and three 360 ms laps on Node 22.23.5, Apple M3 Ultra. Report the
+raw latencies independently of the instrumented stage totals.
+
+Separate the shim's core validation call from the public wrapper,
+and execution routing from the native plan and its resolver views.
+Attribute each nested timer to its own stage. Allocate samples in
+a separate HeapProfiler run with inlining disabled to retain the
+marker frames. When interpreting small-stage results, include the
+instrumentation cost and use raw latency for performance decisions.
+
+```sh
+pnpm --filter ./bench exec node cold-pipeline.mjs shim direct wide8192 time shim-detail
+pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining cold-pipeline.mjs shim direct wide8192 alloc shim-detail
+```
+
+| Fresh fixture | Native raw µs [range] | Shim raw µs [range] | Validation difference µs | Routing µs | Extra sampled KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8,192 fields | 5,399.73 [5,359.44–5,474.50] | 8,269.90 [8,226.84–8,468.36] | 2,346.93 | 822.50 | 3,999.0 |
+| Fan-out 1,024 | 3,460.40 [3,435.77–3,469.68] | 4,961.60 [4,869.21–5,004.16] | 1,423.86 | 26.75 | 465.5 |
+| 10-row tree | 8.36 [8.32–8.45] | 12.97 [12.74–13.19] | 3.29 | 0.87 | 14.8 |
+
+Each cell below gives **µs (% of instrumented time) / sampled KiB
+(% of allocation)**. Sum stage medians to obtain the share
+denominator. The separate raw timings omit the stage probes.
+
+| Stage | 8,192 fields native | 8,192 fields shim | Fan-out 1,024 native | Fan-out 1,024 shim | 10-row tree native | 10-row tree shim |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parse | 725.73 (13.3%) / 1,402.6 (14.8%) | 739.60 (8.7%) / 1,420.1 (10.5%) | 335.01 (9.5%) / 629.0 (6.8%) | 348.43 (7.0%) / 655.7 (6.7%) | 0.48 (5.2%) / 0.9 (3.5%) | 0.65 (3.9%) / 1.1 (2.8%) |
+| AST views / conversion | 0 | 3.88 (0.0%) / 1.9 (0.0%) | 0 | 3.74 (0.1%) / 1.2 (0.0%) | 0 | 0.83 (5.0%) / 0.9 (2.3%) |
+| Native validation work | 1,921.45 (35.2%) / 2,168.6 (22.8%) | 4,268.38 (50.3%) / 4,889.1 (36.2%) | 2,394.38 (68.1%) / 6,924.4 (74.5%) | 3,818.24 (76.3%) / 7,313.3 (74.9%) | 3.29 (35.3%) / 10.2 (40.4%) | 6.59 (39.8%) / 15.0 (37.5%) |
+| Shim validation wrapper | 0 | 15.55 (0.2%) / 0.5 (0.0%) | 0 | 17.72 (0.4%) / 28.3 (0.3%) | 0 | 0.34 (2.0%) / 0.5 (1.3%) |
+| GraphQLError adaptation | 0 | 0 | 0 | 0 | 0 | 0 |
+| Shim execution routing | 0 | 822.50 (9.7%) / 1,244.8 (9.2%) | 0 | 26.75 (0.5%) / 32.1 (0.3%) | 0 | 0.87 (5.3%) / 2.3 (5.7%) |
+| Native planning | 1,116.19 (20.4%) / 3,948.7 (41.6%) | 1,070.81 (12.6%) / 3,954.4 (29.3%) | 527.54 (15.0%) / 1,462.2 (15.7%) | 484.20 (9.7%) / 1,432.4 (14.7%) | 1.37 (14.7%) / 3.9 (15.4%) | 1.32 (7.9%) / 3.9 (9.6%) |
+| Execution remainder | 1,064.47 (19.5%) / 1,727.5 (18.2%) | 906.68 (10.7%) / 1,734.2 (12.9%) | 198.23 (5.6%) / 246.4 (2.7%) | 240.04 (4.8%) / 258.7 (2.7%) | 2.72 (29.2%) / 7.5 (30.0%) | 3.97 (24.0%) / 11.3 (28.4%) |
+| Native resolver views | 0 | 0 | 0 | 0.78 (0.0%) / 3.4 (0.0%) | 0.49 (5.3%) / 1.9 (7.4%) | 0.47 (2.8%) / 2.2 (5.5%) |
+| Shim resolver info | 0 | 0 | 0 | 0 | 0 | 0.36 (2.2%) / 1.9 (4.7%) |
+| Shim result adaptation | 0 | 0.21 (0.0%) / 0.1 (0.0%) | 0 | 0.23 (0.0%) / 0.0 (0.0%) | 0 | 0.05 (0.3%) / 0.1 (0.3%) |
+| JSON | 632.50 (11.6%) / 247.2 (2.6%) | 658.68 (7.8%) / 247.0 (1.8%) | 57.06 (1.6%) / 29.0 (0.3%) | 59.99 (1.2%) / 30.8 (0.3%) | 0.65 (7.0%) / 0.3 (1.0%) | 0.73 (4.4%) / 0.2 (0.6%) |
+| Other | 2.01 (0.0%) / 2.1 (0.0%) | 2.54 (0.0%) / 3.6 (0.0%) | 2.84 (0.1%) / 1.4 (0.0%) | 2.91 (0.1%) / 2.1 (0.0%) | 0.31 (3.3%) / 0.6 (2.3%) | 0.38 (2.3%) / 0.5 (1.3%) |
+
+Prioritize configured rule dispatch. The native field-cursor change
+leaves a fresh wide shim gap of about 2.87 ms, compared with about
+2.60 ms in the earlier scoreboard. The configured validation call
+adds about 2.35 ms and 2.66 MiB in the phase split. Routing adds
+about 0.82 ms and 1.22 MiB. Core validation explains about 1.42 ms
+of the fan-out difference and 3.29 µs on the small tree. The prior
+[per-rule profile](0013-benchmark-harness.guide.md#fresh-document-stage-attribution-at-3aeb22f)
+and [validation breakdown](0008-validation.guide.md#per-rule-cost-on-fresh-documents)
+show both full merge collection and broad dispatch on this path.
+
+In the instrumented wide gap, core validation accounts for about
+78% of excess time and 68% of excess allocation. Routing accounts
+for 27% and 31%. The native plan and execution differences offset
+part of those time contributions. On fan-out, core validation
+accounts for about 96% of excess time and 84% of excess allocation.
+On the small tree the stage probes put validation at 46% of excess
+time and 33% of excess allocation, routing at 12% and 15%, and
+AST views at 12% and 6%. Use these shares for attribution. Use raw
+latency to account for total request time.
+
+Use parser-owned identity to separate AST lookup from editable
+conversion. These documents already have a native backing document.
+Their AST adapter time is about 4 µs on the large cases. Successful
+result adaptation returns the native object. The valid fixtures
+create no GraphQLError objects. Native resolver views are absent on
+wide, and the shim creates 16 on fan-out without creating shim info.
+The small callback tree creates ten native views in each arm and
+ten shim info objects. Shim info takes about 0.36 µs and 1.9 KiB
+on that fixture under these probes.
+
+#### Rejected kind-indexed dispatch in shim order
+
+The trial builds a dispatch layout by native node kind in shim rule
+order and uses it for the frozen built-ins and exact ordered copies.
+Mercurius passes such a copy on a cache miss. The configured
+traversal, context, error cap and profile remain the same, with fresh
+state for each validation. Other sequences and custom rules use the
+existing configured walk. The module-level layout stores only rule
+and kind indexes.
+
+Compare diagnostics before timing. All 3,370 validation vectors
+match byte for byte with the default list, an ordered copy and a
+changed sequence, at the default limit and caps of one and two.
+Compare locations and positions alongside formatted errors.
+The 351 shim and differential tests pass on the trial.
+
+Use three 430 ms laps and an 860 ms warmup per process, mirrored.
+The `copy` arm spreads `specifiedRules` before each validation.
+Each pair matches its response bytes.
+
+| Fresh pipeline | Rules | Base µs (range) | Kind dispatch µs (range) | Paired latency |
+| --- | --- | ---: | ---: | ---: |
+| 8,192 fields | default | 8,303.17 (8,246.23–8,762.85) | 7,352.08 (7,206.35–7,741.71) | -14.3%, -10.6% |
+| 8,192 fields | copy | 9,564.85 (9,419.48–10,116.91) | 7,302.04 (7,169.34–7,545.53) | -25.8%, -21.8% |
+| Fan-out 1,024 | default | 5,020.42 (4,839.29–5,099.95) | 3,956.00 (3,904.90–3,965.68) | -21.6%, -21.4% |
+| Fan-out 1,024 | copy | 5,763.59 (5,642.96–5,977.23) | 3,959.10 (3,893.29–3,989.02) | -30.3%, -32.2% |
+| 10-row tree | default | 12.95 (12.84–13.09) | 12.02 (11.91–12.40) | -6.9%, -7.5% |
+| 10-row tree | copy | 15.37 (15.12–15.72) | 12.54 (12.30–12.88) | -16.9%, -19.2% |
+| hello | default | 11.48 (11.33–11.65) | 10.68 (10.60–10.84) | -6.2%, -8.3% |
+| variables | default | 98.45 (97.25–101.03) | 94.16 (93.49–100.62) | -4.9%, -2.3% |
+| Mixed 192 | copy | 2,299.93 (2,286.02–2,327.09) | 1,373.89 (1,357.97–1,473.11) | -40.6%, -39.7% |
+
+The kind-indexed trial retains one main walk. Hook calls per
+validation fall from 245,850 to 40,973 on 8,192 fields, from
+154,740 to 20,583 on fan-out, and from 180 to 23 on the
+10-row tree. In the repeated stage probe, shim core validation
+moves from 4.27 to 3.13 ms on wide and from 3.82 to 2.76 ms on
+fan-out. Sampled core validation allocation moves from
+4,889 to 4,374 KiB and from 7,313 to 6,730 KiB, respectively.
+The small tree moves from 6.59 to 5.25 µs and from 15.0 to
+14.5 sampled KiB in that stage.
+
+Isolate validation with four 500 ms laps after 720 ms of warmup,
+in both process orders. The valid 64-field document rises from
+28,961 ops/s (28,512–29,632) to 39,352 (37,075–39,795), or
++37.6% and +33.0%. The 64-invalid-selection document moves
+from 3,476 ops/s (3,419–3,574) to 3,518 (3,330–3,585), or
++2.8% and −2.4%, with overlapping ranges. Diagnostics match.
+
+Check the native controls with the same native runtime artifacts.
+All 78 hot and 78 fresh fixture hashes match in both process orders
+at three 180 ms laps per process. Five 375 ms laps per process
+resolve the initially flagged controls.
+
+| Native repeat | Before ops/s (range) | After ops/s (range) | Paired throughput |
+| --- | ---: | ---: | ---: |
+| Hot tree in list 18×100 | 6,782.8 (6,567.3–7,032.5) | 6,916.6 (6,835.4–6,971.7) | −0.2%, +3.7% |
+| Fresh lazy list 1,000 | 7,925.1 (7,551.0–8,009.1) | 7,873.8 (7,315.2–8,041.2) | −0.8%, +1.1% |
+| Fresh flat one default row | 144,502.9 (133,828.5–148,475.9) | 143,904.1 (138,030.4–147,998.6) | +1.0%, −0.9% |
+| Fresh wide host fixture | 22,644.5 (20,819.1–23,513.6) | 22,924.4 (21,786.3–23,565.2) | +0.8%, −2.0% |
+
+Require both process orders to clear the 30-row GraphQL.js 17.1 parity
+gate with equal response hashes. The lowest in-process ratio is 1.629×,
+on the fresh 24×512 tree. The packed floor is still hot Mercurius
+`hello` at 1.360× and 1.387×. Its medians are 59,888 shim req/s
+(59,728–60,048) and 43,612 stock req/s (43,304–43,920), with p99
+2,065–2,067 µs and 2,645–2,885 µs, respectively. The
+[long hot hello recheck](0013-benchmark-harness.guide.md#hot-mercurius-hello-parity-recheck-at-160fd6e)
+separates the earlier single-pair floor from validation cost.
+
+Use the packed tails to decide whether to keep the trial. Compare
+22 rows in both process orders, with two seconds each of warmup and
+measurement. Repeat flagged rows with three seconds of warmup and
+nine seconds of measurement per arm. Use the same packed installation,
+swap only the shim artifact and verify equal response hashes.
+The two flagged native p99 rows hold or improve on repeat.
+
+| Packed row | Window | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Shim fresh wide | 2 s | 7,372 (7,362–7,382) | 7,613 (7,602–7,624) | 17,887 (17,583–18,191) | 16,495 (16,479–16,511) | −9.2%, −6.3% |
+| Shim fresh wide with variables | 2 s | 6,279 (6,218–6,340) | 6,725 (6,716–6,734) | 31,903 (29,343–34,463) | 26,911 (26,111–27,711) | −5.6%, −24.2% |
+| Native hot 50,000 callbacks | 9 s repeat | 110.2 (108.9–111.5) | 110.7 (110.1–111.2) | 76,607 (75,903–77,311) | 74,239 (74,111–74,367) | −2.0%, −4.1% |
+| Native fresh nested defer | 9 s repeat | 12,753 (12,719–12,788) | 12,740 (12,731–12,749) | 780 (776–783) | 764 (755–773) | −3.6%, −0.4% |
+| Shim fresh hello | 2 s | 26,576 (26,496–26,656) | 28,880 (28,808–28,952) | 5,193 (5,079–5,307) | 8,485 (6,051–10,919) | +115.0%, +14.0% |
+| Shim fresh hello | 9 s repeat | 26,993 (26,936–27,050) | 28,877 (28,735–29,020) | 5,135 (5,115–5,155) | 5,529 (5,487–5,571) | +8.9%, +6.4% |
+
+Reject kind dispatch on the packed cold `hello` tail. Its longer
+pairs gain 6.7% and 7.3% in throughput, with p99 increasing in both
+orders at 64 connections. The normalized response hashes and the
+diagnostics agree. Keep the existing enter/leave grouping and the
+current shim compatibility surface.
