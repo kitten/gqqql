@@ -2638,11 +2638,20 @@ usual path. [Paired measurements](0013-benchmark-harness.guide.md#static-scalar-
 cover hot and fresh documents, packed p99 and the cases that fall back to
 breadth.
 
-[Splitting the stores by projection position](0013-benchmark-harness.guide.md#split-writes-at-existing-projection-positions)
-left more megamorphic assignment sites, and
-[using the constructor for breadth records](0013-benchmark-harness.guide.md#extend-the-shared-constructor-to-breadth-records)
-slowed the large callback fixtures. Keep the stores grouped by scalar
-kind and the constructor confined to projection.
+At each existing projection read position, write a primitive
+string for a built-in String field through the canonical String
+coercer and its own assignment site. Reuse the value already read.
+Other values keep the shared scalar-kind stores. A failed check
+bails to the position-based path, which chooses the error and its
+nullable ancestor in wave order.
+[Measure the String split](0013-benchmark-harness.guide.md#re-adjudicate-the-projected-string-split-at-360e868)
+on original and mixed layouts and verify the packed callback tail.
+
+[Splitting every store by read position](0013-benchmark-harness.guide.md#split-writes-at-existing-projection-positions)
+added megamorphic sites and lost hot-wide throughput before
+interning. The [breadth constructor trial](0013-benchmark-harness.guide.md#extend-the-shared-constructor-to-breadth-records)
+slowed large callback fixtures. Keep that constructor confined to
+projection.
 
 ## Verification and completion
 

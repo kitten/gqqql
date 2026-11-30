@@ -38,28 +38,52 @@ function project(output: Output, value: unknown, coercion: Coercion): unknown {
     let index = 0;
     while (index < fields.length) {
       let field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      let value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
       if (index === fields.length) break;
       field = fields[index++];
-      if (!store(data, field, source[field.name], coercion)) return bail;
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
     }
     return data;
   }

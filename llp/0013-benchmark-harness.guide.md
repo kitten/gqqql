@@ -7460,12 +7460,81 @@ orders. Its longer repeat has the following results.
 The callback fixture has registered child resolvers and bypasses
 projection. Its packed loss is a whole-build effect under this
 comparison; the measurement does not attribute it to the String
-assignment itself. Reject the split because the mixed trace
-adds a megamorphic store and the packed callback tail remains
-higher on repeat. Keep the shared String assignment. The clean
-wide win shows the value of reducing key diversity at that
-store, with mixed IC state and packed callbacks as controls.
+assignment itself. At `360e868` the split stayed local after
+the mixed trace added a megamorphic store and two packed callback
+pairs had a higher tail. The longer [re-adjudication](#re-adjudicate-the-projected-string-split-at-360e868)
+uses mixed throughput and p99 and ten callback pairs to resolve
+those observations.
 
+
+#### Re-adjudicate the projected String split at 360e868
+
+Use the same built baseline and trial as above, Node 22.23.5
+on Apple M3 Ultra, and the same packed Mercurius shim worker.
+Alternate ten fresh-process pairs at 64 connections, with three
+seconds of warmup and twelve seconds of load in each worker.
+Check the response hash in every arm. Rates are req/s and tails
+are p99 in milliseconds. Odd pairs run baseline first.
+
+| Pair | Baseline → trial req/s | Change | Baseline → trial p99 (ms) | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 73.50 → 75.84 | +3.2% | 111.935 → 101.119 | −9.7% |
+| 2 | 73.75 → 76.75 | +4.1% | 102.783 → 100.095 | −2.6% |
+| 3 | 74.50 → 76.75 | +3.0% | 102.335 → 103.167 | +0.8% |
+| 4 | 74.17 → 76.59 | +3.3% | 102.399 → 102.207 | −0.2% |
+| 5 | 74.34 → 76.25 | +2.6% | 109.887 → 99.903 | −9.1% |
+| 6 | 74.00 → 76.75 | +3.7% | 103.423 → 99.903 | −3.4% |
+| 7 | 76.67 → 72.34 | −5.6% | 99.135 → 110.463 | +11.4% |
+| 8 | 76.92 → 75.42 | −2.0% | 98.751 → 102.399 | +3.7% |
+| 9 | 76.84 → 75.84 | −1.3% | 100.095 → 101.311 | +1.2% |
+| 10 | 76.25 → 76.59 | +0.4% | 101.823 → 100.735 | −1.1% |
+
+The callback p99 pooled median was 102.37 ms (98.75–111.94)
+against 101.22 ms (99.90–110.46). Throughput was 74.42
+(73.50–76.92) against 76.42 (72.34–76.75) req/s. The earlier
+two-order tail rise did not reproduce across the ten pairs.
+In a separate untimed packed V8 coverage check, both builds
+made four projection admission attempts and zero projector or
+store calls for the callback workload. The wide positive control
+made 2,804 projector calls in each build. Its shared-store
+calls dropped from 6,400 to 3,600 with the split. The callback
+measurements provide no evidence of time spent on the split
+path.
+
+Replay the clean and mixed native cases with four independent
+pairs per arm, repeating both orders. Use five 650 ms laps and
+1.3 s warmup, with the same preflight for bytes, own alias
+descriptor and null prototype. Measure request latency in the
+timed replay with a monotonic high-resolution clock and take
+nearest-rank p99 per lap. Sort the samples after the throughput
+window. The mixed case still exercises aliases, reordering,
+fragments and both variable-directive outcomes.
+
+| Replay | Baseline → trial ops/s, observed ranges | Throughput pairs | Baseline → trial p99 (µs), observed ranges | p99 pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Clean hot | 22,154 (21,467–22,747) → 25,086 (24,177–25,599) | +14.1%, +12.2%, +12.6%, +13.2% | 58.65 (54.58–59.83) → 52.75 (49.83–54.17) | −10.7%, −8.8%, −10.8%, −11.5% |
+| Clean fresh | 17,643 (16,906–17,999) → 19,182 (17,548–19,353) | +8.3%, +7.8%, +7.8%, +8.2% | 79.00 (73.12–90.92) → 76.10 (68.12–85.50) | −6.4%, −9.2%, +6.2%, −4.5% |
+| Mixed hot | 21,269 (20,531–21,547) → 21,643 (21,038–21,936) | +2.1%, +0.4%, +1.0%, +2.4% | 64.67 (62.33–67.00) → 64.83 (62.75–66.37) | −1.2%, +2.0%, +0.3%, +0.8% |
+| Mixed fresh | 16,106 (14,064–16,281) → 16,321 (15,785–16,526) | +0.4%, +13.5%, +1.3%, +2.1% | 215.92 (121.37–352.33) → 215.25 (126.00–323.29) | +10.0%, −10.4%, −12.0%, −0.1% |
+
+The mixed measurement retains the extra megamorphic String site
+and holds throughput and p99. Take the measured cost on the
+mixed workload as the gate for that observation.
+
+Repeat the other wide tails that reversed in the earlier short
+packed replay with three seconds of warmup and twelve seconds
+of load. The final matched pairs are:
+
+| Packed fixture | Throughput pairs | Baseline → trial p99 (ms), ranges | p99 pairs |
+| --- | ---: | ---: | ---: |
+| Hot shim wide | +4.5%, +6.4% | 13.55 (13.19–13.90) → 12.41 (11.58–13.24) | −4.8%, −12.2% |
+| Cold shim wide with variables | +3.8%, +2.9% | 28.58 (27.76–29.39) → 27.30 (26.96–27.65) | −5.9%, −2.9% |
+
+Keep the exact measured String-only split. It clears the prior
+78-fixture hot and fresh sweep and all 30 shim scoreboard rows,
+with the longer packed and mixed tails above. The review changes
+only tests, the retention bench and contract text. Compare the
+landed execution bundles byte for byte with the measured trial.
 
 ### Correctness review of f92069e through 360e868
 

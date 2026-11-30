@@ -622,6 +622,22 @@ it.each(['rich', 'resumed plain'] as const)(
   },
 );
 
+it('keeps aliased String errors and sibling nulling after projected completion bails', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { rows: [Row]! } type Row { marker: Int! name: String! score: Int }'));
+  const result = execute({
+    schema,
+    document: parse('{ rows { marker __proto__: name score } }'),
+    root: { rows: [{ marker: 1, name: '\ud800', score: 1 }, { marker: 2, name: 'valid', score: 2147483648 }] },
+  });
+  expect(result).toEqual({
+    data: { rows: [null, { marker: 2, ['__proto__']: 'valid', score: null }] },
+    errors: [
+      { message: 'Expected a result value of type "String".', path: ['rows', 0, '__proto__'], extensions: { coordinate: 'Row.name' } },
+      { message: 'Expected a result value of type "Int".', path: ['rows', 1, 'score'], extensions: { coordinate: 'Row.score' } },
+    ],
+  });
+});
+
 it('uses finite Float, enum and custom result coercion across property columns', async () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { rows: [Row!]! }
