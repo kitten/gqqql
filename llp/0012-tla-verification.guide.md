@@ -1,27 +1,23 @@
 # LLP 0012: TLA+ verification
 
 **Type:** Guide\
-**Status:** Draft\
+**Status:** Active\
 **Systems:** Verification, TLA\
 **Related:** LLP 0001, LLP 0004, LLP 0007, LLP 0008, LLP 0009, LLP 0010
 
 ## Intent and status
-
-Draft. Set up the `verification/` package and gqqql's own specs under the
-rules of LLP 0004.
 
 The rule: write TLA+ alongside the code, in the same change, except for what
 graphql-tla already covers. Where graphql-tla already covers something,
 gqqql writes no TLA+ of its own for it: it answers the kit, and any gqqql
 spec that touches the area extends or refines graphql-tla's modules (for
 example `GraphQLResponse.tla`, `TypeSystem.tla`) and reuses its fixtures
-rather than restating them. Starts with LLP 0001 (skeleton) and grows with each
-package plan. Run commands and pitfalls:
+rather than restating them.  Run commands and pitfalls:
 [graphql-tla notes](../docs/support/references/graphql-tla.md#how-to-run-translated-to-pnpm).
 
 ## Steps
 
-1. Pin `@0no-co/graphql-tla` and `tla-ts` in `verification/`. Scripts:
+1. The verification workspace pins `@0no-co/graphql-tla` and `tla-ts`. Scripts:
    `kit` runs `pnpm exec graphql-tla run <area> --adapter "node adapter.mjs" --strict --report reports/<area>.json`
    for all seven areas, using the kit's protocol handshake in each subprocess; `specs` runs a port of graphql-tla's
    `scripts/check.mjs` over every `packages/*/tla/` directory (compile,
@@ -39,7 +35,7 @@ package plan. Run commands and pitfalls:
    where the kit has evidence, and well-formed observations for all
    unspecified validation readings.
 
-The fragment-argument milestone pins the kit to
+The workspace pins the kit to
 `0b85aa11c6661816b15dfc36581019f5ea848801`.
 The September 2026 verdicts remain in their original checks. The kit
 groups proposal fixture outcomes under the informational `fragmentArguments`
@@ -58,7 +54,7 @@ TypeSystem operator precedence at a site accepted by tla-ts.
    execution installs one resolver on every field that reports `call` and
    settles on `settle`, as graphql-tla's protocol requires; escape U+2028 and
    U+2029 in output.
-3. Specs, in this order, each with mutants:
+3. Maintained specs, each with mutants:
    - `execution/tla/breadth.ts`: breadth schedule over graphql-tla's
      fixtures; `BreadthConformance.tla` extends graphql-tla's
      `GraphQLResponse.tla` and proves refinement, as `ExecutionConformance.tla`
@@ -82,7 +78,7 @@ A second run with the remaining properties enabled confirms they pass.
 
 LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The
 adapter claims `parse` in strict runs. The coordinate syntax stage reuses the
-pinned vectors and records a separate report until LLP 0007 adds resolution.
+pinned vectors and records a separate report for its syntax subset.
 No project-specific models duplicate the upstream language references.
 
 The report leaves `inputObjectFieldNames` and `inputObjectRequiredFields`

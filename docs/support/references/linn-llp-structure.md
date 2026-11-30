@@ -5,7 +5,7 @@ Source: https://github.com/kitten/linn, read at `da88e09` (2026-11-25).
 | linn | Content | gqqql equivalent |
 |---|---|---|
 | [llp/](https://github.com/kitten/linn/blob/da88e09317d2fa2491f9cd047f7f5b7bbdaa4343/llp) | Numbered docs `NNNN-slug.explainer.md` / `NNNN-slug.guide.md`, 0000–0009 (0006 absent: numbers are not reused). | `llp/`, same naming. |
-| Metadata block | `# LLP NNNN: Title`, then `**Type:** Explainer\` / `Guide`, `**Status:** Active`, `**Systems:** …`, `**Related:** LLP …` (backslash line breaks). All linn LLPs are `Active`. | Same block. gqqql adds `Draft` (planned, not started) and `Deferred`; see open question. |
+| Metadata block | `# LLP NNNN: Title`, then `**Type:** Explainer\` / `Guide`, `**Status:** Active`, `**Systems:** …`, `**Related:** LLP …` (backslash line breaks). All linn LLPs are `Active`. | Same block. gqqql keeps rejected proposals in a separate archive. |
 | [llp/0000-memory-store.explainer.md](https://github.com/kitten/linn/blob/da88e09317d2fa2491f9cd047f7f5b7bbdaa4343/llp/0000-memory-store.explainer.md) | Boundaries and implementation layout. | LLP 0000 boundaries. |
 | [llp/0003-using-llp-in-linn.guide.md](https://github.com/kitten/linn/blob/da88e09317d2fa2491f9cd047f7f5b7bbdaa4343/llp/0003-using-llp-in-linn.guide.md) | Workflow and reference rules. | LLP 0002. |
 | Plan-style guides, e.g. [llp/0007-background-runtime.guide.md](https://github.com/kitten/linn/blob/da88e09317d2fa2491f9cd047f7f5b7bbdaa4343/llp/0007-background-runtime.guide.md) | `## Intent and status`, design sections, `## Verification and completion`. | Plan LLPs use the same two framing sections. |

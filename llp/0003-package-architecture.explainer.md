@@ -3,12 +3,11 @@
 **Type:** Explainer\
 **Status:** Active\
 **Systems:** Packages, API\
-**Related:** LLP 0000, LLP 0001, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0014, LLP 0015, LLP 0016
+**Related:** LLP 0000, LLP 0001, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0015, LLP 0016
 
 ## Packages
 
-Scope `@gqqql/` is a placeholder; final names are a later-phase decision
-([requirements](./0001-project-setup.guide.md#later-phase)).
+Library workspaces use the private `@gqqql/` scope.
 
 | Package | Owns | Spec |
 |---|---|---|
@@ -49,37 +48,52 @@ performance, rather than graphql-js's abstractions. No package except
 
 ```mermaid
 graph BT
-  errors --> ast
+  execution --> ast
+  execution --> errors
+  execution --> schema
+  execution --> validation
+  execution --> values
+  graphql-js --> ast
+  graphql-js --> errors
+  graphql-js --> execution
+  graphql-js --> printer
+  graphql-js --> query-parser
+  graphql-js --> schema
+  graphql-js --> schema-parser
+  graphql-js --> validation
+  graphql-js --> values
+  graphql-js --> visitor
+  printer --> ast
   query-parser --> ast
   query-parser --> errors
-  schema-parser --> query-parser
-  printer --> ast
-  visitor --> ast
-  schema --> schema-parser
-  schema --> printer
-  schema --> visitor
-  values --> schema
-  validation --> schema
-  validation --> values
-  execution --> values
-  execution --> validation
-  execution --> errors
-  runtime --> runner
-  runtime --> execution
-  runtime --> validation
-  runtime --> schema
-  runtime --> schema-parser
-  runtime --> query-parser
-  runtime --> ast
-  runtime --> errors
+  runner --> ast
+  runner --> errors
   runner --> execution
   runner --> query-parser
   runner --> schema
   runner --> validation
-  runner --> ast
-  runner --> errors
-  graphql-js --> execution
-  graphql-js --> printer
+  runtime --> ast
+  runtime --> errors
+  runtime --> execution
+  runtime --> query-parser
+  runtime --> runner
+  runtime --> schema
+  runtime --> schema-parser
+  runtime --> validation
+  schema --> ast
+  schema --> errors
+  schema --> query-parser
+  schema --> printer
+  schema-parser --> ast
+  schema-parser --> query-parser
+  validation --> ast
+  validation --> errors
+  validation --> schema
+  validation --> visitor
+  values --> ast
+  values --> errors
+  values --> schema
+  visitor --> ast
 ```
 
 Arrows point from a package to what it depends on. Layers, lowest first:
@@ -138,7 +152,6 @@ host, or the shim's compatibility surface. Evidence:
 | `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/runner/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
 | `@envelop/instrumentation` | Runner phase callbacks; hosts wrap phase calls | Phase level only, no per-field hook |
 | `parser-cache`, `validation-cache` | Runner caches; `plan()` is cacheable | In the runner, not a package |
-| `graphql-jit` plugin | Evaluated in LLP 0014 | Experiment rejected |
 | `usePersistedOperations`, `useAPQ` | Later opt-in slot (LLP 0015) | In the runner and other hosts over pre-parsed, pre-validated entry points (Q31) |
 | `@envelop/testing` | None; private test helpers only | No public testing package |
 
@@ -163,59 +176,15 @@ graphql-query-rs has modules `ast` (lexer, parser, printer), `schema`
   which does not execute; they follow the spec's chapter boundaries (§6, §7)
   and graphql-breadth-js's executor structure.
 
-## Public API sketch
+## Public entry points
 
-Signatures are indicative; each plan LLP owns its package's final API.
-
-```ts
-// @gqqql/query-parser
-parse(source: string, options?: { experimental?: { fragmentArguments?: boolean } }): Document;
-parseValue(source: string): Value;
-parseConstValue(source: string): ConstValue;
-parseType(source: string): TypeRef;
-parseSchemaCoordinate(source: string): SchemaCoordinate;
-
-// @gqqql/schema-parser
-parseSchema(source: string, options?): TypeSystemDocument;      // §3 TypeSystemDocument
-parseSchemaExtension(source: string, options?): TypeSystemExtensionDocument;
-
-// @gqqql/visitor
-visit(root: Node, visitor: Visitor): void;                    // enter/leave return Next | Skip | Break only
-compose(...visitors: Visitor[]): Visitor;                     // per-visitor skip/break (ComposedVisitor)
-fold(document: Document, folder: Folder): Document;           // transforms build a new tree (Folder)
-
-// @gqqql/schema
-schemaFromSDL(document: TypeSystemDocument, options?): Schema;   // placeholders then finalizers (graphql-query-rs sdl/)
-schemaFromConfig(config: SchemaConfig): Schema;
-schemaFromIntrospection(result: IntrospectionResult): Schema;
-extendSchema(schema: Schema, document: TypeSystemExtensionDocument): Schema;
-validateSchema(schema: Schema, rules?: SchemaRule[]): readonly ErrorRecord[];
-createSchemaPointer(schema: Schema, root: OperationKind | string): SchemaPointer;   // selectField, selectCondition, leave, current
-resolveCoordinate(schema: Schema, coordinate: SchemaCoordinateNode): Resolved | null;
-printSchema(schema: Schema): string;
-
-// @gqqql/validation
-validate(schema: Schema, document: Document, options?: { rules?: Rule[]; maxErrors?: number }): readonly ErrorRecord[];
-specifiedRules: readonly Rule[];
-
-// @gqqql/values
-coerceVariableValues(schema, operation, inputs): Result<VariableValues, ErrorRecord[]>;   // Spec CoerceVariableValues
-coerceArgumentValues(field, node, variables): Result<ArgumentValues, ErrorRecord[]>;   // Spec CoerceArgumentValues
-coerceInput(value, type): Result<unknown, ErrorRecord[]>;
-
-// @gqqql/execution
-execute(request: Request): PromiseOrValue<ExecutionResult>;     // Request: schema, document, operationName, variables, context, root; result per Spec §7.1
-executeIncrementally(request: Request): PromiseOrValue<ExecutionResult | AsyncIterable<IncrementalPayload>>;   // experimental
-subscribe(request: Request): PromiseOrValue<AsyncIterable<ExecutionResult> | ExecutionResult>;
-plan(schema, document, operationName?): OperationPlan;                                                          // cacheable
-
-// @gqqql/runner/response
-serialize(result): string;                                       // §7.2, ordered maps
-httpStatus(outcome: ExecutionResult | RequestError): number;     // HTTP §5.4: 200, 294, 400/422/... by request-error cause
-mediaType(accept?: string): 'application/graphql-response+json' | 'application/json' | null;   // HTTP §5.1
-encodeMultipart(payloads, boundary?): AsyncIterable<Uint8Array>;
-encodeEventStream(payloads): AsyncIterable<Uint8Array>;
-```
+The package manifests define supported imports. The
+[runtime facade](../packages/runtime/src/index.ts) binds a feature profile
+to parsing, schema construction, validation, execution and the runner.
+Applications embedding individual phases can use their package exports.
+Hosts can use the runner's Fetch handler, Node adapter, decoded operation
+entry, WebSocket adapter or response encoders (LLP 0016).
+The shim's package export map defines its compatibility paths (LLP 0011).
 
 ## AST shape
 

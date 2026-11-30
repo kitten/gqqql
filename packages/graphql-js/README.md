@@ -22,7 +22,7 @@ override without publishing it.
 | Validation | Standard rule visitors and custom rules use the GraphQL.js traversal | Standard rules use gqqql validation; custom visitors use the shim's `ValidationContext` and `TypeInfo`. |
 | Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | Specified rule errors come first. `maxErrors` can retain a different diagnostic. See [the pinned shim tests](src/shim.test.ts#L957). |
 | Directive and alias-conflict errors below a leaf | An alias conflict in the invalid selection set is reported before an unknown directive on one of the fields. | Directive validation runs before document-exit field merging. At `maxErrors: 2`, the shim keeps the leaf error and the directive error before truncation. GraphQL.js keeps the leaf error and the alias conflict. See [the pinned shim test](src/shim.test.ts#L987). |
-| Split subscription execution | Exposes standalone source and selected-event execution | See [the subscription boundary](../../llp/0011-graphql-js-shim.guide.md#retired-envelop-specific-paths). |
+| Split subscription execution | Exposes standalone source and selected-event execution | See [the subscription boundary](../../llp/0011-graphql-js-shim.guide.md#subscription-boundary). |
 | Incremental delivery | GraphQL.js exposes current and legacy incremental APIs | `experimentalExecuteIncrementally` adapts the current format. Legacy incremental execution is outside the supported surface. |
 | Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim translates those entry points. For wrapped runtime schemas, see [LLP 0017](../../llp/0017-feature-profiles.guide.md#boundaries-and-migration). |
 | Exports and identity | GraphQL.js ships its full public surface and internal module layout | Supported names and deep imports are listed in [the export map](package.json). Unsupported imports fail during resolution. ESM and CommonJS share constructors and function identities. |
@@ -36,4 +36,4 @@ pnpm --filter ./bench run compat shim
 ```
 
 See [LLP 0011](../../llp/0011-graphql-js-shim.guide.md) and the
-[compatibility evidence](../../docs/support/llp-0013-compatibility.md).
+[consumer surface](../../docs/support/compat-surface.md).

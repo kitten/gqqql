@@ -1,19 +1,8 @@
 # Trusted documents, persisted documents and document identity
 
-Reference snapshot 2026-11-27. The
+Reference snapshot from 2026-11-27. The
 [runner admission policy](../../../llp/0015-trusted-documents.guide.md#runner-admission-policy)
-records gqqql's opt-in design. Nothing in the setup or early plans depends
-on it.
-
-## Maintainer's note (as relayed)
-
-Trusted documents (persisted or allowlisted operations) are part of the
-design for performance. Like graphql-jit usage in envelop/graphql-yoga, it is
-slottable and/or on demand, opted into by the user, not mandatory. If document
-identity must be determined, normalised printing is one route; the other is
-fast-deriving a hash from the AST directly, skipping normalised printing.
-Trusted documents and document hashing are a later goal, not an immediate
-concern.
+describes the implemented allowlist.
 
 ## What exists, and its status
 

@@ -27,7 +27,7 @@ optional; gqqql's default path must be fast without code generation.
 | Schema-aware JSON serialiser | `customJSONSerializer` | Optional; measure against `JSON.stringify`. |
 | Turn off stack capture for errors | `disablingCapturingStackErrors` | Option on the executor. |
 
-Project design: [LLP 0014](../../../llp/0014-optional-jit.guide.md).
+Project design: [LLP 0014](../../../llp/rejected/0014-optional-jit.md).
 
 ## Installed benchmark reference
 

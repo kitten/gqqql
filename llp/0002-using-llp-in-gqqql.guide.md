@@ -18,11 +18,8 @@ title line `# LLP NNNN: Title`, then `**Type:**`, `**Status:**`,
 `**Systems:**`, `**Related:**`, each ending with a backslash line break except
 the last.
 
-Status values: `Active` (governs current work), `Draft` (a planned change not
-yet started; its content is a stub to be completed when it becomes `Active`),
-`Deferred` (deliberately postponed). `Draft` and `Deferred` are additions to
-linn's single `Active` status, decided for gqqql's plan stubs. Plans use `## Intent and status` first
-and `## Verification and completion` last, as linn's plan guides do.
+Active LLPs describe the implemented system and the rules governing it.
+Draft proposals and rejected alternatives do not define current behavior.
 
 `packages/README.md` is the LLP map; `AGENTS.md` is the enforcement layer.
 
@@ -57,9 +54,9 @@ governing LLP. Record model assumptions with the model when they affect
 what it proves.
 
 Use READMEs for navigation, API examples and commands. Use support documents
-for attributed source material, measurements and observations from reviews.
-Index questions there and keep proposed decisions and their status in their
-governing LLP. Summarise external normative text only with clear attribution
+for maintained references and attributed specification readings. Record
+rejected proposals in [the archive](rejected/README.md). The
+archive is historical and does not govern current behavior. Summarise external normative text only with clear attribution
 to its source.
 
 Source comments are sparse `@ref LLP NNNN#anchor` references, required

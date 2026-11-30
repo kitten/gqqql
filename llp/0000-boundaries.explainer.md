@@ -10,8 +10,7 @@
 gqqql is a fully spec-compliant GraphQL implementation in TypeScript that can
 replace graphql-js. "Reference implementation" describes the correctness goal
 only. gqqql does not aim to become the GraphQL Foundation's official
-reference implementation. These documents describe what a proof of concept
-builds towards. License: MIT only.
+reference implementation. License: MIT only.
 
 ## Spec tracking
 
@@ -57,8 +56,6 @@ limited in scope:
 - Outside parser errors, response errors have no `locations`. Spec §7.1.6
   makes `locations` a SHOULD, so this is a conscious SHOULD-level departure
   (Q38). LLP 0004 records the conformance gate, and LLP 0003 defines the error record.
-- In the opt-in trusted-documents slot only, AST-hash cache keys accept
-  collision risk (Q33, LLP 0015).
 
 ## Sources of correctness
 
@@ -106,7 +103,7 @@ runs on it. graphql-query-rs was originally authored by the maintainer and
 supplies the schema model, the schema pointer and the validation design
 (LLP 0003).
 
-gqqql's own runner, `@gqqql/runner` (LLP 0016, deferred), serves GraphQL over
+gqqql's own runner, `@gqqql/runner` (LLP 0016), serves GraphQL over
 HTTP with gqqql's packages directly. It is prioritised over the shim.
 
 ## Non-goals
@@ -117,26 +114,9 @@ HTTP with gqqql's packages directly. It is prioritised over the shim.
 - Matching graphql-js where it differs from the spec.
 - Code generation on the default path.
 
-## Later phase
-
-Publishing, provenance, final package names, CI gating details,
-contribution process and governance are deferred to a later phase (LLP 0001).
-
-## Roadmap
-
-The proof of concept proceeded through project setup (LLP 0001), executable
-parsing (LLP 0006), schema (LLP 0007), validation (LLP 0008), execution
-(LLP 0009), and incremental delivery (LLP 0010). Model verification and
-benchmarks accompanied these stages (LLP 0012 and LLP 0013). The Fetch runner
-and transport adapters (LLP 0016) preceded the compatibility shim (LLP 0011).
-Trusted documents are opt-in (LLP 0015). The optional JIT was evaluated
-after the interpreter passes, with the decision recorded in LLP 0014.
-The next feature milestone centralises feature settings, implements
-fragment arguments and makes OneOf optional (LLP 0017).
-
 ## Documentation layout
 
 LLPs in `llp/` are the specification of gqqql. `packages/README.md` is the LLP
 map; `AGENTS.md` is the enforcement layer for whoever implements the plans.
 Material that does not belong in an LLP (external references, research,
-snapshots, open questions) goes in `docs/support/` (LLP 0002).
+and specification readings) goes in `docs/support/` (LLP 0002).
