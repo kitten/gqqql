@@ -2609,6 +2609,11 @@ success record. This adds no document memoisation or field-specific
 functions. [Paired measurements](0013-benchmark-harness.guide.md#static-scalar-writes-and-projected-records)
 include rich callbacks, default reads and fresh documents.
 
+[The primitive array extension](0013-benchmark-harness.guide.md#static-scalar-calls-inside-primitive-arrays)
+improved the largest catalog and nested defer but lost the smaller
+hot catalog and two fresh-document controls. The direct calls stay in
+the rich callback path.
+
 ### Projected response records
 
 Allocate each projected output record from one shared empty derived
@@ -2619,6 +2624,12 @@ initialisation. Breadth positions and output allocation stay on the
 usual path. [Paired measurements](0013-benchmark-harness.guide.md#static-scalar-writes-and-projected-records)
 cover hot and fresh documents, packed p99 and the cases that fall back to
 breadth.
+
+[Splitting the stores by projection position](0013-benchmark-harness.guide.md#split-writes-at-existing-projection-positions)
+left more megamorphic assignment sites, and
+[using the constructor for breadth records](0013-benchmark-harness.guide.md#extend-the-shared-constructor-to-breadth-records)
+slowed the large callback fixtures. Keep the stores grouped by scalar
+kind and the constructor confined to projection.
 
 ## Verification and completion
 

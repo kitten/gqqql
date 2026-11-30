@@ -123,6 +123,9 @@ announces in ledger order. This preserves the publication and cancel
 transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
 [LLP 0013](0013-benchmark-harness.guide.md#modern-incremental-payload-costs)
 records per-payload costs and the comparison.
+[Skipping empty work at initial publication](0013-benchmark-harness.guide.md#skip-empty-initial-delivery-work)
+had no repeatable gain. The initial source pass and change entry stay
+as they are.
 
 Measure the publication fix alone against `164924e` in two mirrored
 pairs, with three 400 ms laps per worker on Node 22.23.5. Both

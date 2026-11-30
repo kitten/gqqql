@@ -6702,10 +6702,146 @@ only where its additional work and effect on guarantees can be tested.
 Start with split projection stores, which targets the 22–23% wide
 keyed-store sample share. Next price the constructor at breadth child
 record allocation, then canonical scalar calls on primitive list items.
-Use the exact legacy JSON decision on the existing HTTP error path if
-that path still pays for negotiation. These are independent extensions. The earlier
-callback-subtree journals, schema-prepared records, and general scan
-elision across invalidation do not have the same guarantee boundary.
+Probe the empty initial-delivery work and exact legacy JSON error
+selection independently. The earlier callback-subtree journals,
+schema-prepared records, and general scan elision across invalidation
+do not have the same guarantee boundary.
+
+#### Split writes at existing projection positions
+
+Two private trials wrote at the eight existing read positions. The first
+recursed through the general projector for each field. The second kept the
+scalar classification from the shared store and returned a value to its
+caller for assignment. Both retained the existing admission and fallback.
+Neither added an alias cache or a function per field.
+
+The wide mix rotates the original query, an alias-heavy query with an own
+`__proto__` key, reordered User and Friend fields, named and inline
+fragments, and both outcomes of variable `@skip` and `@include`. The first
+three run the default projector. The fragment and conditional selections
+exercise breadth fallback in the same process. Preflight checked authored
+response bytes, key order, null prototypes and the aliased own key. Clean
+workers timed the original query after the same preflight. Fresh workers
+parsed and validated unique source texts.
+
+Each pair used independent workers and both orders. The first trial used
+five 400 ms laps and the second five 750 ms laps. Warmup was twice the lap
+length. Values are paired changes in throughput.
+
+| Trial | Clean hot | Mixed hot | Clean fresh | Mixed fresh |
+| --- | ---: | ---: | ---: | ---: |
+| Call the general projector for each field | −5.5%, −4.3% | −3.9%, −0.1% | −5.1%, −0.9% | −1.5%, −0.7% |
+| Preserve scalar classification in a helper | −0.5%, −1.3% | −0.9%, +0.1% | −1.7%, +9.8% | +0.5%, +0.6% |
+
+Separate V8 IC logging saw five exercised baseline assignment sites
+enter state `N` and six exercised split sites enter `N`. The other two
+fixed positions were unused in these selections. This occurred in both
+worker modes. The assignment family still receives runtime keys and
+receiver maps, even at fixed positions. Reject the first variant for its
+hot-wide loss and the second because it adds a megamorphic site without
+a repeatable gain. Keep the shared scalar-kind stores. Neither trial
+advanced to the full release matrix.
+
+#### Extend the shared constructor to breadth records
+
+A separate shared derived constructor replaced null-prototype child
+record allocation in concrete object completion and object-array
+completion. It retained the ordinary positions, queue and signal
+handling. The default projector kept its existing constructor.
+All 77 focused execution tests passed and timed response hashes
+matched. The screen used Node 22.23.5 on Apple M3 Ultra, independent
+workers in both orders, five 450 ms laps and 900 ms warmup.
+Rates are ops/s and ranges are observed across both orders.
+
+| Fixture | Baseline | Trial | Pairs |
+| --- | ---: | ---: | ---: |
+| Hot flat 50,000 rich callbacks | 164.5 (157.8–170.2) | 148.1 (139.0–153.3) | −9.7%, −12.3% |
+| Hot callback tree 24×512 | 1,028.8 (985.6–1,045.7) | 963.1 (943.6–964.4) | −6.4%, −7.8% |
+| Hot flat 50,000 metadata-free callbacks | 181.4 (171.6–187.5) | 164.2 (154.6–168.6) | −8.5%, −11.4% |
+| Hot batch flat 50,000 | 88.7 (85.0–93.6) | 82.7 (79.2–84.3) | −5.8%, −9.4% |
+| Fresh flat 50,000 metadata-free callbacks | 186.6 (177.9–189.5) | 165.7 (159.4–171.1) | −12.3%, −8.8% |
+| Fresh batch flat 50,000 | 83.8 (78.6–88.8) | 80.7 (79.2–81.1) | −3.3%, −5.0% |
+| Hot default wide control | 25,212.9 (24,242.2–25,567.6) | 25,511.7 (24,974.7–25,683.2) | +1.5%, +0.6% |
+
+Reject the breadth extension. The default projector benefits from
+the constructor in its own write loop. Transferring the allocation
+alone to the breadth queue lost throughput on both large callback
+shapes and the batch path.
+
+#### Static scalar calls inside primitive arrays
+
+The trial resolves the canonical scalar name once at list entry. For each
+non-null primitive it calls the existing Boolean, ID, Int or String
+coercer directly when there is no scalar registry. Other leaf types,
+object-like entries and nulls use the current completion routes.
+The list iterator, index, nullable slot and per-item failure position
+stay intact. All 77 execution tests passed. V8 logging on catalog
+144×96 recorded a monomorphic indexed array store in both builds.
+That fixture exercised the direct Int branch.
+
+Use separate processes in both orders for the 78 native fixtures
+with both reused and fresh parsed and validated documents. The main
+screen used three 120 ms laps and 240 ms warmup. The eight flagged
+rows repeated with five 375 ms laps and 750 ms warmup. All 156 rows
+matched response hashes. Results below are ops/s, with pooled
+observed ranges and per-order deltas. The three losses use the longer
+repeat. The other rows use the full sweep.
+
+| Fixture | Baseline | Trial | Pairs |
+| --- | ---: | ---: | ---: |
+| Hot catalog 144×96 | 347.0 (328.6–365.1) | 377.5 (317.4–381.7) | +2.6%, +5.2% |
+| Fresh catalog 144×96 | 298.1 (282.6–310.1) | 327.5 (298.3–337.5) | +8.8%, +10.9% |
+| Hot nested defer | 117,703 (116,385–119,802) | 135,891 (125,704–138,253) | +16.1%, +12.5% |
+| Fresh nested defer | 47,153 (41,645–52,555) | 51,688 (44,987–53,937) | +8.0%, +11.2% |
+| Hot catalog 72×48 | 1,850.6 (1,798.6–1,869.1) | 1,770.1 (1,710.8–1,804.2) | −4.9%, −3.4% |
+| Fresh flat 100 | 65,106 (52,456–67,805) | 61,327 (50,586–65,179) | −6.3%, −7.3% |
+| Fresh deep narrow 18 | 26,655 (22,603–27,534) | 23,005 (15,483–24,178) | −14.5%, −11.5% |
+
+The fresh flat and deep controls have no scalar-array completion.
+These measurements do not attribute their losses to work done inside
+that loop. Both orders repeated below baseline on those controls and
+on the smaller hot catalog. Reject this transfer despite the larger
+catalog and defer wins.
+
+The candidate passed all 30 shim scoreboard rows against GraphQL.js 17.1.
+The minimum median ratio was 1.389× on packed hot hello (60,172 vs
+43,308 req/s, with paired ratios 1.396× and 1.383×). In a separate
+22-row comparison with the baseline, all packed response hashes matched.
+The short packed screen used two seconds of warmup and two seconds of
+load. Hot wide and wide with variables at 64 connections triggered a
+tail retest with three seconds of warmup and nine seconds of load.
+The early 8.79 → 14.61 ms wide p99 difference did not repeat. The
+original release build remains in place because of the native losses.
+
+| Hot packed shim tail retest | Baseline req/s | Trial req/s | Baseline p99 (ms) | Trial p99 (ms) | p99 pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wide | 8,715.6 (8,687.6–8,743.6) | 8,656.0 (8,637.8–8,674.2) | 14.07 (13.74–14.39) | 14.15 (13.78–14.52) | +5.6%, −4.3% |
+| Wide with variables | 8,543.6 (8,508.9–8,578.2) | 8,544.0 (8,540.0–8,548.0) | 14.44 (14.05–14.84) | 14.76 (14.75–14.76) | −0.5%, +5.0% |
+
+#### Skip empty initial delivery work
+
+Skip the initial live-source pass when there are no sources, and
+allocate its completed array only when announcements exist. The
+existing checks still run for live sources and track registered
+work. Subsequent patches and invalidation are unchanged.
+
+All six hot staged fixtures matched response hashes over five
+450 ms laps per worker with 900 ms warmup. Values are paired ops/s
+deltas. The overlapping defer runs the initial route with no pending
+entries, and the stream cases retain the required source checks.
+
+| Fixture | Baseline ops/s | Trial ops/s | Pairs |
+| --- | ---: | ---: | ---: |
+| Nested defer | 109,883 (92,098–118,841) | 117,047 (109,841–120,708) | −4.1%, +21.1% |
+| Overlapping defer | 210,307 (198,360–219,195) | 213,377 (212,194–216,470) | −2.0%, +2.1% |
+| Wide streams | 11,116 (11,041–11,304) | 11,178 (10,877–11,235) | −1.0%, +0.8% |
+| Synchronous stream | 11,978 (11,757–12,130) | 11,921 (11,855–12,012) | −0.8%, −0.3% |
+| Object stream | 20,417 (20,035–20,549) | 20,341 (20,104–20,611) | −0.9%, ≈0% |
+| Asynchronous stream | 9,943 (9,645–10,193) | 10,222 (9,780–10,421) | −1.6%, +5.2% |
+
+Reject the initial-stage checks. The case that avoids both pieces of
+work has overlapping ranges and reverses with order. Keep the
+existing announcement and invalidation conditions.
 
 ### Pure inspection and dispatch cleanup
 
