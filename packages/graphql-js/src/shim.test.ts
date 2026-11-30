@@ -1288,6 +1288,26 @@ test('shares async helpers within a request and finishes after tracked work', as
   expect(finished).toBe(true);
 });
 
+test('passes prepared variables to the async completion hook without re-coercing them', async () => {
+  const schema = buildSchema('scalar Input type Query { value: Int! }');
+  const scalar = schema.getType('Input') as GraphQLScalarType;
+  const coerce = vi.fn((input: unknown) => ({ input }));
+  scalar.coerceInputValue = coerce;
+  const document = parse('query Read($value: Input!) { value }');
+  const raw = { value: 42 };
+  const onFinished = vi.fn();
+  expect(executeSync({
+    schema, document, rootValue: { value: 1 }, variableValues: raw,
+    hooks: { asyncWorkFinished: onFinished },
+  })).toEqual({ data: { value: 1 } });
+  await Promise.resolve();
+  expect(coerce).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  const { validatedExecutionArgs } = onFinished.mock.calls[0][0];
+  expect(validatedExecutionArgs.variableValues.coerced.value).toBe(coerce.mock.results[0].value);
+  expect(validatedExecutionArgs.rawVariableValues).toBe(raw);
+});
+
 test('maps subscription source results and returns the underlying iterator', async () => {
   const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
   const root = schema.getSubscriptionType();

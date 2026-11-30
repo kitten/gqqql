@@ -640,6 +640,12 @@ can have effects, and custom scalar hooks can return fresh values or
 fail on either call. The validation result exposes shim enum values
 and writable containers, so it also cannot stand in for native variables.
 
+Capture successfully coerced variables from the native preparation
+step when the async completion hook is installed. Build that hook's
+validated-argument envelope from the execution snapshot and share its
+variable metadata with resolver info. The hook still waits for tracked
+work. No-variable scalar entries use the empty snapshot.
+
 Share the variable metadata layout between validation and lazy
 resolver-info construction for parser-owned definition lists. Cache
 names and type syntax. Resolve the current public schema types and

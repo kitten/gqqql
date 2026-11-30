@@ -253,6 +253,7 @@ interface SchemaRouting {
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
+const preparedVariables = Symbol.for('gqqql.execution.preparedVariables');
 
 function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);
@@ -513,6 +514,7 @@ class ExecutionAdapter {
   private operation: OperationDefinitionNode | null | undefined;
   private fragments: Record<string, FragmentDefinitionNode> | undefined;
   private variables: VariableValues | undefined;
+  preparedInputs: ValueMap | undefined;
   private editableDefinitions: readonly VariableDefinitionNode[] | undefined;
   private inputAdaptation: ReturnType<typeof prepareVariableInputs> | undefined;
   private paths: PathScope | undefined;
@@ -676,8 +678,12 @@ class ExecutionAdapter {
     const callback = this.args.hooks?.asyncWorkFinished;
     if (!callback) return;
     const notify = () => {
-      const validated = validateExecutionArgs(this.args);
-      if ('operation' in validated) callback({ validatedExecutionArgs: validated });
+      const operation = this.readOperation();
+      if (!operation) return;
+      const inputs = this.preparedInputs ?? (!operation.variableDefinitions?.length ? emptyCoercedValues : undefined);
+      if (!inputs) return;
+      const { sources, coerced } = this.variableInfo(operation, inputs);
+      callback({ validatedExecutionArgs: validatedArgs(this.args, operation, this.readFragments(), { sources, coerced }) });
     };
     const tracked = this.tracked;
     if (tracked?.size) void Promise.allSettled([...tracked]).then(notify);
@@ -700,6 +706,9 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     schema, document, contextValue, rootValue, variableValues,
   );
   if (!owned) adapter.captureEditableInfo();
+  const onPrepared = args.hooks?.asyncWorkFinished
+    ? (values: ValueMap) => { adapter.preparedInputs = values; }
+    : undefined;
   const scalarRoot = mode === 'execute' ? planned.scalarRoot : undefined;
   if (scalarRoot) {
     const scalars = scalarHooks(schema);
@@ -714,6 +723,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         plainResolvers: abortSignal ? undefined : binding?.plainResolvers,
         resolvers: abortSignal ? binding?.resolvers : undefined,
         [defaultMethod]: adaptMethod,
+        [preparedVariables]: onPrepared,
       } as ExecutionRequest<ExecutionAdapter>,
     };
   }
@@ -741,6 +751,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       resolvers, subscribeResolvers, abstractResolvers,
       validate: false,
       [defaultMethod]: adaptMethod,
+      [preparedVariables]: onPrepared,
     } as ExecutionRequest<ExecutionAdapter>,
   };
 }
@@ -820,10 +831,16 @@ export function validateExecutionArgs(args: ExecutionArgs): readonly GraphQLErro
   if (!operation) return [new GraphQLError('The operation could not be determined.')];
   const values = getVariableValues(args.schema, operation.variableDefinitions ?? [], args.variableValues ?? {});
   if (values.errors) return values.errors;
-  const fragmentDefinitions = fragmentsOf(args.document);
+  return validatedArgs(args, operation, fragmentsOf(args.document), values.variableValues);
+}
+
+function validatedArgs(
+  args: ExecutionArgs, operation: OperationDefinitionNode,
+  fragmentDefinitions: Record<string, FragmentDefinitionNode>, variableValues: VariableValues,
+): ValidatedExecutionArgs {
   const fragments = Object.fromEntries(Object.entries(fragmentDefinitions).map(([name, definition]) => [name, { definition }]));
   return {
-    ...args, operation, fragmentDefinitions, fragments, variableValues: values.variableValues,
+    ...args, operation, fragmentDefinitions, fragments, variableValues,
     rawVariableValues: args.variableValues, externalAbortSignal: args.abortSignal ?? undefined,
   };
 }
