@@ -68,7 +68,6 @@ execution "follows graphql-js 17.1.0" because the RFC does not specify it yet.
 graphql-tla's docs use `npx`/`npm run`; gqqql uses pnpm only.
 
 ```sh
-pnpm add -D @0no-co/graphql-tla        # in the private verification package
 pnpm exec graphql-tla run execution --adapter "node ./adapter.mjs" --strict --report out/execution.json
 pnpm exec graphql-tla run validate --adapter "node ./adapter.mjs"   # areas: parse validate coerce schema introspect coordinate
 pnpm exec graphql-tla check execution cases.jsonl                    # recorded cases, no driven adapter
@@ -147,7 +146,7 @@ iterator `return()` not called while `next()` pending (graphql-js#5003).
 
 Consequence for gqqql (Q38): `errorLocationsPresent` fails because execution
 errors omit `locations`. `errorLocationsAccurate` has no supplied locations
-to grade. The gate keeps `--strict` and permits only those two check ids to
-fail (Q40, LLP 0012).
+to grade. The gate keeps `--strict` and waives only `errorLocationsPresent` (Q40, LLP 0012). The gate accepts an
+untested accuracy check and rejects an accuracy failure.
 
 Project design: [LLP 0012](../../../llp/0012-tla-verification.guide.md).

@@ -32,7 +32,7 @@ package passes it:
 | `introspect` | `schema`, `execution` | §4 |
 | `validate` | `validation` | §5 |
 | `coerce` | `values`, `execution` | §3.5, §3.9–§3.12, §6.1, §6.2.3.1, §7.1 |
-| `execution` | `execution`, `response` | §6, §7 |
+| `execution` | `execution` | §6, §7 |
 
 The kit's reports are committed under `verification/reports/` and form the
 conformance record. A claimed area may not regress. The graphql-tla version
@@ -55,6 +55,7 @@ specific to gqqql's algorithms:
 - incremental delivery for more than graphql-tla's single `@defer` and
   `@stream` operations, keeping its properties;
 - overlapping subscription event executions and unsubscribe;
+- trusted-document registration and readiness checks (LLP 0015);
 - SDL-to-schema building (graphql-tla's kit converts SDL with graphql-js and
   states it is not modelled);
 - equivalence of composed single-pass validation with independent rules.
@@ -64,8 +65,7 @@ specific to gqqql's algorithms:
 Specs live beside the code: `packages/<name>/tla/<name>.ts` (tla-ts input),
 the generated `<Name>.tla` and `.cfg` committed next to it, hand-written
 modules without the generated header, `<name>.mutants.mjs` beside each spec,
-and shared helpers in `verification/tla/lib/`. Decided: per-package `tla/`
-directories plus the private `verification/` package. The rules:
+and the installed scenario configs in `verification/tla/`.
 
 - A spec and the code it models change together, in the same change. A
   change that leaves the modelled behaviour untouched, such as a pure
@@ -85,11 +85,11 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 - Every change: graphql-tla's vectors for every claimed area
   (`pnpm run verify:kit`), and the specs of changed packages.
 - Full model checks of all specs with mutants run on a schedule or when
-  requested (labelled).
+  requested. Run `pnpm run verify:specs` without a filter.
 
 ## Tests that are not model checking
 
-- Spec examples and counter-examples (153 and 65 in both the September 2026 edition and the working draft on 2026-11-27; regenerated with the index) as
+- Spec examples and counter-examples as
   vitest cases, one file per section, named by section number. The
   [published example inventory](../verification/spec-examples/README.md) records
   block identities and hashes, and the fixture generator verifies the pinned
@@ -158,8 +158,7 @@ invalid runs.
 
 ## Conformance criteria
 
-The table lists the evidence for each spec section. gqqql is fully
-spec-compliant when every row passes. SHOULD-level checks pass too unless an
+The table maps the maintained gates to the spec sections they exercise. SHOULD-level checks pass too unless an
 LLP records why not. One such record exists: errors outside the parser have
 no `locations` (Q38, LLP 0000), which affects graphql-tla's execution checks
 `errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
@@ -187,7 +186,7 @@ milestone verification.
 | §6.4.4, §7.1.4–§7.1.6 | Error placement and propagation | Kit execution checks |
 | §7.2 Serialization | Ordered maps, JSON | gqqql unit tests from spec examples |
 | Appendix A Conformance | MUST/SHOULD requirements | Spec examples as vitest cases, one file per section; `locations` in non-parser error examples are not compared (Q38) |
-| Spec examples | Every example (153) and counter-example (65) in the published HTML, counted 2026-11-27 (`spec-example`, `spec-counter-example` classes; same counts in the working draft) | Extracted into vitest cases tagged with their section; counter-examples must be rejected |
+| Spec examples | Every numbered example and counter-example in the published HTML | Per-block assertions follow the surrounding prose, including valid syntax used in a style counter-example |
 
 A kit vector marked `unspecified` is answered and its reading recorded in
 the governing LLP.

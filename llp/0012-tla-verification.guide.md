@@ -18,10 +18,11 @@ rather than restating them.  Run commands and pitfalls:
 ## Steps
 
 1. The verification workspace pins `@0no-co/graphql-tla` and `tla-ts`. Scripts:
-   `kit` runs `pnpm exec graphql-tla run <area> --adapter "node adapter.mjs" --strict --report reports/<area>.json`
-   for all seven areas, using the kit's protocol handshake in each subprocess; `specs` runs a port of graphql-tla's
-   `scripts/check.mjs` over every `packages/*/tla/` directory (compile,
-   model-check, mutants, mutant coverage).
+   `kit` runs the seven strict adapter areas and the coordinate syntax
+   check. It stages reports and replaces the committed report outputs only
+   after every stage passes. `specs` checks generated artifacts, scenarios,
+   and isolated mutants across `packages/*/tla/` and runs the two installed
+   scenario modules configured under `verification/tla/`.
    Because `--strict` makes the kit exit non-zero on any SHOULD failure and
    the kit cannot waive single checks, `kit` decides from each report, not
    the exit code. It passes only if the only checks with `status: "fail"`
@@ -55,21 +56,24 @@ TypeSystem operator precedence at a site accepted by tla-ts.
    settles on `settle`, as graphql-tla's protocol requires; escape U+2028 and
    U+2029 in output.
 3. Maintained specs, each with mutants:
-   - `execution/tla/breadth.ts`: breadth schedule over graphql-tla's
-     fixtures; `BreadthConformance.tla` extends graphql-tla's
-     `GraphQLResponse.tla` and proves refinement, as `ExecutionConformance.tla`
-     does for graphql-tla's executor.
+   - [Execution models](../packages/execution/tla/README.md):
+     `Breadth.tla`, `BreadthDefault.tla`, and `BreadthConformance.tla`
+     check breadth scheduling, default-property work, and refinement of
+     the installed `GraphQLResponse.tla` contract.
    - `execution/tla/cancel.ts`: abort and iterator `return()`.
    - `execution/tla/subscription-overlap.ts`: overlapping events, unsubscribe.
-   - `execution/tla/incremental.ts`: nested and multiple deferred fragments and
-     streams.
-   - `schema/tla/sdl-build.ts`: SDL to schema data agrees with
-     graphql-tla's `TypeSystem.tla` data model.
+   - `execution/tla/Incremental.tla`, `IncrementalDefer.tla` and
+     `IncrementalStream.tla`: mixed delivery and upstream projections.
+   - [Registration](../packages/runner/tla/registration.ts): trusted hashes,
+     readiness, and document admission.
+   - [SDL build models](../packages/schema/tla/README.md): `SdlBuild.tla`
+     checks SDL projection and `SdlBuildTypeSystem.tla` compares that
+     projection with the installed `TypeSystem.tla`.
    - `validation/tla/composition.ts`: composed traversal equals per-rule
      results.
 4. Gate (LLP 0004): `verify:kit` and the specs of changed packages on every
-   change; a script warns when files listed in a spec header change without
-   the spec changing. Full model checks run on a schedule or on request.
+   change. Run the full model gate without a filter on a schedule or
+   on request.
 
 The spec runner discovers package models and checks committed generated
 artifacts against tla-ts output before model checking. Each mutant runs with
@@ -124,5 +128,7 @@ include both passes through each fixture.
 
 ## Verification and completion
 
-All specs pass with every property caught by a mutant; committed kit reports
-show no regression; the gate's scripts run locally.
+Run `pnpm run verify:kit` and `pnpm run verify:specs`. The model gate
+checks that a mutant isolates each configured local property. For registry
+changes, also run `pnpm run verify:trusted` after the ordinary kit to compare
+its introspection, coercion and execution reports.

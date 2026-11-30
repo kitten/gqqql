@@ -31,28 +31,24 @@ benchmark.
 
 LLP 0000's principle: compute derived data lazily, when it is used, and drop
 redundant features entirely. Implement it cleanly, not as special cases.
-Audit of the plans (2026-11-27):
+Apply the following boundaries when changing a hot path:
 
 | Work | Decision | Where |
 |---|---|---|
 | Parser error line/column | Computed when the error is reported, from the parser's offset and the source | LLP 0003, LLP 0006 |
 | `locations` on validation and execution errors | Not produced; schema coordinates instead (Q38, a SHOULD-level departure) | LLP 0003, LLP 0008, LLP 0009 |
-| Error message details (printed values, type names) | Rendered when the error is reported | LLP 0003, LLP 0008 |
 | "Did you mean" suggestions | Dropped | LLP 0008 |
-| Stack traces | None; error records are plain data, and a thrown resolver error is kept as the cause | LLP 0003 |
+| Stack traces | Native records carry no stack field. Keep the thrown value as the resolver error cause. | LLP 0003 |
 | `Location`, `Token`, `Source` objects; `NameNode` wrappers; node positions | Dropped; the AST carries no positions (Q38) | LLP 0003 |
-| Response paths | Built only for errors or when a resolver asks | LLP 0009 |
-| `info` objects | None natively; the shim builds them lazily | LLP 0009, LLP 0011 |
+| Response paths | Build paths on demand for errors and resolver metadata. Staged delivery also uses paths to announce and invalidate work. | LLP 0009 |
+| Resolver metadata | Plain resolvers take three arguments. Rich resolvers receive a native field view. The shim exposes public metadata through lazy accessors. | LLP 0009, LLP 0011 |
 | Errors under already-nulled positions | Never collected | LLP 0009 |
 | Field plans for abstract selections | Per resolved concrete type, on first use | LLP 0009 |
-| Schema validation | Once per schema, not per request | LLP 0007 |
-| Validation and planning | Once per (schema, document), cached by the runner or the host | LLP 0008, LLP 0016 |
+| Schema validation | Cache default schema validation by schema identity | LLP 0007 |
+| Validation and planning | The runner caches validation by schema, document and mode. Execution owns the per-operation plan cache. | LLP 0008, LLP 0016 |
 | Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
 | Per-field instrumentation | Dropped; phase-level only | LLP 0016 |
 | Deprecated graphql-js positional APIs | Dropped | LLP 0011 |
-| Dev-only diagnostics | No debug stack or warning pipeline in the core | below |
-
-New plans add rows here when they find work of either kind.
 
 ## Coding style for hot paths
 
@@ -70,8 +66,7 @@ From graphcache and graphql.web
 - synchronous fast paths when values are already settled (graphql-breadth-js
   `ExecutionPromise`).
 
-During the proof of concept, a technique that adds complexity is measured
-once when it is introduced or questioned, not on every commit.
+Measure complexity added to hot paths when introducing it or reviewing its cost.
 
 
 ## Measurement rules
@@ -100,11 +95,8 @@ once when it is introduced or questioned, not on every commit.
 
 ## Workloads
 
-Defined in LLP 0013: parse, print, validate, coerce, execute (flat list, tree
-in list, lazy batched field, deep narrow tree, introspection, few/many
-resolvers, nested arrays), subscriptions, incremental delivery, shim
-conversion, and end to end through gqqql's runner and through yoga with and
-without the shim.
+Use the maintained workloads and packed comparison commands in
+[LLP 0013](0013-benchmark-harness.guide.md#workloads).
 
 ## Instrumentation
 

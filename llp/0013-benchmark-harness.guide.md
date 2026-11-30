@@ -27,15 +27,18 @@ pnpm --filter ./bench run bench:scoreboard /tmp/gqqql-scoreboard.json
 [The gate](../bench/scoreboard-gate.mjs) compares the packed shim with
 GraphQL.js 17.1 in independent, mirrored processes. Comparable hot and fresh
 direct and HTTP rows require at least parity in both orders. It verifies
-authored response hashes and independently audits the document cache.
-Nested defer is included in the direct comparison.
+responses against authored fixtures, compares their hashes, and audits
+the HTTP document cache. The matrix has 16 direct rows and 14 HTTP rows.
+Nested defer runs in the direct comparison. Use the default timing for
+the gate.
 
 ## Timing boundaries
 
 [Direct scoreboard](../bench/scoreboard-direct.mjs) hot execution reuses a
 parsed and validated document. A hot JIT arm reuses its compiled operation.
 Fresh runs use new source text and charge parse, validate and JIT compilation
-where applicable. Direct timing excludes JSON serialization.
+where applicable. Direct timing excludes wire encoding for ordinary
+results. The nested-defer driver drains the stream and normalizes patches.
 
 [Cold pipeline](../bench/cold-pipeline.mjs) includes parse, validate,
 execution and serialization. Its instrumentation attributes stage costs.
@@ -45,6 +48,9 @@ through the full host boundary, with explicit cache and feature checks.
 Label latency reciprocals as rate equivalents when charts use them.
 
 ## Recording and profiling
+
+For a short harness smoke run, run `pnpm run bench`. The default Vitest
+matrix uses short samples unless `GQQQL_BENCH_FULL=1` is set.
 
 Use Vitest for benchmark workloads and the workspace's built-package
 drivers for stable recordings. The scripts in the
