@@ -7086,19 +7086,17 @@ diversity. Neither type count nor field position alone predicts
 the required store handler. The String site has real name and
 map diversity after internalization.
 
-A write family needs a stable interned response name and compatible
-receiver prefixes. Keep the current scalar-kind stores until a
-candidate can establish both without per-document state. A fixed
-writer can cover an existing bounded key family with a common
-prefix map. Schema-defined names, aliases and their selected
-order do not provide such a family for wide. Assigning a writer
-to each ordinal repeats the measured [split-write loss](#split-writes-at-existing-projection-positions).
-Binding a separate writer to arbitrary layout names would need
-dynamic sites or a new cache. The earlier
-[key canonicalization](0009-execution.guide.md#key-canonicalization-trial)
-already paid for internalized names and failed the cold and shim
-controls. Keep that rejection. Do not add a new partition by
-scalar, ordinal or runtime abstract type.
+For a monomorphic write, keep the interned response name and
+receiver prefix map stable at the assignment. Schema-defined names,
+aliases and their selected order can still split those maps. The
+[all-store split](#split-writes-at-existing-projection-positions)
+lost throughput at this baseline, and
+[general key canonicalization](0009-execution.guide.md#key-canonicalization-trial)
+failed the cold and shim controls. Apply the later results for
+[projected key interning](#intern-response-names-in-the-existing-projection-program)
+and [String-only positions](#re-adjudicate-the-projected-string-split-at-360e868)
+to the narrower paths. Use mixed throughput and p99 to interpret
+changes in mixed IC state.
 
 #### Keep static scalar calls out of primitive list completion
 
