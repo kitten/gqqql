@@ -1,5 +1,5 @@
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type SelectionSet, type TypeSystemDefinition } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { schemaProfile, type Schema } from '@gqqql/schema';
 import { Next, compose, visit, visitAll } from '@gqqql/visitor';
@@ -29,9 +29,20 @@ export interface ValidationOptions {
   readonly maxErrors?: number;
 }
 
+function selectionTreeMayMerge(set: SelectionSet): boolean {
+  if (mayMergeFields(set)) return true;
+  return set.selections.some(selection =>
+    selection.kind === Kind.Field && selection.selectionSet !== null && selectionTreeMayMerge(selection.selectionSet));
+}
+
 const fieldSelectionMerging: BuiltInValidationRule = context => ({
   leave(node) {
-    if (node.kind === Kind.Document) checkFieldMerging(context.schema, context.executableDocument, context.report, context.fragmentArguments);
+    if (node.kind === Kind.Document) {
+      const document = context.executableDocument;
+      if (context.fragments.size || document.definitions.some(definition => selectionTreeMayMerge(definition.selectionSet))) {
+        checkFieldMerging(context.schema, document, context.report, context.fragmentArguments);
+      }
+    }
     return Next;
   },
 });

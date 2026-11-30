@@ -147,8 +147,12 @@ fragment, a spread or a repeated response key stops the scan and enables
 the full merger at its usual document-exit position. Documents with
 named fragments use the original schedule because the additional gate
 repeatedly lowered median throughput on overlapping fragments.
-Standalone and configured rules continue to read the executable document
-at exit, when preceding custom hooks have run.
+Standalone and configured rules check merge eligibility at document exit,
+after preceding custom hooks have run. With no named fragments, apply
+the same response-key test across the current selection tree. Skip the
+merger only when no selection set can contain a competing pair.
+Keep the existing merge algorithm and report order for all other cases.
+[Configured-path measurements](0011-graphql-js-shim.guide.md#uniqueness-check-at-configured-merge-exit).
 
 The pinned Rust visitor collects fragment-cycle data during entry and
 uses it at document exit. The default merge gate uses the same separation

@@ -1287,3 +1287,136 @@ pairs gain 6.7% and 7.3% in throughput, with p99 increasing in both
 orders at 64 connections. The normalized response hashes and the
 diagnostics agree. Keep the existing enter/leave grouping and the
 current shim compatibility surface.
+
+### Routing and validation allocation at `55c85aa`
+
+Split shim adaptation into document routing, resolver binding and the
+remaining request work in [the fresh pipeline probe](../bench/cold-pipeline.mjs).
+Run time with ordinary optimization and use separate no-inlining
+allocation samples. The allocation report groups samples by the
+nearest function frame with a script URL. Frame attribution includes
+allocations from callees without a script frame. Read those numbers
+as attributed bytes per request.
+
+```sh
+pnpm --filter ./bench exec node cold-pipeline.mjs shim direct wide8192 time shim-detail
+pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining cold-pipeline.mjs shim direct wide8192 alloc shim-detail
+```
+
+| Fresh document | Compile route, µs / KiB | Bind resolvers, µs / KiB | Remaining routing, µs / KiB | Validation, native / shim KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 8,192 fields | 842.42 / 1,258.96 | 0.99 / 0.79 | 3.49 / 0.99 | 2,152.86 / 4,865.05 |
+| Fan-out 1,024 | 21.91 / 28.58 | 1.42 / 0.89 | 3.30 / 0.67 | 6,912.06 / 7,321.34 |
+| 10-row tree | 0.48 / 1.19 | 0.18 / 0.83 | 0.40 / 0.67 | 10.16 / 15.03 |
+
+The 8,192-field fixture aliases one schema coordinate repeatedly.
+Its concrete-path walk accounts for 805.5 KiB in response-key
+recipe entries and the maps holding them. The coordinate scan
+accounts for another 452.8 KiB from repeatedly forming and probing
+the same coordinate key. The per-request binding and construction
+of the adapter contribute about 2 KiB together. On fan-out, the
+conservative route first collects selected field names, then checks
+those names against concrete objects. Its 28.6 KiB allocation is
+almost entirely in that document walk.
+
+In configured wide validation, merge collection accounts for about
+2,067 KiB in `checkFieldMerging` and 447 KiB in `addGroup`.
+The default validator uses about 318 KiB for its merge eligibility
+set. Both paths allocate about 1,093 KiB at context entry and about
+710 KiB under required-argument checks. The configured walk's
+remaining samples leave about 0.46 MiB under broad leave dispatch.
+On fan-out, most of the merge work is shared by both validators.
+The two runs spend about 1.6 MiB in `collectFields`, 1.1–1.3 MiB
+in the rest of the merger, and about 0.90 MiB in schema pointers.
+
+#### Uniqueness check at configured merge exit
+
+Reuse the existing local response-key eligibility test to skip
+merge collection when no pair could conflict. Run it at the configured
+rule's existing document-exit hook, after earlier configured hooks
+have run. The check needs only selection sets. Keep full merge
+collection for documents with named fragments or when a selection
+set contains a spread, inline fragment or repeated response key.
+The trial keeps the rule factories, visit schedule, error cap and
+profile selection. It creates no document cache.
+
+Across all 3,370 kit vectors, formatted fields, order, locations
+and positions match the baseline, including caps one and two and
+the reordered configured list. On 8,192 fields, sampled core
+validation allocation falls from 4,865 to 2,636 KiB/request
+(−45.8%). The instrumented validation phase falls from 4.34
+to 4.00 ms. The ordinary fresh pipeline is the performance
+control for interpreting that isolated stage.
+
+| Fresh shim document | Rules | Base µs (range) | Trial µs (range) | Paired latency |
+| --- | --- | ---: | ---: | ---: |
+| 8,192 fields | default | 8,349.50 (8,259.70–8,521.25) | 8,361.24 (8,232.55–8,710.75) | −1.7%, +0.4% |
+| 8,192 fields | copy | 9,426.55 (9,349.36–9,788.78) | 9,510.21 (9,206.58–10,002.93) | +1.7%, −2.1% |
+| Fan-out 1,024 | default | 5,010.99 (4,912.56–5,159.36) | 5,031.85 (4,841.12–5,258.04) | +3.3%, −0.5% |
+| Fan-out 1,024 | copy | 5,753.69 (5,672.99–5,875.11) | 5,715.64 (5,634.55–5,801.16) | −0.3%, −0.6% |
+| 10-row tree | copy | 15.06 (14.91–15.79) | 14.87 (14.67–15.68) | −0.9%, −0.5% |
+| hello | copy | 13.62 (13.35–13.77) | 13.33 (12.99–13.45) | −2.4%, −2.9% |
+| Wide with variables | copy | 102.25 (100.92–105.06) | 101.08 (100.53–101.60) | −0.2%, −3.1% |
+
+These mirrored fresh process pairs use an 860 ms warmup and
+three 430 ms laps on Node 22.23.5, Apple M3 Ultra. The copy arm
+spreads the shim's specified list, matching the packed cache-miss
+call. All response hashes agree.
+
+Check packed Mercurius on cold documents with 64 connections and a
+fresh process per arm. In two mirrored pairs, use three seconds of
+warmup and nine measured seconds. These controls compare only the
+validator artifact in the same packed installation.
+
+| Fresh packed shim fixture | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hello | 26,936 (26,890–26,982) | 27,222 (27,109–27,336) | 5,143 (5,123–5,163) | 5,123 (5,103–5,143) | +0.4%, −1.2% |
+| Wide | 7,101 (6,797–7,405) | 7,443 (7,415–7,471) | 18,223 (17,151–19,295) | 17,239 (17,103–17,375) | −11.4%, +1.3% |
+| Wide with variables | 6,382 (6,380–6,384) | 6,405 (6,401–6,409) | 28,935 (28,703–29,167) | 28,007 (26,927–29,087) | −0.3%, −6.2% |
+
+Check all 78 native fixtures hot and fresh at three 180 ms laps
+per arm in both process orders. All 624 hashes match. Repeat the
+six flagged throughput rows at five 375 ms laps. Five hold.
+Hot 50,000-row metadata-free execution shows −12.1% and −12.3%
+in the initial pairs and −5.0% and −2.6% in the first repeat.
+It validates only before timing.
+
+Check that row at a longer 1,060 ms warmup and seven 530 ms laps,
+bracketing two mirrored baseline/trial pairs with two pairs of
+identical baseline processes.
+
+| Hot 50,000-row control | Before ops/s (lap range) | After ops/s (lap range) | Paired throughput |
+| --- | ---: | ---: | ---: |
+| Base, trial | 182.7 (171.7–184.9) | 183.8 (182.2–185.2) | +0.6% |
+| Base, base | 184.3 (180.2–186.8) | 180.4 (172.7–183.6) | −2.1% |
+| Base, base | 170.4 (169.0–171.0) | 180.1 (178.9–181.1) | +5.7% |
+| Base, trial, reverse process order | 190.0 (188.2–191.6) | 188.4 (187.6–188.7) | −0.8% |
+
+Repeat the same schedule with `--trace-gc-nvp` for attribution.
+The paired trial medians are 181.2 and 158.3 ops/s against
+183.6 and 164.6 base. Identical base pairs move +3.6% and −0.9%.
+GC pause per 1,000 requests is 844 and 968 ms in the trial and
+900 and 1,046 ms in its counterpart. Promotion is 3.07–3.11 MiB
+per trial request against 3.13–3.17 MiB for those base runs.
+The trace does not associate the slower processes with additional
+trial GC. Longer untraced pairs reproduce the baseline rate
+inside the observed same-build spread.
+
+The 30-row shim scoreboard clears GraphQL.js 17.1 in both orders.
+The floor remains packed hot `hello` at 1.352× and 1.354×.
+The shim measures 59,272–59,336 req/s against 43,808–43,832
+for stock, and its p99 is 2,091–2,099 µs.
+
+Check 22 packed throughput and p99 rows in two mirrored pairs with
+two seconds each of warmup and measurement. Retest the two flags with
+three seconds of warmup and nine measured seconds per arm.
+
+| Packed repeat | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired throughput | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native hot 50,000 callbacks | 110.2 (109.1–111.2) | 107.4 (103.1–111.7) | 75,007 (74,047–75,967) | 77,567 (72,319–82,815) | −7.3%, +2.3% | +11.8%, −4.8% |
+| Shim cold hello | 26,739 (26,517–26,961) | 27,066 (27,043–27,089) | 5,187 (5,147–5,227) | 5,197 (5,179–5,215) | +2.0%, +0.5% | −0.9%, +1.3% |
+
+Keep the configured exit check. The wide allocation reduction
+holds without a reproducible latency or throughput loss across
+the repeat controls. Keep routing and resolver binding separate
+from this change.

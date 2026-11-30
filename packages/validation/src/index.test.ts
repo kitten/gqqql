@@ -35,6 +35,25 @@ it('preserves each rule’s diagnostic multiset under composition', () => {
   expect(sorted(validate(schema, document))).toEqual(sorted(rules.flatMap(rule => validate(schema, document, { rules: [rule] }))));
 });
 
+it('checks configured merge eligibility after earlier document-exit rules', () => {
+  const document = structuredClone(parse('{ item { key: id } }'));
+  const replacement = parse('{ item { key: id key: name } }');
+  const changeSelection: ValidationRule = context => ({
+    leave(node) {
+      if (node.kind === Kind.Document) {
+        Object.assign(context.executableDocument, { definitions: replacement.definitions });
+      }
+      return Next;
+    },
+  });
+  expect(validate(schema, document, { rules: [changeSelection, specifiedRules.fieldSelectionMerging] })).toEqual([
+    {
+      message: 'Fields with response name "key" conflict because they have incompatible return types.',
+      coordinate: 'Item.id',
+    },
+  ]);
+});
+
 it('keeps custom skip and break local while maintaining schema context', () => {
   const document = parse('{ item { missing id } value(arg: "bad") }');
   const seen: string[] = [];
