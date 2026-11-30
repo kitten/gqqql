@@ -7348,9 +7348,9 @@ The pool of live names and live heap settle after full collection.
 The runner's 256 surviving names match its existing cache bound.
 V8-reported malloced memory ended at 272 KiB in both direct runs and
 280 KiB in the runner. RSS and allocator capacity can retain a
-high-water mark independently of object liveness. Gate the
-post-collection heap and live-name count, and keep both alias and
-unaliased names on the current compilation path. The probe gives no
+high-water mark independently of object liveness. Gate post-collection heap spread at 2 MiB and live names at
+128 for direct calls or 512 for the default runner. Keep both
+alias and unaliased names on the current compilation path. The probe gives no
 evidence for narrowing interning to schema names.
 
 ### Execution hotspots after response-name interning
@@ -7377,6 +7377,92 @@ alternative is demonstrated. Select the String-store trial because
 its one shared assignment is directly attributable in both hot
 and fresh wide, and changing it needs neither broader scheduling
 changes nor new ownership.
+
+#### Split only the projected String stores
+
+Move the successful string-valued built-in String write to each
+existing source-read position. Reuse the observed value, the
+same interned response key and the same canonical String coercer.
+Leave nulls, wrong types, thenables, errors and all other kinds
+in `store`. No additional read, new cache, per-field function or
+generated code participates. This differs from the earlier split:
+the admitted String keys are now interned and the other scalar
+classifications keep their shared sites. All 77 focused execution
+tests and the mixed alias byte/prototype/descriptor checks pass.
+
+Use V8 `--log-ic` in separate original-only and mixed workers.
+In the original query the shared String store reaches `N` after
+seeing `name` and `team`. In the trial both executed sites stay
+monomorphic. With aliases and field reordering, the first site
+sees both `__proto__` and `who`, and the fifth site sees both
+`team` and `name`. Each reaches `N`. The other kind-specific
+store states remain unchanged. The overall mixed projector
+goes from three megamorphic stores to four. The extra site
+appears even though mixed throughput holds.
+
+Run the original and mixed hot and fresh replays in both orders,
+five 520 ms laps after 1.04 s warmup per process. As in the
+earlier mixed replay, fragments and variable directives
+exercise fallback. Values are ops/s with observed ranges and
+paired throughput deltas.
+
+| Replay | Baseline | Trial | Pairs |
+| --- | ---: | ---: | ---: |
+| clean hot | 22,484 (21,633–22,680) | 24,878 (24,150–25,190) | +12.3%, +10.3% |
+| clean fresh | 17,880 (17,423–18,111) | 19,181 (18,582–19,312) | +6.6%, +7.7% |
+| mixed hot | 20,918 (18,685–21,404) | 21,609 (20,935–21,896) | +5.6%, +1.0% |
+| mixed fresh | 16,208 (15,536–16,335) | 16,284 (16,029–16,645) | +2.1%, −0.1% |
+
+Run the 78 native fixtures hot and fresh in independent workers
+in both orders. Three 120 ms laps follow 240 ms warmup. All 624
+workers verify response hashes by fixture. Ten flagged rows
+repeat in two orders with five 375 ms laps and 750 ms warmup.
+For the no-String fresh default tree, the repeat reduced the
+initial losses of 7.2% and 14.5% to 1.4% and 1.8%; the repeat
+ranges overlap, 1,944–2,021 vs 1,888–1,986 ops/s. No row
+remained flagged in that repeat.
+
+| Native fixture | Baseline ops/s | Trial ops/s | Pairs |
+| --- | ---: | ---: | ---: |
+| hot tree in list 24x512 | 1,018.6 (936.7–1,057.7) | 1,047.8 (1,036.2–1,059.7) | +2.0%, +3.8% |
+| hot flat 50,000 default properties | 474.6 (460.8–481.5) | 495.7 (454.7–509.7) | +4.9%, +4.0% |
+| hot wide | 28,423.7 (27,884.8–29,066.3) | 32,445.2 (31,035.2–32,752.5) | +10.9%, +13.2% |
+| hot wide with variables | 28,332.7 (27,714.3–28,564.1) | 32,160.7 (31,913.5–32,515.5) | +12.4%, +15.4% |
+| fresh 8,192 fields | 179.2 (172.8–192.8) | 187.9 (179.2–194.6) | +7.6%, −1.0% |
+| fresh flat 50,000 default properties | 414.1 (346.6–464.1) | 413.3 (391.4–454.1) | −1.2%, +4.3% |
+| fresh wide | 20,423.9 (19,500.3–20,687.8) | 22,039.2 (21,064.4–23,186.3) | +7.8%, +8.0% |
+| fresh wide with variables | 18,027.3 (17,577.8–18,636.0) | 19,610.8 (19,150.8–20,547.5) | +8.4%, +9.2% |
+
+The trial passes the 30-row shim scoreboard against GraphQL.js
+17.1 in both orders. The floor is packed hot hello at 1.377×
+pooled and 1.374× and 1.380× paired. Run the separate 22-row
+matched packed replay with two seconds of warmup and measurement
+and matching response bytes. Hot shim wide gained 5.6% and 4.8%
+(9,012 → 9,482 req/s pooled); p99 moved +28.6% and −5.0%
+across the two orders. Hot native wide gained 4.9% and 2.9%.
+Its p99 fell from 14.16 to 13.60 ms, with −4.6% and −3.4%
+deltas. Cold shim wide gained 4.1% and 3.9%, with p99 −3.9%
+and +4.1%.
+
+Repeat the two flagged packed fixtures with three seconds of
+warmup and nine seconds of load. The cold shim tree holds with
+overlapping ranges. Hot shim flat 50,000 callbacks initially
+lost 5.9% and 13.7% in throughput and had higher p99 in both
+orders. Its longer repeat has the following results.
+
+| Packed repeat | Baseline → trial req/s | Throughput pairs | Baseline → trial p99 (ms), ranges | p99 pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Hot shim 50,000 callbacks | 76.8 → 75.8 | +0.3%, −2.9% | 98.59 (98.43–98.75) → 101.63 (100.35–102.91) | +1.6%, +4.6% |
+| Cold shim tree | 352.3 → 350.1 | +0.6%, −1.8% | 23.99 (22.03–25.95) → 23.02 (23.01–23.04) | −11.3%, +4.6% |
+
+The callback fixture has registered child resolvers and bypasses
+projection. Its packed loss is a whole-build effect under this
+comparison; the measurement does not attribute it to the String
+assignment itself. Reject the split because the mixed trace
+adds a megamorphic store and the packed callback tail remains
+higher on repeat. Keep the shared String assignment. The clean
+wide win shows the value of reducing key diversity at that
+store, with mixed IC state and packed callbacks as controls.
 
 ### Pure inspection and dispatch cleanup
 
