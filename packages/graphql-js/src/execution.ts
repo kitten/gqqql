@@ -18,7 +18,7 @@ import {
   getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
 import { scalarHooks, toNativeSchema } from './schema/index';
-import { getVariableValues, inputValue, variableInputEntries, variableMetadata, type VariableValues } from './value';
+import { getVariableValues, inputValue, prepareVariableInputs, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
   readonly prev: ResponsePath | undefined;
@@ -513,7 +513,7 @@ class ExecutionAdapter {
   private fragments: Record<string, FragmentDefinitionNode> | undefined;
   private variables: VariableValues | undefined;
   private editableDefinitions: readonly VariableDefinitionNode[] | undefined;
-  private inputEntries: ReturnType<typeof variableInputEntries> | undefined;
+  private inputAdaptation: ReturnType<typeof prepareVariableInputs> | undefined;
   private paths: PathScope | undefined;
   private tracked: Set<Promise<unknown>> | undefined;
   private helpers: GraphQLResolveInfoHelpers | undefined;
@@ -603,7 +603,8 @@ class ExecutionAdapter {
     const definitions = this.editableDefinitions ?? operation.variableDefinitions;
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
     let values: VariableValues | undefined;
-    const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced);
+    const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced,
+      this.inputAdaptation ??= prepareVariableInputs(this.schema, definitions, coerced));
     return this.variables = {
       get sources() { return read().sources; },
       get coerced() { return read().coerced; },
@@ -654,10 +655,10 @@ class ExecutionAdapter {
       for (const argument of definition.args) {
         if (!Object.hasOwn(argsMap, argument.name)) continue;
         const value = argsMap[argument.name];
-        if (this.inputEntries === undefined && value !== null && typeof value === 'object') {
-          this.inputEntries = variableInputEntries(this.schema, this.readOperation().variableDefinitions, field.variables);
+        if (this.inputAdaptation === undefined && value !== null && typeof value === 'object') {
+          this.inputAdaptation = prepareVariableInputs(this.schema, this.readOperation().variableDefinitions, field.variables);
         }
-        argsMap[argument.name] = inputValue(argument.type, value, this.inputEntries);
+        argsMap[argument.name] = inputValue(argument.type, value, this.inputAdaptation);
       }
     }
     const resolverInfo = this.info(field, parent, type, path);

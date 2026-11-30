@@ -301,7 +301,58 @@ test('executes fragment arguments on an unbound schema with declared delivery di
     .toEqual({ data: { value: 4 } });
 });
 
-test('copies native variable inputs per alias and reads live enum internals', () => {
+test('shares coerced variable inputs and separates outer arguments and executions', () => {
+  const schema = buildSchema(`
+    input Config { nums: [Int!]! = [3] }
+    type Query { value(input: Config!, other: [Int!]!): Int! }
+  `);
+  const document = parse(`query($input: Config!, $other: [Int!]!) {
+    a: value(input: $input, other: $other)
+    b: value(input: $input, other: $other)
+  }`);
+  const argumentsSeen: Array<{ input: { nums: number[] }; other: number[] }> = [];
+  schema.getQueryType()!.getFields().value.resolve = (_root, args, _context, info) => {
+    const typed = args as { input: { nums: number[] }; other: number[] };
+    argumentsSeen.push(typed);
+    expect(info.variableValues.coerced.input).toBe(typed.input);
+    return typed.input.nums.length + typed.other.length;
+  };
+  const variableValues = { input: {}, other: [2] };
+  for (let index = 0; index < 2; index++) {
+    expect(executeSync({ schema, document, variableValues })).toEqual({ data: { a: 2, b: 2 } });
+  }
+  const [first, second, next, last] = argumentsSeen;
+  expect(first).not.toBe(second);
+  expect(first.input).toBe(second.input);
+  expect(first.other).toBe(second.other);
+  expect(first.other).not.toBe(variableValues.other);
+  expect(next.input).toBe(last.input);
+  expect(first.input).not.toBe(next.input);
+  expect(first.input.nums).not.toBe(next.input.nums);
+  expect(first.other).not.toBe(next.other);
+});
+
+test('keeps fragment input bindings distinct from operation variables', () => {
+  const schema = buildSchema('input Config { n: Int! } type Query { value(input: Config!): Int! }');
+  const document = parse(`
+    query($input: Config!) {
+      ...Root(input: $input)
+      ...Local(input: { n: 2 })
+    }
+    fragment Root($input: Config!) on Query { a: value(input: $input) }
+    fragment Local($input: Config!) on Query { b: value(input: $input) }
+  `, { [fragmentArgumentsOption]: true });
+  const inputs: unknown[] = [];
+  schema.getQueryType()!.getFields().value.resolve = (_root, { input }) => {
+    inputs.push(input);
+    return input.n;
+  };
+  expect(executeSync({ schema, document, variableValues: { input: { n: 1 } } }))
+    .toEqual({ data: { a: 1, b: 2 } });
+  expect(inputs[0]).not.toBe(inputs[1]);
+});
+
+test('reads live enum internals in otherwise shareable variable inputs', () => {
   const schema = buildSchema(`
     enum Choice { FIRST }
     input Config { choice: Choice! nums: [Int!]! }
@@ -313,7 +364,6 @@ test('copies native variable inputs per alias and reads live enum internals', ()
   schema.getQueryType()!.getFields().value.resolve = (_root, { input }) => {
     const result = `${input.choice}:${input.nums.join(',')}`;
     member.value = 2;
-    input.nums.push(9);
     return result;
   };
   const variableValues = { value: { choice: 'FIRST', nums: [3] } };

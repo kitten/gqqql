@@ -110,56 +110,93 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   }
 }
 
-type InputEntries = WeakMap<object, readonly [string, unknown][]>;
+interface OwnedInput {
+  readonly entries?: readonly [string, unknown][];
+  type?: GraphQLInputType;
+  copy?: unknown;
+}
 
-function collectInputEntries(schema: Schema, type: TypeRef, value: unknown, result: InputEntries): void {
-  if (value === null || typeof value !== 'object' || result.has(value)) return;
+interface VariableInputs {
+  readonly owned: WeakMap<object, OwnedInput>;
+  liveReads: number;
+}
+
+function collectOwnedInputs(schema: Schema, type: TypeRef, value: unknown, owned: VariableInputs['owned']): void {
+  if (value === null || typeof value !== 'object' || owned.has(value)) return;
   const nullable = type.kind === NativeKind.NonNullType ? type.type : type;
   if (nullable.kind === NativeKind.ListType) {
-    if (Array.isArray(value)) for (const item of value) collectInputEntries(schema, nullable.type, item, result);
+    if (Array.isArray(value)) {
+      owned.set(value, {});
+      for (const item of value) collectOwnedInputs(schema, nullable.type, item, owned);
+    }
     return;
   }
   const named = inputType(schema, nullable);
   if (named?.kind !== NativeKind.InputObjectType) return;
   const entries = Object.entries(value);
-  result.set(value, entries);
+  owned.set(value, { entries });
   for (const [key, item] of entries) {
     const field = named.fieldMap.get(key);
-    if (field) collectInputEntries(schema, field.type, item, result);
+    if (field) collectOwnedInputs(schema, field.type, item, owned);
   }
 }
 
-export function variableInputEntries(
+export function prepareVariableInputs(
   schema: GraphQLSchema, definitions: readonly VariableDefinitionNode[] | undefined, values: ObjMap,
-): InputEntries | null {
+): VariableInputs | null {
   const native = definitions && nativeVariableDefinitions(definitions);
   if (!native) return null;
-  let result: InputEntries | null = null;
+  let result: VariableInputs | null = null;
   const core = toNativeSchema(schema);
   for (const { name, type } of native) {
     const value = values[name];
     if (value !== null && typeof value === 'object') {
-      collectInputEntries(core, type, value, result ??= new WeakMap());
+      result ??= { owned: new WeakMap(), liveReads: 0 };
+      collectOwnedInputs(core, type, value, result.owned);
     }
   }
   return result;
 }
 
-export function inputValue(type: GraphQLInputType, value: unknown, entries?: InputEntries | null): unknown {
+function sameInputType(left: GraphQLInputType, right: GraphQLInputType): boolean {
+  while (left instanceof GraphQLNonNull) left = left.ofType;
+  while (right instanceof GraphQLNonNull) right = right.ofType;
+  return left === right || (left instanceof GraphQLList && right instanceof GraphQLList
+    && sameInputType(left.ofType, right.ofType));
+}
+
+export function inputValue(type: GraphQLInputType, value: unknown, inputs?: VariableInputs | null): unknown {
   if (value == null) return value;
   while (type instanceof GraphQLNonNull) type = type.ofType;
   if (type instanceof GraphQLScalarType) return value;
-  if (type instanceof GraphQLList && Array.isArray(value)) return value.map(item => inputValue(type.ofType, item, entries));
-  if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
-  if (type instanceof GraphQLInputObjectType && typeof value === 'object') {
+  if (type instanceof GraphQLEnumType) {
+    if (inputs) inputs.liveReads++;
+    return type.getValue(String(value))?.value;
+  }
+  if (typeof value !== 'object') return value;
+  const owned = inputs?.owned.get(value);
+  if (owned?.type !== undefined && (owned.type === type || sameInputType(owned.type, type))) return owned.copy;
+  const liveReads = inputs?.liveReads;
+  if (inputs && !owned) inputs.liveReads++;
+  let copy: unknown;
+  if (type instanceof GraphQLList && Array.isArray(value)) {
+    copy = value.map(item => inputValue(type.ofType, item, inputs));
+  } else if (type instanceof GraphQLInputObjectType) {
     const fields = type.getFields();
     const result: Record<string, unknown> = Object.create(null);
-    for (const [key, item] of entries?.get(value) ?? Object.entries(value)) {
-      result[key] = fields[key] ? inputValue(fields[key].type, item, entries) : item;
+    for (const [key, item] of owned?.entries ?? Object.entries(value)) {
+      const field = fields[key];
+      result[key] = field ? inputValue(field.type, item, inputs) : item;
     }
-    return result;
+    copy = result;
+  } else {
+    return value;
   }
-  return value;
+  if (owned && liveReads === inputs?.liveReads) {
+    owned.type = type;
+    owned.copy = copy;
+  }
+  return copy;
 }
 
 interface VariableLayout {
@@ -199,6 +236,7 @@ function resolveVariableType(schema: GraphQLSchema, layout: VariableLayout): Gra
 // @ref LLP 0011#variable-and-argument-adaptation
 export function variableMetadata(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined, values: ObjMap,
+  adaptation?: VariableInputs | null,
 ): VariableValues {
   const layout = variableLayout(nodes);
   const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
@@ -213,7 +251,7 @@ export function variableMetadata(
       signature: { name, type, default: node.defaultValue && { literal: node.defaultValue } },
       ...(inputs && Object.hasOwn(inputs, name) && { value: inputs[name] }),
     };
-    if (Object.hasOwn(values, name)) coerced[name] = inputValue(type, values[name]);
+    if (Object.hasOwn(values, name)) coerced[name] = inputValue(type, values[name], adaptation);
   }
   return { sources, coerced };
 }

@@ -645,14 +645,24 @@ resolver-info construction for parser-owned definition lists. Cache
 names and type syntax. Resolve the current public schema types and
 create fresh list and non-null type wrappers for each metadata map.
 Read editable definitions from their current AST each time. Scalar
-resolver arguments pass through as coerced, while list and input
-object containers are still copied and enum values translated.
+resolver arguments pass through as coerced.
 
-Reuse the entry list of an input object only within one execution and only
-when its declared native variable type establishes that coercion created the
-object. Leave opaque scalar values and editable definitions on the live
-adaptation path. Copy every resolver-visible input object and list anew and
-read the public field and enum definitions during each copy.
+Share adapted input objects and lists across callbacks in one execution
+when parser-owned operation variable definitions establish native
+ownership. Key reuse by native value identity and equivalent input type.
+The argument map remains fresh, and the eligible variable metadata view
+reuses the same adapted containers. Resolvers treat inputs as read-only
+under the [execution purity contract](0009-execution.guide.md#default-property-scheduling-contract).
+Keep enum-bearing containers on live conversion and reread their public
+enum values. Containers reached through opaque scalar values, editable
+documents, or fragment-local bindings without operation-variable
+provenance retain ordinary adaptation.
+
+The native plan can reuse frozen argument literals and schema defaults
+across executions. Their occurrence in a resolver argument alone gives
+the shim no ownership proof for a writable projection. Keep that
+boundary and keep the live check on opaque scalar results. The separate
+Mercurius preflight coercion above belongs to a public call boundary.
 
 The packed wide-argument screen improved from 3,155 (3,143–3,167)
 to 3,322 (3,314–3,330) req/s with the shared metadata layout and
@@ -695,8 +705,8 @@ Phil kept the retired entry points removed. This includes native
 `validateSubscriptionArgs`, and the `ValidatedSubscriptionArgs` type.
 
 The removed Proxy was the only production Proxy in the shim or resolver
-boundary. The shim passes source objects directly. Resolver info is a
-plain object with own enumerable fields.
+boundary. The shim passes source objects directly. See [lazy resolver info](#lazy-resolver-info)
+for the current view.
 
 Apollo installs its user-field wrappers before calling the executor.
 Mercurius can define resolvers and extend an already-served schema
