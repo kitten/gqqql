@@ -99,7 +99,7 @@ if (mode !== 'raw') {
   if (engine === 'native' && boundary === 'fetch') {
     moduleProbes.set(import.meta.resolve('@gqqql/query-parser'), [['parse', 'parse']]);
     moduleProbes.set(import.meta.resolve('@gqqql/validation'), [['validate', 'validate']]);
-    moduleProbes.set(import.meta.resolve('@gqqql/response'), [['serialize', 'serialise']]);
+    moduleProbes.set(import.meta.resolve('@gqqql/runner'), [['serialize', 'serialise']]);
   }
   if (shimDetail && engine === 'shim') for (const name of ['index.js', 'index.cjs']) {
     moduleProbes.set(pathFor('@gqqql/validation', name), [['validate', 'coreValidation']]);

@@ -1,4 +1,4 @@
-import { serialize } from '@gqqql/response';
+import { serialize } from '@gqqql/runner/response';
 import { bench, describe, expect } from 'vitest';
 import { executionWorkloads, lazySize } from './execution-workloads.js';
 import { matrixOptions, preflight, type Run } from './execution-preflight.js';

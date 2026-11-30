@@ -1,7 +1,7 @@
 // @ref LLP 0009#executor
 import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import type { ExecutionResult } from '@gqqql/response';
+import type { ExecutionResult } from './response';
 import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
 import {
   builtinPropertyResultCoercers, EMPTY_VALUES, type CoercionResult,

@@ -10,7 +10,7 @@ const layers = [
   ['query-parser', 'printer', 'visitor'],
   ['schema-parser'],
   ['schema'],
-  ['values', 'response'],
+  ['values'],
   ['validation'],
   ['execution'],
   ['runner', 'graphql-js'],

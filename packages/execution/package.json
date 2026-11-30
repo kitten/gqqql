@@ -34,7 +34,6 @@
   "dependencies": {
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
-    "@gqqql/response": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/validation": "workspace:*",
     "@gqqql/values": "workspace:*"

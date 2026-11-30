@@ -246,7 +246,7 @@ export const deliveryProtocolMutants = [
   {
     id: 'http-partial-as-ok',
     suite: 'http.test.ts',
-    file: 'packages/response/src/index.ts',
+    file: 'packages/runner/src/response.ts',
     find: '  return result.errors?.length ? 294 : 200;',
     replace: '  return 200;',
   },

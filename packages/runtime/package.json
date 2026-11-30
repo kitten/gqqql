@@ -36,7 +36,6 @@
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
-    "@gqqql/response": "workspace:*",
     "@gqqql/runner": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",

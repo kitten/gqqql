@@ -5,7 +5,7 @@ import {
   fieldFailure, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
   type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
-import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/response';
+import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
 import type { ValueMap } from '@gqqql/values';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';

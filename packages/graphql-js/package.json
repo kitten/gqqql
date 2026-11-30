@@ -239,7 +239,6 @@
     "@gqqql/execution": "workspace:*",
     "@gqqql/printer": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
-    "@gqqql/response": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",

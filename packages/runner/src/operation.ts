@@ -3,7 +3,7 @@ import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, type ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
-import type { GraphQLResult } from '@gqqql/response';
+import type { GraphQLResult } from '@gqqql/execution';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
 import { validate, type ValidationRule } from '@gqqql/validation';
 import { assertParameters, HTTPRequestError } from './request';

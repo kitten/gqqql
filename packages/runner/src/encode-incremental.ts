@@ -1,57 +1,5 @@
 // @ref LLP 0010#scope
-import type { ResponseError } from '@gqqql/errors';
-import type { GraphQLResult, ResponseData } from './index';
-
-export type IncrementalPath = readonly (string | number)[];
-
-export type PendingResult = {
-  readonly id: string;
-  readonly path: IncrementalPath;
-  readonly label?: string;
-};
-
-type PatchFields = {
-  readonly id: string;
-  readonly subPath?: IncrementalPath;
-  readonly errors?: readonly ResponseError[];
-  readonly extensions?: Readonly<Record<string, unknown>>;
-};
-
-export type DeferredResult = PatchFields & {
-  readonly data: ResponseData;
-  readonly items?: never;
-};
-
-export type StreamedResult = PatchFields & {
-  readonly items: readonly unknown[];
-  readonly data?: never;
-};
-
-export type IncrementalPatch = DeferredResult | StreamedResult;
-
-export type CompletedResult = {
-  readonly id: string;
-  readonly errors?: readonly ResponseError[];
-};
-
-export type InitialIncrementalPayload = GraphQLResult & {
-  readonly hasNext: true;
-  readonly pending: readonly PendingResult[];
-  readonly incremental?: never;
-  readonly completed?: never;
-};
-
-export type SubsequentIncrementalPayload = {
-  readonly hasNext: boolean;
-  readonly pending?: readonly PendingResult[];
-  readonly incremental?: readonly IncrementalPatch[];
-  readonly completed?: readonly CompletedResult[];
-  readonly extensions?: Readonly<Record<string, unknown>>;
-  readonly data?: never;
-  readonly errors?: never;
-};
-
-export type IncrementalPayload = InitialIncrementalPayload | SubsequentIncrementalPayload;
+import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;

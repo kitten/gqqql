@@ -1,7 +1,7 @@
 // @ref LLP 0010#execution-and-validation-decisions
 import assert from 'node:assert/strict';
 import * as shim from '@gqqql/graphql-js';
-import type { IncrementalPath, IncrementalPayload } from '@gqqql/response';
+import type { IncrementalPath, IncrementalPayload } from '@gqqql/execution';
 import { createGraphQL } from '@gqqql/runtime';
 import * as stock from 'graphql';
 import { test } from 'vitest';

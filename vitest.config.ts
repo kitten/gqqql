@@ -13,6 +13,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@gqqql/runner/websocket': fileURLToPath(new URL('./packages/runner/src/websocket.ts', import.meta.url)),
+      '@gqqql/runner/response': fileURLToPath(new URL('./packages/runner/src/response.ts', import.meta.url)),
+
       ...alias,
     },
   },

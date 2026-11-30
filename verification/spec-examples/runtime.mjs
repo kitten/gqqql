@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 import { execute, subscribe } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { serialize } from '@gqqql/response';
+import { serialize } from '@gqqql/runner/response';
 import { schemaFromSDL, validateSchema } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 

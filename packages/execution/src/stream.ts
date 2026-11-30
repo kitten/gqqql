@@ -1,5 +1,5 @@
 // @ref LLP 0009#executor
-import type { ExecutionResult } from '@gqqql/response';
+import type { ExecutionResult } from './response';
 import type { PromiseOrValue } from './resolvers';
 
 const done = { done: true, value: undefined } as const;

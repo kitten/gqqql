@@ -1,9 +1,6 @@
 // @ref LLP 0010#scope
 import type { Directive, TypeRef } from '@gqqql/ast';
 import { formatError, type ResponseError } from '@gqqql/errors';
-import type {
-  CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult,
-} from '@gqqql/response';
 import type { Object as ObjectType } from '@gqqql/schema';
 import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
 import { Engine, type Coercion } from './engine';
@@ -11,6 +8,9 @@ import { collectIncrementalFields, scopedVariables, type DeferredSelection, type
 import {
   message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
+import type {
+  CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult,
+} from './response';
 
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;

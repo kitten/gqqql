@@ -4,7 +4,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { validate } from '@gqqql/validation';
 import { execute } from '@gqqql/execution';
-import { serialize } from '@gqqql/response';
+import { serialize } from '@gqqql/runner/response';
 import { parse as parseWeb } from '@0no-co/graphql.web';
 import { mercuriusExecuteCases } from './mercurius-execute-workloads.mjs';
 import { mercuriusSchema, mercuriusResolvers, mercuriusWorkloads } from './compat/mercurius-workloads.mjs';

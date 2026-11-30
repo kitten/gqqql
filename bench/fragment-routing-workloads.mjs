@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { serialize } from '@gqqql/response';
+import { serialize } from '@gqqql/runner/response';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';

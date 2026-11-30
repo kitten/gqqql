@@ -21,11 +21,15 @@ Scope `@gqqql/` is a placeholder; final names are a later-phase decision
 | `@gqqql/schema` | Schema model, builders (SDL AST, config, introspection result), schema validation, introspection data, schema pointer, coordinate resolution, schema printing. | §3, §4, §2.14 |
 | `@gqqql/validation` | Every validation rule, composed into one traversal. | §5 |
 | `@gqqql/values` | Input coercion, variable and argument coercion, leaf result coercion, AST value conversion. | §3.5, §3.9–§3.12, §6.1.2, §6.4.1, §6.4.3 |
-| `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling; incremental delivery behind an option. | §6, RFC #1110 |
-| `@gqqql/response` | Response shape, ordered serialisation, `application/graphql-response+json` encoding and HTTP status mapping, incremental payload framing, experimental multipart and SSE encoders. | §7; HTTP §3.1, §5.1, §5.4 |
-| `@gqqql/runner` | gqqql's Fetch API runner, with a Node HTTP adapter, parse and validation caches, phase timings, opt-in incremental delivery, and SSE subscriptions (LLP 0016). | HTTP §3–§5 |
+| `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling, result types and incremental payload types. | §6, §7, RFC #1110 |
+| `@gqqql/runner` | gqqql's Fetch API runner, with a Node HTTP adapter, parse and validation caches, phase timings, opt-in incremental delivery, SSE subscriptions, HTTP status mapping, ordered JSON serialization and incremental framing (LLP 0016). | HTTP §3–§5 |
 | `@gqqql/runtime` | Host facade for binding one feature profile across the phases and transports (LLP 0017). | — |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
+
+Native result types live in execution. The runner owns the transport
+encoders and exposes them through its response subpath for custom hosts.
+This retains dependency direction without a separate response package.
+Tie-breaker: API ownership and dependency scope.
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
 runner, LLP 0012) and `bench` (LLP 0013). There is no engine package: caches
@@ -59,8 +63,7 @@ graph BT
   validation --> values
   execution --> values
   execution --> validation
-  execution --> response
-  response --> errors
+  execution --> errors
   runtime --> runner
   runtime --> execution
   runtime --> validation
@@ -69,9 +72,7 @@ graph BT
   runtime --> query-parser
   runtime --> ast
   runtime --> errors
-  runtime --> response
   runner --> execution
-  runner --> response
   runner --> query-parser
   runner --> schema
   runner --> validation
@@ -83,7 +84,7 @@ graph BT
 
 Arrows point from a package to what it depends on. Layers, lowest first:
 `ast`; `errors`; `query-parser`, `printer`, `visitor`; `schema-parser`;
-`schema`; `values`, `response`; `validation`; `execution`; `runner`,
+`schema`; `values`; `validation`; `execution`; `runner`,
 `graphql-js`; `runtime`. A package depends only on lower layers; `scripts/check-graph.mjs`
 enforces this. `execution` depends on `validation` only for the optional
 validate-before-execute step of Spec §6.1.1; callers may pass pre-validated
@@ -134,7 +135,7 @@ host, or the shim's compatibility surface. Evidence:
 | `onExecute` / `onExecuteDone` | `@gqqql/execution` `execute`, `executeIncrementally` | Phase function; envelop's result contract is met by the shim |
 | `onSubscribe*` | `@gqqql/execution` `subscribe` | Phase function |
 | `onSchemaChange`, `useSchema` | `@gqqql/schema` (immutable) | Resolver wrapping only through the shim's graphql-js objects; no `execute` middleware |
-| `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
+| `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/runner/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
 | `@envelop/instrumentation` | Runner phase callbacks; hosts wrap phase calls | Phase level only, no per-field hook |
 | `parser-cache`, `validation-cache` | Runner caches; `plan()` is cacheable | In the runner, not a package |
 | `graphql-jit` plugin | Evaluated in LLP 0014 | Experiment rejected |
@@ -158,7 +159,7 @@ graphql-query-rs has modules `ast` (lexer, parser, printer), `schema`
   introspection (§4), which a full implementation needs.
 - `validate` becomes `validation`, `visit` becomes `visitor`, `json` becomes
   part of `values`.
-- `values`, `execution` and `response` have no counterpart in the crate,
+- `values` and `execution` have no counterpart in the crate,
   which does not execute; they follow the spec's chapter boundaries (§6, §7)
   and graphql-breadth-js's executor structure.
 
@@ -208,7 +209,7 @@ executeIncrementally(request: Request): PromiseOrValue<ExecutionResult | AsyncIt
 subscribe(request: Request): PromiseOrValue<AsyncIterable<ExecutionResult> | ExecutionResult>;
 plan(schema, document, operationName?): OperationPlan;                                                          // cacheable
 
-// @gqqql/response
+// @gqqql/runner/response
 serialize(result): string;                                       // §7.2, ordered maps
 httpStatus(outcome: ExecutionResult | RequestError): number;     // HTTP §5.4: 200, 294, 400/422/... by request-error cause
 mediaType(accept?: string): 'application/graphql-response+json' | 'application/json' | null;   // HTTP §5.1

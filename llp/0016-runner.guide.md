@@ -27,7 +27,7 @@ libraries (LLP 0011).
 
 - GraphQL over HTTP: GET and POST (HTTP §4.3, §4.4), media types and `Accept`
   negotiation (HTTP §3.1, §4.2, §5.1), and status codes (HTTP §5.4) through
-  the `@gqqql/response` helpers. Mutations over GET get 405.
+  the runner’s response helpers. Mutations over GET get 405.
 - A parse cache keyed by the effective feature profile and exact source
   text. Validation and plan caches are keyed on the parsed
   `Document` object (`WeakMap`) and the schema (LLP 0005, LLP 0009,

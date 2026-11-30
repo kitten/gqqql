@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { serialize } from '@gqqql/response';
+import { serialize } from '@gqqql/runner/response';
 import { specCases, specFixture } from './helpers.mjs';
 import { buildSchema, runtimeExamples } from './runtime.mjs';
 

@@ -1,6 +1,5 @@
 import { Kind, type Field, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from '@gqqql/response';
 import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
@@ -14,13 +13,18 @@ import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverField, type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
+import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
 import { isSourceStream, responseStream } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
 
 export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
 export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
   type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
-export type { ExecutionResult, GraphQLResult, RequestError } from '@gqqql/response';
+export type {
+  CompletedResult, DeferredResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPath,
+  IncrementalPayload, InitialIncrementalPayload, PendingResult, RequestError, ResponseData, StreamedResult,
+  SubsequentIncrementalPayload,
+} from './response';
 
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
   readonly schema: Schema;

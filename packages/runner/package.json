@@ -42,6 +42,17 @@
         "default": "./dist/operation.cjs"
       }
     },
+    "./response": {
+      "source": "./src/response.ts",
+      "import": {
+        "types": "./dist/response.d.ts",
+        "default": "./dist/response.js"
+      },
+      "require": {
+        "types": "./dist/response.d.cts",
+        "default": "./dist/response.cjs"
+      }
+    },
     "./websocket": {
       "source": "./src/websocket.ts",
       "import": {
@@ -69,7 +80,6 @@
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
-    "@gqqql/response": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/validation": "workspace:*"
   },

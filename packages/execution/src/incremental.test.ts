@@ -1,5 +1,5 @@
 import { parse } from '@gqqql/query-parser';
-import { httpStatus, type IncrementalPayload, type SubsequentIncrementalPayload } from '@gqqql/response';
+import type { IncrementalPayload, SubsequentIncrementalPayload } from './response';
 import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
@@ -123,7 +123,6 @@ it('publishes nested groups and separate stream items on demand with absolute pa
     ],
     hasNext: true,
   });
-  expect(httpStatus(first)).toBe(200);
   expect(events).toEqual(['read first']);
   expect(bio).not.toHaveBeenCalled();
   const rest = (await payloads(output)).map(value => value as SubsequentIncrementalPayload);

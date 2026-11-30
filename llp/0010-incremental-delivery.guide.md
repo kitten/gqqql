@@ -29,7 +29,7 @@ The planned migration of the incremental switch is governed by LLP 0017.
   `data`/`items` format), behind the flag: initial result, then payloads with `pending`, `incremental`
   (`id`, `subPath`, `data` or `items`, `errors`), `completed` (`id`,
   `errors`), `hasNext`, `extensions`.
-- Encoders in `@gqqql/response`: `application/graphql-response+json` for
+- Encoders in `@gqqql/runner/response`: `application/graphql-response+json` for
   single results (HTTP §3.1, §5.1), and, experimental, `multipart/mixed` with
   boundary framing and `text/event-stream` with `data:` events, matching what
   urql's `fetchSource.ts` parses. The GraphQL over HTTP draft does not define
@@ -224,4 +224,4 @@ ownership and cancellation boundaries.
   pinned graphql-tla defer and stream properties directly. The pinned kit
   has no incremental operation protocol.
 - `pnpm run test` checks runtime demand, payloads, errors and cancellation,
-  and that [urql parses both encoders](../packages/response/test/urql-fetch-source.test.ts).
+  and that [urql parses both encoders](../packages/runner/test/response-encoding.test.ts).

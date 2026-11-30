@@ -1,7 +1,7 @@
 // @ref LLP 0004#seeded-differential-corpus
 import assert from 'node:assert/strict';
 import * as shim from '@gqqql/graphql-js';
-import type { IncrementalPayload } from '@gqqql/response';
+import type { IncrementalPayload } from '@gqqql/execution';
 import { createGraphQL } from '@gqqql/runtime';
 import * as stock from 'graphql';
 import { test } from 'vitest';

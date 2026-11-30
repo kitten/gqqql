@@ -1,6 +1,7 @@
 import { executeIncrementally } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { encodeEventStream, encodeMultipart, type IncrementalPayload } from '@gqqql/response';
+import { encodeEventStream, encodeMultipart } from '@gqqql/runner/response';
+import type { IncrementalPayload } from '@gqqql/execution';
 import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 

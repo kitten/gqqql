@@ -7,7 +7,7 @@
 
 ## Intent and status
 
-Implemented in `@gqqql/values`, `@gqqql/execution` and `@gqqql/response`
+Implemented in `@gqqql/values` and `@gqqql/execution`
 (non-incremental part). The executor algorithm follows graphql-breadth-js
 ([breadth notes](../docs/support/references/graphql-breadth.md)). Other inputs: optional ideas
 from graphql-jit that need no code generation

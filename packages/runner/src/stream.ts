@@ -1,5 +1,6 @@
 // @ref LLP 0016#scope
-import { serialize, type GraphQLResult } from '@gqqql/response';
+import type { GraphQLResult } from '@gqqql/execution';
+import { serialize } from './response';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;

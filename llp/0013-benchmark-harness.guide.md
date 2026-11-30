@@ -1605,7 +1605,7 @@ Implementation anchors are the [selection parser](../packages/query-parser/src/i
 [execution planner](../packages/execution/src/plan.ts),
 [input coercion](../packages/values/src/input.ts),
 [execution engine](../packages/execution/src/engine.ts),
-[response serializer](../packages/response/src/index.ts) and
+[response serializer](../packages/runner/src/response.ts) and
 [shim adapter](../packages/graphql-js/src/execution.ts). Trial decisions
 and their measurements belong with the governing
 [validation](0008-validation.guide.md),
