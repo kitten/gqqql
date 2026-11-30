@@ -18,17 +18,18 @@ Library workspaces use the private `@gqqql/` scope.
 | `@gqqql/printer` | Printing executable and type system ASTs; string and block string printing. | §2.10.4 |
 | `@gqqql/visitor` | Control-flow visitors (`Next`/`Skip`/`Break`, no replacement returns), composed visitors, folders for transforms, paths (graphql-query-rs `visit`). | — |
 | `@gqqql/schema` | Schema model, builders (SDL AST, config, introspection result), schema validation, introspection data, schema pointer, coordinate resolution, schema printing. | §3, §4, §2.14 |
-| `@gqqql/validation` | Every validation rule, composed into one traversal. | §5 |
+| `@gqqql/validation` | Executable-document rules and a shared traversal. | §5 |
 | `@gqqql/values` | Input coercion, variable and argument coercion, leaf result coercion, AST value conversion. | §3.5, §3.9–§3.12, §6.1.2, §6.4.1, §6.4.3 |
 | `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling, result types and incremental payload types. | §6, §7, RFC #1110 |
-| `@gqqql/runner` | gqqql's Fetch API runner, with a Node HTTP adapter, parse and validation caches, phase timings, opt-in incremental delivery, SSE subscriptions, HTTP status mapping, ordered JSON serialization and incremental framing (LLP 0016). | HTTP §3–§5 |
+| `@gqqql/runner` | Fetch and Node HTTP adapters, WebSocket and SSE transports, decoded operations, response encoders, parse and validation caches, and phase timings (LLP 0016). | HTTP §3–§5 |
 | `@gqqql/runtime` | Host facade for binding one feature profile across the phases and transports (LLP 0017). | — |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
 
 Native result types live in execution. The runner owns the transport
 encoders and exposes them through its response subpath for custom hosts.
-This retains dependency direction without a separate response package.
-Tie-breaker: API ownership and dependency scope.
+Import `GraphQLResult`, `ExecutionResult`, `RequestError`, and
+`IncrementalPayload` from `@gqqql/execution`. Import serialization, status,
+media negotiation and streaming helpers from `@gqqql/runner/response`.
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
 runner, LLP 0012) and `bench` (LLP 0013). There is no engine package: caches
@@ -96,13 +97,15 @@ graph BT
   visitor --> ast
 ```
 
-Arrows point from a package to what it depends on. Layers, lowest first:
+Arrows point to direct production dependencies in the manifests. Layers,
+lowest first:
 `ast`; `errors`; `query-parser`, `printer`, `visitor`; `schema-parser`;
 `schema`; `values`; `validation`; `execution`; `runner`,
-`graphql-js`; `runtime`. A package depends only on lower layers; `scripts/check-graph.mjs`
-enforces this. `execution` depends on `validation` only for the optional
-validate-before-execute step of Spec §6.1.1; callers may pass pre-validated
-documents.
+`graphql-js`; `runtime`. [The graph check](../scripts/check-graph.mjs) enforces
+layer order across manifest dependency sections and checks that workspace
+imports under package source trees are declared. Use the executor’s
+`validate` request option to select validation, or pass a prevalidated
+document (Spec §6.1.1). Incremental execution validates by default.
 
 ## Why this split
 
@@ -141,8 +144,7 @@ host, or the shim's compatibility surface. Evidence:
 |---|---|---|
 | `@envelop/types` (contracts, no graphql dependency) | `@gqqql/ast` (AST types, kind tags); each phase package exports its own signature types | No separate types package |
 | `@envelop/core` orchestrator, `envelop()` | None | No engine, hooks or orchestration |
-| `useEngine` seam | `@gqqql/runtime` | Host facade for binding one feature profile across the phases and transports (LLP 0017). | — |
-| `@gqqql/graphql-js` functions | Shim compatibility only |
+| `useEngine` seam | `@gqqql/graphql-js` phase functions | Shim compatibility only |
 | `onParse` / `afterParse` | `@gqqql/query-parser` `parse` | Phase function |
 | `onValidate` / `afterValidate` | `@gqqql/validation` `validate(schema, doc, { rules })` | Phase function |
 | `onContextBuilding` / `contextFactory` | Runner option; otherwise the host. `context` is an opaque `execute` argument | No context package |
@@ -152,7 +154,7 @@ host, or the shim's compatibility surface. Evidence:
 | `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/runner/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
 | `@envelop/instrumentation` | Runner phase callbacks; hosts wrap phase calls | Phase level only, no per-field hook |
 | `parser-cache`, `validation-cache` | Runner caches; `plan()` is cacheable | In the runner, not a package |
-| `usePersistedOperations`, `useAPQ` | Later opt-in slot (LLP 0015) | In the runner and other hosts over pre-parsed, pre-validated entry points (Q31) |
+| `usePersistedOperations`, `useAPQ` | Fetch runner trusted-document registry (LLP 0015) | Host IDs identify pre-registered exact query text |
 | `@envelop/testing` | None; private test helpers only | No public testing package |
 
 ### Against graphql-query-rs
@@ -191,7 +193,7 @@ The shim's package export map defines its compatibility paths (LLP 0011).
 Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
 ([graphql-query notes](../docs/support/references/graphql-query.md#principles-to-carry-into-typescript)):
 
-- One parse produces one immutable tree of plain, monomorphic objects. Each
+- Treat the plain AST records and arrays returned by a parse as immutable. Each
   node kind has one object shape, created once with all fields.
 - Kinds are small numeric tags; there is no string `Kind` enum.
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
@@ -200,14 +202,13 @@ Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
 - Nodes carry no positions (decided 2026-11-27, Q38). Positions matter only
   to the parser, which keeps its offset in its own state and records it on a
   syntax error; line and column are computed from the source only when that
-  error is reported. There are no `Location`, `Token` or `Source` objects.
-- Derived per-document data (fragment map, directive maps, plans) is cached
-  beside the document in a `WeakMap`, never written onto nodes.
+  error is reported. Native nodes carry no lexer or source objects.
+- Keep operation plans and document feature requirements in identity caches
+  beside the AST. Rule context builds its own indexes for validation.
 
 Tie-breaker: performance. The shim offers lazy look-alike views of the AST
 only where a consumer reads documents, and a full `DocumentNode` converter as
-a separate opt-in export (LLP 0011). Any conversion cost is measured as an
-LLP 0013 workload.
+a separate opt-in export (LLP 0011). LLP 0013 covers shim benchmarks.
 
 ## Error records
 
@@ -216,15 +217,14 @@ for parser errors only; path; the schema coordinate (Spec §2.14) of the
 element involved, where there is one; extensions; and the cause for a thrown
 resolver error). They are
 collected in a context and returned as data, after graphql-query-rs's
-`ValidationContext`. A parser error's line and column, and message details,
-are computed when an error is reported (LLP 0000, "Avoid unnecessary work"). `GraphQLError` exists
-only in the shim. Tie-breaker: performance.
+`ValidationContext`. Formatting a syntax error computes its line and column
+(LLP 0000). The shim provides `GraphQLError`. Tie-breaker: performance.
 
 Validation and execution errors carry no `locations`. Spec §7.1.6 makes them
 a SHOULD for errors tied to a point in the document, so this is a conscious,
-maintainer-approved departure at SHOULD level (Q38, LLP 0000). Execution
-errors keep `path` (a MUST). Errors with no schema element (document-only
-validation errors, meta-fields) carry the message and, where it applies,
-the path. In the response the coordinate is serialised as
+maintainer-approved departure at SHOULD level (Q38, LLP 0000). A field
+error keeps its response `path`, including when no schema coordinate
+applies. In the response the coordinate is serialised as
 `extensions.coordinate` only, with no top-level entry (decided 2026-11-27,
-Q39).
+Q39). `responseErrorCause(error)` from `@gqqql/errors` reads the original
+cause from the formatted error without adding it to the wire result.

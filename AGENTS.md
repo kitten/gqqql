@@ -6,8 +6,9 @@ justifications and exceptions only in an LLP or model. Keep other Markdown
 for pointers, examples and attributed reference material or measurements.
 In code, use sparse `@ref LLP NNNN#anchor` references and `NOTE(@kitten):`
 only for non-obvious local intent. Keep rules, justifications and exceptions
-out of comments. `pnpm run check:llp` checks both boundaries. `packages/README.md` is the LLP map. These documents describe
-what a proof of concept builds towards.
+out of comments. `pnpm run check:llp` checks both boundaries.
+`packages/README.md` is the LLP map. Active LLPs describe the current
+implementation and its governing rules.
 
 The final goal is a fully spec-compliant GraphQL implementation in TypeScript
 that can replace graphql-js. "Reference implementation" means the
@@ -74,9 +75,9 @@ before the shim.
   flags (LLP 0000).
 - Generated `.tla`/`.cfg` files are committed and never hand-edited. Every
   property needs a mutant that only it catches.
-- During the proof of concept, record benchmark numbers when claiming a gain
-  or choosing between designs, not per commit (LLP 0005).
-- Code generation (`new Function`) appears only in the optional JIT package.
+- Collect benchmark numbers when claiming a gain or choosing between designs
+  (LLP 0005). Keep run artifacts outside the checkout.
+- The gqqql runtime does not generate code.
 - Read the governing LLP before changing a package. Update durable decisions
   in its LLP in the same change; use sparse `@ref LLP NNNN#anchor` comments.
 - LLPs cite only files in this repository and other LLPs. Material that does

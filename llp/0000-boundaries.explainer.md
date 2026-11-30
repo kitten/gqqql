@@ -7,9 +7,9 @@
 
 ## Final goal
 
-gqqql is a fully spec-compliant GraphQL implementation in TypeScript that can
-replace graphql-js. "Reference implementation" describes the correctness goal
-only. gqqql does not aim to become the GraphQL Foundation's official
+gqqql implements GraphQL in TypeScript. Full spec compliance and the ability
+to replace graphql-js are project goals. "Reference implementation"
+describes the correctness goal only. gqqql does not aim to become the GraphQL Foundation's official
 reference implementation. License: MIT only.
 
 ## Spec tracking
@@ -47,8 +47,8 @@ does it cleanly rather than through special cases:
 - Redundant features are dropped entirely, not made optional. For example,
   there are no "did you mean" suggestions in error messages.
 
-The audit of current plans against this principle is in LLP 0005,
-"Unnecessary work".
+See the current execution and parsing boundaries in
+[LLP 0005](0005-performance-and-benchmarks.explainer.md#unnecessary-work).
 
 Known departures from full compliance, each approved by the maintainer and
 limited in scope:
@@ -61,11 +61,9 @@ limited in scope:
 
 Correctness comes from the spec and graphql-tla. graphql-tla is the shared
 conformance oracle: it verifies what gqqql implements. Gaps or disagreements
-gqqql finds are upstreamed to graphql-tla rather than worked around locally.
-Opening issues or pull requests upstream is an external action and waits for
-the maintainer's go-ahead. gqqql keeps its own TLA+ specs, edited in the same
-change as the code they model, except where graphql-tla already covers
-verification: there gqqql reuses graphql-tla and does not duplicate it
+gqqql finds are recorded in the governing LLP. Obtain the maintainer's
+approval before reporting them upstream. Change local models alongside
+the code they cover. Reuse the installed oracle where it covers the behavior
 (LLP 0004, LLP 0012).
 
 graphql-js is not a source of design, algorithms, tests or verdicts. It is
@@ -104,7 +102,7 @@ supplies the schema model, the schema pointer and the validation design
 (LLP 0003).
 
 gqqql's own runner, `@gqqql/runner` (LLP 0016), serves GraphQL over
-HTTP with gqqql's packages directly. It is prioritised over the shim.
+HTTP with gqqql's packages directly. Use it for native integration.
 
 ## Non-goals
 

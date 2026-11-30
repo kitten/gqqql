@@ -15,17 +15,14 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 ## Decisions
 
 - Build: Rollup with one shared config, as gql.tada. Output: ESM and CJS.
-- Lint and format: added only if needed, and then oxlint and oxfmt, not
-  eslint or prettier.
 - Node 22 or newer for development (graphql-tla's kit needs 22). Library code
-  uses no Node-only APIs; only test, bench, verification and the runner's
-  Node adapters (LLP 0016) may.
-- License: MIT only, a single `LICENSE.md`. No third-party license notices
-  for now, including for code copied from graphql.web.
+  uses portable APIs. Node-specific library code belongs in the runner's
+  Node adapter (LLP 0016).
+- License: MIT. See the root [license](../LICENSE.md).
 - Library workspace packages use `@gqqql/*`.
 - Library packages are private. Declare dependencies at the importing layer. The package graph check validates declared dependencies and
   rejects undeclared workspace imports.
-- Use pnpm 12, TypeScript 5.9 and Vitest 4 for the initial workspace. The
+- Use pnpm 12, TypeScript 5.9 and Vitest 4 for the workspace. The
   shared build emits distinct ESM and CJS declarations so TypeScript resolves
   the correct module kind for each export condition.
 - The root and verification package pin the same graphql-tla release. The root
@@ -49,14 +46,15 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 gqqql/
   AGENTS.md                 contributor rules (LLP 0002)
   README.md                 short project description
-  llp/                      LLPs, the specification
+  llp/                      Active LLPs
+  llp/rejected/             Archived proposals
   docs/support/             supporting material that is not an LLP
   packages/README.md        LLP map
   packages/<name>/          library workspaces (LLP 0003)
   verification/             private: graphql-tla adapter, TLA+ runner (LLP 0012)
   bench/                    private: benchmarks (LLP 0013)
   scripts/                  check-llp-refs.mjs, rollup.config.mjs, check-graph.mjs
-  package.json              private root, scripts only
+  package.json              private root, scripts and development dependencies
   pnpm-workspace.yaml
   tsconfig.json             root typecheck, paths to packages/*/src
   vitest.config.ts          root config with source aliases and projects
@@ -71,7 +69,6 @@ Root `package.json` scripts:
 | Script | Command |
 |---|---|
 | `check` | `tsc` (root, no emit) |
-| `lint` | oxlint and oxfmt check, only once lint tooling is added |
 | `test` | `vitest run --passWithNoTests` |
 | `test:types` | `vitest run --typecheck.only --passWithNoTests` |
 | `bench` | `pnpm --filter ./bench run bench` |
@@ -80,19 +77,20 @@ Root `package.json` scripts:
 | `check:graph` | `node scripts/check-graph.mjs` (package graph acyclic and in layer order, LLP 0003) |
 | `verify:specs` | `pnpm --filter ./verification run specs` |
 | `verify:kit` | `pnpm --filter ./verification run kit` |
+| `verify:trusted` | `pnpm --filter ./verification run trusted` |
+| `test:spec-examples` | Run the separate published-example Vitest project with the generated fixture |
 
 ## Package template
 
-Each package under `packages/<name>/` has, following gql.tada's
-`packages/internal`:
+Use this layout for library packages. The shim also exports
+compatibility subpaths under LLP 0011.
 
 - `package.json` with `name`, `version`, `sideEffects: false`, `source`,
-  `main`, `module`, `types`, and `exports` entries each carrying `types`,
-  `import`, `require` and `source` conditions; `files` limited to `dist/`,
+  `main`, `module`, `types`, and `exports` entries with a source path
+  and separate import and require type declarations; `files` limited to `dist/`,
   `README.md`, `LICENSE.md`; scripts
   `build` (`rollup -c ../../scripts/rollup.config.mjs`), `test`, `clean`.
-- `src/index.ts`; tests in `src/__tests__/` as `*.test.ts`, `*.test-d.ts`,
-  `*.bench.ts`.
+- `src/index.ts`; place `*.test.ts`, `*.test-d.ts`, and `*.bench.ts` in the package.
 - `tla/` when the package has TLA+ specs (LLP 0004).
 - `README.md` stating its governing LLP.
 
@@ -116,7 +114,8 @@ models changes, and full model checks on a schedule or on request (LLP 0004).
 
 ## Milestone pushes
 
-The [shim parity scoreboard](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
+Run the applicable checks above and the published examples from a clean
+checkout. The [shim parity scoreboard](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
 is part of the milestone gate.
 
 After all milestone gates pass from a clean checkout and the working tree
