@@ -7284,6 +7284,75 @@ in throughput in every pair. Their p99 changes were −1.7%,
 Keep the projected instruction interning. It clears the full
 gate and preserves the result shape without a new cache.
 
+### Lifetime of interned response keys at ea5148f
+
+Compile the existing projection instruction with
+`Object.keys({ [field.responseKey]: 0 })` and retain only its one
+returned name. The computed property is an own property, including
+for `__proto__`. V8's ordinary property-key machinery puts the
+name into its internalized string table. On the pinned Node build
+the table is isolate-owned under the default flags. The table itself
+can live as long as the isolate. During major collection, V8's
+`ClearStringTableJobItem` removes entries whose strings have no
+other live owner. Shape transitions also clear unreachable target
+maps. This leaves V8 free to retain its normal table capacity,
+inline-cache state and live shapes.
+
+The temporary object and key array have no owners after compilation.
+The stored name occupies the existing `Instruction.key` slot, the
+same slot that previously held the original response string. The
+[projector plan](../packages/execution/src/depth-plan.ts) is weakly
+keyed by its root field plan. The [operation plan](../packages/execution/src/plan.ts)
+is weakly keyed by schema, document and operation. An operation plan
+that refers back to its document does not keep an otherwise unreachable
+document alive through the weak cache. Interning adds no memoisation:
+there is no new per-document entry, string-keyed map or retained
+projection result. Keeping a document or result alive can still keep
+its own names alive. The [runner's default parse cache](0016-runner.guide.md)
+can keep its last 256 documents alive.
+
+The field plan sets the response key to the alias if present and the
+authored field name otherwise. Both use the same key-compilation
+statement. The unaliased field has already resolved to a schema field,
+and its spelling comes from the executable document. An untimed
+instrumented request recorded both the fresh alias and the unaliased
+`label` at that statement.
+
+Run the [response-key retention probe](../bench/response-key-retention.mjs)
+after building. Run each mode in a fresh process with `--expose-gc`.
+
+```sh
+pnpm exec node --expose-gc bench/response-key-retention.mjs native
+pnpm exec node --expose-gc bench/response-key-retention.mjs shim
+pnpm exec node --expose-gc bench/response-key-retention.mjs runner
+pnpm exec node --expose-gc bench/response-key-retention.mjs native retain
+```
+
+Keep one schema and request entry live. Warm up with 10,000 documents,
+then send another 100,000 in batches of 10,000. Use a seeded permutation
+of 32-bit suffixes so every alias is unique and the run is repeatable.
+Check each alias and ordinary field in the response. Collect three
+times after each batch and record heap use before taking the final
+snapshot. Inspect the snapshot string table for exact generated
+names. The runner uses its default parse cache and consumes each
+Fetch response. The positive control roots every measured result row.
+
+| Mode | After-collection JavaScript heap range (KiB) | Final heap (KiB) | Final snapshot alias names |
+| --- | ---: | ---: | ---: |
+| Native direct | 6,217–7,086 | 6,220 | 0 |
+| Shim direct | 8,888–9,921 | 8,914 | 0 |
+| Fetch runner | 10,790–12,133 | 10,809 | 256 |
+| Native, rows retained | 9,454–30,006 | 30,006 | 100,000 |
+
+The pool of live names and live heap settle after full collection.
+The runner's 256 surviving names match its existing cache bound.
+V8-reported malloced memory ended at 272 KiB in both direct runs and
+280 KiB in the runner. RSS and allocator capacity can retain a
+high-water mark independently of object liveness. Gate the
+post-collection heap and live-name count, and keep both alias and
+unaliased names on the current compilation path. The probe gives no
+evidence for narrowing interning to schema names.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
