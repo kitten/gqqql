@@ -131,6 +131,62 @@ The invalid throughput ranges overlap because constructing compatibility
 errors remains the dominant cost. The cold pipelines also include parsing,
 validation, execution and common JSON serialization.
 
+#### Rule lists at consumer entry points
+
+Use the configured validator for the rule lists below. Identify
+the exact frozen array separately from an ordered copy of its
+factories. The former gets the grouped enter/leave visitor. Copies
+and other lists resolve the factories individually. The shim runs
+its configured native rules before its custom visitors, with both
+phases sharing the error cap.
+
+| Consumer | Rules passed to `validate` when validation runs |
+| --- | --- |
+| Direct GraphQL.js 17.1 API | Omitted or `undefined` selects the module's `specifiedRules` array by identity. An explicit `specifiedRules` argument passes that same array. The shim has the same default argument. |
+| Mercurius 16.13.0 | A new `[...specifiedRules, ...validationRules]` on each document miss, even with no extras. Configured extras come from an array or a function. A hot document cache hit skips this call. |
+| Yoga 6.1.1 with Envelop 6.0.1 | Yoga calls `enveloped.validate(schema, document)`. Its engine hook appends each specified factory to Envelop's request-local list. Later validation hooks can append extras or replace the validator or result. A validation-cache hit can supply the result directly. |
+| graphql-http 1.23.1 | The built-in request path spreads `[...specifiedRules, ...validationRules]` for an array, including the default empty array. A callback receives `specifiedRules` and supplies the complete list, which can be the original array, a copy, or any other sequence. A supplied `validate` or `onSubscribe` can take over the step. |
+
+Reject substituting native default validation for the exact shim
+array, an ordered copy, or that prefix followed by custom rules.
+The trial passed these lists through native validation with omitted
+`rules` and left the separate custom phase in place. Replay all 3,370
+kit validation vectors against the shipped shim at the default cap
+and caps one and two. The omitted argument, ordered copy, altered
+sequence and specified prefix with an extra first-field reporter
+all produce identical serialized diagnostics to the shipped shim
+on this corpus, including locations and positions. Use focused
+cases alongside the vectors:
+
+- In the authored-order test, a literal with duplicate unknown
+  input fields puts the duplicate before the unknown-field
+  diagnostics in the configured list. Native default puts the
+  unknown fields first. At cap two, the trial replaces the
+  second diagnostic with the first unknown field. The omitted
+  argument, exact array and ordered copy all show the change in
+  both ESM and CommonJS.
+- On a bound incremental profile, native default includes the
+  staged-delivery rule. It rejects `{ value @stream }` on a
+  scalar field. The shim's specified list accepts that document.
+  Factory or array identity alone cannot preserve that verdict.
+- GraphQL.js 17.1 initializes the supplied rules in list order
+  and runs them together at each node. On `{ value missing }`,
+  an extra rule reporting on `value` precedes the specified
+  missing-field diagnostic, even when the extra is last in the
+  rule list. At cap one, the extra survives with its line 1,
+  column 3 location. The current shim and the trial report the
+  specified error first. This order differs from GraphQL.js
+  independently of Q38 and wording. When the extra reports at
+  `missing` itself, both engines put the specified diagnostic first.
+  Pin the existing
+  shim order, cap and explicit custom-error metadata in
+  [the shim tests](../packages/graphql-js/src/shim.test.ts).
+
+Correctness decides this rejection before throughput or packed
+cold `hello` p99 timing. A completed native-default error list
+has already chosen its capped prefix. Its diagnostics cannot be
+interleaved by source position with a later custom pass. Keep the
+existing configured path and custom-error behavior.
 
 ### Error descriptors without source metadata
 
