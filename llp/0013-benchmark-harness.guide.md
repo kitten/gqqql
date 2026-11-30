@@ -7353,6 +7353,31 @@ post-collection heap and live-name count, and keep both alias and
 unaliased names on the current compilation path. The probe gives no
 evidence for narrowing interning to schema names.
 
+### Execution hotspots after response-name interning
+
+Profile `ea5148f` with Node 22.23.5 on Apple M3 Ultra. Use two
+fresh processes per fixture with the matched direct scoreboard.
+Check the authored result, warm for 750 ms and measure for
+1.4 s. Record V8 ticks at a requested 150 µs interval. Decode
+the final 1.4 s with `--prof-process --preprocess`, including
+inlined JavaScript locations. Each window has 6,095–6,117
+classified ticks. These are sample shares, not time deltas.
+
+| Fixture | Ranked attributed costs | Candidate and constraint |
+| --- | --- | --- |
+| Hot wide | 1. Projected record prototype transition, 34.7–36.2%. 2. Projector loop, read and recursion frames, 21.5–23.0% outside the transition. 3. Megamorphic String write, 10.0–10.3%. 4. String well-formedness check, 5.0–6.1%. | Keep the transition for fast properties and the null-prototype guarantee. Trial splitting only successful String writes at the existing read positions. The two hot names already share the same scalar routine, so another serializer binding alone leaves the mixed key and map. Keep Unicode checks and use the ordinary fallback for non-string values. |
+| Hot flat 50,000 defaults | 1. Projected record transition, 44.3–45.0%. 2. Projector loop and recursion frames, 22.8–23.7% outside the transition. 3. GC, 12.1–12.6%. | Price any list-loop change against the iterator contract and inspect allocation lifetimes first. Keep the result allocation and the release of the root write target. A larger dense-array path that reads source length would reintroduce the proxy/custom-iterator failure. |
+| Hot callback tree 24×512 | 1. Breadth child-record transitions, 25.3–25.5%. 2. Megamorphic position-slot write, 17.8–18.3%. 3. Megamorphic resolver-column lookup, 7.2–7.5%. 4. GC, 6.9–7.2%. | Price splitting established object-field writes from indexed writes at a caller that already knows the target. Keep backtracking, slot reservation and null propagation on their existing ownership paths. The coordinate lookup samples distinguish column selection from per-parent callback cost. |
+| Fresh wide | 1. Projected record transition, 25.2–25.3%. 2. Projector loop and recursion frames, 16.9–17.5% outside the transition. 3. Megamorphic String write, 7.4%. 4. GC, 6.0–6.1%. Validation entry is another 4.0–4.1% and projection instruction building is 2.7–2.8%. | Include fresh text in the String-store gate. Reuse evidence already in the validated field plan only where it requires neither a second walk nor cross-document ownership. Schema-level facts do not supply alias spelling or selection order. |
+
+The profile's prototype frames are `project` and the breadth
+object/list completion sites already identified above. Keep
+the current allocator until a result-compatible fast-properties
+alternative is demonstrated. Select the String-store trial because
+its one shared assignment is directly attributable in both hot
+and fresh wide, and changing it needs neither broader scheduling
+changes nor new ownership.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
