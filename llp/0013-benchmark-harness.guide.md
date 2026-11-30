@@ -8037,3 +8037,170 @@ Shim throughput holds across the mirrored pairs. Its medians are
 holds at 2,080 and 2,078 µs. Use the longer paired measurements
 when comparing the milestones. The historical 1.269× outlier
 does not reproduce.
+
+### Fresh large-list completion and JSON at `a391caf`
+
+Measure the default-property and callback forms of the flat 10,000-
+and 50,000-row fixtures through native gqqql, the shim and GraphQL.js
+17.1. Use [the cold pipeline probe](../bench/cold-pipeline.mjs) on
+Node 22.23.5 and Apple M3 Ultra. Change the operation name for each
+request and keep the schema and resolver registry warm. Check the
+authored bytes in each arm. The 10,000-row result is 327,800 bytes
+and the 50,000-row result is 1,727,800 bytes.
+
+Use separate processes in native, shim, stock order and then in
+reverse. Run a 700 ms warmup and three 350 ms laps. Record raw
+latency separately from phase timers and collect allocation
+samples with inlining disabled. For the first execution in each
+process, time one request after schema construction and before
+warming the executor.
+
+```sh
+pnpm --filter ./bench exec node cold-pipeline.mjs native direct flat50000 time list-detail
+pnpm --filter ./bench exec node cold-pipeline.mjs shim direct flat50000 cpu list-detail
+pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining cold-pipeline.mjs stock direct flat50000 alloc list-detail
+```
+
+| List | Engine | Raw µs (range) | Plan µs | Execute µs | Projected portion µs | JSON µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10,000 defaults | Native | 895.3 (877.8–912.1) | 3.3 | 405.1 | 401.5 | 491.5 |
+| 10,000 defaults | Shim | 913.1 (904.8–935.3) | 5.4 | 399.9 | 396.1 | 493.3 |
+| 10,000 defaults | GraphQL.js | 3,952.8 (3,903.1–4,107.9) | 1.8 | 2,549.6 | — | 1,275.1 |
+| 50,000 defaults | Native | 4,607.0 (4,587.3–4,647.7) | 5.7 | 2,068.7 | 2,063.7 | 2,584.7 |
+| 50,000 defaults | Shim | 4,672.6 (4,552.8–4,784.5) | 9.0 | 2,099.5 | 2,093.8 | 2,525.5 |
+| 50,000 defaults | GraphQL.js | 20,724.1 (19,526.9–21,901.3) | 3.4 | 15,059.0 | — | 6,369.0 |
+| 10,000 callbacks | Native | 1,234.4 (1,228.5–1,255.9) | 3.7 | 746.7 | 0.2 | 497.4 |
+| 10,000 callbacks | Shim | 2,007.8 (1,942.0–2,033.1) | 9.4 | 1,435.0 | 0.3 | 505.6 |
+| 10,000 callbacks | GraphQL.js | 3,942.9 (3,833.5–3,955.8) | 1.7 | 2,434.9 | — | 1,294.3 |
+| 50,000 callbacks | Native | 8,720.9 (8,187.5–9,706.5) | 13.0 | 6,031.9 | 0.7 | 2,703.6 |
+| 50,000 callbacks | Shim | 10,871.9 (10,769.6–11,179.4) | 15.8 | 8,766.4 | 0.5 | 2,538.9 |
+| 50,000 callbacks | GraphQL.js | 20,019.5 (19,777.2–20,724.5) | 3.0 | 13,996.2 | — | 6,229.1 |
+
+Execution excludes the planning timers. The projected portion is
+included in execution and also measures the brief eligibility probe
+on callbacks. The GraphQL.js planning timer wraps field collection.
+Shim routing is charged to execution. Compare the column medians as
+separate probes since GC can fall in different phases.
+
+On a fresh 50,000-default document, the first execution in a new
+process takes 7.46 ms native, 7.08 ms shim and 30.94 ms stock,
+including the engine work in the execute column. First measured
+planning takes 0.29, 0.83 and 0.12 ms, respectively. The warm
+process still builds a plan for each fresh document, but plans
+cost only 5.7, 9.0 and 3.4 µs. In the first-request trace,
+`project` optimizes and enters optimized code by OSR in native
+and shim. Stock optimizes `completeValue` and `executeFields`
+and OSRs in `completeIterableValue`. The observed keyed ID/label
+reads and distinct writes become monomorphic in the projector.
+Stock's shared response write becomes megamorphic as the key
+changes from `key` to `label`. The traces show no first-request
+deoptimization. The first-process time includes tiering and
+first use of the engine, so do not charge that premium to every
+fresh document.
+
+The projected record constructor accounts for about 1,956 KiB
+per 50,000-row request in the separate allocation profile.
+The remaining allocation attributed to `project` is about
+1,186 KiB, including the output array. Both native and shim
+spend nearly the entire default execution phase in projection.
+The 50,000 callback fixtures instead spend their largest named
+CPU share in `completeObjectArray` (about 28.6% native and
+16.9% shim of profile time). The shim also samples about 13.8%
+under resolver adaptation. Keep the callback control separate
+when assessing changes to the projector.
+
+#### JSON string output and byte materialization
+
+Build the result once in each engine and repeatedly run the same
+`JSON.stringify` call. The default fixture's labels are ASCII
+and contain no escapes. Compare a separate diagnostic result
+with one quote per label, replacing two ASCII characters to hold
+the encoded length constant. Measure UTF-8 conversion separately
+by calling `Buffer.from` on the finished plain string. Use
+four 450 ms laps after 900 ms warmup per case.
+
+| Rows | Engine | Plain stringify µs | One quote per label µs | UTF-8 copy µs |
+| --- | --- | ---: | ---: | ---: |
+| 10,000 | Native | 489.5 | 494.6 | 21.3 |
+| 10,000 | Shim | 491.6 | 502.9 | 21.2 |
+| 10,000 | GraphQL.js | 1,136.4 | 1,137.4 | 18.1 |
+| 50,000 | Native | 2,470.8 | 2,515.1 | 93.1 |
+| 50,000 | Shim | 2,457.3 | 2,485.9 | 93.4 |
+| 50,000 | GraphQL.js | 5,628.5 | 5,684.3 | 93.2 |
+
+The prepared gqqql results still cost 2.46–2.47 ms at 50,000
+rows. Materializing the encoded bytes is a separate 0.093 ms.
+An added escape per row costs 29–44 µs through gqqql at the same
+output size. The allocation sample attributes 1,688 KiB to
+native and shim JSON, close to the final 1,687.3 KiB string.
+Stock samples 4,823 KiB in that phase and its prepared result
+stays slower. Keep the existing JSON emitter and result shape.
+The confirmed cost is traversal and production of the string
+at this boundary, with little extra escape or copying work
+to remove from the gqqql path. Screen the object-list completion
+loop next.
+
+Check the result shape outside timing. On this V8 build, all
+three engines' row objects have an immediate null prototype.
+`%HasFastProperties` is true for native and shim and false for
+GraphQL.js. Preserve the gqqql allocation contract and the
+existing [fast-property representation](#retain-the-shared-projected-record-allocator).
+In a separate V8 tick profile of the 50,000-row shim default
+fixture, 401 of 25,746 ticks name `ObjectSetPrototypeOf`
+directly, and 4,756 unresolved native ticks sit below that
+builtin. Attribute these to the record transition. The tick
+profile does not resolve separate JSON encoding and escaping
+functions on this build. Use the prepared-output measurements
+above for that distinction.
+
+#### Object-item projection loop
+
+Keep the list iterator and the existing result shape and validation.
+The trial chooses the object item kind once per list and passes the
+known field instructions into a shared row projector. The item loop
+still checks nullability, lazy values, explicit failures and thenables.
+Other items continue through the generic projector. The same
+constructor and prototype transition still run once per row.
+
+Screen native and shim in mirrored process order with three 420 ms
+laps and 840 ms warmup. All authored result hashes match. The 141
+focused execution and shim tests pass on the trial.
+
+| Fresh fixture | Engine | Base µs (range) | Trial µs (range) | Paired latency |
+| --- | --- | ---: | ---: | ---: |
+| flat10000 | native | 894.6 (884.2–944.1) | 875.8 (873.7–880.0) | -3.1%, -1.8% |
+| flat10000 | shim | 911.9 (900.2–931.5) | 891.4 (879.9–898.8) | -3.4%, -1.9% |
+| flat50000 | native | 4,680.3 (4,567.1–4,740.3) | 4,822.5 (4,509.6–4,981.6) | -0.5%, +4.3% |
+| flat50000 | shim | 4,692.2 (4,667.9–4,776.2) | 4,893.6 (4,746.0–4,953.0) | +5.2%, +4.2% |
+| flat10000-callbacks | native | 1,255.3 (1,229.4–1,262.9) | 1,257.7 (1,247.4–1,310.0) | +1.3%, -0.1% |
+| flat10000-callbacks | shim | 1,993.3 (1,980.3–2,014.6) | 1,981.4 (1,970.1–2,015.7) | -0.3%, +0.6% |
+| flat50000-callbacks | native | 8,086.8 (7,958.2–8,609.6) | 7,991.1 (7,916.2–8,298.6) | -0.6%, -1.8% |
+| flat50000-callbacks | shim | 10,844.4 (10,726.3–11,488.4) | 10,786.0 (10,719.3–10,927.4) | -0.1%, -0.7% |
+| wide | native | 82.3 (81.2–83.2) | 80.3 (79.9–81.5) | -1.3%, -3.2% |
+| wide | shim | 90.4 (89.5–91.4) | 88.5 (87.9–89.0) | -2.3%, -2.2% |
+| deep-tree | native | 1,538.6 (1,517.4–1,621.9) | 1,545.3 (1,522.1–1,711.4) | -1.9%, -0.4% |
+| deep-tree | shim | 2,470.6 (2,408.2–2,549.2) | 2,461.7 (2,376.2–2,474.8) | -3.3%, +0.6% |
+
+Repeat the default lists with three 620 ms laps and 1.24 seconds
+of warmup. Read projection and JSON from separate instrumented runs.
+
+| Fresh fixture | Engine | Base µs (range) | Trial µs (range) | Paired latency |
+| --- | --- | ---: | ---: | ---: |
+| flat10000 | native | 897.9 (886.2–923.2) | 883.0 (871.6–890.0) | -1.4%, -2.2% |
+| flat10000 | shim | 904.5 (898.7–919.4) | 894.5 (883.8–903.1) | -2.0%, +0.2% |
+| flat50000 | native | 4,604.6 (4,577.4–4,628.0) | 4,787.7 (4,761.1–4,930.1) | +3.7%, +3.9% |
+| flat50000 | shim | 4,697.4 (4,653.8–4,815.9) | 4,825.3 (4,588.1–4,906.8) | +1.4%, +3.3% |
+
+Reject the loop split on the fresh 50,000-row list. In those
+longer runs, native projection increases from 2.07 to 2.36 ms
+and shim projection increases from 2.15 to 2.32 ms. JSON is
+slightly faster in both trial probes. Sampled shim allocation
+inside projection rises from 3,144 to 5,086 KiB. The
+`ProjectedRecord` allocation stays near 1,950 KiB, and the
+`project` loop gains about 1,951 KiB, or roughly 40 bytes per
+item. The sampler does not identify the extra object type.
+Separate GC traces over about 3.5 seconds after the first
+request show 129 to 186 collections and 39 to 48 ms of pause
+per second. The smaller list's gain does not offset the larger
+list's allocation and latency losses. Keep the generic iterator
+loop. The trial stops before the packed tail and parity gates.
