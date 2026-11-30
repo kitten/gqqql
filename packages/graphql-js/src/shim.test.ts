@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
 import { profileSchemaFromSDL } from '@gqqql/schema';
 import {
-  GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
+  FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
@@ -906,6 +906,36 @@ test('reports validation truncation only when an additional issue exceeds maxErr
       if (node.name.value === 'value') context.reportError(new GraphQLError('Custom rule failure'));
     },
   })], options).map(error => error.message)).toEqual(['Field missing is not defined on Query.', limit]);
+});
+
+test('reports the invalid leaf selection without field errors inside it', () => {
+  const schema = buildSchema(`
+    type Query { count: Int color: [Color!]! }
+    enum Color { RED }
+  `);
+  for (const name of ['count', 'color']) {
+    const document = parse(`{ ${name} { alias: missing __typename } }`);
+    for (const rules of [undefined, [...specifiedRules]]) {
+      for (const maxErrors of [1, 2, 100]) {
+        const errors = validate(schema, document, rules, { maxErrors });
+        expect(errors.map(error => error.message)).toEqual([
+          `Leaf field ${name} must not have a selection set.`,
+        ]);
+      }
+    }
+    expect(validate(schema, document, [FieldsOnCorrectTypeRule])).toEqual([]);
+  }
+});
+
+test('keeps field checks in composite scopes and unrelated checks inside invalid leaf selections', () => {
+  const schema = buildSchema('type Query { count: Int child: Child } type Child { ok: Int }');
+  const document = parse('{ count { missing @unknown ... on Child { absent } } child { absent } }');
+  expect(validate(schema, document, [FieldsOnCorrectTypeRule]).map(error => error.message)).toEqual([
+    'Field absent is not defined on Child.',
+    'Field absent is not defined on Child.',
+  ]);
+  const messages = validate(schema, document).map(error => error.message);
+  expect(messages).toContain('Unknown directive @unknown.');
 });
 
 test('matches the explicit specified rules at every error cap in authored order', () => {

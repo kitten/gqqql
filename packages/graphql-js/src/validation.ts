@@ -1,4 +1,6 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
+import { Kind as NativeKind } from '@gqqql/ast';
+import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { compatibilitySchema } from './feature-schema';
@@ -285,7 +287,17 @@ export const KnownOperationTypesRule = rule('KnownOperationTypesRule', nativeRul
 export const UniqueOperationNamesRule = rule('UniqueOperationNamesRule', nativeRules.operationNameUniqueness);
 export const LoneAnonymousOperationRule = rule('LoneAnonymousOperationRule', nativeRules.loneAnonymousOperation);
 export const SingleFieldSubscriptionsRule = rule('SingleFieldSubscriptionsRule', nativeRules.singleRootField);
-export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', nativeRules.fieldSelections);
+export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', context => ({
+  enter(node) {
+    if (node.kind === NativeKind.Field && !context.frame.field) {
+      const parent = context.frame.parentType;
+      if (isNativeCompositeType(parent)) {
+        context.report('Field ' + node.name + ' is not defined on ' + parent.name + '.', parent.name);
+      }
+    }
+    return Next;
+  },
+}));
 export const OverlappingFieldsCanBeMergedRule = rule('OverlappingFieldsCanBeMergedRule', nativeRules.fieldSelectionMerging);
 export const ScalarLeafsRule = rule('ScalarLeafsRule', nativeRules.leafFieldSelections);
 export const KnownArgumentNamesRule = rule('KnownArgumentNamesRule', nativeRules.argumentNames);
