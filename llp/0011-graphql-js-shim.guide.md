@@ -648,6 +648,12 @@ Read editable definitions from their current AST each time. Scalar
 resolver arguments pass through as coerced, while list and input
 object containers are still copied and enum values translated.
 
+Reuse the entry list of an input object only within one execution and only
+when its declared native variable type establishes that coercion created the
+object. Leave opaque scalar values and editable definitions on the live
+adaptation path. Copy every resolver-visible input object and list anew and
+read the public field and enum definitions during each copy.
+
 The packed wide-argument screen improved from 3,155 (3,143–3,167)
 to 3,322 (3,314–3,330) req/s with the shared metadata layout and
 scalar pass-through. The simple variables control moved from 5,936

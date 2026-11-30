@@ -8587,3 +8587,121 @@ Choosing the isolated collector once per engine clears the cold
 target in the longer targeted pair (+2.0%, −1.4%). See
 [LLP 0010](0010-incremental-delivery.guide.md) for staged collection's
 separate execution contract.
+
+### Unified lazy resolver info
+
+Compare with `3c15e5c` on Node 22.23.5. Run fresh worker processes
+in both orders and verify each response hash. For the longer direct
+control, warm for 1,100 ms and measure four 650 ms laps. Hot requests
+reuse parsed and validated documents. Fresh requests parse and validate
+a new document.
+
+Use inherited lazy metadata for every resolver callback. The shim
+shares one accessor prototype across ordinary, editable, incremental
+and subscription execution. The old nested-array route spent 28.6%
+of CPU samples in path recording and 7.8% in info construction over
+1,407 callbacks per operation. Keep linked path identity when metadata
+is read. Each retained subscription view keeps the path scope from
+its event. Ordinary queries allocate their path index on demand.
+[Resolver info](0011-graphql-js-shim.guide.md#lazy-resolver-info)
+
+Keep frozen input records in their existing native representation.
+Reuse ordered entries for native-owned variable objects within a
+shim execution. Each callback still receives writable container
+copies. Keep scalar hook values opaque and read live public enum
+values. [Argument adaptation](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation)
+
+| Shim workload | Baseline ops/s (range) | Candidate ops/s (range) | Mirrored change |
+| --- | ---: | ---: | ---: |
+| Nested arrays, hot | 2,574 (2,424–2,583) | 8,550 (8,099–8,642) | +235.1%, +234.8% |
+| Nested arrays, fresh | 2,036 (1,058–2,131) | 5,636 (4,335–5,756) | +148.3%, +201.6% |
+| Mixed-192, hot | 3,364 (3,173–3,575) | 4,867 (4,816–4,968) | +39.5%, +50.4% |
+| Mixed-192, fresh | 475 (453–527) | 521 (461–532) | +8.3%, +2.1% |
+| Nested defer, hot | 112,479 (107,909–112,991) | 109,381 (103,777–114,262) | −5.7%, −0.2% |
+
+The prototype-transition input allocator improves hot mixed-192 by
+26.5% and 24.5% in isolation. V8 reports fast properties on its frozen
+three-field record and dictionary properties on the original record.
+With lazy info and entry reuse, the allocator variant loses 6.4%
+and 8.8% on fresh catalog 72×48. Compare the two emitted bundles from
+the same checkout path. That replay clears the apparent hot catalog
+768×1, fresh flat 10,000, and fresh hello losses. Removing the allocator
+gives −0.5% and −18.2% on fresh catalog 72×48, with overlapping ranges.
+The isolated native allocator and indexed-info variants also give
+mixed orders on that row.
+
+Reject a native linked-path memo behind eager shim info. It gives
++1.9% and +0.5% on hot nested arrays and costs 10.6% on hot hello in
+one order. Reject scalar-list slicing and cached copy slots. On top
+of input-entry reuse they reduce hot mixed-192 gains to 11–17% and
+10–12% over baseline respectively. Cached copy slots also cost
+2.5% and 4.0% on fresh mixed-192. Separately bound variable slots
+for lists give +36.6% and +35.1% on hot mixed-192, below the 37.8%
+and 38.2% from entry reuse alone on the prototype-allocator trial.
+
+Use 800 ms warmup and four 500 ms laps for the mirrored GraphQL.js
+17.1 comparison. The response hashes match in both orders.
+
+| Fixture | GraphQL.js ops/s (range) | Shim ops/s (range) | Mirrored ratio |
+| --- | ---: | ---: | ---: |
+| Nested arrays, hot | 5,245 (4,996–5,507) | 8,408 (7,530–8,469) | 1.509×, 1.570× |
+| Nested arrays, fresh | 3,408 (3,366–3,429) | 5,712 (5,290–5,795) | 1.675×, 1.668× |
+| Mixed-192, hot | 6,622 (6,446–6,675) | 4,837 (4,730–4,954) | 0.735×, 0.730× |
+| Mixed-192, fresh | 359 (316–369) | 484 (425–530) | 1.463×, 1.257× |
+
+Hot mixed-192 still spends time assembling native arguments and
+materialising writable copies for each callback. GraphQL.js returns
+the coerced variable value itself when substituting a variable into
+an argument. Keep the shim's per-callback container behavior.
+
+Run packed Mercurius controls with two seconds of warmup and four
+seconds of measurement. Use 64 connections for hello, wide and
+mixed arguments, and four for nested arrays, custom scalars and
+the callback tree. Check the response bytes before and after each
+lap. Measure nested defer directly because packed Mercurius's legacy
+incremental entry point is unavailable in the shim.
+
+| Packed shim workload | Mirrored throughput change | Mirrored p99 change |
+| --- | ---: | ---: |
+| Cold hello | +4.9%, +5.3% | −0.5%, −4.6% |
+| Hot wide | −0.7%, −0.2% | +37.6%, +4.7% |
+| Hot nested arrays | +118.2%, +113.5% | −62.1%, −62.7% |
+| Hot mixed-192 | +21.3%, +21.5% | −17.4%, −17.4% |
+| Cold mixed-192 | +14.3%, +13.5% | −4.2%, −5.2% |
+| Cold custom scalars | −1.3%, −27.2% | +1.4%, +90.1% |
+| Cold callback tree | +2.7%, −2.3% | −12.3%, +10.4% |
+
+Repeat the two flagged packed rows after four seconds of warmup and
+nine seconds of measurement. Cold custom scalars change +5.7% and
+−10.7% in throughput, with −6.9% and +17.0% p99. Hot wide changes
+−0.1% and +0.4% in throughput, with −0.2% and +77.0% p99. Hot wide's
+longer baseline tails range from 7.299 to 13.279 ms across orders.
+The candidate tails are 12.919 and 13.247 ms. Report the low
+baseline tail as well as the overlap.
+
+On the native sweep, load the baseline and candidate output bundles
+at the same checkout path. Test all 78 fixtures hot and fresh with
+three 90 ms laps per process and two mirrored orders. All 624
+response hashes match. Repeat the seven flagged rows with five
+330 ms laps. No longer repeat has losses above 2% in both orders
+or a separated slowdown range. The fresh 10-row tree changes
+−1.1% and −11.4%, with observed ranges that overlap.
+
+Run the standing 30-row parity matrix with the same version of stock
+GraphQL.js. All rows pass in both orders. The lowest mirrored ratio is
+1.365× on packed fresh flat 50,000 with callbacks. The additional
+mixed-192 and nested-array comparisons above use separate controls.
+
+A further nine-second packed wide repeat gives −0.2% and −1.2%
+throughput, with −4.2% and +1.3% p99. Its p99 changes are
+13.215 → 12.663 ms and 13.175 → 13.343 ms. The 77% observation
+does not reproduce.
+
+Use the same packed Mercurius worker setup to compare the two
+additional hot fixtures with stock GraphQL.js 17.1. The JSON
+response hashes match in both orders.
+
+| Fixture | Stock req/s (range) | Shim req/s (range) | Stock p99 (ms) | Shim p99 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Nested arrays | 3,052.5–3,301 | 4,991–5,029 | 2.163–2.591 | 1.335–1.353 |
+| Mixed-192 | 3,686.5–3,794.5 | 2,628–2,857.5 | 32.927–33.759 | 43.327–48.927 |
