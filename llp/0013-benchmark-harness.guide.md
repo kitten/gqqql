@@ -8,8 +8,8 @@
 
 ## Workloads
 
-The [benchmark workspace](../bench/package.json) measures parser and printer
-work, validation and coercion, warmed execution, fresh documents, incremental
+Lead comparisons with fresh-query throughput. The [benchmark workspace](../bench/package.json)
+measures parser and printer work, validation and coercion, execution, incremental
 delivery, subscriptions, and host transports. It includes practical small and
 wide requests, deep and flat data, callbacks, batch and async work, and
 custom scalars. LLP 0005 defines comparison and measurement requirements.
@@ -34,11 +34,14 @@ the gate.
 
 ## Timing boundaries
 
-[Direct scoreboard](../bench/scoreboard-direct.mjs) hot execution reuses a
-parsed and validated document. A hot JIT arm reuses its compiled operation.
-Fresh runs use new source text and charge parse, validate and JIT compilation
-where applicable. Direct timing excludes wire encoding for ordinary
-results. The nested-defer driver drains the stream and normalizes patches.
+[Direct scoreboard](../bench/scoreboard-direct.mjs) fresh runs use new source
+text and charge parsing, validation and any JIT compilation. Repeated-text
+rows must identify which phases reuse work. Hot direct runs reuse a
+parsed and validated document. A hot JIT arm also reuses its compiled
+operation. Hot native HTTP uses the bounded parse FIFO and standard-validation
+stamps. Packed shim and stock HTTP use Mercurius's host cache for parsed and
+validated queries. Direct timing excludes wire encoding for ordinary results.
+The nested-defer driver drains the stream and normalizes patches.
 
 [Cold pipeline](../bench/cold-pipeline.mjs) includes parse, validate,
 execution and serialization. Its instrumentation attributes stage costs.
