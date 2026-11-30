@@ -8652,7 +8652,7 @@ Use 800 ms warmup and four 500 ms laps for the mirrored GraphQL.js
 Hot mixed-192 still spends time assembling native arguments and
 materialising writable copies for each callback. GraphQL.js returns
 the coerced variable value itself when substituting a variable into
-an argument. Keep the shim's per-callback container behavior.
+an argument. This baseline shim still made per-callback copies.
 
 Run packed Mercurius controls with two seconds of warmup and four
 seconds of measurement. Use 64 connections for hello, wide and
@@ -8710,3 +8710,96 @@ In the candidate's hot mixed-192 CPU profile, bound argument
 evaluation includes 21.9% of sampled time, shim input conversion
 includes 20.4%, and shim resolver dispatch itself accounts for 18.6%.
 Read the first two percentages as inclusive shares.
+
+### Hot mixed-192 input conversion
+
+At `f1617e7`, run the hot direct fixture in fresh Node 22.23.5
+processes in both orders. Warm for 800 ms and collect four 500 ms
+laps. Check the same response digest in each arm. The table gives
+rounded median µs per operation in each order.
+
+| Arm | First order | Second order |
+| --- | ---: | ---: |
+| Native | 108 | 119 |
+| GraphQL.js 17.1 | 155 | 165 |
+| Shim | 206 | 207 |
+| Diagnostic, skip shim input conversion | 152 | 171 |
+| Diagnostic, reuse a repeated input-object copy | 168 | 168 |
+| Indexed entry copy | 201 | 207 |
+| Spread the top-level argument map before adaptation | 209 | 226 |
+
+The shim profile attributes 21.3% of sampled time to input
+conversion inclusive, 22.5% to native bound argument evaluation
+inclusive, and 19.2% to shim resolver dispatch itself. The two
+conversion diagnostics recover most of the stock gap, but change
+observable input behavior. With two aliases consuming the same
+variable, mutating the first alias's list produces lengths 2 and 2
+on GraphQL.js and 2 and 1 on the shim. Both preserve the raw
+variable's original list. The shim's per-callback writable copies
+and live enum adaptation are covered by the [shim tests](../packages/graphql-js/src/shim.test.ts).
+
+Reject primitive-first type dispatch and exact-prototype routing.
+Primitive-first dispatch costs 4.4% and 4.2%. Exact-prototype
+routing costs 25.1% and 20.6%.
+An indexed copy with scalar-list mapping gives +0.1% and −15.7%
+latency on hot mixed-192 and +4.5% and −2.1% on fresh mixed-192
+in the control replay. Those copy-preserving trials retain the existing
+conversion.
+
+The packed replay uses 64 connections and two seconds of warmup
+before four seconds of measurement per arm. The response hashes
+match. The stock arm serves 3,655–3,845 req/s at 32.2–36.0 ms p99.
+The shim serves 2,811–2,813 req/s at 44.1 ms p99. Reusing the input
+object in the diagnostic raises the shim to 3,001–3,202 req/s at
+38.8–43.6 ms p99. Skipping input conversion reaches 3,045–3,311
+req/s at 37.4–41.1 ms p99. A separate packed gap remains even with
+input conversion bypassed.
+
+### Share coerced inputs within the request
+
+With request-local sharing enabled, repeat the same hot and fresh
+fixtures on Node 22.23.5 with baseline and candidate bundles at the
+same checkout path. Use 800 ms warmup and four 500 ms laps.
+Compare response hashes in every arm.
+
+| In-process mixed-192 latency, µs | Order A | Order B |
+| --- | ---: | ---: |
+| Hot baseline → sharing | 222.4 → 171.8 | 205.7 → 167.9 |
+| Hot GraphQL.js 17.1 | 154.2 | 151.8 |
+| Fresh baseline → sharing | 1,916.9 → 1,858.4 | 2,019.1 → 1,896.1 |
+
+In the longer direct checks, cold hello changes +2.2% and −0.6%
+in latency, fresh custom scalars +1.7% and +0.3%, and hot nested
+arrays −0.3% and −2.4%. The observed ranges overlap.
+
+| Packed hot mixed-192 | Order A | Order B |
+| --- | ---: | ---: |
+| Baseline → sharing, req/s | 2,854 → 2,944 | 2,804 → 3,206 |
+| GraphQL.js 17.1, req/s | 3,471 | 3,272 |
+| Baseline → sharing, p99 ms | 44.35 → 41.79 | 44.29 → 38.40 |
+| GraphQL.js 17.1, p99 ms | 36.29 | 38.30 |
+
+Use 64 connections and two seconds of warmup before four seconds
+of packed measurement. Cold mixed-192 throughput rises 0.8% and
+1.0%. Its p99 changes +34.5% and −3.8%, with overlapping ranges.
+Hot wide throughput moves +0.8% and −4.2%, and p99 ranges overlap.
+
+The packed Mercurius 16.13.0 hook probe starts with a valid Int
+variable of 1. Replacing the variable map in `preExecution` gives 2.
+Editing the original map in place gives 3. Editing it to an invalid
+value yields a coercion error. The native runner validates the
+document and executes one pass of variable coercion. A prepared
+native execution value would carry the coerced snapshot and its
+schema, operation and scalar bindings together.
+
+The shim runs the input scalar twice when `asyncWorkFinished` is
+registered, once for execution and once when the hook arguments
+are rebuilt. A probe with one custom scalar variable observes one
+call against GraphQL.js 17.1. The hook is absent from the mixed-192
+benchmark. See [the shim hook](../packages/graphql-js/src/execution.ts)
+and [argument adaptation](0011-graphql-js-shim.guide.md#variable-and-argument-adaptation).
+
+The standing shim matrix passes all 30 rows, with a lowest paired
+ratio of 1.275× for packed hot hello. The mixed-192 row is an
+additional comparison. The native executor, values, and runner
+runtime bundles are byte-identical in the sharing comparison.
