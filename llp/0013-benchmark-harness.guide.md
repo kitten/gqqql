@@ -8079,8 +8079,12 @@ pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining cold-pi
 Execution excludes the planning timers. The projected portion is
 included in execution and also measures the brief eligibility probe
 on callbacks. The GraphQL.js planning timer wraps field collection.
-The shim planning timer includes routing. Compare the column medians as
-separate probes since GC can fall in different phases.
+The shim planning timer wraps `adapt`. Its scope includes executable
+AST lookup or conversion, native schema and compatibility profile
+selection, scalar hook discovery, resolver routing and binding. Read
+the shim plan column as adapter plus planning time and the GraphQL.js
+column as field collection. Compare stage medians as separate probes
+since GC can fall in different phases.
 
 On a fresh 50,000-default document, the first execution in a new
 process takes 7.46 ms native, 7.08 ms shim and 30.94 ms stock,
@@ -8332,8 +8336,10 @@ call. The shim module interval fell by 0.70–0.90 ms. On the list,
 first schema build rose from 0.83 to 0.95 ms and first execute rose
 from 3.90 to 4.19 ms (paired +7.49%, with all six pairs slower).
 Part of the import saving moved to first use of schema-building code.
-The measured first-byte effect is small and the wide range of paired
-changes crosses zero. Leave the public scalar call path as built.
+First-byte medians improved on all three fixtures. Every paired
+median improved on hello and the list; wide is the only fixture whose
+paired range crosses zero. The list's slower first execution decides
+against the trial. Leave the public scalar call path as built.
 
 Keep the existing shim chunk layout. The Rollup trial suppressed
 side-effect-only dependencies on externals, whose package manifests
@@ -8346,7 +8352,41 @@ chunk layout and execution movement are observed together. The
 measurements do not isolate a V8 mechanism for that movement.
 
 Keep the runtime and package layout as measured at `c979aee`.
-The first-byte screens reject the two narrow startup changes before
-the full performance acceptance gates. The loader graph dominates the
+The first-execution regression rejects lazy scalar setup. The
+first-byte screen rules out the Rollup side-effect import trial.
+Both stop before the full performance acceptance gates. The loader graph dominates the
 remaining native-to-shim difference. Preserve shared ESM/CommonJS
 class and rule identity while assessing any future packaging change.
+
+### Independent validation and routing review
+
+The independent review of `3aeb22f..4c30346` found no correctness
+regression in the cursor-entry fold, configured merge gate or
+scope-based path recipes. Keep the conservative merge admission.
+Only fields in the same response-key group can conflict, including
+when their field directives differ. Repeated aliases in one set or any
+unresolved spread or inline fragment enable the full merger. The
+cursor reports the same two checks before subsequent field hooks, so
+caps preserve diagnostics in the same order. Configured validation
+still runs those checks through rule hooks (LLP 0008).
+
+Keep a separate child map per concrete parent selection scope
+(LLP 0011). Identical aliases in different parents reach different trie
+entries, and numeric list indices neither advance the recipe nor
+receive a typename. Existing fallbacks for abstract parents,
+unresolved fragments and repeated keys remain appropriate. The
+review did not establish a regression from the older root-typename
+fallback. The reported allocation reductions in LLP 0011 refer to the
+specified measurements, including the unchanged bare execution row
+that does no validation.
+
+The review also noted a pre-existing difference on
+`{ count { name } }` with `count: Int`. A direct GraphQL.js 17.1
+comparison confirms that stock reports the invalid leaf selection and
+skips validating fields inside it. The shim additionally reports that
+`name` is undefined on `Int`, the rule reading covered by
+[merge.test.ts](../packages/validation/src/merge.test.ts).
+With `maxErrors: 1` the shim reports the parent error and the cap
+sentinel while stock returns only the parent error. This difference
+does not come from the cursor fold or the configured merge gate. The
+review leaves diagnostics and the public differences table as they are.
