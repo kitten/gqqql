@@ -18,7 +18,7 @@ import {
   getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
 import { scalarHooks, toNativeSchema } from './schema/index';
-import { getVariableValues, inputValue, variableMetadata, type VariableValues } from './value';
+import { getVariableValues, inputValue, variableInputEntries, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
   readonly prev: ResponsePath | undefined;
@@ -513,6 +513,7 @@ class ExecutionAdapter {
   private fragments: Record<string, FragmentDefinitionNode> | undefined;
   private variables: VariableValues | undefined;
   private editableDefinitions: readonly VariableDefinitionNode[] | undefined;
+  private inputEntries: ReturnType<typeof variableInputEntries> | undefined;
   private paths: PathScope | undefined;
   private tracked: Set<Promise<unknown>> | undefined;
   private helpers: GraphQLResolveInfoHelpers | undefined;
@@ -651,7 +652,12 @@ class ExecutionAdapter {
     if (field.definition.arguments.length) {
       Object.assign(argsMap, coerced);
       for (const argument of definition.args) {
-        if (Object.hasOwn(argsMap, argument.name)) argsMap[argument.name] = inputValue(argument.type, argsMap[argument.name]);
+        if (!Object.hasOwn(argsMap, argument.name)) continue;
+        const value = argsMap[argument.name];
+        if (this.inputEntries === undefined && value !== null && typeof value === 'object') {
+          this.inputEntries = variableInputEntries(this.schema, this.readOperation().variableDefinitions, field.variables);
+        }
+        argsMap[argument.name] = inputValue(argument.type, value, this.inputEntries);
       }
     }
     const resolverInfo = this.info(field, parent, type, path);

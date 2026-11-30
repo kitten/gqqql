@@ -301,6 +301,46 @@ test('executes fragment arguments on an unbound schema with declared delivery di
     .toEqual({ data: { value: 4 } });
 });
 
+test('copies native variable inputs per alias and reads live enum internals', () => {
+  const schema = buildSchema(`
+    enum Choice { FIRST }
+    input Config { choice: Choice! nums: [Int!]! }
+    type Query { value(input: Config!): String! }
+  `);
+  const choice = schema.getType('Choice') as GraphQLEnumType;
+  const member = choice.getValue('FIRST')!;
+  member.value = 1;
+  schema.getQueryType()!.getFields().value.resolve = (_root, { input }) => {
+    const result = `${input.choice}:${input.nums.join(',')}`;
+    member.value = 2;
+    input.nums.push(9);
+    return result;
+  };
+  const variableValues = { value: { choice: 'FIRST', nums: [3] } };
+  expect(executeSync({
+    schema, document: parse('query($value: Config!) { a: value(input: $value) b: value(input: $value) }'),
+    variableValues,
+  })).toEqual({ data: { a: '1:3', b: '2:3' } });
+  expect(variableValues.value.nums).toEqual([3]);
+});
+
+test('does not snapshot an unchecked scalar object as an input container', () => {
+  const schema = buildSchema(`
+    scalar Opaque
+    input Config { n: Int! }
+    type Query { value(input: Config!): Int! }
+  `);
+  const scalar = schema.getType('Opaque') as GraphQLScalarType;
+  let reads = 0;
+  scalar.coerceInputValue = () => ({ get n() { return ++reads; } });
+  schema.getQueryType()!.getFields().value.resolve = (_root, { input }) => input.n;
+  expect(executeSync({
+    schema, document: parse('query($value: Opaque!) { a: value(input: $value) b: value(input: $value) }'),
+    variableValues: { value: true },
+  })).toEqual({ data: { a: 1, b: 2 } });
+  expect(reads).toBe(2);
+});
+
 test('retains linked path identity for sibling leaf resolvers in concrete lists', () => {
   const schema = buildSchema('type Query { rows: [Row!]! } type Row { id: Int! label: String! }');
   const query = schema.getQueryType()!;

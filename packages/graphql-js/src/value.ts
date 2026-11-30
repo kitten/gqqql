@@ -1,4 +1,5 @@
-import { Kind as NativeKind, type VariableDefinition as NativeVariable } from '@gqqql/ast';
+import { Kind as NativeKind, type VariableDefinition as NativeVariable, type TypeRef } from '@gqqql/ast';
+import { inputType, type Schema } from '@gqqql/schema';
 import { compileVariableCoercion, type VariableCoercionPlan } from '@gqqql/values';
 import { GraphQLError, fromErrorRecord } from './error';
 import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
@@ -109,16 +110,53 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   }
 }
 
-export function inputValue(type: GraphQLInputType, value: unknown): unknown {
+type InputEntries = WeakMap<object, readonly [string, unknown][]>;
+
+function collectInputEntries(schema: Schema, type: TypeRef, value: unknown, result: InputEntries): void {
+  if (value === null || typeof value !== 'object' || result.has(value)) return;
+  const nullable = type.kind === NativeKind.NonNullType ? type.type : type;
+  if (nullable.kind === NativeKind.ListType) {
+    if (Array.isArray(value)) for (const item of value) collectInputEntries(schema, nullable.type, item, result);
+    return;
+  }
+  const named = inputType(schema, nullable);
+  if (named?.kind !== NativeKind.InputObjectType) return;
+  const entries = Object.entries(value);
+  result.set(value, entries);
+  for (const [key, item] of entries) {
+    const field = named.fieldMap.get(key);
+    if (field) collectInputEntries(schema, field.type, item, result);
+  }
+}
+
+export function variableInputEntries(
+  schema: GraphQLSchema, definitions: readonly VariableDefinitionNode[] | undefined, values: ObjMap,
+): InputEntries | null {
+  const native = definitions && nativeVariableDefinitions(definitions);
+  if (!native) return null;
+  let result: InputEntries | null = null;
+  const core = toNativeSchema(schema);
+  for (const { name, type } of native) {
+    const value = values[name];
+    if (value !== null && typeof value === 'object') {
+      collectInputEntries(core, type, value, result ??= new WeakMap());
+    }
+  }
+  return result;
+}
+
+export function inputValue(type: GraphQLInputType, value: unknown, entries?: InputEntries | null): unknown {
   if (value == null) return value;
   while (type instanceof GraphQLNonNull) type = type.ofType;
   if (type instanceof GraphQLScalarType) return value;
-  if (type instanceof GraphQLList && Array.isArray(value)) return value.map(item => inputValue(type.ofType, item));
+  if (type instanceof GraphQLList && Array.isArray(value)) return value.map(item => inputValue(type.ofType, item, entries));
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (type instanceof GraphQLInputObjectType && typeof value === 'object') {
     const fields = type.getFields();
     const result: Record<string, unknown> = Object.create(null);
-    for (const [key, item] of Object.entries(value)) result[key] = fields[key] ? inputValue(fields[key].type, item) : item;
+    for (const [key, item] of entries?.get(value) ?? Object.entries(value)) {
+      result[key] = fields[key] ? inputValue(fields[key].type, item, entries) : item;
+    }
     return result;
   }
   return value;
