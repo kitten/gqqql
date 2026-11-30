@@ -140,7 +140,7 @@ function appliesTo(schema: Schema, type: ObjectType, condition: string | null): 
   return condition === null || condition === type.name || schema.possibleTypes.get(condition)?.includes(type) === true;
 }
 
-function selections(
+export function selections(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, set: SelectionSet,
 ): readonly CompiledSelection[] {
   let sets = scope.concrete.get(type);

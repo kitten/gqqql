@@ -105,6 +105,18 @@ Planning is cached by schema, document and operation identity. Field plans
 are instantiated lazily per concrete type. They hold response keys, schema
 definitions, child scopes and nullability. Request field collection evaluates
 include/skip conditions and combines groups in first-seen response order.
+On first ordinary breadth collection each engine chooses a collector.
+The first engine for a plan uses ordinary collection. Subsequent engines
+can retain ordered merged fields with the compiled concrete scope after
+checking applicable selections for variable-driven inclusion or exclusion.
+Dynamic scopes keep collecting per request. Argument and resolver bindings
+stay request-local.
+
+Correctness limits reuse to ordinary collection. Fragment arguments bind
+variables to individual fields and child scopes. Staged collection registers
+deferred work and suppresses streaming on merged fields. Subscription source
+collection checks for unknown root fields, which ordinary collection skips.
+Those collectors keep their existing behavior. Admission happens on breadth collection and excludes eager child planning.
 
 For `@include(if: $show)` and `@skip(if: $show)`, Spec §3.13.1–2 define
 `if: Boolean!`. Spec §5.8.5 still permits `$show: Boolean = true` at that

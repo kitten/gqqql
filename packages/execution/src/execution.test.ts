@@ -1,8 +1,11 @@
+import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseDocument, parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
+import { collectFields, collectIncrementalFields } from './plan';
+import { fieldCollectorFor } from './breadth-schedule';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { items: [Item], item: Item }
@@ -32,6 +35,66 @@ it('reuses plans while collecting conditional fields with request variables', ()
   expect(execute({ ...request, variables: { show: true } })).toEqual({
     data: { items: [{ id: '1', label: '!1' }, { id: '2', label: '!2' }] },
   });
+  expect(execute({ ...request, variables: { show: false } })).toEqual({ data: { items: [{ id: '1' }, { id: '2' }] } });
+  expect(field).toHaveBeenCalledTimes(2);
+});
+
+it('reuses ordered breadth groups across requests with merged fragments, live arguments and errors', async () => {
+  const document = parse(`
+    query Read($prefix: String) {
+      item {
+        first: label(prefix: $prefix)
+        branch: nested { id }
+        ...Details
+        last: waiting @include(if: true)
+        ...Details
+      }
+    }
+    fragment Details on Item {
+      branch: nested { shown: label(prefix: $prefix) }
+      ... on Item { middle: waiting }
+    }
+  `);
+  const operation = plan(schema, document);
+  const [item] = collectFields(operation, operation.root, operation.rootType, {});
+  const scope = item.children!;
+  const type = item.namedReturnType;
+  if (type?.kind !== Kind.ObjectType) throw Error('Expected an object type');
+  const cold = fieldCollectorFor(operation)(operation, scope, type, {});
+  const collectOnReuse = fieldCollectorFor(operation);
+  const scheduled = collectOnReuse(operation, scope, type, {});
+  expect(scheduled).not.toBe(cold);
+  expect(collectOnReuse(operation, scope, type, {})).toBe(scheduled);
+  expect(scheduled.map(field => field.responseKey)).toEqual(['first', 'branch', 'middle', 'last']);
+  expect(scheduled[1].mergedNodes).toHaveLength(2);
+  const staged = collectIncrementalFields(operation, scope, type, {});
+  expect(staged.fields[1].streamSuppressed).toBe(true);
+  expect(scheduled[1].streamSuppressed).toBeUndefined();
+
+  const root = { item: { nested: { id: 'n' } } };
+  for (const prefix of ['one', 'two']) {
+    const result = await execute({
+      schema, document, root, variables: { prefix },
+      resolvers: {
+        'Item.label': (_parent, args) => args.prefix,
+        'Item.waiting': () => { throw Error('waiting failed'); },
+      },
+    });
+    expect(JSON.stringify(result.data)).toBe(JSON.stringify({
+      item: { first: prefix, branch: { id: 'n', shown: prefix }, middle: null, last: null },
+    }));
+    expect(result.errors?.map(error => error.path)).toEqual([['item', 'middle'], ['item', 'last']]);
+  }
+});
+
+it('keeps strict subscription root collection separate from ordinary schedules', () => {
+  const document = parse('subscription { item { id } missing }');
+  const operation = plan(schema, document);
+  for (let request = 0; request < 3; request++) {
+    expect(collectFields(operation, operation.root, operation.rootType, {}).map(field => field.name)).toEqual(['item']);
+  }
+  expect(() => collectFields(operation, operation.root, operation.rootType, {}, true))
+    .toThrow(expect.objectContaining({ message: 'A subscription root field is not defined by its schema.' }));
 });
 
 it('reports the response and input paths for a mixed argument on plan reuse', () => {
