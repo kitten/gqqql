@@ -15,6 +15,7 @@ import {
   type ResolverField, type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
 import { isSourceStream, responseStream } from './stream';
+import { IndexedResolverView } from './indexed-resolver-view';
 
 export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
 export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
@@ -277,11 +278,9 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
   if (!args.ok) return requestError([args.error]);
 
   const signal = request.signal ?? quietSignal;
-  const sourceField: ResolverField = {
-    ...field, args: args.value, variables, signal,
-    path: () => [field.responseKey],
-    signalAt: () => signal,
-  };
+  const sourceField = new IndexedResolverView(
+    field, args.value, variables, () => [field.responseKey], () => signal, 0,
+  );
   const finish = (source: unknown) => {
     try {
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');

@@ -396,6 +396,7 @@ it('batches synchronous lazy values and treats application objects as ordinary f
     root: { items: [{ id: '1' }, { id: '2', typeName: '__Type', read: () => 'wrong' }] },
     batchResolvers: {
       'Item.label': (field, parents) => {
+        expect(Object.keys(field)).toEqual([]);
         expect(field.path(1)).toEqual(['items', 1, 'label']);
         return parents.map(parent => lazy(load, (parent as { id: string }).id));
       },
@@ -1201,7 +1202,14 @@ it('executes subscription events concurrently and delivers in source order', asy
   const secondStarted = deferred<void>();
   const stream = await subscribe({
     schema, document: parse('subscription { item { label } }'),
-    subscribeResolvers: { 'Subscription.item': async function* () { yield { item: { first: true } }; yield { item: {} }; } },
+    subscribeResolvers: { 'Subscription.item': async function* (_source, _args, _context, field) {
+      expect(Object.keys(field)).toEqual([]);
+      const readPath = field.path;
+      expect(readPath()).toEqual(['item']);
+      expect(field.signalAt(0)).toBe(field.signal);
+      yield { item: { first: true } };
+      yield { item: {} };
+    } },
     resolvers: {
       'Item.label': parent => {
         if ((parent as { first?: boolean }).first) return first.promise;
@@ -1377,7 +1385,10 @@ it('settles implicit and hooked abstract names independently and validates possi
     };
     const names = ['Item', thenable, 'Unrelated'];
     const rows = names.map((name, id) => ({ id, __typename: hooked ? 'Unrelated' : name }));
-    const hook = vi.fn((value: unknown) => names[(value as { id: number }).id]);
+    const hook = vi.fn((value: unknown, _context: unknown, field: ResolverField) => {
+      expect(Object.keys(field)).toEqual([]);
+      return names[(value as { id: number }).id];
+    });
     const child = vi.fn((value: unknown) => {
       const { id } = value as { id: number };
       if (id === 1) lateChild.resolve();

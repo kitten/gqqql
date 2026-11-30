@@ -15,6 +15,8 @@ import {
   type Arguments, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
+import { IndexedResolverView } from './indexed-resolver-view';
+
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
 const pendingColumnThreshold = 64;
@@ -472,17 +474,14 @@ export class Engine<Context> {
   private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
-    return {
-      ...plan,
-      args,
-      variables: this.variables,
-      get signal() { return this.signalAt(positions.length === 1 ? 0 : -1); },
-      path: (index = 0) => {
+    return new IndexedResolverView(
+      plan, args, this.variables,
+      (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
         return this.responsePath(position);
       },
-      signalAt: index => {
+      index => {
         if (index === -1) return batch ??= this.signalFor(positions, owned);
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
@@ -491,7 +490,8 @@ export class Engine<Context> {
         if (!signal) signals.set(index, signal = this.signalFor([position], owned));
         return signal;
       },
-    };
+      positions.length === 1 ? 0 : -1,
+    );
   }
 
   private resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {

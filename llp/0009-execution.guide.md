@@ -414,9 +414,9 @@ are created on demand and retain their per-invocation identity and
 cancellation behavior. The view retains the plan, arguments,
 variables, position and signal scope without retaining the engine
 or its scheduling caches. Resolver signatures, invocation counts
-and the selection of errors stay the same. Batch and abstract
-resolver views keep their existing interfaces. Performance decides
-the shared shape, and correctness decides the position binding.
+and the selection of errors stay the same. Batch, abstract and
+subscription-source views expose the same metadata through inherited
+accessors. They keep their existing indexed path and signal semantics.
 [Shim differences](../packages/graphql-js/README.md#differences-from-graphqljs-171)
 
 ### Metadata-free per-object resolvers
