@@ -94,7 +94,7 @@ const probe = {
     leave.leave = timed('@type context', 'leave', leave.leave);
   },
   references(visitor) {
-    if (visitor && observeRules) visitor.enter = timed('@reference recorder', 'enter', visitor.enter);
+    if (visitor && observeRules) visitor.enter = timed('@usage recorder', 'enter', visitor.enter);
     return visitor;
   },
   stockType(typeInfo) {
@@ -136,7 +136,7 @@ function instrument(url, original) {
     const ranges = [];
     for (const match of original.matchAll(/^(?:const ([\w]+) = context =>|function ([\w]+)\()/gm)) {
       ranges.push([original.slice(0, match.index).split('\n').length - 1, match[1] ? nativeName(match[1]) : ({
-        createContext: '@type context', recordReferences: '@reference recorder', usageRule: 'allVariableUsagesAreAllowed',
+        createContext: '@type context', recordReferences: '@usage recorder', usageRule: 'allVariableUsagesAreAllowed',
       })[match[2]]]);
     }
     paths.set(fileURLToPath(url), ranges);

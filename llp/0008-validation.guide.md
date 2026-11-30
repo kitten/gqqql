@@ -612,7 +612,7 @@ pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining validat
 | `allVariableUsesDefined` | 0.40 / 0.4 / 1 | 5.61 / 0.4 / 1 | 26.12 / 26.9 / 1 | 0.11 / 0.2 / 1 |
 | `allVariablesUsed` | 0.30 / 0.2 / 1 | 4.35 / 0.3 / 1 | 20.01 / 34.0 / 1 | 0.10 / 0.2 / 1 |
 | `allVariableUsagesAreAllowed` | 0.22 / 0.2 / 1 | 4.38 / 0.3 / 1 | 37.32 / 43.4 / 1 | 0.10 / 0.2 / 1 |
-| `@reference recorder` | 0.00 / 0.2 / 0 | 179.50 / 391.7 / 2,048 | 24.69 / 28.0 / 384 | 0.00 / 0.1 / 0 |
+| `@usage recorder` | 0.00 / 0.2 / 0 | 179.50 / 391.7 / 2,048 | 24.69 / 28.0 / 384 | 0.00 / 0.1 / 0 |
 | `@validation infrastructure` | 0.00 / 2.4 / 0 | 0.00 / 23.4 / 0 | 0.00 / 2.3 / 0 | 0.00 / 2.2 / 0 |
 
 ##### Shim rule breakdown
@@ -650,7 +650,7 @@ pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining validat
 | `directivesAreInValidLocations` | 264.03 / 0.1 / 8,195 | 160.25 / 0.1 / 5,158 | 83.16 / 0.2 / 2,502 | 0.27 / 0.1 / 6 |
 | `inputObjectFieldNames` | 259.26 / 0.2 / 8,195 | 167.72 / 0.1 / 5,158 | 81.82 / 0.1 / 2,502 | 0.27 / 0.1 / 6 |
 | `inputObjectRequiredFields` | 284.15 / 0.3 / 8,195 | 164.52 / 0.2 / 5,158 | 80.35 / 0.2 / 2,502 | 0.35 / 0.1 / 6 |
-| `@reference recorder` | 226.84 / 0.1 / 8,195 | 291.97 / 386.8 / 5,158 | 96.07 / 28.2 / 2,502 | 0.23 / 0.1 / 6 |
+| `@usage recorder` | 226.84 / 0.1 / 8,195 | 291.97 / 386.8 / 5,158 | 96.07 / 28.2 / 2,502 | 0.23 / 0.1 / 6 |
 | `visitSpecifiedRules` | 0.00 / 0.0 / 0 | 0.00 / 0.0 / 0 | 0.00 / 0.0 / 0 | 0.00 / 0.0 / 0 |
 | `@validation infrastructure` | 0.00 / 5.7 / 0 | 0.00 / 33.1 / 0 | 0.00 / 7.3 / 0 | 0.00 / 4.5 / 0 |
 

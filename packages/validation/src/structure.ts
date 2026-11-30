@@ -104,7 +104,7 @@ export const singleRootField: BuiltInValidationRule = context => ({
 export const fieldSelections: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field && context.frame.parentType && !context.frame.field) {
-      reportUnknownField(node.name, context.frame.parentType, context.report);
+      reportUnknownField(node.name, context.frame.parentType, context.report.bind(context));
     }
     return Next;
   },
@@ -115,7 +115,7 @@ export const leafFieldSelections: BuiltInValidationRule = context => ({
     if (node.kind === Kind.Field && context.frame.field) {
       const type = context.schema.types.get(unwrapType(context.frame.field.type));
       if (type && isCompositeType(type) !== (node.selectionSet !== null)) {
-        reportLeafShape(node, isCompositeType(type), context.frame.owner, context.report);
+        reportLeafShape(node, isCompositeType(type), context.frame.owner, context.report.bind(context));
       }
     }
     return Next;
