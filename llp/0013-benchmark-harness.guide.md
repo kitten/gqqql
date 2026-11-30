@@ -8803,3 +8803,11 @@ The standing shim matrix passes all 30 rows, with a lowest paired
 ratio of 1.275× for packed hot hello. The mixed-192 row is an
 additional comparison. The native executor, values, and runner
 runtime bundles are byte-identical in the sharing comparison.
+
+A native stream probe returns three items from one resolver call.
+It passes a variable-bearing literal to a custom scalar argument.
+The scalar literal hook runs once with ordinary completion and
+three times with `@stream(initialCount: 1)`. The initial field
+and each detached item prepare the same field arguments. The
+duplicate occurs at the completion-engine boundary.
+[Stream item entry](../packages/execution/src/engine.ts)
