@@ -37,7 +37,8 @@ for incremental query results.
 
 The handler takes execution options such as `root`, `resolvers`,
 `batchResolvers`, `abstractResolvers`, `subscribeResolvers` and `scalars`.
-The `context(request)` factory runs for each request that reaches execution.
+The `context(request)` factory runs for requests that reach execution or
+need a GraphQL error formatted.
 Supply custom `parseCache` or `validationCache` maps, or pass `false` for
 either. Use `onPhase(phase, durationMs)` for parse, validation, planning,
 execution and serialization timings. For streaming responses the execution
@@ -50,9 +51,9 @@ See [LLP 0016](../../llp/0016-runner.guide.md).
 ## Decoded operations
 
 ```ts
-import { createOperationRunner } from '@gqqql/runner/operation';
+import { createRunner } from '@gqqql/runner';
 
-const run = createOperationRunner({
+const handle = createRunner({
   schema,
   resolvers,
   validationRules: [limitAliases],
@@ -61,15 +62,17 @@ const run = createOperationRunner({
   },
 });
 
-const { phase, result } = await run(parsedBody, { context, signal });
+const { phase, result } = await handle.runOperation(parsedBody, { context, signal });
 ```
 
-See [decoded operations](../../llp/0016-runner.guide.md#decoded-operations).
+`validationRules` and `formatResult` apply to decoded, Fetch, and Node
+requests. See [decoded operations](../../llp/0016-runner.guide.md#decoded-operations).
 
 ## Trusted documents
 
 Pass `trustedDocuments` as a map from host-supplied IDs to GraphQL source to
-enable the allowlist. Send `documentId` instead of `query` on GET or POST.
+enable the allowlist. Send `documentId` instead of `query` on GET, POST,
+or in the decoded operation.
 An opted-in handler rejects query text and unknown IDs. It validates and
 plans the snapshot before serving, including exact UTF-8 digest verification
 for `sha256:` IDs. Create a new handler when replacing the schema or registry.

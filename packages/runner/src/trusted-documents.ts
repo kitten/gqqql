@@ -2,7 +2,7 @@
 import { Kind, type Document } from '@gqqql/ast';
 import { plan } from '@gqqql/execution';
 import type { Schema } from '@gqqql/schema';
-import { validate } from '@gqqql/validation';
+import { validate, type ValidationOptions } from '@gqqql/validation';
 
 const sha256Id = /^sha256:[0-9a-f]{64}$/;
 
@@ -15,6 +15,7 @@ async function verifyDigest(id: string, source: string): Promise<void> {
 export function registerTrustedDocuments(
   sources: ReadonlyMap<string, string>, schema: Schema, incrementalSchema: Schema, incremental: boolean,
   parse: (source: string) => Document,
+  policy?: ValidationOptions,
 ): { documents: ReadonlyMap<string, Document>; ready: Promise<void> | undefined } {
   const documents = new Map<string, Document>();
   const digests: [string, string][] = [];
@@ -38,6 +39,10 @@ export function registerTrustedDocuments(
       if (useIncremental ? !incrementalValidated : !standardValidated) {
         const issues = validate(activeSchema, document);
         if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
+        if (policy) {
+          const issues = validate(activeSchema, document, policy);
+          if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
+        }
         if (useIncremental) incrementalValidated = true;
         else standardValidated = true;
       }

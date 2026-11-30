@@ -82,7 +82,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       const schema = withoutIncrementalDirectives(bound.schema);
       return subscribe(schema === bound.schema ? bound : { ...bound, schema });
     },
-    createRunner<Context>(options: RunnerOptions<Context>) {
+    createRunner<Context>(options: RunnerOptions<Context>): ReturnType<typeof createRunner<Context>> {
       return createRunner({ ...options, schema: bind(options.schema) });
     },
     createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {

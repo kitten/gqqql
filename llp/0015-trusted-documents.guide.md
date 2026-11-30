@@ -19,18 +19,18 @@ mapping host-supplied identifiers to exact GraphQL source. It is off by
 default. An opted-in runner accepts one registered `documentId` and rejects
 query text and unknown IDs. Text remains required for ordinary runners.
 
-The Fetch runner snapshots registrations at construction. Register
+The runner snapshots registrations at construction. Register
 nonempty string IDs mapped to documents with at least one operation. It
-validates each document against the profiles its operations require and
-primes each operation plan. Create a fresh runner with the registrations
+validates each document against the profiles and policy its operations
+require and primes each operation plan. Create a fresh runner with the registrations
 after replacing the schema.
 
 IDs are case sensitive. A `sha256:` identifier must contain the lower-case
-hexadecimal SHA-256 of the exact UTF-8 source. The Fetch runner awaits all
+hexadecimal SHA-256 of the exact UTF-8 source. Fetch, Node, and decoded calls await all
 digest checks before serving any registered operation. A syntax or validation
 failure throws during construction. A failed asynchronous digest check
-prevents the registry from serving and produces a generic HTTP 500 for
-requests that reach the registry. The runner retains the readiness promise
+prevents the registry from serving. HTTP requests that reach the registry
+receive a generic 500 and decoded calls reject. The runner retains the readiness promise
 when there are digest IDs. Correctness determines admission and schema binding.
 
 ## Verification and completion

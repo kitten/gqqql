@@ -17,6 +17,7 @@ const mediaParameter = /\s*;\s*([!#$%&'*+.^_`|~0-9a-z-]+)\s*=\s*(?:"((?:[^"\\]|\
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function acceptsJSON(header: string): boolean {
+  if (header === 'application/json') return true;
   const contentType = header.trim();
   const parameters = contentType.indexOf(';');
   const type = parameters < 0 ? contentType : contentType.slice(0, parameters).trimEnd();

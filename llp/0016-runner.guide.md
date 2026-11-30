@@ -14,7 +14,7 @@
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `parseCache`, `validationCache`, `onPhase`,
-  `trustedDocuments` and execution options. Bind features on the schema
+  `trustedDocuments`, `validationRules`, `formatResult` and execution options. Bind features on the schema
   through LLP 0017.
 
 ## Scope
@@ -27,11 +27,9 @@
   `@gqqql/runner/response`. `httpStatus` returns 422 for a request error
   by default (or 400 if selected), 294 when data and errors are present,
   and 200 otherwise.
-- A parse cache keyed by the effective feature profile and exact source
-  text. Validation and plan caches are keyed on the parsed
-  `Document` object (`WeakMap`) and the schema (LLP 0005, LLP 0009,
-  LLP 0015). Document identity for trusted
-  documents stays with LLP 0015.
+- Decoded, Fetch and Node calls share the runner’s bounded parse cache.
+  Runners without configured validation rules also reuse standard validation
+  results. Trusted-document admission uses the registered document (LLP 0015).
 - Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
@@ -45,31 +43,45 @@
 
 ## Decoded operations
 
-Import `createOperationRunner` from `@gqqql/runner/operation` to run
-already decoded queries and mutations. Pass `{ query, operationName?,
-variables?, extensions? }` and a host argument `{ context, signal? }`.
-The entry accepts null for optional parameters. A non-null `extensions`
-value must be an object and is discarded after decoding. The host owns batching, media negotiation, status and encoding. Enabled
-incremental operations complete inline. Subscription selection returns
-an operation-phase error. Trusted-document admission uses the Fetch entry.
+Call `handle.runOperation(parsedBody, { context, signal })` on the handler
+returned by `createRunner`. Pass decoded `{ query, operationName?, variables?,
+extensions? }`. Optional parameters may be null. A non-null `extensions`
+value must be an object and is discarded. The host supplies context directly
+and owns batching, media negotiation, status, and encoding. An enabled
+incremental operation completes inline. A subscription returns an
+operation-phase error. A trusted runner requires `documentId` in both
+the decoded and HTTP entries (LLP 0015).
 
-Run native validation first, then the optional `validationRules` on an
-otherwise valid document. Snapshot the rule list and keep successful and
-failed validation outcomes local to the configured runner, keyed by
-parsed document. Use the same 256-entry FIFO parse retention as the HTTP
-runner. None of the cached entries depend on context or variables.
+Set `validationRules` at construction. The runner snapshots the list and
+applies it after standard validation succeeds. Decoded, Fetch and Node calls
+use the same policy. The runner evaluates policy on every query-text request,
+and validates using the standard and configured rules on those requests.
+Trusted registration applies policy before the runner serves requests.
 
 Read `OperationResult.phase` as `request`, `parse`, `operation`,
-`validation`, `input` or `execution`. A result without data after native
-execution is classified as `input`. Supply `formatResult(outcome, host)`
-to replace its `GraphQLResult`. The synchronous formatter sees the phase,
-selected operation when known, and original result once per returned
-outcome. An exception in the formatter or an unexpected execution
-exception rejects to the host. Read original causes with
-`responseErrorCause` before replacing an error object (LLP 0003).
+`validation`, `input`, or `execution`. An execute result without data is
+classified as `input`. Supply synchronous `formatResult(outcome, host)`
+at construction to replace the result. It receives the phase, selected
+operation when known, original result, context and signal. Read original
+causes with `responseErrorCause` before replacing an error object
+(LLP 0003). The decoded call rejects if execution or formatting throws
+unexpectedly.
 
-Keep this entry out of the default Fetch, Node and WebSocket bundles.
-The default transports do not import this entry or read its options.
+Fetch and Node use the same formatter before serialization. The HTTP
+context factory also runs for early GraphQL errors when formatting is
+enabled. Formatting starts once the runner has a GraphQL result. Method
+and negotiation rejections use transport handling. HTTP returns a plain
+500 if formatting fails before a response starts.
+
+Format each subscription result and the initial incremental result.
+Deferred patches with data expose their data and errors to the formatter.
+Errors on streamed items and completed work pass as error-only results.
+Incremental placement, item arrays, and completion metadata stay with the
+transport. If formatting replaces the initial result with a request error,
+close pending work and send that error as a single result. A deferred data
+patch with no formatted data sends an empty object. A formatter failure
+during delivery closes the stream.
+Result adaptation runs only when a formatter is configured.
 Tie-breaker: performance.
 
 ## Decisions

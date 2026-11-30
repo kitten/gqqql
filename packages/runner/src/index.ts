@@ -1,12 +1,13 @@
 // @ref LLP 0016#shape
-import type { Document } from '@gqqql/ast';
+import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, plan, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
-import { validate } from '@gqqql/validation';
-import { HTTPRequestError, readParameters } from './request';
+import { validate, type ValidationRule } from '@gqqql/validation';
+import { formatIncremental, type ResultFormatter } from './format';
+import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
   encodeEventStream, encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
   type GraphQLMediaType, type MediaOffer,
@@ -17,9 +18,23 @@ import { attachTransport, type Reply, type RunnerRequest } from './transport';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
+
 export type ValidationCache = WeakMap<Schema, WeakMap<Document, ValidationProfiles>>;
 
 type ValidationProfiles = Partial<Record<'standard' | 'incremental', readonly ErrorRecord[]>>;
+
+type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution';
+
+interface OperationContext<Context> {
+  readonly context: Context;
+  readonly signal?: AbortSignal;
+}
+
+interface OperationResult {
+  readonly phase: OperationPhase;
+  readonly operation?: Operation;
+  readonly result: GraphQLResult;
+}
 
 export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
@@ -28,6 +43,8 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
   readonly parseCache?: Map<string, Document> | false;
   readonly validationCache?: ValidationCache | false;
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
+  readonly validationRules?: readonly ValidationRule[];
+  readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context>) => GraphQLResult;
 }
 
 const modern = 'application/graphql-response+json';
@@ -69,8 +86,10 @@ function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
 }
 
-export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler {
-  const { schema: active, context, onPhase } = options;
+export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
+  readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
+} {
+  const { schema: active, context, onPhase, formatResult, validationRules } = options;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
   const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
@@ -78,9 +97,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const errors = validateSchema(schema);
   if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
 
-  const incrementalSchema = active;
+  const extraRules = validationRules?.length ? { rules: [...validationRules] } : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
-    registerTrustedDocuments(options.trustedDocuments, schema, incrementalSchema, incremental, parseQuery);
+    registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules);
   const configuredParseCache = options.parseCache;
   const parseCache = configuredParseCache ?? new Map<string, Document>();
   const ownParseCache = configuredParseCache === undefined;
@@ -127,6 +146,102 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return issues;
   }
 
+  const checkDocument = onPhase
+    ? (schema: Schema, document: Document, incremental: boolean) =>
+      measured('validate', () => checkRules(schema, document, incremental))
+    : checkRules;
+
+  function checkRules(schema: Schema, document: Document, incremental: boolean) {
+    if (!extraRules) return validateDocument(document, schema, incremental);
+    const issues = validate(schema, document);
+    return issues.length ? issues : validate(schema, document, extraRules);
+  }
+
+  async function formatHTTP<Output>(
+    request: RunnerRequest, fetchRequest: (() => Promise<Request>) | undefined, reply: Reply<Output>,
+    outcome: OperationResult, send: (result: GraphQLResult) => Output,
+  ): Promise<Output> {
+    const { signal } = request;
+    try {
+      const value = context && await context(fetchRequest ? await fetchRequest() : request as Request);
+      return send(formatResult!(outcome, { context: value as Context, signal }));
+    } catch {
+      return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+    }
+  }
+
+  function executionFormatter(operation: Operation, value: Context | undefined, signal: AbortSignal): ResultFormatter {
+    const host = { context: value as Context, signal };
+    return result => formatResult!({ phase: 'execution', operation, result }, host);
+  }
+
+  function registeredDocument(id: string): Document {
+    const document = trusted!.documents.get(id);
+    if (!document) throw new HTTPRequestError(422, 'Unknown documentId.');
+    return document;
+  }
+
+  function executionRequest(
+    schema: Schema, document: Document, parameters: RequestParameters, context: Context | undefined, signal?: AbortSignal,
+  ): ExecutionRequest<Context> {
+    return {
+      schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
+      root: options.root,
+      resolvers: options.resolvers,
+      plainResolvers: options.plainResolvers,
+      batchResolvers: options.batchResolvers,
+      abstractResolvers: options.abstractResolvers,
+      subscribeResolvers: options.subscribeResolvers,
+      fallbackResolver: options.fallbackResolver,
+      fallbackSubscribeResolver: options.fallbackSubscribeResolver,
+      scalars: options.scalars,
+      signal,
+      validate: false,
+    };
+  }
+
+  const executeDecoded = incremental
+    ? (execution: ExecutionRequest<Context>) => executeIncrementally(execution, { inline: true })
+    : execute;
+  async function runOperation(parsedBody: unknown, host: OperationContext<Context>): Promise<OperationResult> {
+    let phase: OperationPhase = 'request';
+    let operation: Operation | undefined;
+    try {
+      const parameters = assertParameters(parsedBody, trusted !== undefined);
+      let document: Document;
+      if (trusted) {
+        if (trusted.ready) await trusted.ready;
+        document = registeredDocument(parameters.documentKey);
+      } else {
+        phase = 'parse';
+        document = readDocument(parameters.documentKey);
+      }
+      phase = 'operation';
+      operation = getOperation(document, parameters.operationName);
+      if (operation.operation === 'subscription') {
+        return { phase, operation, result: errorResult('Subscriptions require a streaming transport.') };
+      }
+      const activeSchema = incremental ? active : schema;
+      phase = 'validation';
+      const issues = trusted ? undefined : checkDocument(activeSchema, document, incremental);
+      if (issues?.length) return { phase, operation, result: { errors: issues.map(formatError) } };
+      phase = 'input';
+      if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
+      const execution = executionRequest(activeSchema, document, parameters, host.context, host.signal);
+      const executeStart = onPhase ? performance.now() : 0;
+      const result = await executeDecoded(execution);
+      onPhase?.('execute', performance.now() - executeStart);
+      return { phase: resultPhase(result), operation, result };
+    } catch (cause) {
+      if ((phase === 'request' && cause instanceof HTTPRequestError) ||
+          (phase === 'parse' && isSyntaxError(cause)) ||
+          ((phase === 'operation' || phase === 'input') && isRequestProblem(cause))) {
+        return { phase, operation, result: { errors: [formatError(cause)] } };
+      }
+      throw cause;
+    }
+  }
+
   async function handle<Output>(
     request: RunnerRequest, reply: Reply<Output>, fetchRequest?: () => Promise<Request>,
   ): Promise<Output> {
@@ -156,20 +271,26 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       });
     }
 
+    let operation: Operation | undefined;
+    let phase: OperationPhase = 'request';
+
     try {
       const parameters = await readParameters(request, trusted !== undefined);
       let document: Document;
       if (trusted) {
         if (trusted.ready) await trusted.ready;
-        const registered = trusted.documents.get(parameters.documentKey);
-        if (!registered) throw new HTTPRequestError(422, 'Unknown documentId.');
-        document = registered;
+        document = registeredDocument(parameters.documentKey);
       } else {
+        phase = 'parse';
         document = readDocument(parameters.documentKey);
       }
-      const operation = getOperation(document, parameters.operationName);
+      phase = 'operation';
+      operation = getOperation(document, parameters.operationName);
       if (operation.operation === 'mutation' && method !== 'POST') {
-        return single(errorResult('A mutation requires POST.'), 405, 'POST');
+        const result = errorResult('A mutation requires POST.');
+        return formatResult
+          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 405, 'POST'))
+          : single(result, 405, 'POST');
       }
       const subscription = operation.operation === 'subscription';
       if (subscription) {
@@ -179,52 +300,69 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         selected = sse;
       }
       const useIncremental = incremental && !subscription;
-      const activeSchema = useIncremental ? incrementalSchema : schema;
-      const issues = trusted ? undefined : measured('validate', () => validateDocument(document, activeSchema, useIncremental));
-      const events = (source: AsyncIterator<GraphQLResult>) => measured('serialise', () =>
-        reply(200, sse + '; charset=utf-8', subscriptionEvents(source), signal));
+      const activeSchema = useIncremental ? active : schema;
+      phase = 'validation';
+      const issues = trusted ? undefined : checkDocument(activeSchema, document, useIncremental);
+      const events = (source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) => measured('serialise', () =>
+        reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format), signal));
       if (issues?.length) {
         const result = { errors: issues.map(formatError) };
+        if (formatResult) {
+          return formatHTTP(request, fetchRequest, reply, { phase, operation, result },
+            subscription ? formatted => events(prepend(formatted)) : single);
+        }
         return subscription ? events(prepend(result)) : single(result);
       }
 
+      phase = 'input';
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
-      const execution: ExecutionRequest<Context> = {
-        schema: activeSchema,
-        document,
-        operationName: parameters.operationName,
-        variables: parameters.variables,
-        context: context && await context(fetchRequest ? await fetchRequest() : request as Request),
-        root: options.root,
-        resolvers: options.resolvers,
-        plainResolvers: options.plainResolvers,
-        batchResolvers: options.batchResolvers,
-        abstractResolvers: options.abstractResolvers,
-        subscribeResolvers: options.subscribeResolvers,
-        fallbackResolver: options.fallbackResolver,
-        fallbackSubscribeResolver: options.fallbackSubscribeResolver,
-        scalars: options.scalars,
-        signal,
-        validate: false,
-      };
+      const value = context && await context(fetchRequest ? await fetchRequest() : request as Request);
+      const execution = executionRequest(activeSchema, document, parameters, value, signal);
+      phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {
         const result = await subscribe(execution);
         onPhase?.('execute', performance.now() - executeStart);
-        return events('next' in result ? result : prepend(result));
+        if (!formatResult) return events('next' in result ? result : prepend(result));
+        if ('next' in result) return events(result, executionFormatter(operation, value, signal));
+        return events(prepend(formatResult({ phase: resultPhase(result), operation, result }, { context: value as Context, signal })));
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;
       const result = useIncremental ? await executeIncrementally(execution, { inline: !stream }) : await execute(execution);
       onPhase?.('execute', performance.now() - executeStart);
-      if (!('next' in result)) return single(result);
+      if (!('next' in result)) {
+        if (formatResult) return single(formatResult({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));
+        if (!onPhase && selected === modern && Object.hasOwn(result, 'data') && !result.errors?.length) {
+          return reply(200, modernContentType, serialize(result), signal);
+        }
+        return single(result);
+      }
       const initial = await result.next();
       if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
         await result.return?.();
         return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
       }
-      const payload = initial.value as InitialIncrementalPayload;
-      const payloads = prepend<IncrementalPayload>(payload, result);
+      let payload = initial.value as InitialIncrementalPayload;
+      let subsequent = result;
+      if (formatResult) {
+        const format = executionFormatter(operation, value, signal);
+        const { pending, hasNext, ...initialResult } = payload;
+        let formatted: GraphQLResult;
+        try {
+          formatted = format(initialResult);
+        } catch (cause) {
+          await result.return?.();
+          throw cause;
+        }
+        if (!Object.hasOwn(formatted, 'data')) {
+          await result.return?.();
+          return single(formatted);
+        }
+        payload = { ...formatted, pending, hasNext };
+        subsequent = formatIncremental(result, format);
+      }
+      const payloads = prepend<IncrementalPayload>(payload, subsequent);
       const chunks = stream === multipart ? encodeMultipart(payloads, boundary) : encodeEventStream(payloads);
       const serialiseStart = onPhase ? performance.now() : 0;
       let first: IteratorResult<Uint8Array<ArrayBuffer>>;
@@ -241,17 +379,42 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       onPhase?.('serialise', performance.now() - serialiseStart);
       return response;
     } catch (cause) {
-      if (cause instanceof HTTPRequestError) return single(errorResult(cause.message), cause.status);
-      if (isSyntaxError(cause)) return single({ errors: [formatError(cause)] }, 400);
-      if (isRequestProblem(cause)) return single({ errors: [formatError(cause)] });
+      if ((phase === 'request' || !formatResult) && cause instanceof HTTPRequestError) {
+        const result = errorResult(cause.message);
+        return formatResult
+          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, cause.status))
+          : single(result, cause.status);
+      }
+      if ((phase === 'parse' || !formatResult) && isSyntaxError(cause)) {
+        const result = { errors: [formatError(cause)] };
+        return formatResult
+          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 400))
+          : single(result, 400);
+      }
+      if ((phase === 'operation' || phase === 'input' || !formatResult) && isRequestProblem(cause)) {
+        const result = { errors: [formatError(cause)] };
+        return formatResult ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, single) : single(result);
+      }
       return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
     }
   }
 
-  return attachTransport(async (request: Request) => {
+  const handler = attachTransport(async (request: Request) => {
     const response = await handle(request, fetchReply);
     if (request.method !== 'HEAD') return response;
     await response.body?.cancel();
     return new Response(null, { status: response.status, headers: response.headers });
   }, handle);
+  return Object.assign(handler, {
+    runOperation: formatResult
+      ? async (parsedBody: unknown, host: OperationContext<Context>) => {
+        const outcome = await runOperation(parsedBody, host);
+        return { ...outcome, result: formatResult(outcome, host) };
+      }
+      : runOperation,
+  });
+}
+
+function resultPhase(result: GraphQLResult): 'input' | 'execution' {
+  return Object.hasOwn(result, 'data') ? 'execution' : 'input';
 }

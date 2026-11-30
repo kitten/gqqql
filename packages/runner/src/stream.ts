@@ -1,5 +1,6 @@
 // @ref LLP 0016#scope
 import type { GraphQLResult } from '@gqqql/execution';
+import type { ResultFormatter } from './format';
 import { serialize } from './response';
 
 type Chunk = Uint8Array<ArrayBuffer>;
@@ -76,7 +77,7 @@ export function prepend<T>(initial: T, source?: AsyncIterator<T>): AsyncIterable
   };
 }
 
-export function subscriptionEvents(source: AsyncIterator<GraphQLResult>): AsyncIterableIterator<Chunk> {
+export function subscriptionEvents(source: AsyncIterator<GraphQLResult>, format?: ResultFormatter): AsyncIterableIterator<Chunk> {
   let closed = false;
   let complete = false;
   return {
@@ -94,14 +95,15 @@ export function subscriptionEvents(source: AsyncIterator<GraphQLResult>): AsyncI
       } catch {
         if (closed) return done;
         complete = true;
-        return { done: false, value: nextEvent({ errors: [{ message: 'The subscription source failed.' }] }) };
+        const failure = { errors: [{ message: 'The subscription source failed.' }] };
+        return { done: false, value: nextEvent(format ? format(failure) : failure) };
       }
       if (closed) return done;
       if (result.done) {
         closed = true;
         return { done: false, value: encoder.encode('event: complete\ndata:\n\n') };
       }
-      return { done: false, value: nextEvent(result.value) };
+      return { done: false, value: nextEvent(format ? format(result.value) : result.value) };
     },
     async return() {
       if (!closed) {

@@ -184,8 +184,9 @@ The package manifests define supported imports. The
 [runtime facade](../packages/runtime/src/index.ts) binds a feature profile
 to parsing, schema construction, validation, execution and the runner.
 Applications embedding individual phases can use their package exports.
-Hosts can use the runner's Fetch handler, Node adapter, decoded operation
-entry, WebSocket adapter or response encoders (LLP 0016).
+Hosts can call the runner as a Fetch handler, pass it to the Node adapter,
+or call its `runOperation` method. The runner also exports a WebSocket
+adapter and response encoders (LLP 0016).
 The shim's package export map defines its compatibility paths (LLP 0011).
 
 ## AST shape
