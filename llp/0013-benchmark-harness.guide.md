@@ -7183,14 +7183,106 @@ keys. Seeding with undefined initially kept fast properties, but
 the tested overwrite sequence turned that record into a dictionary.
 Typed placeholders retained fast properties. Copying the entries
 with `Object.assign` into a fresh null-prototype constructed
-record produced the same fast map as ordinary writes. It still
-performed all three inserts before the three value overwrites.
+record produced the same fast map as ordinary writes. Using that
+copy as a shell would still require three inserts and three overwrites
+per record.
 Spreading the seed used `Object.prototype`; inheriting from
 it published no own entries. Reject those alternatives on shape.
 No evidence warrants another timed pre-seed trial. The earlier
 [schema-prepared layout trial](#static-scalar-writes-and-projected-records)
 lost 35.9–42.5% even with matching schema order. Keep the shared
 constructor and one ordered insertion per response field.
+
+#### Intern response names in the existing projection program
+
+At `e9775e4`, recover the response name from one temporary computed
+own key when compiling an existing projection instruction. Retain
+the same spelling for aliases, including `__proto__`. This changes
+the key value already stored in the program and adds no new cache,
+request-time hooks, or work in breadth field-plan construction.
+Both bundles passed 77 focused execution tests and the response
+shape preflight.
+
+Use Node 22.23.5 on Apple M3 Ultra. Run fresh workers in both orders
+with five 650 ms laps and 1.3 s warmup for the focused wide replay.
+The mixed workers rotate aliases, distinct key order, named and
+inline fragments, and both variable-directive outcomes. The clean
+timing arm repeats the original query after the same parity preflight.
+Fresh workers parse and validate unique documents. Responses have
+identical bytes, own alias descriptors and null prototypes.
+
+| Replay | Baseline ops/s | Interned ops/s | Pairs |
+| --- | ---: | ---: | ---: |
+| clean hot | 21,901 (21,290–22,315) | 22,241 (21,755–22,432) | +1.5%, +1.6% |
+| clean fresh | 17,398 (16,772–17,780) | 17,685 (15,930–17,868) | −0.3%, +1.9% |
+| mixed hot | 20,798 (20,165–21,088) | 21,004 (20,397–21,314) | −0.3%, +2.0% |
+| mixed fresh | 15,996 (15,745–16,224) | 16,231 (15,748–16,320) | +1.9%, +0.3% |
+
+The candidate's V8 `--log-ic` trace in an original-only worker
+keeps the composite, Boolean, ID and Int sites in state `1` while
+the String site reaches `N` on `name` and `team`. The baseline
+reaches `N` at all five sites. In the mixed run
+the composite and Boolean stores reach `P`, and ID, Int and
+String reach `N`. Interpret the mixed run separately from the
+original-only trace. The alias and order controls exercise the
+same runtime rules as any other input.
+
+Run the 78-fixture sweep on both hot and fresh documents with
+three 120 ms laps and 240 ms warmup, in fresh processes and
+both orders. All 624 result samples match by fixture. Retest the
+seven flagged rows with five 375 ms laps. Six clear that repeat.
+Throughput below is ops/s, with observed range and paired deltas.
+
+| Fixture | Baseline | Interned | Pairs |
+| --- | ---: | ---: | ---: |
+| hot flat 50,000 default properties | 385.9 (369.2–407.7) | 477.2 (440.4–482.3) | +23.7%, +20.6% |
+| hot wide | 24,961.4 (22,873.2–25,620.0) | 28,081.8 (26,671.5–29,056.9) | +10.8%, +13.7% |
+| hot wide with variables | 24,901.4 (24,543.5–25,335.4) | 26,816.0 (25,325.7–28,461.0) | +14.7%, +1.3% |
+| fresh 8,192 fields | 172.4 (170.5–191.1) | 174.3 (164.5–193.5) | +8.4%, −7.6% |
+| fresh flat 50,000 default properties | 379.5 (361.6–383.2) | 456.1 (436.0–466.7) | +22.1%, +19.1% |
+| fresh wide | 18,915.7 (18,540.2–19,504.6) | 20,185.8 (19,553.3–20,730.2) | +6.4%, +7.1% |
+| fresh wide with variables | 16,796.5 (16,415.2–17,749.4) | 17,755.2 (17,292.8–18,412.6) | +6.0%, +7.3% |
+
+Fresh flat 50,000 rich callbacks initially lost 3.0% and 9.7%,
+then 2.9% and 6.0% in the first repeat. Its first selected field
+has a registered resolver, so the projector rejects it before
+compiling an instruction. Six further alternating pairs with
+five 850 ms laps and 1.7 s warmup gave +0.7%, +1.5%, +1.1%,
+−0.9%, +4.6% and −2.8%. Pooled rates were 149.2 (128.1–152.8)
+and 150.3 (143.9–156.6) ops/s. The two-order loss did not repeat.
+
+The standing 30-row shim gate against stock GraphQL.js 17.1 passed
+in both orders. Packed hot hello set the floor, 59,032
+(58,224–59,840) vs 43,392 (43,072–43,712) req/s, or 1.360×
+pooled and 1.389× and 1.332× in the two orders. The separate
+matched 22-row packed benchmark used two seconds of warmup and
+two seconds of measurement and verified response hashes.
+
+| Packed fixture | Baseline → trial req/s (pooled) | Throughput pairs | Baseline → trial p99 (ms), ranges | p99 pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Hot shim wide | 8,680 → 9,074 | +3.7%, +5.4% | 14.37 (14.32–14.42) → 13.97 (13.95–13.99) | −3.3%, −2.3% |
+| Hot native wide | 8,508 → 8,944 | +5.8%, +4.5% | 14.78 (14.70–14.85) → 14.08 (13.88–14.27) | −5.6%, −3.9% |
+| Cold native wide | 7,448 → 7,729 | +3.4%, +4.1% | 16.72 (16.69–16.75) → 16.20 (16.19–16.21) | −3.2%, −3.0% |
+| Hot shim flat 50,000 defaults | 166.2 → 178.8 | +7.2%, +7.8% | 49.36 (49.31–49.41) → 46.58 (46.21–46.94) | −6.3%, −5.0% |
+| Cold shim flat 50,000 defaults | 161.8 → 173.2 | +6.8%, +7.4% | 50.45 (50.40–50.50) → 47.44 (47.20–47.68) | −6.3%, −5.6% |
+
+Repeat flagged packed rows with three seconds of warmup and nine
+seconds of load. The hot shim tree p99 was 20.44 ms (20.27–20.61)
+against 20.83 ms (20.46–21.20), or +2.9% and +0.9% paired.
+Hot native nested defer was within 2.1% in both throughput pairs
+and within 1.1% in the p99 pairs. Cold shim variables p99 moved
++11.2% and −3.7% in opposite orders. Two further mirrored repeats
+used 12 seconds of load. Their p99 changes were −2.6%, +5.5%,
++0.5% and −0.5%. In the last pair of workers it measured
+27.68 ms (27.57–27.79) vs 27.67 ms (27.42–27.92).
+
+Hot shim variables initially had one high-tail pair after a
+low baseline (7.90 → 14.22 ms), and the reverse order was flat.
+Two additional 12-second mirrored repeats gained 3.7–4.9%
+in throughput in every pair. Their p99 changes were −1.7%,
+−6.8%, −4.9% and −43.0%. The initial direction did not repeat.
+Keep the projected instruction interning. It clears the full
+gate and preserves the result shape without a new cache.
 
 ### Pure inspection and dispatch cleanup
 

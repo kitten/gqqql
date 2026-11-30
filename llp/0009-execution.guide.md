@@ -2616,6 +2616,15 @@ the rich callback path.
 
 ### Projected response records
 
+When compiling each projection instruction, read its response
+name back from a temporary computed own property. On V8 this
+provides an interned spelling for the same response name. Keep
+the existing key slot and preserve alias spelling, including
+`__proto__`. The projected stores still write in selection order.
+[The paired gate](0013-benchmark-harness.guide.md#intern-response-names-in-the-existing-projection-program)
+covers native hot and fresh documents, mixed aliases and field
+order, shim, and packed tails.
+
 Allocate each projected output record from one shared empty derived
 constructor. Clear its prototype before writing selected response keys.
 The projector still writes own enumerable keys in response order,

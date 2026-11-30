@@ -30,7 +30,8 @@ function fieldsFor(
     coordinates.add(field.coordinate);
     const output = compile(plan, field, field.definition.type, coordinates);
     if (!output) return;
-    program.push({ name: field.name, key: field.responseKey, output });
+    const [key] = Object.keys({ [field.responseKey]: 0 });
+    program.push({ name: field.name, key, output });
   }
   return program;
 }
