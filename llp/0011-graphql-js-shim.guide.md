@@ -334,9 +334,9 @@ records the retainers, V8 feedback and paired runs.
 
 Compile the set of routing coordinates once per schema and native document.
 For a single operation with concrete, unambiguous selections, also compile
-a response-key tree with the parent typename at each field. Aliases select
-the edge by response key and numeric list indices keep their own typeless
-path nodes. Build a request-local linked path when a callback needs a
+a response-key tree with one parent typename per concrete selection scope.
+Each response key selects a child scope or a terminal entry. Numeric list
+indices keep their own typeless path nodes. Build a request-local linked path when a callback needs a
 resolver-info object. An incremental operation can use the same recipe
 across field directives and inline fragments on the current concrete type.
 Cache that recipe separately for immutable documents. Keep the path
@@ -1420,3 +1420,182 @@ Keep the configured exit check. The wide allocation reduction
 holds without a reproducible latency or throughput loss across
 the repeat controls. Keep routing and resolver binding separate
 from this change.
+
+### Fresh routing at `cefc043`
+
+Separate response keys from schema coordinates. The wide document
+has 8,192 distinct aliases of `Query.value`. The duplicate-key
+guard needs each of those keys, even though each key in that scope
+has the same parent typename and a terminal recipe. Within a
+scope, an identical key instead selects the conservative merge
+route. An identical alias in another scope has its own entry.
+
+The baseline builds 8,192 leaf recipe objects and forms the same
+coordinate 8,192 times. It checks the native field map and unwraps
+and resolves the native return type for each one. It builds one
+schema field route and one binding. The document's one-element
+route array is a minor part of the cost. Validation already visits
+the selected fields, but its cursor is local to validation.
+Execution can receive unvalidated or edited inputs and has its own
+feature and hook binding boundary. Use the immutable schema field
+metadata during routing.
+
+#### Scope-level path recipes and schema field routes
+
+In the trial, keep one parent typename per concrete scope. Its
+response-key map stores a child scope or a terminal sentinel.
+Keep the duplicate check before adding a key. List indices still
+form typeless path nodes, and the request-local path is materialized
+when a resolver reads it. Key schema routing by parent type and
+field name. Resolve the native return type and form the coordinate
+when a schema field is first routed. Use a set to select route
+identities in document order, then bind existing hooks as before.
+Keep the existing weak document lookup and cache lifetime.
+Schema route storage only grows with fields referenced in that schema.
+
+Measure document routing separately from resolver binding in
+`cold-pipeline.mjs`. Use Node 22.23.5 on Apple M3 Ultra. Use
+ordinary optimization for timing and separate no-inlining heap
+sampling for allocation attribution. Times below are medians of
+three 500 ms laps after a one-second warmup.
+
+| Fresh shim fixture | Route µs, base → trial | Route KiB, base → trial |
+| --- | ---: | ---: |
+| 8,192 fields | 822.45 → 623.24 | 1,268.04 → 472.81 |
+| Fan-out 1,024 | 22.72 → 21.14 | 26.73 → 28.31 |
+| 10-row tree | 0.53 → 0.41 | 1.17 → 0.96 |
+
+On 8,192 fields, the concrete path attribution moves from 808.5
+to 472.4 KiB. The 458.4 KiB attributed to the coordinate helper
+disappears. The response-key map accounts for nearly all of the
+remaining routing allocation. Binding remains below 1 µs.
+The conservative fan-out scan keeps its stacks and selected-name
+set, with only a few coordinates to look up.
+
+Compare uninstrumented fresh pipeline latency in two mirrored
+orders, with an 860 ms warmup and three 430 ms laps per arm.
+Include the exact specified list and the copies consumers pass.
+All result hashes and all 3,370 serialized validation vectors
+match the baseline.
+
+| Fixture | Rules | Base µs (range) | Trial µs (range) | Paired latency |
+| --- | --- | ---: | ---: | ---: |
+| 8,192 fields | default | 8,232.82 (8,153.69–8,308.75) | 7,852.78 (7,725.77–7,986.91) | −4.8%, −4.5% |
+| 8,192 fields | copy | 9,317.17 (9,280.18–9,795.82) | 9,011.50 (8,858.02–9,167.86) | −4.5%, −2.5% |
+| Fan-out 1,024 | default | 5,009.35 (4,889.32–5,152.44) | 5,064.86 (5,016.29–5,195.76) | +2.0%, +0.3% |
+| Fan-out 1,024 | copy | 5,792.45 (5,786.84–6,108.91) | 5,752.02 (5,698.48–5,942.51) | +0.7%, −1.4% |
+| 10-row tree | copy | 14.68 (14.46–14.87) | 14.76 (14.46–15.18) | +2.0%, −1.0% |
+| hello | copy | 12.96 (12.73–13.05) | 13.21 (12.72–13.64) | +3.6%, −0.3% |
+| Wide with variables | copy | 101.21 (100.58–106.19) | 101.06 (99.96–103.71) | −2.1%, +1.2% |
+
+Screen the three packed cold controls at 64 connections in two
+mirrored pairs, with three seconds of warmup and nine measured
+seconds per arm. Swap only the shim build in one installation.
+
+| Fresh packed shim fixture | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hello | 26,955 (26,815–27,094) | 27,218 (27,061–27,375) | 5,295 (5,163–5,427) | 5,333 (5,255–5,411) | +4.8%, −3.2% |
+| Wide | 7,422 (7,416–7,429) | 7,478 (7,446–7,510) | 17,143 (17,119–17,167) | 16,975 (16,895–17,055) | −1.6%, −0.4% |
+| Wide with variables | 6,422 (6,405–6,440) | 6,448 (6,419–6,476) | 27,647 (27,599–27,695) | 28,887 (27,583–30,191) | +9.0%, −0.1% |
+
+Compare all 78 native fixtures hot and fresh using the same native
+artifacts. All 624 workers match their response hashes. Repeat
+the six flagged rows at five 375 ms laps per process.
+
+| Native repeat | Base ops/s (range) | Trial ops/s (range) | Paired throughput |
+| --- | ---: | ---: | ---: |
+| Hot tree 6×100 | 21,205.6 (20,285.6–21,578.9) | 21,045.8 (20,615.4–21,369.2) | −0.5%, −0.7% |
+| Hot catalog 72×48 | 1,598.6 (1,370.4–1,857.0) | 1,462.6 (1,452.5–1,477.0) | −20.3%, +0.5% |
+| Hot tree 24×512 | 1,047.8 (974.5–1,057.6) | 1,046.6 (1,038.3–1,049.2) | −0.2%, −0.0% |
+| Fresh introspection | 31,938.9 (27,730.0–32,362.0) | 31,954.5 (31,293.1–32,759.8) | −0.3%, +0.2% |
+| Fresh flat one default row | 143,967.6 (136,996.6–149,141.1) | 125,843.8 (76,314.3–149,522.3) | −26.6%, +4.0% |
+| Fresh batch flat 50,000 | 84.7 (83.2–87.2) | 85.7 (81.1–87.8) | +0.4%, +0.0% |
+
+The large single-order swings in the native hot catalog and
+fresh one-row controls reverse in the other order. Their ranges
+overlap with the same native packages in both arms.
+
+The combined trial clears all 30 shim parity rows in both orders.
+Packed hot `hello` sets the floor at 1.347×. The packed comparison
+checks throughput and p99 across 22 baseline/trial rows at two
+seconds each of warmup and measurement. Retest four flagged rows
+at three seconds of warmup and nine seconds of measurement.
+
+| Nine-second repeat | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired throughput | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native hot 50,000 callbacks | 110.9 (110.7–111.1) | 111.3 (110.8–111.9) | 75,615 (74,559–76,671) | 74,911 (73,919–75,903) | −0.3%, +1.1% | +1.8%, −3.6% |
+| Shim fresh 50,000 defaults | 176.5 (170.0–183.0) | 181.1 (180.8–181.3) | 45,919 (45,503–46,335) | 46,335 (46,303–46,367) | −0.9%, +6.3% | +1.8%, +0.1% |
+| Shim fresh deep tree | 354.4 (352.8–356.0) | 352.8 (351.6–354.0) | 22,239 (22,111–22,367) | 24,287 (22,767–25,807) | +0.3%, −1.2% | +1.8%, +16.7% |
+| Native fresh 50,000 callbacks | 103.6 (96.6–110.6) | 98.5 (97.9–99.1) | 81,471 (73,983–88,959) | 87,007 (86,207–87,807) | −10.3%, +1.4% | +18.7%, −3.1% |
+
+Reject the combined change on packed cold tails. At five seconds
+of warmup and twelve seconds of measurement per process, the deep
+tree repeats the p99 loss despite holding throughput. Cold `hello`
+also loses at that longer window.
+
+| Twelve-second repeat | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shim fresh deep tree | 344.0 (343.8–344.2) | 343.2 (342.0–344.3) | 23,623 (23,215–24,031) | 26,975 (26,719–27,231) | +17.3%, +11.2% |
+| Shim fresh hello | 27,557 (27,545–27,569) | 27,437 (26,781–28,093) | 5,165 (5,163–5,167) | 5,849 (5,779–5,919) | +11.8%, +14.6% |
+
+#### Measure each change separately
+
+Compare a coordinate-only build with the existing path recipe and
+a recipe-only build with the existing coordinate lookup. Keep the
+same packed installation and measure both orders after five seconds
+of warmup and for twelve seconds per process.
+
+| Trial and packed fixture | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Coordinates only, fresh hello | 27,213 (27,099–27,327) | 27,414 (27,409–27,419) | 5,133 (5,067–5,199) | 5,325 (5,315–5,335) | +2.6%, +4.9% |
+| Coordinates only, fresh deep tree | 344.0 (343.9–344.2) | 332.9 (318.8–346.9) | 25,271 (24,031–26,511) | 26,735 (25,839–27,631) | +7.5%, +4.2% |
+| Recipes only, fresh hello | 27,253 (27,153–27,353) | 27,127 (27,020–27,235) | 5,123 (5,119–5,127) | 5,149 (5,123–5,175) | +0.9%, +0.1% |
+| Recipes only, fresh deep tree | 342.9 (340.8–344.9) | 342.8 (342.4–343.2) | 25,711 (24,591–26,831) | 26,431 (26,367–26,495) | −1.7%, +7.7% |
+
+On the copied-rule 8,192-field pipeline, use three 550 ms laps
+after 1.1 seconds of warmup. Coordinates alone move 9,467 to
+9,191 µs (paired −1.5%, −4.0%). Routing measures 656 µs and
+802 sampled KiB in the phase probe. Reject that change on both
+packed cold tails.
+
+Recipes alone move the pipeline from 9,583 µs (9,431–10,173)
+to 9,450 µs (9,382–9,703), with paired −0.6% and −5.0%.
+The routing phase measures 811 µs and 912 sampled KiB against
+the baseline 822 µs and 1,268 KiB in the attribution run.
+Measure the recipe-only change through the full performance gate.
+
+On the recipe-only build, rerun the 78 native fixtures hot
+and fresh. All 624 response hashes agree. Nine of ten flagged
+rows hold on the first longer repeat. For fresh flat 10,000,
+that repeat is −3.6% and −3.1%. Compare with an identical-build
+control at seven 530 ms laps and 1.06 seconds of warmup.
+
+| Native fresh flat 10,000 | Base ops/s (range) | Comparison ops/s (range) | Paired throughput |
+| --- | ---: | ---: | ---: |
+| Recipe trial | 1,353.9 (1,329.7–1,363.7) | 1,336.9 (1,306.3–1,350.2) | −2.1%, −0.5% |
+| Baseline twice | 1,344.7 (1,332.3–1,366.3) | 1,341.2 (1,320.3–1,377.1) | +1.9%, −1.2% |
+
+The native binaries stay the same. The longer repeats overlap,
+and the smaller loss does not reproduce in both orders.
+
+Check all 30 shim rows in both orders. The recipe-only floor is
+1.357× on packed hot `hello`, with 59,600–59,688 req/s against
+43,760–43,976 stock and shim p99 of 2,089–2,093 µs. The separate
+22-row packed baseline comparison uses two seconds of warmup and
+two measured seconds per arm. In the two-second comparison,
+cold `hello` p99 is 5,395 → 5,341 µs, or −1.2% and −0.8% in the two orders.
+Use the twelve-second pairs above for the primary cold control.
+
+Repeat three flags at three seconds of warmup and nine measured
+seconds in both orders.
+
+| Recipe-only repeat | Base req/s (range) | Trial req/s (range) | Base p99 µs (range) | Trial p99 µs (range) | Paired throughput | Paired p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native hot 50,000 callbacks | 111.0 (110.7–111.3) | 109.1 (107.8–110.3) | 74,015 (73,791–74,239) | 75,359 (74,495–76,223) | −0.3%, −3.2% | +3.3%, +0.3% |
+| Shim fresh wide | 7,434 (7,403–7,464) | 7,442 (7,418–7,465) | 17,079 (17,039–17,119) | 17,063 (16,943–17,183) | +0.2%, +0.0% | +0.4%, −0.6% |
+| Shim fresh wide with variables | 6,422 (6,383–6,461) | 6,431 (6,430–6,432) | 28,183 (27,311–29,055) | 27,375 (26,975–27,775) | +0.7%, −0.4% | −4.4%, −1.2% |
+
+Keep scope-level path recipes. Performance decides on the
+28% sampled routing allocation reduction without a reproduced
+throughput or tail loss. Preserve the existing schema coordinate
+lookup and binding.

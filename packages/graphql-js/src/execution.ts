@@ -203,11 +203,11 @@ interface FieldRouting {
 
 interface PathRecipe {
   readonly typename: string;
-  readonly children?: ReadonlyMap<string, PathRecipe>;
+  readonly children: Map<string, PathRecipe | null>;
 }
 
 interface OperationRouting {
-  readonly paths?: ReadonlyMap<string, PathRecipe>;
+  readonly paths?: PathRecipe;
   readonly fields: readonly FieldRouting[];
   readonly scalarRoot?: ScalarRoot;
   bindings?: ResolverBindings;
@@ -297,8 +297,8 @@ function operationRouting(
   }
 
   function concretePaths(
-    parent: NativeObject, set: SelectionSet, paths = new Map<string, PathRecipe>(),
-  ): ReadonlyMap<string, PathRecipe> | undefined {
+    parent: NativeObject, set: SelectionSet, paths: PathRecipe = { typename: parent.name, children: new Map() },
+  ): PathRecipe | undefined {
     for (const node of set.selections) {
       if (staged && node.kind === Kind.InlineFragment) {
         if ((node.typeCondition !== null && node.typeCondition !== parent.name) ||
@@ -308,12 +308,12 @@ function operationRouting(
       if (node.kind !== Kind.Field || (!staged && node.directives.length !== 0)) return;
       const definition = parent.fieldMap.get(node.name);
       const key = node.alias ?? node.name;
-      if (!definition || paths.has(key)) return;
+      if (!definition || paths.children.has(key)) return;
       const type = native.types.get(unwrapType(definition.type));
       if (!type || type.kind === Kind.InterfaceType || type.kind === Kind.UnionType) return;
       const children = node.selectionSet && type.kind === Kind.ObjectType ? concretePaths(type, node.selectionSet) : undefined;
       if (node.selectionSet && !children) return;
-      paths.set(key, { typename: parent.name, children });
+      paths.children.set(key, children ?? null);
       add(parent, node.name);
     }
     return paths;
@@ -529,12 +529,13 @@ class ExecutionAdapter {
     for (let index = 0; index <= end; index++) {
       const key = keys[index];
       const isField = typeof key === 'string';
-      const step = isField ? recipe?.get(key) : undefined;
-      if (isField) recipe = step?.children;
+      const step: PathRecipe | null | undefined = isField ? recipe?.children.get(key) : undefined;
+      const recipeType = step === undefined ? undefined : recipe?.typename;
+      if (isField) recipe = step ?? undefined;
       let entry = entries.get(key);
       if (!entry) {
         const typename = isField
-          ? step?.typename ?? (index === last ? parent.name : index === 0 ? this.schema.getQueryType()?.name : undefined)
+          ? recipeType ?? (index === last ? parent.name : index === 0 ? this.schema.getQueryType()?.name : undefined)
           : undefined;
         entry = { path: { prev, key, typename }, children: undefined };
         entries.set(key, entry);

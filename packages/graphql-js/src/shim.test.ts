@@ -1174,3 +1174,38 @@ test('keeps extensions mutable and local to a GraphQLError', () => {
   expect(first.toJSON().extensions).toEqual({ code: 'BAD_REQUEST' });
   expect(second.toJSON().extensions).toBeUndefined();
 });
+
+test('keeps aliased resolver paths within their concrete parent scopes', () => {
+  const schema = buildSchema(`
+    type Query { left: Left! right: Right! }
+    type Left { items: [First!]! }
+    type Right { items: [Second!]! }
+    type First { value: String! }
+    type Second { value: String! }
+  `);
+  const retained = new Map<string, GraphQLResolveInfo>();
+  for (const name of ['First', 'Second']) {
+    (schema.getType(name) as GraphQLObjectType).getFields().value.resolve = (_, _args, _context, info) => {
+      retained.set(responsePathAsArray(info.path).join('.'), info);
+      return name;
+    };
+  }
+  const document = parse('{ left { list: items { label: value extra: value } } right { list: items { label: value extra: value } } }');
+  const rootValue = { left: { items: [{}] }, right: { items: [{}] } };
+  expect(executeSync({ schema, document, rootValue })).toEqual({ data: {
+    left: { list: [{ label: 'First', extra: 'First' }] },
+    right: { list: [{ label: 'Second', extra: 'Second' }] },
+  } });
+  expect(retained.size).toBe(4);
+  for (const [side, owner, item] of [['left', 'Left', 'First'], ['right', 'Right', 'Second']]) {
+    for (const key of ['label', 'extra']) {
+      expect(retained.get([side, 'list', 0, key].join('.'))?.path).toEqual({
+        key, typename: item, prev: {
+          key: 0, typename: undefined, prev: {
+            key: 'list', typename: owner, prev: { key: side, typename: 'Query', prev: undefined },
+          },
+        },
+      });
+    }
+  }
+});
