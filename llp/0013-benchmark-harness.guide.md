@@ -6910,6 +6910,157 @@ Keep the exact-header shortcut in the shared runner error response.
 It saves a second media negotiation for that header. Other request
 paths keep the current handling.
 
+### Wide store and prototype attribution at 554a84c
+
+Attribute the cost to the executing tier before changing allocation.
+Run the matched direct scoreboard with Node 22.23.5 on Apple M3 Ultra.
+Each fixture runs in a fresh process, checks authored response bytes,
+warms for 650 ms, then runs a 1.4 s lap. Use V8 `--prof` at the
+requested 150 µs interval and decode the JavaScript frame locations
+with `--prof-process --preprocess`. Read the final 1.4 s of ticks to
+include asynchronous continuation frames. The windows have 6,082–6,121
+classified ticks. In a separate untimed pass, count explicit calls
+with their immediate JavaScript frame for one verified response.
+
+#### Prototype setup
+
+| Fixture | Explicit calls per response | Main prototype stack as share of ticks | All megamorphic keyed-store stacks |
+| --- | --- | --- | ---: |
+| Native hot wide | 600 project, 1 arguments | Project 31.25% | 22.55% |
+| Native hot wide with variables | 600 project, 1 arguments | Project 31.09%, arguments 0.21% | 20.58% |
+| Shim hot wide | 600 project, 1 arguments | Project 29.69% | 21.51% |
+| Shim hot wide with variables | 600 project, 1 arguments | Project 29.71%, arguments 0.03% | 21.73% |
+| Native hot flat 50,000 defaults | 50,000 project | Project 37.84% | 17.40% |
+| Native hot flat 50,000 callbacks | 50,000 breadth list items | Breadth list 19.62% | 9.63% |
+| Shim hot flat 50,000 callbacks | 50,000 breadth list items | Breadth list 13.26% | 6.59% |
+| Native hot tree 24×512 | 512 breadth list items, 11,776 breadth objects | Breadth list 0.93%, object 24.34% | 18.07% |
+| Native fresh catalog 144×96 | 13,824 breadth list items, 144 breadth objects, 144 arguments | Breadth list 8.06%, arguments 0.07% | 10.26% |
+| Native fresh mixed-192 | 192 arguments | Arguments 0.41% | 1.45% |
+| Native hot nested defer | 1 breadth object | Node abort/DOMException 1.15%, breadth object 0.34% | 0.62% |
+| Shim hot nested defer | 1 breadth object | Node abort/DOMException 0.82%, breadth object 0.15% | 0.33% |
+
+The explicit rows name the call in
+[project](../packages/execution/src/depth.ts), the two allocations in
+[completeObjectArray and completeObject](../packages/execution/src/engine.ts),
+and the call in [argument materialisation](../packages/values/src/input.ts).
+The Node abort frames use an intrinsic captured by Node and appear
+in the sampling trace. A few samples resolve to an adjacent call
+instruction instead of the allocation line. The exact counts establish
+the wide attribution: 100 User records plus 500 Friend records, both
+through the same projector call. Resolver views, shim error construction
+and info contribute no attributed prototype setup on wide. The shared
+constructor gives the instances the same starting map. The builtin
+still has to change each fresh instance's immediate prototype.
+
+Spec §§3.6, 6.3.3, 7.1.5 and 7.2.2 describe response names and order,
+using the [section index](../docs/support/spec-sections.md).
+The spec's ordered result map has no JavaScript prototype requirement.
+The repository asserts both root and projected list-item null
+prototypes via [the result-shape tests](../packages/execution/src/execution.test.ts#L682).
+The same test checks the own enumerable `__proto__` alias. An ordinary
+result would also expose inherited names such as `constructor` and
+`toString`. Preserve the immediate null prototype even when an
+alternative gives identical JSON.
+
+Probe allocations before and after adding six ordered keys including
+`__proto__`. Record `%HasFastProperties` and use `%HaveSameMap` to
+compare completed siblings. Use V8 intrinsics only in bench probes.
+
+| Allocation | Immediate null prototype | Fast properties empty / filled | Own `__proto__` by assignment |
+| --- | --- | --- | --- |
+| Shared derived constructor, set null | Yes | Yes / yes | Yes |
+| Allocate with `Object.create(null)` | Yes | No / no | Yes |
+| Literal `{ __proto__: null }` | Yes | No / no | Yes |
+| Shared constructor, `Reflect.setPrototypeOf` | Yes | Yes / yes | Yes |
+| `Object.create` of a frozen shared null-prototype base | No | Yes / yes | Yes |
+| Constructor with `.prototype = null` | No | Yes / yes | No |
+| Ordinary object literal | No | Yes / yes | No |
+
+Each successful allocator gave equal maps for its last two filled
+siblings. Equal maps alone cannot distinguish dictionary storage.
+A bare `class extends null` throws when its implicit constructor
+calls the absent super constructor. Returning an explicit object
+from its constructor delegates allocation to one of the rows above.
+A class whose prototype object inherits from null still exposes that
+prototype object. Keep these shape-changing alternatives out of
+execution. On this V8 build, removing the transition via direct
+null allocation trades fast properties for a name dictionary, even
+though both results satisfy the JavaScript contract.
+
+#### Keyed output stores and write families
+
+Trace the seven assignments in [the projector's store](../packages/execution/src/depth.ts)
+with Node's `--log-ic`. Run original-only and mixed workers. In a
+separate untimed pass print the receiver map before each assignment.
+Count distinct maps across each key sequence in one isolate. The IC
+log alone stops reporting new maps after a transition to `N`; use
+the receiver probe for the counts rather than inferring them from
+the transition log.
+
+For the mixed run rotate the original, aliased, reordered, named
+fragment, inline fragment and both variable-directive outcomes.
+Check authored response bytes. Add a two-type abstract list as a
+fallback control. Fragments, directives and the abstract return
+type run on breadth and produce no projector-store observations.
+The three direct concrete layouts account for the combined wide
+map counts. Probe nullable and enum output on a separate fixture,
+since wide does not exercise those two statements.
+
+Force V8 string internalization in a separate diagnostic bundle,
+one identical spelling per call, via `%InternalizeString`. The
+diagnostic changes the name representation and preserves aliases
+and property order. It is not a runtime candidate. In the table
+`1` is monomorphic, `P` polymorphic and `N` megamorphic.
+
+| Store | Natural IC on original / mix | Original maps / names | Mixed maps / names | Interned IC on original / mix |
+| --- | --- | ---: | ---: | --- |
+| Nullable | — / — | 0 / 0 | 0 / 0 | — / — |
+| Composite | N / N | 1 / 1 | 3 / 1 | 1 / P |
+| Boolean | N / N | 1 / 1 | 3 / 1 | 1 / P |
+| ID | N / N | 1 / 1 | 5 / 2 | 1 / N |
+| Int | N / N | 1 / 1 | 3 / 2 | 1 / N |
+| String | N / N | 2 / 2 | 5 / 4 | N / N |
+| General leaf | — / — | 0 / 0 | 0 / 0 | — / — |
+
+The nullable/enum control logs the nullable site as `N` with two
+maps and names (`x` and `y`), both with and without interned
+keys. Its enum write uses one map and the single name `y` at
+the general leaf site, which stays at `1` in both arms.
+
+For the original query, ID writes `id` to empty User and Friend
+records with the same map. The String site writes `name` after
+`id`, then `team` after four keys, so it varies by both name
+and map even in that one query. The nullable and general leaf
+statements are dormant on wide. Alias spelling changes the
+incoming key and creates new receiver prefixes. Reordering alone
+changes receiver prefixes for `friends`, `active` and `score`
+while those key spellings stay fixed. Composite and Boolean
+progress through three observed prefixes in the interned mix.
+ID and Int turn megamorphic as soon as their additional names
+reach the assignment.
+
+On clean wide the original receiver and name spelling are constant
+at four sites, yet their logs show `0 → 1 → N` with the same map
+and spelling. The representation intervention changes all four
+to `0 → 1`. Separate the string-key effect from hidden-class
+diversity. Neither type count nor field position alone predicts
+the required store handler. The String site has real name and
+map diversity after internalization.
+
+A write family needs a stable interned response name and compatible
+receiver prefixes. Keep the current scalar-kind stores until a
+candidate can establish both without per-document state. A fixed
+writer can cover an existing bounded key family with a common
+prefix map. Schema-defined names, aliases and their selected
+order do not provide such a family for wide. Assigning a writer
+to each ordinal repeats the measured [split-write loss](#split-writes-at-existing-projection-positions).
+Binding a separate writer to arbitrary layout names would need
+dynamic sites or a new cache. The earlier
+[key canonicalization](0009-execution.guide.md#key-canonicalization-trial)
+already paid for internalized names and failed the cold and shim
+controls. Keep that rejection. Do not add a new partition by
+scalar, ordinal or runtime abstract type.
+
 ### Pure inspection and dispatch cleanup
 
 The baseline is `72bc36c`, which already admitted live signals to
