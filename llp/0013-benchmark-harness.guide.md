@@ -8204,3 +8204,149 @@ request show 129 to 186 collections and 39 to 48 ms of pause
 per second. The smaller list's gain does not offset the larger
 list's allocation and latency losses. Keep the generic iterator
 loop. The trial stops before the packed tail and parity gates.
+
+### First response from a new Node process
+
+Use [cold-start.mjs](../bench/cold-start.mjs) after a production build.
+Run `pnpm --filter ./bench exec node cold-start.mjs raw 36` for first-byte
+latency and `pnpm --filter ./bench exec node cold-start.mjs detail 12`
+for stage attribution. The baseline is `c979aee`, Node 22.23.5, Apple M3
+Ultra, with the workspace's built packages and stock GraphQL.js 17.1.0.
+Launch a new process for each sample. Rotate the engine order, run each
+rotation forwards and backwards, and wait for each process to exit
+before launching the next. Use public ESM entry points. Native loads the
+five packages used by the direct SDL-to-result path; the shim's ESM
+entry loads its shared CommonJS implementation (LLP 0011). There is no
+HTTP host, prior request, process snapshot or engine-cache hit.
+
+Start the parent clock before spawn and stop it when the first response
+byte arrives on stdout. Each worker builds a schema from SDL, installs
+any fixture resolvers, parses, validates once, executes synchronously
+and writes native `JSON.stringify` output. Shim and stock parse with
+`noLocation: true`. The parent checks the SHA-256 of the complete
+response against the fixture's expected bytes on every launch. Hello
+and wide use the existing Mercurius document and selected root
+callback. The 10,000-row list uses the existing aliased flat fixture,
+with default property reads. Prepare its input file in the parent so the
+worker does not pay for TypeScript stripping or unrelated fixtures.
+The measured workers spend 1.55–1.62 ms preparing fixture input, which
+is included in the first-byte column and separate from all engine stages.
+
+Use the boot-only control to bound harness and startup cost. It takes
+32.07 ms (31.24–34.67 ms) from spawn to first byte and 13.48 ms
+(12.79–15.31 ms) on the worker clock before writing. The worker clocks
+include Node startup but exclude the parent launch and pipe handoff.
+Use the parent number when comparing first-byte latency on this host.
+
+| Fixture | Engine | Spawn to first byte, ms (range) | Worker before write, ms (range) |
+| --- | --- | ---: | ---: |
+| Hello | Native | 44.94 (42.97–49.41) | 26.61 (24.80–28.98) |
+| Hello | Shim | 54.41 (53.17–59.43) | 35.97 (34.86–40.26) |
+| Hello | GraphQL.js | 64.81 (63.06–73.34) | 46.47 (45.03–52.11) |
+| Wide | Native | 46.36 (45.24–51.60) | 27.79 (26.88–31.00) |
+| Wide | Shim | 56.64 (54.74–63.68) | 38.04 (36.50–42.74) |
+| Wide | GraphQL.js | 67.28 (66.08–72.64) | 48.92 (47.83–53.11) |
+| 10,000 rows | Native | 49.90 (48.00–56.52) | 30.78 (29.65–36.83) |
+| 10,000 rows | Shim | 58.67 (56.72–62.72) | 39.89 (38.52–42.46) |
+| 10,000 rows | GraphQL.js | 76.25 (74.71–80.77) | 57.82 (56.26–61.91) |
+
+Use the raw worker medians for major stages. The plan column comes
+from separate instrumented runs, so it is a substage of execute and
+should not be added to the raw total. It includes operation and field
+collection/schedules plus projector plan construction where applicable.
+The GraphQL.js column times operation and subfield collection. The
+schema column includes parsing SDL and building the schema.
+
+| Fixture | Engine | Load and init, ms | Schema | Bind hooks | Parse | Validate | Plan within execute | Execute incl. plan | JSON |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hello | Native | 8.615 | 1.126 | 0.016 | 0.059 | 0.788 | 0.127 | 0.267 | 0.007 |
+| Hello | Shim | 16.834 | 1.368 | 0.377 | 0.174 | 1.212 | 0.104 | 0.722 | 0.008 |
+| Hello | GraphQL.js | 24.882 | 3.284 | 0.017 | 0.069 | 2.010 | 0.082 | 0.629 | 0.008 |
+| Wide | Native | 8.636 | 1.126 | 0.016 | 0.071 | 1.020 | 0.300 | 1.529 | 0.051 |
+| Wide | Shim | 16.907 | 1.348 | 0.393 | 0.190 | 1.660 | 0.276 | 2.093 | 0.051 |
+| Wide | GraphQL.js | 24.830 | 3.282 | 0.017 | 0.088 | 2.333 | 0.168 | 2.843 | 0.100 |
+| 10,000 rows | Native | 9.323 | 0.806 | 0.008 | 0.065 | 0.844 | 0.222 | 3.655 | 0.662 |
+| 10,000 rows | Shim | 17.642 | 0.814 | 0.015 | 0.181 | 1.271 | 0.198 | 3.889 | 0.651 |
+| 10,000 rows | GraphQL.js | 25.578 | 2.263 | 0.013 | 0.088 | 1.871 | 0.102 | 11.279 | 1.200 |
+
+Read module load as the largest engine-controlled stage. The load
+hook sees 10 files (335 KiB of source) for native, 24 (552 KiB) for the
+shim, and 170 (625 KiB) for GraphQL.js. The shim loads the core plus
+14 compatibility files. Its extra import time accounts for about 80%
+of the wide first-byte difference from native. The shim eagerly builds
+an empty native schema for its specified scalar facade at import
+(0.57–0.62 ms), then compiles five input and five output scalar plans
+(0.11 ms combined). The rest of the import interval includes module
+resolution, reading, compilation and evaluation. The file counts
+describe the import graph and do not time each of those activities
+separately.
+
+Keep schema construction separate from first-use work. Building the
+native schema freezes definitions and indexes fields, directives
+and possible types. Native build exclusive of SDL parsing takes
+0.94–0.96 ms for the Mercurius schema and 0.61 ms for the list schema.
+Wrapping the shim schema takes 0.06 ms. Its public field views are
+built on first access, including about 0.25 ms during hook binding on
+hello and wide and 0.16–0.20 ms during execution on wide and the list.
+On first execution the shim also constructs the schema's resolver
+coordinate table and per-operation routes, measured together at
+0.34–0.42 ms exclusive of field views and scalar hook discovery. The
+schema scalar registry takes 0.02–0.06 ms. GraphQL.js performs its
+first full schema validation in document validation (0.61 ms for
+the list, about 0.95 ms for hello and wide). Its repeat schema check
+at execution takes about 0.001 ms.
+
+Measure compiled coercion slots in the first execution. Compiler calls
+take 0.24 ms native and 0.19 ms shim on wide, which supplies the
+literal default for `limit`. They take about 0.01 ms on the list.
+After planning, the projector accounts for 2.69 ms native and 3.03 ms
+shim on 10,000 rows. Separate first-request V8 runs with
+`--trace-opt --trace-osr --trace-deopt` show the projector scheduled
+and compiled for TurboFan during the native and shim runs. Stock
+compiles `completeValue` and requests on-stack replacement in
+`completeIterableValue`. These traces establish that the first
+execution pays for cold code while tiering starts. They do not
+establish a per-row compilation cost.
+
+#### Cold-start trials
+
+Screen each change independently with six mirrored pairs. Each arm
+in each pair uses six new workers per fixture, for 36 launches per
+engine and fixture per arm. Stock and native run unchanged alongside
+each shim arm. The paired percentage is the median difference in
+latency between paired lap medians, with its observed range.
+
+| Trial | Fixture | Base first byte, ms (range) | Trial first byte, ms (range) | Paired latency change (range) |
+| --- | --- | ---: | ---: | ---: |
+| Defer specified-scalar input compilation | Hello | 54.83 (52.96–61.62) | 54.06 (52.07–55.90) | −1.52% (−3.05% to −1.20%) |
+| Defer specified-scalar input compilation | Wide | 57.13 (54.94–61.14) | 55.91 (53.99–61.80) | −2.02% (−3.35% to +0.54%) |
+| Defer specified-scalar input compilation | 10,000 rows | 58.95 (57.23–63.24) | 58.15 (56.98–64.22) | −0.70% (−3.61% to −0.08%) |
+| Drop external side-effect-only imports | Hello | 54.96 (53.10–62.21) | 54.16 (53.03–63.31) | −1.29% (−2.51% to +1.46%) |
+| Drop external side-effect-only imports | Wide | 57.00 (54.96–60.74) | 56.47 (54.78–62.24) | −1.29% (−1.84% to +1.53%) |
+| Drop external side-effect-only imports | 10,000 rows | 58.51 (57.18–68.80) | 58.33 (57.04–62.98) | −0.38% (−0.99% to +2.20%) |
+
+Retain eager specified-scalar setup. The lazy trial kept public scalar
+objects and deferred the common empty schema and each input plan to
+the first public input-coercion call. The three fixtures made no such
+call. The shim module interval fell by 0.70–0.90 ms. On the list,
+first schema build rose from 0.83 to 0.95 ms and first execute rose
+from 3.90 to 4.19 ms (paired +7.49%, with all six pairs slower).
+Part of the import saving moved to first use of schema-building code.
+The measured first-byte effect is small and the wide range of paired
+changes crosses zero. Leave the public scalar call path as built.
+
+Keep the existing shim chunk layout. The Rollup trial suppressed
+side-effect-only dependencies on externals, whose package manifests
+declare `sideEffects: false`. It rearranged reexports and chunks
+without reducing the 24 files actually loaded. The module interval
+fell by 0.11–0.23 ms. Wide first execution took 2.34 ms against
+2.08 ms, a paired +11.98% (all six pairs slower), and the paired
+first-byte ranges cross zero on all three fixtures. The changed
+chunk layout and execution movement are observed together. The
+measurements do not isolate a V8 mechanism for that movement.
+
+Keep the runtime and package layout as measured at `c979aee`.
+The first-byte screens reject the two narrow startup changes before
+the full performance acceptance gates. The loader graph dominates the
+remaining native-to-shim difference. Preserve shared ESM/CommonJS
+class and rule identity while assessing any future packaging change.
