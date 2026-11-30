@@ -924,6 +924,36 @@ test('matches the explicit specified rules at every error cap in authored order'
   }
 });
 
+test.each(['value', 'missing'])('preserves extra rule diagnostics on %s alongside a specified rule', field => {
+  const schema = buildSchema('type Query { value: Int }');
+  const source = new Source('{ value missing }');
+  const document = parse(source);
+  const positions = [source.body.indexOf(field)];
+  const extra = vi.fn(() => new GraphQLError('Extra field check', {
+    source, positions, path: [field], extensions: { code: 'EXTRA' },
+  }));
+  const rules: typeof specifiedRules = [...specifiedRules, context => ({
+    Field(node) {
+      if (node.kind === Kind.FIELD && node.name.value === field) context.reportError(extra());
+    },
+  })];
+  const issues = validate(schema, document, rules);
+  expect(issues.map(error => error.toJSON())).toEqual([
+    { message: 'Field missing is not defined on Query.', extensions: { coordinate: 'Query' } },
+    { message: 'Extra field check', locations: [{ line: 1, column: positions[0] + 1 }],
+      path: [field], extensions: { code: 'EXTRA' } },
+  ]);
+  expect(issues[1].positions).toEqual(positions);
+  expect(issues[1].source).toBe(source);
+  expect(extra).toHaveBeenCalledOnce();
+  extra.mockClear();
+  expect(validate(schema, document, rules, { maxErrors: 1 }).map(error => error.message)).toEqual([
+    'Field missing is not defined on Query.',
+    'Too many validation errors, error limit reached. Validation aborted.',
+  ]);
+  expect(extra).toHaveBeenCalledOnce();
+});
+
 test('keeps specified validation feature behavior for bound profiles', () => {
   const schema = wrapSchema(profileSchemaFromSDL(
     toNativeSchema(buildSchema('type Query { value: Int }')).source,
