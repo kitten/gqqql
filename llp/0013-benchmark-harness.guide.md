@@ -7717,3 +7717,288 @@ direct drain above.
 | Wide | 8,476.0 (8,440.0–8,512.0) | 8,482.0 (8,480.0–8,484.0) | +0.5%, -0.4% | 11.547 (8.247–14.847) | 14.879 (14.847–14.911) |
 | Wide with variables | 8,244.2 (8,182.0–8,306.5) | 8,164.2 (8,161.5–8,167.0) | -0.3%, -1.7% | 14.919 (14.575–15.263) | 14.123 (13.087–15.159) |
 | Wide, longer repeat | 8,610.9 (8,503.4–8,718.3) | 8,512.6 (8,408.6–8,616.6) | -1.2%, -1.1% | 14.355 (13.823–14.887) | 12.363 (10.823–13.903) |
+
+### Fresh-document stage attribution at `3aeb22f`
+
+Use the [cold pipeline probe](../bench/cold-pipeline.mjs) to measure
+fresh requests on a warm schema. Change the operation name on every
+request. The stage probe confirms one parse and validation per request,
+including on the native runner with its ordinary bounded caches, and
+at least one planning call. GraphQL.js and the shim parse with
+`noLocation: true` on these valid documents. Validate response bytes
+against the fixture and compare hashes across engines.
+
+The direct run measures parse, validate, execute and JSON encoding of
+the final result. The Fetch run sends the same JSON POST body and
+consumes the response body. Use `@gqqql/runner` for native and the
+same `graphql-http` Fetch adapter for the other three arms. The latter
+uses each engine's parse, validation, operation lookup and execution,
+and includes the adapter's JSON replacer. Compare direct with Fetch within
+each arm to see the boundary cost. Comparing Fetch engines includes
+the difference in adapters. There is no network or HTTP server in this
+stage profile.
+
+On Node 22.23.5 and an Apple M3 Ultra, use fresh serial processes in
+native, shim, GraphQL.js, graphql-jit order and then reverse that order
+for stage timing. Warm up for two lap durations and report medians and
+observed ranges over six timed laps, each 220 ms (270 ms for the list and
+custom-scalar controls). Use independent six-lap mirrored measurements
+with timers and loader probes off for raw latency. GraphQL.js is 17.1.0
+and graphql-jit is 0.10.1. Charge graphql-jit's compile on every request and
+include the same result serialization.
+
+In each table the two shares are in **parse / validate / plan /
+execute / serialize / other** order. Wall shares use the median
+measured per-stage time, normalized to the sum. Planning includes
+operation selection preparation where intercepted, field collection,
+depth projection compilation and the shim's routing adapter. The stock
+planning probe isolates field collection, with other execution setup
+charged to execution. For graphql-jit, planning is full compilation.
+Variable coercion not performed inside these probes stays in execution.
+Other includes document salting, measurement bookkeeping and, on the
+Fetch boundary, request body work and consumption of the encoded result.
+Charge GC pauses to the phase active when they occur.
+
+Collect allocation separately using V8 HeapProfiler sampling at 4 KiB,
+including objects collected by minor and major GC. Keep probe frames on
+the sampling stack with `--no-turbo-inlining --no-maglev-inlining`.
+Use the nearest stage marker for each allocation and normalize each
+stage's sampled bytes over the completed requests. Round stage shares to
+the nearest percent. Treat bytes/op as
+allocation estimates under that configuration rather than exact counts
+or retained sizes. The separately sampled 520 ms windows complete three
+graphql-jit compilations per boundary on 8,192 fields, so use those
+bytes/op for scale and attribution. Whole-request comparisons use the
+normally optimized raw processes.
+
+```sh
+pnpm run build
+GQQQL_COLD_LAP_MS=220 pnpm --filter ./bench exec node cold-pipeline.mjs native direct wide8192 time
+GQQQL_COLD_LAP_MS=260 pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining cold-pipeline.mjs native direct wide8192 alloc
+```
+
+#### In process
+
+| Fixture | Engine | Raw µs/op [range] | Instrumented µs/op [range] | Wall % | Sampled KiB/op | Allocation % |
+| --- | --- | ---: | ---: | --- | ---: | --- |
+| Hello | Native | 5.0 [4.9–5.0] | 5.5 [5.3–5.6] | 6 / 58 / 13 / 12 / 5 / 6 | 14.6 | 5 / 70 / 12 / 8 / 1 / 4 |
+| Hello | Shim | 11.6 [11.4–12.9] | 12.2 [11.9–12.7] | 9 / 49 / 21 / 16 / 3 / 3 | 25.8 | 5 / 55 / 21 / 16 / 1 / 2 |
+| Hello | GraphQL.js | 55.7 [50.5–61.9] | 59.8 [51.6–67.9] | 1 / 86 / 0 / 11 / 1 / 1 | 156.1 | 1 / 94 / 1 / 4 / 0 / 0 |
+| Hello | graphql-jit | 57.8 [56.7–61.9] | 58.9 [57.6–60.1] | 1 / 77 / 20 / 1 / 0 / 1 | 175.8 | 1 / 84 / 14 / 1 / 0 / 0 |
+| Wide | Native | 85.2 [82.8–88.7] | 86.3 [84.5–93.8] | 1 / 7 / 4 / 41 / 47 / 1 | 115.0 | 2 / 11 / 7 / 59 / 21 / 0 |
+| Wide | Shim | 93.8 [89.7–100.3] | 96.7 [92.6–99.9] | 2 / 11 / 6 / 37 / 44 / 1 | 128.6 | 2 / 16 / 10 / 53 / 18 / 0 |
+| Wide | GraphQL.js | 360.1 [350.1–372.5] | 352.4 [348.6–364.9] | 1 / 16 / 0 / 58 / 24 / 0 | 1,429.7 | 0 / 11 / 0 / 83 / 5 / 0 |
+| Wide | graphql-jit | 170.6 [166.6–180.3] | 171.8 [169.4–190.2] | 1 / 34 / 24 / 19 / 22 / 0 | 604.7 | 1 / 26 / 16 / 53 / 4 / 0 |
+| Wide variables | Native | 89.6 [86.3–101.2] | 91.0 [87.3–91.7] | 1 / 9 / 4 / 39 / 45 / 1 | 122.7 | 2 / 15 / 7 / 56 / 19 / 1 |
+| Wide variables | Shim | 102.9 [98.9–105.0] | 104.1 [99.1–106.0] | 2 / 16 / 6 / 36 / 39 / 1 | 136.6 | 2 / 19 / 10 / 51 / 17 / 0 |
+| Wide variables | GraphQL.js | 365.3 [360.8–376.1] | 359.7 [354.9–369.4] | 1 / 18 / 0 / 57 / 24 / 0 | 1,435.5 | 0 / 11 / 0 / 83 / 5 / 0 |
+| Wide variables | graphql-jit | 185.1 [180.6–189.9] | 183.9 [179.4–189.2] | 1 / 35 / 25 / 18 / 20 / 0 | 625.6 | 1 / 27 / 17 / 51 / 4 / 0 |
+| Mixed 192 aliases | Native | 1,005.0 [987.5–1,093.0] | 995.0 [988.6–1,046.4] | 13 / 49 / 3 / 34 / 2 / 0 | 2,195.1 | 12 / 35 / 4 / 47 / 0 / 0 |
+| Mixed 192 aliases | Shim | 1,901.3 [1,880.9–1,938.2] | 1,917.2 [1,886.1–2,023.1] | 6 / 63 / 3 / 27 / 1 / 0 | 2,961.4 | 9 / 33 / 5 / 53 / 0 / 0 |
+| Mixed 192 aliases | GraphQL.js | 2,649.7 [2,621.9–2,686.6] | 2,659.9 [2,637.4–2,667.5] | 6 / 86 / 0 / 6 / 1 / 0 | 3,281.2 | 25 / 57 / 1 / 17 / 0 / 0 |
+| Mixed 192 aliases | graphql-jit | 4,585.7 [4,442.0–4,610.1] | 4,557.5 [4,413.2–4,678.8] | 4 / 51 / 40 / 4 / 0 / 0 | 8,200.0 | 10 / 23 / 64 / 3 / 0 / 0 |
+| Catalog 72×48 | Native | 1,219.7 [1,125.9–1,304.1] | 1,146.8 [1,138.0–1,152.1] | 2 / 10 / 6 / 49 / 33 / 0 | 2,887.8 | 2 / 6 / 9 / 76 / 7 / 0 |
+| Catalog 72×48 | Shim | 1,269.8 [1,249.1–1,482.9] | 1,285.1 [1,277.3–1,361.3] | 2 / 16 / 6 / 47 / 29 / 0 | 2,989.2 | 1 / 7 / 9 / 75 / 7 / 0 |
+| Catalog 72×48 | GraphQL.js | 3,729.0 [3,687.9–3,844.4] | 3,833.1 [3,790.0–3,970.6] | 1 / 15 / 2 / 60 / 22 / 0 | 12,971.6 | 1 / 4 / 2 / 89 / 4 / 0 |
+| Catalog 72×48 | graphql-jit | 4,603.8 [4,477.5–4,665.7] | 4,617.2 [4,486.2–4,936.8] | 1 / 12 / 47 / 31 / 9 / 0 | 12,206.7 | 1 / 4 / 52 / 40 / 2 / 0 |
+| Tree 24×512 | Native | 1,532.5 [1,508.9–1,566.3] | 1,571.1 [1,544.2–1,592.9] | 0 / 1 / 1 / 65 / 32 / 0 | 6,451.5 | 0 / 0 / 1 / 95 / 4 / 0 |
+| Tree 24×512 | Shim | 2,446.5 [2,364.1–2,630.3] | 2,447.5 [2,397.7–2,506.6] | 0 / 2 / 1 / 75 / 22 / 0 | 15,334.4 | 0 / 0 / 0 / 97 / 2 / 0 |
+| Tree 24×512 | GraphQL.js | 4,325.2 [4,144.0–4,355.3] | 4,343.5 [4,340.2–4,578.8] | 0 / 3 / 0 / 61 / 35 / 0 | 17,930.6 | 0 / 1 / 0 / 68 / 6 / 25 |
+| Tree 24×512 | graphql-jit | 7,298.4 [3,400.5–8,508.6] | 7,254.7 [3,273.9–10,117.3] | 0 / 3 / 5 / 84 / 8 / 0 | 33,630.9 | 0 / 1 / 4 / 94 / 1 / 0 |
+| Fan-out 1,024 | Native | 3,553.8 [3,496.5–3,589.3] | 3,576.8 [3,534.8–3,592.4] | 9 / 69 / 14 / 6 / 2 / 0 | 9,294.0 | 7 / 74 / 16 / 3 / 0 / 0 |
+| Fan-out 1,024 | Shim | 5,028.9 [4,743.5–5,108.6] | 5,023.0 [4,954.0–5,154.7] | 7 / 75 / 12 / 5 / 1 / 0 | 9,756.9 | 7 / 75 / 15 / 3 / 0 / 0 |
+| Fan-out 1,024 | GraphQL.js | 21,671.6 [21,572.0–21,734.9] | 21,648.4 [21,317.8–21,939.1] | 3 / 94 / 1 / 1 / 0 / 0 | 29,931.7 | 8 / 87 / 2 / 3 / 0 / 0 |
+| Fan-out 1,024 | graphql-jit | 24,510.6 [23,951.2–25,493.6] | 24,401.8 [23,768.0–24,962.9] | 3 / 85 / 11 / 1 / 0 / 0 | 35,375.6 | 7 / 74 / 19 / 0 / 0 / 0 |
+| Wide 8,192 | Native | 5,942.6 [5,746.6–6,029.6] | 5,980.3 [5,781.7–6,531.6] | 12 / 40 / 19 / 17 / 11 / 0 | 9,486.0 | 15 / 23 / 41 / 18 / 3 / 0 |
+| Wide 8,192 | Shim | 8,540.1 [8,434.8–8,610.3] | 8,667.5 [8,435.5–8,942.1] | 8 / 50 / 22 / 10 / 9 / 0 | 13,336.0 | 11 / 36 / 39 / 13 / 2 / 0 |
+| Wide 8,192 | GraphQL.js | 17,744.2 [17,432.1–18,557.7] | 17,635.0 [17,245.7–18,209.4] | 7 / 80 / 2 / 7 / 4 / 0 | 24,024.6 | 18 / 51 / 5 / 24 / 1 / 0 |
+| Wide 8,192 | graphql-jit | 93,309.1 [90,242.8–113,512.1] | 92,057.3 [88,732.9–112,739.6] | 3 / 17 / 73 / 7 / 1 / 0 | 147,859.7 | 3 / 8 / 85 / 3 / 0 / 1 |
+| 50,000 default reads | Native | 4,787.3 [4,628.3–4,908.7] | 4,724.3 [4,718.5–4,848.1] | 0 / 0 / 0 / 44 / 55 / 0 | 4,859.5 | 0 / 0 / 0 / 65 / 35 / 0 |
+| 50,000 default reads | Shim | 4,673.0 [4,605.9–4,753.1] | 4,678.8 [4,640.5–4,773.5] | 0 / 0 / 0 / 46 / 53 / 0 | 4,863.1 | 0 / 0 / 0 / 65 / 35 / 0 |
+| 50,000 default reads | GraphQL.js | 19,687.2 [19,518.1–20,999.8] | 20,226.1 [19,776.1–20,606.9] | 0 / 1 / 0 / 69 / 30 / 0 | 79,242.7 | 0 / 0 / 0 / 94 / 6 / 0 |
+| 50,000 default reads | graphql-jit | 4,669.4 [4,504.4–4,896.2] | 4,659.7 [4,595.0–5,007.6] | 0 / 2 / 1 / 44 / 53 / 0 | 25,406.7 | 0 / 1 / 0 / 92 / 7 / 0 |
+| 50,000 callbacks | Native | 8,007.4 [7,855.7–8,457.8] | 7,979.2 [7,794.2–8,373.2] | 0 / 0 / 0 / 68 / 32 / 0 | 31,887.1 | 0 / 0 / 0 / 95 / 5 / 0 |
+| 50,000 callbacks | Shim | 10,858.8 [10,672.2–11,013.5] | 11,471.5 [11,353.2–11,932.8] | 0 / 0 / 0 / 77 / 22 / 0 | 68,546.2 | 0 / 0 / 0 / 97 / 2 / 0 |
+| 50,000 callbacks | GraphQL.js | 20,106.4 [19,509.6–20,588.4] | 20,435.8 [20,074.9–20,886.8] | 0 / 1 / 0 / 69 / 30 / 0 | 78,893.9 | 0 / 0 / 0 / 94 / 6 / 0 |
+| 50,000 callbacks | graphql-jit | 7,831.0 [7,574.0–8,130.6] | 7,882.5 [7,470.4–8,147.1] | 0 / 1 / 1 / 66 / 31 / 0 | 76,138.1 | 0 / 0 / 0 / 97 / 2 / 0 |
+| Custom scalars 10,000 | Native | 1,372.5 [1,357.1–1,486.7] | 1,387.7 [1,378.9–1,413.2] | 0 / 1 / 0 / 63 / 36 / 0 | 5,204.0 | 0 / 0 / 0 / 93 / 6 / 0 |
+| Custom scalars 10,000 | Shim | 1,886.4 [1,859.5–1,921.6] | 1,935.1 [1,874.6–2,013.3] | 0 / 1 / 0 / 70 / 28 / 0 | 11,168.2 | 0 / 0 / 0 / 97 / 3 / 0 |
+| Custom scalars 10,000 | GraphQL.js | 3,646.4 [3,574.0–4,154.3] | 3,671.7 [3,641.1–3,727.4] | 0 / 2 / 0 / 66 / 32 / 0 | 16,194.2 | 0 / 1 / 0 / 93 / 6 / 0 |
+| Custom scalars 10,000 | graphql-jit | 1,373.9 [1,348.4–1,388.4] | 1,418.9 [1,401.3–1,495.8] | 0 / 5 / 3 / 54 / 38 / 0 | 10,990.7 | 0 / 1 / 1 / 95 / 3 / 0 |
+
+#### Fetch
+
+| Fixture | Engine | Raw µs/op [range] | Instrumented µs/op [range] | Wall % | Sampled KiB/op | Allocation % |
+| --- | --- | ---: | ---: | --- | ---: | --- |
+| Hello | Native | 15.7 [15.5–15.9] | 16.7 [16.2–17.3] | 2 / 19 / 4 / 5 / 2 / 67 | 40.6 | 2 / 25 / 5 / 3 / 0 / 65 |
+| Hello | Shim | 22.1 [21.6–22.7] | 23.3 [22.9–25.3] | 5 / 24 / 5 / 8 / 3 / 56 | 52.4 | 3 / 27 / 6 / 8 / 1 / 56 |
+| Hello | GraphQL.js | 64.2 [63.7–68.5] | 64.4 [61.6–66.1] | 1 / 72 / 0 / 9 / 1 / 16 | 184.3 | 1 / 80 / 0 / 3 / 0 / 15 |
+| Hello | graphql-jit | 70.4 [67.4–81.8] | 70.9 [69.2–74.7] | 1 / 65 / 18 / 1 / 1 / 15 | 203.9 | 1 / 73 / 12 / 1 / 0 / 14 |
+| Wide | Native | 110.3 [102.4–115.8] | 105.6 [99.9–110.1] | 1 / 6 / 4 / 34 / 40 / 16 | 165.7 | 1 / 8 / 5 / 41 / 14 / 31 |
+| Wide | Shim | 164.3 [159.4–183.1] | 164.6 [160.3–177.3] | 1 / 7 / 4 / 22 / 56 / 11 | 184.5 | 1 / 11 / 7 / 37 / 13 / 30 |
+| Wide | GraphQL.js | 449.1 [438.9–465.3] | 448.6 [436.5–466.8] | 1 / 14 / 0 / 48 / 32 / 6 | 1,474.9 | 0 / 11 / 0 / 80 / 5 / 4 |
+| Wide | graphql-jit | 252.3 [244.0–267.3] | 252.9 [239.8–269.2] | 1 / 25 / 18 / 13 / 35 / 8 | 663.3 | 1 / 24 / 15 / 48 / 4 / 8 |
+| Wide variables | Native | 106.8 [104.6–112.0] | 111.0 [106.3–119.5] | 1 / 8 / 3 / 33 / 38 / 16 | 174.0 | 1 / 11 / 5 / 40 / 14 / 29 |
+| Wide variables | Shim | 178.9 [173.8–194.0] | 172.8 [169.5–190.4] | 1 / 10 / 4 / 22 / 52 / 11 | 192.3 | 2 / 14 / 7 / 37 / 12 / 29 |
+| Wide variables | GraphQL.js | 461.4 [447.0–481.9] | 470.3 [453.7–480.8] | 1 / 16 / 0 / 47 / 30 / 6 | 1,489.3 | 0 / 11 / 0 / 80 / 5 / 4 |
+| Wide variables | graphql-jit | 283.8 [263.9–292.1] | 272.4 [262.2–296.2] | 1 / 25 / 19 / 13 / 33 / 9 | 676.6 | 1 / 25 / 16 / 47 / 4 / 8 |
+| Mixed 192 aliases | Native | 1,209.4 [1,159.8–1,478.9] | 1,254.5 [1,191.8–1,498.3] | 8 / 42 / 2 / 31 / 1 / 16 | 2,342.9 | 11 / 33 / 4 / 45 / 0 / 6 |
+| Mixed 192 aliases | Shim | 2,080.0 [2,060.4–2,136.0] | 2,085.3 [2,053.3–2,102.5] | 4 / 57 / 3 / 28 / 1 / 8 | 3,063.0 | 8 / 32 / 4 / 51 / 0 / 4 |
+| Mixed 192 aliases | GraphQL.js | 2,831.1 [2,807.2–2,882.8] | 2,872.1 [2,844.3–2,966.1] | 5 / 82 / 0 / 6 / 1 / 5 | 3,382.0 | 23 / 55 / 1 / 17 / 0 / 4 |
+| Mixed 192 aliases | graphql-jit | 4,788.0 [4,669.9–4,871.0] | 4,790.9 [4,717.0–5,257.6] | 3 / 49 / 40 / 4 / 0 / 4 | 8,337.2 | 9 / 22 / 63 / 3 / 0 / 2 |
+| Catalog 72×48 | Native | 1,281.4 [1,274.0–1,319.9] | 1,326.2 [1,308.4–1,354.1] | 1 / 9 / 6 / 45 / 31 / 8 | 3,128.7 | 1 / 6 / 9 / 70 / 7 / 8 |
+| Catalog 72×48 | Shim | 2,227.1 [2,214.0–2,278.4] | 2,252.3 [2,206.6–2,307.3] | 1 / 12 / 4 / 34 / 44 / 5 | 3,265.7 | 1 / 7 / 8 / 69 / 6 / 8 |
+| Catalog 72×48 | GraphQL.js | 4,469.6 [4,435.9–4,547.7] | 4,563.6 [4,472.5–4,695.7] | 1 / 13 / 1 / 50 / 31 / 3 | 13,270.3 | 1 / 4 / 2 / 87 / 4 / 2 |
+| Catalog 72×48 | graphql-jit | 5,452.4 [5,228.3–5,968.8] | 5,352.1 [5,147.5–5,484.1] | 1 / 11 / 40 / 26 / 19 / 3 | 12,475.5 | 1 / 4 / 51 / 39 / 2 / 2 |
+| Tree 24×512 | Native | 1,777.6 [1,619.9–1,939.7] | 1,663.9 [1,654.3–1,676.8] | 0 / 1 / 1 / 62 / 30 / 5 | 6,738.3 | 0 / 0 / 1 / 91 / 4 / 4 |
+| Tree 24×512 | Shim | 3,075.8 [3,025.8–3,143.0] | 3,103.9 [3,009.1–3,418.8] | 0 / 2 / 1 / 61 / 32 / 4 | 15,569.2 | 0 / 0 / 0 / 96 / 2 / 2 |
+| Tree 24×512 | GraphQL.js | 5,037.7 [4,913.3–5,195.6] | 4,989.0 [4,961.6–5,135.5] | 0 / 3 / 0 / 54 / 39 / 2 | 18,120.6 | 0 / 1 / 0 / 68 / 6 / 25 |
+| Tree 24×512 | graphql-jit | 10,560.4 [3,555.3–11,187.8] | 10,143.5 [3,740.7–11,798.6] | 0 / 2 / 4 / 82 / 11 / 2 | 33,725.4 | 0 / 1 / 4 / 94 / 1 / 1 |
+| Fan-out 1,024 | Native | 3,863.5 [3,633.4–4,797.9] | 3,906.6 [3,702.8–4,446.8] | 6 / 65 / 14 / 6 / 1 / 8 | 9,532.4 | 6 / 72 / 15 / 3 / 0 / 4 |
+| Fan-out 1,024 | Shim | 5,286.7 [5,156.9–5,336.1] | 5,179.0 [5,029.5–5,513.0] | 5 / 74 / 10 / 5 / 2 / 5 | 10,000.9 | 6 / 73 / 15 / 2 / 0 / 3 |
+| Fan-out 1,024 | GraphQL.js | 22,128.8 [21,752.0–23,866.1] | 22,180.7 [21,847.1–22,539.4] | 3 / 93 / 1 / 1 / 0 / 1 | 30,005.5 | 7 / 86 / 2 / 3 / 0 / 1 |
+| Fan-out 1,024 | graphql-jit | 24,525.8 [23,940.6–25,510.2] | 24,702.1 [23,873.9–25,173.4] | 2 / 84 / 11 / 1 / 0 / 2 | 35,838.4 | 6 / 73 / 19 / 1 / 0 / 1 |
+| Wide 8,192 | Native | 6,396.1 [6,281.1–7,277.7] | 7,766.6 [6,252.9–8,168.5] | 8 / 36 / 19 / 18 / 10 / 9 | 10,239.4 | 12 / 21 / 38 / 17 / 2 / 9 |
+| Wide 8,192 | Shim | 9,698.6 [8,990.1–10,483.7] | 10,894.7 [9,497.9–11,654.9] | 5 / 45 / 21 / 11 / 11 / 7 | 14,059.0 | 9 / 34 / 37 / 12 / 2 / 6 |
+| Wide 8,192 | GraphQL.js | 17,996.3 [17,671.8–18,375.4] | 18,141.6 [17,744.3–19,355.7] | 6 / 77 / 2 / 7 / 5 / 3 | 24,378.0 | 17 / 50 / 5 / 23 / 1 / 3 |
+| Wide 8,192 | graphql-jit | 90,605.1 [89,743.1–108,509.3] | 101,239.7 [91,997.0–110,555.3] | 2 / 15 / 74 / 7 / 1 / 1 | 158,564.7 | 3 / 8 / 80 / 8 / 0 / 1 |
+| 50,000 default reads | Native | 5,078.3 [4,990.5–5,265.5] | 5,132.7 [5,039.2–5,427.8] | 0 / 0 / 0 / 42 / 50 / 7 | 6,591.0 | 0 / 0 / 0 / 48 / 26 / 26 |
+| 50,000 default reads | Shim | 9,167.6 [9,002.6–9,321.7] | 9,179.4 [9,106.2–9,238.3] | 0 / 0 / 0 / 23 / 72 / 4 | 7,778.2 | 0 / 0 / 0 / 40 / 37 / 22 |
+| 50,000 default reads | GraphQL.js | 24,599.4 [24,207.5–25,660.6] | 25,161.3 [24,571.7–25,842.8] | 0 / 1 / 0 / 57 / 40 / 2 | 82,617.3 | 0 / 0 / 0 / 90 / 7 / 2 |
+| 50,000 default reads | graphql-jit | 9,128.5 [8,792.0–9,755.9] | 9,210.9 [9,123.9–9,578.2] | 0 / 1 / 1 / 24 / 71 / 4 | 28,474.7 | 0 / 1 / 0 / 83 / 10 / 6 |
+| 50,000 callbacks | Native | 8,553.6 [8,389.6–8,945.0] | 9,176.0 [9,008.5–9,240.5] | 0 / 0 / 0 / 65 / 30 / 4 | 33,638.4 | 0 / 0 / 0 / 90 / 5 / 5 |
+| 50,000 callbacks | Shim | 16,189.4 [15,830.7–17,449.9] | 15,992.1 [15,741.4–16,268.0] | 0 / 0 / 0 / 55 / 42 / 3 | 71,519.4 | 0 / 0 / 0 / 93 / 4 / 2 |
+| 50,000 callbacks | GraphQL.js | 24,988.8 [24,511.5–26,026.5] | 25,150.4 [24,658.9–25,681.2] | 0 / 1 / 0 / 57 / 40 / 2 | 81,675.6 | 0 / 0 / 0 / 90 / 7 / 2 |
+| 50,000 callbacks | graphql-jit | 13,047.4 [12,605.8–13,596.4] | 12,965.9 [12,587.5–13,172.0] | 0 / 1 / 1 / 45 / 51 / 3 | 78,959.5 | 0 / 0 / 0 / 94 / 4 / 2 |
+| Custom scalars 10,000 | Native | 1,507.2 [1,484.4–1,559.2] | 1,510.2 [1,481.3–1,561.9] | 0 / 1 / 0 / 60 / 33 / 7 | 5,550.9 | 0 / 0 / 0 / 88 / 6 / 6 |
+| Custom scalars 10,000 | Shim | 2,897.1 [2,697.0–3,069.3] | 3,041.4 [3,008.3–3,094.7] | 0 / 1 / 0 / 53 / 40 / 5 | 11,528.2 | 0 / 0 / 0 / 94 / 3 / 3 |
+| Custom scalars 10,000 | GraphQL.js | 4,588.1 [4,467.9–5,002.2] | 4,776.6 [4,490.7–4,832.5] | 0 / 2 / 0 / 54 / 40 / 3 | 16,505.9 | 0 / 1 / 0 / 91 / 6 / 2 |
+| Custom scalars 10,000 | graphql-jit | 2,214.7 [2,198.8–2,330.0] | 2,238.2 [2,193.3–2,301.1] | 0 / 3 / 2 / 34 / 55 / 5 | 11,308.6 | 0 / 1 / 1 / 92 / 3 / 3 |
+
+
+#### Cold costs to investigate first
+
+1. Start with validation for document-heavy requests. Direct validation
+   takes about 2.44 ms native and 4.31 ms shim at 8,192 fields, 2.45 ms
+   and 3.75 ms on the fragment fan-out, and 0.49 ms and 1.20 ms on mixed
+   arguments. Fan-out validation alone samples about 6.8 and 7.2 MiB
+   per request. The validation node-entry path takes 17.7% of native
+   8,192-field CPU, and the merge eligibility scan takes 7.5%.
+   The shim visits the configured rules through its compatibility walk
+   and runs the field merger at document exit. The native uniqueness
+   scan lets the default walk skip that merger on this document.
+   On mixed arguments the shim spends 15.8% in that walk and a further
+   7.2% in its execution input value adaptation. These are self-time
+   samples. Attribute the same node-entry function once per sample.
+2. Check first-use planning where the response has many distinct selected
+   keys. At 8,192 fields, native planning takes about 1.17 ms and samples
+   3.84 MiB per request. The shim takes about 1.94 ms and samples 5.07
+   MiB, with concrete response-path routing alone at 5.7% of the raw
+   CPU profile. Native field collection accounts for 7.0% of the raw
+   CPU there, and compiling selection entries another 3.5%. Reusing a
+   fresh response-key group without its singleton container can reduce
+   first-use allocation without retaining a document. Compare with
+   graphql-jit, whose compilation alone takes about 66 ms and samples
+   roughly 122 MiB per direct request on this document.
+3. Separate result-size costs from cold preparation. On the wide host
+   fixture direct native and shim spend roughly 35 µs executing and
+   40–42 µs encoding JSON. The projector accounts for 29.7% and 27.3%
+   of their respective raw CPU profiles. For 50,000 callbacks and the
+   deep tree, first execution dominates and the planning share is at
+   most 1% in-process. Direct callback execution samples about 30 MiB
+   native and 65 MiB shim per list. Repeated callback adaptation or JSON
+   replacement on large results calls for execution or adapter work.
+   Those profiles give little justification for changing fresh-document
+   planning on the strength of a large-list result.
+
+Use the profiler on the uninstrumented direct arm to check these hot
+functions. The profile samples the last 1.65 s of three 600 ms
+measurement laps at 160 µs intervals. For serialization, the direct
+probe shows the native JSON encoder under its caller in V8. Keep
+the remaining unclassified sampled allocations under Other.
+
+
+#### Duplicate keys and singleton field groups
+
+Screen independent built variants against the same base. Use two
+mirrored pairs with three 400 ms measured laps and an 800 ms warmup
+per process. Each cell reports raw fresh JSON pipeline latency in µs
+with observed min–max. Paired changes are latency changes, so lower is
+faster. Each pair checks identical response bytes. A validation-only
+trial can change native cold work. The shim's configured traversal
+already bypasses this native merge eligibility scan.
+
+The validation trial replaces the separate membership lookup and insert
+with an insertion and a size check. Each predecessor reached by the
+loop has a distinct response key, so failure to grow the set enables
+normal merging at document exit. Non-field selections, small sets,
+and the scoped fragment path keep their existing checks. The cold
+8,192-field direct latency fell in both orders. The initial baseline
+order was substantially slower, so do not use its 14.9% as the size of
+the expected improvement. Native Fetch held in both orders.
+
+| Fresh pipeline | Base µs/op (range) | Set size check µs/op (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| Catalog 72×48 · native direct | 1,132.7 (1,126.4–1,158.8) | 1,135.1 (1,125.4–1,190.5) | -0.1%, +0.5% |
+| Tree 24×512 · native direct | 1,531.7 (1,502.2–1,555.0) | 1,542.3 (1,510.0–1,567.4) | +2.6%, +0.0% |
+| Fan-out 1,024 · native direct | 3,535.8 (3,518.0–3,540.6) | 3,561.9 (3,524.8–3,660.0) | +0.8%, +0.7% |
+| Hello · native direct | 5.0 (4.9–5.2) | 4.9 (4.8–5.1) | -1.7%, -1.9% |
+| Mixed 192 aliases · native direct | 1,046.6 (976.7–1,196.9) | 978.3 (962.8–982.8) | -1.2%, -9.4% |
+| Wide · native direct | 82.4 (82.1–88.0) | 82.8 (81.9–84.9) | +0.3%, +0.4% |
+| Wide 8,192 · native direct | 6,542.2 (5,936.5–7,108.0) | 5,894.0 (5,758.9–6,250.6) | -14.9%, -3.3% |
+| Wide 8,192 · native Fetch | 6,486.1 (6,419.9–7,030.8) | 6,535.8 (6,403.8–6,676.5) | +0.2%, +0.0% |
+| Wide 8,192 · shim direct | 8,486.3 (8,280.3–8,753.9) | 8,336.9 (8,229.6–8,506.9) | -1.2%, -1.9% |
+| Wide 8,192 · shim Fetch | 9,107.1 (8,822.6–9,541.8) | 9,097.8 (8,912.6–9,204.9) | +0.2%, +0.1% |
+
+The collection trial stores the first field plan directly in a response
+key group and creates an array on the second occurrence. The scoped
+collector retains its existing representation. Both representations
+use the same first-seen key order, merge order and incremental branch.
+On 8,192 fields, sampled planning allocation fell from 3.82 to
+3.39 MiB/request. Direct latency held at about 5.90 ms. Mixed 192 moved
+1.0% and 1.9% slower, and neither native wide nor the large wide case
+showed a repeatable throughput gain. Retain the uniform arrays.
+The avoided allocation alone did not justify a second representation.
+
+| Fresh pipeline | Base µs/op (range) | Singleton group µs/op (range) | Paired changes |
+| --- | ---: | ---: | ---: |
+| Catalog 72×48 · native direct | 1,135.5 (1,127.8–1,178.2) | 1,134.9 (1,132.1–1,138.8) | -0.0%, -0.1% |
+| Tree 24×512 · native direct | 1,540.9 (1,515.2–1,548.2) | 1,539.8 (1,522.2–1,568.9) | -0.9%, +1.3% |
+| Fan-out 1,024 · native direct | 3,523.7 (3,484.8–3,568.4) | 3,551.6 (3,487.1–3,584.9) | +0.1%, +1.4% |
+| Hello · native direct | 5.1 (4.9–5.3) | 5.0 (4.9–5.2) | -2.0%, +0.3% |
+| Mixed 192 aliases · native direct | 980.0 (965.7–995.9) | 994.1 (987.9–1,013.9) | +1.0%, +1.9% |
+| Wide · native direct | 84.2 (82.8–85.5) | 83.0 (82.4–84.9) | -1.1%, -1.9% |
+| Wide 8,192 · native direct | 5,891.3 (5,868.4–6,045.5) | 5,897.3 (5,857.8–6,285.5) | +0.9%, -0.4% |
+| Wide 8,192 · native Fetch | 6,581.2 (6,383.6–6,820.0) | 6,394.1 (6,324.5–6,855.9) | +0.2%, -5.0% |
+| Wide 8,192 · shim direct | 8,417.0 (8,229.3–8,865.7) | 8,313.1 (8,253.6–8,404.3) | -1.3%, -1.2% |
+| Wide 8,192 · shim Fetch | 9,039.5 (8,889.8–9,389.7) | 8,890.7 (8,845.9–9,351.1) | -2.4%, -1.5% |
+
+##### Native sweep decision
+
+Check both fresh and warm execution before promoting a cold optimization.
+The size-check variant ran 78 fixtures in each state, in fresh mirrored
+processes with a 360 ms warmup and three measured 180 ms laps. All 624
+processes returned matching response hashes within their fixture.
+Fresh 8,192-field throughput rose from 189.2 (185.2–194.2) to 191.8
+(188.0–199.0) ops/s, +0.4% and +2.3% by order. Nine controls triggered
+longer checks. The rows below repeat those controls with a 750 ms
+warmup and five measured 375 ms laps per process.
+
+| Document | Native fixture | Base ops/s (range) | Set size check ops/s (range) | Paired changes |
+| --- | --- | ---: | ---: | ---: |
+| hot | Tree in list 1×10 | 862,278.0 (846,271.7–871,954.8) | 861,019.8 (824,588.6–884,157.1) | -0.3%, -0.2% |
+| hot | Wide host · variables | 32,225.9 (30,434.8–32,363.0) | 32,355.3 (32,166.7–32,487.1) | -0.0%, +1.0% |
+| hot | Wide host · literal-arguments | 65,899.0 (65,142.7–67,524.7) | 65,116.1 (64,359.7–66,216.8) | -2.6%, +0.8% |
+| hot | Wide host · aliased | 31,134.5 (30,491.6–32,369.1) | 31,793.7 (31,244.5–32,505.0) | +2.5%, +1.5% |
+| hot | staged async stream | 9,899.4 (9,269.1–10,084.2) | 9,779.0 (9,610.2–9,895.1) | -2.2%, +1.8% |
+| fresh | Tree in list 1×10 | 145,748.1 (142,576.4–148,945.7) | 137,805.9 (96,898.0–144,826.9) | -4.8%, -6.1% |
+| fresh | Tree in list 1×100 | 83,462.6 (76,284.6–85,241.1) | 81,117.3 (74,901.1–85,036.9) | -5.4%, +2.1% |
+| fresh | Catalog 144×96 | 294.3 (291.3–299.5) | 296.3 (281.6–300.8) | +0.1%, +2.1% |
+| fresh | Wide host · wide-arguments | 3,156.9 (3,103.8–3,178.2) | 3,161.7 (2,924.0–3,207.4) | -2.2%, +0.7% |
+
+Keep the current membership test before insertion. The fresh 10-row
+tree lost 10.9% and 10.6% in the first sweep and 4.8% and 6.1% on the
+repeat. The smaller win on the broad 8,192-field test does not justify
+that loss. Both candidates stop at the native screen or sweep and do
+not proceed to packed tails. These measurements leave the runtime
+unchanged.
