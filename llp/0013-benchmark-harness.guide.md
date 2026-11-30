@@ -8390,3 +8390,145 @@ With `maxErrors: 1` the shim reports the parent error and the cap
 sentinel while stock returns only the parent error. This difference
 does not come from the cursor fold or the configured merge gate. The
 review leaves diagnostics and the public differences table as they are.
+
+### Attribution of the shim's cold imports
+
+Use [cold-import.mjs](../bench/cold-import.mjs) on a production build.
+From `bench`, run `pnpm exec node cold-import.mjs <native|shim>
+<esm|cjs> <raw|trace|init|cpu>` once per fresh process. Use the same
+native package set as the first-byte worker. Alternate
+native ESM → shim ESM → shim CommonJS → native CommonJS with the
+reverse order. Measure 20 launches per arm and mode on `4c30346`,
+Node 22.23.5, Apple M3 Ultra. The raw interval covers only the dynamic
+imports or require calls. Trace hooks time synchronous resolution and
+source loads, and the CommonJS compile-and-run hook subtracts nested
+hooks. The trace is slower than the raw run and may take a different
+loader path. Compare one mode at a time.
+
+| Public entry | Raw import median, ms (range) | Traced import, ms | Resolution, ms (calls) | Load, ms (files) | CommonJS compile + run, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native ESM | 9.18 (8.87–10.42) | 9.46 | 4.55 (24) | 0.53 (10) | — |
+| Native CommonJS | 8.67 (8.58–10.07) | 9.13 | 4.25 (24) | 0.31 (10) | 4.27 |
+| Shim ESM | 17.29 (16.88–18.83) | 18.12 | 6.93 (100) | 0.61 (24) | 8.49 |
+| Shim CommonJS | 15.09 (14.71–18.01) | 15.83 | 6.68 (99) | 0.85 (23) | 8.14 |
+
+Compare formats before choosing a target. Of the raw 8.11 ms ESM
+difference, 6.42 ms remains with both arms in CommonJS. In the
+CommonJS trace the shim adds about 2.43 ms in resolution, 0.54 ms
+in source loads and 3.88 ms in compile-and-run. These are differences
+between stage medians. In separate 50 µs CPU samples, Node's
+`wrapSafe` accounts for 6.88 ms per shim ESM launch on average, against
+3.71 ms in ESM compilation for native and 3.61 ms in `wrapSafe` for
+native CommonJS. Shim ESM adds a mean 1.16 ms across the CommonJS
+export lexer's `parseCJS` and `parseSource`. The raw ESM-to-CommonJS
+difference also includes the ESM bridge and its resolution work.
+Sampled compiler and lexer times overlap the traced stages. Use them
+to attribute the stages, without adding them to the wall time.
+
+Read per-file medians from the shim ESM trace. Hashes in private
+chunk filenames are omitted below. File loads account for under
+0.08 ms per row. Resolution is grouped by resolved target across
+callers. Compare the shared core's CommonJS compile-and-run column
+to native CommonJS to separate it from the compatibility files.
+
+| Loaded module | Shim resolution, ms | Shim CommonJS compile + run, ms | Native CommonJS compile + run, ms |
+| --- | ---: | ---: | ---: |
+| AST | 2.068 | 0.093 | 0.089 |
+| Errors | 1.119 | 0.064 | 0.045 |
+| Schema | 0.611 | 1.235 | 1.212 |
+| Executable parser | 0.529 | 0.363 | 0.374 |
+| Printer | 0.314 | 0.123 | 0.112 |
+| Values | 0.198 | 0.215 | 0.278 |
+| Validation | 0.177 | 0.838 | 0.896 |
+| Visitor | 0.169 | 0.111 | 0.126 |
+| SDL parser | 0.139 | 0.117 | 0.172 |
+| Execution | 0.119 | 1.027 | 0.956 |
+| Shim ESM entry | 0.808 | — | — |
+| Shim CommonJS entry | 0.088 | 0.688 | — |
+| Shim scalar hooks and schema views | 0.034 | 1.340 | — |
+| Shim AST conversion | 0.068 | 0.609 | — |
+| Shim execution | 0.030 | 0.446 | — |
+| Shim lexer and errors | 0.200 | 0.360 | — |
+| Shim validation | 0.067 | 0.291 | — |
+| Shim parser entry | 0.030 | 0.166 | — |
+| Shim value adapters | 0.040 | 0.140 | — |
+| Shim schema build facade | 0.025 | 0.095 | — |
+| Shim source | 0.141 | 0.055 | — |
+| Shim utilities | 0.031 | 0.054 | — |
+| Shim spread walker | 0.049 | 0.043 | — |
+| Shim AST entry | 0.045 | 0.017 | — |
+
+The compatibility modules add about 4.3 ms of compile-and-run when
+summing their row medians. Common core compile-and-run stays close
+between arms. In native traces, the largest resolution totals are AST,
+schema and SDL parser (1.23, 1.01 and 0.53 ms in ESM). In the shim ESM
+trace the core AST and errors resolve from more callers. The repeated
+loads resolve the same files and do not create extra module instances.
+
+Use `init` separately to time executed top-level statements instead
+of treating the entire file's compile-and-run time as eager
+initialisation. These are medians from 20 fresh shim ESM workers with
+timing anchors around statements in the built files. Groups include
+closure and object construction between anchors. They are a
+targeted attribution of eager work, with different overhead from
+the raw and CPU-only runs.
+
+| Top-level work | Shim µs (range) |
+| --- | ---: |
+| Core schema builtins, directives, introspection types and meta fields | 380 (355–437) |
+| Core's four default validation schedules | 129 (118–152) |
+| Core executor's quiet abort signal | 42 (38–49) |
+| Shim's empty native schema for specified scalars | 759 (729–957) |
+| Five shim specified scalar objects and their ten coercion plans | 180 (174–244) |
+| Shim AST conversion layouts and visitor keys | 128 (125–164) |
+| Root CommonJS export assignments | 102 (97–115) |
+| Shim specified directives and three meta-field definitions | 89 (84–124) |
+| Shim specified-rule adapters and dispatch arrays | 41 (39–56) |
+| Shim directive location object | 14 (13–22) |
+| Shim token kinds and punctuation set | 9 (8–12) |
+| Shim lexer regex literals | 6 (5–10) |
+
+Core schema builtins, schedules and the idle signal also run in
+native. Beyond the empty schema and scalar setup, the measured
+shim-specific eager statements account for about 0.39 ms above.
+The AST keys, directive objects and rules are exposed through the
+current public entries. The shim's introspection schema views and
+per-schema routing tables stay lazy. Keep the focus on import-graph
+cost, which is larger than these statement groups.
+
+#### Coalesce compatibility chunks
+
+Group the shim schema, value and feature-profile sources with their
+dependencies in one Rollup chunk. Keep the existing public entries and
+shared CommonJS implementation. Rollup's explicit-members-only
+variant creates new cycles between the lexer, schema and value chunks.
+Use the transitive variant for measurement. It reduces the shim ESM
+trace from 24 files and 100 resolutions to 15 files and 54 resolutions,
+with median resolution time falling from 6.93 to 5.39 ms. The identity
+probe compares the export list at every declared entry and checks
+identity across load formats and deep imports, once root-first and
+once deep-first. Both orders pass. All response hashes match.
+
+Run six mirrored pairs of six workers per fixture per arm. Repeat the
+list independently after the full screen. The last two columns use
+paired lap medians with observed ranges of their differences.
+
+| Fixture | Base first byte, ms (range) | Trial first byte, ms (range) | Paired first-byte change (range) | Paired first execute change (range) |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 57.42 (53.52–75.72) | 53.13 (50.76–60.82) | −4.10% (−17.67% to −3.61%) | −1.08% (−13.32% to −0.43%) |
+| Wide | 56.62 (55.09–71.49) | 54.99 (52.93–60.79) | −3.28% (−14.34% to −1.51%) | +0.40% (−12.31% to +0.78%) |
+| 10,000 rows | 59.68 (57.00–73.73) | 57.48 (55.33–60.62) | −3.96% (−16.98% to −0.95%) | +6.76% (−4.42% to +9.45%) |
+| 10,000 rows, repeat | 58.85 (57.22–64.59) | 57.07 (55.16–61.93) | −2.32% (−7.62% to +0.44%) | +9.58% (+6.80% to +11.13%) |
+
+Reject the chunk change on first execution. In the dedicated repeat
+the same 10,000-row shim execution took 3.91 ms against 4.29 ms.
+Unchanged native execution took 3.68 ms in both arms. The shorter
+import recovers 1.9 ms, but the cost of the first list operation is
+part of the acceptance bar. Separate V8 traces (12 workers per arm)
+show five scavenges on every launch, with total median pauses of
+1.38 and 1.48 ms. Both arms optimise `project`, with no projector
+deopt or on-stack replacement entry observed. The baseline has a
+Node path-normalisation deopt that goes away in the trial. These
+traces do not isolate the cause of the execution loss. Retain the
+existing chunk layout and stop before the full performance acceptance
+gates.
