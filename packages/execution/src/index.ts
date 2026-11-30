@@ -34,6 +34,12 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
   readonly fallbackSubscribeResolver?: FieldResolver<Context>;
 }
 
+const preparedVariables = Symbol.for('gqqql.execution.preparedVariables');
+
+type PreparationObserver<Context> = ExecutionRequest<Context> & {
+  readonly [preparedVariables]?: (variables: ValueMap) => void;
+};
+
 interface CoercionCache {
   readonly variables: VariableCoercionPlan;
   readonly fields: WeakMap<Field, { definition: SchemaField; plan: ArgumentCoercionPlan }>;
@@ -87,6 +93,7 @@ function prepareOperation<Context>(
   const coerced = compiled.variables.coerce(request.variables);
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
+  (request as PreparationObserver<Context>)[preparedVariables]?.(variables);
   const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
   const cache = compiled;
   const { fields, leaves } = cache;
