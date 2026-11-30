@@ -8079,7 +8079,7 @@ pnpm --filter ./bench exec node --no-turbo-inlining --no-maglev-inlining cold-pi
 Execution excludes the planning timers. The projected portion is
 included in execution and also measures the brief eligibility probe
 on callbacks. The GraphQL.js planning timer wraps field collection.
-Shim routing is charged to execution. Compare the column medians as
+The shim planning timer includes routing. Compare the column medians as
 separate probes since GC can fall in different phases.
 
 On a fresh 50,000-default document, the first execution in a new
