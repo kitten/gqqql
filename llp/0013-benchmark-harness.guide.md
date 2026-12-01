@@ -29,6 +29,11 @@ measure 187 and 220 ops/s, respectively. Each result uses six 325 ms windows
 from two mirrored processes. Fresh direct timing includes parsing, validation
 and execution.
 
+Use `deep-narrow` to measure request-local field collection through a chain
+of concrete objects with callbacks. Vary selection width, directives and
+repeated response keys when comparing collection costs. Warm runs reuse the
+parsed document and still build native field plans for each request.
+
 ## Shim performance parity gate
 
 Build the workspace, then run the packed shim scoreboard before a milestone

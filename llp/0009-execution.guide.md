@@ -24,6 +24,12 @@ fields across phases of the execution and events of the same subscription.
 A later execution builds its own plan, even when it receives the same
 parsed document.
 
+Use one field collector for direct selections, directives, fragments and
+scoped bindings. Append plans in first-seen response-key order. Scan the
+ordered plans for matching keys until a ninth distinct key needs an index.
+Track and merge only the keys selected more than once. Reuse field plans
+already compiled for the same concrete type.
+
 Compile variables for the current operation and scalar registry. Reuse
 argument and leaf coercion programs only within that execution or delivery.
 Fragment bindings are part of the argument scope (LLP 0017).
