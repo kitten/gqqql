@@ -91,8 +91,12 @@ paths and coordinates where applicable. See LLP 0003 for error causes and
 Q38's source-location boundary.
 
 Use null-prototype records for response names, the released response
-sentinel and scoped input bindings. Keep fixed-shape scheduler records in
-ordinary objects.
+sentinel and scoped input bindings. Store aliases as ordered own data
+properties, including `__proto__` and names present on `Object.prototype`.
+Allocate projected and breadth-completed child records with an empty leading
+spread followed by `__proto__: null`. This keeps the prototype null from
+creation, and lets V8 clone a fast-property map. Keep fixed-shape scheduler
+records in ordinary objects.
 
 ## Default-property scheduling contract
 

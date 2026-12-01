@@ -17,6 +17,18 @@ For an external-suite comparison use the existing `node-graphql-benchmarks`
 workloads without adding fixtures to that suite. Run that comparison separately
 from the maintained in-repository benchmarks and parity gate.
 
+For response-record allocation comparisons, measure Wide and both Flat 50,000
+rows. The default-property row exercises projection and the callback row
+exercises breadth completion. Check response prototypes and property
+descriptors separately from the scoreboard's response hashes.
+
+With the leading-spread allocation in LLP 0009, median fresh-query throughput
+on Apple M3 Ultra is 31,715 ops/s on Node 22.23.5 and 27,177 on Node 24.22.2 for
+Wide. Flat 50,000 defaults measure 637 and 800 ops/s. Flat 50,000 callbacks
+measure 187 and 220 ops/s, respectively. Each result uses six 325 ms windows
+from two mirrored processes. Fresh direct timing includes parsing, validation
+and execution.
+
 ## Shim performance parity gate
 
 Build the workspace, then run the packed shim scoreboard before a milestone
@@ -24,7 +36,8 @@ push (LLP 0001).
 
 ```sh
 pnpm run build
-pnpm --filter ./bench run bench:scoreboard /tmp/gqqql-scoreboard.json
+scoreboard_dir=$(mktemp -d)
+pnpm --filter ./bench run bench:scoreboard "$scoreboard_dir/gqqql-scoreboard.json"
 ```
 
 [The gate](../bench/scoreboard-gate.mjs) compares the packed shim with

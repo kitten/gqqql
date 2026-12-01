@@ -8,8 +8,10 @@ remains MIT-only. Run this gate for conformance-sensitive changes and
 milestone verification. It is separate from the default test run.
 
 ```sh
-curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o /tmp/gqqql-september-2026.html
-pnpm exec node verification/spec-examples/generate.mjs /tmp/gqqql-september-2026.html
+spec_file=$(mktemp)
+curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o "$spec_file"
+pnpm exec node verification/spec-examples/generate.mjs "$spec_file"
+rm "$spec_file"
 pnpm run test:spec-examples
 ```
 
