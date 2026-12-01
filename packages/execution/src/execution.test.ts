@@ -489,6 +489,58 @@ it('completes a solitary object returned by a default method with one invocation
   expect(then).toHaveBeenCalledTimes(1);
 });
 
+it('merges repeated response keys in a short child selection', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { parent: Parent! }
+    type Parent { branch: Branch! }
+    type Branch { first: Int!, second: Int! }
+  `));
+  const views: ResolverField[] = [];
+  const branch = vi.fn((_parent: unknown, _args: unknown, _context: unknown, field: ResolverField) => {
+    views.push(field);
+    return { first: 1, second: 2 };
+  });
+  const result = execute({
+    schema,
+    document: parse('{ parent { alias: branch { first } alias: branch { second } } }'),
+    root: { parent: {} },
+    resolvers: { 'Parent.branch': branch },
+  });
+  expect(result).toEqual({ data: { parent: { alias: { first: 1, second: 2 } } } });
+  expect(branch).toHaveBeenCalledTimes(1);
+  expect(views[0].path()).toEqual(['parent', 'alias']);
+});
+
+it.each([4, 5, 8, 9])('keeps response order and merges selections at width %i', width => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { row: Row! }
+    type Row { value: Int!, child: Child! }
+    type Child { first: Int!, second: Int! }
+  `));
+  const aliases = ['__proto__', ...Array.from({ length: width - 2 }, (_, index) => 'value' + index)];
+  const fields = aliases.map(key => key + ': value').join(' ');
+  const merged = 'branch: child { first second }';
+  const direct = '{ row { ' + fields + ' ' + merged + ' } }';
+  const directive = '{ row { ' + fields.replace(': value', ': value @include(if: true)') + ' ' + merged + ' } }';
+  const fragment = '{ row { ' + fields + ' branch: child { first } ...Other } } ' +
+    'fragment Other on Row { branch: child { second } }';
+  const expected = {
+    data: { row: { ...Object.fromEntries(aliases.map(key => [key, 3])), branch: { first: 1, second: 2 } } },
+  };
+  const child = vi.fn(() => ({ first: 1, second: 2 }));
+  for (const query of [direct, directive, fragment]) {
+    const result = execute({
+      schema,
+      document: parse(query),
+      root: { row: {} },
+      resolvers: { 'Row.value': () => 3, 'Row.child': child },
+    });
+    expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
+    expect(Object.getPrototypeOf((result as { data: { row: object } }).data.row)).toBeNull();
+  }
+  expect(child).toHaveBeenCalledTimes(3);
+});
+
 it('publishes the shallower failure when a solitary object projection bails', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { row: Row! }
