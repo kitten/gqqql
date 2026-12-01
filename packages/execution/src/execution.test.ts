@@ -797,6 +797,16 @@ it('keeps aliased String errors and sibling nulling after projected completion b
   });
 });
 
+it('resumes ordinary completion for promised built-in scalar properties', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { row: Row! } type Row { id: ID! active: Boolean! }'));
+  const result = await execute({
+    schema,
+    document: parse('{ row { key: id active } }'),
+    root: { row: { id: Promise.resolve(7), active: Promise.resolve(true) } },
+  });
+  expect(result).toEqual({ data: { row: { key: '7', active: true } } });
+});
+
 it('uses finite Float, enum and custom result coercion across property columns', async () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { rows: [Row!]! }
