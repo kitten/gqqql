@@ -20,8 +20,9 @@ query text and unknown IDs. Text remains required for ordinary runners.
 The runner snapshots registrations at construction. Register
 nonempty string IDs mapped to documents with at least one operation. It
 validates each document against the profiles and policy its operations
-require and checks that each operation can be planned before admitting its
-source text. Registered ASTs and plans are released after admission. The
+require, including configured constant scalar coercion, and checks that each
+operation can be planned before admitting its source text. Registered ASTs,
+plans and literal coercions are released after admission. The
 runner can parse admitted source through its own bounded FIFO. A caller
 parse cache cannot supply the AST for an admitted source. Create a fresh
 runner with the registrations after replacing the schema.

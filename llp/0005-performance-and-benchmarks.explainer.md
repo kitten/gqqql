@@ -62,7 +62,7 @@ Apply the following boundaries when changing a hot path:
 | Work | Decision | Where |
 |---|---|---|
 | Parser error line/column | Computed when the error is reported, from the parser's offset and the source | LLP 0003, LLP 0006 |
-| `locations` on validation and execution errors | Not produced; schema coordinates instead (Q38, a SHOULD-level departure) | LLP 0003, LLP 0008, LLP 0009 |
+| `locations` on validation and execution errors | Recover locations on source-backed custom literal errors. Ordinary errors use schema coordinates (Q38). | LLP 0003, LLP 0008, LLP 0009 |
 | "Did you mean" suggestions | Dropped | LLP 0008 |
 | Stack traces | Native records carry no stack field. Keep the thrown value as the resolver error cause. | LLP 0003 |
 | `Location`, `Token`, `Source` objects; `NameNode` wrappers; node positions | Dropped; the AST carries no positions (Q38) | LLP 0003 |

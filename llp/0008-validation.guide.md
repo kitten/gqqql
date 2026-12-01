@@ -108,6 +108,22 @@ Literal checks account for singleton coercion through nested list types.
 Unknown types are handled by the rules for the enclosing position.
 SDL-only custom scalar values have no known coercion implementation.
 
+### Custom scalar literals
+
+Apply Spec §5.6.1 to constant literals when a scalar coercion hook is
+configured. Validate the scalar at its input position, including nested
+fields, list items, singleton list coercion and variable defaults. A hook
+that throws or returns `undefined` produces a request error. A literal
+containing variable references remains dependent on runtime inputs.
+The graphql-tla SDL-only validation vectors accept arbitrary custom scalar
+literals. Hook-backed validation is covered by separate native and shim tests.
+
+Pass successful constant coercions from validation to execution within the
+same request. Keep the coercions out of document stamps and schema stores.
+An independent validation or execution call has its own coercion lifetime.
+On rejection, recover the literal's line and column by replaying source
+when available. Validation of a native AST alone has no source location.
+
 ## Verification and completion
 
 The strict kit checks rule verdicts. The

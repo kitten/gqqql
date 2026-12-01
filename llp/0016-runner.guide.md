@@ -116,10 +116,13 @@ option. Preserve default-path throughput. Tie-breaker: performance.
 - A runner-owned cached AST is immutable and can hold one successful
   standard-validation stamp with a weak reference to the exact schema.
   Check the private AST brand before reading the stamp. Validate unmarked
-  documents and foreign ASTs. Configured rules
-  run the standard and configured passes and never use a stamp.
-  WebSocket uses the same stamp policy on its bounded parse FIFO.
-  Apply the retention boundary in LLP 0005 to any additional runner state.
+  documents and foreign ASTs. Run the standard and configured rule passes
+  without a stamp when extra rules are configured.
+  For ordinary operations with scalar hooks, validate constant literals per
+  request without a stamp. Carry successful coercions into execution and
+  recover source locations for rejecting literals. WebSocket uses the same
+  policy on its bounded parse FIFO. Trusted sources check scalar hooks at
+  admission. See LLP 0008 and the retention boundary in LLP 0005.
 - `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its

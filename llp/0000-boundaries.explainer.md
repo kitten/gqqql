@@ -40,10 +40,10 @@ does it cleanly rather than through special cases:
 - Derived data is computed lazily, when it is used, not when its owner is
   created. For example, a parser error's line and column are computed from
   its offset when the error is reported, not when the error is created.
-- Data nobody needs is not carried. The AST has no positions; only the
-  parser tracks them, for its own errors. Validation and execution errors
-  name schema elements by schema coordinate (Spec §2.14) instead of source
-  locations (decided 2026-11-27, Q38).
+- Data nobody needs is not carried. The AST has no positions. Use schema
+  coordinates (Spec §2.14) for ordinary validation and execution errors.
+  With request source available, recover custom-scalar literal locations
+  only on error (LLP 0008).
 - Redundant features are dropped entirely, not made optional. For example,
   there are no "did you mean" suggestions in error messages.
 
@@ -53,7 +53,7 @@ See the current execution and parsing boundaries in
 Known departures from full compliance, each approved by the maintainer and
 limited in scope:
 
-- Outside parser errors, response errors have no `locations`. Spec §7.1.6
+- Ordinary validation and execution errors omit `locations`. Spec §7.1.6
   makes `locations` a SHOULD, so this is a conscious SHOULD-level departure
   (Q38). LLP 0004 records the conformance gate, and LLP 0003 defines the error record.
 

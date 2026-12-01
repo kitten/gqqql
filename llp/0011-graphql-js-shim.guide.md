@@ -60,11 +60,11 @@ need to preserve their identities.
   schemas. The shim copies existing hooks through `extendSchema` for
   Mercurius and shares public introspection type identities for Yoga's
   Tools executor.
-- Errors: `GraphQLError` views over error records. `locations` is set only
-  for parser errors (from the recorded offset, computed when read) and is
-  `undefined` on adapted validation and execution errors. Parser adapters
-  provide `source` and `positions`; neither the native syntax record nor
-  the adapter attaches AST nodes (Q38). The shim's `execute` and
+- Errors: `GraphQLError` views over error records. Recover locations for
+  syntax errors and rejecting custom scalar literals in parsed source.
+  Respect `noLocation` for literal diagnostics. Other validation and
+  execution errors omit locations (Q38). Parser adapters provide
+  `source` and `positions`. The shim's `execute` and
   `subscribe` return results carrying `GraphQLError`s, which is the contract
   envelop's result-processing plugins (`useMaskedErrors`,
   `usePayloadFormatter`) rely on. Field failures with primitive causes
@@ -101,6 +101,12 @@ Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 For specified rules followed by extra rules, report specified-rule errors
 first. This ordering can change which diagnostic survives `maxErrors`.
+ValuesOfCorrectType uses configured constant scalar coercion and reports
+the compatibility diagnostic with a located literal node so hosts can
+rebuild the error. Preserve an explicitly thrown
+`GraphQLError`. The combined `graphql` and `graphqlSync` entries hand
+successful coercions to execution. Separate host calls to `validate` and
+`execute` carry no shared coerced values.
 
 ### Variable and argument adaptation
 

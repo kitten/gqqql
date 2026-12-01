@@ -30,8 +30,9 @@ LLP 0011).
 
 **Avoid unnecessary work.** Compute derived data lazily, when it is used. For
 example, a parser error's line and column are computed when it is reported.
-The AST carries no positions, and errors outside the parser use schema
-coordinates, not `locations` (Q38, a deliberate SHOULD-level departure). Drop redundant features entirely, such as "did you mean"
+The AST carries no positions. Most errors outside the parser use schema
+coordinates (Q38). Custom-scalar literal diagnostics can recover locations
+from the request source (LLP 0008). Drop redundant features entirely, such as "did you mean"
 suggestions (LLP 0000, LLP 0005).
 
 Repository references (every repo to use, pinned commit, role and note):

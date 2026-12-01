@@ -73,6 +73,7 @@ graph BT
   runner --> query-parser
   runner --> schema
   runner --> validation
+  runner --> values
   runtime --> ast
   runtime --> errors
   runtime --> execution
@@ -89,7 +90,9 @@ graph BT
   schema-parser --> query-parser
   validation --> ast
   validation --> errors
+  validation --> printer
   validation --> schema
+  validation --> values
   validation --> visitor
   values --> ast
   values --> errors
@@ -211,10 +214,10 @@ Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
   Selections, arguments, directives and variable definitions are always
   present, using shared frozen empty arrays.
-- Nodes carry no positions (decided 2026-11-27, Q38). Positions matter only
-  to the parser, which keeps its offset in its own state and records it on a
-  syntax error; line and column are computed from the source only when that
-  error is reported. Native nodes carry no lexer or source objects.
+- Nodes carry no positions (Q38). The parser records offsets on syntax
+  errors and replays value positions for custom-scalar validation errors
+  when the request source is available. Native nodes carry no lexer or
+  source objects.
 - Keep operation plans and validation-rule indices within their execution
   and validation lifetimes.
 
@@ -224,15 +227,16 @@ a separate opt-in export (LLP 0011). LLP 0013 covers shim benchmarks.
 
 ## Error records
 
-Decided: errors inside gqqql are plain records (message; a source offset
-for parser errors only; path; the schema coordinate (Spec §2.14) of the
+Errors inside gqqql are plain records (message; a source offset for
+syntax errors or explicit locations for source-backed custom literal errors;
+path; the schema coordinate (Spec §2.14) of the
 element involved, where there is one; extensions; and the cause for a thrown
 resolver error). They are
 collected in a context and returned as data, after graphql-query-rs's
 `ValidationContext`. Formatting a syntax error computes its line and column
 (LLP 0000). The shim provides `GraphQLError`. Tie-breaker: performance.
 
-Validation and execution errors carry no `locations`. Spec §7.1.6 makes them
+Other validation and execution errors omit `locations`. Spec §7.1.6 makes them
 a SHOULD for errors tied to a point in the document, so this is a conscious,
 maintainer-approved departure at SHOULD level (Q38, LLP 0000). A field
 error keeps its response `path`, including when no schema coordinate

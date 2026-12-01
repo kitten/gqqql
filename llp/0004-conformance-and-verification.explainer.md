@@ -160,7 +160,7 @@ invalid runs.
 
 The table maps the maintained gates to the spec sections they exercise. SHOULD-level checks pass too unless an
 LLP records why not. One such record exists: errors outside the parser have
-no `locations` (Q38, LLP 0000), which affects graphql-tla's execution checks
+no `locations` for ordinary execution errors (Q38, LLP 0000), which affects graphql-tla's execution checks
 `errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
 keeps `--strict` and waives only `errorLocationsPresent` (Q40; LLP 0012).
 It accepts an untested accuracy check while there are no applicable
