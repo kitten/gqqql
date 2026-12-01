@@ -122,6 +122,10 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Check the private AST brand before reading the stamp. Validate unmarked
   documents and foreign ASTs. Run the standard and configured rule passes
   without a stamp when extra rules are configured.
+  Allocate the recipe stamp on the first standard-validation hit in the
+  default HTTP FIFO. Admit the recipe on the third hit against that stamp
+  (LLP 0009). Use the ordinary cached-document shape on promotion. Keep host-cache, scalar-hook, WebSocket,
+  incremental, and trusted-ID execution on ordinary planning.
   For ordinary operations with scalar hooks, validate constant literals per
   request without a stamp. Carry successful coercions into execution and
   recover source locations for rejecting literals. WebSocket uses the same

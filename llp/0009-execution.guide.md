@@ -16,7 +16,8 @@ delivery uses LLP 0010. The response encoders belong to LLP 0016.
 ## Field plans
 
 Build one operation plan for each execution or delivery. Compile fields lazily
-per concrete type and selection scope. Fields hold the response key,
+per concrete type and selection scope when an operation recipe supplies no
+group. Fields hold the response key,
 definition, child scope and nullability. Collection evaluates directives and
 merges in first-seen response order. Collect fields once for a reusable
 selection scope, concrete object type and set of bindings. Share those
@@ -26,6 +27,28 @@ collected fields directly for each scope. Allocate a type index only when
 the same scope runs on a different concrete type.
 A later execution builds its own plan, even when it receives the same
 parsed document.
+
+### Operation recipes
+
+The default HTTP runner may attach a private structural recipe to an
+owned, frozen AST after three hits on the same standard-validation stamp.
+Key its one recipe slot by exact schema and selected operation, hold the
+schema weakly, and try admission once per stamp within a 32 KiB structure
+accounting budget.
+Use request-local planning when another operation is selected. Resolve the
+schema's concrete possibilities at build time and store field definitions,
+output types, aliases, nullability, and first-seen response order and merge
+groups for fixed inclusion. Supply resolver views with request-local
+selection-set lists, scope maps, and merge arrays. Keep actual
+abstract-type resolution, variables, arguments, variable-driven inclusion,
+fragment arguments, incremental state, resolver views, paths, and response
+records within the execution.
+Materialize recipe fields through the same field-record allocator as ordinary
+collection. Keep the resulting records request-local.
+Use the ordinary collector for variable-dependent scopes and ordinary
+planning for fragment-argument and incremental operations.
+Emit the recipe implementation in its own private runtime chunk to keep
+its captured bindings out of the executor entry's resolver callback loop.
 
 Use one field collector for direct selections, directives, fragments and
 scoped bindings. Append plans in first-seen response-key order. Scan the
@@ -106,6 +129,20 @@ Allocate projected and breadth-completed child records with an empty leading
 spread followed by `__proto__: null`. This keeps the prototype null from
 creation, and lets V8 clone a fast-property map. Keep fixed-shape scheduler
 records in ordinary objects.
+
+### Projector module
+
+Keep projection and record writes in
+[`projector.ts`](../packages/execution/src/projector.ts) with the iterator
+checks, compile-time numeric output tags, scalar coercers, and shared
+[`resolver-values.ts`](../packages/execution/src/resolver-values.ts) tags
+and predicates. Emit those two sources as one private chunk in ESM and
+CommonJS. The [Rollup build](../scripts/rollup.config.mjs) checks that
+the entry imports that chunk and that its runtime dependencies are external
+to the execution package. Keep depth planning and breadth execution in the
+entry and recipe construction in the recipe chunk. This keeps their
+bindings out of the projector's module context and preserves a compact
+layout for its hot loads.
 
 ## Default-property scheduling contract
 

@@ -66,9 +66,10 @@ repeat the mirrored runs on a quiet host and retain both results.
 text and charge parsing, validation and any JIT compilation. Repeated-text
 rows must identify which phases reuse work. Hot direct runs reuse a
 parsed and validated document. A hot JIT arm also reuses its compiled
-operation. Hot native HTTP uses the bounded parse FIFO and standard-validation
-stamps. Packed shim and stock HTTP use Mercurius's host cache for parsed and
-validated queries. Direct timing excludes wire encoding for ordinary results.
+operation. Hot native HTTP uses the bounded parse FIFO, standard-validation
+stamps, and eligible private operation recipes. Packed shim and stock HTTP
+use Mercurius's host cache for parsed and validated queries. Direct timing
+excludes wire encoding for ordinary results.
 The nested-defer driver drains the stream and normalizes patches.
 
 [Cold pipeline](../bench/cold-pipeline.mjs) includes parse, validate,
@@ -91,6 +92,12 @@ measures 234,790 ops/s and `parseCache: false` measures 242,349 ops/s
 (3.1% lower throughput with the FIFO). These medians use 14 windows of
 400 ms per arm on Node 22.23.5.
 
+Measure recipe reuse through the decoded runner with its default FIFO.
+Compare unique source text, a seeded random pool larger than 256 entries,
+and a repeated source warmed through recipe admission.
+Sample retained heap after collection both before and after the recipe
+admission step and at several points in the random stream (LLP 0009).
+
 ## Recording and profiling
 
 For a short harness smoke run, run `pnpm run bench`. The default Vitest
@@ -102,6 +109,10 @@ drivers for stable recordings. The scripts in the
 CPU profiles, allocation and garbage-collection measurements. For a
 runtime or build comparison, verify the resolved ESM and CommonJS artifacts,
 run cases serially on the same host, compare both process orders and preserve
-matching inputs and results. Retain reproducible workload code in the
-workspace. Write generated timing, profiling and chart artifacts outside
-the checkout.
+matching inputs and results. Profile the emitted projector chunk from the
+built execution package when measuring projection. The source transform used
+by tests does not reproduce the packed module layout (LLP 0009).
+Measure default-property and callback-heavy workloads when changing the
+emitted projector or recipe chunks. Retain reproducible workload code in
+the workspace. Write generated timing, profiling and chart artifacts
+outside the checkout.

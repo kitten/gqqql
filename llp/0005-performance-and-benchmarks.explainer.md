@@ -29,17 +29,26 @@ consumer boundary (LLP 0003, LLP 0011).
 
 ## Reuse and retention
 
-No per-document memoisation across requests or deliveries. Schema-level
-precomputation may retain schema-owned facts. Keep plans, coercion programs
-and schedules within one request or delivery.
+Keep per-document work inside one request or delivery except for the
+runner's bounded parse FIFO, successful validation stamp, and private
+operation recipe. Schema-level precomputation may retain schema-owned
+facts. Keep executable plans, coercion programs and schedules request-local.
 
 The runner can retain parsed query text in its bounded FIFO or a host-supplied
 parse cache whose owner controls eviction (LLP 0016). The FIFO removes parsing
-noise on repeated-text benchmarks. The only reusable work result attached to
-a cached AST is its successful standard-validation stamp for the exact schema
-and rules. Keep other derived document facts with the request or delivery
-that uses them. Shim AST provenance serves public identity and trusted
-registration admits source (LLP 0011, LLP 0015).
+noise on repeated-text benchmarks. A cached AST may carry its successful
+standard-validation stamp for the exact schema and rules. Repeated stamp hits in
+the default HTTP FIFO can attach one immutable, size-capped structural
+recipe for the exact schema and selected operation (LLP 0009 and LLP 0016).
+Hold the schema weakly and let FIFO eviction end recipe retention. Shim
+AST provenance serves public identity and trusted registration admits
+source (LLP 0011, LLP 0015).
+
+Keep hot projector bindings in the private ESM and CommonJS projector
+chunk enforced by the execution build (LLP 0009). Growth in planning,
+breadth execution or recipes does not add bindings to that context.
+Keep recipe construction in its own chunk to protect the resolver callback
+loop's module context as well.
 
 ## graphql-query-rs principles, not graphql-js shapes
 
@@ -69,7 +78,7 @@ Apply the following boundaries when changing a hot path:
 | Response paths | Build paths on demand for errors and resolver metadata. Staged delivery also uses paths to announce and invalidate work. | LLP 0009 |
 | Resolver metadata | Plain resolvers take three arguments. Rich resolvers receive a native field view. The shim exposes public metadata through lazy accessors. | LLP 0009, LLP 0011 |
 | Errors under already-nulled positions | Never collected | LLP 0009 |
-| Field plans for abstract selections | Per resolved concrete type, on first use | LLP 0009 |
+| Field plans for abstract selections | Select the field group for the concrete type resolved by the request. Build the group on first use when no recipe supplies it. | LLP 0009 |
 | Schema validation | Cache default schema validation by schema identity | LLP 0007 |
 | Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Execution prepares plans per request or delivery. | LLP 0008, LLP 0016 |
 | Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
