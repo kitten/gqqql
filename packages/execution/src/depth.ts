@@ -13,8 +13,7 @@ const arrayIterator = Array.prototype[Symbol.iterator];
 const arrayIteratorPrototype = Object.getPrototypeOf(arrayIterator.call([]));
 const arrayIteratorNext = arrayIteratorPrototype.next;
 
-class EmptyRecord {}
-class ProjectedRecord extends EmptyRecord {}
+const emptyResponse = {};
 
 function project(output: Output, value: unknown, coercion: Coercion): unknown {
   if (value == null) return output.required ? bail : null;
@@ -32,7 +31,7 @@ function project(output: Output, value: unknown, coercion: Coercion): unknown {
       }
       return results;
     }
-    const data = Object.setPrototypeOf(new ProjectedRecord(), null) as Record<string, unknown>;
+    const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
     const source = value as Record<string, unknown>;
     const fields = output.fields;
     let index = 0;

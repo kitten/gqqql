@@ -25,6 +25,7 @@ type MethodAdapter<Context> =
   (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 
 const releasedTarget: Data = Object.freeze(Object.create(null));
+const emptyResponse = {};
 
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 
@@ -960,7 +961,7 @@ export class Engine<Context> {
           result.push(null);
           this.completePending(type, child, entry, field, args, false);
         } else {
-          const data = Object.setPrototypeOf({}, null) as Data;
+          const data: Data = { ...emptyResponse, __proto__: null };
           result.push(data);
           if (scope) this.enqueue(scope, object, { position: child, source: entry, data });
         }
@@ -1038,7 +1039,7 @@ export class Engine<Context> {
   }
 
   private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
-    const data = Object.setPrototypeOf({}, null) as Data;
+    const data: Data = { ...emptyResponse, __proto__: null };
     write(position, data);
     if (scope) this.enqueue(scope, type, { position, source, data });
   }
