@@ -106,13 +106,17 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Subscription request errors on an accepted SSE connection travel as
   `next` followed by `complete`. These choices preserve client and HTTP
   semantics. Tie-breaker: correctness.
-- The default parse cache keeps the 256 most recently inserted distinct
-  source keys in FIFO order. A hit keeps its insertion position. The key is
-  the exact query text prefixed with the effective profile bit mask and
-  `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
-  delivery. A supplied parse cache uses the same keys and leaves eviction
-  to its owner. Keep lookup isolated by key without reparsing a hit to
-  check its feature profile.
+- Each default HTTP or WebSocket parse FIFO belongs to one runner with a
+  fixed feature profile. Key its 256 slots by exact source text. A successful
+  first parse occupies a slot with its key and serves a request-local AST.
+  On the second sighting, parse again and promote the same slot to a reusable
+  immutable AST. Promotion and hits keep the original insertion position.
+  Advance a single key iterator when evicting. Syntax failures leave the FIFO
+  unchanged. A supplied HTTP parse cache
+  receives immutable parsed ASTs on the first successful parse and controls
+  eviction. Prefix its exact-source key with the effective profile bit mask
+  and `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
+  delivery. Look up the key directly.
 - A runner-owned cached AST is immutable and can hold one successful
   standard-validation stamp with a weak reference to the exact schema.
   Check the private AST brand before reading the stamp. Validate unmarked

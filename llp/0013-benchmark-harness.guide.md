@@ -58,12 +58,14 @@ independently of ordinary GraphQL.js.
 Use higher-is-better units in comparison charts. Convert latency in
 milliseconds to `1000 / ms` and label it as an ops/s equivalent.
 
-On the one-field fresh decoded runner workload at `faa79e4`, the default
-FIFO measured 175,628 ops/s and `parseCache: false` measured 254,622 ops/s
-(31.0% lower throughput with the FIFO). These medians use 14 windows of
-400 ms per arm on Node 22.23.5, macOS 27.0.1, and an Apple M3 Ultra on AC
-power. Track the parse-cache miss path separately when assessing fresh
-decoded performance.
+Measure FIFO overhead with unique source texts in both arms. Compare
+the default FIFO with `parseCache: false` and time parsing, lookup, eviction,
+insertion, freezing and validation stamps separately when profiling a miss.
+Warm the default FIFO through promotion before timing repeated text
+(LLP 0016). On the one-field fresh decoded workload, the default FIFO
+measures 234,790 ops/s and `parseCache: false` measures 242,349 ops/s
+(3.1% lower throughput with the FIFO). These medians use 14 windows of
+400 ms per arm on Node 22.23.5.
 
 ## Recording and profiling
 
