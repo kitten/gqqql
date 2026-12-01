@@ -55,3 +55,21 @@ class CachedDocument implements Document {
 export function cacheableDocument(document: Document): Document {
   return new CachedDocument(document, parsedByRunner);
 }
+
+export function createParseFIFO(parse: (source: string) => Document): (source: string) => Document {
+  const documents = new Map<string, Document | null>();
+  let oldest: MapIterator<string> | undefined;
+  return source => {
+    const cached = documents.get(source);
+    if (cached) return cached;
+    const document = parse(source);
+    if (cached === null) {
+      const reusable = cacheableDocument(document);
+      documents.set(source, reusable);
+      return reusable;
+    }
+    if (documents.size === 256) documents.delete((oldest ??= documents.keys()).next().value!);
+    documents.set(source, null);
+    return document;
+  };
+}

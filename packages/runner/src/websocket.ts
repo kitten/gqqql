@@ -1,11 +1,10 @@
 // @ref LLP 0016#websocket-adapter
-import type { Document } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
-import { cacheableDocument, checkScalarDocument, validateStandard } from './document';
+import { checkScalarDocument, createParseFIFO, validateStandard } from './document';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
 
@@ -47,15 +46,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
   }
 
-  const documents = new Map<string, Document>();
-  function readDocument(source: string): Document {
-    const cached = documents.get(source);
-    if (cached) return cached;
-    const document = cacheableDocument(parseQuery(source));
-    if (documents.size >= 256) documents.delete(documents.keys().next().value!);
-    documents.set(source, document);
-    return document;
-  }
+  const readDocument = createParseFIFO(parseQuery);
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
     const active = new Map<string, Operation>();

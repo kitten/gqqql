@@ -6,7 +6,7 @@ import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrem
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { validate, type ValidationRule } from '@gqqql/validation';
-import { cacheableDocument, checkScalarDocument, validateStandard } from './document';
+import { cacheableDocument, checkScalarDocument, createParseFIFO, validateStandard } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
@@ -97,8 +97,6 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars);
   const configuredParseCache = options.parseCache;
-  const parseCache = configuredParseCache ?? new Map<string, Document>();
-  const ownParseCache = configuredParseCache === undefined;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
@@ -115,16 +113,16 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   function cacheDocument(source: string, key: string, cache: Map<string, Document>): Document {
     const document = cacheableDocument(parseQuery(source));
-    if (ownParseCache && cache.size >= 256) cache.delete(cache.keys().next().value!);
     cache.set(key, document);
     return document;
   }
 
-  function parseDocument(source: string): Document {
-    if (!parseCache) return parseQuery(source);
-    const key = parseCachePrefix + source;
-    return parseCache.get(key) ?? cacheDocument(source, key, parseCache);
-  }
+  const parseDocument = configuredParseCache === undefined ? createParseFIFO(parseQuery)
+    : configuredParseCache === false ? parseQuery
+    : (source: string) => {
+      const key = parseCachePrefix + source;
+      return configuredParseCache.get(key) ?? cacheDocument(source, key, configuredParseCache);
+    };
 
   const readDocument = onPhase ? (source: string) => measured('parse', () => parseDocument(source)) : parseDocument;
 
