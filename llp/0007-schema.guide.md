@@ -22,6 +22,11 @@
 
 ## Schema model
 
+Reuse schema-owned type and coercion metadata by schema identity. The
+schema input compiler can retain named input object slots compiled from
+schema definitions. It cannot retain a query's variable type nodes
+(LLP 0005). Callback input types follow the readonly rules in LLP 0009.
+
 - Name-keyed type map; each type a discriminated union by `kind`.
 - Field and argument maps per type, plus arrays in definition order (order
   preserved for declared entries).

@@ -66,6 +66,13 @@ Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).
 
+Keep the document and request inputs stable through validation, coercion and
+execution. Reuse a runner-owned document's successful standard-validation
+stamp only at the exact schema and rule boundary in LLP 0016.
+Keep reference analysis with the rule context that owns it. A weak
+association keyed by that context can share its facts across its rules
+without retaining them for a later validation.
+
 ## Unspecified readings
 
 The pinned kit submits 13 unspecified vectors and records the validator's

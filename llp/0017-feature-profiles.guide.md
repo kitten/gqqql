@@ -15,6 +15,10 @@ validation, execution and runner entry points. A host can instantiate
 multiple profiles in the same process. No mutable global switches or
 per-request overrides. Lower layers receive internal profile information
 only at a construction boundary. They do not expose separate feature knobs.
+Use the single spelling `fragmentArguments` at native and shim entry points.
+Keep profile helpers internal to the workspace. For hot code with a flag
+branch, measure the disabled profile against an equivalent build with the
+branch removed. The branch cost must be negligible on representative workloads.
 
 | Key | Default | Disabled behavior |
 |---|---|---|

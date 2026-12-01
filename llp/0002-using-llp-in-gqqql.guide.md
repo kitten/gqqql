@@ -19,7 +19,18 @@ title line `# LLP NNNN: Title`, then `**Type:**`, `**Status:**`,
 the last.
 
 Active LLPs describe the implemented system and the rules governing it.
-Draft proposals and rejected alternatives do not define current behavior.
+Keep proposal and rejected-trial material outside the active LLPs. Put
+rejected trials and their evidence in [the archive](rejected/README.md).
+
+For a comparison or status request, report the findings. Edit documentation,
+commit or push only when the request authorizes that work. Before handing
+back implementation work, account for local patches and scratch checkouts.
+Carry accepted improvements into the working tree and remove obsolete
+support documents, performance data and temporary tools.
+
+When an investigation calls for delegated work, give distinct task groups
+independent worktrees. Coordinate their shared dependencies at the handoff
+and run final timing serially (LLP 0013).
 
 `packages/README.md` is the LLP map; `AGENTS.md` is the enforcement layer.
 

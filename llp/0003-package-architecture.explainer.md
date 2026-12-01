@@ -180,6 +180,17 @@ graphql-query-rs has modules `ast` (lexer, parser, printer), `schema`
 
 ## Public entry points
 
+Agree public names and renames with the maintainer. Keep retired imports
+removed. Before removing a package, check its supported consumers and the
+package graph for dependencies on its exports. Remove redundant packages
+whose exports have no supported consumer and whose work belongs in the
+remaining layers.
+
+Use runtime checks at JavaScript and untyped transport boundaries. On
+typed internal paths, express the invariant in the types and remove
+checks that duplicate it. Preserve observable checks for absent array
+entries, external data and state that can change across calls.
+
 The package manifests define supported imports. The
 [runtime facade](../packages/runtime/src/index.ts) binds a feature profile
 to parsing, schema construction, validation, execution and the runner.

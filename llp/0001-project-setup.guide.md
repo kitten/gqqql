@@ -118,9 +118,9 @@ Run the applicable checks above and the published examples from a clean
 checkout. The [shim parity scoreboard](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
 is part of the milestone gate.
 
-After all milestone gates pass from a clean checkout and the working tree
-is clean, inspect `git remote -v` and push the current branch with
-`git push origin <branch>`. Use a normal push and include the origin URL
+Land accepted milestones from `main`. After all milestone gates pass from a
+clean checkout and the working tree is clean, inspect `git remote -v` and run
+`git push origin main`. Include the origin URL
 in the milestone summary. Do not push mid-milestone, force a push, rewrite
 pushed history or retry around a rejection. Report a rejected push and stop.
 

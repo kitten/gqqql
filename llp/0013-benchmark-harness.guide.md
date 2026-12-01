@@ -13,6 +13,9 @@ measures parser and printer work, validation and coercion, execution, incrementa
 delivery, subscriptions, and host transports. It includes practical small and
 wide requests, deep and flat data, callbacks, batch and async work, and
 custom scalars. LLP 0005 defines comparison and measurement requirements.
+For an external-suite comparison use the existing `node-graphql-benchmarks`
+workloads without adding fixtures to that suite. Run that comparison separately
+from the maintained in-repository benchmarks and parity gate.
 
 ## Shim performance parity gate
 
@@ -25,12 +28,13 @@ pnpm --filter ./bench run bench:scoreboard /tmp/gqqql-scoreboard.json
 ```
 
 [The gate](../bench/scoreboard-gate.mjs) compares the packed shim with
-GraphQL.js 17.1 in independent, mirrored processes. Comparable hot and fresh
-direct and HTTP rows require at least parity in both orders. It verifies
+GraphQL.js 17.1 in independent, mirrored processes. Every hot and fresh
+direct and HTTP row requires at least parity in both orders. The gate verifies
 responses against authored fixtures, compares their hashes, and audits
 the HTTP document cache. The matrix has 16 direct rows and 14 HTTP rows.
 Nested defer runs in the direct comparison. Use the default timing for
-the gate.
+the gate. Run on a quiet host. If contention invalidates a measurement,
+repeat the mirrored runs on a quiet host and retain both results.
 
 ## Timing boundaries
 
@@ -48,7 +52,18 @@ execution and serialization. Its instrumentation attributes stage costs.
 [Cold startup](../bench/cold-start.mjs) measures a worker through first byte.
 [Packed HTTP](../bench/scoreboard-http.mjs) measures throughput and p99
 through the full host boundary, with explicit cache and feature checks.
-Label latency reciprocals as rate equivalents when charts use them.
+Report cache state for each engine and include native runner measurements
+with its cache enabled and disabled. Report the stock Mercurius JIT arm
+independently of ordinary GraphQL.js.
+Use higher-is-better units in comparison charts. Convert latency in
+milliseconds to `1000 / ms` and label it as an ops/s equivalent.
+
+On the one-field fresh decoded runner workload at `faa79e4`, the default
+FIFO measured 175,628 ops/s and `parseCache: false` measured 254,622 ops/s
+(31.0% lower throughput with the FIFO). These medians use 14 windows of
+400 ms per arm on Node 22.23.5, macOS 27.0.1, and an Apple M3 Ultra on AC
+power. Track the parse-cache miss path separately when assessing fresh
+decoded performance.
 
 ## Recording and profiling
 

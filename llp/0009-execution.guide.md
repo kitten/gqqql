@@ -18,9 +18,11 @@ delivery uses LLP 0010. The response encoders belong to LLP 0016.
 Build one operation plan for each execution or delivery. Compile fields lazily
 per concrete type and selection scope. Fields hold the response key,
 definition, child scope and nullability. Collection evaluates directives and
-merges in first-seen response order. Reuse collected fields within the
-execution and across events of the same subscription. A later execution
-builds its own plan, even when it receives the same parsed document.
+merges in first-seen response order. Collect fields once for a reusable
+selection scope, concrete object type and set of bindings. Share those
+fields across phases of the execution and events of the same subscription.
+A later execution builds its own plan, even when it receives the same
+parsed document.
 
 Compile variables for the current operation and scalar registry. Reuse
 argument and leaf coercion programs only within that execution or delivery.
@@ -29,6 +31,11 @@ Argumentless native calls share the frozen empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
 type, including nested input objects and lists. Repeated field dispatch can
 share coerced values within the request.
+Share the empty default scalar registry when a request supplies none.
+
+Select accessor specialisation from general field-plan facts. Use fixed,
+handwritten accessors and price the work of choosing them on fresh requests
+(LLP 0005).
 
 ## Executor
 
@@ -40,7 +47,10 @@ Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
 A response position carries its enclosing write target and ancestry. Output
-records are updated in place. Ordinary scalar property completion can write
+records are updated in place. Allocate breadth queue entries and position
+state where scheduling, publication or error propagation needs them.
+Apply cheap root and other concrete object completion to eligible shapes.
+Ordinary scalar property completion can write
 synchronous primitives without a field position. The breadth property loop tries canonical built-in coercion for groups of
 at least eight when no scalar registry is supplied. Other groups use the
 ordinary leaf coercer.
@@ -50,12 +60,17 @@ positions and paths.
 
 ### Per-object resolver info
 
+Preserve callback signatures. Use the lazy field-view contract wherever
+native execution supplies resolver metadata.
 Native rich resolvers receive a field-plan view with arguments, variables,
 path and signal access. The view retains its own position when kept by the
 resolver. Paths and per-position signals are built on demand. Plain
 resolvers take parent, arguments and context without a field view. Batch
 views expose indexed paths and signals. The shim adapts rich views to its
 compatibility surface (LLP 0011).
+Shared prototype methods and getters provide the native view members.
+Use `field.path()`, `field.signal` and `field.signalAt(index)`; copying
+the view's own properties does not copy the metadata.
 
 ### Subscription source failures
 
@@ -75,6 +90,10 @@ into the result and releases its root write target. Error records expose
 paths and coordinates where applicable. See LLP 0003 for error causes and
 Q38's source-location boundary.
 
+Use null-prototype records for response names, the released response
+sentinel and scoped input bindings. Keep fixed-shape scheduler records in
+ordinary objects.
+
 ## Default-property scheduling contract
 
 Execution assumes side-effect-free, stable resolver and scalar callbacks,
@@ -86,13 +105,21 @@ Code may omit repeated probes or move independent reads ahead of their
 logical breadth wave. Synchronously aborting from an inspection or
 using one to mutate a sibling or rebind a resolver is outside the
 contract. Callers may change bindings and inputs between requests.
+Treat mutation of resolver arguments or shared coerced input during a request
+as outside the contract. Pass the same request-local values without
+defensive deep copies. Use deeply readonly types for structured callback
+inputs where the native types describe their shape. Opaque values and
+compatibility signatures retain their existing types.
 
 The engine checks cancellation at real dispatch and settlement
-boundaries. Synchronous failures can still invalidate later rows in
+boundaries. Omit liveness rechecks and descriptor probes that exist only to
+recover from a side-effectful read inside a synchronous wave. Synchronous
+failures can still invalidate later rows in
 the same wave. Each resolver is invoked once per dispatch, each
 thenable is subscribed once, and custom iterators retain their values
 and cleanup. Field failures, paths, abort signals, and mutation
 sequencing retain their publication and lifetime guarantees.
+Use the shared `pending` helper for native thenable classification.
 
 Resolver callbacks, including callable defaults, use the live
 breadth frontier and its batch grouping. Scalar hooks, custom

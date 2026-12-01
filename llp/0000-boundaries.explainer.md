@@ -110,7 +110,8 @@ HTTP with gqqql's packages directly. Use it for native integration.
 - Federation and composition.
 - Client bundle-size minimisation.
 - Matching graphql-js where it differs from the spec.
-- Code generation on the default path.
+- Runtime code generation and integration with third-party JITs (LLP 0005,
+  LLP 0011).
 
 ## Documentation layout
 

@@ -34,9 +34,8 @@
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
   serialise. There is no per-field hook (LLP 0005).
-- Subscriptions over SSE first: graphql-sse's distinct connections mode, one
-  SSE response per operation with `next` and `complete` events (decided
-  2026-11-27, formerly Q36). The core yields event streams. Evidence:
+- Subscriptions use graphql-sse's distinct connections mode, one SSE response
+  per operation with `next` and `complete` events. The core yields event streams. Evidence:
   [transport notes](../docs/support/references/subscription-transports.md).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter (Q36). See the WebSocket adapter below.
@@ -82,7 +81,10 @@ close pending work and send that error as a single result. A deferred data
 patch with no formatted data sends an empty object. A formatter failure
 during delivery closes the stream.
 Result adaptation runs only when a formatter is configured.
-Tie-breaker: performance.
+Keep added options on `createRunner` and share their semantics across
+decoded, Fetch and Node calls. Measure the default path with options
+omitted, for both fresh and repeated query text, before accepting a new
+option. Preserve default-path throughput. Tie-breaker: performance.
 
 ## Decisions
 
@@ -109,13 +111,15 @@ Tie-breaker: performance.
   the exact query text prefixed with the effective profile bit mask and
   `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
   delivery. A supplied parse cache uses the same keys and leaves eviction
-  to its owner.
+  to its owner. Keep lookup isolated by key without reparsing a hit to
+  check its feature profile.
 - A runner-owned cached AST is immutable and can hold one successful
   standard-validation stamp with a weak reference to the exact schema.
   Check the private AST brand before reading the stamp. Validate unmarked
   documents and foreign ASTs. Configured rules
   run the standard and configured passes and never use a stamp.
   WebSocket uses the same stamp policy on its bounded parse FIFO.
+  Apply the retention boundary in LLP 0005 to any additional runner state.
 - `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its

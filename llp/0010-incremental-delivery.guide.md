@@ -8,6 +8,7 @@
 ## Intent and status
 
 Enable `incrementalDelivery` when constructing the runtime (LLP 0017).
+Keep pending work and source tracking within the active delivery.
 The `executeIncrementally` entry point runs against the resulting schema.
 The runner encodes the wire formats clients consume. Incremental delivery stays opt-in under LLP 0000.
 The ordinary schema omits the built-in incremental directives. Use the

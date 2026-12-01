@@ -12,8 +12,34 @@ High performance is one of the two top goals and the second tie-breaker after
 correctness (LLP 0000). Performance comes from data structures and
 algorithms first: request-local precomputation, the schema pointer,
 single-pass validation, breadth-first execution and allocation discipline.
-The executor is an interpreter. Bounded runner parse caches reuse exact query text.
-Trusted-document registration is opt-in (LLP 0015).
+The executor is an interpreter. Runtime code generation is outside the current
+design. Use `graphql-jit` as a benchmark and study its output to identify
+interpreter costs that can be removed. Investigate interpreter costs with
+measurements before proposing a change to that boundary.
+
+Prioritise parsing, validation and execution. Measure in-process end-to-end
+execution to decide whether a change improves the core. Passing applicable
+correctness gates and every shim parity row remains required to ship
+(LLP 0013). HTTP measurements help locate transport costs. The choice of
+server framework is a benchmark boundary.
+
+During the proof of concept, a measured performance gain can justify a public
+API change. Agree the change with the maintainer and verify the affected
+consumer boundary (LLP 0003, LLP 0011).
+
+## Reuse and retention
+
+No per-document memoisation across requests or deliveries. Schema-level
+precomputation may retain schema-owned facts. Keep plans, coercion programs
+and schedules within one request or delivery.
+
+The runner can retain parsed query text in its bounded FIFO or a host-supplied
+parse cache whose owner controls eviction (LLP 0016). The FIFO removes parsing
+noise on repeated-text benchmarks. The only reusable work result attached to
+a cached AST is its successful standard-validation stamp for the exact schema
+and rules. Keep other derived document facts with the request or delivery
+that uses them. Shim AST provenance serves public identity and trusted
+registration admits source (LLP 0011, LLP 0015).
 
 ## graphql-query-rs principles, not graphql-js shapes
 
@@ -66,6 +92,13 @@ From graphcache and graphql.web
   `ExecutionPromise`).
 
 Measure complexity added to hot paths when introducing it or reviewing its cost.
+Keep specialisation gated by general schema and operation properties.
+Measure the ordinary path as well as the eligible path. Use fresh documents
+to price plan construction, including allocations for new closures. Assess
+property-access specialisation at the actual V8 load and store sites. Moving
+a megamorphic access into per-name closures still incurs the access cost.
+Avoid building dictionaries for fixed-shape hot state. Use the response and
+compatibility dictionary boundaries in LLP 0009 and LLP 0011.
 
 
 ## Measurement rules
@@ -79,7 +112,7 @@ Measure complexity added to hot paths when introducing it or reviewing its cost.
 - Record Node version, CPU, OS, power settings and commit with every result.
   Compare only numbers from the same machine and session.
 - Report median, p75 and p99 with sample counts, not a single mean.
-- Separate cold (first call, including planning and caches) from warm.
+- Distinguish process startup, fresh query text, and repeated query text.
 - Separate synchronous and asynchronous resolvers, and per-object from batch
   resolvers.
 - Report GC time and allocation alongside throughput.
@@ -90,6 +123,10 @@ Measure complexity added to hot paths when introducing it or reviewing its cost.
 - Measure when claiming a gain, choosing a design, or investigating a gate
   failure. Keep workload code and reproduction commands in the repository.
   Store transient results and profiles outside the checkout.
+- Keep a performance change when representative measurements support it.
+  Record the adopted design in its governing LLP and rejected trials in the
+  archive (LLP 0002). Before discarding a reusable foundation after a flat
+  isolated result, check other plausible bottlenecks and representative cases.
 
 
 ## Workloads

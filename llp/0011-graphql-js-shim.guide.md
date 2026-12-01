@@ -9,7 +9,10 @@
 ## Scope (decided)
 
 - It covers the exports and execution contracts used by the target
-  consumers. Packed requests verify plain server configurations.
+  consumers. Use full end-to-end requests against the packed shim as the
+  consumer gate. Match observable contracts and documented differences.
+  Consumer unit-test wording and parser-location assertions do not set
+  the compatibility contract.
 - It targets the graphql 17.1 API.
 - Unimplemented exports are omitted, so an import of one fails at build
   time. The shim provides its own implementation of the supported exports.
@@ -26,9 +29,16 @@
 - The unbound shim translates GraphQL.js's fragment parser and incremental
   execution options. When wrapping a profile-bound schema, both module
   formats enforce its native policy (LLP 0017).
+  The shim parser uses `fragmentArguments`. Stock GraphQL.js 17.1 spells
+  this option `experimentalFragmentArguments`.
 - Packed compatibility installs override `graphql`. The shim’s CommonJS
   implementation backs both import modes and deep imports so constructors
   and rule identities agree.
+- Keep integrations needed by supported consumers. Remove Envelop-specific
+  machinery that serves no supported contract. The shim does not support
+  `graphql-jit` or Mercurius JIT mode. Compare stock Mercurius with `jit: 1`
+  separately and aim to beat that baseline on applicable workloads
+  (LLP 0013).
 
 ## Shapes at the boundary (decided)
 
@@ -36,6 +46,12 @@ Everything below the shim uses gqqql's graphql-query-rs-derived shapes
 (LLP 0000, LLP 0003). The shim exposes graphql-js shapes only where its
 consumers need them, as lazy look-alike views over gqqql data. Where a
 consumer does not look, there is no view.
+Adapt at the shim boundary and preserve the core's performance decisions.
+Use one-time wrappers with stable identity. Library source does not construct
+proxies.
+Use a private slot or symbol for metadata owned by a wrapper. Keep the
+weak associations defined below where two existing AST representations
+need to preserve their identities.
 
 - Schema: `GraphQLSchema` and type classes are views over the immutable
   gqqql schema. Public field objects remain writable for Apollo's
@@ -81,6 +97,10 @@ consumer does not look, there is no view.
 
 The frozen standard array uses the shim's grouped native rule dispatch.
 Configured rules retain independent visitor ordering and control.
+Keep the mapping between shipped shim rule functions and their native
+adapters with the rule table.
+For specified rules followed by extra rules, report specified-rule errors
+first. This ordering can change which diagnostic survives `maxErrors`.
 
 ### Variable and argument adaptation
 
@@ -91,6 +111,24 @@ Reuse an adapted copy of those containers at a compatible input type,
 including when building `info.variableValues`, if adaptation did not read
 mutable enum mappings or traverse an unowned container. Opaque scalar
 values retain their identity.
+Callbacks follow the input-stability contract in LLP 0009. Keep the writable
+outer record required by the shim's signature and share safe nested
+adaptations within the request.
+The compatibility validation helper builds an outer execution options
+record with the selected operation and coerced variables.
+When checking eligibility for scalar argument adaptation, inspect the
+public argument's own type data property and its non-null wrapper's own
+inner type property. This avoids invoking a public getter for the probe.
+The ordinary adaptation path reads the type for arguments it adapts.
+
+### Execution dictionaries
+
+Use null-prototype records for runtime-name dictionaries at the shim
+boundary, including resolver coordinates, fragments, variable and argument
+keys and input object fields. Retain the immutable empty coerced values
+record and the schema-owned coordinate index. Use ordinary objects for
+fixed-shape adapter state. Centralise thenable classification in the shim's
+`pending` helper.
 
 ### Resolver routing by coordinate
 
@@ -99,6 +137,11 @@ property route handles fields without an application hook. Editable
 documents are converted for each execution. Build document routing and resolver
 bindings for that execution or delivery. Schema-coordinate metadata and AST
 provenance retain their identity across calls.
+The language bridge keeps weak native-to-shim and shim-to-native associations,
+including fragment-argument views and variable lists, for public identity.
+The fragment-signature and variable-usage indexes belong to one validation
+context. Keep shim schema wrappers, scalar hook adapters, possible types and
+interface implementations with the schema that owns them.
 
 ### Lazy resolver info
 
