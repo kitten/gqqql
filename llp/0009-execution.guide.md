@@ -130,6 +130,9 @@ spread followed by `__proto__: null`. This keeps the prototype null from
 creation, and lets V8 clone a fast-property map. Keep fixed-shape scheduler
 records in ordinary objects.
 
+Read the failure, lazy-value, and thenable classifier bindings once before
+visiting entries in an object list. Use those same classifiers for each entry.
+
 ### Projector module
 
 Keep projection and record writes in
