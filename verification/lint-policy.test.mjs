@@ -11,7 +11,7 @@ const customRules = Object.assign({}, ...config.overrides.map(override => overri
 const cases = [
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runner/src/index.ts',
-    allowed: 'function createRunner() { const parseCache = new Map<string, Document>(); return () => parseCache.size; }\n'
+    allowed: 'function createRunner() { return createParseFIFO(parse); }\n'
       + 'const records = new Map(seed);\n'
       + 'function execute(doc: Document) { const records = new WeakMap<Document, number>(); records.set(doc, 1); }\n'
       + 'function createLocal() { const scratch = new WeakMap<Document, number>(); return scratch.size; }',
@@ -33,12 +33,13 @@ const cases = [
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runner/src/document.ts',
-    allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; }',
+    allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; }\n'
+      + 'function createParseFIFO() { const documents = new Map<string, Document | null>(); return () => documents.size; }',
     forbidden: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #plan?: object; }',
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runner/src/websocket.ts',
-    allowed: 'function createWebSocketRunner() { const documents = new Map(); return () => documents.size; }',
+    allowed: 'function createWebSocketRunner() { return createParseFIFO(parse); }',
     forbidden: 'function createWebSocketRunner() { const documents = Object.create(null); return () => documents[key]; }',
   },
   {

@@ -84,7 +84,7 @@ test('snapshots validation rules and runs them after standard checks on each req
   expect(policy).toHaveBeenCalledTimes(2);
 });
 
-test('shares the default FIFO parse cache across decoded and HTTP calls', async () => {
+test('promotes exact source in the shared FIFO without refreshing its insertion position', async () => {
   const rule = vi.fn<ValidationRule>(() => ({}));
   const run = createRunner({ schema, validationRules: [rule] });
   const host = { context: undefined };
@@ -96,12 +96,35 @@ test('shares the default FIFO parse cache across decoded and HTTP calls', async 
   for (let index = 0; index < 255; index++) {
     await run.runOperation({ query: 'query Case' + index + ' { failure }' }, host);
   }
+  expect((await run.runOperation({ query: '{' }, host)).phase).toBe('parse');
   expect((await run(request())).status).toBe(200);
-  expect(rule.mock.lastCall?.[0].document).toBe(firstDocument);
+  const promoted = rule.mock.lastCall![0].document;
+  expect(promoted).not.toBe(firstDocument);
+  expect(Object.isFrozen(promoted.definitions[0])).toBe(true);
+  await run.runOperation(first, host);
+  expect(rule.mock.lastCall?.[0].document).toBe(promoted);
 
-  await run.runOperation({ query: 'query Latest { failure }' }, host);
+  const differentText = { query: '  { failure }' };
+  await run.runOperation(differentText, host);
+  expect(rule.mock.lastCall?.[0].document).not.toBe(promoted);
   expect((await run(request())).status).toBe(200);
-  expect(rule.mock.lastCall?.[0].document).not.toBe(firstDocument);
+  expect(rule.mock.lastCall?.[0].document).not.toBe(promoted);
+});
+
+test('evicts the oldest source through repeated full FIFO turnovers', async () => {
+  const { runOperation } = createRunner({ schema });
+  const host = { context: undefined };
+  const source = (index: number) => ({ query: 'query Case' + index + ' { failure }' });
+  for (let block = 0; block < 5; block++) {
+    const start = block * 1024;
+    const first = source(start);
+    await runOperation(first, host);
+    const promoted = (await runOperation(first, host)).operation;
+    for (let index = 1; index < 256; index++) await runOperation(source(start + index), host);
+    expect((await runOperation(first, host)).operation).toBe(promoted);
+    await runOperation(source(start + 256), host);
+    expect((await runOperation(first, host)).operation).not.toBe(promoted);
+  }
 });
 
 test('propagates a host abort signal and lets formatter failures reject', async () => {

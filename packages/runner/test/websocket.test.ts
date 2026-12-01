@@ -282,6 +282,9 @@ test('validates a cached document separately for incremental queries and subscri
     send({ type: 'subscribe', id: 'read', payload: { query, operationName: 'Read' } });
     expect(await read()).toMatchObject({ type: 'next', id: 'read', payload: { data: { values: [3, 4, 5] } } });
     expect(await read()).toEqual({ type: 'complete', id: 'read' });
+    send({ type: 'subscribe', id: 'promote', payload: { query, operationName: 'Read' } });
+    expect(await read()).toMatchObject({ type: 'next', id: 'promote', payload: { data: { values: [3, 4, 5] } } });
+    expect(await read()).toEqual({ type: 'complete', id: 'promote' });
     send({ type: 'subscribe', id: 'watch', payload: { query, operationName: 'Watch' } });
     expect(await read()).toMatchObject({
       type: 'error', id: 'watch', payload: [{ message: expect.stringContaining('stream') }],

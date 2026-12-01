@@ -37,6 +37,20 @@ test('a successful standard stamp is reused only for the exact schema', async ()
   expect(validate).toHaveBeenLastCalledWith(replacement, document);
 });
 
+test('the default FIFO stamps on promotion and never reuses the first AST', async () => {
+  const run = createRunner({ schema });
+  const first = await run.runOperation(input, host);
+  expect(first.phase).toBe('execution');
+  Reflect.set(first.operation!.selectionSet.selections[0], 'name', 'unrecognised');
+  const second = await run.runOperation(input, host);
+  const third = await run.runOperation(input, host);
+  expect(second.phase).toBe('execution');
+  expect(third.operation).toBe(second.operation);
+  expect(second.operation).not.toBe(first.operation);
+  expect(Object.isFrozen(second.operation!.selectionSet.selections[0])).toBe(true);
+  expect(validate).toHaveBeenCalledTimes(2);
+});
+
 test('a stamp cannot satisfy different or stateful validation rules', async () => {
   const parseCache = new Map<string, Document>();
   await createRunner({ schema, parseCache }).runOperation(input, host);
