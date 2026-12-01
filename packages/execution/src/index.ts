@@ -289,7 +289,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
     try {
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
       let collected: CollectedFields | undefined = operation.bindings
-        ? new Map([[operation.root, new Map([[operation.rootType, fields]])]]) : undefined;
+        ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;
       return {
         source,
         execute: (event: unknown, signal: AbortSignal) =>

@@ -203,7 +203,11 @@ function isIntrospection(value: unknown): value is IntrospectionObject {
   return value !== null && typeof value === 'object' && 'typeName' in value && 'read' in value && typeof value.read === 'function';
 }
 
-export type CollectedFields = Map<SelectionScope, Map<ObjectType, readonly FieldPlan[]>>;
+export type CollectedFields = Map<SelectionScope, {
+  readonly type: ObjectType;
+  readonly fields: readonly FieldPlan[];
+  others: Map<ObjectType, readonly FieldPlan[]> | undefined;
+}>;
 
 export class Engine<Context> {
   private queue: Map<number, Wave> | undefined;
@@ -412,10 +416,16 @@ export class Engine<Context> {
   }
 
   private fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
-    let concrete = this.fields.get(scope);
-    if (!concrete) this.fields.set(scope, concrete = new Map());
-    let fields = concrete.get(type);
-    if (!fields) concrete.set(type, fields = collectFields(this.plan, scope, type, this.variables));
+    const concrete = this.fields.get(scope);
+    if (!concrete) {
+      const fields = collectFields(this.plan, scope, type, this.variables);
+      this.fields.set(scope, { type, fields, others: undefined });
+      return fields;
+    }
+    if (concrete.type === type) return concrete.fields;
+    const others = concrete.others ??= new Map();
+    let fields = others.get(type);
+    if (!fields) others.set(type, fields = collectFields(this.plan, scope, type, this.variables));
     return fields;
   }
 
