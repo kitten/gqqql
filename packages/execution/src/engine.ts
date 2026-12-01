@@ -959,6 +959,9 @@ export class Engine<Context> {
   ): void {
     const scope = field.children;
     if (scope && this.projectRoot(position, field, entries)) return;
+    const isFailedEntry = isFieldFailure;
+    const isLazyEntry = isLazy<Context>;
+    const isPendingEntry = pending;
     const result: unknown[] = [];
     write(position, result);
     for (const entry of entries) {
@@ -969,13 +972,13 @@ export class Engine<Context> {
         if (entry == null) {
           result.push(null);
           if (required) this.failNull(child, field);
-        } else if (isFieldFailure(entry)) {
+        } else if (isFailedEntry(entry)) {
           result.push(null);
           this.fail(child, field, entry.cause);
-        } else if (isLazy<Context>(entry)) {
+        } else if (isLazyEntry(entry)) {
           result.push(null);
           this.completeLazy(type, child, entry, field, args, false);
-        } else if (pending(entry)) {
+        } else if (isPendingEntry(entry)) {
           result.push(null);
           this.completePending(type, child, entry, field, args, false);
         } else {
