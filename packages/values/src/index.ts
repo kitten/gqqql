@@ -2,13 +2,13 @@ import { Kind, type Argument, type InputValueDefinition, type ScalarType, type T
 import type { Enum, Schema } from '@gqqql/schema';
 import { bindValues, createInputCompiler, once } from './input';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
-import { scalarResult, type CoercionOptions } from './scalars';
+import { hasVariable, scalarResult, type CoercionOptions } from './scalars';
 
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
 export { EMPTY_VALUES } from './result';
 export type { CoercionOptions, ScalarHooks } from './scalars';
 /** @internal */
-export { builtinPropertyResultCoercers } from './scalars';
+export { builtinPropertyResultCoercers, prepareLiteralCoercion } from './scalars';
 
 export interface InputCoercionPlan {
   coerceInput(value: unknown): CoercionResult;
@@ -58,15 +58,6 @@ export function compileVariableCoercion(
       return success(Object.freeze(values));
     },
   };
-}
-
-function hasVariable(value: Value): boolean {
-  switch (value.kind) {
-    case Kind.Variable: return true;
-    case Kind.List: return value.items.some(hasVariable);
-    case Kind.Object: return value.fields.some(field => hasVariable(field.value));
-    default: return false;
-  }
 }
 
 export function compileArgumentCoercion(

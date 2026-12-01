@@ -5,6 +5,7 @@ import type {
 } from '@gqqql/ast';
 import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, TypeNode, ValueNode, VariableDefinitionNode } from './ast';
 import { Kind } from './kinds';
+import type { Source } from './source';
 
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
@@ -109,6 +110,11 @@ const nativeByView = new WeakMap<ASTNode, Node>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
+const literalSource = Symbol('literal source');
+
+export function nativeDocumentSource(document: DocumentNode): Source | undefined {
+  return (document as DocumentNode & { readonly [literalSource]?: Source })[literalSource];
+}
 
 export function nativeVariableDefinitions(nodes: readonly VariableDefinitionNode[]): readonly NativeVariable[] | undefined {
   return nativeVariableLists.get(nodes);
@@ -183,7 +189,7 @@ function isOptionalList(kind: ViewKind, key: string): boolean {
   }
 }
 
-function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number): ASTNode {
+function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number, documentSource?: Source): ASTNode {
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
   if (existing) return existing;
@@ -210,6 +216,7 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
     }
   }
   if (tokenCount !== undefined) node.tokenCount = tokenCount;
+  if (documentSource) Object.defineProperty(node, literalSource, { value: documentSource });
   const result = node as unknown as ASTNode;
   if (lazy) {
     Object.freeze(result);
@@ -337,8 +344,8 @@ export function snapshotExecutableDocument(document: DocumentNode): NativeDocume
   return freezeSnapshot(toNativeDocument(document)) as NativeDocument;
 }
 
-export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {
-  return fromNative(document, true, undefined, tokenCount) as DocumentNode;
+export function viewNativeDocument(document: NativeDocument, tokenCount?: number, documentSource?: Source): DocumentNode {
+  return fromNative(document, true, undefined, tokenCount, documentSource) as DocumentNode;
 }
 
 export function viewNativeNode(native: Node): ASTNode {

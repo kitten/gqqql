@@ -1,14 +1,59 @@
 import { Kind, type Value } from '@gqqql/ast';
-import { failure, success, type CoercionResult, type ValueMap } from './result';
+import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } from './result';
 
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
+  /** @internal */
+  readonly coerceConstant?: (literal: Value) => unknown;
   readonly coerceResult?: (value: unknown) => unknown;
 }
 
 export interface CoercionOptions {
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
+}
+
+export function hasVariable(value: Value): boolean {
+  switch (value.kind) {
+    case Kind.Variable: return true;
+    case Kind.List: return value.items.some(hasVariable);
+    case Kind.Object: return value.fields.some(field => hasVariable(field.value));
+    default: return false;
+  }
+}
+
+/** @internal */
+export function prepareLiteralCoercion(hooks: ReadonlyMap<string, ScalarHooks>) {
+  const checked = new WeakMap<Value, Map<string, CoercionResult>>();
+  let prepared: Map<string, ScalarHooks> | undefined;
+  return {
+    get scalars(): ReadonlyMap<string, ScalarHooks> { return prepared ?? hooks; },
+    check(name: string, literal: Value): CoercionResult | undefined {
+      const scalar = hooks.get(name);
+      if (!scalar?.coerceLiteral || hasVariable(literal)) return undefined;
+      let results = checked.get(literal);
+      if (!results) checked.set(literal, results = new Map());
+      const prior = results.get(name);
+      if (prior) return prior;
+      const result = scalar.coerceConstant
+        ? hookResult(name, () => scalar.coerceConstant!(literal))
+        : scalarInput(name, scalar, literal, EMPTY_VALUES);
+      results.set(name, result);
+      if (result.ok) {
+        prepared ??= new Map(hooks);
+        if (prepared.get(name) === scalar) {
+          prepared.set(name, {
+            ...scalar,
+            coerceLiteral(value, variables) {
+              const result = checked.get(value)?.get(name);
+              return result?.ok ? result.value : scalar.coerceLiteral!(value, variables);
+            },
+          });
+        }
+      }
+      return result;
+    },
+  };
 }
 
 const isInt = (value: unknown): value is number =>

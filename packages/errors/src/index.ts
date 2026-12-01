@@ -1,6 +1,7 @@
 // @ref LLP 0003#error-records
 export interface ErrorRecord {
   readonly message: string;
+  readonly locations?: readonly SourceLocation[];
   readonly path?: readonly (string | number)[];
   readonly coordinate?: string;
   readonly extensions?: Readonly<Record<string, unknown>>;
@@ -71,7 +72,8 @@ export function formatError(error: ErrorRecord): ResponseError {
   const { message, path, coordinate, extensions } = error;
   const response: ResponseError = {
     message,
-    ...(hasSyntaxLocation(error) && typeof message === 'string' && { locations: [syntaxLocation(error)] }),
+    ...(error.locations !== undefined ? { locations: error.locations }
+      : hasSyntaxLocation(error) && typeof message === 'string' && { locations: [syntaxLocation(error)] }),
     ...(path !== undefined && { path }),
     ...(coordinate !== undefined
       ? { extensions: { ...extensions, coordinate } }

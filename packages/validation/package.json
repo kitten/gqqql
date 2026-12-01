@@ -34,7 +34,9 @@
   "dependencies": {
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
+    "@gqqql/printer": "workspace:*",
     "@gqqql/schema": "workspace:*",
+    "@gqqql/values": "workspace:*",
     "@gqqql/visitor": "workspace:*"
   },
   "devDependencies": {

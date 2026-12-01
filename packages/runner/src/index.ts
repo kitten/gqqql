@@ -6,7 +6,7 @@ import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrem
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { validate, type ValidationRule } from '@gqqql/validation';
-import { cacheableDocument, validateStandard } from './document';
+import { cacheableDocument, checkScalarDocument, validateStandard } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
@@ -95,7 +95,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   const extraRules = validationRules?.length ? { rules: [...validationRules] } : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
-    registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules);
+    registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars);
   const configuredParseCache = options.parseCache;
   const parseCache = configuredParseCache ?? new Map<string, Document>();
   const ownParseCache = configuredParseCache === undefined;
@@ -139,6 +139,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     ? (schema: Schema, document: Document) => measured('validate', () => validateDocument(schema, document))
     : validateDocument;
 
+  function checkWithScalars(activeSchema: Schema, document: Document, source: string) {
+    return measured('validate', () => {
+      const result = checkScalarDocument(activeSchema, document, source, options.scalars!);
+      if (!result.issues.length && extraRules) result.issues = validate(activeSchema, document, extraRules);
+      return result;
+    });
+  }
+
   async function formatHTTP<Output>(
     request: RunnerRequest, fetchRequest: (() => Promise<Request>) | undefined, reply: Reply<Output>,
     outcome: OperationResult, send: (result: GraphQLResult) => Output,
@@ -167,6 +175,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   function executionRequest(
     schema: Schema, document: Document, parameters: RequestParameters, context: Context | undefined, signal?: AbortSignal,
+    scalars = options.scalars,
   ): ExecutionRequest<Context> {
     return {
       schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
@@ -178,7 +187,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       subscribeResolvers: options.subscribeResolvers,
       fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
-      scalars: options.scalars,
+      scalars,
       signal,
       validate: false,
     };
@@ -207,11 +216,12 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const activeSchema = incremental ? active : schema;
       phase = 'validation';
-      const issues = trusted ? undefined : checkDocument(activeSchema, document);
+      const checked = !trusted && options.scalars?.size ? checkWithScalars(activeSchema, document, parameters.documentKey) : undefined;
+      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document);
       if (issues?.length) return { phase, operation, result: { errors: issues.map(formatError) } };
       phase = 'input';
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
-      const execution = executionRequest(activeSchema, document, parameters, host.context, host.signal);
+      const execution = executionRequest(activeSchema, document, parameters, host.context, host.signal, checked?.scalars);
       const executeStart = onPhase ? performance.now() : 0;
       const result = await executeDecoded(execution);
       onPhase?.('execute', performance.now() - executeStart);
@@ -286,7 +296,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const useIncremental = incremental && !subscription;
       const activeSchema = useIncremental ? active : schema;
       phase = 'validation';
-      const issues = trusted ? undefined : checkDocument(activeSchema, document);
+      const checked = !trusted && options.scalars?.size ? checkWithScalars(activeSchema, document, parameters.documentKey) : undefined;
+      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document);
       const events = (source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) => measured('serialise', () =>
         reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format), signal));
       if (issues?.length) {
@@ -301,7 +312,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = 'input';
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
       const value = context && await context(fetchRequest ? await fetchRequest() : request as Request);
-      const execution = executionRequest(activeSchema, document, parameters, value, signal);
+      const execution = executionRequest(activeSchema, document, parameters, value, signal, checked?.scalars);
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {

@@ -381,6 +381,9 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../validation
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../values
     devDependencies:
       '@gqqql/schema-parser':
         specifier: workspace:*
@@ -475,9 +478,15 @@ importers:
       '@gqqql/errors':
         specifier: workspace:*
         version: link:../errors
+      '@gqqql/printer':
+        specifier: workspace:*
+        version: link:../printer
       '@gqqql/schema':
         specifier: workspace:*
         version: link:../schema
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../values
       '@gqqql/visitor':
         specifier: workspace:*
         version: link:../visitor

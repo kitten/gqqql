@@ -1,8 +1,23 @@
 // @ref LLP 0016#decisions
 import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import type { Schema } from '@gqqql/schema';
+import { literalLocations } from '@gqqql/query-parser';
+import { schemaProfile, type Schema } from '@gqqql/schema';
 import { validate } from '@gqqql/validation';
+import { prepareLiteralCoercion, type ScalarHooks } from '@gqqql/values';
+
+export function checkScalarDocument(schema: Schema, document: Document, source: string, hooks: ReadonlyMap<string, ScalarHooks>) {
+  const literals = prepareLiteralCoercion(hooks);
+  const locationOf = literalLocations(source, document, schemaProfile(schema)?.fragmentArguments);
+  const issues = validate(schema, document, {
+    literalCoercion: literals.check,
+    literalError(issue, literal) {
+      const location = locationOf(literal);
+      return location ? { ...issue, locations: [location] } : issue;
+    },
+  });
+  return { issues, scalars: literals.scalars };
+}
 
 function freezeTree(value: unknown): void {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;

@@ -5,7 +5,7 @@ import { execute, executeIncrementally, getOperation, isRequestProblem, subscrib
 import type { ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
-import { cacheableDocument, validateStandard } from './document';
+import { cacheableDocument, checkScalarDocument, validateStandard } from './document';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
 
@@ -122,13 +122,15 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         const selected = getOperation(document, payload.operationName);
         const useIncremental = incremental === true && selected.operation !== 'subscription';
         const activeSchema = useIncremental ? schema : standardSchema;
-        const issues = validateStandard(activeSchema, document);
+        const checked = options.scalars?.size ? checkScalarDocument(activeSchema, document, payload.query, options.scalars) : undefined;
+        const issues = checked?.issues ?? validateStandard(activeSchema, document);
         if (issues.length) {
           await terminal('error', issues.map(formatError));
           return;
         }
         const request = {
           ...options, schema: activeSchema, document, context, operationName: payload.operationName,
+          scalars: checked?.scalars ?? options.scalars,
           variables: payload.variables ?? undefined, signal: operation.controller.signal, validate: false,
         };
         const result = await (selected.operation === 'subscription'

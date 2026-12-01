@@ -1,6 +1,7 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { formatError, isSyntaxError, responseErrorCause, syntaxLocation, type ErrorRecord, type ResponseError } from '@gqqql/errors';
+import { formatError, isSyntaxError, responseErrorCause, type ErrorRecord, type ResponseError } from '@gqqql/errors';
 import type { ASTNode, Source, SourceLocation } from './language/index';
+import { getLocation } from './language/source';
 
 export interface GraphQLErrorExtensions { [attributeName: string]: unknown }
 export interface GraphQLFormattedErrorExtensions { [attributeName: string]: unknown }
@@ -85,10 +86,10 @@ export class GraphQLError extends Error {
         get() {
           if (!source || !positions?.length) return undefined;
           if (options.positions) {
-            return locations ??= positions.map(offset => location(source.body, offset));
+            return locations ??= positions.map(offset => getLocation(source, offset));
           }
-          return locations ??= nodes?.flatMap(node => node.loc ? [location(node.loc.source.body, node.loc.start)] : []) ||
-            positions.map(offset => location(source.body, offset));
+          return locations ??= nodes?.flatMap(node => node.loc ? [getLocation(node.loc.source, node.loc.start)] : []) ||
+            positions.map(offset => getLocation(source, offset));
         },
       },
     });
@@ -129,11 +130,7 @@ export function printSourceLocation(source: Source, location: SourceLocation): s
 }
 
 export function printLocation(loc: NonNullable<ASTNode['loc']>): string {
-  return printSourceLocation(loc.source, location(loc.source.body, loc.start));
-}
-
-function location(source: string, offset: number): SourceLocation {
-  return syntaxLocation({ kind: 'syntax', message: '', source, offset });
+  return printSourceLocation(loc.source, getLocation(loc.source, loc.start));
 }
 
 export function syntaxError(source: Source, position: number, description: string): GraphQLError {

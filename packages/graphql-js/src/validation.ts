@@ -1,16 +1,20 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind as NativeKind } from '@gqqql/ast';
+import { literalSpans } from '@gqqql/query-parser';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
+import { prepareLiteralCoercion } from '@gqqql/values';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
   getEnterLeaveForKind, visit, visitInParallel, toNativeDocument, type ASTNode, type ASTVisitor,
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
-  type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
+  Lexer, Location, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
 import { visitFragmentSpreads } from './language/spreads';
+import { nativeDocumentSource, viewNativeNode } from './language/conversion';
+import { literalValidation, scalarHooks } from './schema/scalar-hooks';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLObjectType, GraphQLInterfaceType,
   SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef, getNamedType, getNullableType,
@@ -165,6 +169,8 @@ export interface ValidationOptions {
   readonly maxErrors?: number;
   readonly hideSuggestions?: boolean | null;
   readonly allowEmptySelectionSets?: boolean;
+  /** @internal */
+  readonly [literalValidation]?: ReturnType<typeof prepareLiteralCoercion>;
 }
 
 interface VariableUsage {
@@ -381,13 +387,34 @@ export function validate(
   const max = options?.maxErrors ?? 100;
   const nativeLimit = Number.isSafeInteger(max) && max >= 0 && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
   const document = toNativeDocument(documentAST);
+  const hooks = scalarHooks(schema);
+  const literals = options?.[literalValidation] ?? (hooks.size ? prepareLiteralCoercion(hooks) : undefined);
+  const source = literals && nativeDocumentSource(documentAST);
+  const spanOf = source && literalSpans(source.body, document, true);
   const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native, maxErrors: nativeLimit,
+    literalCoercion: literals?.check,
+    literalError: source && spanOf && ((issue, literal) => {
+      if (issue.cause instanceof GraphQLError) return issue;
+      const span = spanOf(literal);
+      if (!span) return issue;
+      const [start, next] = span;
+      const lexer = new Lexer(source);
+      while (lexer.token.start < start) lexer.advance();
+      const first = lexer.token;
+      while (lexer.lookahead().start < next) lexer.advance();
+      const node = { ...viewNativeNode(literal), loc: new Location(first, lexer.token, source) };
+      const cause = new GraphQLError(issue.message, { nodes: node, cause: issue.cause });
+      return { message: issue.message, cause };
+    }),
   });
   const overflow = records.length > max;
   const count = overflow ? max : records.length;
   const issues: GraphQLError[] = [];
-  for (let index = 0; index < count; index++) issues.push(fromErrorRecord(records[index]));
+  for (let index = 0; index < count; index++) {
+    const record = records[index];
+    issues.push(record.cause instanceof GraphQLError ? record.cause : fromErrorRecord(record));
+  }
   if (overflow) {
     issues.push(validationLimitError());
     return issues;

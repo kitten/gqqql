@@ -1,7 +1,7 @@
 // @ref LLP 0008#design-notes
 import {
   Kind, type Argument, type ConstValue, type Document, type ExecutableDefinition,
-  type Fragment, type InputValueDefinition, type Node, type TypeRef, type TypeSystemDefinition,
+  type Fragment, type InputValueDefinition, type Node, type TypeRef, type TypeSystemDefinition, type Value,
 } from '@gqqql/ast';
 import {
   createSchemaPointer, inputType, type Directive, type Field,
@@ -35,6 +35,8 @@ export interface RuleContext {
   readonly fragmentArguments: boolean;
   readonly frame: Readonly<Frame>;
   readonly parent: Readonly<Frame> | undefined;
+  /** @internal */
+  readonly checkScalarLiteral?: (name: string, literal: Value) => void;
   report(message: string, coordinate?: string): void;
 }
 
@@ -67,7 +69,7 @@ export function reportLeafShape(
 
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
-  checkFields: boolean,
+  checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'],
 ) {
   const fragments = new Map<string, Fragment>();
   let mixed = false;
@@ -100,6 +102,7 @@ export function createContext(
     get definitionChild() { return frames[2]?.node; },
     get frame() { return frames[frames.length - 1]; },
     get parent() { return frames[frames.length - 2]; },
+    checkScalarLiteral,
     report,
   };
 

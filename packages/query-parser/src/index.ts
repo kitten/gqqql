@@ -2,9 +2,9 @@ import {
   EMPTY, Kind,
   type Argument, type ConstValue, type Directive, type Document, type ExecutableDefinition,
   type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
-  type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
+  type Selection, type SelectionSet, type StringValue, type TypeRef, type TypeSystemDefinition, type Value, type VariableDefinition,
 } from '@gqqql/ast';
-import { isSyntaxError } from '@gqqql/errors';
+import { isSyntaxError, type SourceLocation } from '@gqqql/errors';
 import { fragmentGrammar } from './fragment-grammar';
 import {
   atEnd, consumePunctuator, eat, eatKeyword, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
@@ -34,9 +34,11 @@ function readDescription(): StringValue | null {
   return peek() === Punctuator.Quote ? stringValue() : null;
 }
 
-function readValue(constant: true): ConstValue;
-function readValue(constant: boolean): Value;
-function readValue(constant: boolean): Value {
+let readValue = readValueUntracked;
+
+function readValueUntracked(constant: true): ConstValue;
+function readValueUntracked(constant: boolean): Value;
+function readValueUntracked(constant: boolean): Value {
   const code = peek();
   switch (code) {
     case Punctuator.Dollar:
@@ -324,6 +326,74 @@ export function parse(source: string): Document {
 /** @internal */
 export function parseWithFragmentArguments(source: string): Document {
   return parseProposed(source, readDocument, proposalGrammar.readDocument);
+}
+
+/** @internal */
+export function literalLocations(
+  source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments = false,
+): (literal: Value) => SourceLocation | undefined {
+  const span = literalSpans(source, document, fragmentArguments);
+  return literal => {
+    const range = span(literal);
+    if (!range) return;
+    const [offset] = range;
+    let line = 1;
+    let lineStart = 0;
+    const newline = /\r\n|\r|\n/g;
+    for (let match = newline.exec(source); match && match.index < offset; match = newline.exec(source)) {
+      line++;
+      lineStart = newline.lastIndex;
+    }
+    return { line, column: offset - lineStart + 1 };
+  };
+}
+
+type LiteralSpan = readonly [start: number, next: number];
+
+/** @internal */
+export function literalSpans(
+  source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments: boolean,
+): (literal: Value) => LiteralSpan | undefined {
+  let spans: WeakMap<object, LiteralSpan> | undefined;
+  return literal => (spans ??= replayOffsets(source, document, fragmentArguments)).get(literal);
+}
+
+function replayOffsets(source: string, document: object, fragmentArguments: boolean): WeakMap<object, LiteralSpan> {
+  const replayed = new WeakMap<object, LiteralSpan>();
+  const offsets = new WeakMap<object, LiteralSpan>();
+  function tracked(constant: true): ConstValue;
+  function tracked(constant: boolean): Value;
+  function tracked(constant: boolean): Value {
+    const offset = position();
+    const value = readValueUntracked(constant);
+    replayed.set(value, [offset, position()]);
+    return value;
+  }
+  let replay: Document;
+  readValue = tracked;
+  try {
+    replay = fragmentArguments ? parseWithFragmentArguments(source) : parse(source);
+  } catch (cause) {
+    if (isSyntaxError(cause)) return offsets;
+    throw cause;
+  } finally {
+    readValue = readValueUntracked;
+  }
+
+  function pair(original: unknown, copy: unknown): boolean {
+    if (original === copy) return true;
+    if (!original || typeof original !== 'object' || !copy || typeof copy !== 'object') return false;
+    const left = original as Record<string, unknown>;
+    const right = copy as Record<string, unknown>;
+    const keys = Object.keys(right);
+    for (const key of keys) {
+      if (!pair(left[key], right[key])) return false;
+    }
+    const offset = replayed.get(copy);
+    if (offset !== undefined) offsets.set(original, offset);
+    return true;
+  }
+  return pair(document, replay) ? offsets : new WeakMap();
 }
 
 const proposalGrammar = fragmentGrammar({ readArguments, readDescription, readDirectives, readVariables });

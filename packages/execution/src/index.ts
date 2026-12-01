@@ -3,7 +3,7 @@ import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
-  EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, type ArgumentCoercionPlan,
+  EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, prepareLiteralCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap,
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
@@ -58,7 +58,7 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
 }
 
-function checkedPlan<Context>(request: ExecutionRequest<Context>): OperationPlan | RequestError {
+function checkedPlan<Context>(request: ExecutionRequest<Context>, literalCoercion?: ValidationOptions['literalCoercion']): OperationPlan | RequestError {
   const { schema, document } = request;
   const { definitions } = document;
   if (definitions.length === 1) {
@@ -72,7 +72,8 @@ function checkedPlan<Context>(request: ExecutionRequest<Context>): OperationPlan
     throw requestProblem('A request document may contain only executable definitions.');
   }
   if (request.validate) {
-    const errors = validate(schema, document, request.validate === true ? undefined : request.validate);
+    const options = request.validate === true ? undefined : request.validate;
+    const errors = validate(schema, document, literalCoercion ? { ...options, literalCoercion } : options);
     if (errors.length) return requestError(errors);
   }
   return plan(schema, document, request.operationName);
@@ -130,8 +131,9 @@ function prepareOperation<Context>(
 }
 
 function prepare<Context>(request: ExecutionRequest<Context>) {
-  const template = checkedPlan(request);
-  return 'errors' in template ? template : prepareOperation(request, template, request.scalars);
+  const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
+  const template = checkedPlan(request, literals?.check);
+  return 'errors' in template ? template : prepareOperation(request, template, literals?.scalars ?? request.scalars);
 }
 
 type PlainRootEntry = <Context>(
@@ -198,9 +200,10 @@ export function execute<Context>(
   request: ExecutionRequest<Context>,
 ): PromiseOrValue<GraphQLResult> {
   try {
-    const template = checkedPlan(request);
+    const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
+    const template = checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
-    const hooks = request.scalars;
+    const hooks = literals?.scalars ?? request.scalars;
     const direct = template.operation.variables.length === 0 && hooks === undefined;
     if (direct) {
       const result = plainRootEntry(request, template)?.(request);

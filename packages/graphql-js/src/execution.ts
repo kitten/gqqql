@@ -6,7 +6,7 @@ import {
   type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
-import type { ValueMap } from '@gqqql/values';
+import type { ScalarHooks, ValueMap } from '@gqqql/values';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
@@ -19,6 +19,7 @@ import {
   getNamedType, type GraphQLAbstractType, type GraphQLArgument, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
 import { scalarHooks, toNativeSchema } from './schema/index';
+import { validatedLiteralHooks } from './schema/scalar-hooks';
 import { getVariableValues, inputValue, prepareVariableInputs, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
@@ -55,6 +56,8 @@ export interface GraphQLResolveInfo {
 }
 
 export interface ExecutionArgs {
+  /** @internal */
+  readonly [validatedLiteralHooks]?: ReadonlyMap<string, ScalarHooks>;
   schema: GraphQLSchema;
   document: DocumentNode;
   rootValue?: unknown;
@@ -710,7 +713,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     : undefined;
   const scalarRoot = mode === 'execute' ? planned.scalarRoot : undefined;
   if (scalarRoot) {
-    const scalars = scalarHooks(schema);
+    const scalars = args[validatedLiteralHooks] ?? scalarHooks(schema);
     const binding = bindScalarRoot(scalarRoot, args.fieldResolver, abortSignal !== undefined);
     return {
       adapter,
@@ -740,7 +743,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     };
   }
 
-  const scalars = scalarHooks(schema);
+  const scalars = args[validatedLiteralHooks] ?? scalarHooks(schema);
   return {
     adapter,
     request: {

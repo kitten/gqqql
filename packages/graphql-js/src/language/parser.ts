@@ -66,7 +66,7 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   checkSourceLength(input, options);
   const tokenCount = checkTokens(input, options);
   const read = options?.[fragmentArgumentsOption] ? nativeFragmentDocument : nativeDocument;
-  return viewNativeDocument(readNative(input, read), tokenCount);
+  return viewNativeDocument(readNative(input, read), tokenCount, options?.noLocation ? undefined : input);
 }
 
 export function parseValue(source: string | Source, options?: ParseOptions): ValueNode {

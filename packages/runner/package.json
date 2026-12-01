@@ -70,7 +70,8 @@
     "@gqqql/execution": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
     "@gqqql/schema": "workspace:*",
-    "@gqqql/validation": "workspace:*"
+    "@gqqql/validation": "workspace:*",
+    "@gqqql/values": "workspace:*"
   },
   "devDependencies": {
     "@gqqql/schema-parser": "workspace:*",

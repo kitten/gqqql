@@ -41,7 +41,9 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
     case 'String': return node.kind === Kind.String;
     case 'Boolean': return node.kind === Kind.Boolean;
     case 'ID': return node.kind === Kind.Int || node.kind === Kind.String;
-    default: return true;
+    default:
+      context.checkScalarLiteral?.(named.name, node);
+      return true;
   }
 }
 
