@@ -110,17 +110,16 @@ function store(data: Record<string, unknown>, field: Instruction, value: unknown
       const result = project(output, value, coercion);
       if (result === bail) return false;
       data[key] = result;
-      return true;
+      break;
     }
-    default:
-      if (typeof value === 'function' || typeof value === 'object') return false;
-  }
-  switch (output.kind) {
     case OutputKind.Boolean: data[key] = canonicalBooleanResult(value); break;
     case OutputKind.ID: data[key] = canonicalIDResult(value); break;
     case OutputKind.Int: data[key] = canonicalIntResult(value); break;
     case OutputKind.String: data[key] = canonicalStringResult(value); break;
-    case OutputKind.Leaf: data[key] = coercion.leaf(output.leaf, value); break;
+    case OutputKind.Leaf:
+      if (typeof value === 'function' || typeof value === 'object') return false;
+      data[key] = coercion.leaf(output.leaf, value);
+      break;
   }
   return true;
 }
