@@ -21,6 +21,9 @@ definition, child scope and nullability. Collection evaluates directives and
 merges in first-seen response order. Collect fields once for a reusable
 selection scope, concrete object type and set of bindings. Share those
 fields across phases of the execution and events of the same subscription.
+In ordinary breadth collection, store the first concrete type and its
+collected fields directly for each scope. Allocate a type index only when
+the same scope runs on a different concrete type.
 A later execution builds its own plan, even when it receives the same
 parsed document.
 
@@ -165,6 +168,8 @@ An eligible single query root can complete a closed concrete default-property
 subtree into private output storage. Admission uses the selected coordinates
 and the request's resolver registries. Custom scalar registries, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
+Read each projected property once. Dispatch by output kind and let the
+canonical built-in scalar coercers check their inputs.
 A failed attempt discards private output. Ordinary completion still owns
 callback dispatch and error publication.
 

@@ -22,17 +22,23 @@ rows. The default-property row exercises projection and the callback row
 exercises breadth completion. Check response prototypes and property
 descriptors separately from the scoreboard's response hashes.
 
-With the leading-spread allocation in LLP 0009, median fresh-query throughput
-on Apple M3 Ultra is 31,715 ops/s on Node 22.23.5 and 27,177 on Node 24.22.2 for
-Wide. Flat 50,000 defaults measure 637 and 800 ops/s. Flat 50,000 callbacks
-measure 187 and 220 ops/s, respectively. Each result uses six 325 ms windows
-from two mirrored processes. Fresh direct timing includes parsing, validation
-and execution.
-
 Use `deep-narrow` to measure request-local field collection through a chain
 of concrete objects with callbacks. Vary selection width, directives and
 repeated response keys when comparing collection costs. Warm runs reuse the
 parsed document and still build native field plans for each request.
+
+Median direct fresh-query throughput on Apple M3 Ultra, in operations per
+second. Each result uses four independent processes with four 425 ms
+measurement windows per process. Fresh timing includes parsing, validation
+and execution.
+
+| Workload | Node 22.23.5 | Node 24.22.2 |
+|---|---:|---:|
+| Deep 18 | 41,110 | 42,477 |
+| Wide | 31,336 | 29,298 |
+| Multi-root | 81,030 | 82,841 |
+| Flat 50,000 defaults | 702 | 799 |
+| Flat 50,000 callbacks | 206 | 223 |
 
 ## Shim performance parity gate
 
