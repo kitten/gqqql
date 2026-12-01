@@ -6,6 +6,7 @@ Historical measurements, complete experiment write-ups, and removed support
 files remain available in Git at `d0df92f`.
 
 - [Parser, schema and validation alternatives](language-and-schema.md)
+- [Schema-parser package consolidation](schema-parser-consolidation.md)
 - [Execution, shim and transport alternatives](execution-and-transports.md)
 - [LLP 0014: Optional JIT](0014-optional-jit.md)
 - [Cross-request document memoisation](document-memoisation.md)
