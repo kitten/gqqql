@@ -36,7 +36,7 @@ export function stripIgnoredCharacters(source: string | Source): string {
     if (previousIsValue && (isValue || token.kind === TokenKind.SPREAD)) compact += ' ';
     const raw = input.body.slice(token.start, token.end);
     if (token.kind === TokenKind.BLOCK_STRING) {
-      const block = printNative({ kind: NativeKind.String, value: token.value!, block: true });
+      const block = printNative({ kind: NativeKind.String, value: token.value, block: true });
       compact += block.startsWith('"""') ? block : raw;
     } else {
       compact += raw;

@@ -24,7 +24,7 @@ function scalar(name: string) {
     name,
     coerceOutputValue,
     coerceInputValue: value => result(input.coerceInput(value)),
-    coerceInputLiteral: node => result(input.coerceLiteral(toNativeNode(node) as import('@gqqql/ast').ConstValue)),
+    coerceInputLiteral: node => result(input.coerceLiteral(toNativeNode(node))),
   });
 }
 

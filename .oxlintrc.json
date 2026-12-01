@@ -1,0 +1,257 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/*.test.ts",
+    "**/*.test-d.ts"
+  ],
+  "jsPlugins": [
+    {
+      "name": "gqqql",
+      "specifier": "./scripts/lint/gqqql.mjs"
+    }
+  ],
+  "overrides": [
+    {
+      "files": [
+        "packages/*/src/**/*.ts"
+      ],
+      "rules": {
+        "eslint/no-eval": "error",
+        "eslint/no-new-func": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          "Proxy"
+        ],
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "vm",
+              "node:vm",
+              "@gqqql/runner/operation",
+              "@gqqql/response"
+            ],
+            "patterns": [
+              "@gqqql/runner/operation/**",
+              "@gqqql/response/**"
+            ]
+          }
+        ],
+        "gqqql/no-policy-comments": "error",
+        "eslint/no-implied-eval": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/{ast,execution,graphql-js,runner,validation,values}/src/**/*.ts"
+      ],
+      "rules": {
+        "gqqql/no-unlisted-document-cache": [
+          "error",
+          {
+            "packages/execution/src/engine.ts": {
+              "Engine.fields": "@ref LLP 0009#field-plans",
+              "Engine.argumentsCache": "@ref LLP 0009#field-plans",
+              "Engine.active": "@ref LLP 0009#executor",
+              "Engine.signals": "@ref LLP 0009#executor",
+              "Engine.lazyQueue": "@ref LLP 0009#executor",
+              "Engine.fieldsFor/concrete": "@ref LLP 0009#field-plans"
+            },
+            "packages/execution/src/incremental.ts": {
+              "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
+              "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status"
+            },
+            "packages/execution/src/index.ts": {
+              "defaultScalars": "@ref LLP 0009#field-plans"
+            },
+            "packages/graphql-js/src/execution.ts": {
+              "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate"
+            },
+            "packages/graphql-js/src/feature-schema.ts": {
+              "fragmentSchemas": "@ref LLP 0017#profile-boundaries",
+              "incrementalFragmentSchemas": "@ref LLP 0017#profile-boundaries"
+            },
+            "packages/graphql-js/src/language/conversion.ts": {
+              "nativeByView": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "viewByNative": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "fragmentArgumentViewByNative": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "nativeVariableLists": "@ref LLP 0011#resolver-routing-by-coordinate"
+            },
+            "packages/graphql-js/src/schema/scalar-hooks.ts": {
+              "hooksBySchema": "@ref LLP 0011#resolver-routing-by-coordinate"
+            },
+            "packages/graphql-js/src/schema/schema.ts": {
+              "states": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "GraphQLSchema.possible": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "GraphQLSchema.implementations": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "wrappers": "@ref LLP 0011#resolver-routing-by-coordinate"
+            },
+            "packages/graphql-js/src/validation.ts": {
+              "ValidationContext.signatures": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "ValidationContext.variableUsages": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "adapters": "@ref LLP 0011#dispatch-for-specified-validation-rules"
+            },
+            "packages/runner/src/index.ts": {
+              "createRunner/parseCache": "@ref LLP 0016#decisions"
+            },
+            "packages/runner/src/websocket.ts": {
+              "createWebSocketRunner/documents": "@ref LLP 0016#decisions"
+            },
+            "packages/validation/src/references.ts": {
+              "analyses": "@ref LLP 0008#validation-api"
+            },
+            "packages/values/src/input.ts": {
+              "defaultCompilers": "@ref LLP 0007#schema-model"
+            },
+            "packages/runner/src/document.ts": {
+              "CachedDocument.validatedSchema": "@ref LLP 0016#decisions"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/{execution,graphql-js}/src/**/*.ts"
+      ],
+      "rules": {
+        "eslint/no-unused-vars": [
+          "error",
+          {
+            "args": "none"
+          }
+        ],
+        "gqqql/single-thenable-helper": [
+          "error",
+          {
+            "packages/execution/src/resolvers.ts": {
+              "pending": "@ref LLP 0009#default-property-scheduling-contract"
+            },
+            "packages/graphql-js/src/execution.ts": {
+              "pending": "@ref LLP 0011#execution-dictionaries"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/execution/src/**/*.ts",
+        "packages/graphql-js/src/{execution,value}.ts"
+      ],
+      "rules": {
+        "gqqql/no-defensive-input-copy": [
+          "error",
+          {
+            "packages/graphql-js/src/execution.ts": {
+              "ExecutionAdapter.adaptArguments/args/assign": "@ref LLP 0011#variable-and-argument-adaptation",
+              "validatedArgs/spread/args": "@ref LLP 0011#variable-and-argument-adaptation"
+            },
+            "packages/execution/src/plan.ts": {
+              "fragmentVariables/values/assign": "@ref LLP 0009#result-representation"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/execution/src/**/*.ts"
+      ],
+      "rules": {
+        "eslint/no-loop-func": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/execution/src/{depth,engine,index,plan}.ts",
+        "packages/graphql-js/src/{execution,value}.ts"
+      ],
+      "rules": {
+        "gqqql/no-null-proto-in-hot-path": [
+          "error",
+          {
+            "packages/execution/src/engine.ts": {
+              "releasedTarget": "@ref LLP 0009#result-representation",
+              "data": "@ref LLP 0009#result-representation",
+              "Engine.completeObjectArray/data": "@ref LLP 0009#result-representation",
+              "Engine.completeObject/data": "@ref LLP 0009#result-representation"
+            },
+            "packages/execution/src/index.ts": {
+              "bindPlainRoot/data": "@ref LLP 0009#result-representation"
+            },
+            "packages/execution/src/plan.ts": {
+              "fragmentVariables/values": "@ref LLP 0009#result-representation"
+            },
+            "packages/graphql-js/src/execution.ts": {
+              "fragmentsOf/fragments": "@ref LLP 0011#execution-dictionaries",
+              "emptyCoercedValues": "@ref LLP 0011#execution-dictionaries",
+              "routing/fields": "@ref LLP 0011#execution-dictionaries",
+              "bindScalarRoot/resolvers": "@ref LLP 0011#execution-dictionaries",
+              "bindScalarRoot/plainResolvers": "@ref LLP 0011#execution-dictionaries",
+              "bindResolvers/resolvers": "@ref LLP 0011#execution-dictionaries",
+              "bindResolvers/subscribeResolvers": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.variableInfo/sources": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.variableInfo/coerced": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.resolveScalarRoot": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.resolve/argsMap": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.adaptArguments/args": "@ref LLP 0011#execution-dictionaries",
+              "adapt/abstractResolvers": "@ref LLP 0011#execution-dictionaries",
+              "ExecutionAdapter.writeArguments/args": "@ref LLP 0011#execution-dictionaries"
+            },
+            "packages/graphql-js/src/value.ts": {
+              "valueFromASTUntyped/object": "@ref LLP 0011#execution-dictionaries",
+              "valueFromAST/value": "@ref LLP 0011#execution-dictionaries",
+              "inputValue/result": "@ref LLP 0011#execution-dictionaries",
+              "variableMetadata/sources": "@ref LLP 0011#execution-dictionaries",
+              "variableMetadata/coerced": "@ref LLP 0011#execution-dictionaries",
+              "getVariableValues/sources": "@ref LLP 0011#execution-dictionaries",
+              "getVariableValues/coerced": "@ref LLP 0011#execution-dictionaries",
+              "getArgumentValues/args": "@ref LLP 0011#execution-dictionaries"
+            },
+            "packages/execution/src/depth.ts": {
+              "project/data": "@ref LLP 0009#result-representation"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/execution/src/**/*.ts",
+        "packages/graphql-js/src/{execution,value}.ts"
+      ],
+      "rules": {
+        "gqqql/no-descriptor-probe": [
+          "error",
+          {
+            "packages/graphql-js/src/execution.ts": {
+              "ExecutionAdapter.adaptArguments/type/type": "@ref LLP 0011#variable-and-argument-adaptation",
+              "ExecutionAdapter.adaptArguments/nullable/ofType": "@ref LLP 0011#variable-and-argument-adaptation"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/{ast,graphql-js,query-parser,runtime}/src/**/*.ts"
+      ],
+      "rules": {
+        "gqqql/no-legacy-fragment-option": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/{execution,graphql-js,runner,validation,values}/src/**/*.ts"
+      ],
+      "rules": {
+        "typescript/no-unnecessary-type-assertion": "error"
+      }
+    }
+  ]
+}

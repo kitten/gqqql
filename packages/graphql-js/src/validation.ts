@@ -251,7 +251,7 @@ export class ValidationContext {
     visit(node, visitWithTypeInfo(info, {
       VariableDefinition: () => false,
       Variable(variable) {
-        usages.push({ node: variable as VariableNode, type: info.getInputType(),
+        usages.push({ node: variable, type: info.getInputType(),
           parentType: info.getParentInputType(), defaultValue: info.getDefaultValue() });
       },
     }));

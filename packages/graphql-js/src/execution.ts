@@ -811,7 +811,7 @@ function mapStream<T, U>(
     },
     async [Symbol.asyncDispose]() { await result.return(); },
   };
-  return result as AsyncGenerator<U, void, void>;
+  return result;
 }
 
 export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<ExecutionResult, void, void> | ExecutionResult> {

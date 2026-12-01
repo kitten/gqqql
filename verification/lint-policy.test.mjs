@@ -1,11 +1,133 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
+const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
+const cases = [
+  {
+    rule: 'no-unlisted-document-cache', file: 'packages/runner/src/index.ts',
+    allowed: 'function createRunner() { const parseCache = new Map<string, Document>(); return () => parseCache.size; }\n'
+      + 'const records = new Map(seed);\n'
+      + 'function execute(doc: Document) { const records = new WeakMap<Document, number>(); records.set(doc, 1); }\n'
+      + 'function createLocal() { const scratch = new WeakMap<Document, number>(); return scratch.size; }',
+    forbidden: 'const plans = new WeakMap<Document, number>();\n'
+      + 'class Executor { documents = new Map(); save(doc: object) { this.documents.set(doc, 1); } }\n'
+      + 'const partitions = new Map(seed);\n'
+      + 'function remember(schema: Schema, doc: Document) {\n'
+      + '  const documents = partitions.get(schema) ?? new WeakMap(); documents.set(doc, 1);\n'
+      + '}\n'
+      + 'let cache; function publish() { cache ??= new Map(); }\n'
+      + 'const memo = new Map<string, object>([]);\n'
+      + 'function createHandler() { const extra: Map<string, Document> = new Map(); return () => extra.size; }\n'
+      + 'function createExecutor() { const plans = new Map<string, object>(); return () => plans.size; }\n'
+      + 'function createRunner(flag: boolean) { if (flag) { const parseCache = new Map<string, Document>(); return () => parseCache.size; } }\n'
+      + 'class Store { constructor() { this.memo = new Map(); } }\n'
+      + 'const parsed = {}; parsed[text] ??= {};\n'
+      + 'document[PLAN] ??= {};',
+    count: 12,
+  },
+  {
+    rule: 'no-unlisted-document-cache', file: 'packages/runner/src/document.ts',
+    allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; }',
+    forbidden: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #plan?: object; }',
+  },
+  {
+    rule: 'no-unlisted-document-cache', file: 'packages/runner/src/websocket.ts',
+    allowed: 'function createWebSocketRunner() { const documents = new Map(); return () => documents.size; }',
+    forbidden: 'function createWebSocketRunner() { const documents = Object.create(null); return () => documents[key]; }',
+  },
+  {
+    rule: 'no-descriptor-probe', file: 'packages/execution/src/index.ts',
+    allowed: 'const value = Reflect.get(parent, key);',
+    forbidden: 'const value = Reflect["getOwnPropertyDescriptor"](parent, key);\n'
+      + 'globalThis.Object.getOwnPropertyDescriptor(parent, key);\n'
+      + 'const { getOwnPropertyDescriptor: probe } = Object;\n'
+      + 'parent.__lookupGetter__("kind");',
+    count: 4,
+  },
+  {
+    rule: 'no-descriptor-probe', file: 'packages/graphql-js/src/execution.ts',
+    allowed: 'class ExecutionAdapter { adaptArguments(argument: object) {\n'
+      + 'const type = Object.getOwnPropertyDescriptor(argument, "type")?.value;\n'
+      + 'const nullable = Object.getOwnPropertyDescriptor(type, "ofType")?.value; return nullable; } }',
+    forbidden: 'class ExecutionAdapter { adaptArguments(argument: object) {\n'
+      + 'const type = Object.getOwnPropertyDescriptor(argument, "other")?.value; return type; } }',
+  },
+  {
+    rule: 'no-defensive-input-copy', file: 'packages/graphql-js/src/execution.ts',
+    allowed: 'function validatedArgs(args: object) { return { ...args }; }\n'
+      + 'function dispatch(args: object) { return resolve(args); }\n'
+      + 'function capture() { return Array.from(arguments); }\n'
+      + 'const appended = [...inputs, extra];\n'
+      + 'const output = structuredClone(result);',
+    forbidden: 'function dispatch(args: object) { return { ...args }; }\n'
+      + 'structuredClone(variableValues);\nObject.assign({}, input);\nArray.from(variables);\n'
+      + 'Object.assign(Object.create(null), argumentValues);\n'
+      + 'Object.fromEntries(Object.entries(args));\nJSON.parse(JSON.stringify(args));\n'
+      + 'inputs.slice();\nfunction validatedArgs(variables: object) { return { ...variables }; }',
+    count: 9,
+  },
+  {
+    rule: 'single-thenable-helper', file: 'packages/execution/src/resolvers.ts',
+    allowed: 'function pending(value: PromiseLike<unknown>) { return typeof value.then === "function"; }',
+    forbidden: 'function dispatch(value: PromiseLike<unknown>) { return typeof value["then"] === "function"; }\n'
+      + 'const then = value.then; typeof then === "function";\n'
+      + 'const present = "then" in value;',
+    count: 3,
+  },
+  {
+    rule: 'no-null-proto-in-hot-path', file: 'packages/execution/src/engine.ts',
+    allowed: 'const releasedTarget = Object.freeze(Object.create(null));\nconst scheduler = { ready: false };',
+    forbidden: 'const scheduler = Object.create(null);\n'
+      + 'const state = Object.setPrototypeOf({ ready: false }, null);\n'
+      + 'const queue = { "__proto__": null, ready: false };',
+    count: 3,
+  },
+  {
+    rule: 'no-policy-comments', file: 'packages/execution/src/index.ts',
+    allowed: ['// @ref LLP 0009#field-plans', 'const empty = [];'].join('\n'),
+    forbidden: ['// NOTE(@kitten): A historical workaround because callers should do this.', 'const empty = [];'].join('\n'),
+  },
+  {
+    rule: 'no-legacy-fragment-option', file: 'packages/ast/src/features.ts',
+    allowed: 'const fragmentArguments = true;',
+    forbidden: 'const experimentalFragmentArguments = true;\n'
+      + 'const options = { "experimentalFragmentArguments": true };\n'
+      + 'options["experimentalFragmentArguments"];',
+    count: 3,
+  },
+];
+
+test.each(cases)('lint policy $rule accepts its boundary and rejects the recurring pattern', ({ rule, file, allowed, forbidden, count = 1 }) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'gqqql-lint-fixture-'));
+  try {
+    const fixture = join(scratch, file);
+    mkdirSync(dirname(fixture), { recursive: true });
+    const lintConfig = join(scratch, '.oxlintrc.json');
+    writeFileSync(lintConfig, JSON.stringify({
+      categories: { correctness: 'off' },
+      jsPlugins: [{ name: 'gqqql', specifier: join(root, 'scripts/lint/gqqql.mjs') }],
+      rules: { ['gqqql/' + rule]: customRules['gqqql/' + rule] },
+    }));
+    function lint(source) {
+      writeFileSync(fixture, source);
+      const result = spawnSync('pnpm', ['exec', 'oxlint', '-c', lintConfig, '--format', 'json', fixture], {
+        cwd: root, encoding: 'utf8',
+      });
+      if (result.error) throw result.error;
+      return { status: result.status, diagnostics: JSON.parse(result.stdout).diagnostics.map(issue => issue.code) };
+    }
+    expect(lint(allowed)).toEqual({ status: 0, diagnostics: [] });
+    expect(lint(forbidden)).toEqual({ status: 1, diagnostics: Array(count).fill('gqqql(' + rule + ')') });
+  } finally {
+    rmSync(scratch, { recursive: true });
+  }
+});
 
 test('the LLP gate checks directory spelling, references and explicit rejected-trial sections', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'gqqql-llp-fixture-'));

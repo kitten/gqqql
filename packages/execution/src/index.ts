@@ -11,7 +11,7 @@ import { IncrementalDelivery } from './incremental';
 import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
-  type ResolverField, type ResolverOptions, type ResolverRegistry,
+  type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
 import { isSourceStream, responseStream } from './stream';

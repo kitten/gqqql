@@ -65,8 +65,8 @@ before the shim.
 - Use vitest for unit tests, type tests (`expectTypeOf`, `*.test-d.ts`) and
   benchmarks (`vitest bench`).
 - Root setup follows LLP 0001; per-package setup follows gql.tada as recorded
-  there. Build with Rollup (ESM + CJS). Add lint/format tooling only if
-  needed, then oxlint and oxfmt.
+  there. Build with Rollup (ESM + CJS). The check gate runs TypeScript and
+  Oxlint. Lint exceptions cite the governing LLP.
 - Node 22+ for development; no Node-only APIs in library code.
 - Packages depend only on lower layers in LLP 0003. Only the shim and `bench`
   declare a dependency on `graphql`.

@@ -19,7 +19,7 @@ function read(value: Value, variables?: Record<string, unknown> | null): unknown
 }
 
 export function untypedValue(node: ValueNode, variables?: Record<string, unknown> | null): unknown {
-  return read(toNativeNode(node) as Value, variables);
+  return read(toNativeNode(node), variables);
 }
 
 export function literalValue(value: unknown, type?: GraphQLInputType): ConstValue | undefined {
@@ -45,7 +45,7 @@ export function literalValue(value: unknown, type?: GraphQLInputType): ConstValu
   if (isScalarType(type)) {
     if (type.valueToLiteral) {
       const node = type.valueToLiteral(value);
-      return node && toNativeNode(node) as ConstValue;
+      return node && toNativeNode(node);
     }
     value = type.coerceOutputValue(value);
   }
@@ -104,8 +104,8 @@ export function replaceVariables(node: ValueNode, variables?: Record<string, unk
       default: return value;
     }
   }
-  const result = replace(toNativeNode(node) as Value);
-  return result && fromNativeNode(result) as ConstValueNode;
+  const result = replace(toNativeNode(node));
+  return result && fromNativeNode(result);
 }
 
 export function readLiteral(type: GraphQLInputType, value: ConstValue): unknown {
@@ -124,6 +124,6 @@ export function readLiteral(type: GraphQLInputType, value: ConstValue): unknown 
     }
     return result;
   }
-  const node = fromNativeNode(value) as ConstValueNode;
+  const node = fromNativeNode(value);
   return type.coerceInputLiteral ? type.coerceInputLiteral(node) : type.parseLiteral(node);
 }

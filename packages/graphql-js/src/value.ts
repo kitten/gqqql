@@ -4,11 +4,10 @@ import { compileVariableCoercion, type VariableCoercionPlan } from '@gqqql/value
 import { GraphQLError, fromErrorRecord } from './error';
 import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
 import { nativeVariableDefinitions } from './language/conversion';
-import { specifiedScalars } from './schema/builtins';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLSchema,
   isInputType, scalarHooks, toNativeSchema,
-  type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedType, type GraphQLType,
+  type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedType, type GraphQLType,
 } from './schema/index';
 
 type ObjMap = Readonly<Record<string, unknown>>;
@@ -322,7 +321,7 @@ export function getArgumentValues(
   const singleValue = single?.value;
   const supplied = arguments_ && arguments_.length > 1 ? new Map(arguments_.map(arg => [arg.name.value, arg.value])) : undefined;
   const args = Object.create(null) as Record<string, unknown>;
-  for (const argument of definition.args as readonly GraphQLArgument[]) {
+  for (const argument of definition.args) {
     const value = singleName === argument.name ? singleValue : supplied?.get(argument.name);
     const missing = value === undefined || (value.kind === 'Variable' && own(variables, value.name.value) === undefined);
     if (missing) {

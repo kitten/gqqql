@@ -8,7 +8,8 @@
   },
   "scripts": {
     "verify:trusted": "pnpm --filter ./verification run trusted",
-    "check": "tsc",
+    "check": "tsc && pnpm run lint",
+    "lint": "pnpm run check:llp && oxlint --type-aware packages",
     "test": "vitest run --passWithNoTests",
     "test:types": "vitest run --typecheck.only --passWithNoTests",
     "bench": "pnpm --filter ./bench run bench",
@@ -23,6 +24,8 @@
     "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801",
     "@rollup/plugin-typescript": "12.3.1",
     "@types/node": "^22.0.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "rollup": "4.59.0",
     "rollup-plugin-cjs-check": "1.0.3",
     "rollup-plugin-dts": "6.5.1",

@@ -39,6 +39,11 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
   benchmarks (`vitest bench`).
 - TypeScript strict mode everywhere; typecheck without building, through
   `paths` to package sources.
+- Pin Oxlint and its type-aware engine in the workspace. Scope lint rules
+  to the source that owns the contract. Use built-in rules where available
+  and exercise custom rules with positive and negative fixtures. Review
+  exceptions by file and declaration in the lint configuration. Every
+  exception cites the LLP section that justifies its boundary.
 
 ## Root layout
 
@@ -68,7 +73,8 @@ Root `package.json` scripts:
 
 | Script | Command |
 |---|---|
-| `check` | `tsc` (root, no emit) |
+| `check` | `tsc` (root, no emit), then `pnpm run lint` |
+| `lint` | `pnpm run check:llp && oxlint --type-aware packages` |
 | `test` | `vitest run --passWithNoTests` |
 | `test:types` | `vitest run --typecheck.only --passWithNoTests` |
 | `bench` | `pnpm --filter ./bench run bench` |

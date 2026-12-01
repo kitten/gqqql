@@ -218,7 +218,7 @@ function collect(
         if (visitedDefers!.has(defer)) continue;
         visitedDefers!.add(defer);
         const label = defer.arguments.find(arg => arg.name === 'label')?.value;
-        deferred!.push({
+        deferred.push({
           scope: scopeFor(operation.scopes, [set]),
           label: label?.kind === Kind.String ? label.value : undefined,
         });
@@ -435,7 +435,7 @@ function collectScoped(
       if (staged) {
         visitedDefers!.add(defer);
         const label = defer.arguments.find(arg => arg.name === 'label')?.value;
-        deferred!.push({
+        deferred.push({
           scope: boundScope(bindings, [entry], scope.coordinate),
           label: label?.kind === Kind.String ? label.value : undefined,
         });

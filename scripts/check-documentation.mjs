@@ -50,13 +50,16 @@ function sourceComments(path, text) {
   visit(file);
   return [...comments.values()].sort((left, right) => left.pos - right.pos).map(range => {
     const raw = text.slice(range.pos, range.end);
-    const body = (raw.startsWith('//') ? raw.slice(2) : raw.slice(2, -2))
-      .replace(/^\s*\*+\s?/gm, '').trim();
+    const body = raw.startsWith('//') ? raw.slice(2) : raw.slice(2, -2);
     return { ...range, raw, body, line: file.getLineAndCharacterOfPosition(range.pos).line + 1 };
   });
 }
 
+export function acceptsSourceComment(text) {
+  const body = text.replace(/^\s*\*+\s?/gm, '').trim();
+  return reference.test(body) || annotation.test(body) || (note.test(body) && !notePolicy.test(body));
+}
+
 export function commentIssues(path, text) {
-  return sourceComments(path, text).filter(({ body }) =>
-    !reference.test(body) && !annotation.test(body) && (!note.test(body) || notePolicy.test(body)));
+  return sourceComments(path, text).filter(({ body }) => !acceptsSourceComment(body));
 }

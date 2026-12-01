@@ -210,8 +210,8 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         const operation = { controller: new AbortController() };
         active.set(id, operation);
         void run(id, {
-          query: payload.query, operationName: payload.operationName as string | null | undefined,
-          variables: payload.variables as Record<string, unknown> | null | undefined,
+          query: payload.query, operationName: payload.operationName,
+          variables: payload.variables,
         }, operation).catch(() => close(1011, 'Unable to send GraphQL response'));
       } catch {
         close(1011, 'Unable to send GraphQL response');

@@ -1,0 +1,300 @@
+// @ref LLP 0001#tooling-rules
+import { acceptsSourceComment } from '../check-documentation.mjs';
+
+const functions = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+const collections = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
+const input = /^(?:args|arguments|argumentValues|coerced|inputs?|variables|variableValues)$/;
+const astKey = /^(?:ast|doc(?:ument)?)$/i;
+const documentKey = /^(?:ast|doc(?:ument)?|query(?:Text)?|sourceText)$/i;
+const documentStore = /(?:document|pars(?:e|ed)|query|ast)(?:s|Cache|Memo|Plans|Routing|Store|Features)?$/i;
+const documentMemo = /(?:plans|schedules|routing|coercion(?:Cache|Plans|Programs))$/i;
+const documentType = /\b(?:Document(?:Node)?|NativeDocument|FeatureDocument|ValidationDocument|OperationPlan|SelectionScope|TypeRef)\b/;
+
+function name(node) {
+  switch (node?.type) {
+    case 'Identifier':
+    case 'PrivateIdentifier': return node.name;
+    case 'Literal': return typeof node.value === 'string' ? node.value : undefined;
+    case 'MemberExpression': return !node.computed || node.property.type === 'Literal' ? name(node.property) : undefined;
+  }
+}
+
+function unwrap(node) {
+  while (node && ['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression', 'ChainExpression'].includes(node.type)) {
+    node = node.expression;
+  }
+  return node;
+}
+
+function member(node, object, method) {
+  return node?.type === 'MemberExpression' && builtin(node.object, object) && name(node) === method;
+}
+
+function builtin(node, object) {
+  return node?.type === 'Identifier' && node.name === object
+    || node?.type === 'MemberExpression' && node.object.type === 'Identifier'
+      && node.object.name === 'globalThis' && name(node) === object;
+}
+
+function owner(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (functions.has(current.type)) {
+      const parent = current.parent;
+      const method = parent.type === 'MethodDefinition' && name(parent.key);
+      if (method) {
+        const type = parent.parent.parent.id?.name;
+        return type ? type + '.' + method : method;
+      }
+      const fn = name(current.id) ?? (parent.type === 'VariableDeclarator' ? name(parent.id) : name(parent.key));
+      if (fn) return fn;
+    }
+  }
+}
+
+function binding(node) {
+  for (let current = node; current && !functions.has(current.type); current = current.parent) {
+    if (current.type === 'VariableDeclarator') return name(current.id);
+    if (current.type === 'PropertyDefinition') {
+      const type = current.parent.parent.id?.name;
+      return type ? type + '.' + name(current.key) : name(current.key);
+    }
+    if (current.type === 'Property' && current.parent.type === 'ObjectExpression') return name(current.key);
+    if (current !== node && current.type === 'AssignmentExpression') return name(current.left);
+  }
+}
+
+function site(node) {
+  return [owner(node), binding(node)].filter(Boolean).join('/') || '<module>';
+}
+
+function resolveVariable(source, node) {
+  let scope = source.getScope(node);
+  while (scope && !scope.set.has(node.name)) scope = scope.upper;
+  return scope?.set.get(node.name);
+}
+
+function variableDeclaration(variable) {
+  return variable?.defs.find(definition => definition.type === 'Variable')?.node;
+}
+
+function retainedReceiver(source, expression, seen = new Set()) {
+  const node = unwrap(expression);
+  if (!node) return false;
+  if (node.type === 'ThisExpression') return true;
+  if (node.type === 'MemberExpression') return retainedReceiver(source, node.object, seen);
+  if (node.type === 'CallExpression' && node.callee.type === 'MemberExpression' && name(node.callee) === 'get') {
+    return retainedReceiver(source, node.callee.object, seen);
+  }
+  if (node.type === 'LogicalExpression') {
+    return retainedReceiver(source, node.left, seen) || retainedReceiver(source, node.right, seen);
+  }
+  if (node.type !== 'Identifier') return false;
+
+  const variable = resolveVariable(source, node);
+  const declaration = variableDeclaration(variable);
+  if (!declaration || seen.has(variable)) return false;
+  if (variable.scope.type === 'module' || variable.scope.type === 'global') return true;
+  seen.add(variable);
+  return retainedReceiver(source, declaration.init, seen);
+}
+
+function approved(context, key) {
+  const file = context.filename.replaceAll('\\', '/');
+  return Object.entries(context.options[0] ?? {}).some(([path, sites]) =>
+    file.endsWith('/' + path) && Object.hasOwn(sites, key)
+    && /^[@]ref LLP \d{4}#[a-z0-9-]+$/.test(sites[key]));
+}
+
+function guard(message, visitors) {
+  return {
+    meta: { schema: [{ type: 'object' }], messages: { problem: message } },
+    create(context) {
+      return visitors((node, detail) => {
+        const key = detail ? site(node) + '/' + detail : site(node);
+        if (!approved(context, key)) {
+          context.report({ node, messageId: 'problem', data: { site: key } });
+        }
+      }, context);
+    },
+  };
+}
+
+const noUnlistedDocumentCache = guard(
+  'Review retained collection "{{site}}" against LLP 0005#reuse-and-retention.',
+  (report, context) => {
+    const source = context.sourceCode;
+    function allocation(node, shared, empty, detail) {
+      const storage = binding(node);
+      const ancestors = source.getAncestors(node);
+      const field = ancestors.findLast(ancestor =>
+        functions.has(ancestor.type) || ancestor.type === 'PropertyDefinition');
+      const declaration = ancestors.findLast(ancestor => ancestor.type === 'VariableDeclarator');
+      const inputs = node.typeArguments ?? declaration?.id.typeAnnotation;
+      const typedDocument = inputs && documentType.test(source.getText(inputs));
+      const fn = name(field?.id) ?? name(field?.parent?.id);
+      const assignment = ancestors.findLast(ancestor => ancestor.type === 'AssignmentExpression');
+      const factoryCache = /^(?:create|make)[A-Z]/.test(fn ?? '')
+        && (typedDocument || documentStore.test(storage ?? '') || documentMemo.test(storage ?? ''))
+        && declaration && source.getDeclaredVariables(declaration).some(variable =>
+          variable.references.some(reference => reference.from.variableScope !== variable.scope.variableScope));
+      if (
+        (!field && (typedDocument || documentStore.test(storage ?? '') ||
+          shared || empty))
+        || field?.type === 'PropertyDefinition'
+        || (assignment && (owner(node)?.endsWith('.constructor') || assignment.left.type === 'Identifier')
+          && retainedReceiver(source, assignment.left))
+        || factoryCache
+      ) report(node, factoryCache && declaration.parent.parent !== field.body ? 'nested-binding' : detail);
+    }
+    return {
+      NewExpression(node) {
+        const collection = name(node.callee);
+        if (!collections.has(collection) || !builtin(node.callee, collection)) return;
+        const values = node.arguments[0];
+        allocation(node, collection.startsWith('Weak'), !values || (values.type === 'ArrayExpression' && !values.elements.length));
+      },
+      PropertyDefinition(node) {
+        if (!node.static && node.parent.parent.id?.name === 'CachedDocument'
+          && !['kind', 'definitions'].includes(name(node.key))) report(node);
+      },
+      AssignmentExpression(node) {
+        const target = node.left;
+        if (target.type !== 'MemberExpression' || !target.computed) return;
+        if (astKey.test(name(target.object) ?? '')) report(node);
+        else if (documentStore.test(name(target.object) ?? '') && retainedReceiver(source, target.object)) report(node);
+      },
+      CallExpression(node) {
+        const callee = node.callee;
+        if (member(callee, 'Object', 'create') && node.arguments[0]?.value === null
+          && documentStore.test(binding(node) ?? '')) allocation(node, true, true, 'dictionary');
+        if (callee.type !== 'MemberExpression' || !['set', 'add'].includes(name(callee))) return;
+        const key = unwrap(node.arguments[0]);
+        const value = unwrap(node.arguments[1]);
+        if ((documentKey.test(name(key) ?? '') || astKey.test(name(value) ?? ''))
+          && retainedReceiver(source, callee.object)) report(node);
+      },
+    };
+  },
+);
+
+const descriptors = ['getOwnPropertyDescriptor', 'getOwnPropertyDescriptors'];
+const noDescriptorProbe = guard(
+  'Use the property-read contract at "{{site}}" instead of probing a descriptor.',
+  report => ({
+    CallExpression(node) {
+      if (descriptors.some(method => member(node.callee, 'Object', method) || member(node.callee, 'Reflect', method))) {
+        report(node, name(node.arguments[1]));
+      } else if (node.callee.type === 'MemberExpression' && ['__lookupGetter__', '__lookupSetter__'].includes(name(node.callee))) {
+        report(node);
+      }
+    },
+    VariableDeclarator(node) {
+      if (node.id.type === 'ObjectPattern' && (builtin(node.init, 'Object') || builtin(node.init, 'Reflect'))) {
+        for (const property of node.id.properties) {
+          if (property.type === 'Property' && descriptors.includes(name(property.key))) report(property);
+        }
+      }
+    },
+  }),
+);
+
+function emptyObject(node) {
+  return node?.type === 'ObjectExpression' && node.properties.length === 0
+    || node?.type === 'CallExpression' && member(node.callee, 'Object', 'create') && node.arguments[0]?.value === null;
+}
+
+const noDefensiveInputCopy = guard(
+  'Reuse request-local inputs. Review boundary copies at "{{site}}".',
+  report => ({
+    SpreadElement(node) {
+      if ((node.parent.type === 'ObjectExpression' || (node.parent.type === 'ArrayExpression' && node.parent.elements.length === 1))
+          && input.test(name(unwrap(node.argument)) ?? '')) report(node, 'spread/' + name(unwrap(node.argument)));
+    },
+    CallExpression(node) {
+      const [target, ...sources] = node.arguments;
+      const copiesInput = operand => {
+        const expression = unwrap(operand);
+        return input.test(name(expression) ?? '') && !(expression?.type === 'Identifier' && expression.name === 'arguments');
+      };
+      if (member(node.callee, 'Object', 'assign') && emptyObject(unwrap(target)) && sources.some(copiesInput)) {
+        report(node, 'assign');
+      } else if (((member(node.callee, 'Array', 'from') || builtin(node.callee, 'structuredClone')) && copiesInput(target))
+        || (node.callee.type === 'MemberExpression' && name(node.callee) === 'slice'
+          && node.arguments.length === 0 && copiesInput(node.callee.object))
+        || (target?.type === 'CallExpression' && copiesInput(target.arguments[0])
+          && ((member(node.callee, 'Object', 'fromEntries') && member(target.callee, 'Object', 'entries'))
+            || (member(node.callee, 'JSON', 'parse') && member(target.callee, 'JSON', 'stringify'))))) report(node);
+    },
+  }),
+);
+
+const singleThenableHelper = guard(
+  'Classify thenables in the approved pending helper rather than at "{{site}}".',
+  (report, context) => ({
+    UnaryExpression(node) {
+      const operand = unwrap(node.argument);
+      if (node.operator !== 'typeof') return;
+      const value = operand?.type === 'Identifier'
+        ? unwrap(variableDeclaration(resolveVariable(context.sourceCode, operand))?.init) : operand;
+      if (value?.type === 'MemberExpression' && name(value) === 'then') report(node);
+    },
+    BinaryExpression(node) {
+      if (node.operator === 'in' && node.left.type === 'Literal' && node.left.value === 'then') report(node);
+    },
+  }),
+);
+
+const noNullProtoInHotPath = guard(
+  'Use an ordinary fixed-shape record at "{{site}}" or identify its dictionary contract.',
+  report => ({
+    CallExpression(node) {
+      if ((member(node.callee, 'Object', 'create') && node.arguments[0]?.value === null)
+          || (member(node.callee, 'Object', 'setPrototypeOf') && node.arguments[1]?.value === null)) report(node);
+    },
+    Property(node) {
+      if (node.parent.type === 'ObjectExpression' && !node.computed
+          && name(node.key) === '__proto__' && node.value.type === 'Literal' && node.value.value === null) report(node);
+    },
+  }),
+);
+
+const noPolicyComments = {
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (!acceptsSourceComment(comment.value)) {
+            context.report({ node: comment, message: 'Record policy in an LLP and use a source reference.' });
+          }
+        }
+      },
+    };
+  },
+};
+
+const noLegacyFragmentOption = {
+  create(context) {
+    return {
+      Identifier(node) {
+        if (node.name === 'experimentalFragmentArguments') {
+          context.report({ node, message: 'Use fragmentArguments as specified in LLP 0017.' });
+        }
+      },
+      Literal(node) {
+        if (node.value === 'experimentalFragmentArguments' && (node === node.parent.key || node === node.parent.property)) {
+          context.report({ node, message: 'Use fragmentArguments as specified in LLP 0017.' });
+        }
+      },
+    };
+  },
+};
+
+export default { rules: {
+  'no-unlisted-document-cache': noUnlistedDocumentCache,
+  'no-descriptor-probe': noDescriptorProbe,
+  'no-defensive-input-copy': noDefensiveInputCopy,
+  'single-thenable-helper': singleThenableHelper,
+  'no-null-proto-in-hot-path': noNullProtoInHotPath,
+  'no-policy-comments': noPolicyComments,
+  'no-legacy-fragment-option': noLegacyFragmentOption,
+} };

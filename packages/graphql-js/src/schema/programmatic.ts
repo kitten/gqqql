@@ -77,7 +77,7 @@ function deprecated(node: { astNode?: unknown; deprecationReason?: string | null
 
 function input(value: GraphQLArgument): InputValueDefinition {
   const supplied = value.default;
-  const defaultValue = supplied?.literal ? toNativeNode(supplied.literal) as ConstValue
+  const defaultValue = supplied?.literal ? toNativeNode(supplied.literal)
     : literalValue(supplied ? supplied.value : value.defaultValue, value.type);
   return {
     kind: Kind.InputValueDefinition, name: value.name, description: description(value.description),

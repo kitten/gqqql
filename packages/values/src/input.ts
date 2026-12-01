@@ -267,7 +267,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         supplied.set(field.name, field.value);
       }
       return bindValues(named.fields.map(field => [
-        field.name, bindSlot(field, supplied.get(field.name), fields.get(field.name)!),
+        field.name, bindSlot(field, supplied.get(field.name), fields.get(field.name)),
       ]));
     }
     return isPureLeaf(named) ? coerce(literal, EMPTY_VALUES) : fallback;
