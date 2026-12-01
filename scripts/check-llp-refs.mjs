@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @ref LLP 0002#documentation-authority
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, resolve, dirname, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commentIssues, markdownIssues } from './check-documentation.mjs';
@@ -9,7 +9,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LLP_DIR = join(ROOT, 'llp');
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs']);
-const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.tla', '.cfg', '.json', '.yaml', '.yml', '.sh']);
+const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.tla', '.cfg', '.json', '.jsonc', '.yaml', '.yml', '.sh', '.md', '.txt']);
 const REFERENCE_CHECKERS = new Set(['scripts/check-llp-refs.mjs', 'scripts/check-documentation.mjs']);
 const MARKDOWN_METADATA = new Set(['AGENTS.md', 'LICENSE.md']);
 
@@ -20,6 +20,9 @@ const HTML_TAG_RE = /<[^>]+>/g;
 const MARKDOWN_LINK_RE = /\[[^\]]+\]\(([^)]+)\)/g;
 const EXTERNAL_URL_RE = /\b(?:https?|file):\/\//i;
 const MACHINE_LOCAL_RE = /(?:^|\s)(?:~\/git\/|\/Users\/|\/home\/)/;
+const OBSOLETE_LLP_PATH_RE = /(?:^|[^\w-])llp[s][/\\]/i;
+const OBSOLETE_LLP_LINK_RE = /(?:^|[/\\])llp[s](?:[/\\]|$)/i;
+const ARCHIVE_HEADING_RE = /^(?:(?:rejected|abandoned|superseded)(?:-|$)|alternatives-considered(?:-|$))/;
 
 const toPosix = (p) => p.split(sep).join('/');
 
@@ -50,13 +53,18 @@ function loadLlpDocs(errors) {
     const anchors = new Set();
     const seen = new Map();
     let inFence = false;
-    for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const lines = readFileSync(path, 'utf8').split(/\r?\n/);
+    if (!lines.some(line => /^\*\*Status:\*\* Active(?:\\)?$/.test(line))) {
+      errors.push(`llp/${name}: only active LLPs belong in the numbered directory`);
+    }
+    for (const line of lines) {
       if (/^\s*```/.test(line)) inFence = !inFence;
       if (inFence) continue;
       const match = HEADING_RE.exec(line);
       if (!match) continue;
       const base = slugify(match[2]);
       if (!base) continue;
+      if (ARCHIVE_HEADING_RE.test(base)) errors.push(`llp/${name}: move "${match[2]}" to llp/rejected/`);
       const count = seen.get(base) ?? 0;
       seen.set(base, count + 1);
       anchors.add(count === 0 ? base : `${base}-${count}`);
@@ -87,13 +95,14 @@ function validateBoundary(documents, errors) {
   }
 }
 
-function* scanFiles(dir) {
-  for (const name of readdirSync(dir)) {
+function* scanFiles(dir, errors) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const { name } = entry;
     const path = join(dir, name);
-    const stat = statSync(path);
-    if (stat.isDirectory()) {
-      if (path !== LLP_DIR && !SKIP_DIRS.has(name)) yield* scanFiles(path);
-    } else if ((TEXT_EXTENSIONS.has(extname(name)) || extname(name) === '.md')) {
+    if (name.toLowerCase() === 'llps') errors.push(`${toPosix(relative(ROOT, path))}: use the llp directory name`);
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(name)) yield* scanFiles(path, errors);
+    } else if (entry.isFile() && (TEXT_EXTENSIONS.has(extname(name)) || name === '.gitignore')) {
       yield path;
     }
   }
@@ -103,9 +112,17 @@ function main() {
   const errors = [];
   const documents = loadLlpDocs(errors);
   validateBoundary(documents, errors);
-  for (const path of scanFiles(ROOT)) {
+  for (const path of scanFiles(ROOT, errors)) {
     const rel = toPosix(relative(ROOT, path));
     const source = readFileSync(path, 'utf8');
+    const lines = source.split(/\r?\n/);
+    for (const [index, line] of lines.entries()) {
+      if (OBSOLETE_LLP_PATH_RE.test(line) || [...line.matchAll(MARKDOWN_LINK_RE)].some(([, target]) =>
+        OBSOLETE_LLP_LINK_RE.test(target.split('#', 1)[0]))) {
+        errors.push(`${rel}:${index + 1}: use the llp directory name`);
+      }
+    }
+    if (rel.startsWith('llp/')) continue;
     if (extname(path) === '.md') {
       if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source, rel.startsWith('docs/support/'))) {
         errors.push(`${rel}:${line}: record rules, justifications and exceptions in an LLP or TLA+ model`);
@@ -118,7 +135,7 @@ function main() {
       }
     }
     if (REFERENCE_CHECKERS.has(rel)) continue;
-    source.split(/\r?\n/).forEach((line, index) => {
+    lines.forEach((line, index) => {
       if (!line.includes('@ref')) return;
       const matches = [...line.matchAll(REF_RE)];
       if (matches.length === 0) {

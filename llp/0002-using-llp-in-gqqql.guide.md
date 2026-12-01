@@ -77,7 +77,8 @@ is hard to see from the code. Do not put rationale, policy or exceptions in
 comments. This applies to production code, tests and scripts. TLA+ model
 sources may record model assumptions.
 
-`pnpm run check:llp` checks LLP references and documentation boundaries.
+`pnpm run check:llp` checks LLP references, documentation boundaries and
+the singular LLP directory name in repository paths and references.
 It rejects rule and exception headings and common repository-voice
 normative statements outside governing Markdown. It checks comment syntax
 and rejects common rationale and exception markers in notes. Semantic
