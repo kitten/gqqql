@@ -842,6 +842,31 @@ it('keeps ordered own response keys on null-prototype records', async () => {
   expect(JSON.stringify(result)).toBe('{"data":{"items":[{"__proto__":"value","first":"value"}]}}');
 });
 
+it('ignores inherited setters and read-only properties when writing response aliases', async () => {
+  const schema = schemaFromSDL(parseSchema('type Query { items: [Item!]! } type Item { name: String! }'));
+  const document = parse('{ items { __proto__: name constructor: name responseSetter: name responseReadOnly: name } }');
+  const root = { items: [{ name: 'value' }] };
+  const setter = vi.fn();
+  Object.defineProperties(Object.prototype, {
+    responseSetter: { set: setter, configurable: true },
+    responseReadOnly: { value: null, configurable: true },
+  });
+  try {
+    for (const resolvers of [undefined, { 'Item.name': () => 'value' }]) {
+      const result = await execute({ schema, document, root, resolvers });
+      const items = result.data!.items as Record<string, unknown>[];
+      expect(Object.getPrototypeOf(items[0])).toBeNull();
+      expect(JSON.stringify(result)).toBe(
+        '{"data":{"items":[{"__proto__":"value","constructor":"value","responseSetter":"value","responseReadOnly":"value"}]}}',
+      );
+    }
+    expect(setter).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'responseSetter');
+    Reflect.deleteProperty(Object.prototype, 'responseReadOnly');
+  }
+});
+
 it('keeps failed and pending resolver keys in dispatch order', async () => {
   const pending = deferred<string>();
   const order: string[] = [];
