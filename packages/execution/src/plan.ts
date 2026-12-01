@@ -190,69 +190,136 @@ interface IncrementalSelection {
 }
 
 function collect(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
+  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: ValueMap,
   requireKnownFields = false,
   deferred?: DeferredSelection[],
-): Map<string, FieldPlan[]> {
-  if (operation.bindings) return collectScoped(operation, scope, type, requireKnownFields, deferred);
-  const groups = new Map<string, FieldPlan[]>();
-  const visited = new Set<string>();
-  const visitedDefers = deferred && new Set<Directive>();
-  const pending = scope.sets.map(set => ({ selected: selections(operation, scope, type, set), index: 0 })).reverse();
-  while (pending.length) {
-    const current = pending[pending.length - 1];
-    if (current.index === current.selected.length) { pending.pop(); continue; }
-    const item = current.selected[current.index++];
-    if (!allows(item.directives, variables)) continue;
-    if ('field' in item) {
-      const match = groups.get(item.field.responseKey);
-      if (match) match.push(item.field);
-      else groups.set(item.field.responseKey, [item.field]);
-    } else if ('unknownField' in item) {
-      if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
-    } else {
-      const { set, fragment } = item.branch;
-      if (fragment !== undefined && visited.has(fragment)) continue;
-      const defer = deferred && item.directives.find(directive => directive.name === 'defer');
-      if (defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, variables) !== false) {
-        if (visitedDefers!.has(defer)) continue;
-        visitedDefers!.add(defer);
-        const label = defer.arguments.find(arg => arg.name === 'label')?.value;
-        deferred.push({
-          scope: scopeFor(operation.scopes, [set]),
-          label: label?.kind === Kind.String ? label.value : undefined,
-        });
+  incremental = deferred !== undefined,
+): readonly FieldPlan[] {
+  const bindings = operation.bindings;
+  const entries = bindings && entriesFor(bindings, scope);
+  const fields: FieldPlan[] = [];
+  let indexes: Map<string, number> | undefined;
+  let duplicates: Map<number, FieldPlan[]> | undefined;
+  let visited: Set<string> | undefined;
+  let visitedDefers: Set<Directive> | undefined;
+  let pending: { set: SelectionSet; variables: ValueMap; index: number; compiledIndex: number }[] | undefined;
+  const concrete = bindings ? undefined : scope.concrete.get(type);
+  for (let entry = 0; entry < scope.sets.length; entry++) {
+    let set = scope.sets[entry];
+    let currentVariables = entries?.[entry].variables ?? variables;
+    let nodes = set.selections;
+    let compiled = concrete?.get(set);
+    let index = 0;
+    let compiledIndex = 0;
+    if (bindings) {
+      visited = undefined;
+      visitedDefers = undefined;
+    }
+    for (;;) {
+      if (index === nodes.length) {
+        const parent = pending?.pop();
+        if (!parent) break;
+        ({ set, variables: currentVariables, index, compiledIndex } = parent);
+        nodes = set.selections;
+        compiled = concrete?.get(set);
         continue;
       }
-      if (fragment !== undefined) visited.add(fragment);
-      pending.push({ selected: selections(operation, scope, type, set), index: 0 });
+      const node = nodes[index++];
+      if (node.kind === Kind.Field) {
+        let cached: CompiledSelection | undefined;
+        if (compiled) {
+          // NOTE(@kitten): The compiled cursor advances once for each raw field, including skipped fields.
+          do { cached = compiled[compiledIndex++]; } while (cached && 'branch' in cached);
+        }
+        if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+        let field: FieldPlan | undefined;
+        if (cached) {
+          if ('field' in cached) field = cached.field;
+        } else {
+          const definition = getField(operation.schema, type, node.name);
+          if (definition) field = fieldPlan(operation, type, node, definition);
+        }
+        if (!field) {
+          if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
+          continue;
+        }
+        if (bindings) {
+          if (node.selectionSet) field = { ...field, children: boundScope(bindings, [
+            { set: node.selectionSet, variables: currentVariables },
+          ], field.coordinate) };
+          bindings.fields.set(field, currentVariables);
+        }
+        const key = field.responseKey;
+        let slot = 0;
+        if (indexes) slot = indexes.get(key) ?? fields.length;
+        else {
+          while (slot < fields.length && fields[slot].responseKey !== key) slot++;
+          if (slot === fields.length && slot === 8) {
+            indexes = new Map();
+            for (let i = 0; i < fields.length; i++) indexes.set(fields[i].responseKey, i);
+          }
+        }
+        if (slot === fields.length) {
+          indexes?.set(key, slot);
+          fields.push(field);
+        } else {
+          duplicates ??= new Map();
+          const group = duplicates.get(slot);
+          if (group) group.push(field);
+          else duplicates.set(slot, [fields[slot], field]);
+        }
+        continue;
+      }
+      if (node.directives.length && !allows(node.directives, currentVariables)) continue;
+      const fragment = node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
+      if (node.kind === Kind.FragmentSpread && (!fragment || visited?.has(node.name))) continue;
+      const target = node.kind === Kind.InlineFragment ? node : fragment!;
+      if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
+      const defer = deferred && node.directives.find(directive => directive.name === 'defer');
+      const staged = defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, currentVariables) !== false;
+      if (staged && visitedDefers?.has(defer)) continue;
+      const nextVariables = bindings && node.kind === Kind.FragmentSpread
+        ? fragmentVariables(operation, node, fragment!, currentVariables) : currentVariables;
+      if (staged) {
+        (visitedDefers ??= new Set()).add(defer);
+        const label = defer.arguments.find(arg => arg.name === 'label')?.value;
+        deferred.push({
+          scope: bindings ? boundScope(bindings, [{ set: target.selectionSet, variables: nextVariables }], scope.coordinate) :
+            scopeFor(operation.scopes, [target.selectionSet]),
+          label: label?.kind === Kind.String ? label.value : undefined,
+        });
+      } else {
+        if (node.kind === Kind.FragmentSpread) (visited ??= new Set()).add(node.name);
+        (pending ??= []).push({ set, variables: currentVariables, index, compiledIndex });
+        set = target.selectionSet;
+        nodes = set.selections;
+        compiled = concrete?.get(set);
+        currentVariables = nextVariables;
+        index = 0;
+        compiledIndex = 0;
+      }
     }
   }
-
-  return groups;
+  if (duplicates) for (const [slot, group] of duplicates) fields[slot] = mergeFields(operation, group, incremental);
+  return fields;
 }
 
-function mergeGroups(
-  operation: OperationPlan, groups: Map<string, FieldPlan[]>, incremental = false,
-): readonly FieldPlan[] {
-  return Array.from(groups.values(), fields => {
-    const first = fields[0];
-    if (fields.length === 1) return first;
-    const mergedNodes = fields.map(field => field.node);
-    const children = first.children ? mergedNodes.flatMap(node => node.selectionSet ? [node.selectionSet] : []) : undefined;
-    const merged = {
-      ...first,
-      mergedNodes,
-      children: children ? (operation.bindings ? boundScope(operation.bindings, fields.flatMap(field =>
-        field.children ? entriesFor(operation.bindings!, field.children) : []), first.coordinate) :
-        scopeFor(operation.scopes, children)) : undefined,
-      ...(incremental && { streamSuppressed: true }),
-    };
-    if (operation.bindings) {
-      operation.bindings.fields.set(merged, scopedVariables(operation, first, operation.bindings.variables));
-    }
-    return merged;
-  });
+function mergeFields(operation: OperationPlan, fields: readonly FieldPlan[], incremental: boolean): FieldPlan {
+  const first = fields[0];
+  const mergedNodes = fields.map(field => field.node);
+  const children = first.children ? mergedNodes.flatMap(node => node.selectionSet ? [node.selectionSet] : []) : undefined;
+  const merged = {
+    ...first,
+    mergedNodes,
+    children: children ? (operation.bindings ? boundScope(operation.bindings, fields.flatMap(field =>
+      field.children ? entriesFor(operation.bindings!, field.children) : []), first.coordinate) :
+      scopeFor(operation.scopes, children)) : undefined,
+    ...(incremental && { streamSuppressed: true }),
+  };
+  if (operation.bindings) {
+    operation.bindings.fields.set(merged, scopedVariables(operation, first, operation.bindings.variables));
+  }
+  return merged;
 }
 
 export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
@@ -301,29 +368,29 @@ export function collectFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
   requireKnownFields = false,
 ): readonly FieldPlan[] {
-  return mergeGroups(operation, collect(operation, scope, type, variables, requireKnownFields));
+  return collect(operation, scope, type, variables, requireKnownFields);
 }
 
 export function collectIncrementalFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
 ): IncrementalSelection {
   const deferred: DeferredSelection[] = [];
-  const groups = collect(operation, scope, type, variables, false, deferred);
-  if (deferred.length === 0) return { fields: mergeGroups(operation, groups, true), deferred };
-  const keys = deferred.length > 1 ? new Set(groups.keys()) : undefined;
+  const fields = collect(operation, scope, type, variables, false, deferred);
+  if (deferred.length === 0) return { fields, deferred };
+  const keys = new Set(fields.map(field => field.responseKey));
   const remaining: DeferredSelection[] = [];
   for (const selection of deferred) {
     const group = collect(operation, selection.scope, type, variables);
-    if (!group.size) continue;
-    for (const key of group.keys()) {
-      if (keys ? keys.has(key) : groups.has(key)) {
-        return { fields: mergeGroups(operation, collect(operation, scope, type, variables), true), deferred: [] };
+    if (!group.length) continue;
+    for (const { responseKey: key } of group) {
+      if (keys.has(key)) {
+        return { fields: collect(operation, scope, type, variables, false, undefined, true), deferred: [] };
       }
-      keys?.add(key);
+      keys.add(key);
     }
     remaining.push(selection);
   }
-  return { fields: mergeGroups(operation, groups, true), deferred: remaining };
+  return { fields, deferred: remaining };
 }
 
 
@@ -387,63 +454,4 @@ function fragmentVariables(
     else delete values[name];
   }
   return Object.freeze(values);
-}
-
-function collectScoped(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType, requireKnownFields: boolean,
-  deferred?: DeferredSelection[],
-): Map<string, FieldPlan[]> {
-  const bindings = operation.bindings!;
-  const groups = new Map<string, FieldPlan[]>();
-  for (const entry of entriesFor(bindings, scope)) {
-    const visited = new Set<string>();
-    const visitedDefers = deferred && new Set<Directive>();
-    const pending = [{ ...entry, index: 0 }];
-    while (pending.length) {
-      const current = pending[pending.length - 1];
-      if (current.index === current.set.selections.length) { pending.pop(); continue; }
-      const node = current.set.selections[current.index++];
-      if (!allows(node.directives, current.variables)) continue;
-      if (node.kind === Kind.Field) {
-        const definition = getField(operation.schema, type, node.name);
-        if (!definition) {
-          if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
-          continue;
-        }
-        const field = fieldPlan(operation, type, node, definition);
-        const scoped = node.selectionSet ? { ...field, children: boundScope(bindings, [
-          { set: node.selectionSet, variables: current.variables },
-        ], field.coordinate) } : field;
-        bindings.fields.set(scoped, current.variables);
-        const match = groups.get(scoped.responseKey);
-        if (match) match.push(scoped);
-        else groups.set(scoped.responseKey, [scoped]);
-        continue;
-      }
-
-      const fragment = node.kind === Kind.FragmentSpread ? operation.fragments.get(node.name) : undefined;
-      if (node.kind === Kind.FragmentSpread && (!fragment || visited.has(node.name))) continue;
-      const target = node.kind === Kind.InlineFragment ? node : fragment!;
-      if (!appliesTo(operation.schema, type, target.typeCondition)) continue;
-
-      const defer = deferred && node.directives.find(directive => directive.name === 'defer');
-      const staged = defer && literal(defer.arguments.find(arg => arg.name === 'if')?.value, current.variables) !== false;
-      if (staged && visitedDefers!.has(defer)) continue;
-      const variables = node.kind === Kind.FragmentSpread
-        ? fragmentVariables(operation, node, fragment!, current.variables) : current.variables;
-      const entry = { set: target.selectionSet, variables };
-      if (staged) {
-        visitedDefers!.add(defer);
-        const label = defer.arguments.find(arg => arg.name === 'label')?.value;
-        deferred.push({
-          scope: boundScope(bindings, [entry], scope.coordinate),
-          label: label?.kind === Kind.String ? label.value : undefined,
-        });
-      } else {
-        if (node.kind === Kind.FragmentSpread) visited.add(node.name);
-        pending.push({ ...entry, index: 0 });
-      }
-    }
-  }
-  return groups;
 }
