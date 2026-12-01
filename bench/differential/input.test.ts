@@ -44,16 +44,16 @@ test.each(inputSeeds)('seed %i covers OneOf and custom scalar coercion', async s
   reference.getQueryType()!.getFields().echo.resolve = echo;
   reference.getQueryType()!.getFields().inspect.resolve = inspect;
 
-  for (const { name, source, variables, expected, stockExpected, stockRejectsLiteral } of cases) {
+  for (const { name, source, variables, expected, stockExpected, rejectsLiteralValidation } of cases) {
     try {
       const document = parse(source);
       const compatDocument = shim.parse(source);
       const stockDocument = stock.parse(source);
       assert.deepEqual(
-        [validate(native, document).length === 0, shim.validate(compat, compatDocument).length === 0,
+        [validate(native, document, { scalars }).length === 0, shim.validate(compat, compatDocument).length === 0,
           stock.validate(reference, stockDocument).length === 0],
         // @ref LLP 0008#validation-api
-        stockRejectsLiteral ? [true, true, false] : [!!expected, !!expected, !!expected],
+        rejectsLiteralValidation ? [false, false, false] : [!!expected, !!expected, !!expected],
         'Validation verdict',
       );
       if (!expected) continue;

@@ -42,7 +42,7 @@ interface InputCase {
   variables?: Record<string, unknown>;
   expected?: Result;
   stockExpected?: Result;
-  stockRejectsLiteral?: boolean;
+  rejectsLiteralValidation?: boolean;
 }
 
 function makeInputCases(seed: number) {
@@ -130,10 +130,10 @@ function makeInputCases(seed: number) {
       expected: { errors: [{}] },
     },
     {
-      name: 'custom scalar rejects a literal during argument coercion',
+      name: 'custom scalar rejects a literal during validation and unvalidated execution',
       source: `{ rejected: echo(value: ${count}) marker }`,
       expected: { data: { rejected: null, marker: text }, errors: [{ path: ['rejected'] }] },
-      stockRejectsLiteral: true,
+      rejectsLiteralValidation: true,
     },
     {
       name: 'OneOf literal rejects a scalar coerced to null',
