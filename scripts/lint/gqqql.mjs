@@ -245,15 +245,20 @@ const singleThenableHelper = guard(
 );
 
 const noNullProtoInHotPath = guard(
-  'Use an ordinary fixed-shape record at "{{site}}" or identify its dictionary contract.',
+  'Use an ordinary fixed-shape record at "{{site}}" or cite its LLP record contract.',
   report => ({
     CallExpression(node) {
-      if ((member(node.callee, 'Object', 'create') && node.arguments[0]?.value === null)
-          || (member(node.callee, 'Object', 'setPrototypeOf') && node.arguments[1]?.value === null)) report(node);
+      if (member(node.callee, 'Object', 'create') && node.arguments[0]?.value === null) report(node);
+      if (node.arguments[1]?.value === null && (member(node.callee, 'Object', 'setPrototypeOf')
+          || member(node.callee, 'Reflect', 'setPrototypeOf'))) report(node, 'prototype-mutation');
     },
     Property(node) {
       if (node.parent.type === 'ObjectExpression' && !node.computed
-          && name(node.key) === '__proto__' && node.value.type === 'Literal' && node.value.value === null) report(node);
+          && name(node.key) === '__proto__' && node.value.type === 'Literal' && node.value.value === null) {
+        const properties = node.parent.properties;
+        const leadingSpread = properties.length === 2 && properties[0].type === 'SpreadElement' && properties[1] === node;
+        report(node.parent, leadingSpread ? 'leading-spread' : 'literal');
+      }
     },
   }),
 );

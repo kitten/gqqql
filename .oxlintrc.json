@@ -173,8 +173,8 @@
             "packages/execution/src/engine.ts": {
               "releasedTarget": "@ref LLP 0009#result-representation",
               "data": "@ref LLP 0009#result-representation",
-              "Engine.completeObjectArray/__proto__": "@ref LLP 0009#result-representation",
-              "Engine.completeObject/__proto__": "@ref LLP 0009#result-representation"
+              "Engine.completeObjectArray/data/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation"
             },
             "packages/execution/src/index.ts": {
               "bindPlainRoot/data": "@ref LLP 0009#result-representation"
@@ -196,7 +196,7 @@
               "ExecutionAdapter.resolve/argsMap": "@ref LLP 0011#execution-dictionaries",
               "ExecutionAdapter.adaptArguments/args": "@ref LLP 0011#execution-dictionaries",
               "adapt/abstractResolvers": "@ref LLP 0011#execution-dictionaries",
-              "ExecutionAdapter.writeArguments/args": "@ref LLP 0011#execution-dictionaries"
+              "ExecutionAdapter.writeArguments/args/prototype-mutation": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/graphql-js/src/value.ts": {
               "valueFromASTUntyped/object": "@ref LLP 0011#execution-dictionaries",
@@ -209,7 +209,7 @@
               "getArgumentValues/args": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/execution/src/depth.ts": {
-              "project/__proto__": "@ref LLP 0009#result-representation"
+              "project/data/leading-spread": "@ref LLP 0009#result-representation"
             }
           }
         ]
