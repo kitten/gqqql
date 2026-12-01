@@ -123,7 +123,7 @@
         "gqqql/single-thenable-helper": [
           "error",
           {
-            "packages/execution/src/resolvers.ts": {
+            "packages/execution/src/resolver-values.ts": {
               "pending": "@ref LLP 0009#default-property-scheduling-contract"
             },
             "packages/graphql-js/src/execution.ts": {
@@ -208,7 +208,7 @@
               "getVariableValues/coerced": "@ref LLP 0011#execution-dictionaries",
               "getArgumentValues/args": "@ref LLP 0011#execution-dictionaries"
             },
-            "packages/execution/src/depth.ts": {
+            "packages/execution/src/projector.ts": {
               "project/data/leading-spread": "@ref LLP 0009#result-representation"
             }
           }

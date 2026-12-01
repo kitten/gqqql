@@ -74,7 +74,7 @@ const cases = [
     count: 9,
   },
   {
-    rule: 'single-thenable-helper', file: 'packages/execution/src/resolvers.ts',
+    rule: 'single-thenable-helper', file: 'packages/execution/src/resolver-values.ts',
     allowed: 'function pending(value: PromiseLike<unknown>) { return typeof value.then === "function"; }',
     forbidden: 'function dispatch(value: PromiseLike<unknown>) { return typeof value["then"] === "function"; }\n'
       + 'const then = value.then; typeof then === "function";\n'

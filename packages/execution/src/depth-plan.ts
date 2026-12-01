@@ -1,22 +1,7 @@
 import { Kind, type TypeRef } from '@gqqql/ast';
-import type { InputType, Object as ObjectType } from '@gqqql/schema';
+import type { Object as ObjectType } from '@gqqql/schema';
 import { directScopeFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
-
-type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
-
-export const enum OutputKind { List, Object, Boolean, ID, Int, String, Leaf }
-
-export type Output =
-  | { readonly kind: OutputKind.List; readonly required: boolean; readonly item: Output }
-  | { readonly kind: OutputKind.Object; readonly required: boolean; readonly fields: readonly Instruction[] }
-  | { readonly kind: OutputKind.Leaf; readonly required: boolean; readonly leaf: Leaf }
-  | { readonly kind: OutputKind.Boolean | OutputKind.ID | OutputKind.Int | OutputKind.String; readonly required: boolean };
-
-export interface Instruction {
-  readonly name: string;
-  readonly key: string;
-  readonly output: Output;
-}
+import { OutputKind, type Instruction, type Output } from './projector';
 
 function fieldsFor(
   plan: OperationPlan, scope: SelectionScope, type: ObjectType, coordinates: Set<string>,

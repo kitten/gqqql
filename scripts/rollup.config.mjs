@@ -39,6 +39,42 @@ function declarations({ input, esmTypes, cjsTypes }) {
 }
 
 const shim = manifest.name === '@gqqql/graphql-js';
+const execution = manifest.name === '@gqqql/execution';
+const projectorSources = ['/src/projector.ts', '/src/resolver-values.ts'];
+const projectorModule = id => projectorSources.some(source => id.endsWith(source));
+const checkProjectorChunk = {
+  name: 'execution-projector-chunk',
+  generateBundle(_options, bundle) {
+    const chunks = Object.values(bundle).filter(item => item.type === 'chunk');
+    const projector = chunks.find(chunk => chunk.name === 'projector');
+    const modules = Object.keys(projector?.modules ?? {});
+    if (!projector || modules.length !== projectorSources.length || !modules.every(projectorModule) ||
+      !chunks.some(chunk => chunk.isEntry && chunk.imports.includes(projector.fileName)) ||
+      projector.dynamicImports.length || projector.imports.some(file => bundle[file]?.type === 'chunk')) {
+      this.error('The execution projector and resolver value checks must share a private chunk with no local runtime imports.');
+    }
+  },
+};
+
+function runtimeOutput(file, format) {
+  const output = format === 'cjs'
+    ? { format, exports: 'named', sourcemap: true, plugins: [cjsCheck()] }
+    : { format, sourcemap: true };
+  if (!execution) return { ...output, file };
+  return {
+    ...output,
+    plugins: [...(output.plugins ?? []), checkProjectorChunk],
+    dir: posix.dirname(file),
+    entryFileNames: posix.basename(file),
+    chunkFileNames: format === 'cjs' ? '_chunks/[name]-[hash].cjs' : '_chunks/[name]-[hash].js',
+    onlyExplicitManualChunks: true,
+    manualChunks(id) {
+      if (projectorModule(id)) return 'projector';
+      if (id.endsWith('/src/operation-recipe.ts')) return 'operation-recipe';
+    },
+  };
+}
+
 const shimEntries = Object.fromEntries(entries.map(entry =>
   [entry.cjs.slice('./dist/'.length, -'.cjs'.length), entry.input]));
 const builds = shim ? [{
@@ -69,11 +105,13 @@ const builds = shim ? [{
     input,
     external: externalFor(input),
     onwarn,
-    plugins: [typescript({ noEmit: false, declaration: false, sourceMap: true })],
-    output: [
-      { file: esm, format: 'es', sourcemap: true },
-      { file: cjs, format: 'cjs', exports: 'named', sourcemap: true, plugins: [cjsCheck()] },
-    ],
+    plugins: [typescript({
+      noEmit: false,
+      declaration: false,
+      sourceMap: true,
+      ...(execution && { isolatedModules: false, verbatimModuleSyntax: false, preserveConstEnums: false }),
+    })],
+    output: [runtimeOutput(esm, 'es'), runtimeOutput(cjs, 'cjs')],
 }));
 
 const typeBuilds = shim ? [{

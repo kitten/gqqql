@@ -1,0 +1,145 @@
+// @ref LLP 0009#projector-module
+import type { Kind } from '@gqqql/ast';
+import type { InputType } from '@gqqql/schema';
+import { builtinPropertyResultCoercers } from '@gqqql/values';
+import type { Coercion } from './engine';
+import { isFieldFailure, isLazy, pending } from './resolver-values';
+
+type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
+
+export const enum OutputKind { List, Object, Boolean, ID, Int, String, Leaf }
+
+export type Output =
+  | { readonly kind: OutputKind.List; readonly required: boolean; readonly item: Output }
+  | { readonly kind: OutputKind.Object; readonly required: boolean; readonly fields: readonly Instruction[] }
+  | { readonly kind: OutputKind.Leaf; readonly required: boolean; readonly leaf: Leaf }
+  | { readonly kind: OutputKind.Boolean | OutputKind.ID | OutputKind.Int | OutputKind.String; readonly required: boolean };
+
+export interface Instruction {
+  readonly name: string;
+  readonly key: string;
+  readonly output: Output;
+}
+
+const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } =
+  builtinPropertyResultCoercers;
+
+export const bail = Symbol('depth completion fallback');
+const arrayIterator = Array.prototype[Symbol.iterator];
+const arrayIteratorPrototype = Object.getPrototypeOf(arrayIterator.call([]));
+const arrayIteratorNext = arrayIteratorPrototype.next;
+
+export function canProjectArrays(): boolean {
+  return arrayIteratorPrototype.next === arrayIteratorNext && !('return' in arrayIteratorPrototype);
+}
+
+const emptyResponse = {};
+
+export function project(output: Output, value: unknown, coercion: Coercion): unknown {
+  if (value == null) return output.required ? bail : null;
+  const kind = output.kind;
+  if (typeof value === 'object') {
+    if (kind !== OutputKind.List && kind !== OutputKind.Object ||
+        isFieldFailure(value) || isLazy(value) || pending(value)) return bail;
+    if (kind === OutputKind.List) {
+      if (!Array.isArray(value) || !(Symbol.iterator in value) || value[Symbol.iterator] !== arrayIterator) return bail;
+      const results: unknown[] = [];
+      for (const entry of value) {
+        const result = project(output.item, entry, coercion);
+        if (result === bail) return bail;
+        results.push(result);
+      }
+      return results;
+    }
+    const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
+    const source = value as Record<string, unknown>;
+    const fields = output.fields;
+    let index = 0;
+    while (index < fields.length) {
+      let field = fields[index++];
+      let value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+      if (index === fields.length) break;
+      field = fields[index++];
+      value = source[field.name];
+      if (field.output.kind === OutputKind.String && typeof value === 'string') {
+        data[field.key] = canonicalStringResult(value);
+      } else if (!store(data, field, value, coercion)) return bail;
+    }
+    return data;
+  }
+  if (typeof value === 'function') return bail;
+  switch (kind) {
+    case OutputKind.Boolean: return canonicalBooleanResult(value);
+    case OutputKind.ID: return canonicalIDResult(value);
+    case OutputKind.Int: return canonicalIntResult(value);
+    case OutputKind.String: return canonicalStringResult(value);
+    case OutputKind.Leaf: return coercion.leaf(output.leaf, value);
+    default: return bail;
+  }
+}
+
+function store(data: Record<string, unknown>, field: Instruction, value: unknown, coercion: Coercion): boolean {
+  const { key, output } = field;
+  if (value == null) {
+    if (output.required) return false;
+    data[key] = null;
+    return true;
+  }
+  switch (output.kind) {
+    case OutputKind.List:
+    case OutputKind.Object: {
+      const result = project(output, value, coercion);
+      if (result === bail) return false;
+      data[key] = result;
+      break;
+    }
+    case OutputKind.Boolean: data[key] = canonicalBooleanResult(value); break;
+    case OutputKind.ID: data[key] = canonicalIDResult(value); break;
+    case OutputKind.Int: data[key] = canonicalIntResult(value); break;
+    case OutputKind.String: data[key] = canonicalStringResult(value); break;
+    case OutputKind.Leaf:
+      if (typeof value === 'function' || typeof value === 'object') return false;
+      data[key] = coercion.leaf(output.leaf, value);
+      break;
+  }
+  return true;
+}

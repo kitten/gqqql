@@ -1,7 +1,8 @@
 import type { ValueMap } from '@gqqql/values';
 import type { FieldPlan } from './plan';
+import type { PromiseOrValue } from './resolver-values';
 
-export type PromiseOrValue<T> = T | PromiseLike<T>;
+export type { PromiseOrValue } from './resolver-values';
 export type Arguments<T extends object = Record<string, unknown>> = ValueMap<T>;
 export type ResponsePath = readonly (string | number)[];
 
@@ -33,37 +34,7 @@ export interface ResolverOptions<Context = unknown> {
   readonly signal?: AbortSignal;
 }
 
-const failureTag = Symbol('field failure');
-interface FieldFailure {
-  readonly [failureTag]: true;
-  readonly cause: unknown;
-}
-
-export function fieldFailure(cause: unknown): FieldFailure {
-  return { [failureTag]: true, cause };
-}
-
-export function isFieldFailure(value: unknown): value is FieldFailure {
-  return value !== null && typeof value === 'object' && failureTag in value;
-}
-
-const lazyTag = Symbol('lazy field value');
-export type Loader<Key, Context = unknown> =
-  (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly unknown[]>;
-
-export interface LazyValue<Key, Context = unknown> {
-  readonly [lazyTag]: true;
-  readonly loader: Loader<Key, Context>;
-  readonly key: Key;
-}
-
-export function lazy<Key, Context = unknown>(loader: Loader<Key, Context>, key: Key): LazyValue<Key, Context> {
-  return { [lazyTag]: true, loader, key };
-}
-
-export function isLazy<Context>(value: unknown): value is LazyValue<unknown, Context> {
-  return value !== null && typeof value === 'object' && lazyTag in value;
-}
+export { fieldFailure, isFieldFailure, isLazy, lazy, pending, type LazyValue, type Loader } from './resolver-values';
 
 export function lookup<T>(registry: ResolverRegistry<T> | undefined, key: string): T | undefined {
   return registry && Object.hasOwn(registry, key) ? registry[key] : undefined;
@@ -77,11 +48,6 @@ export function readFieldProperty(parent: unknown, name: string): unknown {
 export function defaultField<Context>(parent: unknown, args: Arguments, context: Context, field: ResolverField): unknown {
   const property = readFieldProperty(parent, field.name);
   return typeof property === 'function' ? property.call(parent, args, context, field) : property;
-}
-
-export function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {
-  return value !== null && (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as PromiseLike<T>).then === 'function';
 }
 
 export function message(cause: unknown): string {
