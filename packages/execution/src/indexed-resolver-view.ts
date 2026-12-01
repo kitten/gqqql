@@ -1,5 +1,6 @@
 // @ref LLP 0009#per-object-resolver-info
 import type { FieldPlan } from './plan';
+import type { RecipeResolverViews } from './operation-recipe';
 import type { Arguments, ResolverField } from './resolvers';
 
 export class IndexedResolverView implements ResolverField {
@@ -9,10 +10,11 @@ export class IndexedResolverView implements ResolverField {
   readonly #path: ResolverField['path'];
   readonly #signalAt: ResolverField['signalAt'];
   readonly #signalIndex: number;
+  readonly #recipe: RecipeResolverViews | undefined;
 
   constructor(
     field: FieldPlan, args: Arguments, variables: Arguments,
-    path: ResolverField['path'], signalAt: ResolverField['signalAt'], signalIndex: number,
+    path: ResolverField['path'], signalAt: ResolverField['signalAt'], signalIndex: number, recipe?: RecipeResolverViews,
   ) {
     this.#field = field;
     this.#args = args;
@@ -20,6 +22,7 @@ export class IndexedResolverView implements ResolverField {
     this.#path = path;
     this.#signalAt = signalAt;
     this.#signalIndex = signalIndex;
+    this.#recipe = recipe;
   }
 
   get name() { return this.#field.name; }
@@ -30,8 +33,8 @@ export class IndexedResolverView implements ResolverField {
   get coordinate() { return this.#field.coordinate; }
   get nullable() { return this.#field.nullable; }
   get node() { return this.#field.node; }
-  get children() { return this.#field.children; }
-  get mergedNodes() { return this.#field.mergedNodes; }
+  get children() { return this.#recipe ? this.#recipe.children(this.#field) : this.#field.children; }
+  get mergedNodes() { return this.#recipe ? this.#recipe.mergedNodes(this.#field.mergedNodes) : this.#field.mergedNodes; }
   get streamSuppressed() { return this.#field.streamSuppressed; }
   get args() { return this.#args; }
   get variables() { return this.#variables; }

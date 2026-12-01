@@ -8,7 +8,8 @@ import {
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { IncrementalDelivery } from './incremental';
-import { bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { applyOperationRecipe, buildOperationRecipe, type OperationRecipe } from './operation-recipe';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverOptions, type ResolverRegistry,
@@ -196,13 +197,27 @@ function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: 
   return bindPlainRoot(operation);
 }
 
-export function execute<Context>(
-  request: ExecutionRequest<Context>,
+type RecipeOwner = {
+  readRecipe(
+    schema: Schema, operation: OperationPlan['operation'], build: (template: OperationPlan) => OperationRecipe | undefined, template: OperationPlan,
+  ): OperationRecipe | undefined;
+};
+
+function buildRecipe(template: OperationPlan): OperationRecipe | undefined {
+  return buildOperationRecipe(template, collectFields, appliesTo);
+}
+
+function executeOperation<Context>(
+  request: ExecutionRequest<Context>, owner?: RecipeOwner,
 ): PromiseOrValue<GraphQLResult> {
   try {
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
-    const template = checkedPlan(request, literals?.check);
+    let template = checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
+    if (owner) {
+      const recipe = owner.readRecipe(request.schema, template.operation, buildRecipe, template);
+      if (recipe) template = applyOperationRecipe(template, recipe);
+    }
     const hooks = literals?.scalars ?? request.scalars;
     const direct = template.operation.variables.length === 0 && hooks === undefined;
     if (direct) {
@@ -222,6 +237,12 @@ export function execute<Context>(
     return requestError([error]);
   }
 }
+
+export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
+  return executeOperation(request);
+}
+
+Object.defineProperty(execute, Symbol.for('gqqql.execution.withOperationRecipe'), { value: executeOperation });
 
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
 

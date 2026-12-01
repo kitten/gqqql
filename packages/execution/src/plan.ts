@@ -9,6 +9,7 @@ import {
 import { compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
+import { fieldRecord, recipeCompiledScope, recipeFields, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
 
 export interface RequestProblem {
   readonly kind: 'execution-request';
@@ -63,7 +64,7 @@ type CompiledSelection =
   | { readonly unknownField: true; readonly directives: readonly Directive[] }
   | { readonly branch: ScopeBranch; readonly directives: readonly Directive[] };
 
-interface ScopeIndex {
+export interface ScopeIndex {
   readonly rest: WeakMap<SelectionSet, ScopeIndex>;
   scope?: SelectionScope;
 }
@@ -87,6 +88,11 @@ export interface OperationPlan {
 }
 
 function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionScope {
+  const recipe = (index as RecipeScopeIndex)[recipeKey];
+  if (recipe) {
+    const baked = recipe.read(sets);
+    if (baked) return baked;
+  }
   for (const set of sets) {
     let next = index.rest.get(set);
     if (!next) index.rest.set(set, next = { rest: new WeakMap() });
@@ -116,24 +122,22 @@ export function planOperation(schema: Schema, document: ValidationDocument, oper
 }
 
 function fieldPlan(operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField): FieldPlan {
-  return {
-    name: node.name, responseKey: node.alias ?? node.name, definition, parentType: type,
-    namedReturnType: operation.schema.types.get(unwrapType(definition.type)),
-    coordinate: node.name.startsWith('__') ? undefined : type.name + '.' + node.name,
-    nullable: definition.type.kind !== Kind.NonNullType,
-    node, children: node.selectionSet ? scopeFor(operation.scopes, [node.selectionSet]) : undefined,
-  };
+  return fieldRecord(
+    node.name, node.alias ?? node.name, definition, type, operation.schema.types.get(unwrapType(definition.type)),
+    node.name.startsWith('__') ? undefined : type.name + '.' + node.name, definition.type.kind !== Kind.NonNullType,
+    node, node.selectionSet ? scopeFor(operation.scopes, [node.selectionSet]) : undefined,
+  );
 }
 
-function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
+export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
   return condition === null || condition === type.name || schema.possibleTypes.get(condition)?.includes(type) === true;
 }
 
-export function selections(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType, set: SelectionSet,
+function selections(
+  operation: OperationPlan, concrete: SelectionScope['concrete'], type: ObjectType, set: SelectionSet,
 ): readonly CompiledSelection[] {
-  let sets = scope.concrete.get(type);
-  if (!sets) scope.concrete.set(type, sets = new WeakMap());
+  let sets = concrete.get(type);
+  if (!sets) concrete.set(type, sets = new WeakMap());
   const previous = sets.get(set);
   if (previous) return previous;
   const list: CompiledSelection[] = [];
@@ -195,6 +199,13 @@ function collect(
   deferred?: DeferredSelection[],
   incremental = deferred !== undefined,
 ): readonly FieldPlan[] {
+  if (scope instanceof RecipeScope) {
+    if (!incremental && !requireKnownFields) {
+      const prepared = recipeFields(operation, scope, type);
+      if (prepared) return prepared;
+    }
+    scope = { sets: scope.sets, concrete: recipeCompiledScope(operation, scope) };
+  }
   const bindings = operation.bindings;
   const entries = bindings && entriesFor(bindings, scope);
   const fields: FieldPlan[] = [];
@@ -325,9 +336,11 @@ function mergeFields(operation: OperationPlan, fields: readonly FieldPlan[], inc
 export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
   const set = operation.operation.selectionSet;
   if (set.selections.length < 16 || operation.bindings) return undefined;
+  const scope = operation.root;
+  const concrete = scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
   const keys = new Set<string>();
   const fields: FieldPlan[] = [];
-  for (const item of selections(operation, operation.root, operation.rootType, set)) {
+  for (const item of selections(operation, concrete, operation.rootType, set)) {
     if (!('field' in item) || item.directives.length !== 0 || keys.has(item.field.responseKey)) return undefined;
     keys.add(item.field.responseKey);
     fields.push(item.field);
@@ -340,12 +353,19 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
   if (operation.bindings) return undefined;
   const set = operation.operation.selectionSet;
   const node = set.selections[0];
-  let field: FieldPlan | null = null;
   if (set.selections.length === 1 && node?.kind === Kind.Field && node.directives.length === 0) {
-    const selected = selections(operation, operation.root, operation.rootType, set)[0];
-    if ('field' in selected) field = selected.field;
+    const scope = operation.root;
+    let concrete: SelectionScope['concrete'];
+    if (scope instanceof RecipeScope) {
+      const prepared = recipeFields(operation, scope, operation.rootType);
+      if (prepared) return prepared[0];
+      concrete = recipeCompiledScope(operation, scope);
+    } else {
+      concrete = scope.concrete;
+    }
+    const selected = selections(operation, concrete, operation.rootType, set)[0];
+    if ('field' in selected) return selected.field;
   }
-  return field ?? undefined;
 }
 
 export function directScopeFields(
@@ -354,9 +374,17 @@ export function directScopeFields(
   if (operation.bindings || scope.sets.length !== 1) return;
   const set = scope.sets[0];
   if (set.selections.some(item => item.kind !== Kind.Field || item.directives.length !== 0)) return;
+  let concrete: SelectionScope['concrete'];
+  if (scope instanceof RecipeScope) {
+    const prepared = recipeFields(operation, scope, type);
+    if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
+    concrete = recipeCompiledScope(operation, scope);
+  } else {
+    concrete = scope.concrete;
+  }
   const keys = new Set<string>();
   const fields: FieldPlan[] = [];
-  for (const item of selections(operation, scope, type, set)) {
+  for (const item of selections(operation, concrete, type, set)) {
     if (!('field' in item) || keys.has(item.field.responseKey)) return;
     keys.add(item.field.responseKey);
     fields.push(item.field);

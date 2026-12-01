@@ -6,7 +6,7 @@ import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrem
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
 import { validate, type ValidationRule } from '@gqqql/validation';
-import { cacheableDocument, checkScalarDocument, createParseFIFO, validateStandard } from './document';
+import { cacheableDocument, checkScalarDocument, createParseFIFO, recipeOwner, standardValidationHit, validateStandard, type RecipeStamp } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
@@ -82,6 +82,11 @@ function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
 }
 
+const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
+const executeWithRecipe = (execute as typeof execute & {
+  [recipeExecutor]<Context>(request: ExecutionRequest<Context>, owner: RecipeStamp): ReturnType<typeof execute>;
+})[recipeExecutor];
+
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
   readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
 } {
@@ -97,6 +102,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars);
   const configuredParseCache = options.parseCache;
+  const allowRecipe = configuredParseCache === undefined && !incremental && !trusted && !extraRules && !options.scalars;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
@@ -134,7 +140,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
     : validateStandard;
   const checkDocument = onPhase
-    ? (schema: Schema, document: Document) => measured('validate', () => validateDocument(schema, document))
+    ? (schema: Schema, document: Document, recipes: boolean) => measured('validate', () => validateDocument(schema, document, recipes))
     : validateDocument;
 
   function checkWithScalars(activeSchema: Schema, document: Document, source: string) {
@@ -215,13 +221,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const activeSchema = incremental ? active : schema;
       phase = 'validation';
       const checked = !trusted && options.scalars?.size ? checkWithScalars(activeSchema, document, parameters.documentKey) : undefined;
-      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document);
+      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document, allowRecipe);
       if (issues?.length) return { phase, operation, result: { errors: issues.map(formatError) } };
       phase = 'input';
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
       const execution = executionRequest(activeSchema, document, parameters, host.context, host.signal, checked?.scalars);
       const executeStart = onPhase ? performance.now() : 0;
-      const result = await executeDecoded(execution);
+      const result = await (issues === standardValidationHit
+        ? executeWithRecipe(execution, recipeOwner(document)) : executeDecoded(execution));
       onPhase?.('execute', performance.now() - executeStart);
       return { phase: resultPhase(result), operation, result };
     } catch (cause) {
@@ -295,7 +302,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const activeSchema = useIncremental ? active : schema;
       phase = 'validation';
       const checked = !trusted && options.scalars?.size ? checkWithScalars(activeSchema, document, parameters.documentKey) : undefined;
-      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document);
+      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document, allowRecipe);
       const events = (source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) => measured('serialise', () =>
         reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format), signal));
       if (issues?.length) {
@@ -322,7 +329,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;
-      const result = useIncremental ? await executeIncrementally(execution, { inline: !stream }) : await execute(execution);
+      const result = useIncremental ? await executeIncrementally(execution, { inline: !stream })
+        : await (issues === standardValidationHit
+          ? executeWithRecipe(execution, recipeOwner(document)) : execute(execution));
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
         if (formatResult) return single(formatResult({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));

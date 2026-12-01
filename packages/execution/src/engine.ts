@@ -15,6 +15,7 @@ import {
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
+import { recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
@@ -130,13 +131,14 @@ class PositionResolverView implements ResolverField {
   readonly #basePath: ResponsePath | undefined;
   readonly #signals: Set<SignalScope>;
   readonly #deliverySignal: AbortSignal | undefined;
+  readonly #recipe: RecipeResolverViews | undefined;
   #signal: AbortSignal | undefined;
   #batchSignal: AbortSignal | undefined;
   #otherSignals: Map<number, AbortSignal> | undefined;
 
   constructor(
     plan: FieldPlan, args: Arguments, variables: Arguments, position: Position, basePath: ResponsePath | undefined,
-    signals: Set<SignalScope>, deliverySignal: AbortSignal | undefined,
+    signals: Set<SignalScope>, deliverySignal: AbortSignal | undefined, recipe?: RecipeResolverViews,
   ) {
     this.#plan = plan;
     this.#args = args;
@@ -145,6 +147,7 @@ class PositionResolverView implements ResolverField {
     this.#basePath = basePath;
     this.#signals = signals;
     this.#deliverySignal = deliverySignal;
+    this.#recipe = recipe;
   }
 
   get name() { return this.#plan.name; }
@@ -155,8 +158,8 @@ class PositionResolverView implements ResolverField {
   get coordinate() { return this.#plan.coordinate; }
   get nullable() { return this.#plan.nullable; }
   get node() { return this.#plan.node; }
-  get children() { return this.#plan.children; }
-  get mergedNodes() { return this.#plan.mergedNodes; }
+  get children() { return this.#recipe ? this.#recipe.children(this.#plan) : this.#plan.children; }
+  get mergedNodes() { return this.#recipe ? this.#recipe.mergedNodes(this.#plan.mergedNodes) : this.#plan.mergedNodes; }
   get streamSuppressed() { return this.#plan.streamSuppressed; }
   get args() { return this.#args; }
   get variables() { return this.#variables; }
@@ -222,6 +225,7 @@ export class Engine<Context> {
   private readonly errors: ErrorRecord[] = [];
   private readonly context: Context;
   private readonly deliverySignal: AbortSignal | undefined;
+  private readonly recipe: RecipeResolverViews | undefined;
   private readonly rootPosition: Position;
   private readonly result: { data: Data | null } = { data: Object.create(null) as Data };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
@@ -244,6 +248,7 @@ export class Engine<Context> {
     }
     this.context = options.context as Context;
     this.deliverySignal = delivery?.signal;
+    this.recipe = recipeResolverViews(plan);
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
   }
 
@@ -476,25 +481,27 @@ export class Engine<Context> {
   }
 
   private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
+    const { basePath, signals: active, deliverySignal } = this;
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
-      plan, args, this.variables,
+      this.recipe ? resolverFieldPlan(plan) : plan, args, this.variables,
       (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
-        return this.responsePath(position);
+        return fullPath(position, basePath);
       },
       index => {
-        if (index === -1) return batch ??= this.signalFor(positions, owned);
+        if (index === -1) return batch ??= signalFor(positions, owned, active, deliverySignal);
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
         const signals = perPosition ??= new Map();
         let signal = signals.get(index);
-        if (!signal) signals.set(index, signal = this.signalFor([position], owned));
+        if (!signal) signals.set(index, signal = signalFor([position], owned, active, deliverySignal));
         return signal;
       },
       positions.length === 1 ? 0 : -1,
+      this.recipe,
     );
   }
 
@@ -568,7 +575,7 @@ export class Engine<Context> {
   }
 
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
-    return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal);
+    return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal, this.recipe);
   }
 
   private completePropertyLeafPrefix(
@@ -750,6 +757,7 @@ export class Engine<Context> {
       ? leaf.name : undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
+    let viewPlan = !this.recipe ? field : resolve ? resolverFieldPlan(field) : undefined;
     let pendingCount = 0;
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
@@ -762,11 +770,11 @@ export class Engine<Context> {
         if (plain) {
           value = prefetched?.[0] === index ? prefetched[1] : plain(parent, valueArgs, this.context);
         } else if (resolve) {
-          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
+          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(viewPlan!, valueArgs, position));
         } else if (useProperty) {
           const property = prefetched?.[0] === index ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
-            const view = this.resolverFieldAt(field, valueArgs, position);
+            const view = this.resolverFieldAt(viewPlan ??= resolverFieldPlan(field), valueArgs, position);
             const adapter = (this.options as ResolverOptions<Context> & {
               [defaultMethod]?: MethodAdapter<Context>;
             })[defaultMethod];

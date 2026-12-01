@@ -103,6 +103,7 @@
             },
             "packages/runner/src/document.ts": {
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
+              "RecipeStamp.recipe": "@ref LLP 0009#operation-recipes",
               "createParseFIFO/documents": "@ref LLP 0016#decisions"
             }
           }
