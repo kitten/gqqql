@@ -72,12 +72,19 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
+  const checked = ceiling === Infinity && !operation.bindings ? new Map<SelectionScope, Set<ObjectType>>() : undefined;
   const pending: { scope: SelectionScope; concrete: ObjectType; multiplier: number }[] = [
     { scope: operation.root, concrete: operation.rootType, multiplier: 1 },
   ];
   try {
     while (pending.length) {
       const { scope, concrete, multiplier } = pending.pop()!;
+      if (checked) {
+        let types = checked.get(scope);
+        if (!types) checked.set(scope, types = new Set());
+        if (types.has(concrete)) continue;
+        types.add(concrete);
+      }
       for (const field of collectFields(operation, scope, concrete, variables)) {
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
