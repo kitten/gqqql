@@ -81,6 +81,27 @@ test('runs configured validation even when the same operation already has a plan
   expect(rule).toHaveBeenCalledOnce();
 });
 
+test('binds the current variables to scalar arguments without changing defaults or errors', async () => {
+  const localSchema = schemaFromSDL(parseSchema('type Query { echo(n: Int! = 7, flag: Boolean, key: ID): String }'));
+  const source = 'query Bind($n: Int, $flag: Boolean, $key: ID) { echo(n: $n, flag: $flag, key: $key) }';
+  const document = parse(source);
+  const echo = vi.fn((_parent, args) => {
+    expect(Object.getPrototypeOf(args)).toBeNull();
+    expect(Object.isFrozen(args)).toBe(true);
+    return JSON.stringify(args);
+  });
+  const request = { schema: localSchema, document, plainResolvers: { 'Query.echo': echo } };
+  expect(await execute(request)).toEqual({ data: { echo: '{"n":7}' } });
+  expect(await execute(request)).toEqual({ data: { echo: '{"n":7}' } });
+  const recipe = findOperationRecipe(document, localSchema, null);
+  expect(recipe?.fieldInputs?.size).toBe(1);
+  expect(await execute({ ...request, variables: { n: 9, flag: false, key: 23 } }))
+    .toEqual({ data: { echo: '{"n":9,"flag":false,"key":"23"}' } });
+  for (const variables of [{ n: null }, { n: 'bad' }, Object.create({ n: 99 }) as { n?: number }]) {
+    expect(await execute({ ...request, variables })).toEqual(await execute({ ...request, document: parse(source), variables }));
+  }
+});
+
 test('does not retain a plan that exceeds the bounded structure budget', async () => {
   const document = parse('{ row { ' + Array.from({ length: 256 }, (_, i) => 'field' + i + ': one').join(' ') + ' } }');
   for (let call = 0; call < 5; call++) expect((await execute({ schema, document })).data).toEqual({ row: null });

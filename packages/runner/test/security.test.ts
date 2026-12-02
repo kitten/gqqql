@@ -773,6 +773,28 @@ test('classifies variable coercion crossing the deadline as input on decoded and
   expect(resolve).not.toHaveBeenCalled();
 });
 
+test('classifies shared argument binding at the deadline as input', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const dataSchema = schemaFromSDL(parseSchema('type Query { lookup(id: Int! = 9): Int }'));
+  const resolve = vi.fn(() => 1);
+  const run = createRunner({
+    schema: dataSchema, security: { deadlines: { queryMs: 10 } },
+    plainResolvers: { 'Query.lookup': resolve },
+  });
+  const params = { query: 'query($key: Int!) { lookup(id: $key) }', variables: { key: 7 } };
+  for (let i = 0; i < 6; i++) {
+    expect(await run.runOperation(params, host)).toMatchObject({ result: { data: { lookup: 1 } } });
+  }
+  resolve.mockClear();
+  let insideField = 0;
+  clock.mockImplementation(() => {
+    if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 2) return 10;
+    return 0;
+  });
+  expect(await run.runOperation(params, host)).toMatchObject({ phase: 'input', result: { errors: [timeout] } });
+  expect(resolve).not.toHaveBeenCalled();
+});
+
 test('keeps the first partial result and nulls deferred fields even before the first payload', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const { withIncrementalDirectives } = await import('@gqqql/schema');
