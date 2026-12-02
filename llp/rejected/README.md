@@ -13,3 +13,4 @@ files remain available in Git at `d0df92f`.
 - [Shared-plan dispatch alternatives](shared-plan-wave-dispatch.md)
 - [Prepared leaf loop selection](prepared-leaf-loops.md)
 - [Warm dispatch layouts](warm-dispatch-layouts.md)
+- [Completion write and input layouts](completion-write-and-input-layouts.md)

@@ -134,7 +134,11 @@ checks in both schedulers. Bind resolvers from the current request.
 Retain no cursor state or callbacks on the recipe.
 
 A response position carries its enclosing write target and ancestry. Output
-records are updated in place. Allocate breadth queue entries and position
+records are updated in place. In untimed per-object dispatch, let
+synchronous completion write the result slot. Reserve a null slot before
+promise, lazy or abstract completion can suspend, preserving field order.
+Keep the pre-completion reservation on timed dispatch. Allocate breadth
+queue entries and position
 state where scheduling, publication or error propagation needs them.
 Apply cheap root and other concrete object completion to eligible shapes.
 Ordinary scalar property completion can write
