@@ -382,7 +382,7 @@ test('masks WebSocket subscription execution errors and bounds each event after 
   expect(frames).toEqual([
     { type: 'connection_ack' },
     { type: 'next', id: '1', payload: { data: { one: null }, errors: [{ ...masked, path: ['one'] }] } },
-    { type: 'next', id: '1', payload: { data: null, errors: [expect.objectContaining(timeout)] } },
+    { type: 'next', id: '1', payload: { data: { one: null }, errors: [expect.objectContaining({ ...timeout, path: ['one'] })] } },
     { type: 'complete', id: '1' },
   ]);
   expect(signal?.aborted).toBe(true);
@@ -432,7 +432,7 @@ test('counts input preparation in the deadline and propagates an abort to a pend
   });
   const result = mutation.runOperation({ query: 'mutation { one }' }, host);
   await vi.advanceTimersByTimeAsync(20);
-  expect(await result).toMatchObject({ phase: 'execution', result: { data: null, errors: [timeout] } });
+  expect(await result).toMatchObject({ phase: 'execution', result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] } });
   expect(signal?.aborted).toBe(true);
 });
 
@@ -543,11 +543,11 @@ test('synchronous decoded and HTTP results still observe the absolute deadline',
     plainResolvers: { 'Query.one': () => { vi.advanceTimersByTime(11); return 1; } },
   });
   expect(await run.runOperation({ query: '{ one }' }, host)).toMatchObject({
-    phase: 'execution', result: { data: null, errors: [timeout] },
+    phase: 'execution', result: { data: { one: null }, errors: [{ ...timeout, path: ['one'] }] },
   });
   const response = await run(post('{ one }'));
   expect(response.status).toBe(294);
-  expect(await response.json()).toMatchObject({ data: null, errors: [timeout] });
+  expect(await response.json()).toMatchObject({ data: { one: null }, errors: [{ ...timeout, path: ['one'] }] });
 
 });
 
@@ -696,4 +696,255 @@ test('does not count selections under an unresolved field as root keys', async (
   expect((await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message)).toContain(
     'Field nope is not defined on Query.',
   );
+});
+
+
+test('preserves synchronous siblings at the cutoff and never invokes later resolvers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const unseen = vi.fn(() => 3);
+  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } },
+    plainResolvers: { 'Query.one': () => 1, 'Query.two': () => { vi.advanceTimersByTime(10); return 2; }, 'Query.three': unseen },
+  });
+  const query = '{ completed: one late: two untouched: three }';
+  expect(await run.runOperation({ query }, host)).toMatchObject({
+    phase: 'execution', result: { data: { completed: 1, late: null, untouched: null },
+      errors: [{ ...timeout, path: ['late'] }, { ...timeout, path: ['untouched'] }] },
+  });
+  expect(unseen).not.toHaveBeenCalled();
+});
+
+test('keeps completed nested fields and reports all still-pending paths exactly once', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const late = Promise.withResolvers<number>();
+  const controls: AbortSignal[] = [];
+  const run = createRunner({
+    schema, security: { deadlines: { queryMs: 10 } }, root: { one: 1, child: { child: { value: 3 } } },
+    resolvers: { 'Item.value': (_source, _args, _context, info) => {
+      controls.push(info.signal);
+      return info.path().length === 2 ? late.promise : 3;
+    } },
+  });
+  const result = run.runOperation({ query: '{ one child { a: value b: value child { value } } }' }, host);
+  await vi.advanceTimersByTimeAsync(10);
+  const outcome = await result;
+  expect(outcome).toMatchObject({ phase: 'execution', result: {
+    data: { one: 1, child: { a: null, b: null, child: { value: 3 } } },
+    errors: [{ ...timeout, path: ['child', 'a'] }, { ...timeout, path: ['child', 'b'] }],
+  } });
+  expect(controls.slice(0, 2).every(signal => signal.aborted)).toBe(true);
+  late.resolve(99);
+  await Promise.resolve();
+  expect(outcome.result.data?.child).toEqual({ a: null, b: null, child: { value: 3 } });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('reports late promise fulfillment as a partial timeout before the timer can fire', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const late = Promise.withResolvers<number>();
+  const run = createRunner({
+    schema, security: { deadlines: { queryMs: 10 } }, root: { one: 1 },
+    plainResolvers: { 'Query.two': () => late.promise },
+  });
+  const result = run.runOperation({ query: '{ one two }' }, host);
+  clock.mockReturnValue(10);
+  late.resolve(2);
+  expect(await result).toMatchObject({ phase: 'execution', result: {
+    data: { one: 1, two: null }, errors: [{ ...timeout, path: ['two'] }],
+  } });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('classifies variable coercion crossing the deadline as input on decoded and HTTP', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const dataSchema = schemaFromSDL(parseSchema('scalar Key type Query { lookup(id: Key!): Int }'));
+  const resolve = vi.fn(() => 1);
+  const coerceInput = vi.fn((value: unknown) => { vi.advanceTimersByTime(10); return value; });
+  const run = createRunner({
+    schema: dataSchema, security: { deadlines: { queryMs: 10 } },
+    scalars: new Map([['Key', { coerceInput }]]), plainResolvers: { 'Query.lookup': resolve },
+  });
+  const params = { query: 'query($key: Key!) { lookup(id: $key) }', variables: { key: 'value' } };
+  expect(await run.runOperation(params, host)).toMatchObject({ phase: 'input', result: { errors: [timeout] } });
+  const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
+  expect(response.status).toBe(408);
+  expect(await response.json()).toEqual({ errors: [{ message: expect.any(String), ...timeout }] });
+  expect(coerceInput).toHaveBeenCalledTimes(2);
+  expect(resolve).not.toHaveBeenCalled();
+});
+
+test('keeps the first partial result and nulls deferred fields even before the first payload', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const stalled = Promise.withResolvers<number>();
+  const started = Promise.withResolvers<void>();
+  const lateDefer = vi.fn(() => 3);
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    root: { one: 1, child: {} },
+    plainResolvers: { 'Query.two': () => { started.resolve(); return stalled.promise; }, 'Item.value': lateDefer },
+  });
+  const pendingResponse = run(post('{ one two child { ... @defer { value } } }', 'text/event-stream'));
+  await started.promise;
+  await vi.advanceTimersByTimeAsync(10);
+  const response = await pendingResponse;
+  const text = await response.text();
+  expect(text).toContain('"data":{"one":1,"two":null,"child":{"value":null}}');
+  expect(text).toContain('"path":["two"]');
+  expect(text).toContain('"path":["child","value"]');
+  expect(lateDefer).not.toHaveBeenCalled();
+});
+
+test.each(['GET', 'HEAD'])('Fetch cannot create a %s Request with a body', method => {
+  expect(() => new Request(endpoint, { method, body: 'not representable' })).toThrow(TypeError);
+});
+
+test.each(['GET', 'HEAD', 'PUT', 'TRACE'])('counts every framed Node %s body before dispatch', async method => {
+  const resolve = vi.fn(() => 1);
+  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } }, plainResolvers: { 'Query.one': resolve } });
+  const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Expected a TCP address');
+  function send(body: string, chunked: boolean): Promise<{ status?: number; text: string }> {
+    return new Promise((yes, no) => {
+      const request = nodeRequest('http://127.0.0.1:' + address!.port + '/graphql?query=%7B%20one%20%7D', {
+        method, headers: { ...preflight, ...(chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': body.length }) },
+      }, response => {
+        let text = '';
+        response.setEncoding('utf8').on('data', chunk => { text += chunk; });
+        response.on('end', () => yes({ status: response.statusCode, text }));
+        response.on('error', no);
+      });
+      request.on('error', no);
+      request.write(body.slice(0, 4));
+      request.end(body.slice(4));
+    });
+  }
+  try {
+    for (const chunked of [false, true]) {
+      const over = await send('123456789', chunked);
+      expect(over.status).toBe(413);
+      expect(over.text).toBe(method === 'HEAD' ? '' : 'The request body is too large.');
+      expect(resolve).not.toHaveBeenCalled();
+      const at = await send('12345678', chunked);
+      expect(at.status).toBe(method === 'TRACE' ? 400 : method === 'PUT' ? 405 : 200);
+      resolve.mockClear();
+    }
+  } finally {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
+});
+
+test('enforces the Fetch body ceiling even when the method is not a GraphQL method', async () => {
+  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
+  expect((await run(new Request(endpoint, { method: 'PUT', body: '12345678' }))).status).toBe(405);
+  expect((await run(new Request(endpoint, {
+    method: 'PUT', body: '123456789', headers: { 'Content-Length': '8' },
+  }))).status).toBe(413);
+});
+
+test('sends completed deferred fields with a null and path for the late field', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const started = Promise.withResolvers<void>();
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
+    root: { one: 1, child: {} },
+    resolvers: {
+      'Item.value': (_source, _args, _context, info) => {
+        if (info.responseKey === 'kept') return 2;
+        started.resolve();
+        return new Promise<never>(() => {});
+      },
+    },
+  });
+  const response = await run(post('{ one child { ... @defer { kept: value late: value } } }', 'text/event-stream'));
+  const reader = response.body!.getReader();
+  const text = new TextDecoder();
+  expect(text.decode((await reader.read()).value)).toContain('"data":{"one":1,"child":{}}');
+  const patch = reader.read();
+  await started.promise;
+  await vi.advanceTimersByTimeAsync(10);
+  const encoded = text.decode((await patch).value);
+  expect(encoded).toContain('"data":{"kept":2,"late":null}');
+  expect(encoded).toContain('"path":["child","late"]');
+  expect(encoded).toContain('"hasNext":false');
+  expect((await reader.read()).done).toBe(true);
+});
+
+test('canceling a timed incremental reply still aborts its active resolver', async () => {
+  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const started = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 1000 } },
+    root: { one: 1, child: {} },
+    resolvers: { 'Item.value': (_source, _args, _context, info) => {
+      info.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+      started.resolve();
+      return new Promise<never>(() => {});
+    } },
+  });
+  const response = await run(post('{ one child { ... @defer { value } } }', 'text/event-stream'));
+  const reader = response.body!.getReader();
+  await reader.read();
+  const active = reader.read();
+  await started.promise;
+  await reader.cancel();
+  await aborted.promise;
+  expect((await active).done).toBe(true);
+});
+
+test('retains siblings outside the nearest nullable boundary on timeout', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const strictSchema = schemaFromSDL(parseSchema('type Query { keep: Int child: Child } type Child { required: Int! optional: Int }'));
+  const run = createRunner({
+    schema: strictSchema, root: { keep: 1, child: {} }, security: { deadlines: { queryMs: 10 } },
+    plainResolvers: {
+      'Child.required': () => new Promise<never>(() => {}),
+      'Child.optional': () => new Promise<never>(() => {}),
+    },
+  });
+  const result = run.runOperation({ query: '{ keep child { required optional } }' }, host);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(await result).toMatchObject({ phase: 'execution', result: {
+    data: { keep: 1, child: null },
+    errors: [{ ...timeout, path: ['child', 'required'] }, { ...timeout, path: ['child', 'optional'] }],
+  } });
+});
+
+test('rejects an oversized chunked Node GET before the client ends its upload', async () => {
+  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
+  const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Expected a TCP address');
+  const request = nodeRequest('http://127.0.0.1:' + address.port + '/graphql?query=%7B%20one%20%7D', {
+    headers: { ...preflight, 'Transfer-Encoding': 'chunked', Connection: 'close' },
+  });
+  try {
+    const response = once(request, 'response');
+    request.write('123456789');
+    const [received] = await response;
+    expect(received.statusCode).toBe(413);
+    received.resume();
+    await once(received, 'end');
+  } finally {
+    request.destroy();
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
+});
+
+test('rejects an oversized Fetch POST body before a media rejection', async () => {
+  const run = createRunner({ schema, security: { http: { maxBodyBytes: 8 } } });
+  for (const headers of [{ 'Content-Type': 'text/plain' }, { ...bodyHeaders, Accept: 'image/png' }]) {
+    expect((await run(new Request(endpoint, { method: 'POST', headers, body: '123456789' }))).status).toBe(413);
+  }
 });

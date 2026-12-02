@@ -71,3 +71,14 @@ test('hands off literal results once per request even when the parsed document i
     expect(coerceLiteral).toHaveBeenCalledTimes(count * 3);
   }
 });
+
+
+test('masks unmarked variable scalar hooks without changing their input phase', async () => {
+  const run = createRunner({ schema, scalars: new Map([['Token', { coerceInput: () => { throw new Error('private hook failure'); } }]]) });
+  const request = { query: 'query($value: Token) { single(value: $value) }', variables: { value: 'bad' } };
+  const result = await run.runOperation(request, { context: undefined });
+  expect(result.phase).toBe('input');
+  expect(result.result).toEqual({ errors: [{
+    message: 'Invalid GraphQL input.', extensions: { code: 'INTERNAL_SERVER_ERROR' },
+  }] });
+});
