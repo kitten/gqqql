@@ -3,7 +3,7 @@ import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
 import { profileSchemaFromSDL } from '@gqqql/schema';
 import {
   FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
-  Kind, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
+  Kind, MaxIntrospectionDepthRule, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
 } from './index';
@@ -11,6 +11,25 @@ import { syntaxError as nativeSyntaxError } from '@gqqql/errors';
 import { fromErrorRecord } from './error';
 import { validateExecutionArgs } from './execution';
 import { toNativeSchema, wrapSchema } from './schema/index';
+import * as stock from 'graphql';
+
+test('applies the pinned introspection depth rule by default and supports explicit rule replacement', () => {
+  const sdl = 'type Query { name: String }';
+  const query = `
+    { probe: __schema { types { ...F } } }
+    fragment F on __Type { fields { type { ...G } } }
+    fragment G on __Type { fields { type { fields { name } } } }
+  `;
+  const schema = buildSchema(sdl);
+  const document = parse(query);
+  const expected = stock.validate(stock.buildSchema(sdl), stock.parse(query)).map(error => error.toJSON());
+  expect(expected).toHaveLength(1);
+  expect(specifiedRules.at(-1)).toBe(MaxIntrospectionDepthRule);
+  expect(validate(schema, document).map(error => error.toJSON())).toEqual(expected);
+  expect(validate(schema, document, [...specifiedRules]).map(error => error.toJSON())).toEqual(expected);
+  expect(validate(schema, document, [MaxIntrospectionDepthRule]).map(error => error.toJSON())).toEqual(expected);
+  expect(validate(schema, document, [])).toEqual([]);
+});
 
 test('executes deep edits on the same document with fresh plans and resolver info', () => {
   const schema = buildSchema('type Query { parent(value: Int!): Parent! } type Parent { a: Int! b: Int! }');

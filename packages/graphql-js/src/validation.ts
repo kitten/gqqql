@@ -1,5 +1,5 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { Kind as NativeKind } from '@gqqql/ast';
+import { fragmentArgumentsOption, Kind as NativeKind, type SelectionSet } from '@gqqql/ast';
 import { literalSpans } from '@gqqql/query-parser';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
@@ -10,10 +10,11 @@ import { GraphQLError, fromErrorRecord } from './error';
 import {
   getEnterLeaveForKind, visit, visitInParallel, toNativeDocument, type ASTNode, type ASTVisitor,
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
-  Lexer, Location, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
+  Lexer, Location, type FieldNode, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
 import { visitFragmentSpreads } from './language/spreads';
-import { nativeDocumentSource, viewNativeNode } from './language/conversion';
+import { nativeDocumentSource, nativeDocumentView, viewNativeNode } from './language/conversion';
+import { Parser } from './language/parser';
 import { literalValidation, scalarHooks } from './schema/scalar-hooks';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLObjectType, GraphQLInterfaceType,
@@ -329,14 +330,92 @@ export const VariablesInAllowedPositionRule = rule('VariablesInAllowedPositionRu
 const additional = [
   nativeRules.directivesAreInValidLocations, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
 ];
+
+class LocatedFieldsParser extends Parser {
+  override parseField(): FieldNode {
+    const start = this._lexer.token;
+    const field = super.parseField();
+    return { ...field, loc: new Location(start, this._lexer.lastToken, this._lexer.source) };
+  }
+}
+
+function hasSchemaIntrospection(set: SelectionSet): boolean {
+  for (const node of set.selections) {
+    if (node.kind === NativeKind.FragmentSpread) continue;
+    if (node.kind === NativeKind.Field && (node.name === '__schema' || node.name === '__type')) return true;
+    if (node.selectionSet && hasSchemaIntrospection(node.selectionSet)) return true;
+  }
+  return false;
+}
+
+export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisitor {
+  let locations: FieldNode[] | undefined;
+  function located(root: FieldNode): FieldNode {
+    if (root.loc) return root;
+    const document = context.getDocument();
+    const source = nativeDocumentSource(document);
+    if (!source) return root;
+    if (!locations) {
+      locations = [];
+      try {
+        const parser = new LocatedFieldsParser(source, { [fragmentArgumentsOption]: true });
+        visit(parser.parseDocument(), { Field: node => { locations!.push(node); } });
+      } catch {
+        return root;
+      }
+    }
+    let ordinal = 0;
+    let found = false;
+    visit(document, { Field(node) {
+      if (node === root) found = true;
+      else if (!found) ordinal++;
+    } });
+    const candidate = locations[ordinal];
+    return found && candidate?.name.value === root.name.value && candidate.alias?.value === root.alias?.value ? candidate : root;
+  }
+
+  return {
+    Field(root) {
+      if (root.name.value !== '__schema' && root.name.value !== '__type') return;
+      const reached = new Map<string, number>();
+      const pending: { node: ASTNode; depth: number }[] = [{ node: root, depth: 0 }];
+      while (pending.length) {
+        let { node, depth } = pending.pop()!;
+        if (node.kind === 'FragmentSpread') {
+          const name = node.name.value;
+          if ((reached.get(name) ?? -1) >= depth) continue;
+          reached.set(name, depth);
+          const target = context.getFragment(name);
+          if (!target) continue;
+          node = target;
+        } else if (node.kind === 'Field') {
+          switch (node.name.value) {
+            case 'fields':
+            case 'interfaces':
+            case 'possibleTypes':
+            case 'inputFields':
+              if (++depth >= 3) {
+                context.reportError(new GraphQLError('Maximum introspection depth exceeded', { nodes: [located(root)] }));
+                return false;
+              }
+          }
+        }
+        if ('selectionSet' in node && node.selectionSet) {
+          for (const child of node.selectionSet.selections) pending.push({ node: child, depth });
+        }
+      }
+    },
+  };
+}
+
 export const specifiedRules: readonly ValidationRule[] = Object.freeze([
   ...adapters.keys(), ...additional.map((implementation, i) => rule([
     'DirectivesAreInValidLocationsRule', 'InputObjectFieldNamesRule', 'InputObjectRequiredFieldsRule',
-  ][i], implementation)),
+  ][i], implementation)), MaxIntrospectionDepthRule,
 ]);
 
 // @ref LLP 0011#dispatch-for-specified-validation-rules
-const specifiedNativeRules = specifiedRules.map(view => adapters.get(view)!);
+const specifiedNativeRules = Array.from(adapters.values());
 const visitSpecifiedRules: NativeRule = context => {
   const entering: Visitor[] = [];
   const leaving: Visitor[] = [];
@@ -387,6 +466,16 @@ export function validate(
   const max = options?.maxErrors ?? 100;
   const nativeLimit = Number.isSafeInteger(max) && max >= 0 && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
   const document = toNativeDocument(documentAST);
+  const onlyDepthRule = custom.length === 1 && custom[0] === MaxIntrospectionDepthRule;
+  if (useSpecified || (onlyDepthRule && nativeDocumentView(documentAST) === document)) {
+    if (document.definitions.some(definition =>
+      (definition.kind === NativeKind.Operation || definition.kind === NativeKind.Fragment) &&
+      hasSchemaIntrospection(definition.selectionSet))) {
+      custom[0] = MaxIntrospectionDepthRule;
+    } else {
+      custom.length = 0;
+    }
+  }
   const hooks = scalarHooks(schema);
   const literals = options?.[literalValidation] ?? (hooks.size ? prepareLiteralCoercion(hooks) : undefined);
   const source = literals && nativeDocumentSource(documentAST);
