@@ -75,7 +75,7 @@ export function findOperationRecipe(
   else if (entry && entry.schema.deref() === schema &&
       (selected ? entry.operation === selected : entry.selector === selector)) {
     return entry.program;
-  } else programs.set(document, 1);
+  } else if (entry === undefined) programs.set(document, 1);
 }
 
 export function rememberOperationRecipe(

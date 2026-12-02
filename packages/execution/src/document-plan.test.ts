@@ -1,11 +1,12 @@
 // @ref LLP 0009#operation-recipes
-import { Kind, type Document } from '@gqqql/ast';
+import { Kind, type Document, type Operation } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
+import * as validation from '@gqqql/validation';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, lazy, operationDeadline } from './index';
+import { execute, lazy, operationDeadline, type ExecutionRequest } from './index';
 import { findOperationRecipe } from './operation-recipe';
 
 const schema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }'));
@@ -38,21 +39,39 @@ test('reuses structural work while binding current resolvers and variables only 
   expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
 });
 
-test('does not borrow another schema or selected operation’s plan', async () => {
+test('keeps the admitted direct recipe while alternating operations and schemas', async () => {
   const document = parse('query A { row { x: one } } query B { row { x: two } }');
   const other = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: String two: String }'));
-  for (const [active, operationName, row, expected] of [
-    [schema, 'A', { one: 7, two: 8 }, 7],
-    [schema, 'B', { one: 7, two: 8 }, 8],
-    [other, 'B', { one: 'a', two: 'b' }, 'b'],
-    [other, 'A', { one: 'a', two: 'b' }, 'a'],
-  ] as const) {
-    for (let call = 0; call < 4; call++) {
-      expect(await execute({ schema: active, document, operationName, root: { row } })).toEqual({ data: { row: { x: expected } } });
-    }
-    expect(findOperationRecipe(document, active, operationName)).toMatchObject({
-      operation: document.definitions[operationName === 'A' ? 0 : 1],
-    });
+  const a = { schema, document, operationName: 'A', root: { row: { one: 7, two: 8 } } };
+  for (let call = 0; call < 2; call++) expect(await execute(a)).toEqual({ data: { row: { x: 7 } } });
+  const recipe = findOperationRecipe(document, schema, 'A');
+  expect(recipe).toMatchObject({ operation: document.definitions[0] });
+
+  for (let call = 0; call < 5; call++) {
+    expect(await execute({ ...a, operationName: 'B' })).toEqual({ data: { row: { x: 8 } } });
+    expect(await execute({ ...a, schema: other, root: { row: { one: 'a' } } })).toEqual({ data: { row: { x: 'a' } } });
+    expect(await execute(a)).toEqual({ data: { row: { x: 7 } } });
+    expect(findOperationRecipe(document, schema, 'A')).toBe(recipe);
+  }
+});
+
+test('keeps the admitted recipe when a stamped runner document selects another operation', async () => {
+  const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
+  const executeValidated = (execute as typeof execute & {
+    [recipeExecutor](request: ExecutionRequest, reuse: boolean, operation: Operation): ReturnType<typeof execute>;
+  })[recipeExecutor];
+  const document = Object.freeze(parse('query A { row { x: one } } query B { row { x: two } }'));
+  const [a, b] = document.definitions;
+  if (a.kind !== Kind.Operation || b.kind !== Kind.Operation) throw new Error('Expected operations');
+  const request = { schema, document, root: { row: { one: 7, two: 8 } } };
+  const run = (operation: Operation) => executeValidated({ ...request, operationName: operation.name }, true, operation);
+  for (let call = 0; call < 3; call++) expect(await run(a)).toEqual({ data: { row: { x: 7 } } });
+  const recipe = findOperationRecipe(document, schema, 'A', a);
+  expect(recipe).toMatchObject({ operation: a });
+  for (let call = 0; call < 5; call++) {
+    expect(await run(b)).toEqual({ data: { row: { x: 8 } } });
+    expect(await run(a)).toEqual({ data: { row: { x: 7 } } });
+    expect(findOperationRecipe(document, schema, 'A', a)).toBe(recipe);
   }
 });
 
@@ -68,6 +87,21 @@ test('does not treat caller-created editable ASTs as parser-owned plans', async 
   const field = parent.selectionSet!.selections[0];
   (field as { name: string }).name = 'two';
   expect(await execute({ schema, document, root: { row: { one: 1, two: 2 } } })).toEqual({ data: { row: { two: 2 } } });
+});
+
+test('uses the requested standard validation for direct recipe admission', async () => {
+  const document = parse('{ row { one } }');
+  const request = { schema, document, validate: true, root: { row: { one: 7 } } };
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
+    validate.mockClear();
+    expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
+    expect(validate).toHaveBeenCalledOnce();
+    expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
+  } finally {
+    validate.mockRestore();
+  }
 });
 
 test('runs configured validation even when the same operation already has a plan', async () => {

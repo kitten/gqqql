@@ -37,8 +37,11 @@ shared structural plan.
 
 Keep one private WeakMap keyed by the exact native Document object. Do not
 hash or print the document to find a plan. Retain one slot for its selected
-operation and exact schema identity, held weakly. Replace the slot when
-the schema or operation changes. Allocate a private sighting slot in
+operation and exact schema identity, held weakly. Keep the admitted slot for
+the document's lifetime. Send a different schema or operation through
+ordinary execution without replacing the slot or retrying admission.
+Choose bounded reuse for warm performance while preserving fresh throughput.
+Allocate a private sighting slot in
 the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
 Attempt bounded admission on the second eligible direct execution or
@@ -47,8 +50,9 @@ the third eligible HTTP validation-stamp hit.
 Direct execution can admit a standard parser-owned document. Treat the
 parser's AST as immutable (LLP 0003). Keep caller-created editable ASTs
 and shim execution on their existing request-local route. Check standard
-validation before admitting a direct plan without suppressing any
-per-request validation or its literal hooks. The HTTP runner uses the
+validation before admitting a direct plan. When the request already ran the
+same standard validation, use that result. Never suppress per-request rules
+or literal hooks. The HTTP runner uses the
 same WeakMap after matching standard-validation stamp hits on its frozen
 default FIFO documents (LLP 0016 and LLP 0018).
 

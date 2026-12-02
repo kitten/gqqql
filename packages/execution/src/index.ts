@@ -299,7 +299,7 @@ function executeShared<Context>(
     const template = selected ? planOperation(schema, document, selected, true) : checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
     if (prior) return executePreparedTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.cursor, prior.fieldInputs);
-    const valid = selected || !validate(schema, document).length;
+    const valid = selected || (request.validate === true && !literals) || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(template, selector,
       valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
     return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, hooks, recipe?.fieldInputs);
