@@ -6,7 +6,7 @@ import {
   EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, prepareLiteralCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap,
 } from '@gqqql/values';
-import { Engine, type Coercion, type CollectedFields } from './engine';
+import { DirectRecipeEngine, Engine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { operationCost, prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
@@ -237,6 +237,25 @@ function executeTemplate<Context>(
     new Engine(operation, request, variables, coercion).run(request.root);
 }
 
+function executePreparedTemplate<Context>(
+  request: ExecutionRequest<Context>, template: OperationPlan, hooks: ExecutionRequest<Context>['scalars'],
+  cursor: boolean, fieldInputs?: ArgumentRecipes,
+): PromiseOrValue<GraphQLResult> {
+  if (template.operation.operation !== 'query') return executeTemplate(request, template, hooks, fieldInputs);
+  const direct = template.operation.variables.length === 0 && hooks === undefined &&
+    (request as PreparationObserver<Context>)[operationCost] === undefined;
+  if (direct) {
+    const result = plainRootEntry(request, template)?.(request);
+    if (result !== undefined) return result;
+  }
+  const prepared = prepareOperation(request, template, hooks, fieldInputs);
+  if ('errors' in prepared) return prepared;
+  const { operation, variables, coercion } = prepared;
+  const Scheduler = cursor ? PreparedEngine : DirectRecipeEngine;
+  return (!direct ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
+    new Scheduler(operation, request, variables, coercion).run(request.root);
+}
+
 function executeOperation<Context>(
   request: ExecutionRequest<Context>, selected?: Operation,
 ): PromiseOrValue<GraphQLResult> {
@@ -262,11 +281,12 @@ function executeShared<Context>(
   try {
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
     const hooks = literals?.scalars ?? request.scalars;
-    if (prior && !request.validate) return executeTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.fieldInputs);
+    if (prior && !request.validate) return executePreparedTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.cursor, prior.fieldInputs);
     const template = selected ? planOperation(schema, document, selected, true) : checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
-    const valid = prior || selected || !validate(schema, document).length;
-    const recipe = prior ?? rememberOperationRecipe(template, selector,
+    if (prior) return executePreparedTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.cursor, prior.fieldInputs);
+    const valid = selected || !validate(schema, document).length;
+    const recipe = rememberOperationRecipe(template, selector,
       valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
     return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, hooks, recipe?.fieldInputs);
   } catch (error) {

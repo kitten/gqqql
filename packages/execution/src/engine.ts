@@ -15,7 +15,7 @@ import {
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
-import { recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
+import { RecipeScope, recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
 import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
@@ -222,12 +222,12 @@ export class Engine<Context> {
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
   private readonly signals = new Set<SignalScope>();
-  private readonly lazyQueue = new Map<Loader<unknown, Context>, Deferred<Context>[]>();
+  protected readonly lazyQueue = new Map<Loader<unknown, Context>, Deferred<Context>[]>();
   private readonly errors: ErrorRecord[] = [];
   private readonly context: Context;
   private readonly deliverySignal: AbortSignal | undefined;
   private readonly recipe: RecipeResolverViews | undefined;
-  private readonly rootPosition: Position;
+  protected readonly rootPosition: Position;
   private readonly result: { data: Data | null } = { data: Object.create(null) as Data };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
   private completion: ((result: ExecutionResult) => void) | undefined;
@@ -405,7 +405,7 @@ export class Engine<Context> {
     });
   }
 
-  private drain(): ExecutionResult | undefined {
+  protected drain(): ExecutionResult | undefined {
     while (this.queue?.size || this.lazyQueue.size || this.canAdvanceMutation()) {
       const queue = this.queue;
       if (queue?.size) {
@@ -453,7 +453,7 @@ export class Engine<Context> {
       this.serial.index < this.serial.fields.length;
   }
 
-  private enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
+  protected enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
     const depth = target.position.depth;
     const last = this.lastEnqueued;
     if (last && last.depth === depth && last.scope === scope && last.type === type) {
@@ -489,7 +489,7 @@ export class Engine<Context> {
     entry.records.push(target);
   }
 
-  private fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
+  protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
     const concrete = this.fields.get(scope);
     if (!concrete) {
       const fields = collectFields(this.plan, scope, type, this.variables);
@@ -575,7 +575,7 @@ export class Engine<Context> {
     );
   }
 
-  private resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
+  protected resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
     if (this.errors.length !== 0 && !records.some(record => isAlive(record.position))) return;
     const deadline = this.options[operationDeadline];
     if (this.deadlineMisses || deadlinePassed(deadline)) {
@@ -978,26 +978,7 @@ export class Engine<Context> {
           this.completeObject(position, value, schemaType, field.children);
         }
       } else if (schemaType.kind === Kind.InterfaceType || schemaType.kind === Kind.UnionType) {
-        const resolve = lookup(this.options.abstractResolvers, schemaType.name);
-        if (!resolve) {
-          const name = typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
-          if (typeof name === 'string') {
-            this.completeAbstract(position, value, field, schemaType.name, name);
-            return;
-          }
-          this.settle(name, [position], name => this.completeAbstract(position, value, field, schemaType.name, name),
-            cause => this.fail(position, field, cause));
-          return;
-        }
-        const abstractSignals: SignalScope[] = [];
-        const named = resolve(value, this.context, this.resolverField(field, args, [position], abstractSignals));
-        this.settle(named, [position], name => {
-          this.releaseSignals(abstractSignals);
-          this.completeAbstract(position, value, field, schemaType.name, name);
-        }, cause => {
-          this.releaseSignals(abstractSignals);
-          this.fail(position, field, cause);
-        });
+        this.resolveAbstract(position, value, field, args, schemaType.name);
       } else {
         throw new TypeError('A field cannot return an input object type.');
       }
@@ -1005,6 +986,29 @@ export class Engine<Context> {
       if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) return;
       this.fail(position, field, cause);
     }
+  }
+
+  protected resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+    const resolve = lookup(this.options.abstractResolvers, abstractName);
+    if (!resolve) {
+      const name = typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
+      if (typeof name === 'string') {
+        this.completeAbstract(position, value, field, abstractName, name);
+        return;
+      }
+      this.settle(name, [position], name => this.completeAbstract(position, value, field, abstractName, name),
+        cause => this.fail(position, field, cause));
+      return;
+    }
+    const abstractSignals: SignalScope[] = [];
+    const named = resolve(value, this.context, this.resolverField(field, args, [position], abstractSignals));
+    this.settle(named, [position], name => {
+      this.releaseSignals(abstractSignals);
+      this.completeAbstract(position, value, field, abstractName, name);
+    }, cause => {
+      this.releaseSignals(abstractSignals);
+      this.fail(position, field, cause);
+    });
   }
 
   private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
@@ -1017,7 +1021,7 @@ export class Engine<Context> {
     this.completeObject(position, value, object, field.children);
   }
 
-  private completeLazy(
+  protected completeLazy(
     type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
     let list = this.lazyQueue.get(value.loader);
@@ -1180,7 +1184,7 @@ export class Engine<Context> {
     this.settlePending(value, positions, success, failure);
   }
 
-  private settlePending<T>(
+  protected settlePending<T>(
     value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
   ): void {
     const ticket = { positions };
@@ -1208,7 +1212,7 @@ export class Engine<Context> {
     });
   }
 
-  private settleColumn(
+  protected settleColumn(
     value: PromiseLike<unknown>, column: PendingColumn, position: Position,
     field: FieldPlan, args: Arguments,
   ): void {
@@ -1374,7 +1378,7 @@ export class Engine<Context> {
     }
   }
 
-  private drainLoaders(): void {
+  protected drainLoaders(): void {
     const entries = [...this.lazyQueue.entries()];
     this.lazyQueue.clear();
     for (const [load, requests] of entries) {
@@ -1412,5 +1416,86 @@ export class Engine<Context> {
         fail(cause);
       }
     }
+  }
+}
+
+interface PreparedWave extends Work {
+  readonly fields: readonly FieldPlan[];
+}
+
+export class DirectRecipeEngine<Context> extends Engine<Context> {
+  protected override fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
+    return (scope instanceof RecipeScope ? scope.fields(type) : undefined) ?? super.fieldsFor(scope, type);
+  }
+}
+
+export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
+  private ready: PreparedWave | undefined;
+  private queued = false;
+
+  protected override enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
+    if (!this.queued) {
+      const ready = this.ready;
+      const depth = target.position.depth;
+      if (ready) {
+        if (ready.depth === depth && ready.scope === scope && ready.type === type) {
+          ready.records.push(target);
+          return;
+        }
+      } else {
+        const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
+        if (fields) {
+          this.ready = { depth, scope, type, fields, records: [target] };
+          return;
+        }
+      }
+      this.useQueue();
+    }
+    super.enqueue(scope, type, target);
+  }
+
+  protected override drain(): ExecutionResult | undefined {
+    while (this.ready) {
+      const { fields, records } = this.ready;
+      this.ready = undefined;
+      const root = records.length === 1 && records[0].position === this.rootPosition;
+      for (const field of fields) this.resolveField(field, records, root);
+      if (this.lazyQueue.size) this.drainLoaders();
+    }
+    return super.drain();
+  }
+
+  private useQueue(): void {
+    this.queued = true;
+    const ready = this.ready;
+    if (!ready) return;
+    this.ready = undefined;
+    for (const record of ready.records) super.enqueue(ready.scope, ready.type, record);
+  }
+
+  protected override resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+    this.useQueue();
+    super.resolveAbstract(position, value, field, args, abstractName);
+  }
+
+  protected override completeLazy(
+    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+  ): void {
+    this.useQueue();
+    super.completeLazy(type, position, value, field, args, fieldValue);
+  }
+
+  protected override settlePending<T>(
+    value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+  ): void {
+    this.useQueue();
+    super.settlePending(value, positions, success, failure);
+  }
+
+  protected override settleColumn(
+    value: PromiseLike<unknown>, column: PendingColumn, position: Position, field: FieldPlan, args: Arguments,
+  ): void {
+    this.useQueue();
+    super.settleColumn(value, column, position, field, args);
   }
 }

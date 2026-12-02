@@ -53,6 +53,7 @@ interface CompiledRecipe {
 }
 
 interface Program extends CompiledRecipe {
+  readonly cursor: boolean;
   readonly operation: Operation;
   readonly root: RecipeScope;
   readonly rootType: ObjectType;
@@ -77,7 +78,21 @@ export function rememberOperationRecipe(
   template: OperationPlan, selector: string | null, compiled: CompiledRecipe | undefined,
 ): Program | undefined {
   const root = compiled?.read(template.root.sets);
-  const program = root && compiled && { ...compiled, operation: template.operation, root, rootType: template.rootType, fragments: template.fragments };
+  let program: Program | undefined;
+  if (root && compiled) {
+    const fields = root.fields(template.rootType);
+    let objectRoots = 0;
+    let abstractRoot = false;
+    if (fields) {
+      for (const field of fields) {
+        const kind = field.namedReturnType?.kind;
+        if (kind === Kind.ObjectType) objectRoots++;
+        else if (kind === Kind.InterfaceType || kind === Kind.UnionType) abstractRoot = true;
+      }
+    }
+    program = { ...compiled, operation: template.operation, root, rootType: template.rootType,
+      fragments: template.fragments, cursor: objectRoots === 1 && !abstractRoot };
+  }
   programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
   return program;
 }
