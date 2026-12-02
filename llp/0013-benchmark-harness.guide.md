@@ -71,7 +71,7 @@ rows must identify which phases reuse work. Hot direct runs reuse a
 parsed and validated document. Warm native direct execution also reuses
 the eligible structural document plan. A hot JIT arm reuses its compiled
 operation. Hot native HTTP uses the bounded parse FIFO, standard-validation
-stamps, and eligible private operation recipes. Packed shim and stock HTTP
+stamps, and eligible structural document plans. Packed shim and stock HTTP
 use Mercurius's host cache for parsed and validated queries. Direct timing
 excludes wire encoding for ordinary results.
 The nested-defer driver drains the stream and normalizes patches.
@@ -127,4 +127,6 @@ by tests does not reproduce the packed module layout (LLP 0009).
 Measure default-property and callback-heavy workloads when changing the
 emitted projector or recipe chunks. Retain reproducible workload code in
 the workspace. Write generated timing, profiling and chart artifacts
-outside the checkout.
+outside the checkout. See
+[prepared plan milestone measurements](../docs/support/prepared-plan-milestones.md)
+for paired evidence behind the structural plan and scheduler choices.
