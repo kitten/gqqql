@@ -10,3 +10,4 @@ files remain available in Git at `d0df92f`.
 - [Execution, shim and transport alternatives](execution-and-transports.md)
 - [LLP 0014: Optional JIT](0014-optional-jit.md)
 - [Per-field shared-plan dispatch checks](shared-plan-cold-dispatch.md)
+- [Shared-plan dispatch alternatives](shared-plan-wave-dispatch.md)

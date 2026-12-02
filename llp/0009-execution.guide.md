@@ -57,8 +57,8 @@ the ordinary collector and executor without plan-specific dispatch
 checks. Both routes use the same field completion.
 
 Retain only fixed-inclusion field groups by selection scope and concrete
-type, their scope index, schema field metadata, and detached descriptors
-for the resolver view. Bind callbacks from the current request's resolver
+type, their scope index, schema field metadata, a fixed-root scheduler flag,
+and detached descriptors for the resolver view. Bind callbacks from the current request's resolver
 registries once for each grouped field dispatch, before walking its
 parents. Do not retain functions supplied by a request or assume that
 the same schema supplies the same registries.
@@ -114,6 +114,22 @@ ready parents, with one batch call for the group. The mutation root advances
 serially. Loaders drain at the current boundary before the next ready depth.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
+
+On reused query plans, read fixed groups directly from the recipe. Collect
+the remaining groups per request. When building the recipe, mark a fixed
+root selection as eligible for the single-ready-group cursor when exactly
+one field has a concrete object as its named return type and no field has
+an abstract return type. Scalar fields do not create ready groups. Choose the cursor or direct group reads
+with the ordinary depth queue at query entry using that flag. Misses,
+incremental delivery and serial mutations use the ordinary scheduler.
+
+When using the cursor, dispatch all fields of the ready group across its
+parents before advancing. On a competing group, an unprepared group, a
+pending result, a lazy value or an abstract completion, transfer queued
+work to the ordinary depth queue and use that queue for the rest of the
+request. Use the same field dispatch, completion, positions and deadline
+checks in both schedulers. Bind resolvers from the current request.
+Retain no cursor state or callbacks on the recipe.
 
 A response position carries its enclosing write target and ancestry. Output
 records are updated in place. Allocate breadth queue entries and position
