@@ -135,6 +135,29 @@ export function comparisonBudget(remaining = Infinity): (() => void) | undefined
   };
 }
 
+interface PathCounts {
+  readonly depth: number;
+  readonly lists: number;
+  readonly repeats?: ReadonlyMap<FieldAdmission, number>;
+}
+
+type Paths = readonly [ordinary?: PathCounts, introspection?: PathCounts];
+
+const rootPaths: Paths = [{ depth: 0, lists: 0 }];
+
+function mergePaths(left: PathCounts | undefined, right: PathCounts | undefined): PathCounts | undefined {
+  if (!left || !right || left === right) return left ?? right;
+  let repeats = left.repeats ?? right.repeats;
+  if (left.repeats && right.repeats && left.repeats !== right.repeats) {
+    const merged = new Map(left.repeats);
+    for (const [field, count] of right.repeats) {
+      if (count > (merged.get(field) ?? 0)) merged.set(field, count);
+    }
+    repeats = merged;
+  }
+  return { depth: Math.max(left.depth, right.depth), lists: Math.max(left.lists, right.lists), repeats };
+}
+
 interface Summary {
   selections: number;
   aliases: number;
@@ -149,7 +172,6 @@ export interface AdmissionFrame {
   admissionRepeats?: number;
   admissionIntrospection?: boolean;
   admissionParent?: AdmissionFrame;
-  admissionField?: FieldAdmission;
 }
 
 export class AdmissionRejection {
@@ -167,7 +189,7 @@ function limitSum(left: number, right: number, ceiling: number): number {
 
 export class Admission {
   private readonly summaries: Map<ExecutableDefinition, Summary> | undefined;
-  private readonly facts: Map<Field, AdmissionFrame> | undefined;
+  private readonly facts: Map<Field, FieldAdmission> | undefined;
   private summary: Summary | undefined;
   private rootKeys: Set<string> | undefined;
   private rootSelections: SelectionSet['selections'] | undefined;
@@ -177,6 +199,7 @@ export class Admission {
   private selections = 0;
   private aliases = 0;
   private directives = 0;
+  private missingTarget = false;
 
   constructor(
     private readonly fragments: ReadonlyMap<string, Fragment>,
@@ -252,10 +275,8 @@ export class Admission {
       if (!this.path) this.openRootKeys(selection);
       return;
     }
-    if (!this.summary || !this.fragments.has(selection.name)) {
-      throw new AdmissionRejection({ message: 'Unknown fragment ' + selection.name + '.' });
-    }
-    this.summary.spreads.push(selection.name);
+    if (!this.fragments.has(selection.name)) this.missingTarget = true;
+    else this.summary!.spreads.push(selection.name);
   }
 
   field(node: Field, frame: AdmissionFrame, compiled: FieldAdmission | undefined): void {
@@ -268,21 +289,15 @@ export class Admission {
     }
 
     const parent = this.path;
-    if (!parent) {
-      if (!frame.field && node.selectionSet && this.rootSelections?.some(item => item.kind !== Kind.Field)) {
-        this.openRootKeys(node);
-      }
-      const keys = this.rootKeys;
-      if (keys) {
-        keys.add(node.alias ?? name);
-        if (keys.size > this.rootLimit) reject(this.rootKind === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
-      }
+    const keys = !parent && this.rootKeys;
+    if (keys) {
+      if (!compiled && node.selectionSet) this.path = frame;
+      keys.add(node.alias ?? name);
+      if (keys.size > this.rootLimit) reject(this.rootKind === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
     }
     if (!(this.checks & Check.Path) || !compiled) return;
-    if (this.facts) {
-      frame.admissionField = compiled;
-      this.facts.set(node, frame);
-    } else if (this.checkedField(frame, parent, node.selectionSet !== null, compiled)) this.path = frame;
+    if (this.facts) this.facts.set(node, compiled);
+    else if (this.checkedField(frame, parent, node.selectionSet !== null, compiled)) this.path = frame;
   }
 
   private checkedField(frame: AdmissionFrame, parent: AdmissionFrame | undefined, nested: boolean, compiled: FieldAdmission): boolean {
@@ -319,59 +334,126 @@ export class Admission {
     return nested;
   }
 
-  private expandedDepth(definition: Extract<ExecutableDefinition, { kind: typeof Kind.Operation }>): void {
-    const budget = this.rootBudget(definition.operation);
-    const topKeys = budget === Infinity ? undefined : new Set<string>();
-    const stack: { set: SelectionSet; depth: AdmissionFrame | undefined; index: number }[] = [
-      { set: definition.selectionSet, depth: undefined, index: 0 },
-    ];
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
-      const node = frame.set.selections[frame.index++];
-      if (!node) {
-        stack.pop();
-      } else if (node.kind === Kind.Field) {
-        if (!frame.depth && topKeys) {
-          topKeys.add(node.alias ?? node.name);
-          if (topKeys.size > budget) reject(definition.operation === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
+  private nextPath(
+    path: PathCounts | undefined, field: FieldAdmission, nested: boolean, introspection: boolean, reset = false,
+  ): PathCounts | undefined {
+    if (!path) return;
+    const depth = reset ? 1 : path.depth + 1;
+    const lists = (reset ? 0 : path.lists) + field.listDepth;
+    const bounds = introspection ? field.introspection : field.ordinary;
+    if ((this.checks & Check.Depth) && depth > bounds.maxDepth) reject('maxDepth');
+    if ((this.checks & Check.Lists) && lists > bounds.maxListDepth) reject('maxListDepth');
+    if (!nested) return;
+    let repeats: Map<FieldAdmission, number> | undefined;
+    if (this.checks & Check.Repeats) {
+      const count = path.repeats?.get(field) ?? 0;
+      if (count > bounds.maxSelfReferences) reject('maxSelfReferences');
+      repeats = new Map(path.repeats);
+      repeats.set(field, count + 1);
+    }
+    return { depth, lists, repeats };
+  }
+
+  private checkPaths(order: readonly ExecutableDefinition[]): void {
+    const incoming = new Map<Fragment, Paths>();
+    for (let i = order.length - 1; i >= 0; i--) {
+      const definition = order[i];
+      const start = definition.kind === Kind.Operation ? rootPaths : incoming.get(definition);
+      if (!start) continue;
+      const stack = [{ set: definition.selectionSet, paths: start }];
+      while (stack.length) {
+        const { set, paths } = stack.pop()!;
+        for (const node of set.selections) {
+          if (node.kind === Kind.FragmentSpread) {
+            const target = this.fragments.get(node.name)!;
+            const prior = incoming.get(target);
+            incoming.set(target, prior ? [mergePaths(prior[0], paths[0]), mergePaths(prior[1], paths[1])] : paths);
+          } else if (node.kind === Kind.InlineFragment) {
+            stack.push({ set: node.selectionSet, paths });
+          } else {
+            const field = this.facts!.get(node);
+            if (!field) continue;
+            const nested = node.selectionSet !== null;
+            const inspection = this.nextPath(paths[1], field, nested, true);
+            if (field.introspectionRoot) {
+              const entry = this.nextPath(paths[0], field, nested, true, true);
+              if (node.selectionSet) stack.push({ set: node.selectionSet, paths: [undefined, mergePaths(entry, inspection)] });
+            } else {
+              const ordinary = this.nextPath(paths[0], field, nested, false);
+              if (node.selectionSet) stack.push({ set: node.selectionSet, paths: [ordinary, inspection] });
+            }
+          }
         }
-        const selected = this.facts!.get(node);
-        if (!selected) continue;
-        if (this.checkedField(selected, frame.depth, node.selectionSet !== null, selected.admissionField!) && node.selectionSet) {
-          stack.push({ set: node.selectionSet, depth: selected, index: 0 });
-        }
-      } else {
-        const set = node.kind === Kind.InlineFragment ? node.selectionSet : this.fragments.get(node.name)!.selectionSet;
-        stack.push({ set, depth: frame.depth, index: 0 });
       }
     }
   }
 
-  finish(): void {
-    if (!this.summaries) return;
+  private checkRootKeys(order: readonly ExecutableDefinition[]): void {
+    const query = this.rootBudget('query');
+    const mutation = this.rootBudget('mutation');
+    const max = Math.max(query === Infinity ? 0 : query, mutation === Infinity ? 0 : mutation);
+    if (!max) return;
+    const fragments = new Map<Fragment, ReadonlySet<string> | null>();
+    for (const definition of order) {
+      const budget = definition.kind === Kind.Fragment ? max : this.rootBudget(definition.operation);
+      if (budget === Infinity) continue;
+      const keys = new Set<string>();
+      const stack = [definition.selectionSet];
+      let overflow = false;
+      search: while (stack.length) {
+        for (const node of stack.pop()!.selections) {
+          if (node.kind === Kind.InlineFragment) {
+            stack.push(node.selectionSet);
+            continue;
+          }
+          if (node.kind === Kind.FragmentSpread) {
+            const inherited = fragments.get(this.fragments.get(node.name)!)!;
+            if (inherited === null) {
+              overflow = true;
+              break search;
+            }
+            for (const key of inherited) {
+              keys.add(key);
+              if (keys.size > budget) break search;
+            }
+          } else {
+            keys.add(node.alias ?? node.name);
+            if (keys.size > budget) break search;
+          }
+        }
+      }
+      overflow ||= keys.size > budget;
+      if (definition.kind === Kind.Fragment) fragments.set(definition, overflow ? null : keys);
+      else if (overflow) reject(definition.operation === 'mutation' ? 'maxMutationRootKeys' : 'maxQueryRootKeys');
+    }
+  }
+
+  finish(): boolean {
+    if (this.missingTarget) return false;
+    if (!this.summaries) return true;
     const finished = new Set<Summary>();
     const active = new Set<Summary>();
-    for (const graph of this.summaries.values()) {
+    const order: ExecutableDefinition[] = [];
+    for (const [definition, graph] of this.summaries) {
       if (finished.has(graph)) continue;
       active.add(graph);
-      const stack = [{ facts: graph, index: 0 }];
+      const stack = [{ definition, facts: graph, index: 0 }];
       while (stack.length) {
         const frame = stack[stack.length - 1];
         if (frame.index === frame.facts.spreads.length) {
           active.delete(frame.facts);
           finished.add(frame.facts);
+          order.push(frame.definition);
           stack.pop();
           if (frame.facts.selections > this.policy.limits.maxExpandedSelections) reject('maxExpandedSelections');
           continue;
         }
-        const name = frame.facts.spreads[frame.index];
-        const target = this.summaries.get(this.fragments.get(name)!)!;
-        if (active.has(target)) {
-          throw new AdmissionRejection({ message: 'Fragment ' + name + ' is part of a fragment spread cycle.' });
-        }
+        const targetDefinition = this.fragments.get(frame.facts.spreads[frame.index])!;
+        const target = this.summaries.get(targetDefinition)!;
+        if (active.has(target)) return false;
         if (!finished.has(target)) {
           active.add(target);
-          stack.push({ facts: target, index: 0 });
+          stack.push({ definition: targetDefinition, facts: target, index: 0 });
           continue;
         }
         frame.index++;
@@ -380,10 +462,13 @@ export class Admission {
       }
     }
     for (const [definition, graph] of this.summaries) {
-      if (definition.kind !== Kind.Operation) continue;
-      if (graph.aliases > this.policy.limits.maxAliasesPerOperation) reject('maxAliasesPerOperation');
-      this.expandedDepth(definition);
+      if (definition.kind === Kind.Operation && graph.aliases > this.policy.limits.maxAliasesPerOperation) {
+        reject('maxAliasesPerOperation');
+      }
     }
+    if (this.checks & (Check.Depth | Check.Lists | Check.Repeats)) this.checkPaths(order);
+    if (this.checks & Check.Root) this.checkRootKeys(order);
+    return true;
   }
 
   leaveField(frame: AdmissionFrame): void {

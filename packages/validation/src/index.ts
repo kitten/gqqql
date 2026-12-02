@@ -189,7 +189,7 @@ function schedule(routes: readonly RuleRoute[], fragmentFree: boolean) {
     }
     for (const kind of route.leave ?? EMPTY) leave[kind].push(index);
   }
-  return { enter, leave, rules: routes.map(route =>
+  return { enter, leave, merge: routes.indexOf(registrations.fieldSelectionMerging), rules: routes.map(route =>
     !fragmentFree && route === registrations.fieldSelectionMerging ? route.rule : route.scheduledRule ?? route.rule) };
 }
 
@@ -255,8 +255,12 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
           for (const index of defaults.enter[node.kind]) rulesInOrder[index].enter!(node, defaultVisitInfo);
         },
         leave(node) {
-          if (node.kind === Kind.Document) admission?.finish();
-          for (const index of defaults.leave[node.kind]) rulesInOrder[index].leave!(node, defaultVisitInfo);
+          const indices = defaults.leave[node.kind];
+          if (node.kind === Kind.Document && admission?.finish() === false) {
+            for (const index of indices) if (index !== defaults.merge) rulesInOrder[index].leave!(node, defaultVisitInfo);
+          } else {
+            for (const index of indices) rulesInOrder[index].leave!(node, defaultVisitInfo);
+          }
           leave.leave(node, defaultVisitInfo);
         },
       });
