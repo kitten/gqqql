@@ -16,3 +16,4 @@ files remain available in Git at `d0df92f`.
 - [Completion write and input layouts](completion-write-and-input-layouts.md)
 - [Additional document memo stores](document-memoisation.md)
 - [Structural prepared-dispatch alternatives](structural-prepared-dispatch.md)
+- [Prepared root argument dispatch](prepared-root-argument-dispatch.md)
