@@ -1,4 +1,4 @@
-# Security policy
+# Reporting a vulnerability
 
 Use [GitHub private vulnerability reporting for this repository](https://github.com/kitten/gqqql/security/advisories)
 if GitHub offers **Report a vulnerability**. Follow
