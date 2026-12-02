@@ -886,12 +886,13 @@ export class Engine<Context> {
           }
           continue;
         }
-        write(position, null);
+        if (timed) write(position, null);
         if (!pending(value)) {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           this.complete(field.definition.type, position, value, field, valueArgs, true, true);
           continue;
         }
+        if (!timed) write(position, null);
         if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
           !column?.tickets && ++pendingCount >= pendingColumnThreshold) {
           column ??= { positions: [], remaining: 0 };
@@ -989,6 +990,7 @@ export class Engine<Context> {
   }
 
   protected resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+    write(position, null);
     const resolve = lookup(this.options.abstractResolvers, abstractName);
     if (!resolve) {
       const name = typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
@@ -1024,6 +1026,7 @@ export class Engine<Context> {
   protected completeLazy(
     type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
+    write(position, null);
     let list = this.lazyQueue.get(value.loader);
     if (!list) this.lazyQueue.set(value.loader, list = []);
     list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue) });
