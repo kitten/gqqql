@@ -336,3 +336,42 @@ test('completes prepared built-in properties without changing order, paths or fa
     data: { row: null }, errors: [{ path: ['row', '__proto__'] }],
   });
 });
+
+test('reads each live resolver registry entry at its breadth dispatch turn on a reused plan', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { row: Row }
+    type Row { id: Int! child: Row gate: Int! }
+  `));
+  const document = parse('{ row { id child { id } gate } }');
+  const calls: string[] = [];
+  const resolvers = {
+    get 'Row.id'() {
+      calls.push('lookup id');
+      return (source: unknown) => {
+        const id = (source as { id: number }).id;
+        calls.push('resolve ' + id);
+        return id;
+      };
+    },
+    get 'Row.child'() {
+      calls.push('lookup child');
+      return (source: unknown) => {
+        calls.push('resolve child');
+        return (source as { child: unknown }).child;
+      };
+    },
+  };
+  const row = { id: 1, child: { id: 2 }, gate: 3 };
+  const request = { schema: localSchema, document, root: { row }, resolvers };
+  for (let i = 0; i < 4; i++) {
+    calls.length = 0;
+    expect(await execute(request)).toEqual({ data: { row: { id: 1, child: { id: 2 }, gate: 3 } } });
+    expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child', 'lookup id', 'resolve 2']);
+  }
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  calls.length = 0;
+  expect(await execute({ ...request, root: { row: { ...row, gate: null } } })).toMatchObject({
+    data: { row: null }, errors: [{ path: ['row', 'gate'] }],
+  });
+  expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child']);
+});
