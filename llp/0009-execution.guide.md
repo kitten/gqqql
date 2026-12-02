@@ -139,6 +139,12 @@ Ordinary scalar property completion can write
 synchronous primitives without a field position. The breadth property loop tries canonical built-in coercion for groups of
 at least eight when no scalar registry is supplied. Other groups use the
 ordinary leaf coercer.
+
+For reused query plans without scalar hooks, route Boolean, ID, Int and
+String results directly to the canonical built-in coercers. Use the same
+completion and deadline boundaries. Keep the ordinary leaf coercer for
+other types and requests with scalar hooks. Do not retain any additional
+per-field coercion data on the recipe.
 An exceptional value is handed to ordinary completion using the value
 already read. Failures, promises and callable defaults retain their
 positions and paths.
