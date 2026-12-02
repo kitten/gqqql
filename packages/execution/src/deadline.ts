@@ -69,6 +69,7 @@ export class ExecutionDeadline {
         },
         error => {
           signal.removeEventListener('abort', aborted);
+          if (performance.now() >= this.end) this.controller!.abort(deadlineExceeded);
           reject(signal.aborted ? signal.reason : error);
         },
       );

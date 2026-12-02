@@ -3,6 +3,8 @@ export default [
     find: 'ticks - startedAt < 2', replace: 'ticks < 2' },
   { name: 'restart the deadline after the initial payload', property: 'keepsOriginDeadline',
     find: 'initial = true;', replace: 'initial = true;\n  startedAt = ticks;' },
+  { name: 'let a settled result win after the clock expires but before the timer runs', property: 'observesAbsoluteDeadline',
+    find: 'if (ticks - startedAt >= 2) return;\n  emitted += 1;', replace: 'emitted += 1;' },
   { name: 'discard timeout without a terminal error', property: 'deadlineEmitsTimeout',
     find: 'timedOut = true;', replace: 'timedOut = false;' },
   { name: 'emit a settled result after timeout or disconnect', property: 'noLateDelivery',

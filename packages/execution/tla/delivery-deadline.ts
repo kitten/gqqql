@@ -12,6 +12,7 @@ let expired = false;
 let timedOut = false;
 let disconnect = false;
 let emitted = 0;
+let lastDelivery = 0;
 let cutoff = 0;
 let closes = 0;
 let ticks = 0;
@@ -33,7 +34,9 @@ export const tick = () => {
 
 export const firstPayload = () => {
   if (state !== 'active' || initial || mode !== 'incremental') return;
+  if (ticks - startedAt >= 2) return;
   initial = true;
+  lastDelivery = ticks;
 };
 
 export const expire = () => {
@@ -47,7 +50,9 @@ export const expire = () => {
 
 export const complete = () => {
   if (state !== 'active' || mode === 'incremental' && !initial) return;
+  if (ticks - startedAt >= 2) return;
   emitted += 1;
+  lastDelivery = ticks;
   state = 'closed';
   closes += 1;
 };
@@ -66,5 +71,6 @@ export const finished = () => state === 'closed';
 export const deadlineAfterStart = () => !expired || ticks - startedAt >= 2;
 export const keepsOriginDeadline = () => startedAt === origin;
 export const deadlineEmitsTimeout = () => !expired || timedOut;
+export const observesAbsoluteDeadline = () => !initial && emitted === 0 || lastDelivery - startedAt < 2;
 export const noLateDelivery = () => !expired && !disconnect || emitted === cutoff;
 export const closesOnce = () => state !== 'closed' || closes === 1;
