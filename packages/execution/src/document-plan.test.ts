@@ -6,7 +6,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import * as validation from '@gqqql/validation';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, lazy, operationDeadline, type ExecutionRequest } from './index';
+import { execute, lazy, operationDeadline, type BatchResolver, type ExecutionRequest } from './index';
 import { findOperationRecipe } from './operation-recipe';
 
 const schema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }'));
@@ -408,6 +408,50 @@ test('reads each live resolver registry entry at its breadth dispatch turn on a 
     data: { row: null }, errors: [{ path: ['row', 'gate'] }],
   });
   expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child']);
+});
+
+test('selects a late batch resolver before reading the rich registry in a singleton group', async () => {
+  const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { set: Int! value: Int! last: Int! }'));
+  const document = parse('{ row { set value last } }');
+  const calls: string[] = [];
+  let install = false;
+  let current: BatchResolver | undefined;
+  const batch: BatchResolver = (field, parents) => {
+    calls.push('call batch');
+    expect(parents).toEqual([{}]);
+    expect(field.path(0)).toEqual(['row', 'value']);
+    return Promise.resolve([5]);
+  };
+  const request = {
+    schema: localSchema, document, root: { row: {} },
+    plainResolvers: {
+      'Row.set': () => {
+        calls.push('set');
+        current = install ? batch : undefined;
+        return 1;
+      },
+      'Row.last': () => { calls.push('last'); return 3; },
+    },
+    batchResolvers: {
+      get 'Row.value'() { calls.push('read batch'); return current; },
+    },
+    resolvers: {
+      get 'Row.value'() { calls.push('read rich'); return () => { calls.push('call rich'); return 2; }; },
+    },
+  };
+  for (let i = 0; i < 3; i++) {
+    calls.length = 0;
+    expect(await execute(request)).toEqual({ data: { row: { set: 1, value: 2, last: 3 } } });
+    expect(calls).toEqual(['set', 'read batch', 'read rich', 'call rich', 'last']);
+  }
+  expect(findOperationRecipe(document, localSchema, null)?.cursor).toBe(true);
+  install = true;
+  calls.length = 0;
+  const result = execute(request);
+  expect(calls).toEqual(['set', 'read batch', 'call batch', 'last']);
+  const data = (await result).data!;
+  expect(data).toEqual({ row: { set: 1, value: 5, last: 3 } });
+  expect(Object.keys(data.row as object)).toEqual(['set', 'value', 'last']);
 });
 
 test('keeps response slots in selection order across synchronous and suspended completion', async () => {
