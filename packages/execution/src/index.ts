@@ -251,6 +251,20 @@ function executePreparedTemplate<Context>(
   const prepared = prepareOperation(request, template, hooks, fieldInputs);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
+  if (hooks === undefined) {
+    const leaf = coercion.leaf;
+    coercion.leaf = (type, value) => {
+      if (type.kind === Kind.ScalarType) {
+        switch (type.name) {
+          case 'Boolean': return builtinPropertyResultCoercers.canonicalBooleanResult(value);
+          case 'ID': return builtinPropertyResultCoercers.canonicalIDResult(value);
+          case 'Int': return builtinPropertyResultCoercers.canonicalIntResult(value);
+          case 'String': return builtinPropertyResultCoercers.canonicalStringResult(value);
+        }
+      }
+      return leaf(type, value);
+    };
+  }
   const Scheduler = cursor ? PreparedEngine : DirectRecipeEngine;
   return (!direct ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion).run(request.root);
