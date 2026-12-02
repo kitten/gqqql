@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commonFixtures } from './scoreboard-fixtures.mjs';
@@ -34,14 +35,22 @@ for (const engine of engines) {
   workspaces[engine] = packed;
 }
 
+const httpDirectory = mkdtempSync(join(tmpdir(), 'gqqql-score-'));
+const httpWorkspace = join(httpDirectory, 'http');
+process.on('exit', () => rmdirSync(httpDirectory));
+
 function run(boundary, engine, fixture, temperature, audit = false) {
   const direct = boundary === 'direct';
   const input = direct ? ['bench/scoreboard-direct.mjs', fixture, engine, temperature]
     : ['bench/scoreboard-http.mjs', 'measure', engine, fixture, temperature, ...(audit ? ['--check'] : [])];
-  const result = execFileSync(process.execPath, input, {
-    cwd: direct ? root : workspaces[engine], encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  return JSON.parse(result);
+  if (!direct) renameSync(workspaces[engine], httpWorkspace);
+  try {
+    return JSON.parse(execFileSync(process.execPath, input, {
+      cwd: direct ? root : httpWorkspace, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+    }));
+  } finally {
+    if (!direct) renameSync(httpWorkspace, workspaces[engine]);
+  }
 }
 
 function stats(values) {

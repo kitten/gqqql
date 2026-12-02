@@ -59,6 +59,9 @@ the HTTP document cache. The matrix has 16 direct rows and 14 HTTP rows.
 Nested defer runs in the direct comparison. Use the default timing for
 the gate. Run on a quiet host. If contention invalidates a measurement,
 repeat the mirrored runs on a quiet host and retain both results.
+Stage each packed HTTP arm in the same temporary launch directory,
+including cache audits. Compare both engines with the same absolute
+pack location and default V8 heap settings.
 
 ## Timing boundaries
 
@@ -109,7 +112,13 @@ drivers for stable recordings. The scripts in the
 CPU profiles, allocation and garbage-collection measurements. For a
 runtime or build comparison, verify the resolved ESM and CommonJS artifacts,
 run cases serially on the same host, compare both process orders and preserve
-matching inputs and results. Profile the emitted projector chunk from the
+matching inputs and results. For gate confirmations, sample unrelated
+process CPU before and after each matched block and every 250 ms during
+it. Wait before starting if an unrelated process reaches 80% of one
+logical CPU or unrelated processes total 200%. Reject the entire block
+on either threshold during or after sampling, retain the samples and
+reason, and repeat all arms in the same order.
+Profile the emitted projector chunk from the
 built execution package when measuring projection. The source transform used
 by tests does not reproduce the packed module layout (LLP 0009).
 Measure default-property and callback-heavy workloads when changing the
