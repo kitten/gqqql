@@ -339,9 +339,10 @@ registration's existing treatment of those hooks. Do not stamp failed or
 partial validation. Store no request values, mutable counters, deadline,
 input-policy outcome or masking outcome in either proof.
 
-Admit a size-capped recipe only through the existing standard-validation
-stamp-hit progression on the default HTTP runner FIFO, for the exact
-selected operation and schema. Keep current exclusions for host caches,
+Enter shared planning from HTTP only through the existing
+standard-validation stamp-hit progression on the default runner FIFO.
+Check the exact selected operation and schema in the shared executor
+plan (LLP 0009). Do not treat an executor plan as an admission proof. Keep current exclusions for host caches,
 configured rules, scalar hooks, WS, trusted IDs and incremental
 execution. Measure admission separately from reuse. Recompute variable
 coercion, conditional inclusion, abstract resolution, input and cost

@@ -132,9 +132,9 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Check the private parser proof and policy identity before reading the stamp.
   Validate documents without a matching stamp. Run the standard and configured rule passes
   without a stamp when extra rules are configured.
-  Allocate the recipe stamp on the first standard-validation hit in the
-  default HTTP FIFO. Admit the recipe on the third hit against that stamp
-  (LLP 0009). Use the ordinary cached-document shape on promotion. Keep host-cache, scalar-hook, WebSocket,
+  Enter the executor's shared structural plan route only on matching
+  standard-validation stamp hits in the default HTTP FIFO. Admit the plan
+  on the third eligible hit (LLP 0009). Keep host-cache, scalar-hook, WebSocket,
   incremental, and trusted-ID execution on ordinary planning.
   For ordinary operations with scalar hooks, validate constant literals per
   request without a stamp. Carry successful coercions into execution and

@@ -31,21 +31,21 @@ consumer boundary (LLP 0003, LLP 0011).
 
 Bind a runner-owned AST's parser proof to exact source and the fixed
 policy and parser profile. Require that proof before reusing the positive
-standard-validation stamp or the bounded operation recipe. A host cache
+standard-validation stamp or entering shared planning from HTTP. A host cache
 entry with no matching proof prompts a bounded reparse (LLP 0018).
 
 Keep per-document work inside one request or delivery except for the
 runner's bounded parse FIFO, successful validation stamp, and private
-operation recipe. Schema-level precomputation may retain schema-owned
-facts. Keep executable plans, coercion programs and schedules request-local.
+document plan. Schema-level precomputation may retain schema-owned
+facts. Keep executable request state, coercion programs and dynamic schedules local.
 
 The runner can retain parsed query text in its bounded FIFO or a host-supplied
 parse cache whose owner controls eviction (LLP 0016). The FIFO removes parsing
 noise on repeated-text benchmarks. A cached AST may carry its successful
 standard-validation stamp for the exact schema and rules. Repeated stamp hits in
-the default HTTP FIFO can attach one immutable, size-capped structural
-recipe for the exact schema and selected operation (LLP 0009 and LLP 0016).
-Hold the schema weakly and let FIFO eviction end recipe retention. Shim
+the default HTTP FIFO use the same bounded document-keyed structural plan
+as eligible direct execution (LLP 0009 and LLP 0016). Hold the schema
+weakly and let the plan expire with the document key. Shim
 AST provenance serves public identity and trusted registration admits
 source (LLP 0011, LLP 0015).
 
@@ -85,7 +85,7 @@ Apply the following boundaries when changing a hot path:
 | Errors under already-nulled positions | Never collected | LLP 0009 |
 | Field plans for abstract selections | Select the field group for the concrete type resolved by the request. Build the group on first use when no recipe supplies it. | LLP 0009 |
 | Schema validation | Cache default schema validation by schema identity | LLP 0007 |
-| Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Execution prepares plans per request or delivery. | LLP 0008, LLP 0016 |
+| Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Eligible repeated documents share fixed-inclusion field plans. Coercion and dynamic planning stay request-local. | LLP 0008, LLP 0009, LLP 0016 |
 | Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
 | Per-field instrumentation | Dropped; phase-level only | LLP 0016 |
 | Deprecated graphql-js positional APIs | Dropped | LLP 0011 |

@@ -209,7 +209,9 @@ Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
 ([graphql-query notes](../docs/support/references/graphql-query.md#principles-to-carry-into-typescript)):
 
 - Treat the plain AST records and arrays returned by a parse as immutable. Each
-  node kind has one object shape, created once with all fields.
+  node kind has a fixed public shape, created once with all fields.
+  Keep the standard executable document's sighting slot private. It is
+  not an own property exposed to reflection or copying (LLP 0009).
 - Kinds are small numeric tags; there is no string `Kind` enum.
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
   Selections, arguments, directives and variable definitions are always
@@ -218,8 +220,9 @@ Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
   errors and replays value positions for custom-scalar validation errors
   when the request source is available. Native nodes carry no lexer or
   source objects.
-- Keep operation plans and validation-rule indices within their execution
-  and validation lifetimes.
+- Keep dynamic planning and validation-rule indices within their execution
+  and validation lifetimes. Reuse only the bounded structural plan for an
+  eligible Document (LLP 0009).
 
 Tie-breaker: performance. The shim offers lazy look-alike views of the AST
 only where a consumer reads documents, and a full `DocumentNode` converter as

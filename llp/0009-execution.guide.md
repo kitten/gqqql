@@ -20,9 +20,9 @@ to unfinished work without discarding completed siblings (LLP 0018).
 
 ## Field plans
 
-Build one operation plan for each execution or delivery. Compile fields lazily
-per concrete type and selection scope when an operation recipe supplies no
-group. Fields hold the response key,
+Build a request-local execution view for each execution or delivery. Compile
+fields lazily per concrete type and selection scope when a document plan
+supplies no group. Fields hold the response key,
 definition, child scope and nullability. Collection evaluates directives and
 merges in first-seen response order. Collect fields once for a reusable
 selection scope, concrete object type and set of bindings. Share those
@@ -30,30 +30,51 @@ fields across phases of the execution and events of the same subscription.
 In ordinary breadth collection, store the first concrete type and its
 collected fields directly for each scope. Allocate a type index only when
 the same scope runs on a different concrete type.
-A later execution builds its own plan, even when it receives the same
-parsed document.
+A later execution builds its own local state even when it receives a
+shared structural plan.
 
 ### Operation recipes
 
-The default HTTP runner may attach a private structural recipe to an
-owned, frozen AST after three hits on the same standard-validation stamp.
-Key its one recipe slot by exact schema and selected operation, hold the
-schema weakly, and try admission once per stamp within a 32 KiB structure
-accounting budget.
-Use request-local planning when another operation is selected. Resolve the
-schema's concrete possibilities at build time and store field definitions,
-output types, aliases, nullability, and first-seen response order and merge
-groups for fixed inclusion. Supply resolver views with request-local
-selection-set lists, scope maps, and merge arrays. Keep actual
-abstract-type resolution, variables, arguments, variable-driven inclusion,
-fragment arguments, incremental state, resolver views, paths, and response
-records within the execution.
-Materialize recipe fields through the same field-record allocator as ordinary
-collection. Keep the resulting records request-local.
+Keep one private WeakMap keyed by the exact native Document object. Do not
+hash or print the document to find a plan. Retain one slot for its selected
+operation and exact schema identity, held weakly. Replace the slot when
+the schema or operation changes. Allocate a private sighting slot in
+the parser-owned document at construction. Set it on the first direct
+execution without touching the WeakMap or attaching a separate mark.
+Attempt bounded admission on the second eligible direct execution or
+the third eligible HTTP validation-stamp hit.
+
+Direct execution can admit a standard parser-owned document. Treat the
+parser's AST as immutable (LLP 0003). Keep caller-created editable ASTs
+and shim execution on their existing request-local route. Check standard
+validation before admitting a direct plan without suppressing any
+per-request validation or its literal hooks. The HTTP runner uses the
+same WeakMap after matching standard-validation stamp hits on its frozen
+default FIFO documents (LLP 0016 and LLP 0018).
+
+Choose shared or ordinary planning at operation entry. On a miss, use
+the ordinary collector and executor without plan-specific dispatch
+checks. Both routes use the same field completion.
+
+Retain only fixed-inclusion field groups by selection scope and concrete
+type, their scope index, schema field metadata, and detached descriptors
+for the resolver view. Bind callbacks from the current request's resolver
+registries once for each grouped field dispatch, before walking its
+parents. Do not retain functions supplied by a request or assume that
+the same schema supplies the same registries.
+Supply resolver views with request-local selection-set lists, scope maps
+and merge arrays. Recompute variables, arguments, conditional inclusion,
+abstract-type resolution, deadlines, cancellation and response state.
 Use the ordinary collector for variable-dependent scopes and ordinary
 planning for fragment-argument and incremental operations.
-Emit the recipe implementation in its own private runtime chunk to keep
-its captured bindings out of the executor entry's resolver callback loop.
+
+Keep the plan within a structural accounting budget of 512 bytes per
+authored definition or selection, capped at 32 KiB. Charge the fragment
+index, scope and concrete-type entries, descriptors and retained pointer
+lists. Leave oversize plans request-local. These are accounting units,
+not exact heap byte sizes. The weak document key cannot keep the AST
+alive. Retain no per-request data in the plan. Keep plan construction in
+its own private runtime chunk.
 
 Use one field collector for direct selections, directives, fragments and
 scoped bindings. Append plans in first-seen response-key order. Scan the

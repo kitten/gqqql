@@ -25,7 +25,7 @@ descriptors separately from the scoreboard's response hashes.
 Use `deep-narrow` to measure request-local field collection through a chain
 of concrete objects with callbacks. Vary selection width, directives and
 repeated response keys when comparing collection costs. Warm direct runs reuse
-the parsed document and still build native field plans for each request.
+the parsed document and exercise shared plans where eligible (LLP 0009).
 
 Median direct fresh-query throughput on Apple M3 Ultra, in operations per
 second. Each result uses four independent processes with four 425 ms
@@ -68,7 +68,8 @@ pack location and default V8 heap settings.
 [Direct scoreboard](../bench/scoreboard-direct.mjs) fresh runs use new source
 text and charge parsing, validation and any JIT compilation. Repeated-text
 rows must identify which phases reuse work. Hot direct runs reuse a
-parsed and validated document. A hot JIT arm also reuses its compiled
+parsed and validated document. Warm native direct execution also reuses
+the eligible structural document plan. A hot JIT arm reuses its compiled
 operation. Hot native HTTP uses the bounded parse FIFO, standard-validation
 stamps, and eligible private operation recipes. Packed shim and stock HTTP
 use Mercurius's host cache for parsed and validated queries. Direct timing
