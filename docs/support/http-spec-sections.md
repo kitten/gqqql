@@ -57,6 +57,13 @@ Quoted or closely paraphrased from the draft as fetched.
 
 The draft does not define incremental delivery, `multipart/mixed`, `text/event-stream` or `@defer`/`@stream` (none of those terms appear in it; checked 2026-11-27). Those formats are separate RFC documents in the graphql-over-http repository (Incremental Delivery, GraphQL over SSE; see [rfcs.md](rfcs.md#graphql-over-http-and-related)) and are therefore "formats not described by this specification" under HTTP §6.3. [LLP 0010](../../llp/0010-incremental-delivery.guide.md) specifies gqqql’s encoders.
 
+## Body framing
+
+HTTP/1.1 uses a valid Content-Length as the body boundary when
+Transfer-Encoding is absent. A Fetch Request constructor accepts headers
+and an independent body stream. See [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)
+and the [Fetch Request constructor](https://fetch.spec.whatwg.org/#dom-request).
+
 ## Endpoint conformance checklist
 
 [Fetch tests](../../packages/runner/test/http.test.ts) exercise the complete
@@ -96,7 +103,7 @@ status-code reading is recorded in [LLP 0016](../../llp/0016-runner.guide.md).
 | 5.4 | A GraphQL request error without data requires 4xx or 5xx | Fetch and Wire: errors omit data and produce 4xx under both media negotiation paths. |
 | 5.4 | Prefer 405 for GET mutations and for unsupported methods | Fetch: both cases include Allow. Wire: a rejected GET mutation does not execute. |
 | 5.4 | Prefer 415 for unsupported request media and 406 for unacceptable response media | Fetch covers both statuses. Wire also verifies that a 406 does not execute. |
-| 5.4 | Prefer 408 for request timeouts, 414 for oversized request targets, 431 for oversized headers and 413 for oversized bodies | Host limits. The runner does not set timeout or size policies. Tests do not assume a particular host's limits or generic HTTP rejection behavior. |
+| 5.4 | Prefer 408 for request timeouts, 414 for oversized request targets, 431 for oversized headers and 413 for oversized bodies | The runner checks request-target and upload bytes and bounds operation time. See LLP 0018. Headers remain part of host HTTP admission. |
 | 5.4 | Prefer 400 for malformed JSON or GraphQL syntax and 422 for invalid parameter shapes | Fetch covers each case. |
 | 5.4 | Prefer 422 for failed validation, operation selection and variable coercion | Fetch covers each stage. The mixed-document classification caveat is recorded under §5.2. |
 | 5.4 | Prefer 401 or 403 for denied requests | Wire: the host sends 401 before GraphQL parsing. Credential and authorization decisions belong to the host. |

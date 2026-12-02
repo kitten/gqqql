@@ -17,14 +17,23 @@ with schema coordinates where applicable (Q38).
 The [rule context](../packages/validation/src/context.ts) maintains the
 current schema position and indexes definitions and fragment references.
 Default validation uses a kind-indexed schedule for enter and leave hooks.
-Configured visitors run through the composed visitor with independent
-traversal control. Each call has fresh context and rule state.
+Build field and directive coordinates when a diagnostic or an argument
+position needs one. Configured visitors run through the composed visitor
+with independent traversal control and receive the owner coordinate in
+their frame. Each call has fresh context and rule state.
 
 ### Empty reference inputs at document exit
 
 Reference checks reuse shared empty inputs when there are no references
 to collect. Per-document operation and fragment relationships are computed
 when the selected validation path needs them.
+During standard validation with a runner admission policy, allocate a
+fragment index on the first named fragment. For a fragment-free document,
+built-in rules read a lazily initialized private index that stays empty.
+Use a fresh index for standalone validation and configured rules.
+Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
+out of the standard fragment-free schedule. Keep checks for unknown
+spread targets and inline-fragment conditions in that schedule.
 
 ### Field merge scope visitation
 
@@ -62,6 +71,8 @@ options are `rules` and `maxErrors`. An explicit rule array replaces the
 default schedule. An empty array or zero limit returns no errors. The count
 must be a non-negative safe integer or `Infinity` (the default). Hosts that need both standard rules and
 extra policy can set `validationRules` on `createRunner` (LLP 0016).
+The runner passes a comparison budget to field merging and an error cap
+to validation for client-authored source (LLP 0018).
 Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).

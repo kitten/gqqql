@@ -33,7 +33,7 @@ const cases = [
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runner/src/document.ts',
-    allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; }\n'
+    allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; #source: string; #policy: object; }\n'
       + 'function createParseFIFO() { const documents = new Map<string, Document | null>(); return () => documents.size; }',
     forbidden: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #plan?: object; }',
   },

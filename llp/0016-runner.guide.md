@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Active\
 **Systems:** Runner, HTTP, Subscriptions, Caching\
-**Related:** LLP 0003, LLP 0005, LLP 0009, LLP 0010, LLP 0011, LLP 0015
+**Related:** LLP 0003, LLP 0005, LLP 0009, LLP 0010, LLP 0011, LLP 0015, LLP 0018
 
 
 ## Shape
@@ -14,22 +14,26 @@
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `parseCache`, `onPhase`,
-  `trustedDocuments`, `validationRules`, `formatResult` and execution options. Bind features on the schema
-  through LLP 0017.
+  `trustedDocuments`, `validationRules`, `formatResult`, `security` and
+  execution options. Set the immutable admission and output policy at
+  construction (LLP 0018). Bind features on the schema through LLP 0017.
 
 ## Scope
 
 - GraphQL over HTTP: GET and POST (HTTP §4.3, §4.4), media types and `Accept`
   negotiation (HTTP §3.1, §4.2, §5.1), and status codes (HTTP §5.4) through
-  the runner’s response helpers. Mutations over GET get 405.
+  the runner’s response helpers. Mutations over GET get 405. Require the
+  configured preflight header on GET and HEAD, including trusted IDs.
+  Count the encoded target and POST upload against byte ceilings.
 - For custom transports, import `serialize`, `httpStatus`, `mediaType`,
   `negotiateMediaType`, `encodeMultipart` and `encodeEventStream` from
   `@gqqql/runner/response`. `httpStatus` returns 422 for a request error
   by default (or 400 if selected), 294 when data and errors are present,
   and 200 otherwise.
 - Decoded, Fetch and Node calls share the runner’s bounded parse cache.
-  Successful standard validation can travel with an immutable parsed
-  document. Trusted-document admission uses a fixed source registry (LLP 0015).
+  A matching parse proof and successful static validation can travel with
+  an immutable parsed document (LLP 0018). Trusted-document admission uses
+  a fixed source registry (LLP 0015).
 - Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
@@ -66,7 +70,8 @@ causes with `responseErrorCause` before replacing an error object
 (LLP 0003). The decoded call rejects if execution or formatting throws
 unexpectedly.
 
-Fetch and Node use the same formatter before serialization. The HTTP
+Fetch and Node use the same formatter before default masking and serialization.
+Decoded results apply the same mask (LLP 0018). The HTTP
 context factory also runs for early GraphQL errors when formatting is
 enabled. Formatting starts once the runner has a GraphQL result. Method
 and negotiation rejections use transport handling. HTTP returns a plain
@@ -116,11 +121,13 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   receives immutable parsed ASTs on the first successful parse and controls
   eviction. Prefix its exact-source key with the effective profile bit mask
   and `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
-  delivery. Look up the key directly.
+  delivery. Require an exact source and runner-policy parser proof before
+  accepting a result from the host cache. Reparse when the proof is absent
+  or mismatched (LLP 0018).
 - A runner-owned cached AST is immutable and can hold one successful
   standard-validation stamp with a weak reference to the exact schema.
-  Check the private AST brand before reading the stamp. Validate unmarked
-  documents and foreign ASTs. Run the standard and configured rule passes
+  Check the private parser proof and policy identity before reading the stamp.
+  Validate documents without a matching stamp. Run the standard and configured rule passes
   without a stamp when extra rules are configured.
   Allocate the recipe stamp on the first standard-validation hit in the
   default HTTP FIFO. Admit the recipe on the third hit against that stamp
@@ -140,7 +147,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
 - Both kinds of handler use the same Node response writer. It streams encoded
   frames with Node write backpressure, preserves separate cookies and
   custom status text, and cancels the producer on a disconnect. Hosts own
-  endpoint routing, transport limits and request-level authorization. The
+  endpoint routing, CORS, request-level authorization and quotas outside the
+  runner's HTTP body and request-target ceilings. The
   runner never stores response data across requests.
 
 Direct Node handling discards unread uploads without destroying the socket
@@ -165,13 +173,14 @@ factory name.
 The attach function takes the selected protocol and socket send and
 close functions. The host forwards decoded text to `receive` and calls
 `closed` on disconnect. The host can supply connection context at attach
-time and owns access control, origin checks and transport limits.
+time and owns access control, origin checks, and frame and connection quotas.
 The adapter owns connection initialisation, ping/pong, operation IDs,
 result framing and cancellation. It supports query, mutation, subscription
-and flagged incremental delivery with the native executor. WebSocket
-configuration is independent of HTTP configuration. In particular, a host
-that requires HTTP trusted-document admission controls whether to expose
-the separate WebSocket endpoint.
+and flagged incremental delivery with the native executor. Give the WS
+runner the same construction-time security policy, trusted manifest and
+configured validation rules as the HTTP runner where the endpoint shares
+an admission boundary. Apply masking before framing. HTTP-specific byte
+and header checks run only in HTTP adapters (LLP 0018).
 
 When the host returns a promise from `send`, the adapter waits for it
 before pulling another result or completing the operation. A host whose

@@ -22,6 +22,10 @@
 
 ## Schema model
 
+Set `fieldPolicies` at schema construction for native runner pagination,
+bulk-ID inputs and opt-in operation cost. Validate and freeze these
+coordinate declarations with the schema (LLP 0018).
+
 Reuse schema-owned type and coercion metadata by schema identity. The
 schema input compiler can retain named input object slots compiled from
 schema definitions. It cannot retain a query's variable type nodes

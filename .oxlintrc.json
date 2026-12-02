@@ -95,13 +95,23 @@
               "ValidationContext.variableUsages": "@ref LLP 0011#resolver-routing-by-coordinate",
               "adapters": "@ref LLP 0011#dispatch-for-specified-validation-rules"
             },
+            "packages/validation/src/context.ts": {
+              "createContext/noFragments": "@ref LLP 0008#empty-reference-inputs-at-document-exit"
+            },
             "packages/validation/src/references.ts": {
               "analyses": "@ref LLP 0008#validation-api"
+            },
+            "packages/validation/src/admission.ts": {
+              "Admission.constructor/summaries": "@ref LLP 0018#validation",
+              "Admission.constructor/facts": "@ref LLP 0018#validation"
             },
             "packages/values/src/input.ts": {
               "defaultCompilers": "@ref LLP 0007#schema-model"
             },
             "packages/runner/src/document.ts": {
+              "CachedDocument.source": "@ref LLP 0018#reuse-proof",
+              "CachedDocument.policy": "@ref LLP 0018#reuse-proof",
+              "CachedDocument.parserAdmissionBounds": "@ref LLP 0018#reuse-proof",
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
               "RecipeStamp.recipe": "@ref LLP 0009#operation-recipes",
               "createParseFIFO/documents": "@ref LLP 0016#decisions"

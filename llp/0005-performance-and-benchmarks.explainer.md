@@ -29,6 +29,11 @@ consumer boundary (LLP 0003, LLP 0011).
 
 ## Reuse and retention
 
+Bind a runner-owned AST's parser proof to exact source and the fixed
+policy and parser profile. Require that proof before reusing the positive
+standard-validation stamp or the bounded operation recipe. A host cache
+entry with no matching proof prompts a bounded reparse (LLP 0018).
+
 Keep per-document work inside one request or delivery except for the
 runner's bounded parse FIFO, successful validation stamp, and private
 operation recipe. Schema-level precomputation may retain schema-owned

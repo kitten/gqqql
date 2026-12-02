@@ -8,6 +8,11 @@
 
 ## Scope (decided)
 
+Include `MaxIntrospectionDepthRule` in `specifiedRules` with the list
+depth semantics and error shape of the pinned GraphQL.js 17.1.0. Respect
+explicit rule replacement. Native runner security ceilings and masking
+do not apply to the shim (LLP 0018).
+
 - It covers the exports and execution contracts used by the target
   consumers. Use full end-to-end requests against the packed shim as the
   consumer gate. Match observable contracts and documented differences.
@@ -97,6 +102,11 @@ need to preserve their identities.
 
 The frozen standard array uses the shim's grouped native rule dispatch.
 Configured rules retain independent visitor ordering and control.
+When a copied rule list leaves only the introspection depth visitor at
+the shim boundary, check a parser-owned native AST for `__schema` or
+`__type` before materializing the visitor's public AST views. Skip the
+visitor if the document has neither field. Preserve the usual visitation
+for mixed custom visitors and caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 For specified rules followed by extra rules, report specified-rule errors

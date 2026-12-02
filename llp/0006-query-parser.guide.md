@@ -15,12 +15,17 @@ Appendix C.
 SDL uses the schema parser (LLP 0007). The fragment-argument entry shares the
 ordinary grammar and retries with the proposal walker when the ordinary
 parser reports a syntax error at an opening parenthesis (LLP 0017).
+Standalone parser entry points are unbounded. The runner uses the same
+grammar with source-length, token and syntax-nesting ceilings. A limit
+error is terminal and cannot trigger the proposal retry (LLP 0018).
 
 ## Design notes
 
 The parser uses recursive descent over a module-local cursor. Parsing is
 synchronous and invokes no application callbacks. Name and numeric scanning
-reuse the terminating character when skipping ignored tokens. Coordinates
+reuse the terminating character when skipping ignored tokens. Cursor
+advance charges significant tokens. Delimiter consumption charges syntax
+nesting before grammar descent (LLP 0018). Coordinates
 use the name scanner without ignored-token skipping. Executable and SDL
 strings share escape decoding and block-string normalization.
 

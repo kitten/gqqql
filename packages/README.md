@@ -19,6 +19,7 @@ The LLP corpus is the specification:
 - [0015: Trusted documents and document identity](../llp/0015-trusted-documents.guide.md)
 - [0016: gqqql runner](../llp/0016-runner.guide.md)
 - [0017: Feature profiles](../llp/0017-feature-profiles.guide.md)
+- [0018: Runner security defaults](../llp/0018-runner-security.guide.md)
 
 Supporting material: [docs/support](../docs/support/README.md).
 

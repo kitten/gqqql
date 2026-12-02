@@ -12,6 +12,10 @@
 [executor](../packages/execution/src/index.ts) owns query, mutation and
 subscription execution and returns native result records. Incremental
 delivery uses LLP 0010. The response encoders belong to LLP 0016.
+The native runner passes opt-in schema field policies into input
+preparation. Reuse the request's applied arguments in execution. Observe
+runner deadlines at asynchronous scheduling boundaries and retain an
+independent deadline for each subscription event (LLP 0018).
 
 ## Field plans
 

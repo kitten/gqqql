@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Active\
 **Systems:** Trusted documents, Document identity, Caching\
-**Related:** LLP 0003, LLP 0005, LLP 0006, LLP 0008, LLP 0009, LLP 0016
+**Related:** LLP 0003, LLP 0005, LLP 0006, LLP 0008, LLP 0009, LLP 0016, LLP 0018
 
 ## Decisions (2026-11-27)
 
@@ -15,7 +15,9 @@ plan for each request or delivery.
 The runner option is `trustedDocuments?: ReadonlyMap<string, string>`,
 mapping host-supplied identifiers to exact GraphQL source. It is off by
 default. An opted-in runner accepts one registered `documentId` and rejects
-query text and unknown IDs. Text remains required for ordinary runners.
+query text and unknown IDs across HTTP, decoded calls and WebSocket.
+The registry admits schema introspection under `manifest` mode. Use
+`deny` to exclude schema introspection from the registry (LLP 0018).
 
 The runner snapshots registrations at construction. Register
 nonempty string IDs mapped to documents with at least one operation. It
@@ -28,7 +30,7 @@ parse cache cannot supply the AST for an admitted source. Create a fresh
 runner with the registrations after replacing the schema.
 
 IDs are case sensitive. A `sha256:` identifier must contain the lower-case
-hexadecimal SHA-256 of the exact UTF-8 source. Fetch, Node, and decoded calls await all
+hexadecimal SHA-256 of the exact UTF-8 source. Every transport awaits all
 digest checks before serving any registered operation. A syntax or validation
 failure throws during construction. A failed asynchronous digest check
 prevents the registry from serving. HTTP requests that reach the registry
