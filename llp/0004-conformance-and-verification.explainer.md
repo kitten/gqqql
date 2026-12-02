@@ -207,15 +207,8 @@ the inventory only for a deliberate change of the published edition.
 
 ## Disagreements
 
-graphql-tla's references were checked differentially against graphql-js
-only. graphql-tla is the shared oracle, so gaps and disagreements are fixed
-upstream rather than worked around in gqqql:
-
-- record the reading in the governing LLP;
-- keep the evidence in `docs/support/`;
-- prepare the upstream report for graphql-tla.
-
-Anything sent upstream (issues, pull requests) waits for the maintainer's
-go-ahead. Until it is resolved, the vector stays recorded as a known
-disagreement. Do not change gqqql to match a verdict the spec does not
-support.
+Keep findings about graphql-tla local to this repository. Record the
+spec reading and any known disagreement in the governing LLP, with
+supporting evidence in `docs/support/`. Do not prepare or send reports,
+issues, pull requests or other findings upstream to graphql-tla. Do not
+change gqqql to match a verdict the spec does not support.

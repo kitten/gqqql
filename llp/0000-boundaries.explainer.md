@@ -61,9 +61,9 @@ limited in scope:
 
 Correctness comes from the spec and graphql-tla. graphql-tla is the shared
 conformance oracle: it verifies what gqqql implements. Gaps or disagreements
-gqqql finds are recorded in the governing LLP. Obtain the maintainer's
-approval before reporting them upstream. Change local models alongside
-the code they cover. Reuse the installed oracle where it covers the behavior
+gqqql finds stay local in the governing LLP and its supporting evidence
+(LLP 0004). Do not send findings upstream to graphql-tla. Change local
+models alongside the code they cover. Reuse the installed oracle where it covers the behavior
 (LLP 0004, LLP 0012).
 
 graphql-js is not a source of design, algorithms, tests or verdicts. It is

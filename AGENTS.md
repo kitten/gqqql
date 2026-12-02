@@ -45,9 +45,9 @@ then everything else. Record which one decided a design in its LLP.
 graphql-tla is the shared conformance oracle. Keep gqqql's own TLA+ specs in
 per-package `tla/` directories and change spec and code together, in the
 same change. Reuse graphql-tla's kit and references where they cover
-something, and do not duplicate them. Record any gap or disagreement for
-upstreaming to graphql-tla; anything sent upstream waits for the
-maintainer's go-ahead (LLP 0004, LLP 0012).
+something, and do not duplicate them. Keep gaps and disagreements local
+as described in LLP 0004. Do not send findings upstream to graphql-tla
+(LLP 0004, LLP 0012).
 
 graphql-query-rs, originally authored by the maintainer, supplies the schema
 model, the schema pointer and the validation structure. Envelop inspired the
