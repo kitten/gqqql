@@ -18,6 +18,22 @@ it('reports unknown spreads in the fragment-free schedule', () => {
   expect(validate(schema, document).map(issue => issue.message)).toContain('Unknown fragment Missing.');
 });
 
+it('checks variable uses in each operation even without a fragment graph', () => {
+  const document = parse(`
+    query A($used: Int!, $unused: Int) {
+      value(arg: $used)
+      item { ...Missing @include(if: $missing) }
+    }
+    query B($used: String) { value(arg: $used) }
+  `);
+  expect(validate(schema, document)).toEqual([
+    { message: 'Unknown fragment Missing.' },
+    { message: 'Variable $missing is not defined by this operation.' },
+    { message: 'Variable $unused is not used by this operation.' },
+    { message: 'Variable $used is not compatible with its input position.', coordinate: 'Query.value(arg:)' },
+  ]);
+});
+
 it('gives configured rules a fresh fragment index for fragment-free documents', () => {
   const document = parse('{ item { id } }');
   const indexes: unknown[] = [];
