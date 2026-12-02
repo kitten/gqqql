@@ -306,3 +306,33 @@ test('selects the cursor for one fixed concrete root group even beside scalar fi
     expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ cursor });
   }
 });
+
+test('completes prepared built-in properties without changing order, paths or fallback', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { row: Row }
+    type Row { id: ID! label: String count: Int valid: Boolean }
+  `));
+  const document = parse('{ row { __proto__: id label count valid } }');
+  const validRow = { id: BigInt(18), label: 'ready', count: 6, valid: true };
+  const request = { schema: localSchema, document, root: { row: validRow } };
+  const expected = { data: { row: { ['__proto__']: '18', label: 'ready', count: 6, valid: true } } };
+  for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual(expected);
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+
+  const count = vi.fn(() => Promise.resolve(6));
+  const result = await execute({
+    ...request, root: { row: { ...validRow, label: '\ud800', count } },
+  });
+  expect(result).toMatchObject({
+    data: { row: { ['__proto__']: '18', label: null, count: 6, valid: true } },
+    errors: [{ message: 'Expected a result value of type "String".', path: ['row', 'label'] }],
+  });
+  expect(count).toHaveBeenCalledTimes(1);
+  const row = (result as typeof expected).data.row;
+  expect(Object.getPrototypeOf(row)).toBeNull();
+  expect(Object.keys(row)).toEqual(['__proto__', 'label', 'count', 'valid']);
+
+  expect(await execute({ ...request, root: { row: { ...validRow, id: null } } })).toMatchObject({
+    data: { row: null }, errors: [{ path: ['row', '__proto__'] }],
+  });
+});
