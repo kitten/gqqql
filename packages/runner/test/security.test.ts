@@ -30,7 +30,10 @@ function post(query: string, accept = 'application/graphql-response+json'): Requ
   return new Request(endpoint, { method: 'POST', headers: { ...bodyHeaders, Accept: accept }, body: JSON.stringify({ query }) });
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 test.each([
   ['maxSourceCodeUnits', 7, '{ one }', '{ two } ', 'parse'],
@@ -546,4 +549,151 @@ test('synchronous decoded and HTTP results still observe the absolute deadline',
   expect(response.status).toBe(294);
   expect(await response.json()).toMatchObject({ data: null, errors: [timeout] });
 
+});
+
+test('named-fragment admission shares authored paths across operations without changing the operation budget', async () => {
+  const fragments = Array.from({ length: 19 }, (_, i) =>
+    'fragment F' + i + ' on Query { ...F' + (i + 1) + ' ...F' + (i + 1) + ' }').join(' ');
+  const leaf = ' fragment F19 on Query { one }';
+  const operations = Array.from({ length: 100 }, (_, i) => 'query Q' + i + ' { ...F0 }').join(' ');
+  const query = operations + ' ' + fragments + leaf;
+  const params = { query, operationName: 'Q0' };
+  const bounded = createRunner({ schema });
+  expect((await bounded.runOperation(params, host)).result.errors?.[0].message).toContain('maxExpandedSelections');
+  const enabled = createRunner({ schema, security: { limits: { maxExpandedSelections: Infinity } } });
+  expect((await enabled.runOperation(params, host)).result).toEqual({ data: { one: null } });
+
+  const perOperation = createRunner({ schema, security: { limits: { maxExpandedSelections: 3 } } });
+  expect((await perOperation.runOperation({
+    query: 'query A { ...F two } query B { ...F three } fragment F on Query { one }', operationName: 'A',
+  }, host)).phase).toBe('execution');
+});
+
+test('a named fragment retains independent coordinate and depth checks through each caller', async () => {
+  const query = 'query A { child { ...F } } query B { list { ...G } } ' +
+    'fragment F on Item { child { ...G } } fragment G on Item { list { value } }';
+  const runner = createRunner({ schema, security: { limits: { maxExpandedSelections: Infinity, maxListDepth: 1 } } });
+  expect((await runner.runOperation({ query, operationName: 'A' }, host)).result.errors?.[0].message).toContain('maxListDepth');
+
+  const allowed = createRunner({ schema, security: { limits: {
+    maxExpandedSelections: Infinity, maxListDepth: 1,
+    coordinateOverrides: { 'Item.list': { maxListDepth: 2 }, 'Item.value': { maxListDepth: 2 } },
+  } } });
+  expect((await allowed.runOperation({ query, operationName: 'A' }, host)).phase).toBe('execution');
+
+  const strict = createRunner({ schema, security: { limits: {
+    coordinateOverrides: { 'Item.child': { maxSelfReferences: 1 } },
+  } } });
+  const recurse = '{ child { child { ...F ...G } } } fragment F on Item { child { value } } ' +
+    'fragment G on Item { child { ...F } }';
+  expect((await strict.runOperation({ query: recurse }, host)).result.errors?.[0].message).toContain('maxSelfReferences');
+});
+
+test('counts cached root-key unions beyond the limit even when the last spread overflows', async () => {
+  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 1, maxMutationRootKeys: 1 } } });
+  expect((await run.runOperation({ query: '{ ...F ...F } fragment F on Query { one }' }, host)).phase).toBe('execution');
+  expect((await run.runOperation({ query: '{ ...F } fragment F on Query { one two }' }, host)).result.errors?.[0].message)
+    .toContain('maxQueryRootKeys');
+});
+
+test.each([
+  ['{ nope ...Missing @skip(if: true) }', 'Unknown fragment Missing.'],
+  ['{ nope ...F } fragment F on Query { ...F @skip(if: true) }', 'Fragment F is part of a fragment spread cycle.'],
+])('keeps independent diagnostics when rejecting an invalid named-fragment graph', async (query, fragmentDiagnostic) => {
+  const run = createRunner({ schema });
+  expect((await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message)).toEqual([
+    'Field nope is not defined on Query.', fragmentDiagnostic,
+  ]);
+});
+
+test('uses the absolute deadline for a pending input rejection even before its timer fires', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  let reject!: (cause: Error) => void;
+  const failing = new Promise<never>((_, fail) => { reject = fail; });
+  const context = vi.fn(() => failing);
+  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } }, context });
+  const pending = run(post('{ one }'));
+  for (let i = 0; i < 20 && !context.mock.calls.length; i++) await Promise.resolve();
+  expect(context).toHaveBeenCalledOnce();
+  clock.mockReturnValue(10);
+  reject(new Error('late private detail'));
+  const response = await pending;
+  expect(response.status).toBe(408);
+  expect(await response.json()).toMatchObject({ errors: [timeout] });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each([
+  { kind: 'execution-request', message: 'private context details' },
+  { kind: 'syntax', source: 'secret', offset: 0, message: 'private context details' },
+  { [Symbol.for('@gqqql/runner/bodyLimit')]: true, message: 'private context details' },
+])('does not expose context exceptions shaped like engine or adapter diagnostics', async cause => {
+  const run = createRunner({ schema, context: () => { throw cause; } });
+  const response = await run(post('{ one }'));
+  expect(response.status).toBe(500);
+  expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+});
+
+test('does not report parse observer and host cache exceptions as client syntax errors', async () => {
+  const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private host details' };
+  class FailingCache extends Map<string, ReturnType<typeof parse>> {
+    override get(): never { throw cause; }
+  }
+  for (const options of [{ onPhase: () => { throw cause; } }, { parseCache: new FailingCache() }]) {
+    const run = createRunner({ schema, ...options });
+    await expect(run.runOperation({ query: '{ one }' }, host)).rejects.toBe(cause);
+    const response = await run(post('{ one }'));
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+  }
+});
+
+test('input-only policy checks distinguish concrete types when abstract paths reuse a scope', async () => {
+  const abstractSchema = schemaFromSDL(parseSchema(`
+    interface Entry { next: Entry count(ids: [ID]): Int }
+    type A implements Entry { next: Entry count(ids: [ID]): Int }
+    type B implements Entry { next: Entry count(ids: [ID]): Int }
+    type Query { entry: Entry }
+  `), { fieldPolicies: {
+    'A.count': { bulkIds: { argument: 'ids', maxIds: 2 } },
+    'B.count': { bulkIds: { argument: 'ids', maxIds: 1 } },
+  } });
+  const load = vi.fn(() => null);
+  const run = createRunner({ schema: abstractSchema, plainResolvers: { 'Query.entry': load } });
+  const query = '{ entry { next { count(ids: ["a","b"]) } } }';
+  expect(await run.runOperation({ query }, host)).toMatchObject({
+    phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+  });
+  expect(load).not.toHaveBeenCalled();
+});
+
+test('masks WebSocket validation callback exceptions that resemble syntax diagnostics', async () => {
+  const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private rule details' };
+  const run = createWebSocketRunner({ schema, validationRules: [() => { throw cause; }] });
+  const terminal = Promise.withResolvers<unknown>();
+  const connection = run({
+    protocol: graphqlTransportWs,
+    close() { terminal.reject(new Error('Unexpected protocol close')); },
+    send(text) {
+      const frame = JSON.parse(text);
+      if (frame.type === 'error') terminal.resolve(frame);
+    },
+  });
+  try {
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: '{ one }' } }));
+    expect(await terminal.promise).toEqual({ type: 'error', id: '1', payload: [masked] });
+  } finally {
+    connection.closed();
+  }
+});
+
+
+test('does not count selections under an unresolved field as root keys', async () => {
+  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
+  const query = '{ ... on Query { one } nope { ... on Query { two three } } }';
+  expect((await run.runOperation({ query }, host)).result.errors?.map(issue => issue.message)).toContain(
+    'Field nope is not defined on Query.',
+  );
 });
