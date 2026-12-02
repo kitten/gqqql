@@ -8,7 +8,7 @@ import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schem
 import type { ValidationRule } from '@gqqql/validation';
 import { validateAdditional, validateAdmission } from './admission';
 import { operationCost, subscriptionEventDeadline } from './deadline';
-import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, recipeOwner, standardValidationHit, validateStandard, type RecipeStamp } from './document';
+import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, standardValidationHit, validateStandard } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
 import { maskResult } from './masking';
@@ -129,7 +129,7 @@ function callHost<T>(call: () => T): T {
 
 const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
 const executeValidated = (execute as typeof execute & {
-  [recipeExecutor]<Context>(request: ExecutionRequest<Context>, owner: RecipeStamp | undefined, operation: Operation): ReturnType<typeof execute>;
+  [recipeExecutor]<Context>(request: ExecutionRequest<Context>, reuse: boolean, operation: Operation): ReturnType<typeof execute>;
 })[recipeExecutor];
 
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
@@ -310,7 +310,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
       const work = !incremental && useValidatedSelection
-        ? executeValidated(execution, issues === standardValidationHit ? recipeOwner(document) : undefined, operation)
+        ? executeValidated(execution, issues === standardValidationHit, operation)
         : executeDecoded(execution);
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
@@ -448,7 +448,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const stream = selected === sse || selected === multipart ? selected : undefined;
       const work = useIncremental ? executeIncrementally(execution, { inline: !stream })
         : useValidatedSelection
-          ? executeValidated(execution, issues === standardValidationHit ? recipeOwner(document) : undefined, operation)
+          ? executeValidated(execution, issues === standardValidationHit, operation)
           : execute(execution);
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);

@@ -10,7 +10,7 @@ import { Engine, type Coercion, type CollectedFields } from './engine';
 import { operationCost, prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
-import { applyOperationRecipe, buildOperationRecipe, type OperationRecipe } from './operation-recipe';
+import { buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe } from './operation-recipe';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverOptions, type ResolverRegistry,
@@ -45,6 +45,11 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
 
 const preparedVariables = Symbol.for('gqqql.execution.preparedVariables');
 const subscriptionEventDeadline = Symbol.for('gqqql.execution.subscriptionEventDeadline');
+const executableRoot = Symbol.for('gqqql.ast.executableRoot');
+const { observe: observeDocument } = (Kind as typeof Kind & {
+  readonly [executableRoot]: { observe(document: ValidationDocument): boolean };
+})[executableRoot];
+const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 
 type PreparationObserver<Context> = ExecutionRequest<Context> & {
   readonly [preparedVariables]?: (variables: ValueMap) => void;
@@ -213,44 +218,55 @@ function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: 
   return bindPlainRoot(operation);
 }
 
-type RecipeOwner = {
-  readRecipe(
-    schema: Schema, operation: OperationPlan['operation'], build: (template: OperationPlan) => OperationRecipe | undefined, template: OperationPlan,
-  ): OperationRecipe | undefined;
-};
-
-function buildRecipe(template: OperationPlan): OperationRecipe | undefined {
-  return buildOperationRecipe(template, collectFields, appliesTo);
+function executeTemplate<Context>(
+  request: ExecutionRequest<Context>, template: OperationPlan, hooks: ExecutionRequest<Context>['scalars'],
+): PromiseOrValue<GraphQLResult> {
+  const direct = template.operation.variables.length === 0 && hooks === undefined &&
+    (request as PreparationObserver<Context>)[operationCost] === undefined;
+  if (direct) {
+    const result = plainRootEntry(request, template)?.(request);
+    if (result !== undefined) return result;
+  }
+  const prepared = prepareOperation(request, template, hooks);
+  if ('errors' in prepared) return prepared;
+  const { operation, variables, coercion } = prepared;
+  if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
+  return (!direct && !operation.bindings ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
+    new Engine(operation, request, variables, coercion).run(request.root);
 }
 
 function executeOperation<Context>(
-  request: ExecutionRequest<Context>, owner?: RecipeOwner, selected?: Operation,
+  request: ExecutionRequest<Context>, selected?: Operation,
 ): PromiseOrValue<GraphQLResult> {
   try {
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
-    let template = selected
+    const template = selected
       ? planOperation(request.schema, request.document, selected, true)
       : checkedPlan(request, literals?.check);
-    if ('errors' in template) return template;
-    if (owner) {
-      const recipe = owner.readRecipe(request.schema, template.operation, buildRecipe, template);
-      if (recipe) template = applyOperationRecipe(template, recipe);
-    }
+    return 'errors' in template ? template : executeTemplate(request, template, literals?.scalars ?? request.scalars);
+  } catch (error) {
+    if (!isRequestProblem(error)) throw error;
+    return requestError([error]);
+  }
+}
+
+function executeShared<Context>(
+  request: ExecutionRequest<Context>, selected?: Operation,
+): PromiseOrValue<GraphQLResult> {
+  const { schema, document } = request;
+  const selector = request.operationName ?? null;
+  const prior = findOperationRecipe(document, schema, selector, selected);
+  if (prior === undefined) return executeOperation(request, selected);
+  try {
+    const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
     const hooks = literals?.scalars ?? request.scalars;
-    const direct = template.operation.variables.length === 0 && hooks === undefined &&
-      (request as PreparationObserver<Context>)[operationCost] === undefined;
-    if (direct) {
-      const result = plainRootEntry(request, template)?.(request);
-      if (result !== undefined) return result;
-    }
-    const prepared = prepareOperation(request, template, hooks);
-    if ('errors' in prepared) return prepared;
-    const { operation, variables, coercion } = prepared;
-    if (operation.operation.operation === 'subscription') {
-      throw requestProblem('Subscriptions use subscribe().');
-    }
-    return (!direct && !operation.bindings ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
-      new Engine(operation, request, variables, coercion).run(request.root);
+    if (prior && !request.validate) return executeTemplate(request, useOperationRecipe(schema, document, prior), hooks);
+    const template = selected ? planOperation(schema, document, selected, true) : checkedPlan(request, literals?.check);
+    if ('errors' in template) return template;
+    const valid = prior || selected || !validate(schema, document).length;
+    const recipe = prior ?? rememberOperationRecipe(template, selector,
+      valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
+    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, hooks);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
@@ -258,10 +274,17 @@ function executeOperation<Context>(
 }
 
 export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
-  return executeOperation(request);
+  return !(request as { readonly [defaultMethod]?: unknown })[defaultMethod] && observeDocument(request.document)
+    ? executeShared(request) : executeOperation(request);
 }
 
-Object.defineProperty(execute, Symbol.for('gqqql.execution.withOperationRecipe'), { value: executeOperation });
+function executeValidated<Context>(
+  request: ExecutionRequest<Context>, reuse: boolean, selected: Operation,
+): PromiseOrValue<GraphQLResult> {
+  return reuse ? executeShared(request, selected) : executeOperation(request, selected);
+}
+
+Object.defineProperty(execute, Symbol.for('gqqql.execution.withOperationRecipe'), { value: executeValidated });
 
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
 

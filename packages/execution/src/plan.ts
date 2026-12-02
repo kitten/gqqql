@@ -9,7 +9,7 @@ import {
 import { compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
-import { fieldRecord, recipeCompiledScope, recipeFields, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
+import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
 
 export interface RequestProblem {
   readonly kind: 'execution-request';
@@ -203,7 +203,7 @@ function collect(
 ): readonly FieldPlan[] {
   if (scope instanceof RecipeScope) {
     if (!incremental && !requireKnownFields) {
-      const prepared = recipeFields(operation, scope, type);
+      const prepared = scope.fields(type);
       if (prepared) return prepared;
     }
     scope = { sets: scope.sets, concrete: recipeCompiledScope(operation, scope) };
@@ -359,7 +359,7 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
     const scope = operation.root;
     let concrete: SelectionScope['concrete'];
     if (scope instanceof RecipeScope) {
-      const prepared = recipeFields(operation, scope, operation.rootType);
+      const prepared = scope.fields(operation.rootType);
       if (prepared) return prepared[0];
       concrete = recipeCompiledScope(operation, scope);
     } else {
@@ -378,7 +378,7 @@ export function directScopeFields(
   if (set.selections.some(item => item.kind !== Kind.Field || item.directives.length !== 0)) return;
   let concrete: SelectionScope['concrete'];
   if (scope instanceof RecipeScope) {
-    const prepared = recipeFields(operation, scope, type);
+    const prepared = scope.fields(type);
     if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
     concrete = recipeCompiledScope(operation, scope);
   } else {

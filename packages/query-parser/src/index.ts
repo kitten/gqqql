@@ -328,8 +328,17 @@ function readConstValue(): ConstValue {
   return readValue(true);
 }
 
+const executableRoot = Symbol.for('gqqql.ast.executableRoot');
+const ExecutableRoot = (Kind as typeof Kind & {
+  readonly [executableRoot]: new (definitions: readonly ExecutableDefinition[]) => Document;
+})[executableRoot];
+
+function readExecutableRoot(): Document {
+  return new ExecutableRoot(readDefinitions());
+}
+
 export function parse(source: string): Document {
-  return parseOne(source, readDocument);
+  return parseOne(source, readExecutableRoot);
 }
 
 /** @internal */

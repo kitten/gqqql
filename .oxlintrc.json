@@ -69,6 +69,11 @@
             "packages/execution/src/index.ts": {
               "defaultScalars": "@ref LLP 0009#field-plans"
             },
+            "packages/execution/src/operation-recipe.ts": {
+              "programs": "@ref LLP 0009#operation-recipes",
+              "findOperationRecipe": "@ref LLP 0009#operation-recipes",
+              "rememberOperationRecipe": "@ref LLP 0009#operation-recipes"
+            },
             "packages/graphql-js/src/execution.ts": {
               "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate"
             },

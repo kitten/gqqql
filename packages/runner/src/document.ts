@@ -41,7 +41,6 @@ const parserAdmissionBounds = Symbol.for('gqqql.parser.admissionBounds');
 export const standardValidationHit: readonly ErrorRecord[] = Object.freeze([]);
 export let validateStandard: (schema: Schema, document: Document, policy: ResolvedSecurity, recipes?: boolean) => readonly ErrorRecord[];
 export let provenDocument: (document: Document, source: string, policy: ResolvedSecurity) => boolean;
-export let recipeOwner: (document: Document) => RecipeStamp;
 
 class CachedDocument implements Document {
   readonly kind: Document['kind'];
@@ -69,41 +68,11 @@ class CachedDocument implements Document {
     validateStandard = (schema, document, policy, recipes = false) => {
       if (!(#policy in document) || document.#policy !== policy) return validateAdmission(schema, document, policy);
       const stamp = document.#validatedSchema;
-      if (stamp?.deref() === schema) {
-        if (!recipes) return EMPTY;
-        const owner = stamp instanceof RecipeStamp ? stamp : (document.#validatedSchema = new RecipeStamp(schema));
-        return owner.admitsRecipe() ? standardValidationHit : EMPTY;
-      }
+      if (stamp?.deref() === schema) return recipes ? standardValidationHit : EMPTY;
       const issues = validateAdmission(schema, document, policy);
       if (!issues.length) document.#validatedSchema = new WeakRef(schema);
       return issues;
     };
-    recipeOwner = document => {
-      if (#validatedSchema in document && document.#validatedSchema instanceof RecipeStamp) return document.#validatedSchema;
-      throw new TypeError('Expected an admitted recipe stamp.');
-    };
-  }
-}
-
-export class RecipeStamp extends WeakRef<Schema> {
-  #hits = 0;
-  #recipe?: { readonly operation: Operation; readonly value: unknown };
-
-  admitsRecipe(): boolean {
-    return this.#hits >= 3 || ++this.#hits >= 3;
-  }
-
-  readRecipe<Template, Recipe>(
-    schema: Schema, operation: Operation, build: (template: Template) => Recipe | undefined, template: Template,
-  ): Recipe | undefined {
-    if (this.deref() !== schema) return;
-    const previous = this.#recipe;
-    if (previous) {
-      return previous.operation === operation ? previous.value as Recipe | undefined : undefined;
-    }
-    const value = build(template);
-    this.#recipe = Object.freeze({ operation, value });
-    return value;
   }
 }
 

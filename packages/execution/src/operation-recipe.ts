@@ -1,8 +1,9 @@
 // @ref LLP 0009#operation-recipes
-import { Kind, type Field, type SelectionSet } from '@gqqql/ast';
-import type { Object as ObjectType } from '@gqqql/schema';
+import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
+import type { Object as ObjectType, Schema } from '@gqqql/schema';
 import { EMPTY_VALUES } from '@gqqql/values';
 import type { appliesTo as acceptsTypeCondition, collectFields, FieldPlan, OperationPlan, ScopeIndex, SelectionScope } from './plan';
+import type { ValidationDocument } from '@gqqql/validation';
 
 export class RecipeScope implements SelectionScope {
   readonly groups: { readonly type: ObjectType; readonly fields: readonly FieldPlan[] }[] = [];
@@ -25,16 +26,53 @@ export const recipeKey = Symbol('operation recipe');
 interface RecipeState {
   readonly read: OperationRecipe;
   compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
-  root?: readonly FieldPlan[];
 }
 export type RecipeScopeIndex = ScopeIndex & { [recipeKey]?: RecipeState };
 
-export function applyOperationRecipe(operation: OperationPlan, read: OperationRecipe): OperationPlan {
-  const root = read(operation.root.sets);
-  if (!root) return operation;
-  (operation.scopes as RecipeScopeIndex)[recipeKey] = { read };
-  (operation as { root: SelectionScope }).root = root;
-  return operation;
+interface SharedPlan {
+  readonly schema: WeakRef<Schema>;
+  readonly operation: Operation;
+  readonly selector: string | null;
+  readonly program?: Program;
+}
+
+interface Program {
+  readonly operation: Operation;
+  readonly root: RecipeScope;
+  readonly rootType: ObjectType;
+  readonly fragments: OperationPlan['fragments'];
+  readonly read: OperationRecipe;
+}
+
+const programs = new WeakMap<ValidationDocument, 1 | 2 | SharedPlan>();
+
+export function findOperationRecipe(
+  document: ValidationDocument, schema: Schema, selector: string | null, selected?: Operation,
+): Program | null | undefined {
+  const entry = programs.get(document);
+  if (entry === 2 || (!selected && (entry === undefined || entry === 1))) return null;
+  if (entry === 1) programs.set(document, 2);
+  else if (entry && entry.schema.deref() === schema &&
+      (selected ? entry.operation === selected : entry.selector === selector)) {
+    return entry.program;
+  } else programs.set(document, 1);
+}
+
+export function rememberOperationRecipe(
+  template: OperationPlan, selector: string | null, read: OperationRecipe | undefined,
+): Program | undefined {
+  const root = read?.(template.root.sets);
+  const program = root && read && { operation: template.operation, root, rootType: template.rootType, fragments: template.fragments, read };
+  programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
+  return program;
+}
+
+export function useOperationRecipe(
+  schema: Schema, document: ValidationDocument, program: Program,
+): OperationPlan {
+  const scopes: RecipeScopeIndex = { rest: new WeakMap(), [recipeKey]: { read: program.read } };
+  return { schema, document, operation: program.operation, rootType: program.rootType, root: program.root,
+    fragments: program.fragments, scopes, hasFragmentArguments: false };
 }
 
 export function fieldRecord(
@@ -43,29 +81,6 @@ export function fieldRecord(
   node: Field, children: SelectionScope | undefined,
 ): FieldPlan {
   return { name, responseKey, definition, parentType, namedReturnType, coordinate, nullable, node, children };
-}
-
-function materializeFields(fields: readonly FieldPlan[]): readonly FieldPlan[] {
-  const local: FieldPlan[] = [];
-  for (const field of fields) {
-    const record = fieldRecord(
-      field.name, field.responseKey, field.definition, field.parentType, field.namedReturnType,
-      field.coordinate, field.nullable, field.node, field.children,
-    );
-    if (field.mergedNodes) Object.assign(record, { mergedNodes: field.mergedNodes });
-    local.push(record);
-  }
-  return local;
-}
-
-export function recipeFields(operation: OperationPlan, scope: RecipeScope, type: ObjectType): readonly FieldPlan[] | undefined {
-  const fields = scope.fields(type);
-  if (!fields) return;
-  if (scope === operation.root) {
-    const state = (operation.scopes as RecipeScopeIndex)[recipeKey]!;
-    return state.root ??= materializeFields(fields);
-  }
-  return materializeFields(fields);
 }
 
 export function recipeCompiledScope(operation: OperationPlan, scope: RecipeScope): SelectionScope['concrete'] {
@@ -85,7 +100,11 @@ class ResolverSelectionScope implements SelectionScope {
 }
 
 const detachedSetsKey = Symbol('resolver selection sets');
-type DetachedFieldPlan = FieldPlan & { readonly [detachedSetsKey]?: readonly SelectionSet[] };
+const detachedViewKey = Symbol('detached resolver view');
+type DetachedFieldPlan = FieldPlan & {
+  readonly [detachedSetsKey]?: readonly SelectionSet[];
+  readonly [detachedViewKey]?: FieldPlan;
+};
 
 export class RecipeResolverViews {
   #scopes?: WeakMap<readonly SelectionSet[], SelectionScope>;
@@ -113,10 +132,11 @@ export function recipeResolverViews(operation: OperationPlan): RecipeResolverVie
   if ((operation.scopes as RecipeScopeIndex)[recipeKey]) return new RecipeResolverViews();
 }
 
-export function resolverFieldPlan(field: FieldPlan): FieldPlan {
+export function resolverFieldPlan(field: DetachedFieldPlan): FieldPlan {
+  const detached = field[detachedViewKey];
+  if (detached) return detached;
   if (!field.children) return field;
-  const detached: DetachedFieldPlan = { ...field, children: undefined, [detachedSetsKey]: field.children.sets };
-  return detached;
+  return { ...field, children: undefined, [detachedSetsKey]: field.children.sets } as DetachedFieldPlan;
 }
 
 function lookupRecipe(index: RecipeIndex): OperationRecipe {
@@ -141,7 +161,17 @@ export function buildOperationRecipe(
   operation: OperationPlan, collect: typeof collectFields, appliesTo: typeof acceptsTypeCondition,
 ): OperationRecipe | undefined {
   if (operation.hasFragmentArguments) return;
-  let remaining = 32 * 1024;
+  let units = operation.document.definitions.length;
+  const authored = [operation.operation.selectionSet];
+  for (const fragment of operation.fragments.values()) authored.push(fragment.selectionSet);
+  while (authored.length && units < 64) {
+    const set = authored.pop()!;
+    units += set.selections.length;
+    for (const node of set.selections) {
+      if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
+    }
+  }
+  let remaining = 512 * Math.min(64, units) - 128 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
   const buckets: RecipeScope[][] = [];
   const scopes = new Map<SelectionScope, RecipeScope>();
@@ -194,10 +224,13 @@ export function buildOperationRecipe(
     if (!fixed) continue;
     const fields: FieldPlan[] = [];
     for (const { children, ...shape } of collect(operation, scope, type, EMPTY_VALUES)) {
-      remaining -= 192 + (shape.coordinate?.length ?? 0) * 2 + (shape.mergedNodes?.length ?? 0) * 8;
+      remaining -= 256 + (shape.coordinate?.length ?? 0) * 2 +
+        ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
       if (remaining < 0) return;
       if (shape.mergedNodes) Object.freeze(shape.mergedNodes);
-      fields.push(Object.freeze({ ...shape, children: children && bake(children) }));
+      const view = Object.freeze({ ...shape, children: undefined, [detachedSetsKey]: children && Object.freeze(children.sets.slice()) });
+      fields.push(Object.freeze({ ...shape, children: children && bake(children),
+        [detachedViewKey]: view }));
       const result = shape.namedReturnType;
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });
