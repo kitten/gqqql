@@ -5,7 +5,7 @@ import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute } from './index';
+import { execute, lazy, operationDeadline } from './index';
 import { findOperationRecipe } from './operation-recipe';
 
 const schema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }'));
@@ -123,4 +123,186 @@ test('never retains previous rich, plain or batch bindings for fixed scopes', as
     schema, document, root, batchResolvers: { 'Row.one': (_field, parents) => parents.map(() => 3) },
   })).toEqual({ data: { row: { a: 3, row: { b: 3 } } } });
   expect(await execute({ schema, document, root })).toEqual({ data: { row: { a: 1, row: { b: 2 } } } });
+});
+
+test('keeps sibling dispatch ahead of descendant work when a reused plan encounters a promise', async () => {
+  const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { a: Row b: Row n: Int }'));
+  const document = parse('{ row { a { n } b { n } } }');
+  const calls: string[] = [];
+  let resolveLater!: (value: { n: number }) => void;
+  const later = new Promise<{ n: number }>(resolve => { resolveLater = resolve; });
+  let suspend = false;
+  const request = {
+    schema: localSchema, document, root: { row: {} },
+    plainResolvers: {
+      'Row.a': () => { calls.push('a'); return { n: 1 }; },
+      'Row.b': () => { calls.push('b'); return suspend ? later : { n: 2 }; },
+      'Row.n': (parent: unknown) => { const value = (parent as { n: number }).n; calls.push('n' + value); return value; },
+    },
+  };
+  const expected = { data: { row: { a: { n: 1 }, b: { n: 2 } } } };
+  expect(await execute(request)).toEqual(expected);
+  expect(await execute(request)).toEqual(expected);
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  expect(calls).toEqual(['a', 'b', 'n1', 'n2', 'a', 'b', 'n1', 'n2']);
+  calls.length = 0;
+  suspend = true;
+  const pending = execute(request);
+  expect(calls).toEqual(['a', 'b', 'n1']);
+  resolveLater({ n: 2 });
+  expect(await pending).toEqual(expected);
+  expect(calls).toEqual(['a', 'b', 'n1', 'n2']);
+});
+
+test('does not dispatch a queued child invalidated by a later non-null sibling', async () => {
+  const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { child: Row gate: Int! n: Int }'));
+  const document = parse('{ row { child { n } gate } }');
+  const n = vi.fn(() => 3);
+  let invalid = false;
+  const request = {
+    schema: localSchema, document, root: { row: {} },
+    plainResolvers: {
+      'Row.child': () => ({}), 'Row.gate': () => invalid ? null : 1, 'Row.n': n,
+    },
+  };
+  for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual({ data: { row: { child: { n: 3 }, gate: 1 } } });
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+  n.mockClear();
+  invalid = true;
+  const result = await execute(request);
+  expect(result).toMatchObject({ data: { row: null }, errors: [{ path: ['row', 'gate'] }] });
+  expect(n).not.toHaveBeenCalled();
+});
+
+test('keeps abstract resolution ahead of queued descendant work under a reused plan', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { row: Row }
+    interface Member { key: Int }
+    type Row implements Member { child: Row member: Member key: Int }
+  `));
+  const document = parse('{ row { child { key } member { key } } }');
+  const calls: string[] = [];
+  const request = {
+    schema: localSchema, document, root: { row: {} },
+    plainResolvers: {
+      'Row.child': () => { calls.push('child'); return { key: 1 }; },
+      'Row.member': () => { calls.push('member'); return { key: 2 }; },
+      'Row.key': (source: unknown) => { const key = (source as {key: number}).key; calls.push('key' + key); return key; },
+    },
+    abstractResolvers: { Member: () => { calls.push('type'); return 'Row'; } },
+  };
+  for (let i = 0; i < 4; i++) {
+    calls.length = 0;
+    expect(await execute(request)).toEqual({ data: { row: { child: { key: 1 }, member: { key: 2 } } } });
+    expect(calls).toEqual(['child', 'member', 'type', 'key1', 'key2']);
+  }
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+});
+
+
+test('keeps completed fields when a deadline expires inside a prepared group', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { first: Int second: Int }'));
+    const document = parse('{ row { first second } }');
+    let expire = false;
+    const request = {
+      schema: localSchema, document, root: { row: {} }, [operationDeadline]: 10,
+      plainResolvers: {
+        'Row.first': () => 1,
+        'Row.second': () => { if (expire) clock.mockReturnValue(10); return 2; },
+      },
+    };
+    for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual({ data: { row: { first: 1, second: 2 } } });
+    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+    expire = true;
+    expect(await execute(request)).toMatchObject({
+      data: { row: { first: 1, second: null } },
+      errors: [{ path: ['row', 'second'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+
+test('drains lazy values before the prepared child groups and preserves group order', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { row: Row }
+    type Row { left: Item right: Item later: Item }
+    type Item { key: Int }
+  `));
+  const document = parse('{ row { left { key } right { key } later { key } } }');
+  const calls: string[] = [];
+  const request = {
+    schema: localSchema, document, root: { row: {} },
+    plainResolvers: {
+      'Row.left': () => { calls.push('left'); return { key: 1 }; },
+      'Row.right': () => { calls.push('right'); return { key: 2 }; },
+      'Row.later': () => {
+        calls.push('later');
+        return lazy(() => { calls.push('load'); return [{ key: 3 }]; }, 3);
+      },
+      'Item.key': (source: unknown) => {
+        const { key } = source as { key: number };
+        calls.push('key' + key);
+        return key;
+      },
+    },
+  };
+  for (let i = 0; i < 4; i++) {
+    calls.length = 0;
+    expect(await execute(request)).toEqual({ data: { row: { left: { key: 1 }, right: { key: 2 }, later: { key: 3 } } } });
+    expect(calls).toEqual(['left', 'right', 'later', 'load', 'key1', 'key2', 'key3']);
+  }
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+});
+
+test('keeps a ready multi-parent group intact when a competing group needs the queue', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { row: Row }
+    type Row { left: [Item!]! right: [Item!]! }
+    type Item { key: Int }
+  `));
+  const document = parse('{ row { left { key } right { key } } }');
+  const groups: number[][] = [];
+  const request = {
+    schema: localSchema, document,
+    root: { row: { left: [{ key: 1 }, { key: 2 }], right: [{ key: 3 }, { key: 4 }] } },
+    batchResolvers: {
+      'Item.key': (_field: unknown, parents: readonly unknown[]) => {
+        const keys = parents.map(parent => (parent as { key: number }).key);
+        groups.push(keys);
+        return keys;
+      },
+    },
+  };
+  for (let i = 0; i < 4; i++) {
+    groups.length = 0;
+    expect(await execute(request)).toEqual({
+      data: { row: { left: [{ key: 1 }, { key: 2 }], right: [{ key: 3 }, { key: 4 }] } },
+    });
+    expect(groups).toEqual([[1, 2], [3, 4]]);
+  }
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+});
+
+test('selects the cursor for one fixed concrete root group even beside scalar fields', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    interface Member { key: Int }
+    type Item implements Member { key: Int }
+    type Query { label: String left: Item right: Item abstract: Member }
+  `));
+  const root = { label: 'ready', left: { key: 1 }, right: { key: 2 }, abstract: { __typename: 'Item', key: 3 } };
+  for (const [source, cursor] of [
+    ['{ label left { key } }', true],
+    ['{ left { key } right { key } }', false],
+    ['{ left { key } abstract { key } }', false],
+  ] as const) {
+    const document = parse(source);
+    const request = { schema: localSchema, document, root };
+    const expected = await execute(request);
+    for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual(expected);
+    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ cursor });
+  }
 });
