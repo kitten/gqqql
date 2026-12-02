@@ -69,7 +69,8 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
-async function readFetchBody(request: Request, maxBytes: number): Promise<ArrayBuffer> {
+async function readFetchBody(request: Request, maxBytes: number, discard = false): Promise<ArrayBuffer> {
+  if (discard && maxBytes === Infinity) return new ArrayBuffer(0);
   if (maxBytes === Infinity) return request.arrayBuffer();
   const reader = request.body?.getReader();
   if (!reader) return new ArrayBuffer(0);
@@ -83,11 +84,12 @@ async function readFetchBody(request: Request, maxBytes: number): Promise<ArrayB
         void reader.cancel().catch(() => {});
         throw new PayloadTooLarge();
       }
-      chunks.push(step.value);
+      if (!discard) chunks.push(step.value);
     }
   } finally {
     reader.releaseLock();
   }
+  if (discard) return new ArrayBuffer(0);
   if (chunks.length === 1) {
     const chunk = chunks[0];
     if (chunk.buffer instanceof ArrayBuffer && chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength) return chunk.buffer;
@@ -99,6 +101,12 @@ async function readFetchBody(request: Request, maxBytes: number): Promise<ArrayB
     offset += chunk.byteLength;
   }
   return body.buffer;
+}
+
+export function checkRequestBody(request: RunnerRequest | Request, maxBytes: number): void | Promise<unknown> {
+  if ('readBody' in request) return request.checkBody(maxBytes);
+  if (Number(request.headers.get('Content-Length')) > maxBytes) throw new PayloadTooLarge();
+  if (request.body !== null) return readFetchBody(request, maxBytes, true);
 }
 
 export async function readParameters(request: RunnerRequest | Request, trusted = false, maxBodyBytes = Infinity): Promise<RequestParameters> {
@@ -121,6 +129,7 @@ export async function readParameters(request: RunnerRequest | Request, trusted =
   const encoding = request.headers.get('Content-Encoding');
   if (!acceptsJSON(request.headers.get('Content-Type') ?? '') ||
       (encoding !== null && encoding.toLowerCase() !== 'identity')) {
+    await checkRequestBody(request, maxBodyBytes);
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
   }
   let value: unknown;

@@ -12,7 +12,7 @@ import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, pr
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
 import { maskResult } from './masking';
-import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
+import { assertParameters, checkRequestBody, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
   encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
   type GraphQLMediaType, type MediaOffer,
@@ -84,6 +84,18 @@ const fetchReply: Reply<Response> = (status, type, body, signal, allowed) =>
 
 function plain<Output>(reply: Reply<Output>, status: number, message: string, signal: AbortSignal, allowed?: string): Output {
   return reply(status, 'text/plain; charset=utf-8', message, signal, allowed);
+}
+
+async function rejectPost<Output>(
+  request: RunnerRequest | Request, reply: Reply<Output>, maxBytes: number, status: number, message: string,
+): Promise<Output> {
+  try {
+    await checkRequestBody(request, maxBytes);
+  } catch (cause) {
+    if (isPayloadTooLarge(cause)) return plain(reply, 413, 'The request body is too large.', request.signal);
+    return plain(reply, 400, 'Unable to read the request body.', request.signal);
+  }
+  return plain(reply, status, message, request.signal);
 }
 
 function errorResult(message: string): GraphQLResult {
@@ -335,9 +347,19 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     request: RunnerRequest | Request, reply: Reply<Output>, fetchRequest?: () => Promise<Request>,
   ): Promise<Output> {
     const { method, signal } = request;
+    if (method !== 'POST' && !('readBody' in request)) {
+      try {
+        const checked = checkRequestBody(request, security.http.maxBodyBytes);
+        if (checked) await checked;
+      } catch (cause) {
+        if (isPayloadTooLarge(cause)) return plain(reply, 413, 'The request body is too large.', signal);
+        return plain(reply, 400, 'Unable to read the request body.', signal);
+      }
+    }
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(reply, 405, 'Method not allowed.', signal, allow);
     if (security.http.maxRequestTargetBytes !== Infinity && requestTargetBytes(request) > security.http.maxRequestTargetBytes) {
-      return plain(reply, 414, 'The request target is too large.', signal);
+      const message = 'The request target is too large.';
+      return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message) : plain(reply, 414, message, signal);
     }
     if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
       return plain(reply, 400, 'The GraphQL preflight header is required.', signal);
@@ -345,7 +367,10 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     const accept = request.headers.get('Accept') ?? undefined;
     const choice = accept === legacy ? legacy
       : accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
-    if (!choice) return plain(reply, 406, 'No acceptable GraphQL response media type.', signal);
+    if (!choice) {
+      const message = 'No acceptable GraphQL response media type.';
+      return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message) : plain(reply, 406, message, signal);
+    }
     let selected: Representation = choice;
     const json = selected === legacy || selected === modern ? selected : mediaType(accept);
 
@@ -532,7 +557,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (request.method !== 'HEAD') return response;
     await response.body?.cancel();
     return new Response(null, { status: response.status, headers: response.headers });
-  }, handle);
+  }, handle, security.http.maxBodyBytes);
   return Object.assign(handler, {
     runOperation: formatResult
       ? async (parsedBody: unknown, host: OperationContext<Context>) => {

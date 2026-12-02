@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
+import { isPayloadTooLarge, PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
 
 const empty = new Uint8Array(0);
 
@@ -95,6 +95,20 @@ async function readBodyIterator(incoming: IncomingMessage, maxBytes: number, fra
     else (chunks ??= [first]).push(chunk);
   }
   return chunks ? Buffer.concat(chunks, framed ? undefined : bytes) : first ?? empty;
+}
+
+async function countUnreadBody(incoming: IncomingMessage, maxBytes: number): Promise<void> {
+  let bytes = 0;
+  for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {
+    if ((bytes += chunk.byteLength) > maxBytes) throw new PayloadTooLarge();
+  }
+}
+
+function checkNodeBody(incoming: IncomingMessage, length: number, framedBody: boolean, maxBytes: number): void | Promise<void> {
+  if (length > maxBytes) throw new PayloadTooLarge();
+  if (maxBytes !== Infinity && framedBody && !hasFixedBodyFrame(incoming, length)) {
+    return countUnreadBody(incoming, maxBytes);
+  }
 }
 
 function requestTarget(incoming: IncomingMessage, target: string, originForm: boolean): string {
@@ -259,15 +273,19 @@ export function createNodeHandler(
       const target = requestTarget(incoming, rawTarget, originForm);
       const headers = incoming.headers;
       const bodyBytes = Number(headers['content-length']);
-      const hasBody = method !== 'GET' && method !== 'HEAD' &&
-        (bodyBytes > 0 || Boolean(headers['transfer-encoding']));
+      const framedBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
+      const hasBody = method !== 'GET' && method !== 'HEAD' && framedBody;
       let response: NodeReply;
       if (direct) {
+        if (method !== 'POST') {
+          const checked = checkNodeBody(incoming, bodyBytes, framedBody, direct.maxBodyBytes);
+          if (checked) await checked;
+        }
         const url = originForm ? target : new URL(target);
         if (typeof url !== 'string' && (url.username || url.password)) throw new TypeError('Credentials in request URL.');
         method = nativeMethod(method, hasBody);
         errorStatus = 500;
-        response = await direct({
+        response = await direct.run({
           method, url, signal, bodyBytes,
           targetBytes: Buffer.byteLength(rawTarget),
           headers: {
@@ -277,9 +295,10 @@ export function createNodeHandler(
               return value === undefined ? null : normalizeHeader(value);
             },
           },
-          readBody: maxBytes => hasBody
+          readBody: maxBytes => framedBody
             ? readBody(incoming, maxBytes, maxBytes === Infinity || bodyBytes <= maxBytes && hasFixedBodyFrame(incoming, bodyBytes))
             : Promise.resolve(empty),
+          checkBody: maxBytes => checkNodeBody(incoming, bodyBytes, framedBody, maxBytes),
         }, nodeReply, async () => {
           const consumed = hasBody && method === 'POST';
           const request = fetchRequest(incoming, url, method, signal, hasBody, consumed);
@@ -311,10 +330,14 @@ export function createNodeHandler(
         body = null;
         await writeStream(outgoing, stream, signal);
       }
-    } catch {
+    } catch (cause) {
       if (!outgoing.destroyed) {
         if (outgoing.headersSent) outgoing.destroy();
-        else {
+        else if (isPayloadTooLarge(cause)) {
+          const response = nodeReply(413, 'text/plain; charset=utf-8', 'The request body is too large.', signal);
+          outgoing.writeHead(response.status, response.fields);
+          outgoing.end(method === 'HEAD' ? undefined : response.body as string);
+        } else {
           outgoing.statusMessage = '';
           outgoing.writeHead(errorStatus).end();
         }

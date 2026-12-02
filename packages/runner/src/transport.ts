@@ -7,6 +7,7 @@ export interface RunnerRequest {
   readonly targetBytes?: number;
   readonly bodyBytes?: number;
   readBody(maxBytes: number): Promise<AllowSharedBufferSource>;
+  checkBody(maxBytes: number): void | Promise<void>;
 }
 
 const bodyLimitTag = Symbol.for('@gqqql/runner/bodyLimit');
@@ -33,16 +34,16 @@ type Run = <Output>(request: RunnerRequest, reply: Reply<Output>, fetchRequest: 
 
 const transport = Symbol.for('@gqqql/runner/transport');
 
-export function attachTransport<Handler extends FetchHandler>(handler: Handler, run: Run): Handler {
-  Object.defineProperty(handler, transport, { value: { handler, run } });
+export function attachTransport<Handler extends FetchHandler>(handler: Handler, run: Run, maxBodyBytes: number): Handler {
+  Object.defineProperty(handler, transport, { value: { handler, run, maxBodyBytes } });
   return handler;
 }
 
-export function transportFor(handler: FetchHandler): Run | undefined {
+export function transportFor(handler: FetchHandler): { readonly run: Run; readonly maxBodyBytes: number } | undefined {
   // NOTE(@kitten): The Node and Fetch builds share this symbol.
   try {
     const entry = Object.getOwnPropertyDescriptor(handler, transport)?.value;
-    if (entry?.handler === handler) return entry.run;
+    if (entry?.handler === handler) return entry;
   } catch {
   }
 }
