@@ -196,7 +196,7 @@ export class IncrementalDelivery<Context> {
         return {
           complete: true,
           invalidate: boundary,
-          errors: [formatError({ message: message(cause), coordinate: field.coordinate, path })],
+          errors: [formatError({ message: message(cause), coordinate: field.coordinate, path, cause })],
         };
       }
       if (item.done || this.closed) return { complete: true };

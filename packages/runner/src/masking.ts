@@ -1,0 +1,58 @@
+// @ref LLP 0018#execution-and-delivery
+import {
+  formatError, hasResponseErrorCause, isSafeError, responseErrorCause, type ResponseError,
+} from '@gqqql/errors';
+import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
+
+export { markSafeError } from '@gqqql/errors';
+
+export function maskResult<Result extends GraphQLResult>(
+  result: Result, phase?: string, original?: GraphQLResult,
+): Result {
+  const errors = result.errors;
+  if (!errors?.length) return result;
+  let replaced: ResponseError[] | undefined;
+  for (let index = 0; index < errors.length; index++) {
+    const error = errors[index];
+    const cause = responseErrorCause(error);
+    const safe = isSafeError(error) ? error : isSafeError(cause) ? cause : undefined;
+    const newError = original !== undefined && original !== result && !original.errors?.includes(error);
+    if (safe) {
+      (replaced ??= errors.slice())[index] = formatError({
+        message: safe.message, path: error.path, locations: error.locations, extensions: safe.extensions,
+        ...(hasResponseErrorCause(error) && { cause }),
+      });
+    } else if (newError || hasResponseErrorCause(error)) {
+      (replaced ??= errors.slice())[index] = formatError({
+        message: phase === 'validation' || phase === 'input' ? 'Invalid GraphQL input.' : 'Internal server error.',
+        path: error.path,
+        locations: error.locations,
+        extensions: { code: 'INTERNAL_SERVER_ERROR' },
+        cause: hasResponseErrorCause(error) ? cause : error,
+      });
+    }
+  }
+  return replaced ? { ...result, errors: replaced } : result;
+}
+
+function maskEntries<Entry extends { readonly errors?: readonly ResponseError[] }>(
+  entries: readonly Entry[] | undefined,
+): readonly Entry[] | undefined {
+  let masked: Entry[] | undefined;
+  if (entries) for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index];
+    if (!entry.errors?.length) continue;
+    const errors = maskResult({ errors: entry.errors }).errors;
+    if (errors !== entry.errors) (masked ??= entries.slice())[index] = { ...entry, errors };
+  }
+  return masked ?? entries;
+}
+
+export function maskDelivery(payload: GraphQLResult | IncrementalPayload): GraphQLResult | IncrementalPayload {
+  if (!('hasNext' in payload) || payload.errors) return maskResult(payload);
+  if (!payload.incremental && !payload.completed) return payload;
+  const incremental = maskEntries(payload.incremental);
+  const completed = maskEntries(payload.completed);
+  return incremental === payload.incremental && completed === payload.completed
+    ? payload : { ...payload, incremental, completed };
+}

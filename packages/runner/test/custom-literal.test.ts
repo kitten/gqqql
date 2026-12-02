@@ -36,7 +36,7 @@ for (const [label, query, location] of invalid) {
     expect(await execute({ schema, document, validate: true, scalars, resolvers })).toEqual({ errors: [{ message }] });
     const runner = createRunner({ schema, scalars, resolvers });
     expect(await runner.runOperation({ query }, { context: undefined })).toMatchObject({
-      phase: 'validation', result: { errors: [{ message, locations: [location] }] },
+      phase: 'validation', result: { errors: [{ message: 'Invalid GraphQL input.', locations: [location] }] },
     });
     expect(resolve).not.toHaveBeenCalled();
   });

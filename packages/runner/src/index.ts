@@ -1,24 +1,31 @@
 // @ref LLP 0016#shape
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
-import { execute, executeIncrementally, getOperation, isRequestProblem, plan, subscribe } from '@gqqql/execution';
+import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, isRequestProblem, operationDeadline, plan, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
-import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
-import { validate, type ValidationRule } from '@gqqql/validation';
-import { cacheableDocument, checkScalarDocument, createParseFIFO, recipeOwner, standardValidationHit, validateStandard, type RecipeStamp } from './document';
+import type { ValidationRule } from '@gqqql/validation';
+import { validateAdditional, validateAdmission } from './admission';
+import { operationCost, subscriptionEventDeadline, timedDelivery } from './deadline';
+import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, recipeOwner, standardValidationHit, validateStandard, type RecipeStamp } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
+import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
+import { maskResult } from './masking';
 import { assertParameters, HTTPRequestError, readParameters, type RequestParameters } from './request';
 import {
-  encodeEventStream, encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
+  encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
   type GraphQLMediaType, type MediaOffer,
 } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
+import { resolveSecurity, type RunnerSecurityPolicy } from './security';
 import { registerTrustedDocuments } from './trusted-documents';
-import { attachTransport, type Reply, type RunnerRequest } from './transport';
+import { attachTransport, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
+export type { RunnerSecurityPolicy } from './security';
+export { markSafeError } from './masking';
 
 type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution';
 
@@ -41,6 +48,7 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
   readonly validationRules?: readonly ValidationRule[];
   readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context>) => GraphQLResult;
+  readonly security?: RunnerSecurityPolicy;
 }
 
 const modern = 'application/graphql-response+json';
@@ -82,9 +90,22 @@ function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
 }
 
+function requestTargetBytes(request: RunnerRequest | Request): number {
+  if ('targetBytes' in request && request.targetBytes !== undefined) return request.targetBytes;
+  const href = typeof request.url === 'string' ? request.url : request.url.href;
+  const start = href.startsWith('https://') ? href.indexOf('/', 8) :
+    href.startsWith('http://') ? href.indexOf('/', 7) : -1;
+  if (start < 0) {
+    const url = new URL(href);
+    return new TextEncoder().encode(url.pathname + url.search).byteLength;
+  }
+  const fragment = href.indexOf('#', start);
+  return (fragment < 0 ? href.length : fragment) - start;
+}
+
 const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
-const executeWithRecipe = (execute as typeof execute & {
-  [recipeExecutor]<Context>(request: ExecutionRequest<Context>, owner: RecipeStamp): ReturnType<typeof execute>;
+const executeValidated = (execute as typeof execute & {
+  [recipeExecutor]<Context>(request: ExecutionRequest<Context>, owner: RecipeStamp | undefined, operation: Operation): ReturnType<typeof execute>;
 })[recipeExecutor];
 
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
@@ -97,15 +118,28 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   const schema = withoutIncrementalDirectives(active);
   const errors = validateSchema(schema);
   if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
+  const security = resolveSecurity(schema, options.security, options.trustedDocuments !== undefined);
 
   const extraRules = validationRules?.length ? { rules: [...validationRules] } : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
-    registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars);
+    registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
+      security.introspection.mode === 'deny');
   const configuredParseCache = options.parseCache;
-  const allowRecipe = configuredParseCache === undefined && !incremental && !trusted && !extraRules && !options.scalars;
+  const useValidatedSelection = !trusted && !extraRules && !options.scalars;
+  const allowRecipe = configuredParseCache === undefined && !incremental && useValidatedSelection;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
+  const deadlines = security.deadlines;
+  const { queryMs, mutationMs } = deadlines;
+  const decodedSchema = incremental ? active : schema;
+  const enforceInputPolicies = active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
+
+  function deadlineAt(operation: Operation): number | undefined {
+    const milliseconds = operation.operation === 'query' ? queryMs :
+      operation.operation === 'mutation' ? mutationMs : Infinity;
+    if (milliseconds !== Infinity) return performance.now() + milliseconds;
+  }
 
   function measured<T>(phase: RunnerPhase, call: () => T): T {
     if (!onPhase) return call();
@@ -118,55 +152,67 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function cacheDocument(source: string, key: string, cache: Map<string, Document>): Document {
-    const document = cacheableDocument(parseQuery(source));
+    const document = cacheableDocument(parseOpenSource(source), source, security);
     cache.set(key, document);
     return document;
   }
 
-  const parseDocument = configuredParseCache === undefined ? createParseFIFO(parseQuery)
-    : configuredParseCache === false ? parseQuery
+  const parseOpenSource = openParser(security, profile?.fragmentArguments === true);
+  const parseDocument = configuredParseCache === undefined
+    ? createParseFIFO(trusted ? parseQuery : parseOpenSource, security)
+    : configuredParseCache === false ? (trusted ? parseQuery : parseOpenSource)
     : (source: string) => {
+      if (source.length > security.limits.maxSourceCodeUnits) throw new ParserLimitError('maxSourceCodeUnits', source, 0);
       const key = parseCachePrefix + source;
-      return configuredParseCache.get(key) ?? cacheDocument(source, key, configuredParseCache);
+      const candidate = configuredParseCache.get(key);
+      return candidate && provenDocument(candidate, source, security)
+        ? candidate : cacheDocument(source, key, configuredParseCache);
     };
 
   const readDocument = onPhase ? (source: string) => measured('parse', () => parseDocument(source)) : parseDocument;
 
   const validateDocument = extraRules
     ? (activeSchema: Schema, document: Document) => {
-      const issues = validate(activeSchema, document);
+      const issues = validateAdmission(activeSchema, document, security);
       if (issues.length) return issues;
-      return validate(activeSchema, document, extraRules);
+      return validateAdditional(activeSchema, document, security, extraRules);
     }
-    : validateStandard;
+    : (schema: Schema, document: Document, recipes: boolean) => validateStandard(schema, document, security, recipes);
   const checkDocument = onPhase
     ? (schema: Schema, document: Document, recipes: boolean) => measured('validate', () => validateDocument(schema, document, recipes))
     : validateDocument;
 
   function checkWithScalars(activeSchema: Schema, document: Document, source: string) {
     return measured('validate', () => {
-      const result = checkScalarDocument(activeSchema, document, source, options.scalars!);
-      if (!result.issues.length && extraRules) result.issues = validate(activeSchema, document, extraRules);
+      const result = checkScalarDocument(activeSchema, document, source, options.scalars!, security);
+      if (!result.issues.length && extraRules) result.issues = validateAdditional(activeSchema, document, security, extraRules);
       return result;
     });
   }
 
   async function formatHTTP<Output>(
-    request: RunnerRequest, fetchRequest: (() => Promise<Request>) | undefined, reply: Reply<Output>,
+    request: RunnerRequest | Request, fetchRequest: (() => Promise<Request>) | undefined, reply: Reply<Output>,
     outcome: OperationResult, send: (result: GraphQLResult) => Output,
   ): Promise<Output> {
     const { signal } = request;
     try {
       const value = context && await context(fetchRequest ? await fetchRequest() : request as Request);
-      return send(formatResult!(outcome, { context: value as Context, signal }));
+      return send(formatOutcome(outcome, { context: value as Context, signal }));
     } catch {
       return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
     }
   }
 
+  function formatOutcome(outcome: OperationResult, host: OperationContext<Context>): GraphQLResult {
+    const errors = security.maskErrors ? outcome.result.errors?.slice() : undefined;
+    const formatted = formatResult!(outcome, host);
+    return formatted.errors?.length && security.maskErrors
+      ? maskResult(formatted, outcome.phase, { errors: errors ?? [] }) : formatted;
+  }
+
   function executionFormatter(operation: Operation, value: Context | undefined, signal: AbortSignal): ResultFormatter {
     const host = { context: value as Context, signal };
-    return result => formatResult!({ phase: 'execution', operation, result }, host);
+    return result => formatOutcome({ phase: 'execution', operation, result }, host);
   }
 
   function registeredDocument(id: string): Document {
@@ -179,9 +225,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   function executionRequest(
     schema: Schema, document: Document, parameters: RequestParameters, context: Context | undefined, signal?: AbortSignal,
-    scalars = options.scalars,
-  ): ExecutionRequest<Context> {
-    return {
+    scalars = options.scalars, deadline?: number | ExecutionDeadline, useIncremental = false,
+  ): ExecutionRequest<Context> & { [operationDeadline]?: number | ExecutionDeadline } {
+    const request: ExecutionRequest<Context> & { [operationDeadline]?: number | ExecutionDeadline; [operationCost]?: number } = {
       schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
       root: options.root,
       resolvers: options.resolvers,
@@ -192,9 +238,12 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
       scalars,
-      signal,
+      signal: useIncremental && typeof deadline === 'object' ? deadline.signal : signal,
+      [operationDeadline]: useIncremental ? undefined : deadline,
       validate: false,
     };
+    if (enforceInputPolicies) request[operationCost] = security.limits.maxOperationCost;
+    return request;
   }
 
   const executeDecoded = incremental
@@ -203,6 +252,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   async function runOperation(parsedBody: unknown, host: OperationContext<Context>): Promise<OperationResult> {
     let phase: OperationPhase = 'request';
     let operation: Operation | undefined;
+    let deadline: ExecutionDeadline | undefined;
     try {
       const parameters = assertParameters(parsedBody, trusted !== undefined);
       let document: Document;
@@ -218,34 +268,67 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (operation.operation === 'subscription') {
         return { phase, operation, result: errorResult('Subscriptions require a streaming transport.') };
       }
-      const activeSchema = incremental ? active : schema;
       phase = 'validation';
-      const checked = !trusted && options.scalars?.size ? checkWithScalars(activeSchema, document, parameters.documentKey) : undefined;
-      const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document, allowRecipe);
-      if (issues?.length) return { phase, operation, result: { errors: issues.map(formatError) } };
+      const checked = !trusted && options.scalars?.size ? checkWithScalars(decodedSchema, document, parameters.documentKey) : undefined;
+      const issues = trusted ? undefined : checked?.issues ?? checkDocument(decodedSchema, document, allowRecipe);
+      if (issues?.length) {
+        const result = { errors: issues.map(formatError) };
+        return { phase, operation, result: security.maskErrors && !formatResult ? maskResult(result, phase) : result };
+      }
       phase = 'input';
-      if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
-      const execution = executionRequest(activeSchema, document, parameters, host.context, host.signal, checked?.scalars);
+      const duration = operation.operation === 'query' ? queryMs : mutationMs;
+      const clock = duration === Infinity ? undefined : performance;
+      const expires = clock && clock.now() + duration;
+      if (incremental && expires !== undefined) deadline = new ExecutionDeadline(host.signal, expires);
+      if (onPhase) measured('plan', () => plan(decodedSchema, document, parameters.operationName));
+      const execution = executionRequest(decodedSchema, document, parameters, host.context, host.signal, checked?.scalars,
+        deadline ?? expires, incremental);
       const executeStart = onPhase ? performance.now() : 0;
-      const result = await (issues === standardValidationHit
-        ? executeWithRecipe(execution, recipeOwner(document)) : executeDecoded(execution));
+      phase = 'execution';
+      const work = !incremental && useValidatedSelection
+        ? executeValidated(execution, issues === standardValidationHit ? recipeOwner(document) : undefined, operation)
+        : executeDecoded(execution);
+      let result: GraphQLResult;
+      if ('then' in work) {
+        const activeDeadline = execution[operationDeadline];
+        if (expires !== undefined) deadline ??=
+          typeof activeDeadline === 'object' ? activeDeadline : new ExecutionDeadline(host.signal, expires);
+        result = await (deadline ? deadline.wait(work) : work);
+      } else {
+        if (expires !== undefined && clock!.now() >= expires) throw deadlineExceeded;
+        result = work;
+      }
       onPhase?.('execute', performance.now() - executeStart);
-      return { phase: resultPhase(result), operation, result };
+      if (!result.errors?.length) return { phase, operation, result };
+      phase = resultPhase(result);
+      return { phase, operation, result: security.maskErrors && !formatResult ? maskResult(result, phase) : result };
     } catch (cause) {
+      if (cause === deadlineExceeded) {
+        return { phase, operation, result: phase === 'execution'
+          ? { data: null, errors: [deadlineError] } : { errors: [deadlineError] } };
+      }
       if ((phase === 'request' && cause instanceof HTTPRequestError) ||
-          (phase === 'parse' && isSyntaxError(cause)) ||
+          (phase === 'parse' && (isSyntaxError(cause) || cause instanceof ParserLimitError)) ||
           ((phase === 'operation' || phase === 'input') && isRequestProblem(cause))) {
         return { phase, operation, result: { errors: [formatError(cause)] } };
       }
       throw cause;
+    } finally {
+      deadline?.stop();
     }
   }
 
   async function handle<Output>(
-    request: RunnerRequest, reply: Reply<Output>, fetchRequest?: () => Promise<Request>,
+    request: RunnerRequest | Request, reply: Reply<Output>, fetchRequest?: () => Promise<Request>,
   ): Promise<Output> {
     const { method, signal } = request;
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(reply, 405, 'Method not allowed.', signal, allow);
+    if (security.http.maxRequestTargetBytes !== Infinity && requestTargetBytes(request) > security.http.maxRequestTargetBytes) {
+      return plain(reply, 414, 'The request target is too large.', signal);
+    }
+    if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
+      return plain(reply, 400, 'The GraphQL preflight header is required.', signal);
+    }
     const accept = request.headers.get('Accept') ?? undefined;
     const choice = accept === legacy ? legacy
       : accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
@@ -253,7 +336,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     let selected: Representation = choice;
     const json = selected === legacy || selected === modern ? selected : mediaType(accept);
 
-    function single(result: GraphQLResult, status = httpStatus(result), allowed?: string): Output {
+    function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
+      const result = raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
       return measured('serialise', () => {
         const media = json ?? selected;
         if (media === sse && (status < 300 || status === 400 || status === 422)) {
@@ -272,9 +356,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
     let operation: Operation | undefined;
     let phase: OperationPhase = 'request';
+    let deadline: ExecutionDeadline | undefined;
+    let streamOwnsDeadline = false;
 
     try {
-      const parameters = await readParameters(request, trusted !== undefined);
+      const parameters = await readParameters(request, trusted !== undefined, security.http.maxBodyBytes);
       let document: Document;
       if (trusted) {
         if (trusted.ready) await trusted.ready;
@@ -304,7 +390,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const checked = !trusted && options.scalars?.size ? checkWithScalars(activeSchema, document, parameters.documentKey) : undefined;
       const issues = trusted ? undefined : checked?.issues ?? checkDocument(activeSchema, document, allowRecipe);
       const events = (source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) => measured('serialise', () =>
-        reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format), signal));
+        reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, security.maskErrors && !formatResult), signal));
       if (issues?.length) {
         const result = { errors: issues.map(formatError) };
         if (formatResult) {
@@ -315,38 +401,55 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
 
       phase = 'input';
+      const expires = deadlineAt(operation);
+      if (expires !== undefined && (context || useIncremental)) deadline = new ExecutionDeadline(signal, expires);
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
-      const value = context && await context(fetchRequest ? await fetchRequest() : request as Request);
-      const execution = executionRequest(activeSchema, document, parameters, value, signal, checked?.scalars);
+      const produceContext = async () => context!(fetchRequest ? await fetchRequest() : request as Request);
+      const value = context && await (deadline ? deadline.wait(produceContext()) : produceContext());
+      const execution = executionRequest(activeSchema, document, parameters, value, signal, checked?.scalars, deadline ?? expires, useIncremental);
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {
-        const result = await subscribe(execution);
+        const result = await subscribe({ ...execution, [subscriptionEventDeadline]: deadlines.subscriptionEventMs } as ExecutionRequest<Context>);
         onPhase?.('execute', performance.now() - executeStart);
         if (!formatResult) return events('next' in result ? result : prepend(result));
         if ('next' in result) return events(result, executionFormatter(operation, value, signal));
-        return events(prepend(formatResult({ phase: resultPhase(result), operation, result }, { context: value as Context, signal })));
+        return events(prepend(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal })));
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;
-      const result = useIncremental ? await executeIncrementally(execution, { inline: !stream })
-        : await (issues === standardValidationHit
-          ? executeWithRecipe(execution, recipeOwner(document)) : execute(execution));
+      const work = useIncremental ? executeIncrementally(execution, { inline: !stream })
+        : useValidatedSelection
+          ? executeValidated(execution, issues === standardValidationHit ? recipeOwner(document) : undefined, operation)
+          : execute(execution);
+      let result: GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
+      if ('then' in work) {
+        const activeDeadline = execution[operationDeadline];
+        if (expires !== undefined) deadline ??=
+          typeof activeDeadline === 'object' ? activeDeadline : new ExecutionDeadline(signal, expires);
+        result = await (deadline ? deadline.wait(work) : work);
+      } else if (deadline) {
+        result = await deadline.wait(work);
+      } else {
+        if (expires !== undefined && performance.now() >= expires) throw deadlineExceeded;
+        result = work;
+      }
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
-        if (formatResult) return single(formatResult({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));
+        if (formatResult) return single(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));
         if (!onPhase && selected === modern && Object.hasOwn(result, 'data') && !result.errors?.length) {
           return reply(200, modernContentType, serialize(result), signal);
         }
         return single(result);
       }
-      const initial = await result.next();
+      const firstPayload = result.next();
+      const initial = await (deadline ? deadline.wait(firstPayload) : firstPayload);
       if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
         await result.return?.();
         return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
       }
       let payload = initial.value as InitialIncrementalPayload;
-      let subsequent = result;
+      let subsequent = deadline ? timedDelivery(result, deadline, payload) : result;
       if (formatResult) {
         const format = executionFormatter(operation, value, signal);
         const { pending, hasNext, ...initialResult } = payload;
@@ -362,10 +465,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
           return single(formatted);
         }
         payload = { ...formatted, pending, hasNext };
-        subsequent = formatIncremental(result, format);
+        subsequent = formatIncremental(subsequent, format);
       }
       const payloads = prepend<IncrementalPayload>(payload, subsequent);
-      const chunks = stream === multipart ? encodeMultipart(payloads, boundary) : encodeEventStream(payloads);
+      const mask = security.maskErrors && !formatResult;
+      const chunks = stream === multipart ? encodeMultipartReply(payloads, boundary, mask) : encodeEventStreamReply(payloads, mask);
       const serialiseStart = onPhase ? performance.now() : 0;
       let first: IteratorResult<Uint8Array<ArrayBuffer>>;
       try {
@@ -378,16 +482,23 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const response = reply(httpStatus(payload),
         stream === multipart ? multipart + '; boundary="' + boundary + '"' : sse + '; charset=utf-8',
         prepend(first.value, chunks), signal);
+      streamOwnsDeadline = deadline !== undefined;
       onPhase?.('serialise', performance.now() - serialiseStart);
       return response;
     } catch (cause) {
+      if (isPayloadTooLarge(cause)) return plain(reply, 413, cause.message, signal);
+      if (cause === deadlineExceeded) {
+        const result: GraphQLResult = phase === 'execution'
+          ? { data: null, errors: [deadlineError] } : { errors: [deadlineError] };
+        return single(result, phase === 'execution' ? 294 : 408);
+      }
       if ((phase === 'request' || !formatResult) && cause instanceof HTTPRequestError) {
         const result = errorResult(cause.message);
         return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, cause.status))
           : single(result, cause.status);
       }
-      if ((phase === 'parse' || !formatResult) && isSyntaxError(cause)) {
+      if ((phase === 'parse' || !formatResult) && (isSyntaxError(cause) || cause instanceof ParserLimitError)) {
         const result = { errors: [formatError(cause)] };
         return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 400))
@@ -398,6 +509,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         return formatResult ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, single) : single(result);
       }
       return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
+    } finally {
+      if (!streamOwnsDeadline) deadline?.stop();
     }
   }
 
@@ -411,7 +524,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     runOperation: formatResult
       ? async (parsedBody: unknown, host: OperationContext<Context>) => {
         const outcome = await runOperation(parsedBody, host);
-        return { ...outcome, result: formatResult(outcome, host) };
+        return { ...outcome, result: formatOutcome(outcome, host) };
       }
       : runOperation,
   });

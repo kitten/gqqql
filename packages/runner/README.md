@@ -29,7 +29,8 @@ real Fetch Request. Custom handlers and wrappers also receive a Fetch
 Request and return a Fetch Response.
 
 The Fetch handler supports GET queries, POST queries and mutations, and HEAD
-metadata. Send POST bodies as UTF-8 `application/json`. Ordinary responses
+metadata. Send `GraphQL-Require-Preflight: 1` on GET and HEAD and use UTF-8
+`application/json` for POST bodies. Ordinary responses
 negotiate `application/graphql-response+json` and `application/json`.
 Subscriptions require an explicit `Accept: text/event-stream` and use the
 distinct-connections protocol. See [LLP 0017](../../llp/0017-feature-profiles.guide.md)
@@ -46,8 +47,9 @@ execution and serialization timings. For streaming responses the execution
 and serialization measurements cover setup and the initial incremental
 result, while later payloads follow consumer demand.
 
-Hosts control routing, authentication, request limits and network timeouts.
-See [LLP 0016](../../llp/0016-runner.guide.md).
+See [LLP 0016](../../llp/0016-runner.guide.md) for the transport boundary and
+[LLP 0018](../../llp/0018-runner-security.guide.md) for the `security` option,
+default limits, deadlines and error masking.
 
 ## Decoded operations
 
@@ -57,7 +59,7 @@ import { createRunner } from '@gqqql/runner';
 const handle = createRunner({
   schema,
   resolvers,
-  validationRules: [limitAliases],
+  validationRules: [applicationValidationRule],
   formatResult(outcome, { context }) {
     return formatApplicationResult(outcome.result, outcome.phase, context);
   },
@@ -72,8 +74,8 @@ requests. See [decoded operations](../../llp/0016-runner.guide.md#decoded-operat
 ## Trusted documents
 
 Pass `trustedDocuments` as a map from host-supplied IDs to GraphQL source to
-enable the allowlist. Send `documentId` instead of `query` on GET, POST,
-or in the decoded operation.
+enable the allowlist. Send `documentId` instead of `query` on HTTP,
+in the decoded operation or in the WebSocket subscribe payload.
 An opted-in handler rejects query text and unknown IDs. It validates and
 checks the registered source before serving, including exact UTF-8 digest verification
 for `sha256:` IDs. Create a new handler when replacing the schema or registry.
@@ -91,6 +93,5 @@ disconnect. If sending is asynchronous, return its promise from `send`
 so result streaming waits for the transport.
 
 Configure authorization and any connection context at the host's upgrade
-boundary. This entry has its own configuration, including when the host
-requires trusted documents on the HTTP endpoint.
+boundary. Pass `security` and `trustedDocuments` as on the HTTP runner.
 See [LLP 0016](../../llp/0016-runner.guide.md#websocket-adapter).

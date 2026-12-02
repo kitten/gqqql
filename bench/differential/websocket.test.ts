@@ -113,7 +113,7 @@ function open(implementation: Implementation, seed: number, options: {
   const connectionInitWaitTimeout = options.timeout ?? 0;
   if (implementation === 'native') {
     const result = createWebSocketRunner({
-      schema: nativeSchema, connectionInitWaitTimeout,
+      schema: nativeSchema, connectionInitWaitTimeout, security: { maskErrors: false },
       resolvers: {
         'Query.greeting': (_source, args) => greeting(args.who),
         'Mutation.add': (_source, args) => add(args.by),

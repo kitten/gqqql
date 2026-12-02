@@ -205,7 +205,7 @@ test('incremental status is selected from the initial result', async () => {
     });
     const response = await run(post('{ before ... @defer { after } }', multipart));
     expect(response.status).toBe(failing === 'before' ? 294 : 200);
-    expect(await response.text()).toContain('"message":"failed field"');
+    expect(await response.text()).toContain('"message":"Internal server error."');
   }
 });
 

@@ -1,4 +1,4 @@
-import { Kind, type Field, type ScalarType } from '@gqqql/ast';
+import { Kind, type Field, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
@@ -7,6 +7,7 @@ import {
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap,
 } from '@gqqql/values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
+import { operationCost, prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import { applyOperationRecipe, buildOperationRecipe, type OperationRecipe } from './operation-recipe';
@@ -19,6 +20,8 @@ import { isSourceStream, responseStream } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
 
 export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
+/** @internal */
+export { ExecutionDeadline, deadlineError, deadlineExceeded, operationDeadline } from './deadline';
 export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
   type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
 export type {
@@ -40,9 +43,11 @@ export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Con
 }
 
 const preparedVariables = Symbol.for('gqqql.execution.preparedVariables');
+const subscriptionEventDeadline = Symbol.for('gqqql.execution.subscriptionEventDeadline');
 
 type PreparationObserver<Context> = ExecutionRequest<Context> & {
   readonly [preparedVariables]?: (variables: ValueMap) => void;
+  readonly [operationCost]?: number;
 };
 
 interface CoercionCache {
@@ -90,7 +95,8 @@ function prepareOperation<Context>(
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
   if (variables !== EMPTY_VALUES) (request as PreparationObserver<Context>)[preparedVariables]?.(variables);
-  const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars) : template;
+  const cost = (request as PreparationObserver<Context>)[operationCost];
+  const operation = template.hasFragmentArguments ? bindFragmentArguments(template, variables, scalars, cost !== undefined) : template;
   let fields: CoercionCache['fields'] | undefined;
   let leaves: CoercionCache['leaves'] | undefined;
   let alternatives: CoercionCache['alternatives'];
@@ -128,7 +134,9 @@ function prepareOperation<Context>(
       return result.value;
     },
   };
-  return { operation, variables, coercion };
+  if (cost === undefined) return { operation, variables, coercion };
+  const prepared = prepareFieldPolicies(operation, variables, coercion, cost);
+  return 'message' in prepared ? requestError([prepared]) : { operation, variables, coercion: prepared };
 }
 
 function prepare<Context>(request: ExecutionRequest<Context>) {
@@ -208,18 +216,21 @@ function buildRecipe(template: OperationPlan): OperationRecipe | undefined {
 }
 
 function executeOperation<Context>(
-  request: ExecutionRequest<Context>, owner?: RecipeOwner,
+  request: ExecutionRequest<Context>, owner?: RecipeOwner, selected?: Operation,
 ): PromiseOrValue<GraphQLResult> {
   try {
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
-    let template = checkedPlan(request, literals?.check);
+    let template = selected
+      ? planOperation(request.schema, request.document, selected, true)
+      : checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
     if (owner) {
       const recipe = owner.readRecipe(request.schema, template.operation, buildRecipe, template);
       if (recipe) template = applyOperationRecipe(template, recipe);
     }
     const hooks = literals?.scalars ?? request.scalars;
-    const direct = template.operation.variables.length === 0 && hooks === undefined;
+    const direct = template.operation.variables.length === 0 && hooks === undefined &&
+      (request as PreparationObserver<Context>)[operationCost] === undefined;
     if (direct) {
       const result = plainRootEntry(request, template)?.(request);
       if (result !== undefined) return result;
@@ -336,7 +347,8 @@ export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseO
   const finish = (outcome: Awaited<typeof result>) => {
     if ('errors' in outcome) return outcome;
     try {
-      return responseStream(outcome.source, outcome.execute, request.signal);
+      const eventDeadline = (request as ExecutionRequest<Context> & { [subscriptionEventDeadline]?: number })[subscriptionEventDeadline];
+      return responseStream(outcome.source, outcome.execute, request.signal, eventDeadline);
     } catch (cause) {
       return requestError([{ message: message(cause), cause }]);
     }

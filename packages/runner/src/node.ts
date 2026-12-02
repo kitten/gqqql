@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { transportFor, type Reply, type RunnerBody } from './transport';
+import { PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
 
 const empty = new Uint8Array(0);
 
@@ -19,16 +19,45 @@ function requestBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
   }, { highWaterMark: 0 });
 }
 
-function readBody(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
+function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
+  if (incoming.httpVersionMajor !== 1 || !Number.isSafeInteger(length)) return false;
+  const socket = incoming.socket;
+  const server: unknown = 'server' in socket ? socket.server : undefined;
+  if (!server || typeof server !== 'object' || !('maxHeadersCount' in server)) return false;
+  const raw = incoming.rawHeaders;
+  const maxHeaderEntries = (typeof server.maxHeadersCount === 'number' ? server.maxHeadersCount : 1_000) << 1;
+  if (maxHeaderEntries > 0 && raw.length >= maxHeaderEntries) return false;
+  let found = false;
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = raw[i].toLowerCase();
+    if (name === 'transfer-encoding') return false;
+    if (name === 'content-length') {
+      if (found || Number(raw[i + 1]) !== length) return false;
+      found = true;
+    }
+  }
+  return found;
+}
+
+function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean): Promise<AllowSharedBufferSource> {
   if (incoming.readableFlowing !== null || incoming.readableEnded || incoming.destroyed) {
-    return readBodyIterator(incoming);
+    return readBodyIterator(incoming, maxBytes, framed);
   }
   return new Promise((resolve, reject) => {
     let first: Buffer | undefined;
     let chunks: Buffer[] | undefined;
-    const collect = (chunk: Buffer) => {
+    let bytes = 0;
+    const append = (chunk: Buffer) => {
       if (!first) first = chunk;
       else (chunks ??= [first]).push(chunk);
+    };
+    const collect = framed ? append : (chunk: Buffer) => {
+      if ((bytes += chunk.byteLength) > maxBytes) {
+        fail(new PayloadTooLarge());
+        incoming.resume();
+        return;
+      }
+      append(chunk);
     };
     const cleanup = () => {
       incoming.off('data', collect);
@@ -39,7 +68,7 @@ function readBody(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
     const end = () => {
       cleanup();
       try {
-        resolve(chunks ? Buffer.concat(chunks) : first ?? empty);
+        resolve(chunks ? Buffer.concat(chunks, framed ? undefined : bytes) : first ?? empty);
       } catch (cause) {
         reject(cause);
       }
@@ -56,22 +85,23 @@ function readBody(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
   });
 }
 
-async function readBodyIterator(incoming: IncomingMessage): Promise<AllowSharedBufferSource> {
+async function readBodyIterator(incoming: IncomingMessage, maxBytes: number, framed: boolean): Promise<AllowSharedBufferSource> {
   let first: Buffer | undefined;
   let chunks: Buffer[] | undefined;
+  let bytes = 0;
   for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {
+    if (!framed && (bytes += chunk.byteLength) > maxBytes) throw new PayloadTooLarge();
     if (!first) first = chunk;
     else (chunks ??= [first]).push(chunk);
   }
-  return chunks ? Buffer.concat(chunks) : first ?? empty;
+  return chunks ? Buffer.concat(chunks, framed ? undefined : bytes) : first ?? empty;
 }
 
-function requestTarget(incoming: IncomingMessage & { originalUrl?: string }): string {
-  const target = incoming.originalUrl ?? incoming.url ?? '/';
+function requestTarget(incoming: IncomingMessage, target: string, originForm: boolean): string {
   const protocol = 'encrypted' in incoming.socket && incoming.socket.encrypted
     ? 'https' : 'http';
   const origin = new URL(`${protocol}://${incoming.headers.host ?? 'localhost'}`).origin;
-  return target === '*' ? `${origin}/*` : target.startsWith('/') ? origin + target : target;
+  return originForm ? origin + (target === '*' ? '/*' : target) : target;
 }
 
 const methodToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
@@ -224,18 +254,22 @@ export function createNodeHandler(
     let errorStatus = 400;
     let method = incoming.method ?? 'GET';
     try {
-      const target = requestTarget(incoming);
+      const rawTarget = (incoming as IncomingMessage & { originalUrl?: string }).originalUrl ?? incoming.url ?? '/';
+      const originForm = rawTarget === '*' || rawTarget.startsWith('/');
+      const target = requestTarget(incoming, rawTarget, originForm);
+      const headers = incoming.headers;
+      const bodyBytes = Number(headers['content-length']);
       const hasBody = method !== 'GET' && method !== 'HEAD' &&
-        (Number(incoming.headers['content-length']) > 0 || Boolean(incoming.headers['transfer-encoding']));
+        (bodyBytes > 0 || Boolean(headers['transfer-encoding']));
       let response: NodeReply;
       if (direct) {
-        const url = new URL(target);
-        if (url.username || url.password) throw new TypeError('Credentials in request URL.');
+        const url = originForm ? target : new URL(target);
+        if (typeof url !== 'string' && (url.username || url.password)) throw new TypeError('Credentials in request URL.');
         method = nativeMethod(method, hasBody);
         errorStatus = 500;
-        const headers = incoming.headers;
         response = await direct({
-          method, url, signal,
+          method, url, signal, bodyBytes,
+          targetBytes: Buffer.byteLength(rawTarget),
           headers: {
             get(name) {
               const value = headers[name.toLowerCase()];
@@ -243,7 +277,9 @@ export function createNodeHandler(
               return value === undefined ? null : normalizeHeader(value);
             },
           },
-          arrayBuffer: () => hasBody ? readBody(incoming) : Promise.resolve(empty),
+          readBody: maxBytes => hasBody
+            ? readBody(incoming, maxBytes, maxBytes === Infinity || bodyBytes <= maxBytes && hasFixedBodyFrame(incoming, bodyBytes))
+            : Promise.resolve(empty),
         }, nodeReply, async () => {
           const consumed = hasBody && method === 'POST';
           const request = fetchRequest(incoming, url, method, signal, hasBody, consumed);

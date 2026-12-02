@@ -45,6 +45,7 @@ function fail(calls: string[], field: string) {
 
 const run = createRunner({
   schema: schemaFromSDL(parseSchema(sdl)),
+  security: { maskErrors: false },
   context: req => req.headers.get('x-case') ?? '',
   resolvers: {
     'Query.read': (_parent, args, context) => read(nativeCalls, 'read', args.value, context),
@@ -109,7 +110,7 @@ function sendNode(route: 'native' | 'reference', input: RequestCase): Promise<Re
   const search = input.search ? '?' + input.search : '';
   return new Promise((resolve, reject) => {
     const req = request(origin + '/' + route + search, {
-      agent, method: input.method, headers: input.headers, signal: AbortSignal.timeout(2500),
+      agent, method: input.method, headers: { ...input.headers, 'GraphQL-Require-Preflight': '1' }, signal: AbortSignal.timeout(2500),
     }, res => {
       let body = '';
       res.setEncoding('utf-8');
@@ -131,7 +132,7 @@ function sendNode(route: 'native' | 'reference', input: RequestCase): Promise<Re
 
 async function sendFetch(input: RequestCase): Promise<Reply> {
   const search = input.search ? '?' + input.search : '';
-  const result = await run(new Request(origin + '/native' + search, input));
+  const result = await run(new Request(origin + '/native' + search, { ...input, headers: { ...input.headers, 'GraphQL-Require-Preflight': '1' } }));
   return {
     status: result.status,
     contentType: result.headers.get('content-type'),

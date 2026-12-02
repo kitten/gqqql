@@ -16,6 +16,7 @@ import {
 
 import { IndexedResolverView } from './indexed-resolver-view';
 import { recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
+import { ExecutionDeadline, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
@@ -235,7 +236,7 @@ export class Engine<Context> {
 
   constructor(
     private readonly plan: OperationPlan,
-    private readonly options: ResolverOptions<Context>,
+    private readonly options: ResolverOptions<Context> & DeadlineOptions,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private readonly delivery?: IncrementalDelivery<Context>,
@@ -322,15 +323,22 @@ export class Engine<Context> {
     if (result) return result;
     return new Promise(resolve => {
       this.completion = resolve;
-      if (signal?.aborted) this.abort();
-      else signal?.addEventListener('abort', this.abort, { once: true });
+      let deadline = this.options[operationDeadline];
+      if (typeof deadline === 'number') {
+        this.options[operationDeadline] = deadline = new ExecutionDeadline(signal, deadline);
+      }
+      const activeSignal = deadline?.signal ?? signal;
+      if (activeSignal?.aborted) this.abort();
+      else activeSignal?.addEventListener('abort', this.abort, { once: true });
     });
   }
 
   private abort = () => {
     if (this.finished) return;
     if (isAlive(this.rootPosition)) {
-      this.errors.push({ message: 'Execution was aborted.', cause: this.options.signal?.reason });
+      const deadline = this.options[operationDeadline];
+      const signal = (typeof deadline === 'object' ? deadline.activeSignal : undefined) ?? this.options.signal;
+      this.errors.push({ message: 'Execution was aborted.', cause: signal?.reason });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
       this.cancelDeadWork(this.rootPosition);
@@ -372,7 +380,11 @@ export class Engine<Context> {
     }
     if (this.active.size) return undefined;
     this.finished = true;
-    this.options.signal?.removeEventListener('abort', this.abort);
+    if (this.completion) {
+      const deadline = this.options[operationDeadline];
+      const signal = (typeof deadline === 'object' ? deadline.activeSignal : undefined) ?? this.options.signal;
+      signal?.removeEventListener('abort', this.abort);
+    }
     this.signals.clear();
     const data = this.result.data;
     this.result.data = null;

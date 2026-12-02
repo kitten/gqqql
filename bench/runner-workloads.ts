@@ -21,7 +21,7 @@ const selectItems = async (_parent: unknown, args: Readonly<Record<string, unkno
 
 export const mediaType = 'application/graphql-response+json';
 const endpoint = 'http://localhost/graphql';
-const headers = { accept: mediaType };
+const headers = { accept: mediaType, 'GraphQL-Require-Preflight': '1' };
 const getQuery = '{ greeting }';
 const getURL = endpoint + '?' + new URLSearchParams({ query: getQuery });
 const post = {

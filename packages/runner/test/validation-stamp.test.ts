@@ -34,7 +34,8 @@ test('a successful standard stamp is reused only for the exact schema', async ()
   const replacement = schemaFromSDL(parseSchema('type Query { other: String }'));
   const changed = createRunner({ schema: replacement, parseCache });
   expect((await changed.runOperation(input, host)).phase).toBe('validation');
-  expect(validate).toHaveBeenLastCalledWith(replacement, document);
+  expect(vi.mocked(validate).mock.lastCall?.[0]).toBe(replacement);
+  expect(vi.mocked(validate).mock.lastCall?.[1]).not.toBe(document);
 });
 
 test('the default FIFO stamps on promotion and never reuses the first AST', async () => {
@@ -68,13 +69,14 @@ test('a stamp cannot satisfy different or stateful validation rules', async () =
   expect(validate).toHaveBeenCalledTimes(5);
 });
 
-test('a foreign AST supplied by the host is validated on every hit', async () => {
+test('an unproved host AST is replaced by a bounded parse of the supplied source', async () => {
   const parseCache = new Map<string, Document>([['2:' + query, parse(query)]]);
   const run = createRunner({ schema, parseCache });
   expect((await run.runOperation(input, host)).phase).toBe('execution');
   expect((await run.runOperation(input, host)).phase).toBe('execution');
-  expect(validate).toHaveBeenCalledTimes(2);
+  expect(validate).toHaveBeenCalledTimes(1);
 
   parseCache.set('2:' + query, parse('{ missing }'));
-  expect((await run.runOperation(input, host)).phase).toBe('validation');
+  expect((await run.runOperation(input, host)).phase).toBe('execution');
+  expect(validate).toHaveBeenCalledTimes(2);
 });

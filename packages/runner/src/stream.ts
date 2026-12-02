@@ -1,6 +1,8 @@
 // @ref LLP 0016#scope
 import type { GraphQLResult } from '@gqqql/execution';
+import { formatError } from '@gqqql/errors';
 import type { ResultFormatter } from './format';
+import { maskResult } from './masking';
 import { serialize } from './response';
 
 type Chunk = Uint8Array<ArrayBuffer>;
@@ -77,7 +79,9 @@ export function prepend<T>(initial: T, source?: AsyncIterator<T>): AsyncIterable
   };
 }
 
-export function subscriptionEvents(source: AsyncIterator<GraphQLResult>, format?: ResultFormatter): AsyncIterableIterator<Chunk> {
+export function subscriptionEvents(
+  source: AsyncIterator<GraphQLResult>, format?: ResultFormatter, mask = false,
+): AsyncIterableIterator<Chunk> {
   let closed = false;
   let complete = false;
   return {
@@ -92,18 +96,20 @@ export function subscriptionEvents(source: AsyncIterator<GraphQLResult>, format?
       let result: IteratorResult<GraphQLResult>;
       try {
         result = await source.next();
-      } catch {
+      } catch (cause) {
         if (closed) return done;
         complete = true;
-        const failure = { errors: [{ message: 'The subscription source failed.' }] };
-        return { done: false, value: nextEvent(format ? format(failure) : failure) };
+        const failure = { errors: [formatError({ message: 'The subscription source failed.', cause })] };
+        return { done: false, value: nextEvent(format ? format(failure) : mask ? maskResult(failure) : failure) };
       }
       if (closed) return done;
       if (result.done) {
         closed = true;
         return { done: false, value: encoder.encode('event: complete\ndata:\n\n') };
       }
-      return { done: false, value: nextEvent(format ? format(result.value) : result.value) };
+      const value = result.value;
+      return { done: false, value: nextEvent(format ? format(value) :
+        mask && value.errors?.length ? maskResult(value, Object.hasOwn(value, 'data') ? 'execution' : 'input') : value) };
     },
     async return() {
       if (!closed) {

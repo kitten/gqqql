@@ -4,7 +4,22 @@ export interface RunnerRequest {
   readonly url: string | URL;
   readonly headers: Pick<Headers, 'get'>;
   readonly signal: AbortSignal;
-  arrayBuffer(): Promise<AllowSharedBufferSource>;
+  readonly targetBytes?: number;
+  readonly bodyBytes?: number;
+  readBody(maxBytes: number): Promise<AllowSharedBufferSource>;
+}
+
+const bodyLimitTag = Symbol.for('@gqqql/runner/bodyLimit');
+
+export class PayloadTooLarge extends Error {
+  readonly [bodyLimitTag] = true;
+  constructor() {
+    super('The request body is too large.');
+  }
+}
+
+export function isPayloadTooLarge(cause: unknown): cause is PayloadTooLarge {
+  return typeof cause === 'object' && cause !== null && bodyLimitTag in cause;
 }
 
 export type RunnerBody = string | AsyncIterable<Uint8Array<ArrayBuffer>>;

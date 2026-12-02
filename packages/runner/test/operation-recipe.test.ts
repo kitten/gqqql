@@ -1,6 +1,7 @@
 // @ref LLP 0009#operation-recipes
 import { Kind, type Field } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
+import { resolveSecurity } from '../src/security';
 import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -16,7 +17,7 @@ afterEach(() => vi.restoreAllMocks());
 test('admits a bounded recipe only on default FIFO stamp hits', async () => {
   const reads = vi.spyOn(RecipeStamp.prototype, 'readRecipe');
   const source = { query: '{ row { id } }' };
-  const run = createRunner({ schema });
+  const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 256 } } });
   for (const options of [
     { parseCache: new Map() },
     { parseCache: false as const },
@@ -34,7 +35,7 @@ test('admits a bounded recipe only on default FIFO stamp hits', async () => {
   for (let i = 0; i < 4; i++) await run.runOperation(source, host);
   expect(reads).not.toHaveBeenCalled();
   await run.runOperation(source, host);
-  await run(new Request('http://localhost/graphql?' + new URLSearchParams(source)));
+  await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
   expect(reads).toHaveBeenCalledTimes(2);
   expect(reads.mock.results[0].value).toBeTypeOf('function');
   expect(reads.mock.results[1].value).toBe(reads.mock.results[0].value);
@@ -46,7 +47,8 @@ test('admits a bounded recipe only on default FIFO stamp hits', async () => {
 });
 
 test('keys the bounded slot by exact schema and selected operation identity', () => {
-  const read = createParseFIFO(parse);
+  const policy = resolveSecurity(schema, undefined, false);
+  const read = createParseFIFO(parse, policy);
   const source = 'query A { row { id } } query B { echo(value: 2) }';
   expect(() => recipeOwner(read(source))).toThrow(TypeError);
   const document = read(source);
@@ -54,17 +56,17 @@ test('keys the bounded slot by exact schema and selected operation identity', ()
   if (first.kind !== Kind.Operation || second.kind !== Kind.Operation) throw Error('Expected operations.');
   const build = vi.fn((value: number) => Object.freeze({ value }));
   const other = schemaFromSDL(parseSchema(sdl));
-  expect(validateStandard(schema, document, true)).not.toBe(standardValidationHit);
+  expect(validateStandard(schema, document, policy, true)).not.toBe(standardValidationHit);
   expect(() => recipeOwner(document)).toThrow(TypeError);
-  for (let i = 0; i < 2; i++) expect(validateStandard(schema, document, true)).not.toBe(standardValidationHit);
-  expect(validateStandard(schema, document, true)).toBe(standardValidationHit);
+  for (let i = 0; i < 2; i++) expect(validateStandard(schema, document, policy, true)).not.toBe(standardValidationHit);
+  expect(validateStandard(schema, document, policy, true)).toBe(standardValidationHit);
   const owner = recipeOwner(document);
   const initial = owner.readRecipe(schema, first, build, 1);
   expect(owner.readRecipe(schema, first, build, 2)).toBe(initial);
   expect(owner.readRecipe(schema, second, build, 3)).toBeUndefined();
   expect(owner.readRecipe(other, second, build, 4)).toBeUndefined();
-  for (let i = 0; i < 3; i++) expect(validateStandard(other, document, true)).not.toBe(standardValidationHit);
-  expect(validateStandard(other, document, true)).toBe(standardValidationHit);
+  for (let i = 0; i < 3; i++) expect(validateStandard(other, document, policy, true)).not.toBe(standardValidationHit);
+  expect(validateStandard(other, document, policy, true)).toBe(standardValidationHit);
   expect(recipeOwner(document)).not.toBe(owner);
   expect(recipeOwner(document).readRecipe(other, second, build, 5)).toEqual({ value: 5 });
   expect(build.mock.calls).toEqual([[1], [5]]);

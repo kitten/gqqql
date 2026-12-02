@@ -12,6 +12,7 @@ import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
 export type { FeatureSettings } from '@gqqql/ast';
+export { markSafeError, type RunnerSecurityPolicy } from '@gqqql/runner';
 
 export function createGraphQL(options?: { readonly features?: FeatureSettings }) {
   const features = resolveFeatures(options?.features);
@@ -24,7 +25,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     if (existing) throw new TypeError('The schema was built with a different feature profile.');
     let bound = imports.get(schema);
     if (!bound) {
-      bound = profileSchemaFromSDL(schema.source, features);
+      bound = profileSchemaFromSDL(schema.source, features, schema.fieldPolicies);
       imports.set(schema, bound);
     }
     return bound;
@@ -52,8 +53,8 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     }),
     parse: features.fragmentArguments ? parseWithFragmentArguments : parse,
     parseSchema,
-    schemaFromSDL(input: string | SchemaDocument) {
-      return profileSchemaFromSDL(typeof input === 'string' ? parseSchema(input) : input, features);
+    schemaFromSDL(input: string | SchemaDocument, options?: { readonly fieldPolicies?: Schema['fieldPolicies'] }) {
+      return profileSchemaFromSDL(typeof input === 'string' ? parseSchema(input) : input, features, options?.fieldPolicies);
     },
     schemaFromConfig(config: SchemaConfig) {
       return profileSchemaFromConfig(config, features);

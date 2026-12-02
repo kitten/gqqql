@@ -79,6 +79,7 @@ try {
     const method = body ? 'POST' : 'GET';
     const headers = {
       accept,
+      'GraphQL-Require-Preflight': '1',
       ...(body && { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }),
     };
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });

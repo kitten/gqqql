@@ -105,9 +105,11 @@ export function plan(schema: Schema, document: ValidationDocument, operationName
   return planOperation(schema, document, getOperation(document, operationName));
 }
 
-export function planOperation(schema: Schema, document: ValidationDocument, operation: Operation): OperationPlan {
+export function planOperation(
+  schema: Schema, document: ValidationDocument, operation: Operation, validated = false,
+): OperationPlan {
   const profile = schemaProfile(schema);
-  const hasFragmentArguments = requiresFragmentArguments(document);
+  const hasFragmentArguments = (!validated || profile?.fragmentArguments === true) && requiresFragmentArguments(document);
   if (hasFragmentArguments && profile?.fragmentArguments !== true) {
     throw requestProblem('Fragment arguments are disabled.');
   }
@@ -433,6 +435,7 @@ interface FragmentBindings {
   readonly scopes: WeakMap<SelectionScope, readonly ScopedSet[]>;
   readonly fields: WeakMap<FieldPlan, ValueMap>;
   readonly spreads: WeakMap<FragmentSpread, ArgumentCoercionPlan>;
+  readonly prepared?: WeakMap<FragmentSpread, WeakMap<ValueMap, ValueMap>>;
 }
 
 export class FragmentArgumentError {
@@ -441,10 +444,12 @@ export class FragmentArgumentError {
 
 export function bindFragmentArguments(
   operation: OperationPlan, variables: ValueMap, scalars: ReadonlyMap<string, ScalarHooks>,
+  reuse = false,
 ): OperationPlan {
   return {
     ...operation,
-    bindings: { variables, scalars, scopes: new WeakMap(), fields: new WeakMap(), spreads: new WeakMap() },
+    bindings: { variables, scalars, scopes: new WeakMap(), fields: new WeakMap(), spreads: new WeakMap(),
+      ...(reuse && { prepared: new WeakMap() }) },
   };
 }
 
@@ -469,6 +474,9 @@ function fragmentVariables(
 ): ValueMap {
   const bindings = operation.bindings!;
   if (!fragment.variables.length) return bindings.variables;
+  let prepared = bindings.prepared?.get(spread);
+  const reused = prepared?.get(caller);
+  if (reused) return reused;
   let plan = bindings.spreads.get(spread);
   if (!plan) {
     plan = compileArgumentCoercion(operation.schema, fragment.variables, spread.arguments, { scalars: bindings.scalars });
@@ -481,5 +489,10 @@ function fragmentVariables(
     if (Object.hasOwn(result.value, name)) values[name] = result.value[name];
     else delete values[name];
   }
-  return Object.freeze(values);
+  Object.freeze(values);
+  if (bindings.prepared) {
+    if (!prepared) bindings.prepared.set(spread, prepared = new WeakMap());
+    prepared.set(caller, values);
+  }
+  return values;
 }

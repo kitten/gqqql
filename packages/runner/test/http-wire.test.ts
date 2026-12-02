@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 function get(query: string, params: Record<string, string> = {}, accept = modern, route = 'graphql') {
-  return fetch(endpoint + '/' + route + '?' + new URLSearchParams({ query, ...params }), { headers: { accept } });
+  return fetch(endpoint + '/' + route + '?' + new URLSearchParams({ query, ...params }), { headers: { accept, 'GraphQL-Require-Preflight': '1' } });
 }
 
 function post(query: unknown, accept = modern, headers: Record<string, string> = {}) {

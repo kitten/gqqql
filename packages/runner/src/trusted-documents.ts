@@ -4,6 +4,7 @@ import { plan } from '@gqqql/execution';
 import type { Schema } from '@gqqql/schema';
 import { validate, type ValidationOptions } from '@gqqql/validation';
 import type { ScalarHooks } from '@gqqql/values';
+import { denyIntrospection } from './admission';
 
 const sha256Id = /^sha256:[0-9a-f]{64}$/;
 
@@ -16,7 +17,7 @@ async function verifyDigest(id: string, source: string): Promise<void> {
 export function registerTrustedDocuments(
   sources: ReadonlyMap<string, string>, schema: Schema, incrementalSchema: Schema, incremental: boolean,
   parse: (source: string) => Document,
-  policy?: ValidationOptions, scalars?: ReadonlyMap<string, ScalarHooks>,
+  policy?: ValidationOptions, scalars?: ReadonlyMap<string, ScalarHooks>, denySchemaIntrospection = false,
 ): { sources: ReadonlyMap<string, string>; ready: Promise<void> | undefined } {
   const admitted = new Map<string, string>();
   const digests: [string, string][] = [];
@@ -29,6 +30,8 @@ export function registerTrustedDocuments(
       digests.push([id, source]);
     }
     const document = parse(source);
+    const denied = denySchemaIntrospection && denyIntrospection(document);
+    if (denied) throw new TypeError('Invalid trusted document: ' + denied.message);
     const operations = document.definitions.filter(definition => definition.kind === Kind.Operation);
     if (operations.length === 0) throw new TypeError('A trusted document requires at least one operation.');
 

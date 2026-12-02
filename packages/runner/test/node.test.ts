@@ -64,6 +64,27 @@ test('preserves the mounted URL and Node header semantics', async () => {
   });
 });
 
+test('accepts absolute request targets and rejects credentials before a native POST', async () => {
+  const hello = vi.fn(() => 'Hello');
+  const schema = schemaFromSDL(parseSchema('type Query { hello: String! }'));
+  const base = await listen(createNodeHandler(createRunner({ schema, plainResolvers: { 'Query.hello': hello } })));
+  const body = JSON.stringify({ query: '{ hello }' });
+  async function post(path: string) {
+    const client = send(base, {
+      method: 'POST', path,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    });
+    client.end(body);
+    const [response] = await once(client, 'response');
+    response.resume();
+    await once(response, 'end');
+    return response.statusCode;
+  }
+  expect(await post(base + '/graphql')).toBe(200);
+  expect(await post(base.replace('://', '://user:pass@') + '/graphql')).toBe(400);
+  expect(hello).toHaveBeenCalledOnce();
+});
+
 test('streams a response while the upload is still in progress', async () => {
   const base = await listen(createNodeHandler(request => new Response(request.body)));
   const client = send(base, { method: 'POST' });
@@ -225,15 +246,15 @@ test('uses configured fallbacks for missing field and subscription resolvers on 
   });
   const base = await listen(createNodeHandler(handle));
   const selection = query('{ greeting item { label } }');
-  const fetchQuery = await handle(new Request(base + selection));
-  const nodeQuery = await read(base + selection);
+  const fetchQuery = await handle(new Request(base + selection, { headers: { 'GraphQL-Require-Preflight': '1' } }));
+  const nodeQuery = await read(base + selection, { headers: { 'GraphQL-Require-Preflight': '1' } });
   expect(nodeQuery.status).toBe(200);
   expect(JSON.parse(nodeQuery.body.toString())).toEqual({
     data: { greeting: 'explicit', item: { label: 'fallback' } },
   });
   expect(await fetchQuery.text()).toBe(nodeQuery.body.toString());
 
-  const init = { headers: { accept: sse } };
+  const init = { headers: { accept: sse, 'GraphQL-Require-Preflight': '1' } };
   const fetchStream = await handle(new Request(base + query(subscription), init));
   const nodeStream = await read(base + query(subscription), init);
   expect(nodeStream.status).toBe(200);
@@ -250,7 +271,7 @@ test('runs ordinary native GET and POST without constructing Fetch objects', asy
   vi.stubGlobal('Request', unavailable);
   vi.stubGlobal('Response', unavailable);
   try {
-    const get = await read(base + query('{ greeting }'));
+    const get = await read(base + query('{ greeting }'), { headers: { 'GraphQL-Require-Preflight': '1' } });
     const post = await read(base, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' },
     }, JSON.stringify({ query: '{ greeting }' }));
@@ -332,8 +353,8 @@ test('matches Fetch response headers and bytes for JSON, errors, HEAD and all st
     { source: deferred, accept: json },
   ];
   for (const { source, accept, method } of cases) {
-    const native = await read(base + '/direct' + query(source), { method, headers: { accept } });
-    const fetch = await read(base + '/fetch' + query(source), { method, headers: { accept } });
+    const native = await read(base + '/direct' + query(source), { method, headers: { accept, 'GraphQL-Require-Preflight': '1' } });
+    const fetch = await read(base + '/fetch' + query(source), { method, headers: { accept, 'GraphQL-Require-Preflight': '1' } });
     expect(native, source + ' ' + accept + ' ' + method).toEqual(fetch);
   }
   for (const body of ['{broken', Buffer.from([0xc0, 0xaf])]) {
@@ -368,7 +389,7 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
     };
     handler(incoming, outgoing);
   });
-  const response = read(base + query(subscription), { headers: { accept: sse } });
+  const response = read(base + query(subscription), { headers: { accept: sse, 'GraphQL-Require-Preflight': '1' } });
   try {
     expect(await blocked.promise).toEqual({ pulls: 1, needsDrain: true });
   } finally {
@@ -404,7 +425,7 @@ test('aborts an idle native subscription and closes its source on disconnect', a
       return: finish,
     }) },
   })));
-  const client = send(base + query(subscription), { headers: { accept: sse } });
+  const client = send(base + query(subscription), { headers: { accept: sse, 'GraphQL-Require-Preflight': '1' } });
   client.end();
   const [response] = await once(client, 'response');
   await once(response, 'data');
@@ -451,7 +472,7 @@ test('closes a pending incremental list source when a multipart client disconnec
       return: finish,
     }) },
   })));
-  const client = send(base + query('{ numbers @stream(initialCount: 1) }'), { headers: { accept: multipart } });
+  const client = send(base + query('{ numbers @stream(initialCount: 1) }'), { headers: { accept: multipart, 'GraphQL-Require-Preflight': '1' } });
   client.end();
   const [response] = await once(client, 'response');
   expect(response.headers['content-type']).toContain('multipart/mixed');

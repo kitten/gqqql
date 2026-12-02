@@ -6,7 +6,7 @@ import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { createRunner, type RunnerOptions } from '../src';
+import { createRunner, markSafeError, type RunnerOptions } from '../src';
 import { createNodeHandler } from '../src/node';
 
 type Formatter<Context> = NonNullable<RunnerOptions<Context>['formatResult']>;
@@ -25,7 +25,7 @@ test('labels decoded outcomes and passes the original resolver error to formatti
       expect(actual).toBe(host);
       const error = result.errors?.[0];
       if (!error || responseErrorCause(error) !== failure) return result;
-      return { ...result, errors: [{ message: actual.context.requestId, path: error.path }] };
+      return { ...result, errors: [markSafeError({ message: actual.context.requestId, path: error.path })] };
     },
   );
   const { runOperation: run } = createRunner({
@@ -89,7 +89,7 @@ test('promotes exact source in the shared FIFO without refreshing its insertion 
   const run = createRunner({ schema, validationRules: [rule] });
   const host = { context: undefined };
   const first = { query: '{ failure }' };
-  const request = () => new Request('http://localhost/graphql?' + new URLSearchParams(first));
+  const request = () => new Request('http://localhost/graphql?' + new URLSearchParams(first), { headers: { 'GraphQL-Require-Preflight': '1' } });
 
   await run.runOperation(first, host);
   const firstDocument = rule.mock.calls[0][0].document;
@@ -134,7 +134,7 @@ test('propagates a host abort signal and lets formatter failures reject', async 
   const { runOperation: run } = createRunner({ schema, resolvers: { 'Query.failure': resolve } });
   const input = { query: '{ failure }' };
   expect(await run(input, { context: undefined, signal: controller.signal })).toMatchObject({
-    phase: 'execution', result: { data: null, errors: [{ message: 'Execution was aborted.' }] },
+    phase: 'execution', result: { data: null, errors: [{ message: 'Internal server error.' }] },
   });
   expect(resolve).not.toHaveBeenCalled();
   const formatResult = vi.fn(() => { throw new Error('formatter failed'); });
@@ -169,7 +169,7 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
       expect(operation?.name).toBe('Broken');
     }
     if (phase === 'validation') expect(['Denied', null]).toContain(operation?.name);
-    return { ...result, errors: result.errors?.map(error => ({ message: host.context.requestId, path: error.path })) };
+    return { ...result, errors: result.errors?.map(error => markSafeError({ message: host.context.requestId, path: error.path })) };
   });
   const run = createRunner({
     schema,
@@ -255,12 +255,12 @@ test('formats subscription events and later incremental errors', async () => {
     },
     formatResult: ({ result }) => ({
       ...result,
-      errors: result.errors?.map(error => ({ message: 'masked', path: error.path })),
+      errors: result.errors?.map(error => markSafeError({ message: 'masked', path: error.path })),
     }),
   });
   function request(query: string) {
     const url = 'http://localhost/graphql?' + new URLSearchParams({ query });
-    return run(new Request(url, { headers: { Accept: 'text/event-stream' } }));
+    return run(new Request(url, { headers: { Accept: 'text/event-stream', 'GraphQL-Require-Preflight': '1' } }));
   }
   const subscription = await (await request('subscription { changes }')).text();
   expect(subscription.match(/"message":"masked"/g)).toHaveLength(2);
@@ -285,11 +285,11 @@ test('closes incremental work when formatting replaces the initial result with a
   const run = createRunner({
     schema,
     root: { values },
-    formatResult: () => ({ errors: [{ message: 'Replaced' }] }),
+    formatResult: () => ({ errors: [markSafeError({ message: 'Replaced' })] }),
   });
   const response = await run(new Request(
     'http://localhost/graphql?' + new URLSearchParams({ query: '{ values @stream(initialCount: 1) }' }),
-    { headers: { Accept: 'multipart/mixed' } },
+    { headers: { Accept: 'multipart/mixed', 'GraphQL-Require-Preflight': '1' } },
   ));
   expect(response.status).toBe(422);
   const body = await response.text();

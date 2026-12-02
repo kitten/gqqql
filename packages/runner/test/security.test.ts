@@ -1,0 +1,549 @@
+// @ref LLP 0018#admission-pipeline
+import { responseErrorCause } from '@gqqql/errors';
+import { parse } from '@gqqql/query-parser';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { validate } from '@gqqql/validation';
+import { once } from 'node:events';
+import { createServer, request as nodeRequest } from 'node:http';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../src';
+import { createNodeHandler } from '../src/node';
+import { createWebSocketRunner, graphqlTransportWs } from '../src/websocket';
+
+const schema = schemaFromSDL(parseSchema(`
+  directive @tag repeatable on FIELD
+  type Query { one: Int two: Int three: Int page(n: Int): [Item] bulk(ids: [ID]): Int child: Item list: [Item] }
+  type Item { value: Int child: Item list: [Item] deepList: [[Int]] }
+  type Mutation { one: Int two: Int three: Int }
+  type Subscription { one: Int }
+`));
+const host = { context: undefined };
+const endpoint = 'http://localhost/graphql';
+const bodyHeaders = { 'Content-Type': 'application/json' };
+const preflight = { 'GraphQL-Require-Preflight': '1' };
+const limitCode = 'OPERATION_LIMIT_EXCEEDED';
+const timeout = { extensions: { code: 'OPERATION_TIMEOUT' } };
+const masked = { message: 'Internal server error.', extensions: { code: 'INTERNAL_SERVER_ERROR' } };
+
+function post(query: string, accept = 'application/graphql-response+json'): Request {
+  return new Request(endpoint, { method: 'POST', headers: { ...bodyHeaders, Accept: accept }, body: JSON.stringify({ query }) });
+}
+
+afterEach(() => vi.useRealTimers());
+
+test.each([
+  ['maxSourceCodeUnits', 7, '{ one }', '{ two } ', 'parse'],
+  ['maxTokens', 3, '{ one } # ignored', '{ one two }', 'parse'],
+  ['maxSyntaxNesting', 2, '{ child { value } }', '{ child { child { value } } }', 'parse'],
+  ['maxDepth', 2, '{ child { value } }', '{ child { child { value } } }', 'validation'],
+  ['maxListDepth', 2, '{ list { list { value } } }', '{ list { deepList } }', 'validation'],
+  ['maxSelfReferences', 1, '{ child { child { child { value } } } }', '{ child { child { child { child { value } } } } }', 'validation'],
+  ['maxAliasesPerOperation', 1, '{ a: one two }', '{ a: one b: two }', 'validation'],
+  ['maxDirectivesPerDocument', 1, '{ one @tag two }', '{ one @tag two @tag }', 'validation'],
+  ['maxDirectivesPerLocation', 1, '{ one @tag two @tag }', '{ one @tag @tag }', 'validation'],
+  ['maxQueryRootKeys', 1, '{ one one }', '{ one two }', 'validation'],
+  ['maxMutationRootKeys', 1, 'mutation { one one }', 'mutation { one two }', 'validation'],
+  ['maxExpandedSelections', 4, '{ ...F ...F } fragment F on Query { one }', '{ ...F ...F ...F } fragment F on Query { one }', 'validation'],
+  ['maxFieldMergeComparisons', 1, '{ one one }', '{ one one one }', 'validation'],
+] as const)('%s accepts its boundary and rejects above it', async (name, value, ok, bad, phase) => {
+  const run = createRunner({ schema, security: { limits: { [name]: value } } });
+  expect((await run.runOperation({ query: ok }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: bad }, host)).toMatchObject({
+    phase, result: { errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }] },
+  });
+  const response = await run(post(bad));
+  expect(response.status).toBe(phase === 'parse' ? 400 : 422);
+  expect(await response.json()).not.toHaveProperty('data');
+  expect((await createRunner({ schema, security: { limits: { [name]: Infinity } } }).runOperation({ query: bad }, host)).phase)
+    .toBe('execution');
+  for (const invalid of [0, -1]) {
+    expect(() => createRunner({ schema, security: { limits: { [name]: invalid } } })).toThrow(RangeError);
+  }
+});
+
+test.each([
+  ['maxSourceCodeUnits', 8, '{ one }', '{ one } ', '{ one }  ', 'parse'],
+  ['maxTokens', 4, '{ one }', '{ one two }', '{ one two three }', 'parse'],
+  ['maxSyntaxNesting', 2, '{ one }', '{ child { value } }', '{ child { child { value } } }', 'parse'],
+  ['maxDepth', 2, '{ one }', '{ child { value } }', '{ child { child { value } } }', 'validation'],
+  ['maxListDepth', 2, '{ list { value } }', '{ list { list { value } } }', '{ list { deepList } }', 'validation'],
+  ['maxSelfReferences', 2, '{ child { child { child { value } } } }', '{ child { child { child { child { value } } } } }',
+    '{ child { child { child { child { child { value } } } } } }', 'validation'],
+  ['maxAliasesPerOperation', 2, '{ a: one }', '{ a: one b: two }', '{ a: one b: two c: three }', 'validation'],
+  ['maxDirectivesPerDocument', 2, '{ one @tag }', '{ one @tag two @tag }', '{ one @tag two @tag three @tag }', 'validation'],
+  ['maxDirectivesPerLocation', 2, '{ one @tag }', '{ one @tag @tag }', '{ one @tag @tag @tag }', 'validation'],
+  ['maxQueryRootKeys', 2, '{ one }', '{ one two }', '{ one two three }', 'validation'],
+  ['maxMutationRootKeys', 2, 'mutation { one }', 'mutation { one two }', 'mutation { one two three }', 'validation'],
+  ['maxExpandedSelections', 2, '{ one }', '{ one two }', '{ one two three }', 'validation'],
+  ['maxFieldMergeComparisons', 2, '{ one one }', '{ one one two two }', '{ one one one }', 'validation'],
+] as const)('%s preserves the limit minus one, exact limit and limit plus one', async (name, limit, below, at, above, phase) => {
+  const run = createRunner({ schema, security: { limits: { [name]: limit } } });
+  for (const query of [below, at]) {
+    expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+  }
+  expect(await run.runOperation({ query: above }, host)).toMatchObject({
+    phase, result: { errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }] },
+  });
+});
+
+test.each([
+  ['maxDepth', 'Item.value', '{ child { value } }', '{ child { child { value } } }',
+    '{ child { child { child { value } } } }', 3],
+  ['maxListDepth', 'Item.value', '{ child { value } }', '{ list { value } }',
+    '{ list { list { value } } }', 1],
+  ['maxSelfReferences', 'Item.child', '{ child { child { value } } }', '{ child { child { child { value } } } }',
+    '{ child { child { child { child { value } } } } }', 1],
+] as const)('keeps stricter coordinate overrides at the %s boundary', async (name, coordinate, below, at, above, limit) => {
+  const run = createRunner({ schema, security: { limits: {
+    [name]: 8, coordinateOverrides: { [coordinate]: { [name]: limit } },
+  } } });
+  for (const query of [below, at]) {
+    expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+  }
+  expect(await run.runOperation({ query: above }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: expect.stringContaining(name), extensions: { code: limitCode } }] },
+  });
+});
+
+test('does not use authored bounds for expanded fragments', async () => {
+  const run = createRunner({ schema, security: { limits: { maxExpandedSelections: 4 } } });
+  const fragment = ' fragment F on Query { one }';
+  expect((await run.runOperation({ query: '{ ...F ...F }' + fragment }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: '{ ...F ...F ...F }' + fragment }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxExpandedSelections') }] },
+  });
+});
+
+test('keeps exact limits when a second sighting promotes a parsed document', async () => {
+  const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 1 } } });
+  const body = { query: '{ a: one b: two }' };
+  for (let i = 0; i < 3; i++) {
+    expect(await run.runOperation(body, host)).toMatchObject({
+      phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxAliasesPerOperation') }] },
+    });
+  }
+});
+
+test('the validation error cap still applies to a document proved below other budgets', async () => {
+  const run = createRunner({ schema, security: { limits: { maxValidationErrors: 2 } } });
+  for (const [query, count] of [['{ missing }', 1], ['{ missing absent }', 2], ['{ missing absent nope }', 2]] as const) {
+    expect((await run.runOperation({ query }, host)).result.errors).toHaveLength(count);
+  }
+});
+
+test('counts distinct root keys across inline fragments when the outer set fits the ceiling', async () => {
+  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2 } } });
+  expect((await run.runOperation({ query: '{ one ... on Query { one two } }' }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: '{ one ... on Query { two third: one } }' }, host)).toMatchObject({
+    phase: 'validation',
+    result: { errors: [{ message: 'GraphQL document exceeds maxQueryRootKeys.' }] },
+  });
+});
+
+test('snapshots policy settings, validates coordinate overrides and caps collected errors', async () => {
+  const config = { limits: { maxValidationErrors: 2, coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } };
+  const runner = createRunner({ schema, security: config });
+  config.limits.maxValidationErrors = 1;
+  config.limits.coordinateOverrides['Item.child'].maxSelfReferences = 1;
+  const issues = await runner.runOperation({ query: '{ missing absent nope }' }, host);
+  expect(issues.phase).toBe('validation');
+  expect(issues.result.errors).toHaveLength(2);
+  expect((await runner.runOperation({ query: '{ child { child { child { child { value } } } } }' }, host)).phase).toBe('execution');
+  expect(() => createRunner({ schema, security: { limits: { coordinateOverrides: { 'Item.unknown': { maxDepth: 2 } } } } })).toThrow(TypeError);
+  expect(validate(schema, parse('{ missing absent nope }'))).toHaveLength(3);
+});
+
+test('keeps overrides distinct when schema types share a meta field', async () => {
+  const run = createRunner({
+    schema,
+    security: { limits: { maxDepth: 1, coordinateOverrides: {
+      'Query.__typename': { maxDepth: 1 },
+      'Item.__typename': { maxDepth: 2 },
+    } } },
+  });
+  expect((await run.runOperation({ query: '{ __typename child { __typename } }' }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: '{ child { value } }' }, host)).toMatchObject({
+    phase: 'validation',
+    result: { errors: [{ message: 'GraphQL document exceeds maxDepth.' }] },
+  });
+});
+
+test('counts UTF-16 source and nested type and literal containers on the parse path', async () => {
+  const run = createRunner({ schema, security: { limits: { maxSyntaxNesting: 3 } } });
+  for (const query of ['query Q($ids: [[[ID]]]) { bulk(ids: $ids) }', '{ bulk(ids: [[[1]]]) }']) {
+    expect((await run.runOperation({ query }, host)).phase).toBe('parse');
+    expect(() => parse(query)).not.toThrow();
+  }
+  const query = '{ one } # 🚀';
+  const limited = createRunner({ schema, security: { limits: { maxSourceCodeUnits: query.length - 1 } } });
+  expect((await limited.runOperation({ query }, host)).phase).toBe('parse');
+});
+
+test('does not trust a cached AST under a different policy or exact source', async () => {
+  const parseCache = new Map();
+  const query = '{ one two }';
+  const ordinary = createRunner({ schema, parseCache });
+  const strict = createRunner({ schema, parseCache, security: { limits: { maxTokens: 3 } } });
+  expect((await ordinary.runOperation({ query }, host)).phase).toBe('execution');
+  const document = parseCache.get('2:' + query);
+  expect((await strict.runOperation({ query }, host)).phase).toBe('parse');
+  const other = '{ one }';
+  parseCache.set('2:' + other, document);
+  expect(await ordinary.runOperation({ query: other }, host)).toMatchObject({ result: { data: { one: null } } });
+  expect(parseCache.get('2:' + other)).not.toBe(document);
+});
+
+test('bounds introspection by mode and always allows typename', async () => {
+  const query = '{ alias: __type(name: "Query") { fields { name } } }';
+  const bounded = createRunner({ schema, security: { introspection: { maxDepth: 2 } } });
+  expect(await bounded.runOperation({ query }, host)).toMatchObject({ phase: 'validation', result: { errors: [{ extensions: { code: limitCode } }] } });
+  const denied = createRunner({ schema, security: { introspection: { mode: 'deny' } } });
+  expect(await denied.runOperation({ query }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ extensions: { code: 'INTROSPECTION_DISABLED' } }] },
+  });
+  const trustedDocuments = new Map([['schema', query], ['typename', '{ __typename }']]);
+  const manifest = createRunner({ schema, trustedDocuments, security: { limits: { maxTokens: 1 } } });
+  expect((await manifest.runOperation({ documentId: 'schema' }, host)).phase).toBe('execution');
+  expect(() => createRunner({ schema, trustedDocuments, security: { introspection: { mode: 'deny' } } })).toThrow(/introspection/);
+  expect(await denied.runOperation({ query: '{ __typename }' }, host)).toMatchObject({ result: { data: { __typename: 'Query' } } });
+  expect(await manifest.runOperation({ documentId: 'typename' }, host)).toMatchObject({ result: { data: { __typename: 'Query' } } });
+});
+
+test.each(['GET', 'HEAD'])('requires the configured preflight header on %s for both admission modes', async method => {
+  const resolve = vi.fn(() => 8);
+  for (const trusted of [false, true]) {
+    const runner = createRunner({
+      schema, resolvers: { 'Query.one': resolve },
+      trustedDocuments: trusted ? new Map([['one', '{ one }']]) : undefined,
+      security: { http: { preflightHeader: 'X-Require-Preflight' } },
+    });
+    const url = endpoint + '?' + new URLSearchParams(trusted ? { documentId: 'one' } : { query: '{ one }' });
+    resolve.mockClear();
+    expect((await runner(new Request(url, { method, headers: preflight }))).status).toBe(400);
+    expect(resolve).not.toHaveBeenCalled();
+    const success = await runner(new Request(url, { method, headers: { 'X-Require-Preflight': '1' } }));
+    expect(success.status).toBe(200);
+    expect(await success.text()).toBe(method === 'HEAD' ? '' : '{"data":{"one":8}}');
+    expect(resolve).toHaveBeenCalledOnce();
+  }
+});
+
+describe('byte ceilings', () => {
+  const json = JSON.stringify({ query: '{ one }' });
+  const url = endpoint + '?query=%7B+one+%7D';
+  const maxRequestTargetBytes = new URL(url).pathname.length + new URL(url).search.length;
+  const run = createRunner({ schema, root: { one: 8 }, security: { http: { maxBodyBytes: json.length, maxRequestTargetBytes } } });
+
+  test('Fetch counts the visible encoded target and reads the body only up to the rejection', async () => {
+    expect((await run(new Request(url, { headers: preflight }))).status).toBe(200);
+    expect((await run(new Request(url + '&', { headers: preflight }))).status).toBe(414);
+    const cancelled = vi.fn();
+    const chunks = [json.slice(0, 5), json.slice(5), ' ', ' extra'];
+    const body = new ReadableStream({
+      pull(controller) { controller.enqueue(new TextEncoder().encode(chunks.shift()!)); },
+      cancel: cancelled,
+    }, { highWaterMark: 0 });
+    const headers = { ...bodyHeaders, 'Content-Length': String(json.length) };
+    const request = new Request(endpoint, { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
+    expect((await run(request)).status).toBe(413);
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(chunks).toEqual([' extra']);
+    expect((await run(post('{ one }'))).status).toBe(200);
+  });
+
+  test.each([json.length - 1, json.length, json.length + 1])('checks Node fixed-length bodies with a declaration of %d bytes', async length => {
+    const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+      const request = nodeRequest('http://127.0.0.1:' + address.port + '/graphql', {
+        method: 'POST', headers: { ...bodyHeaders, 'Content-Length': String(length) },
+      });
+      const response = once(request, 'response');
+      if (length <= json.length) request.end(length === json.length ? json : JSON.stringify({ query: '{one }' }));
+      else request.flushHeaders();
+      const [reply] = await response;
+      expect(reply.statusCode).toBe(length <= json.length ? 200 : 413);
+      const chunks = [];
+      for await (const chunk of reply) chunks.push(chunk);
+      if (length <= json.length) expect(Buffer.concat(chunks).toString()).toBe('{"data":{"one":8}}');
+      request.destroy();
+    } finally {
+      const stopped = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await stopped;
+    }
+  });
+
+  test('Node rejects an oversized chunked body before the upload ends and checks the raw target', async () => {
+    const server = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+      const base = 'http://127.0.0.1:' + address.port;
+      const result = await new Promise<number>((resolve, reject) => {
+        const request = nodeRequest(base + '/graphql', {
+          method: 'POST', headers: { ...bodyHeaders, 'Transfer-Encoding': 'chunked' },
+        }, response => {
+          response.resume();
+          resolve(response.statusCode!);
+          request.end();
+        });
+        request.once('error', reject);
+        request.write(json);
+        request.write(' ');
+      });
+      expect(result).toBe(413);
+      expect((await fetch(base + new URL(url).pathname + new URL(url).search, { headers: preflight })).status).toBe(200);
+      expect((await fetch(base + new URL(url).pathname + new URL(url).search + '&', { headers: preflight })).status).toBe(414);
+    } finally {
+      const stopped = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await stopped;
+    }
+  });
+});
+
+test('masks unexpected failures by default while retaining paths, partial data and causes', async () => {
+  const cause = new Error('private downstream message');
+  const safe = markSafeError(Object.assign(new Error('Try again after signing in.'), { extensions: { action: 'sign-in' } }));
+  const run = createRunner({
+    schema, resolvers: {
+      'Query.one': () => { throw cause; },
+      'Query.two': () => { throw safe; },
+    },
+  });
+  const query = '{ one two __typename }';
+  const decoded = await run.runOperation({ query }, host);
+  expect(decoded.result).toEqual({
+    data: { one: null, two: null, __typename: 'Query' },
+    errors: [{ ...masked, path: ['one'] }, { message: safe.message, extensions: safe.extensions, path: ['two'] }],
+  });
+  expect(responseErrorCause(decoded.result.errors![0])).toBe(cause);
+  expect(await (await run(post(query))).json()).toEqual(decoded.result);
+  const port = createServer(createNodeHandler(run)).listen(0, '127.0.0.1');
+  try {
+    await once(port, 'listening');
+    const address = port.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+    const response = await fetch('http://127.0.0.1:' + address.port, {
+      method: 'POST', headers: bodyHeaders, body: JSON.stringify({ query }),
+    });
+    expect(response.status).toBe(294);
+    expect(await response.json()).toEqual(decoded.result);
+  } finally {
+    const stopped = once(port, 'close');
+    port.close();
+    port.closeAllConnections();
+    await stopped;
+  }
+});
+
+test('masks WebSocket subscription execution errors and bounds each event after it is yielded', async () => {
+  const closeSource = vi.fn();
+  let signal: AbortSignal | undefined;
+  const attached = createWebSocketRunner({
+    schema, security: { deadlines: { subscriptionEventMs: 20 } },
+    subscribeResolvers: {
+      'Subscription.one': async function* () {
+        try { yield 'first'; yield 'second'; } finally { closeSource(); }
+      },
+    },
+    resolvers: {
+      'Subscription.one': (value, _, __, info) => {
+        if (value === 'first') throw new Error('private event failure');
+        signal = info.signal;
+        return new Promise(() => {});
+      },
+    },
+  });
+  const frames: unknown[] = [];
+  const finished = Promise.withResolvers<void>();
+  const connection = attached({
+    protocol: graphqlTransportWs,
+    close() { finished.reject(new Error('Unexpected protocol close')); },
+    send(text) {
+      const frame = JSON.parse(text);
+      frames.push(frame);
+      if (frame.type === 'complete') finished.resolve();
+    },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: 'subscription { one }' } }));
+  await finished.promise;
+  expect(frames).toEqual([
+    { type: 'connection_ack' },
+    { type: 'next', id: '1', payload: { data: { one: null }, errors: [{ ...masked, path: ['one'] }] } },
+    { type: 'next', id: '1', payload: { data: null, errors: [expect.objectContaining(timeout)] } },
+    { type: 'complete', id: '1' },
+  ]);
+  expect(signal?.aborted).toBe(true);
+  expect(closeSource).toHaveBeenCalledOnce();
+  connection.closed();
+});
+
+test('keeps the originating deadline through defer and stream and closes list work', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const defers = vi.fn<() => never>(() => { throw new Error('private patch failure'); });
+  const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
+  const run = createRunner({
+    schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 15 } },
+    root: { one: 1, child: {}, list: {
+      [Symbol.asyncIterator]() {
+        let index = 0;
+        return { next: async () => index++ === 0 ? { done: false, value: { value: 1 } } : new Promise<never>(() => {}), return: returned };
+      },
+    } },
+    resolvers: { 'Item.value': (value) => value && Object.hasOwn(value, 'value') ? (value as { value: number }).value : defers() },
+  });
+  const response = await run(post('{ one child { ... @defer { value } } list @stream(initialCount: 1) { value } }', 'multipart/mixed'));
+  expect(response.status).toBe(200);
+  const reading = response.text();
+  await vi.advanceTimersByTimeAsync(20);
+  const text = await reading;
+  expect(text).toContain('"data":{"one":1');
+  expect(text).toContain('Internal server error.');
+  expect(text).not.toContain('private patch failure');
+  expect(text).toContain('OPERATION_TIMEOUT');
+  expect(text).toContain('"hasNext":false');
+  expect(returned).toHaveBeenCalledOnce();
+});
+
+test('counts input preparation in the deadline and propagates an abort to a pending mutation', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const stalled = new Promise<never>(() => {});
+  const run = createRunner({ schema, security: { deadlines: { queryMs: 10, mutationMs: 20 } }, context: () => stalled });
+  const request = run(post('{ one }'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect((await request).status).toBe(408);
+  let signal: AbortSignal | undefined;
+  const mutation = createRunner({
+    schema, security: { deadlines: { mutationMs: 20 } },
+    resolvers: { 'Mutation.one': (_, __, ___, info) => { signal = info.signal; return stalled; } },
+  });
+  const result = mutation.runOperation({ query: 'mutation { one }' }, host);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(await result).toMatchObject({ phase: 'execution', result: { data: null, errors: [timeout] } });
+  expect(signal?.aborted).toBe(true);
+});
+
+test('clamps declared page sizes and rejects oversized bulk IDs or cost before any resolver I/O', async () => {
+  const fieldPolicies = {
+    'Query.page': { pagination: { sizeArgument: 'n' }, costWeight: 2 },
+    'Query.bulk': { bulkIds: { argument: 'ids', maxIds: 2 } },
+  };
+  const policySchema = schemaFromSDL(schema.source, { fieldPolicies });
+  const load = vi.fn(() => []);
+  const resolve = vi.fn(() => 1);
+  const run = createRunner({ schema: policySchema, resolvers: { 'Query.page': load, 'Query.bulk': resolve, 'Query.one': resolve } });
+  for (const [input, effective] of [['', 20], ['(n: 200)', 100], ['(n: 0)', 0]] as const) {
+    expect((await run.runOperation({ query: '{ page' + input + ' { value } }' }, host)).phase).toBe('execution');
+    expect(load.mock.lastCall?.[1]).toEqual({ n: effective });
+  }
+  expect((await run.runOperation({ query: '{ bulk(ids: ["a", "b"]) }' }, host)).phase).toBe('execution');
+  resolve.mockClear();
+  const invalid = await run.runOperation({ query: '{ one bulk(ids: ["a", "b", "c"]) }' }, host);
+  expect(invalid).toMatchObject({ phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] } });
+  expect(resolve).not.toHaveBeenCalled();
+  load.mockClear();
+  const costed = createRunner({
+    schema: policySchema, resolvers: { 'Query.page': load, 'Query.one': resolve },
+    security: { limits: { maxOperationCost: 6 } } satisfies RunnerSecurityPolicy,
+  });
+  expect((await costed.runOperation({ query: '{ page(n: 2) { value } }' }, host)).phase).toBe('execution');
+  load.mockClear();
+  expect(await costed.runOperation({ query: '{ one page(n: 2) { value } }' }, host)).toMatchObject({
+    phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+  });
+  expect(load).not.toHaveBeenCalled();
+  expect(resolve).not.toHaveBeenCalled();
+});
+
+test('masks an incremental WebSocket patch and retains its response path', async () => {
+  const { withIncrementalDirectives } = await import('@gqqql/schema');
+  const attach = createWebSocketRunner({
+    schema: withIncrementalDirectives(schema), root: { one: 1, child: {} },
+    resolvers: { 'Item.value': () => { throw new Error('private patch failure'); } },
+  });
+  const frames: unknown[] = [];
+  const finished = Promise.withResolvers<void>();
+  const connection = attach({
+    protocol: graphqlTransportWs,
+    close() { finished.reject(new Error('Unexpected protocol close')); },
+    send(text) {
+      const frame = JSON.parse(text);
+      frames.push(frame);
+      if (frame.type === 'complete') finished.resolve();
+    },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  await connection.receive(JSON.stringify({
+    type: 'subscribe', id: '1', payload: { query: '{ one child { ... @defer { value } } }' },
+  }));
+  await finished.promise;
+  expect(frames).toContainEqual(expect.objectContaining({
+    type: 'next', payload: expect.objectContaining({
+      incremental: [expect.objectContaining({ errors: [{ ...masked, path: ['child', 'value'] }] })],
+    }),
+  }));
+  expect(JSON.stringify(frames)).not.toContain('private patch failure');
+  connection.closed();
+});
+
+test('allows four list wrappers by default and rejects the fifth', async () => {
+  const run = createRunner({ schema });
+  const boundary = '{ list { list { deepList } } }';
+  const over = '{ list { list { list { deepList } } } }';
+  expect((await run.runOperation({ query: boundary }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: over }, host)).toMatchObject({
+    phase: 'validation',
+    result: { errors: [{ message: expect.stringContaining('maxListDepth'), extensions: { code: limitCode } }] },
+  });
+});
+
+test('checks recursive coordinates and cumulative list depth across named fragment boundaries', async () => {
+  const run = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
+  const listQuery = '{ list { ...L } } fragment L on Item { list { ...M } } fragment M on Item { list { value } }';
+  expect(await run.runOperation({ query: listQuery }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxListDepth') }] },
+  });
+  const recursive = '{ child { ...A } } fragment A on Item { child { ...B } } ' +
+    'fragment B on Item { child { ...C } } fragment C on Item { child { value } }';
+  expect(await run.runOperation({ query: recursive }, host)).toMatchObject({
+    phase: 'validation', result: { errors: [{ message: expect.stringContaining('maxSelfReferences') }] },
+  });
+  const allowed = createRunner({ schema, security: { limits: { coordinateOverrides: { 'Item.child': { maxSelfReferences: 2 } } } } });
+  expect((await allowed.runOperation({ query: recursive }, host)).phase).toBe('execution');
+});
+
+test('replays an authored fragment under each caller’s list depth', async () => {
+  const run = createRunner({ schema, security: { limits: { maxListDepth: 1 } } });
+  const fragment = ' fragment F on Item { list { value } }';
+  expect((await run.runOperation({ query: '{ child { ...F } }' + fragment }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query: '{ child { ...F } list { ...F } }' + fragment }, host)).toMatchObject({
+    phase: 'validation',
+    result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
+  });
+});
+
+test('synchronous decoded and HTTP results still observe the absolute deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const run = createRunner({
+    schema,
+    security: { deadlines: { queryMs: 10 } },
+    plainResolvers: { 'Query.one': () => { vi.advanceTimersByTime(11); return 1; } },
+  });
+  expect(await run.runOperation({ query: '{ one }' }, host)).toMatchObject({
+    phase: 'execution', result: { data: null, errors: [timeout] },
+  });
+  const response = await run(post('{ one }'));
+  expect(response.status).toBe(294);
+  expect(await response.json()).toMatchObject({ data: null, errors: [timeout] });
+
+});

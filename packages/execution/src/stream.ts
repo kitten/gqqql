@@ -1,6 +1,7 @@
 // @ref LLP 0009#executor
 import type { ExecutionResult } from './response';
 import type { PromiseOrValue } from './resolvers';
+import { deadlineError, deadlineExceeded, ExecutionDeadline } from './deadline';
 
 const done = { done: true, value: undefined } as const;
 
@@ -13,6 +14,7 @@ export function responseStream(
   source: AsyncIterable<unknown>,
   execute: (event: unknown, signal: AbortSignal) => PromiseOrValue<ExecutionResult>,
   signal?: AbortSignal,
+  deadlineMs = Infinity,
 ): AsyncIterableIterator<ExecutionResult> {
   const iterator = source[Symbol.asyncIterator]();
   const controller = new AbortController();
@@ -78,14 +80,24 @@ export function responseStream(
       pulls = pull.catch(() => undefined);
       const event = pull.then(async result => {
         if (stopped || result.done) return done;
-        const value = await execute(result.value, controller.signal);
-        return stopped ? done : { done: false, value } as const;
+        const deadline = deadlineMs === Infinity ? undefined : new ExecutionDeadline(controller.signal, performance.now() + deadlineMs);
+        try {
+          const work = execute(result.value, deadline?.signal ?? controller.signal);
+          const value = await (deadline ? deadline.wait(work) : work);
+          return stopped ? done : { done: false, value } as const;
+        } finally {
+          deadline?.stop();
+        }
       });
       const outcome = event.then(value => ({ value } as const), error => ({ error } as const));
       const ordered = deliveries.then(async () => {
         const result = await outcome;
         if (stopped) return done;
         if ('error' in result) {
+          if (result.error === deadlineExceeded) {
+            void close(false).catch(() => undefined);
+            return { done: false, value: { data: null, errors: [deadlineError] } } as const;
+          }
           try {
             await close(false);
           } finally {

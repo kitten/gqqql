@@ -28,9 +28,29 @@ export interface ResponseError {
 }
 
 const causes = new WeakMap<ResponseError, unknown>();
+const safeErrors = new WeakSet<object>();
+
+/** @internal */
+export function markSafeError<ErrorValue extends { readonly message: string }>(error: ErrorValue): ErrorValue {
+  if (typeof error !== 'object' || error === null || typeof error.message !== 'string') {
+    throw new TypeError('markSafeError requires an error object with a message.');
+  }
+  safeErrors.add(error);
+  return error;
+}
+
+/** @internal */
+export function isSafeError(error: unknown): error is ResponseError {
+  return typeof error === 'object' && error !== null && safeErrors.has(error);
+}
 
 export function responseErrorCause(error: ResponseError): unknown {
   return causes.get(error);
+}
+
+/** @internal */
+export function hasResponseErrorCause(error: ResponseError): boolean {
+  return causes.has(error);
 }
 
 export function syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord {
@@ -79,7 +99,6 @@ export function formatError(error: ErrorRecord): ResponseError {
       ? { extensions: { ...extensions, coordinate } }
       : extensions !== undefined && { extensions }),
   };
-  const cause = error.cause;
-  if (cause !== undefined) causes.set(response, cause);
+  if (Object.hasOwn(error, 'cause')) causes.set(response, error.cause);
   return response;
 }

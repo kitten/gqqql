@@ -54,7 +54,7 @@ test('query text, missing identifiers, and unregistered identifiers never reach 
     expect((await result(run, body))[0]).toBe(422);
   }
   for (const search of ['query=&documentId=read', 'documentId=read&documentId=read', 'documentId=']) {
-    expect((await run(new Request(endpoint + '?' + search))).status).toBe(422);
+    expect((await run(new Request(endpoint + '?' + search, { headers: { 'GraphQL-Require-Preflight': '1' } }))).status).toBe(422);
   }
   expect(context).not.toHaveBeenCalled();
   expect(resolve).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ test('trusted requests retain method, coercion and incremental execution behavio
   const root = { greeting: 'Hello', write: 'Saved', echo: ({ text }: { text: string }) => text };
   expect(() => createRunner({ schema, root, trustedDocuments: sources })).toThrow(/Unknown directive @defer/);
   const run = createRunner({ schema: withIncrementalDirectives(schema), root, trustedDocuments: sources });
-  expect((await run(new Request(endpoint + '?documentId=write'))).status).toBe(405);
+  expect((await run(new Request(endpoint + '?documentId=write', { headers: { 'GraphQL-Require-Preflight': '1' } }))).status).toBe(405);
   expect(await result(run, { documentId: 'write' })).toEqual([200, { data: { write: 'Saved' } }]);
   expect((await result(run, { documentId: 'echo' }))[0]).toBe(422);
   expect(await result(run, { documentId: 'defer' })).toEqual([200, { data: { greeting: 'Hello' } }]);

@@ -133,7 +133,7 @@ describe('fragment argument profile', () => {
     expect(parseCache.values().next().value).not.toBe(cached);
   });
 
-  test('shares documents only within the same feature profile', async () => {
+  test('checks policy proof even for documents with the same feature profile', async () => {
     const parseCache = new Map<string, Document>();
     const query = '{ echo(n: 5) }';
     const seen = new Set<Document>();
@@ -152,7 +152,7 @@ describe('fragment argument profile', () => {
       seen.add(document);
       expect(await (await reuse(post(query))).json()).toEqual({ data: { echo: 5 } });
       expect(parseCache.size).toBe(seen.size);
-      expect(parseCache.get(key)).toBe(document);
+      expect(parseCache.get(key)).not.toBe(document);
     }
     expect(parseCache.size).toBe(8);
   });
@@ -237,14 +237,14 @@ test('validates and plans trusted sources with the endpoint profile before servi
   const trustedDocuments = new Map([['query', source]]);
   const enabled = fragmentRuntime.createRunner({ schema, trustedDocuments, resolvers });
   const url = 'http://localhost/graphql?documentId=query';
-  expect(await (await enabled(new Request(url))).json()).toEqual({ data: { echo: 4 } });
+  expect(await (await enabled(new Request(url, { headers: { 'GraphQL-Require-Preflight': '1' } }))).json()).toEqual({ data: { echo: 4 } });
   expect(() => ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments })).toThrow();
 
   const incremental = createGraphQL({ features: { incrementalDelivery: true } });
   const streamed = new Map([['query', '{ values @stream(initialCount: 1) }']]);
   const handler = incremental.createRunner({ schema: incremental.schemaFromSDL(sdl), root, trustedDocuments: streamed });
   const accept = { accept: 'multipart/mixed' };
-  expect(await (await handler(new Request(url, { headers: accept }))).text()).toContain('"items":[2]');
+  expect(await (await handler(new Request(url, { headers: { ...accept, 'GraphQL-Require-Preflight': '1' } }))).text()).toContain('"items":[2]');
   expect(() => ordinary.createRunner({ schema: ordinary.schemaFromSDL(sdl), trustedDocuments: streamed })).toThrow(/@stream/);
 });
 

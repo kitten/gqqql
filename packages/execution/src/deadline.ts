@@ -1,0 +1,77 @@
+// @ref LLP 0018#execution-and-delivery
+import type { ResponseError } from '@gqqql/errors';
+import type { PromiseOrValue } from './resolvers';
+import { pending } from './resolver-values';
+
+export const deadlineError: ResponseError = Object.freeze({
+  message: 'The GraphQL operation deadline was exceeded.',
+  extensions: Object.freeze({ code: 'OPERATION_TIMEOUT' }),
+});
+export const deadlineExceeded = Symbol('GraphQL operation deadline');
+export const operationDeadline = Symbol.for('gqqql.execution.operationDeadline');
+
+export interface DeadlineOptions {
+  [operationDeadline]?: number | ExecutionDeadline;
+}
+
+export class ExecutionDeadline {
+  private controller: AbortController | undefined;
+  private composed: AbortSignal | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly parent: AbortSignal | undefined, private readonly end: number) {}
+
+  get signal(): AbortSignal {
+    if (this.composed) return this.composed;
+    const signal = (this.controller ??= new AbortController()).signal;
+    return this.composed = this.parent ? AbortSignal.any([this.parent, signal]) : signal;
+  }
+
+  get activeSignal(): AbortSignal | undefined {
+    return this.composed;
+  }
+
+  private arm(remaining: number): void {
+    if (remaining <= 0) this.controller!.abort(deadlineExceeded);
+    else this.timer = setTimeout(() => this.arm(this.end - performance.now()), Math.min(2_147_483_647, Math.ceil(remaining)));
+  }
+
+  stop(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  wait<T>(work: PromiseOrValue<T>): PromiseOrValue<T> {
+    const remaining = this.end - performance.now();
+    const expired = remaining <= 0;
+    if (!pending(work)) {
+      if (expired || this.composed?.reason === deadlineExceeded) {
+        this.controller?.abort(deadlineExceeded);
+        throw deadlineExceeded;
+      }
+      return work;
+    }
+    const signal = this.signal;
+    if (expired) this.controller!.abort(deadlineExceeded);
+    if (!signal.aborted && this.timer === undefined) this.arm(remaining);
+    return new Promise<T>((resolve, reject) => {
+      const aborted = () => reject(signal.reason);
+      if (signal.aborted) aborted();
+      else signal.addEventListener('abort', aborted, { once: true });
+      Promise.resolve(work).then(
+        value => {
+          signal.removeEventListener('abort', aborted);
+          if (performance.now() >= this.end) this.controller!.abort(deadlineExceeded);
+          if (signal.aborted) aborted();
+          else resolve(value);
+        },
+        error => {
+          signal.removeEventListener('abort', aborted);
+          reject(signal.aborted ? signal.reason : error);
+        },
+      );
+    });
+  }
+}

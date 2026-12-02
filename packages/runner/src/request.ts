@@ -1,5 +1,5 @@
 // @ref LLP 0016#scope
-import type { RunnerRequest } from './transport';
+import { isPayloadTooLarge, PayloadTooLarge, type RunnerRequest } from './transport';
 
 export interface RequestParameters {
   readonly documentKey: string;
@@ -69,7 +69,39 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
-export async function readParameters(request: RunnerRequest, trusted = false): Promise<RequestParameters> {
+async function readFetchBody(request: Request, maxBytes: number): Promise<ArrayBuffer> {
+  if (maxBytes === Infinity) return request.arrayBuffer();
+  const reader = request.body?.getReader();
+  if (!reader) return new ArrayBuffer(0);
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      if ((bytes += step.value.byteLength) > maxBytes) {
+        void reader.cancel().catch(() => {});
+        throw new PayloadTooLarge();
+      }
+      chunks.push(step.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 1) {
+    const chunk = chunks[0];
+    if (chunk.buffer instanceof ArrayBuffer && chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength) return chunk.buffer;
+  }
+  const body = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
+export async function readParameters(request: RunnerRequest | Request, trusted = false, maxBodyBytes = Infinity): Promise<RequestParameters> {
   if (request.method !== 'POST') {
     const url = request.url;
     const search = (typeof url === 'string' ? new URL(url) : url).searchParams;
@@ -92,9 +124,13 @@ export async function readParameters(request: RunnerRequest, trusted = false): P
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
   }
   let value: unknown;
+  const direct = 'readBody' in request;
+  const length = direct ? request.bodyBytes : undefined;
+  if ((length ?? Number(request.headers.get('Content-Length'))) > maxBodyBytes) throw new PayloadTooLarge();
   try {
-    value = JSON.parse(utf8.decode(await request.arrayBuffer()));
-  } catch {
+    value = JSON.parse(utf8.decode(await (direct ? request.readBody(maxBodyBytes) : readFetchBody(request, maxBodyBytes))));
+  } catch (cause) {
+    if (isPayloadTooLarge(cause)) throw cause;
     throw new HTTPRequestError(400, 'The request body is not valid UTF-8 JSON.');
   }
   return assertParameters(value, trusted);

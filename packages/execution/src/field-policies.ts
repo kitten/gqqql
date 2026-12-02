@@ -1,0 +1,121 @@
+// @ref LLP 0018#before-execution
+import { Kind, type Field } from '@gqqql/ast';
+import type { ErrorRecord } from '@gqqql/errors';
+import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema';
+import { type CoercionResult, type ValueMap } from '@gqqql/values';
+import type { Coercion } from './engine';
+import { collectFields, FragmentArgumentError, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+
+export const operationCost = Symbol.for('gqqql.execution.operationCost');
+
+function inputIssue(message: string): ErrorRecord {
+  return { message, extensions: { code: 'INPUT_LIMIT_EXCEEDED' } };
+}
+
+function costIssue(): ErrorRecord {
+  return { message: 'GraphQL operation exceeds maxOperationCost.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } };
+}
+
+interface AppliedField {
+  readonly result: CoercionResult<ValueMap>;
+  readonly pageSize?: number;
+}
+
+export function prepareFieldPolicies(
+  operation: OperationPlan, variables: ValueMap, coercion: Coercion, ceiling: number,
+): Coercion | ErrorRecord {
+  const policies = operation.schema.fieldPolicies;
+  const applied = new WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>>();
+
+  function check(field: FieldPlan): AppliedField {
+    const bound = scopedVariables(operation, field, variables);
+    let definitions = applied.get(field.node);
+    if (!definitions) applied.set(field.node, definitions = new WeakMap());
+    let bindings = definitions.get(field.definition);
+    if (!bindings) definitions.set(field.definition, bindings = new WeakMap());
+    const existing = bindings.get(bound);
+    if (existing) return existing;
+    const result = apply(field);
+    bindings.set(bound, result);
+    return result;
+  }
+
+  function apply(field: FieldPlan): AppliedField {
+    const result = coercion.arguments(field);
+    if (!result.ok) return { result };
+    const policy = field.coordinate && policies?.[field.coordinate];
+    if (!policy) return { result };
+    if (policy.bulkIds) {
+      const ids = result.value[policy.bulkIds.argument];
+      if (Array.isArray(ids) && ids.length > policy.bulkIds.maxIds!) {
+        return { result: { ok: false, error: inputIssue('The GraphQL bulk ID input is too large.') } };
+      }
+    }
+    if (policy.pagination) {
+      const { sizeArgument, defaultSize, maxSize } = policy.pagination;
+      const requested = result.value[sizeArgument] as number | null | undefined;
+      if (requested != null && requested < 0) {
+        return { result: { ok: false, error: inputIssue('The GraphQL page size must be non-negative.') } };
+      }
+      const value = requested ?? (defaultSize === Infinity ? undefined : defaultSize);
+      if (value === undefined) {
+        if (maxSize !== Infinity) return { result: { ok: false, error: inputIssue('The GraphQL page size must be specified.') } };
+      } else {
+        const pageSize = Math.min(value, maxSize!);
+        return {
+          result: requested === pageSize ? result : { ok: true, value: { __proto__: null, ...result.value, [sizeArgument]: pageSize } },
+          pageSize,
+        };
+      }
+    }
+    return { result };
+  }
+
+  let cost = 0;
+  const pending: { scope: SelectionScope; concrete: ObjectType; multiplier: number }[] = [
+    { scope: operation.root, concrete: operation.rootType, multiplier: 1 },
+  ];
+  try {
+    while (pending.length) {
+      const { scope, concrete, multiplier } = pending.pop()!;
+      for (const field of collectFields(operation, scope, concrete, variables)) {
+        const policy = field.coordinate && policies?.[field.coordinate];
+        const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
+        if (applied && !applied.result.ok) return applied.result.error;
+        let childMultiplier = multiplier;
+        if (ceiling !== Infinity) {
+          let lists = 0;
+          for (let type = field.definition.type; type.kind !== Kind.NamedType; type = type.type) {
+            if (type.kind === Kind.ListType) lists++;
+          }
+          if (lists) {
+            if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
+            childMultiplier *= applied.pageSize;
+          }
+          cost += Math.max(multiplier, childMultiplier) * (policy ? policy.costWeight ?? 1 : 1);
+          if (cost > ceiling) return costIssue();
+        }
+        const { children, namedReturnType } = field;
+        if (!children || !namedReturnType) continue;
+        if (namedReturnType.kind === Kind.ObjectType) {
+          pending.push({ scope: children, concrete: namedReturnType, multiplier: childMultiplier });
+        } else {
+          for (const type of operation.schema.possibleTypes.get(namedReturnType.name) ?? []) {
+            pending.push({ scope: children, concrete: type, multiplier: childMultiplier });
+          }
+        }
+      }
+    }
+  } catch (cause) {
+    if (!(cause instanceof FragmentArgumentError)) throw cause;
+    return cause.error;
+  }
+
+  return {
+    ...coercion,
+    arguments(field) {
+      const policy = field.coordinate && policies?.[field.coordinate];
+      return policy && (policy.pagination || policy.bulkIds) ? check(field).result : coercion.arguments(field);
+    },
+  };
+}

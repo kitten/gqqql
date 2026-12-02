@@ -1,10 +1,20 @@
 // @ref LLP 0016#websocket-adapter
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
-import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
-import type { ExecutionRequest } from '@gqqql/execution';
-import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, isRequestProblem, operationDeadline, subscribe } from '@gqqql/execution';
+import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
+import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
-import { checkScalarDocument, createParseFIFO, validateStandard } from './document';
+import type { ValidationRule } from '@gqqql/validation';
+import { validateAdditional, validateAdmission } from './admission';
+import { operationCost, subscriptionEventDeadline, timedDelivery } from './deadline';
+import { checkScalarDocument, createParseFIFO, openParser, validateStandard } from './document';
+import { maskDelivery, maskResult } from './masking';
+import { assertParameters, HTTPRequestError, type RequestParameters } from './request';
+import { resolveSecurity, type RunnerSecurityPolicy } from './security';
+import { registerTrustedDocuments } from './trusted-documents';
+
+export type { RunnerSecurityPolicy } from './security';
+export { markSafeError } from './masking';
 
 export const graphqlTransportWs = 'graphql-transport-ws';
 
@@ -17,6 +27,9 @@ export interface GraphQLWebSocket {
 export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
   readonly connectionInitWaitTimeout?: number;
+  readonly security?: RunnerSecurityPolicy;
+  readonly trustedDocuments?: ReadonlyMap<string, string>;
+  readonly validationRules?: readonly ValidationRule[];
 }
 
 export interface WebSocketConnection {
@@ -41,12 +54,17 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
   const standardSchema = withoutIncrementalDirectives(schema);
   const issues = validateSchema(schema);
   if (issues.length) throw new TypeError('Invalid GraphQL schema: ' + issues[0].message);
+  const security = resolveSecurity(standardSchema, options.security, options.trustedDocuments !== undefined);
+  const rules = options.validationRules?.length ? { rules: [...options.validationRules] } : undefined;
+  const trusted = options.trustedDocuments === undefined ? undefined :
+    registerTrustedDocuments(options.trustedDocuments, standardSchema, schema, incremental, parseQuery, rules, options.scalars,
+      security.introspection.mode === 'deny');
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
     throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
   }
 
-  const readDocument = createParseFIFO(parseQuery);
+  const readDocument = createParseFIFO(trusted ? parseQuery : openParser(security, profile?.fragmentArguments === true), security);
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
     const active = new Map<string, Operation>();
@@ -95,8 +113,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
     }
 
-    async function run(id: string, payload: { query: string; operationName?: string | null; variables?: Record<string, unknown> | null },
-      operation: Operation) {
+    async function run(id: string, payload: RequestParameters, operation: Operation) {
       const current = () => active.get(id) === operation;
       async function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
         if (!current()) return;
@@ -104,61 +121,99 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         await send(type === 'error' ? { type, id, payload: errors } : { type, id });
       }
 
+      let deadline: ExecutionDeadline | undefined;
+      let executionStarted = false;
       try {
         if (!acknowledged) {
           await acknowledgement;
           if (!current()) return;
         }
-        const document = readDocument(payload.query);
+        if (trusted?.ready) await trusted.ready;
+        const source = trusted ? trusted.sources.get(payload.documentKey) : payload.documentKey;
+        if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
+        const document = readDocument(source);
         const selected = getOperation(document, payload.operationName);
         const useIncremental = incremental === true && selected.operation !== 'subscription';
         const activeSchema = useIncremental ? schema : standardSchema;
-        const checked = options.scalars?.size ? checkScalarDocument(activeSchema, document, payload.query, options.scalars) : undefined;
-        const issues = checked?.issues ?? validateStandard(activeSchema, document);
-        if (issues.length) {
-          await terminal('error', issues.map(formatError));
+        const checked = !trusted && options.scalars?.size ? checkScalarDocument(activeSchema, document, source, options.scalars, security) : undefined;
+        const standard = trusted ? undefined : checked?.issues ??
+          (rules ? validateAdmission(activeSchema, document, security) : validateStandard(activeSchema, document, security));
+        const issues = trusted || standard?.length ? standard : validateAdditional(activeSchema, document, security, rules);
+        if (issues?.length) {
+          const result = { errors: issues.map(formatError) };
+          await terminal('error', (security.maskErrors ? maskResult(result, 'validation') : result).errors);
           return;
         }
+        const deadlineMs = selected.operation === 'query' ? security.deadlines.queryMs :
+          selected.operation === 'mutation' ? security.deadlines.mutationMs : Infinity;
+        if (deadlineMs !== Infinity) deadline = new ExecutionDeadline(operation.controller.signal, performance.now() + deadlineMs);
         const request = {
           ...options, schema: activeSchema, document, context, operationName: payload.operationName,
           scalars: checked?.scalars ?? options.scalars,
-          variables: payload.variables ?? undefined, signal: operation.controller.signal, validate: false,
+          variables: payload.variables ?? undefined,
+          signal: useIncremental ? deadline?.signal ?? operation.controller.signal : operation.controller.signal,
+          validate: false,
+          [operationDeadline]: useIncremental ? undefined : deadline,
+          [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
+          ...((schema.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity) &&
+            { [operationCost]: security.limits.maxOperationCost }),
         };
-        const result = await (selected.operation === 'subscription'
+        executionStarted = true;
+        const work = selected.operation === 'subscription'
           ? subscribe(request)
-          : useIncremental ? executeIncrementally(request) : execute(request));
+          : useIncremental ? executeIncrementally(request) : execute(request);
+        const result = await (deadline ? deadline.wait(work) : work);
         if ('next' in result) {
-          operation.iterator = result;
+          let delivery: AsyncIterator<GraphQLResult | IncrementalPayload> = result;
+          operation.iterator = delivery;
           if (!current()) {
             cancel(operation);
             return;
           }
+          let first = true;
           while (current()) {
-            const step = await result.next();
+            const item = delivery.next();
+            const step = await (first && deadline ? deadline.wait(item) : item);
             if (!current()) return;
             if (step.done) {
               operation.iterator = undefined;
               break;
             }
-            const sent = send({ type: 'next', id, payload: step.value });
+            if (first && deadline && 'hasNext' in step.value && step.value.hasNext) {
+              delivery = timedDelivery(result as AsyncIterableIterator<IncrementalPayload>, deadline, step.value);
+              operation.iterator = delivery;
+            }
+            first = false;
+            const sent = send({ type: 'next', id, payload: security.maskErrors ? maskDelivery(step.value) : step.value });
             if (sent) await sent;
           }
         } else if (current()) {
           if (!('data' in result)) {
-            await terminal('error', result.errors);
+            await terminal('error', (security.maskErrors ? maskResult(result, selected.operation === 'subscription' ? 'execution' : 'input') : result).errors);
             return;
           }
-          const sent = send({ type: 'next', id, payload: result });
+          const sent = send({ type: 'next', id, payload: security.maskErrors ? maskResult(result) : result });
           if (sent) await sent;
         }
         await terminal('complete');
       } catch (cause) {
-        if (isSyntaxError(cause) || isRequestProblem(cause)) {
+        if (cause === deadlineExceeded && current()) {
+          cancel(operation);
+          if (executionStarted) {
+            await send({ type: 'next', id, payload: { data: null, errors: [deadlineError] } });
+            await terminal('complete');
+          } else {
+            await terminal('error', [deadlineError]);
+          }
+        } else if (isSyntaxError(cause) || cause instanceof ParserLimitError || cause instanceof HTTPRequestError || isRequestProblem(cause)) {
           await terminal('error', [formatError(cause)]);
         } else if (current()) {
           cancel(operation);
-          await terminal('error', [{ message: 'Unable to execute the GraphQL operation.' }]);
+          const result = { errors: [formatError({ message: 'Unable to execute the GraphQL operation.', cause })] };
+          await terminal('error', (security.maskErrors ? maskResult(result) : result).errors);
         }
+      } finally {
+        deadline?.stop();
       }
     }
 
@@ -194,18 +249,18 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           }
           return;
         }
-        if (type !== 'subscribe' || !record(payload) || typeof payload.query !== 'string' ||
-            (payload.operationName != null && typeof payload.operationName !== 'string') ||
-            (payload.variables != null && !record(payload.variables)) ||
-            (payload.extensions != null && !record(payload.extensions))) return close(4400, 'Invalid message');
+        if (type !== 'subscribe') return close(4400, 'Invalid message');
+        let parameters: RequestParameters;
+        try {
+          parameters = assertParameters(payload, trusted !== undefined);
+        } catch {
+          return close(4400, 'Invalid message');
+        }
         if (!acknowledgementDispatched) return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
         const operation = { controller: new AbortController() };
         active.set(id, operation);
-        void run(id, {
-          query: payload.query, operationName: payload.operationName,
-          variables: payload.variables,
-        }, operation).catch(() => close(1011, 'Unable to send GraphQL response'));
+        void run(id, parameters, operation).catch(() => close(1011, 'Unable to send GraphQL response'));
       } catch {
         close(1011, 'Unable to send GraphQL response');
       }

@@ -27,7 +27,7 @@ function post(body: unknown, accept?: string) {
 }
 
 function get(params: Record<string, string>) {
-  return new Request(endpoint + '?' + new URLSearchParams(params));
+  return new Request(endpoint + '?' + new URLSearchParams(params), { headers: { 'GraphQL-Require-Preflight': '1' } });
 }
 
 function expectContentType(response: Response, type: string) {
@@ -224,7 +224,7 @@ test.each([
     expectContentType(response, accept);
     expect(await response.json()).toMatchObject({
       data,
-      errors: [{ message: 'resolver failed', path: [field] }],
+      errors: [{ message: 'Internal server error.', path: [field] }],
     });
   }
 });

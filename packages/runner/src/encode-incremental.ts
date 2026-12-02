@@ -1,5 +1,6 @@
 // @ref LLP 0010#scope
 import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
+import { maskDelivery } from './masking';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
@@ -66,11 +67,17 @@ export function encodeMultipart(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
   boundary = '-',
 ): AsyncIterableIterator<Chunk> {
-  return interruptibleChunks(payloads, source => multipart(source, boundary));
+  return encodeMultipartReply(payloads, boundary, false);
+}
+
+export function encodeMultipartReply(
+  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary: string, mask: boolean,
+): AsyncIterableIterator<Chunk> {
+  return interruptibleChunks(payloads, source => multipart(source, boundary, mask));
 }
 
 async function* multipart(
-  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary: string,
+  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary: string, mask: boolean,
 ): AsyncGenerator<Chunk, void, unknown> {
   if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) ||
     boundary.endsWith(' ')) {
@@ -84,7 +91,7 @@ async function* multipart(
     const last = !('hasNext' in payload) || !payload.hasNext;
     // NOTE(@kitten): Emit the next boundary with the current part.
     yield encoder.encode(
-      `${first ? delimiter : ''}${headers}${JSON.stringify(payload)}\r\n${delimiter}${last ? '--\r\n' : ''}`,
+      `${first ? delimiter : ''}${headers}${JSON.stringify(mask ? maskDelivery(payload) : payload)}\r\n${delimiter}${last ? '--\r\n' : ''}`,
     );
     if (last) return;
     first = false;
@@ -94,6 +101,12 @@ async function* multipart(
 
 export function encodeEventStream(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
+): AsyncIterableIterator<Chunk> {
+  return encodeEventStreamReply(payloads, false);
+}
+
+export function encodeEventStreamReply(
+  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, mask: boolean,
 ): AsyncIterableIterator<Chunk> {
   const input = interruptibleSource(payloads);
   let encoder: TextEncoder | undefined;
@@ -110,7 +123,8 @@ export function encodeEventStream(
         const result = await input.next();
         if (stopped || result.done) return done;
         try {
-          const value = (encoder ??= new TextEncoder()).encode(`data: ${JSON.stringify(result.value)}\n\n`);
+          const payload = mask ? maskDelivery(result.value) : result.value;
+          const value = (encoder ??= new TextEncoder()).encode(`data: ${JSON.stringify(payload)}\n\n`);
           return stopped ? done : { value, done: false } as const;
         } catch (error) {
           await input.return().catch(() => undefined);
