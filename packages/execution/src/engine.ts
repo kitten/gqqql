@@ -1458,8 +1458,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     while (this.ready) {
       const { fields, records } = this.ready;
       this.ready = undefined;
-      const root = records.length === 1 && records[0].position === this.rootPosition;
-      for (const field of fields) this.resolveField(field, records, root);
+      for (let i = 0; i < fields.length; i++) this.resolveField(fields[i], records);
       if (this.lazyQueue.size) this.drainLoaders();
     }
     return super.drain();

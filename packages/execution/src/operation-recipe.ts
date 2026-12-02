@@ -15,7 +15,11 @@ export class RecipeScope implements SelectionScope {
   }
 
   fields(type: ObjectType): readonly FieldPlan[] | undefined {
-    for (const group of this.groups) if (group.type === type) return group.fields;
+    const groups = this.groups;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      if (group.type === type) return group.fields;
+    }
   }
 }
 
