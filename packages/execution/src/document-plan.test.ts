@@ -375,3 +375,34 @@ test('reads each live resolver registry entry at its breadth dispatch turn on a 
   });
   expect(calls).toEqual(['lookup id', 'resolve 1', 'lookup child', 'resolve child']);
 });
+
+test('keeps response slots in selection order across synchronous and suspended completion', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { row: Row }
+    type Row { first: String pending: String queued: String member: Member last: String }
+    interface Member { name: String }
+    type Concrete implements Member { name: String }
+  `));
+  const document = parse('{ row { first pending queued member { name } last } }');
+  const root = { row: {
+    first: 'first',
+    pending: () => Promise.resolve('pending'),
+    queued: lazy(() => ['queued'], 0),
+    member: { name: 'member' },
+    last: 'last',
+  } };
+  const request = {
+    schema: localSchema, document, root,
+    abstractResolvers: { Member: () => Promise.resolve('Concrete') },
+  };
+  for (let i = 0; i < 4; i++) {
+    const result = await execute(request);
+    expect(result).toEqual({ data: { row: {
+      first: 'first', pending: 'pending', queued: 'queued', member: { name: 'member' }, last: 'last',
+    } } });
+    const row = (result as { data: { row: object } }).data.row;
+    expect(Object.getPrototypeOf(row)).toBeNull();
+    expect(Object.keys(row)).toEqual(['first', 'pending', 'queued', 'member', 'last']);
+  }
+  expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+});
