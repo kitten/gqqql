@@ -1,7 +1,7 @@
 // @ref LLP 0010#scope
 import { Kind, type SelectionSet, type Directive, type Value } from '@gqqql/ast';
 import { Next } from '@gqqql/visitor';
-import type { BuiltInValidationRule } from './context';
+import { frameOwner, type BuiltInValidationRule } from './context';
 
 function argument(directive: Directive, name: string): Value | undefined {
   return directive.arguments.find(arg => arg.name === name)?.value;
@@ -68,7 +68,7 @@ export const incrementalDelivery: BuiltInValidationRule = context => {
         const field = context.parent?.field;
         if (node.name === 'stream' && field) {
           const type = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
-          if (type.kind !== Kind.ListType) context.report('Directive @stream requires a list field.', context.parent?.owner);
+          if (type.kind !== Kind.ListType) context.report('Directive @stream requires a list field.', frameOwner(context.parent));
         }
       }
       return Next;

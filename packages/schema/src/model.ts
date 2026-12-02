@@ -40,6 +40,19 @@ export interface SchemaError extends ErrorRecord {
   readonly code: string;
 }
 
+interface FieldPolicy {
+  readonly pagination?: {
+    readonly sizeArgument: string;
+    readonly defaultSize?: number;
+    readonly maxSize?: number;
+  };
+  readonly bulkIds?: {
+    readonly argument: string;
+    readonly maxIds?: number;
+  };
+  readonly costWeight?: number;
+}
+
 export interface Schema {
   readonly description: string | null;
   readonly roots: Readonly<Partial<Record<OperationKind, string>>>;
@@ -50,6 +63,7 @@ export interface Schema {
   readonly source: SchemaDocument;
   readonly document: SchemaDocument;
   readonly buildErrors: readonly SchemaError[];
+  readonly fieldPolicies?: Readonly<Record<string, FieldPolicy>>;
 }
 
 export interface SchemaConfig {
@@ -57,6 +71,7 @@ export interface SchemaConfig {
   readonly directives?: readonly DirectiveDefinition[];
   readonly roots?: Readonly<Partial<Record<OperationKind, string>>>;
   readonly description?: string | null;
+  readonly fieldPolicies?: Schema['fieldPolicies'];
 }
 
 export function unwrapType(type: TypeRef): string {

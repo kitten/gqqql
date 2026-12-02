@@ -1,26 +1,75 @@
 // @ref LLP 0006#design-notes
 import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
-import { syntaxError } from '@gqqql/errors';
+import { syntaxError, syntaxLocation } from '@gqqql/errors';
+
+export interface ParserLimits {
+  readonly maxSourceCodeUnits: number;
+  readonly maxTokens: number;
+  readonly maxSyntaxNesting: number;
+}
+
+export class ParserLimitError extends Error {
+  readonly extensions = { code: 'OPERATION_LIMIT_EXCEEDED' };
+  readonly locations;
+
+  constructor(limit: keyof ParserLimits, source: string, offset: number) {
+    super('GraphQL source exceeds ' + limit + '.');
+    this.locations = [syntaxLocation(syntaxError(source, offset, this.message))];
+  }
+}
 
 const state = { source: '', offset: 0, lookahead: 0 };
+let nestingLimit = Infinity;
+let remainingTokens = Infinity;
+let nesting = 0;
+let peakNesting = 0;
+let peakDirectives = 0;
+let boundsUnavailable = false;
+let trackAdmissionBounds = false;
+let initialTokens = 0;
 
 const surrogateCodeUnit = /[\uD800-\uDFFF]/;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
 const quotedText = /[^"\\\r\n]+/y;
 const indentation = / +/y;
 
-export function start(input: string): void {
+export function start(input: string, budget?: ParserLimits, trackBounds = false): void {
+  if (budget && input.length > budget.maxSourceCodeUnits) {
+    throw new ParserLimitError('maxSourceCodeUnits', input, 0);
+  }
   if (surrogateCodeUnit.test(input)) {
     const invalid = input.search(loneSurrogate);
     if (invalid !== -1) throw syntaxError(input, invalid, 'Invalid Unicode source character.');
   }
   state.source = input;
   state.offset = 0;
+  nestingLimit = budget?.maxSyntaxNesting ?? Infinity;
+  remainingTokens = budget?.maxTokens ?? Infinity;
+  nesting = peakNesting = peakDirectives = 0;
+  boundsUnavailable = false;
+  trackAdmissionBounds = trackBounds;
+  if (trackBounds) initialTokens = remainingTokens;
 }
 
 export function finish(): void {
   state.source = '';
   state.offset = 0;
+  nestingLimit = remainingTokens = Infinity;
+  trackAdmissionBounds = false;
+}
+
+export function omitAdmissionBounds(): void {
+  boundsUnavailable = true;
+}
+
+export function noteDirectiveGroup(length: number): void {
+  if (trackAdmissionBounds && length > peakDirectives) peakDirectives = length;
+}
+
+export function admissionBounds(): number {
+  const tokens = initialTokens - remainingTokens;
+  if (boundsUnavailable || tokens > 0x3fff || peakNesting > 0x3ff || peakDirectives > 0x3f) return 0;
+  return (tokens << 16) | (peakNesting << 6) | peakDirectives;
 }
 
 export function position(): number {
@@ -28,6 +77,10 @@ export function position(): number {
 }
 
 export function fail(expected: string, at = state.offset): never {
+  const code = state.lookahead;
+  if (nesting >= nestingLimit && (code === 40 || code === 91 || code === 123)) {
+    throw new ParserLimitError('maxSyntaxNesting', state.source, state.offset);
+  }
   throw syntaxError(state.source, at, 'Expected ' + expected + '.');
 }
 
@@ -49,7 +102,15 @@ function isDigit(code: number): boolean {
 }
 
 export function skipIgnored(): void {
-  afterIgnored(state.offset, state.source.charCodeAt(state.offset) | 0);
+  advance(state.offset, state.source.charCodeAt(state.offset) | 0);
+}
+
+function advance(cursor: number, code: number): void {
+  afterIgnored(cursor, code);
+  if (remainingTokens !== Infinity && --remainingTokens < 0 &&
+      (state.lookahead || state.offset < state.source.length)) {
+    throw new ParserLimitError('maxTokens', state.source, state.offset);
+  }
 }
 
 function afterIgnored(cursor: number, code: number): void {
@@ -89,6 +150,7 @@ function afterIgnored(cursor: number, code: number): void {
   }
 }
 
+
 function readName(ignored: boolean): string {
   const start = state.offset;
   let cursor = start;
@@ -97,7 +159,7 @@ function readName(ignored: boolean): string {
   do {
     code = state.source.charCodeAt(++cursor) | 0;
   } while (isNameStart(code) || isDigit(code));
-  if (ignored) afterIgnored(cursor, code);
+  if (ignored) advance(cursor, code);
   else state.offset = cursor;
   return state.source.slice(start, cursor);
 }
@@ -115,7 +177,7 @@ export function eatKeyword(keyword: string): boolean {
   const end = state.offset + keyword.length;
   const code = state.source.charCodeAt(end) | 0;
   if (isNameStart(code) || isDigit(code)) return false;
-  afterIgnored(end, code);
+  advance(end, code);
   return true;
 }
 
@@ -137,6 +199,26 @@ export function consumePunctuator(): void {
   skipIgnored();
 }
 
+export function consumeDelimiter(change: 1 | -1): void {
+  if (nestingLimit !== Infinity) {
+    if ((nesting += change) > nestingLimit) {
+      throw new ParserLimitError('maxSyntaxNesting', state.source, state.offset);
+    }
+    if (trackAdmissionBounds && nesting > peakNesting) peakNesting = nesting;
+  }
+  consumePunctuator();
+}
+
+export function eatDelimiter(code: number, change: 1 | -1): boolean {
+  if (state.lookahead !== code) return false;
+  consumeDelimiter(change);
+  return true;
+}
+
+export function expectDelimiter(code: number, change: 1 | -1): void {
+  if (!eatDelimiter(code, change)) fail(JSON.stringify(String.fromCharCode(code)));
+}
+
 export function expect(code: number): void {
   if (!eat(code)) fail(JSON.stringify(String.fromCharCode(code)));
 }
@@ -146,6 +228,7 @@ export function expectRaw(code: number): void {
 }
 
 export function spread(): void {
+  boundsUnavailable = true;
   if (!state.source.startsWith('...', state.offset)) fail('"..."');
   state.offset += 3;
   skipIgnored();
@@ -183,7 +266,7 @@ export function numericValue(): LeafValue {
   if (code === 46 || isDigit(code) || isNameStart(code)) {
     fail('a complete numeric literal', start);
   }
-  afterIgnored(cursor, code | 0);
+  advance(cursor, code | 0);
   return { kind, value: state.source.slice(start, cursor) };
 }
 

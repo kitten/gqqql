@@ -4,6 +4,7 @@ import {
   type Node, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
 } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, string } from './builtins';
+import { buildFieldPolicies } from './field-policies';
 import {
   indexPossibleTypes, nameIndex, readonlyIndex, type Directive, type Field, type Interface, type NamedType,
   type Object as ObjectType, type Schema, type SchemaConfig, type SchemaError, type TypeDefinition,
@@ -167,15 +168,15 @@ export function schemaFromConfig(config: SchemaConfig): Schema {
 
 /** @internal */
 export function profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): Schema {
-  return profileSchemaFromSDL({ kind: Kind.SchemaDocument, definitions: makeDefinitions(config) }, profile);
+  return profileSchemaFromSDL({ kind: Kind.SchemaDocument, definitions: makeDefinitions(config) }, profile, config.fieldPolicies);
 }
 
-export function schemaFromSDL(input: SchemaDocument): Schema {
-  return profileSchemaFromSDL(input);
+export function schemaFromSDL(input: SchemaDocument, options?: { readonly fieldPolicies?: Schema['fieldPolicies'] }): Schema {
+  return profileSchemaFromSDL(input, undefined, options?.fieldPolicies);
 }
 
 /** @internal */
-export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile): Schema {
+export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile, fieldPolicies?: Schema['fieldPolicies']): Schema {
   if (profile && (!profile.oneOf || !profile.incrementalDelivery)) assertProfileDirectives(input, profile);
   const source = immutableCopy(input);
   const typeDefinitions = new Map<string, TypeDefinition>();
@@ -346,6 +347,7 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
     source,
     document,
     buildErrors: Object.freeze(buildErrors),
+    ...(fieldPolicies && { fieldPolicies: buildFieldPolicies(types, fieldPolicies) }),
   });
 }
 
@@ -394,6 +396,6 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
 
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {
   return profileSchemaFromSDL(
-    { kind: Kind.SchemaDocument, definitions: [...schema.source.definitions, ...extension.definitions] }, schemaProfile(schema),
+    { kind: Kind.SchemaDocument, definitions: [...schema.source.definitions, ...extension.definitions] }, schemaProfile(schema), schema.fieldPolicies,
   );
 }

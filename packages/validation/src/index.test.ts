@@ -13,6 +13,51 @@ const schema = schemaFromSDL(parseSchema(
   'type Query { value(arg: Int!): Int items(list: [Int]): Int item: Item } type Item { id: ID name: String }',
 ));
 
+it('reports unknown spreads in the fragment-free schedule', () => {
+  const document = parse('{ item { ...Missing } }');
+  expect(validate(schema, document).map(issue => issue.message)).toContain('Unknown fragment Missing.');
+});
+
+it('gives configured rules a fresh fragment index for fragment-free documents', () => {
+  const document = parse('{ item { id } }');
+  const indexes: unknown[] = [];
+  const rule: ValidationRule = context => {
+    expect(context.fragments.size).toBe(0);
+    indexes.push(context.fragments);
+    return {};
+  };
+  expect(validate(schema, document, { rules: [rule] })).toEqual([]);
+  expect(validate(schema, document, { rules: [rule] })).toEqual([]);
+  expect(indexes).toHaveLength(2);
+  expect(indexes[0]).not.toBe(indexes[1]);
+});
+
+it('propagates a cutoff thrown by an earlier validation', () => {
+  const document = parse('{ item { id } }');
+  let earlier: unknown;
+  expect(validate(schema, document, { maxErrors: 1, rules: [context => ({
+    enter() {
+      try {
+        context.report('first issue');
+      } catch (cutoff) {
+        earlier = cutoff;
+        return Break;
+      }
+      return Next;
+    },
+  })] })).toEqual([{ message: 'first issue' }]);
+  expect(earlier).toBeDefined();
+  let thrown: unknown;
+  try {
+    validate(schema, document, { maxErrors: 1, rules: [() => ({
+      enter() { throw earlier; },
+    })] });
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBe(earlier);
+});
+
 it('checks possible spreads when both abstract types have indexed members', () => {
   const definitions = Array.from({ length: 32 }, (_, index) =>
     `type Left${index} implements Left { id: ID } type Right${index} implements Right { id: ID }`);

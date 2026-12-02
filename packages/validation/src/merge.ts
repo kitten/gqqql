@@ -172,9 +172,10 @@ export function checkFieldMerging(
   document: Document,
   report: (message: string, coordinate?: string) => void,
   fragmentArguments = false,
+  charge?: () => void,
 ): void {
   if (fragmentArguments) {
-    checkScopedFieldMerging(schema, document, report);
+    checkScopedFieldMerging(schema, document, report, charge);
     return;
   }
   let nextId = 0;
@@ -233,6 +234,7 @@ export function checkFieldMerging(
   const pending: { left: Scope; right: Scope; exclusive: boolean }[] = [];
 
   function compare(name: string, left: Occurrence, right: Occurrence, inherited: boolean): void {
+    charge?.();
     if (left === right) return;
     if (left.id > right.id) [left, right] = [right, left];
 
@@ -395,6 +397,7 @@ function checkScopedFieldMerging(
   schema: Schema,
   document: Document,
   report: (message: string, coordinate?: string) => void,
+  charge?: () => void,
 ): void {
   const sites: ScopedSite[] = [];
   const fragments = new Map<string, { definition: Fragment; site: ScopedSite }>();
@@ -580,6 +583,7 @@ function checkScopedFieldMerging(
         const secondChildren = second.children.get(name);
         if (!secondChildren) continue;
         for (const x of firstChildren) for (const y of secondChildren) {
+          charge?.();
           const key = x.id * sites.length + y.id;
           let child = seen.get(key);
           if (!child) {
@@ -618,6 +622,7 @@ function checkScopedFieldMerging(
   }
 
   function compare(name: string, left: ScopedOccurrence, right: ScopedOccurrence, inherited: boolean): boolean {
+    charge?.();
     const exclusive = inherited || (
       left.parent?.kind === Kind.ObjectType && right.parent?.kind === Kind.ObjectType && left.parent !== right.parent
     );

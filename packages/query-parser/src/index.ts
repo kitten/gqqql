@@ -7,9 +7,12 @@ import {
 import { isSyntaxError, type SourceLocation } from '@gqqql/errors';
 import { fragmentGrammar } from './fragment-grammar';
 import {
-  atEnd, consumePunctuator, eat, eatKeyword, expect, expectRaw, fail, finish, isNameStart, name, numericValue, peek, position,
+  admissionBounds, atEnd, consumeDelimiter, consumePunctuator, eat, eatDelimiter, eatKeyword, expect, expectDelimiter, expectRaw, fail, finish, isNameStart, name, noteDirectiveGroup, numericValue, omitAdmissionBounds, peek, position,
   rawName, skipIgnored, spread, start, stringValue, take,
 } from './lexer';
+import type { ParserLimits } from './lexer';
+
+export { ParserLimitError, type ParserLimits } from './lexer';
 
 const enum Punctuator {
   Bang = 33,
@@ -48,23 +51,23 @@ function readValueUntracked(constant: boolean): Value {
     case Punctuator.Quote:
       return stringValue();
     case Punctuator.LeftBracket: {
-      consumePunctuator();
-      if (eat(Punctuator.RightBracket)) return { kind: Kind.List, items: EMPTY };
+      consumeDelimiter(1);
+      if (eatDelimiter(Punctuator.RightBracket, -1)) return { kind: Kind.List, items: EMPTY };
       const items: Value[] = [];
       do {
         items.push(readValue(constant));
-      } while (!eat(Punctuator.RightBracket));
+      } while (!eatDelimiter(Punctuator.RightBracket, -1));
       return { kind: Kind.List, items };
     }
     case Punctuator.LeftBrace: {
-      consumePunctuator();
-      if (eat(Punctuator.RightBrace)) return { kind: Kind.Object, fields: EMPTY };
+      consumeDelimiter(1);
+      if (eatDelimiter(Punctuator.RightBrace, -1)) return { kind: Kind.Object, fields: EMPTY };
       const fields = [];
       do {
         const field = name();
         expect(Punctuator.Colon);
         fields.push({ kind: Kind.ObjectField, name: field, value: readValue(constant) } as const);
-      } while (!eat(Punctuator.RightBrace));
+      } while (!eatDelimiter(Punctuator.RightBrace, -1));
       return { kind: Kind.Object, fields };
     }
   }
@@ -82,11 +85,11 @@ function readValueUntracked(constant: boolean): Value {
 
 function readType(): TypeRef {
   let lists = 0;
-  while (eat(Punctuator.LeftBracket)) lists++;
+  while (eatDelimiter(Punctuator.LeftBracket, 1)) lists++;
   let type: TypeRef = { kind: Kind.NamedType, name: name() };
   if (eat(Punctuator.Bang)) type = { kind: Kind.NonNullType, type };
   while (lists-- > 0) {
-    expect(Punctuator.RightBracket);
+    expectDelimiter(Punctuator.RightBracket, -1);
     type = { kind: Kind.ListType, type };
     if (eat(Punctuator.Bang)) type = { kind: Kind.NonNullType, type };
   }
@@ -96,9 +99,9 @@ function readType(): TypeRef {
 function readArguments(constant: true): readonly Argument<ConstValue>[];
 function readArguments(constant: boolean): readonly Argument[];
 function readArguments(constant: boolean): readonly Argument[] {
-  if (!eat(Punctuator.LeftParen)) return EMPTY;
+  if (!eatDelimiter(Punctuator.LeftParen, 1)) return EMPTY;
   const args = [readArgument(constant)];
-  while (!eat(Punctuator.RightParen)) args.push(readArgument(constant));
+  while (!eatDelimiter(Punctuator.RightParen, -1)) args.push(readArgument(constant));
   return args;
 }
 
@@ -116,11 +119,12 @@ function readDirectives(constant: boolean): readonly Directive[] {
   do {
     directives.push({ kind: Kind.Directive, name: name(), arguments: readArguments(constant) });
   } while (eat(Punctuator.At));
+  noteDirectiveGroup(directives.length);
   return directives;
 }
 
 function readVariables(): readonly VariableDefinition[] {
-  if (!eat(Punctuator.LeftParen)) return EMPTY;
+  if (!eatDelimiter(Punctuator.LeftParen, 1)) return EMPTY;
   const variables: VariableDefinition[] = [];
   do {
     const description = readDescription();
@@ -131,7 +135,7 @@ function readVariables(): readonly VariableDefinition[] {
     const defaultValue = eat(Punctuator.Equals) ? readValue(true) : null;
     const directives = readDirectives(true);
     variables.push({ kind: Kind.VariableDefinition, name: variable, description, type, defaultValue, directives });
-  } while (!eat(Punctuator.RightParen));
+  } while (!eatDelimiter(Punctuator.RightParen, -1));
   return variables;
 }
 
@@ -148,6 +152,7 @@ function readOperation(operation: OperationKind, description: StringValue | null
 }
 
 function readFragment(description: StringValue | null): Fragment {
+  omitAdmissionBounds();
   const startName = position();
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
@@ -224,16 +229,16 @@ function readSpread(): Selection {
 }
 
 function readSelectionSet(): SelectionSet {
-  expect(Punctuator.LeftBrace);
+  expectDelimiter(Punctuator.LeftBrace, 1);
   return readSelections();
 }
 
 function readSelections(): SelectionSet {
-  if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: EMPTY };
+  if (eatDelimiter(Punctuator.RightBrace, -1)) return { kind: Kind.SelectionSet, selections: EMPTY };
   const first = readSelection();
-  if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: [first] };
+  if (eatDelimiter(Punctuator.RightBrace, -1)) return { kind: Kind.SelectionSet, selections: [first] };
   const selections = [first, readSelection()];
-  while (!eat(Punctuator.RightBrace)) selections.push(readSelection());
+  while (!eatDelimiter(Punctuator.RightBrace, -1)) selections.push(readSelection());
   return { kind: Kind.SelectionSet, selections };
 }
 
@@ -291,8 +296,8 @@ function readCoordinate(): SchemaCoordinate {
     : { kind: Kind.MemberCoordinate, type, member };
 }
 
-function parseOne<T>(source: string, read: () => T, ignored = true): T {
-  start(source);
+function parseOne<T>(source: string, read: () => T, ignored = true, limits?: ParserLimits, trackBounds = false): T {
+  start(source, limits, trackBounds);
   try {
     if (ignored) skipIgnored();
     const value = read();
@@ -303,12 +308,16 @@ function parseOne<T>(source: string, read: () => T, ignored = true): T {
   }
 }
 
-function readDocument(): Document {
+function readDefinitions(): ExecutableDefinition[] {
   const definitions: ExecutableDefinition[] = [];
   do {
     definitions.push(readDefinition());
   } while (!atEnd());
-  return { kind: Kind.Document, definitions };
+  return definitions;
+}
+
+function readDocument(): Document {
+  return { kind: Kind.Document, definitions: readDefinitions() };
 }
 
 function readInputValue(): Value {
@@ -326,6 +335,23 @@ export function parse(source: string): Document {
 /** @internal */
 export function parseWithFragmentArguments(source: string): Document {
   return parseProposed(source, readDocument, proposalGrammar.readDocument);
+}
+
+const parserAdmissionBounds = Symbol.for('gqqql.parser.admissionBounds');
+
+function readDocumentWithBounds(): Document {
+  const definitions = readDefinitions();
+  const document = { kind: Kind.Document, definitions, [parserAdmissionBounds]: admissionBounds() } as const;
+  return document;
+}
+
+/** @internal */
+export function parseBounded(source: string, limits: ParserLimits, fragmentArguments: boolean, trackBounds = false): Document {
+  const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
+  const read = bounds ? readDocumentWithBounds : readDocument;
+  return fragmentArguments
+    ? parseProposed(source, read, proposalGrammar.readDocument, limits, bounds)
+    : parseOne(source, read, true, limits, bounds);
 }
 
 /** @internal */
@@ -398,12 +424,12 @@ function replayOffsets(source: string, document: object, fragmentArguments: bool
 
 const proposalGrammar = fragmentGrammar({ readArguments, readDescription, readDirectives, readVariables });
 
-function parseProposed<T>(source: string, read: () => T, readExperimental: () => T): T {
+function parseProposed<T>(source: string, read: () => T, readExperimental: () => T, limits?: ParserLimits, trackBounds = false): T {
   try {
-    return parseOne(source, read);
+    return parseOne(source, read, true, limits, trackBounds);
   } catch (cause) {
     if (!isSyntaxError(cause) || source.charCodeAt(cause.offset) !== Punctuator.LeftParen) throw cause;
-    return parseOne(source, readExperimental);
+    return parseOne(source, readExperimental, true, limits);
   }
 }
 

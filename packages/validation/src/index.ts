@@ -6,6 +6,7 @@ import { schemaProfile, type Schema } from '@gqqql/schema';
 import { prepareLiteralCoercion, type ScalarHooks } from '@gqqql/values';
 import { Next, compose, visit, visitAll } from '@gqqql/visitor';
 import { createContext, type BuiltInValidationRule, type ValidationRule } from './context';
+import { AdmissionRejection, comparisonBudget, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
 import { checkFieldMerging, mayMergeFields } from './merge';
 import {
@@ -26,6 +27,8 @@ export type { InputPosition, RuleContext, ValidationRule } from './context';
 export { singletonListVariableUsages, strictVariableUsages };
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
+const standardGrammar = Symbol.for('gqqql.validation.standardGrammar');
+
 export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
@@ -34,6 +37,12 @@ export interface ValidationOptions {
   readonly literalCoercion?: ReturnType<typeof prepareLiteralCoercion>['check'];
   /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
+  /** @internal */
+  readonly compareFields?: () => void;
+  /** @internal */
+  readonly admission?: AdmissionPolicy;
+  /** @internal */
+  readonly [standardGrammar]?: true;
 }
 
 function printLiteralString({ value, block }: StringValue): string {
@@ -83,7 +92,8 @@ const fieldSelectionMerging: BuiltInValidationRule = context => ({
     if (node.kind === Kind.Document) {
       const document = context.executableDocument;
       if (context.fragments.size || document.definitions.some(definition => selectionTreeMayMerge(definition.selectionSet))) {
-        checkFieldMerging(context.schema, document, context.report, context.fragmentArguments);
+        checkFieldMerging(context.schema, document, context.report, context.fragmentArguments,
+          comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields);
       }
     }
     return Next;
@@ -99,7 +109,8 @@ const scheduledFieldSelectionMerging: BuiltInValidationRule = context => {
     },
     leave(node) {
       if (needsMerge && node.kind === Kind.Document) {
-        checkFieldMerging(context.schema, context.executableDocument, context.report, context.fragmentArguments);
+        checkFieldMerging(context.schema, context.executableDocument, context.report, context.fragmentArguments,
+          comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields);
       }
       return Next;
     },
@@ -160,7 +171,11 @@ export const specifiedRules = Object.freeze(Object.fromEntries(
   Object.entries(registrations).map(([name, { rule }]) => [name, rule]),
 )) as Readonly<Record<keyof typeof registrations, ValidationRule>>;
 
-function schedule(routes: readonly RuleRoute[], useMergeGate: boolean) {
+function schedule(routes: readonly RuleRoute[], fragmentFree: boolean) {
+  if (fragmentFree) {
+    routes = routes.filter(route => route !== registrations.fragmentNameUniqueness &&
+      route !== registrations.fragmentsMustBeUsed && route !== registrations.fragmentSpreadsMustNotFormCycles);
+  }
   const enter: number[][] = [];
   const leave: number[][] = [];
   for (const kind of Object.values(Kind)) {
@@ -169,13 +184,13 @@ function schedule(routes: readonly RuleRoute[], useMergeGate: boolean) {
   }
   for (let index = 0; index < routes.length; index++) {
     const route = routes[index];
-    if (useMergeGate || route !== registrations.fieldSelectionMerging) {
+    if (fragmentFree || route !== registrations.fieldSelectionMerging) {
       for (const kind of route.enter ?? EMPTY) enter[kind].push(index);
     }
     for (const kind of route.leave ?? EMPTY) leave[kind].push(index);
   }
   return { enter, leave, rules: routes.map(route =>
-    !useMergeGate && route === registrations.fieldSelectionMerging ? route.rule : route.scheduledRule ?? route.rule) };
+    !fragmentFree && route === registrations.fieldSelectionMerging ? route.rule : route.scheduledRule ?? route.rule) };
 }
 
 const standardRoutes = Object.values(registrations).filter(route =>
@@ -196,15 +211,16 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   if (!maxErrors || customRules?.length === 0) return EMPTY;
 
   const profile = schemaProfile(schema);
-  const fragmentArguments = profile !== undefined && requiresFragmentArguments(document);
+  const fragmentArguments = profile !== undefined && !options?.[standardGrammar] && requiresFragmentArguments(document);
   if (fragmentArguments && !profile.fragmentArguments) {
     return [{ message: 'Fragment arguments are disabled.' }];
   }
-  const errors: ErrorRecord[] = [];
-  const limit = {};
+  let errors: ErrorRecord[] | undefined;
+  let limit: symbol | undefined;
   function report(error: ErrorRecord) {
-    errors.push(Object.freeze(error));
-    if (errors.length >= maxErrors) throw limit;
+    const issues = errors ??= [];
+    issues.push(Object.freeze(error));
+    if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
   const coerceLiteral = options?.literalCoercion ?? (options?.scalars?.size
     ? prepareLiteralCoercion(options.scalars).check : undefined);
@@ -218,9 +234,9 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     const issue = cause === undefined ? { message } : { message, cause };
     report(options?.literalError?.(issue, literal) ?? issue);
   });
-  const { context, enter, leave, operations } = createContext(schema, document, (message, coordinate) => {
+  const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, customRules === undefined, checkScalarLiteral);
+  }, fragmentArguments, customRules === undefined, checkScalarLiteral, options?.compareFields, options?.admission);
   const defaults = profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate);
@@ -239,13 +255,15 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
           for (const index of defaults.enter[node.kind]) rulesInOrder[index].enter!(node, defaultVisitInfo);
         },
         leave(node) {
+          if (node.kind === Kind.Document) admission?.finish();
           for (const index of defaults.leave[node.kind]) rulesInOrder[index].leave!(node, defaultVisitInfo);
           leave.leave(node, defaultVisitInfo);
         },
       });
     }
   } catch (error) {
-    if (error !== limit) throw error;
+    if (error instanceof AdmissionRejection) return [error.issue];
+    if (limit === undefined || error !== limit) throw error;
   }
-  return errors.length ? Object.freeze(errors) : EMPTY;
+  return errors ? Object.freeze(errors) : EMPTY;
 }

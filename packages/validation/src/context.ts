@@ -8,6 +8,7 @@ import {
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema';
 import { Next, type Visitor } from '@gqqql/visitor';
+import { Admission, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer, type AdmissionPolicy } from './admission';
 
 export interface InputPosition {
   readonly type: TypeRef;
@@ -16,10 +17,8 @@ export interface InputPosition {
   readonly oneOf?: boolean;
 }
 
-interface Frame {
+interface Frame extends AdmissionFrame {
   node: Node;
-  parentType?: OutputType;
-  field?: Field;
   directive?: Directive;
   input?: InputPosition;
   owner?: string;
@@ -37,6 +36,10 @@ export interface RuleContext {
   readonly parent: Readonly<Frame> | undefined;
   /** @internal */
   readonly checkScalarLiteral?: (name: string, literal: Value) => void;
+  /** @internal */
+  readonly compareFields?: () => void;
+  /** @internal */
+  readonly mergeComparisonLimit?: number;
   report(message: string, coordinate?: string): void;
 }
 
@@ -55,6 +58,14 @@ export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, a
   };
 }
 
+export function frameOwner(frame: Readonly<Frame> | undefined): string | undefined {
+  if (!frame) return;
+  if (frame.owner !== undefined) return frame.owner;
+  const { field, parentType, directive } = frame;
+  if (field && parentType && !field.name.startsWith('__')) return parentType.name + '.' + field.name;
+  if (directive) return '@' + directive.name;
+}
+
 export function reportUnknownField(name: string, parent: OutputType | undefined, report: RuleContext['report']): void {
   if (parent) report('Field ' + name + ' is not defined on ' + parent.name + '.', parent.name);
 }
@@ -67,15 +78,27 @@ export function reportLeafShape(
     'Leaf field ' + node.name + ' must not have a selection set.', owner);
 }
 
+class AdmittedWalk extends Admission {
+  context!: RuleContext;
+  enter!: Required<Pick<Visitor, 'enter'>>;
+  leave!: Required<Pick<Visitor, 'leave'>>;
+  operations = 0;
+  readonly admission: Admission = this;
+}
+
+let noFragments: ReadonlyMap<string, Fragment> | undefined;
+
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
-  checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'],
+  checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], compareFields?: RuleContext['compareFields'],
+  admissionPolicy?: AdmissionPolicy,
 ) {
-  const fragments = new Map<string, Fragment>();
+  let fragmentIndex = checkFields && admissionPolicy ? undefined : new Map<string, Fragment>();
   let mixed = false;
   let operations = 0;
   for (const definition of document.definitions) {
     if (definition.kind === Kind.Fragment) {
+      const fragments = fragmentIndex ??= new Map();
       if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
     } else if (definition.kind === Kind.Operation) {
       operations++;
@@ -83,11 +106,14 @@ export function createContext(
       mixed = true;
     }
   }
+  const fragments = fragmentIndex ?? (noFragments ??= new Map<string, Fragment>());
   const executableDocument: Document = mixed ? {
     kind: Kind.Document,
     definitions: document.definitions.filter(item => item.kind === Kind.Operation || item.kind === Kind.Fragment),
   } : document as Document;
 
+  const checks = admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
+  const admission = admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
   const frames: Frame[] = [];
   let definition: ExecutableDefinition | undefined;
   let pointer: SchemaPointer | undefined;
@@ -103,12 +129,14 @@ export function createContext(
     get frame() { return frames[frames.length - 1]; },
     get parent() { return frames[frames.length - 2]; },
     checkScalarLiteral,
+    compareFields,
+    mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
     report,
   };
 
   function argumentInput(node: Argument, parent: Frame | undefined): InputPosition | undefined {
-    if (parent?.field) return namedArgument(parent.field.argumentMap, node, parent.owner);
-    if (parent?.directive) return namedArgument(parent.directive.argumentMap, node, parent.owner);
+    if (parent?.field) return namedArgument(parent.field.argumentMap, node, frameOwner(parent));
+    if (parent?.directive) return namedArgument(parent.directive.argumentMap, node, frameOwner(parent));
     return undefined;
   }
 
@@ -137,29 +165,46 @@ export function createContext(
   const enter: Required<Pick<Visitor, 'enter'>> = {
     enter(node) {
       const previous = frames[frames.length - 1];
-      const frame: Frame = { node, parentType: pointer?.current };
+      const parentType = pointer?.current;
+      const frame: Frame = admission && node.kind === Kind.Field && node.selectionSet
+        ? {
+          node, parentType, field: undefined,
+          admissionDepth: 0, admissionLists: 0, admissionRepeats: 0,
+          admissionIntrospection: false, admissionParent: undefined,
+        }
+        : { node, parentType };
       switch (node.kind) {
         case Kind.Operation:
+          admission?.start(node);
           definition = node;
-          pointer = createSchemaPointer(schema, node.operation);
+          pointer = admission && admissionPolicy ? createAdmissionPointer(schema, admissionPolicy, node.operation) : createSchemaPointer(schema, node.operation);
           break;
         case Kind.Fragment:
+          admission?.start(node);
           definition = node;
-          pointer = createSchemaPointer(schema, { typeCondition: node.typeCondition });
+          pointer = admission && admissionPolicy
+            ? createAdmissionPointer(schema, admissionPolicy, { typeCondition: node.typeCondition })
+            : createSchemaPointer(schema, { typeCondition: node.typeCondition });
+          break;
+        case Kind.FragmentSpread:
+          admission?.selection(node);
           break;
         case Kind.InlineFragment:
+          admission?.selection(node);
           pointer?.selectCondition(node.typeCondition);
           break;
         case Kind.Field: {
           const field = frame.field = pointer?.selectField(node.name);
-          if (field && !field.name.startsWith('__') && frame.parentType) {
-            frame.owner = frame.parentType.name + '.' + field.name;
+          if (!checkFields) {
+            const owner = frameOwner(frame);
+            if (owner !== undefined) frame.owner = owner;
           }
+          admission?.field(node, frame, (pointer as AdmissionPointer | undefined)?.selected);
           if (checkFields) {
             if (field) {
               const type = pointer?.current ?? schema.types.get(unwrapType(field.type));
               if (type && isCompositeType(type) !== (node.selectionSet !== null)) {
-                reportLeafShape(node, isCompositeType(type), frame.owner, report);
+                reportLeafShape(node, isCompositeType(type), frameOwner(frame), report);
               }
             } else {
               reportUnknownField(node.name, frame.parentType, report);
@@ -169,12 +214,13 @@ export function createContext(
         }
         case Kind.Directive:
           frame.directive = schema.directives.get(node.name);
-          if (frame.directive) frame.owner = '@' + frame.directive.name;
+          if (!checkFields && frame.directive) frame.owner = '@' + frame.directive.name;
           break;
         case Kind.Argument:
           frame.input = findArgumentInput(node, previous);
           break;
         case Kind.VariableDefinition:
+          if (node.directives.length) admission?.countDirectives(node.directives.length);
           frame.input = { type: node.type, defaultValue: null };
           break;
         case Kind.ObjectField:
@@ -197,6 +243,7 @@ export function createContext(
   };
   const leave: Required<Pick<Visitor, 'leave'>> = {
     leave(node) {
+      if (node.kind === Kind.Field && node.selectionSet) admission?.leaveField(frames[frames.length - 1]);
       if (node.kind === Kind.Field || node.kind === Kind.InlineFragment) pointer?.leave();
       if (node.kind === Kind.Fragment || node.kind === Kind.Operation) {
         definition = undefined;
@@ -206,7 +253,14 @@ export function createContext(
       return Next;
     },
   };
-  return { context, enter, leave, operations };
+  if (admission) {
+    admission.context = context;
+    admission.enter = enter;
+    admission.leave = leave;
+    admission.operations = operations;
+    return admission;
+  }
+  return { context, enter, leave, operations, admission: undefined };
 }
 
 export function nullable(type: TypeRef): Exclude<TypeRef, { kind: typeof Kind.NonNullType }> {

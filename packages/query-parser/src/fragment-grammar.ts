@@ -3,7 +3,7 @@ import {
   type Fragment, type Operation, type OperationKind, type Selection, type SelectionSet,
   type StringValue, type VariableDefinition,
 } from '@gqqql/ast';
-import { atEnd, eat, expect, fail, isNameStart, name, peek, position, spread } from './lexer';
+import { atEnd, eatDelimiter, expect, expectDelimiter, fail, isNameStart, name, peek, position, spread } from './lexer';
 
 const enum Punctuator {
   At = 64,
@@ -106,14 +106,14 @@ export function fragmentGrammar({ readArguments, readDescription, readDirectives
   }
 
   function readSelectionSet(): SelectionSet {
-    expect(Punctuator.LeftBrace);
+    expectDelimiter(Punctuator.LeftBrace, 1);
     return readSelections();
   }
 
   function readSelections(): SelectionSet {
-    if (eat(Punctuator.RightBrace)) return { kind: Kind.SelectionSet, selections: EMPTY };
+    if (eatDelimiter(Punctuator.RightBrace, -1)) return { kind: Kind.SelectionSet, selections: EMPTY };
     const selections = [readSelection()];
-    while (!eat(Punctuator.RightBrace)) selections.push(readSelection());
+    while (!eatDelimiter(Punctuator.RightBrace, -1)) selections.push(readSelection());
     return { kind: Kind.SelectionSet, selections };
   }
 

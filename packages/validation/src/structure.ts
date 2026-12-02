@@ -4,7 +4,7 @@ import {
 } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema';
 import { Next } from '@gqqql/visitor';
-import { reportLeafShape, reportUnknownField, type RuleContext, type BuiltInValidationRule } from './context';
+import { frameOwner, reportLeafShape, reportUnknownField, type RuleContext, type BuiltInValidationRule } from './context';
 
 type Named = { readonly name: string };
 type WithDirectives = { readonly directives: readonly AppliedDirective[] };
@@ -115,7 +115,7 @@ export const leafFieldSelections: BuiltInValidationRule = context => ({
     if (node.kind === Kind.Field && context.frame.field) {
       const type = context.schema.types.get(unwrapType(context.frame.field.type));
       if (type && isCompositeType(type) !== (node.selectionSet !== null)) {
-        reportLeafShape(node, isCompositeType(type), context.frame.owner, context.report.bind(context));
+        reportLeafShape(node, isCompositeType(type), frameOwner(context.frame), context.report.bind(context));
       }
     }
     return Next;
@@ -128,7 +128,7 @@ export const argumentNames: BuiltInValidationRule = context => ({
       const parent = context.parent;
       const owner = parent?.field ?? parent?.directive;
       if (owner && !owner.argumentMap.has(node.name)) {
-        context.report('Unknown argument ' + node.name + '.', parent?.owner);
+        context.report('Unknown argument ' + node.name + '.', frameOwner(parent));
       } else if (parent?.node.kind === Kind.FragmentSpread) {
         checkFragmentArgumentName(context, node, parent.node);
       }
@@ -149,7 +149,7 @@ export const scheduledArgumentNames: BuiltInValidationRule = context => ({
     if (node.kind === Kind.Argument && !context.frame.input) {
       const parent = context.parent;
       if (parent?.field || parent?.directive) {
-        context.report('Unknown argument ' + node.name + '.', parent.owner);
+        context.report('Unknown argument ' + node.name + '.', frameOwner(parent));
       } else if (parent?.node.kind === Kind.FragmentSpread) {
         checkFragmentArgumentName(context, node, parent.node);
       }
@@ -161,7 +161,7 @@ export const scheduledArgumentNames: BuiltInValidationRule = context => ({
 export const argumentUniqueness: BuiltInValidationRule = context => ({
   enter(node) {
     if (node.kind === Kind.Field || node.kind === Kind.Directive || node.kind === Kind.FragmentSpread) {
-      uniqueItems(context, node.arguments, 'argument', context.frame.owner);
+      if (node.arguments.length > 1) uniqueItems(context, node.arguments, 'argument', frameOwner(context.frame));
     }
     return Next;
   },
@@ -176,7 +176,7 @@ export const requiredArguments: BuiltInValidationRule = context => ({
           if (arg.type.kind !== Kind.NonNullType || arg.defaultValue !== null) continue;
           const supplied = node.arguments.find(item => item.name === arg.name);
           if (!supplied || supplied.value.kind === Kind.Null) {
-            const coordinate = context.frame.owner;
+            const coordinate = frameOwner(context.frame);
             context.report('Required argument ' + arg.name + ' must have a non-null value.',
               coordinate === undefined ? undefined : coordinate + '(' + arg.name + ':)');
           }
@@ -222,7 +222,7 @@ export const directivesAreInValidLocations: BuiltInValidationRule = context => (
     if (node.kind === Kind.Directive && context.frame.directive) {
       const site = context.parent && location(context.parent.node);
       if (site && !context.frame.directive.locations.includes(site)) {
-        context.report('Directive @' + node.name + ' is not allowed on ' + site + '.', context.frame.owner);
+        context.report('Directive @' + node.name + ' is not allowed on ' + site + '.', frameOwner(context.frame));
       }
     }
     return Next;
