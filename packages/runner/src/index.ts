@@ -103,6 +103,18 @@ function requestTargetBytes(request: RunnerRequest | Request): number {
   return (fragment < 0 ? href.length : fragment) - start;
 }
 
+class HostCallbackFailure {
+  constructor(readonly cause: unknown) {}
+}
+
+function callHost<T>(call: () => T): T {
+  try {
+    return call();
+  } catch (cause) {
+    throw new HostCallbackFailure(cause);
+  }
+}
+
 const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
 const executeValidated = (execute as typeof execute & {
   [recipeExecutor]<Context>(request: ExecutionRequest<Context>, owner: RecipeStamp | undefined, operation: Operation): ReturnType<typeof execute>;
@@ -147,13 +159,13 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     try {
       return call();
     } finally {
-      onPhase(phase, performance.now() - start);
+      callHost(() => onPhase(phase, performance.now() - start));
     }
   }
 
   function cacheDocument(source: string, key: string, cache: Map<string, Document>): Document {
     const document = cacheableDocument(parseOpenSource(source), source, security);
-    cache.set(key, document);
+    callHost(() => cache.set(key, document));
     return document;
   }
 
@@ -164,7 +176,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     : (source: string) => {
       if (source.length > security.limits.maxSourceCodeUnits) throw new ParserLimitError('maxSourceCodeUnits', source, 0);
       const key = parseCachePrefix + source;
-      const candidate = configuredParseCache.get(key);
+      const candidate = callHost(() => configuredParseCache.get(key));
       return candidate && provenDocument(candidate, source, security)
         ? candidate : cacheDocument(source, key, configuredParseCache);
     };
@@ -303,13 +315,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = resultPhase(result);
       return { phase, operation, result: security.maskErrors && !formatResult ? maskResult(result, phase) : result };
     } catch (cause) {
+      if (cause instanceof HostCallbackFailure) throw cause.cause;
       if (cause === deadlineExceeded) {
         return { phase, operation, result: phase === 'execution'
           ? { data: null, errors: [deadlineError] } : { errors: [deadlineError] } };
       }
       if ((phase === 'request' && cause instanceof HTTPRequestError) ||
           (phase === 'parse' && (isSyntaxError(cause) || cause instanceof ParserLimitError)) ||
-          ((phase === 'operation' || phase === 'input') && isRequestProblem(cause))) {
+          (phase === 'operation' && isRequestProblem(cause))) {
         return { phase, operation, result: { errors: [formatError(cause)] } };
       }
       throw cause;
@@ -486,25 +499,25 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       onPhase?.('serialise', performance.now() - serialiseStart);
       return response;
     } catch (cause) {
-      if (isPayloadTooLarge(cause)) return plain(reply, 413, cause.message, signal);
+      if (phase === 'request' && isPayloadTooLarge(cause)) return plain(reply, 413, 'The request body is too large.', signal);
       if (cause === deadlineExceeded) {
         const result: GraphQLResult = phase === 'execution'
           ? { data: null, errors: [deadlineError] } : { errors: [deadlineError] };
         return single(result, phase === 'execution' ? 294 : 408);
       }
-      if ((phase === 'request' || !formatResult) && cause instanceof HTTPRequestError) {
+      if (phase === 'request' && cause instanceof HTTPRequestError) {
         const result = errorResult(cause.message);
         return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, cause.status))
           : single(result, cause.status);
       }
-      if ((phase === 'parse' || !formatResult) && (isSyntaxError(cause) || cause instanceof ParserLimitError)) {
+      if (phase === 'parse' && (isSyntaxError(cause) || cause instanceof ParserLimitError)) {
         const result = { errors: [formatError(cause)] };
         return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 400))
           : single(result, 400);
       }
-      if ((phase === 'operation' || phase === 'input' || !formatResult) && isRequestProblem(cause)) {
+      if (phase === 'operation' && isRequestProblem(cause)) {
         const result = { errors: [formatError(cause)] };
         return formatResult ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, single) : single(result);
       }

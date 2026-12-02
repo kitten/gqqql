@@ -122,7 +122,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
 
       let deadline: ExecutionDeadline | undefined;
-      let executionStarted = false;
+      let phase: 'admission' | 'validation' | 'execution' = 'admission';
       try {
         if (!acknowledged) {
           await acknowledgement;
@@ -133,6 +133,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
         const document = readDocument(source);
         const selected = getOperation(document, payload.operationName);
+        phase = 'validation';
         const useIncremental = incremental === true && selected.operation !== 'subscription';
         const activeSchema = useIncremental ? schema : standardSchema;
         const checked = !trusted && options.scalars?.size ? checkScalarDocument(activeSchema, document, source, options.scalars, security) : undefined;
@@ -158,7 +159,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           ...((schema.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity) &&
             { [operationCost]: security.limits.maxOperationCost }),
         };
-        executionStarted = true;
+        phase = 'execution';
         const work = selected.operation === 'subscription'
           ? subscribe(request)
           : useIncremental ? executeIncrementally(request) : execute(request);
@@ -199,13 +200,14 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       } catch (cause) {
         if (cause === deadlineExceeded && current()) {
           cancel(operation);
-          if (executionStarted) {
+          if (phase === 'execution') {
             await send({ type: 'next', id, payload: { data: null, errors: [deadlineError] } });
             await terminal('complete');
           } else {
             await terminal('error', [deadlineError]);
           }
-        } else if (isSyntaxError(cause) || cause instanceof ParserLimitError || cause instanceof HTTPRequestError || isRequestProblem(cause)) {
+        } else if (phase === 'admission' && (isSyntaxError(cause) || cause instanceof ParserLimitError ||
+            cause instanceof HTTPRequestError || isRequestProblem(cause))) {
           await terminal('error', [formatError(cause)]);
         } else if (current()) {
           cancel(operation);

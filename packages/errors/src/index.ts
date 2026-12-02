@@ -30,7 +30,6 @@ export interface ResponseError {
 const causes = new WeakMap<ResponseError, unknown>();
 const safeErrors = new WeakSet<object>();
 
-/** @internal */
 export function markSafeError<ErrorValue extends { readonly message: string }>(error: ErrorValue): ErrorValue {
   if (typeof error !== 'object' || error === null || typeof error.message !== 'string') {
     throw new TypeError('markSafeError requires an error object with a message.');
