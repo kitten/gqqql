@@ -12,3 +12,4 @@ files remain available in Git at `d0df92f`.
 - [Per-field shared-plan dispatch checks](shared-plan-cold-dispatch.md)
 - [Shared-plan dispatch alternatives](shared-plan-wave-dispatch.md)
 - [Prepared leaf loop selection](prepared-leaf-loops.md)
+- [Warm dispatch layouts](warm-dispatch-layouts.md)

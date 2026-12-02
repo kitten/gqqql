@@ -115,19 +115,21 @@ serially. Loaders drain at the current boundary before the next ready depth.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
-On reused query plans, read fixed groups directly from the recipe. Collect
-the remaining groups per request. When building the recipe, mark a fixed
+On reused query plans, read fixed groups directly from the recipe. Inspect
+the frozen concrete-type group array by index. Collect the remaining
+groups per request. When building the recipe, mark a fixed
 root selection as eligible for the single-ready-group cursor when exactly
 one field has a concrete object as its named return type and no field has
 an abstract return type. Scalar fields do not create ready groups. Choose the cursor or direct group reads
 with the ordinary depth queue at query entry using that flag. Misses,
 incremental delivery and serial mutations use the ordinary scheduler.
 
-When using the cursor, dispatch all fields of the ready group across its
-parents before advancing. On a competing group, an unprepared group, a
-pending result, a lazy value or an abstract completion, transfer queued
-work to the ordinary depth queue and use that queue for the rest of the
-request. Use the same field dispatch, completion, positions and deadline
+Dispatch the root before entering the cursor. For each descendant group,
+walk its prepared field array by index in plan order and dispatch each
+field across its parents before advancing. On a competing or unprepared
+group, a pending result, a lazy value or an abstract completion, transfer
+queued work to the ordinary depth queue and use that queue for the rest of
+the request. Use the same field dispatch, completion, positions and deadline
 checks in both schedulers. Bind resolvers from the current request.
 Retain no cursor state or callbacks on the recipe.
 
