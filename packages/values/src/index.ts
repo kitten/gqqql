@@ -1,6 +1,6 @@
 import { Kind, type Argument, type InputValueDefinition, type ScalarType, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import type { Enum, Schema } from '@gqqql/schema';
-import { bindValues, createInputCompiler, once } from './input';
+import { bindValues, coerceVariableArguments, compileVariableArguments, createInputCompiler, once } from './input';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 import { hasVariable, scalarResult, type CoercionOptions } from './scalars';
 
@@ -81,6 +81,10 @@ export function compileArgumentCoercion(
   if (typeof bound !== 'function') return { coerce: () => bound };
   return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
 }
+
+Object.defineProperty(compileArgumentCoercion, Symbol.for('gqqql.values.variableArguments'), {
+  value: Object.freeze({ compile: compileVariableArguments, coerce: coerceVariableArguments }),
+});
 
 export function compileLeafResultCoercion(
   type: Enum | ScalarType,

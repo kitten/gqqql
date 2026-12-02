@@ -1,7 +1,7 @@
 // @ref LLP 0009#operation-recipes
-import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Argument, type Field, type InputValueDefinition, type Operation, type SelectionSet } from '@gqqql/ast';
 import type { Object as ObjectType, Schema } from '@gqqql/schema';
-import { EMPTY_VALUES } from '@gqqql/values';
+import { compileArgumentCoercion, EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { appliesTo as acceptsTypeCondition, collectFields, FieldPlan, OperationPlan, ScopeIndex, SelectionScope } from './plan';
 import type { ValidationDocument } from '@gqqql/validation';
 
@@ -36,12 +36,27 @@ interface SharedPlan {
   readonly program?: Program;
 }
 
-interface Program {
+type VariableArguments = readonly unknown[];
+export type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
+
+const argumentProgram = Symbol.for('gqqql.values.variableArguments');
+const { compile: compileArgumentRecipe, coerce: coerceArgumentRecipe } = (compileArgumentCoercion as typeof compileArgumentCoercion & {
+  readonly [argumentProgram]: {
+    compile(schema: Schema, definitions: readonly InputValueDefinition[], args: readonly Argument[]): VariableArguments | undefined;
+    coerce(program: VariableArguments, variables: ValueMap): CoercionResult<ValueMap>;
+  };
+})[argumentProgram];
+
+interface CompiledRecipe {
+  readonly read: OperationRecipe;
+  readonly fieldInputs: ArgumentRecipes | undefined;
+}
+
+interface Program extends CompiledRecipe {
   readonly operation: Operation;
   readonly root: RecipeScope;
   readonly rootType: ObjectType;
   readonly fragments: OperationPlan['fragments'];
-  readonly read: OperationRecipe;
 }
 
 const programs = new WeakMap<ValidationDocument, 1 | 2 | SharedPlan>();
@@ -59,12 +74,21 @@ export function findOperationRecipe(
 }
 
 export function rememberOperationRecipe(
-  template: OperationPlan, selector: string | null, read: OperationRecipe | undefined,
+  template: OperationPlan, selector: string | null, compiled: CompiledRecipe | undefined,
 ): Program | undefined {
-  const root = read?.(template.root.sets);
-  const program = root && read && { operation: template.operation, root, rootType: template.rootType, fragments: template.fragments, read };
+  const root = compiled?.read(template.root.sets);
+  const program = root && compiled && { ...compiled, operation: template.operation, root, rootType: template.rootType, fragments: template.fragments };
   programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
   return program;
+}
+
+export function bindArgumentRecipes(
+  inputs: ArgumentRecipes, variables: ValueMap, fallback: (field: FieldPlan) => CoercionResult<ValueMap>,
+): (field: FieldPlan) => CoercionResult<ValueMap> {
+  return field => {
+    const program = inputs.get(field);
+    return program ? coerceArgumentRecipe(program, variables) : fallback(field);
+  };
 }
 
 export function useOperationRecipe(
@@ -159,7 +183,7 @@ function hasVariableInclusion(node: SelectionSet['selections'][number]): boolean
 
 export function buildOperationRecipe(
   operation: OperationPlan, collect: typeof collectFields, appliesTo: typeof acceptsTypeCondition,
-): OperationRecipe | undefined {
+): CompiledRecipe | undefined {
   if (operation.hasFragmentArguments) return;
   let units = operation.document.definitions.length;
   const authored = [operation.operation.selectionSet];
@@ -247,10 +271,20 @@ export function buildOperationRecipe(
     hasFixed = true;
   }
   if (!hasFixed) return;
+  let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
   for (const scope of scopes.values()) {
+    if (operation.operation.variables.length) for (const group of scope.groups) for (const field of group.fields) {
+      const definitions = field.definition.arguments;
+      const bytes = (fieldInputs ? 0 : 96) + 64 + definitions.length * 64;
+      if (!definitions.length || remaining < bytes) continue;
+      const compiled = compileArgumentRecipe(operation.schema, definitions, field.node.arguments);
+      if (!compiled) continue;
+      (fieldInputs ??= new Map()).set(field, compiled);
+      remaining -= bytes;
+    }
     Object.freeze(scope.groups);
     Object.freeze(scope);
   }
   for (const bucket of buckets) Object.freeze(bucket);
-  return lookupRecipe(index);
+  return { read: lookupRecipe(index), fieldInputs };
 }

@@ -1,4 +1,4 @@
-import { Kind, type ConstValue, type TypeRef, type Value } from '@gqqql/ast';
+import { Kind, type Argument, type ConstValue, type TypeRef, type Value } from '@gqqql/ast';
 import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema';
 import { scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
@@ -9,6 +9,54 @@ type LiteralSlot = readonly [name: string, value: Bound];
 const absent = success(undefined);
 const nil = success(null);
 const nullError = () => failure('Expected a non-null input value.');
+
+type VariableArgument = readonly [
+  name: string, variable: string, required: boolean, defaultValue: unknown,
+];
+
+export function compileVariableArguments(
+  schema: Schema, definitions: readonly Definition[], args: readonly Argument[],
+): readonly VariableArgument[] | undefined {
+  if (!definitions.length || definitions.length !== args.length) return;
+  const slots: VariableArgument[] = [];
+  for (const definition of definitions) {
+    const value = args.find(argument => argument.name === definition.name)?.value;
+    if (value?.kind !== Kind.Variable) return;
+    const required = definition.type.kind === Kind.NonNullType;
+    const type = required ? definition.type.type : definition.type;
+    if (type.kind !== Kind.NamedType || inputType(schema, type)?.kind !== Kind.ScalarType) return;
+    switch (type.name) {
+      case 'Int': case 'Float': case 'String': case 'Boolean': case 'ID': break;
+      default: return;
+    }
+    let defaultValue: unknown;
+    const literal = definition.defaultValue;
+    if (literal?.kind === Kind.Null) {
+      if (required) return;
+      defaultValue = null;
+    } else if (literal) {
+      const coerced = scalarInput(type.name, undefined, literal, EMPTY_VALUES);
+      if (!coerced.ok) return;
+      defaultValue = coerced.value;
+    }
+    slots.push(Object.freeze([definition.name, value.name, required, defaultValue]));
+  }
+  return Object.freeze(slots);
+}
+
+export function coerceVariableArguments(
+  slots: readonly VariableArgument[], variables: ValueMap,
+): CoercionResult<ValueMap> {
+  const values = map();
+  for (let i = 0; i < slots.length; i++) {
+    const [name, variable, required, defaultValue] = slots[i];
+    const raw = own(variables, variable);
+    const value = raw === undefined ? defaultValue : raw;
+    if (value == null && required) return atInput(nullError(), name);
+    if (value !== undefined) values[name] = value;
+  }
+  return success(Object.freeze(values));
+}
 
 export function bindValues(slots: readonly LiteralSlot[]): Bound<ValueMap> {
   function evaluate(variables: ValueMap): CoercionResult<ValueMap> {

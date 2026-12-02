@@ -10,7 +10,7 @@ import { Engine, type Coercion, type CollectedFields } from './engine';
 import { operationCost, prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
-import { buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe } from './operation-recipe';
+import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type ArgumentRecipes } from './operation-recipe';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverOptions, type ResolverRegistry,
@@ -93,6 +93,7 @@ function checkedPlan<Context>(request: ExecutionRequest<Context>, literalCoercio
 
 function prepareOperation<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, hooks: ReadonlyMap<string, ScalarHooks> | undefined,
+  fieldInputs?: ArgumentRecipes,
 ) {
   const scalars = hooks ?? defaultScalars;
   const coerced = template.operation.variables.length
@@ -132,7 +133,7 @@ function prepareOperation<Context>(
     canonicalPropertyLeaves: hooks === undefined,
     arguments: template.hasFragmentArguments
       ? field => coerceArguments(field, scopedVariables(operation, field, variables))
-      : coerceArguments,
+      : fieldInputs && hooks === undefined ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments,
     leaf(type, value) {
       const plans = leaves ??= new WeakMap();
       let leaf = plans.get(type);
@@ -220,6 +221,7 @@ function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: 
 
 function executeTemplate<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, hooks: ExecutionRequest<Context>['scalars'],
+  fieldInputs?: ArgumentRecipes,
 ): PromiseOrValue<GraphQLResult> {
   const direct = template.operation.variables.length === 0 && hooks === undefined &&
     (request as PreparationObserver<Context>)[operationCost] === undefined;
@@ -227,7 +229,7 @@ function executeTemplate<Context>(
     const result = plainRootEntry(request, template)?.(request);
     if (result !== undefined) return result;
   }
-  const prepared = prepareOperation(request, template, hooks);
+  const prepared = prepareOperation(request, template, hooks, fieldInputs);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
@@ -260,13 +262,13 @@ function executeShared<Context>(
   try {
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
     const hooks = literals?.scalars ?? request.scalars;
-    if (prior && !request.validate) return executeTemplate(request, useOperationRecipe(schema, document, prior), hooks);
+    if (prior && !request.validate) return executeTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.fieldInputs);
     const template = selected ? planOperation(schema, document, selected, true) : checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
     const valid = prior || selected || !validate(schema, document).length;
     const recipe = prior ?? rememberOperationRecipe(template, selector,
       valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
-    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, hooks);
+    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, hooks, recipe?.fieldInputs);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
