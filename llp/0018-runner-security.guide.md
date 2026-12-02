@@ -146,8 +146,9 @@ coordinates. Count
 directives across the source document, including definitions and unused
 fragments. Limit the document to 50 occurrences and any attachment site
 to eight. Keep an authored count for each definition and record named
-spread edges as the walker visits them. Preserve the standard diagnostic
-for a cycle or missing target, and reject that graph before merge work.
+spread edges as the walker visits them. Keep standard diagnostics for cycles, missing targets and independent
+validation errors within the cap. Skip document-wide merging when the
+spread graph contains a cycle or missing target.
 
 For each operation, sum expanded selection occurrences across its
 reachable fragment graph. Charge fields, inline fragments and spreads,
@@ -161,16 +162,19 @@ See Spec §5.5.2.2 and LLP 0008.
 
 Apply static limits to every operation in a client document. Compute
 field depth, list depth, and repeat counts on the existing validation
-frame for each nested field. When a document contains named fragments,
-evaluate the resolved field frames in their caller paths after bounding
-graph expansion. Reuse the authored frame for each successive
-occurrence and compute its path state for that caller.
+frame for each nested field. When a document contains named fragments, propagate caller budgets
+through the authored graph after the occurrence count. For ordinary and
+introspection paths separately, combine the maximum depth, list depth
+and repeat count for each coordinate before processing a shared fragment.
+Each coordinate check is independent, so it uses its own maximum even
+when the maxima come from different operations. Do not replay expansion
+when the occurrence ceiling is disabled.
 Count every expanded alias before merging, even if its response key
 duplicates another or a directive skips it. Allow 30 aliases per operation.
 Count distinct root response keys after root fragments, before runtime
 directives. Allow 50 for queries and 10 for mutations. Keep the spec rule
-for subscriptions. Collect bounded distinct keys without expanding the
-graph. When the authored root fits the ceiling, start collecting only
+for subscriptions. Union bounded sets of distinct fragment root keys
+bottom-up without expanding the graph. When the authored root fits the ceiling, start collecting only
 on reaching a root inline fragment and seed the preceding field keys.
 Use schema output types to measure height along each selection
 path. Count fields for depth, list wrappers for list depth and subsequent
@@ -228,6 +232,8 @@ operation ceiling. Sum weights for selected work with list multiplicity
 from declared effective sizes. Where a safe finite multiplier cannot be
 inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
+When checking only input policies without fragment argument bindings,
+visit each selection scope and concrete type once per request.
 Resolve costs and applicable input policies before invoking any field
 resolver, including before the first mutation write. Include declared
 fields reached via fragments and incremental selections. Reuse those
@@ -244,7 +250,8 @@ Keep a numeric absolute deadline for ordinary decoded operations and
 HTTP operations without a context factory or incremental delivery.
 Check it at synchronous completion. Allocate a deadline scope when work
 suspends or when context preparation or incremental delivery needs it.
-Arm a timer only for pending work.
+Arm a timer only for pending work. Check the same absolute deadline
+when pending work fulfills or rejects, even if its timer has not fired.
 Take the entry sample before input preparation and the exit sample after
 synchronous execution. Both samples use `performance.now()` in the same
 monotonic clock domain as asynchronous expiry. Skip both samples when the
@@ -630,7 +637,7 @@ packed HTTP row.
 ## Public contract
 
 | Surface | Name and default |
-|---|---|---|
+|---|---|
 | Constructor option | `security` |
 | Policy type | `RunnerSecurityPolicy` |
 | Static group | `limits` |

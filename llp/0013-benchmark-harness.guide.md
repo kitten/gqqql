@@ -24,8 +24,8 @@ descriptors separately from the scoreboard's response hashes.
 
 Use `deep-narrow` to measure request-local field collection through a chain
 of concrete objects with callbacks. Vary selection width, directives and
-repeated response keys when comparing collection costs. Warm runs reuse the
-parsed document and still build native field plans for each request.
+repeated response keys when comparing collection costs. Warm direct runs reuse
+the parsed document and still build native field plans for each request.
 
 Median direct fresh-query throughput on Apple M3 Ultra, in operations per
 second. Each result uses four independent processes with four 425 ms
@@ -112,7 +112,9 @@ drivers for stable recordings. The scripts in the
 CPU profiles, allocation and garbage-collection measurements. For a
 runtime or build comparison, verify the resolved ESM and CommonJS artifacts,
 run cases serially on the same host, compare both process orders and preserve
-matching inputs and results. For gate confirmations, sample unrelated
+matching inputs and results. Apply the contention protocol around the
+mirrored confirmation driver. The scoreboard does not sample host CPU
+itself. For gate confirmations, sample unrelated
 process CPU before and after each matched block and every 250 ms during
 it. Wait before starting if an unrelated process reaches 80% of one
 logical CPU or unrelated processes total 200%. Reject the entire block
