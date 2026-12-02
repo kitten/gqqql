@@ -85,8 +85,9 @@ Keep the plan within a structural accounting budget of 512 bytes per
 authored definition or selection, capped at 32 KiB. Charge the fragment
 index, scope and concrete-type entries, descriptors and retained pointer
 lists. Charge 96 bytes for the optional argument index, 64 bytes per
-field entry and 64 bytes per binding. Leave oversize plans request-local
-and skip argument recipes that do not fit. These are accounting units,
+field entry and 64 bytes per binding. Charge each field's prepared dispatch
+descriptor eight bytes, within the same structural cap. Leave oversize plans
+request-local and skip argument recipes that do not fit. These are accounting units,
 not exact heap byte sizes. The weak document key cannot keep the AST
 alive. Retain no per-request data in the plan. Keep plan construction in
 its own private runtime chunk.
@@ -136,6 +137,18 @@ queued work to the ordinary depth queue and use that queue for the rest of
 the request. Use the same field dispatch, completion, positions and deadline
 checks in both schedulers. Bind resolvers from the current request.
 Retain no cursor state or callbacks on the recipe.
+
+For an untimed cursor group with one live parent and no scalar hooks, use
+a prepared dispatch descriptor for an ordinary argumentless field with
+a named leaf or concrete object result. The descriptor identifies the
+completion kind without retaining any resolver binding. At the field's
+dispatch turn, select a resolver using the same batch, rich, plain and
+fallback precedence and default-method behavior. Share
+batch dispatch and all exceptional, object and pending completion with
+ordinary execution. Write successful leaf results directly and build a
+position whenever the callback needs a view or the result needs queueing,
+error or suspension handling. Timed and other ineligible fields use the
+ordinary field dispatcher.
 
 A response position carries its enclosing write target and ancestry. Output
 records are updated in place. In untimed per-object dispatch, let
