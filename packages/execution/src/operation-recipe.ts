@@ -1,9 +1,22 @@
 // @ref LLP 0009#operation-recipes
 import { Kind, type Argument, type Field, type InputValueDefinition, type Operation, type SelectionSet } from '@gqqql/ast';
-import type { Object as ObjectType, Schema } from '@gqqql/schema';
+import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema';
 import { compileArgumentCoercion, EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { appliesTo as acceptsTypeCondition, collectFields, FieldPlan, OperationPlan, ScopeIndex, SelectionScope } from './plan';
 import type { ValidationDocument } from '@gqqql/validation';
+
+export const dispatchStep = Symbol('prepared dispatch step');
+type DispatchLeaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
+type DispatchField = FieldPlan & { readonly [dispatchStep]: true | DispatchLeaf | undefined };
+
+function step(field: Omit<FieldPlan, 'children'>): DispatchField[typeof dispatchStep] {
+  if (field.coordinate === undefined || field.parentType.name.startsWith('__') || field.definition.arguments.length) return;
+  const type = field.definition.type;
+  if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType) return;
+  const named = field.namedReturnType;
+  if (named?.kind === Kind.ObjectType) return true;
+  if (named?.kind === Kind.ScalarType || named?.kind === Kind.EnumType) return named;
+}
 
 export class RecipeScope implements SelectionScope {
   readonly groups: { readonly type: ObjectType; readonly fields: readonly FieldPlan[] }[] = [];
@@ -267,13 +280,13 @@ export function buildOperationRecipe(
     if (!fixed) continue;
     const fields: FieldPlan[] = [];
     for (const { children, ...shape } of collect(operation, scope, type, EMPTY_VALUES)) {
-      remaining -= 256 + (shape.coordinate?.length ?? 0) * 2 +
+      remaining -= 264 + (shape.coordinate?.length ?? 0) * 2 +
         ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
       if (remaining < 0) return;
       if (shape.mergedNodes) Object.freeze(shape.mergedNodes);
       const view = Object.freeze({ ...shape, children: undefined, [detachedSetsKey]: children && Object.freeze(children.sets.slice()) });
       fields.push(Object.freeze({ ...shape, children: children && bake(children),
-        [detachedViewKey]: view }));
+        [detachedViewKey]: view, [dispatchStep]: step(shape) }));
       const result = shape.namedReturnType;
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });

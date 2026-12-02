@@ -11,11 +11,11 @@ import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
-  type Arguments, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  type Arguments, type BatchResolver, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
-import { RecipeScope, recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
+import { dispatchStep, RecipeScope, recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
 import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
@@ -606,50 +606,113 @@ export class Engine<Context> {
 
     const coordinates = field.coordinate;
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
-    if (batch) {
-      const positions: Position[] = [];
-      const parents: unknown[] = [];
-      for (const record of records) {
-        if (!isAlive(record.position)) continue;
-        positions.push(this.fieldPosition(field, record));
-        parents.push(record.source);
-      }
-      if (!positions.length) return;
-      const signals: SignalScope[] = [];
-      const access = this.resolverField(field, args.value, positions, signals);
-      try {
-        this.settle(batch(access, parents, this.context), positions, values => {
-          this.releaseSignals(signals);
-          if (!Array.isArray(values) || values.length !== positions.length) {
-            const cause = new TypeError('A batch resolver must return one result per parent.');
-            for (const position of positions) this.fail(position, field, cause);
-            return;
-          }
-          for (let i = 0; i < positions.length; i++) {
-            const position = positions[i];
-            if (!isAlive(position)) continue;
-            try {
-              this.complete(field.definition.type, position, values[i], field, access.args);
-            } catch (cause) {
-              this.fail(position, field, cause);
-            }
-          }
-        }, cause => {
-          this.releaseSignals(signals);
+    if (batch) this.resolveBatch(batch, field, records, args.value, deadline);
+    else this.resolvePerObject(field, records, args.value);
+  }
+
+  private resolveBatch(
+    batch: BatchResolver<Context>, field: FieldPlan, records: readonly Target[], args: Arguments,
+    deadline: DeadlineOptions[typeof operationDeadline],
+  ): void {
+    const positions: Position[] = [];
+    const parents: unknown[] = [];
+    for (const record of records) {
+      if (!isAlive(record.position)) continue;
+      positions.push(this.fieldPosition(field, record));
+      parents.push(record.source);
+    }
+    if (!positions.length) return;
+    const signals: SignalScope[] = [];
+    const access = this.resolverField(field, args, positions, signals);
+    try {
+      this.settle(batch(access, parents, this.context), positions, values => {
+        this.releaseSignals(signals);
+        if (!Array.isArray(values) || values.length !== positions.length) {
+          const cause = new TypeError('A batch resolver must return one result per parent.');
           for (const position of positions) this.fail(position, field, cause);
-        });
-      } catch (cause) {
-        if (deadlinePassed(deadline)) {
-          this.missDeadline(positions);
           return;
         }
+        for (let i = 0; i < positions.length; i++) {
+          const position = positions[i];
+          if (!isAlive(position)) continue;
+          try {
+            this.complete(field.definition.type, position, values[i], field, access.args);
+          } catch (cause) {
+            this.fail(position, field, cause);
+          }
+        }
+      }, cause => {
         this.releaseSignals(signals);
         for (const position of positions) this.fail(position, field, cause);
+      });
+    } catch (cause) {
+      if (deadlinePassed(deadline)) {
+        this.missDeadline(positions);
+        return;
       }
+      this.releaseSignals(signals);
+      for (const position of positions) this.fail(position, field, cause);
+    }
+  }
+
+  protected dispatchPreparedStep(field: FieldPlan, records: readonly Target[]): void {
+    const step = (field as FieldPlan & { [dispatchStep]?: true | Parameters<Coercion['leaf']>[0] })[dispatchStep];
+    if (!step || records.length !== 1 || !this.coercion.canonicalPropertyLeaves ||
+        this.options[operationDeadline] !== undefined || this.deadlineMisses) {
+      this.resolveField(field, records);
+      return;
+    }
+    const record = records[0];
+    if (this.errors.length !== 0 && !isAlive(record.position)) return;
+    const coordinates = field.coordinate!;
+    const batch = lookup(this.options.batchResolvers, coordinates);
+    if (batch) {
+      this.resolveBatch(batch, field, records, EMPTY_VALUES, undefined);
       return;
     }
 
-    this.resolvePerObject(field, records, args.value);
+    const explicit = lookup(this.options.resolvers, coordinates);
+    const plain = !explicit && lookup(this.options.plainResolvers, coordinates);
+    const resolve = explicit ?? this.options.fallbackResolver;
+    const parent = record.source;
+    const key = field.responseKey;
+    const required = !field.nullable;
+    let position: Position | undefined;
+    try {
+      let value: unknown;
+      if (plain) value = plain(parent, EMPTY_VALUES, this.context);
+      else if (resolve) {
+        position = createPosition(record.position, key, required, record.data);
+        const view = this.resolverFieldAt(resolverFieldPlan(field), EMPTY_VALUES, position);
+        value = resolve(parent, EMPTY_VALUES, this.context, view);
+      } else {
+        const property = readFieldProperty(parent, field.name);
+        if (typeof property === 'function') {
+          position = createPosition(record.position, key, required, record.data);
+          const view = this.resolverFieldAt(resolverFieldPlan(field), EMPTY_VALUES, position);
+          const adapter = (this.options as ResolverOptions<Context> & { [defaultMethod]?: MethodAdapter<Context> })[defaultMethod];
+          value = adapter ? adapter(property, parent, EMPTY_VALUES, this.context, view) :
+            property.call(parent, EMPTY_VALUES, this.context, view);
+        } else value = property;
+      }
+      if (step !== true && (value == null ? !required : typeof value !== 'object' && typeof value !== 'function')) {
+        if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
+        record.data[key] = value == null ? null : this.coercion.leaf(step, value);
+        return;
+      }
+      position ??= createPosition(record.position, key, required, record.data);
+      if (pending(value)) {
+        write(position, null);
+        this.settleField(value, position, field, EMPTY_VALUES);
+      } else {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
+      }
+    } catch (cause) {
+      position ??= createPosition(record.position, key, required, record.data);
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.fail(position, field, cause);
+    }
   }
 
   private fieldPosition(field: FieldPlan, record: Target): Position {
@@ -1461,7 +1524,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     while (this.ready) {
       const { fields, records } = this.ready;
       this.ready = undefined;
-      for (let i = 0; i < fields.length; i++) this.resolveField(fields[i], records);
+      for (let i = 0; i < fields.length; i++) this.dispatchPreparedStep(fields[i], records);
       if (this.lazyQueue.size) this.drainLoaders();
     }
     return super.drain();
