@@ -1,5 +1,5 @@
 // @ref LLP 0008#empty-reference-inputs-at-document-exit
-import { Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
 import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { nullable, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
@@ -19,7 +19,7 @@ const analyses = new WeakMap<RuleContext, ReturnType<typeof references>>();
 
 function references(context: RuleContext) {
   const facts = new Map<ExecutableDefinition, References>();
-  const closures = new Map<ExecutableDefinition, ReadonlySet<ExecutableDefinition>>();
+  let closures: Map<ExecutableDefinition, ReadonlySet<ExecutableDefinition>> | undefined;
   function add(definition: ExecutableDefinition): References {
     let found = facts.get(definition);
     if (!found) {
@@ -29,7 +29,7 @@ function references(context: RuleContext) {
     return found;
   }
   function closure(root: ExecutableDefinition): ReadonlySet<ExecutableDefinition> {
-    const cached = closures.get(root);
+    const cached = closures?.get(root);
     if (cached) return cached;
     const seen = new Set<ExecutableDefinition>();
     const pending = [root];
@@ -44,7 +44,7 @@ function references(context: RuleContext) {
         if (fragment) pending.push(fragment);
       }
     }
-    closures.set(root, seen);
+    (closures ??= new Map()).set(root, seen);
     return seen;
   }
   function sharedFragment(operation: Operation): Fragment | undefined {
@@ -83,8 +83,9 @@ function references(context: RuleContext) {
     ? function* (operation, includeLocal = false) {
       for (const usage of usages(operation)) if (includeLocal || !usage.local) yield usage;
     }
-    : operation => graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
-  const graph = { add, reachableFragments, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false };
+    : operation => graph.operationOnly ? facts.get(operation)?.usages ?? EMPTY
+      : graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
+  const graph = { add, reachableFragments, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false, operationOnly: false };
   return graph;
 }
 
@@ -97,10 +98,13 @@ function analysis(context: RuleContext) {
   return value;
 }
 
-export function recordReferences(context: RuleContext, shareFragmentClosures: boolean): Required<Pick<Visitor, 'enter'>> | undefined {
+export function recordReferences(
+  context: RuleContext, shareFragmentClosures: boolean, operationOnly = false,
+): Required<Pick<Visitor, 'enter'>> | undefined {
   const graph = analyses.get(context);
   if (!graph) return undefined;
   graph.shareFragmentClosures = shareFragmentClosures;
+  graph.operationOnly = operationOnly;
   const enter: NonNullable<Visitor['enter']> = context.fragmentArguments
     ? node => {
       const definition = context.definition;

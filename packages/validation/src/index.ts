@@ -243,7 +243,8 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const rules = customRules ?? defaults.rules;
   try {
     const rulesInOrder = rules.map(rule => rule(context));
-    const references = recordReferences(context, customRules === undefined && !fragmentArguments && operations > 1);
+    const references = recordReferences(context, customRules === undefined && !fragmentArguments && operations > 1,
+      customRules === undefined && context.fragments.size === 0);
     if (customRules) {
       if (references) rulesInOrder.unshift(references);
       visit(document, compose(enter, ...rulesInOrder, leave));
