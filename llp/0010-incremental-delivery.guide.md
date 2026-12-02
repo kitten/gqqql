@@ -9,9 +9,10 @@
 
 Enable `incrementalDelivery` when constructing the runtime (LLP 0017).
 Keep pending work and source tracking within the active delivery.
-Runner-started incremental work shares the originating deadline. Encode
-timeout completion and mask errors on initial results, patches and work
-completion at the runner boundary (LLP 0018).
+Runner-started incremental work shares the originating deadline. Preserve
+completed fields and finish expired work with path-bearing errors in the
+executor. Encode results and apply masking at the runner boundary
+(LLP 0018).
 The `executeIncrementally` entry point runs against the resulting schema.
 The runner encodes the wire formats clients consume. Incremental delivery stays opt-in under LLP 0000.
 The ordinary schema omits the built-in incremental directives. Use the

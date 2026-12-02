@@ -72,6 +72,14 @@ on the first chunk that crosses the ceiling. Cancel the Fetch reader or
 discard unread Node data while preserving the reply. Check the ceiling
 before decoding JSON.
 
+Apply the Node runner's body ceiling before admitting the operation for
+every method, including GET and HEAD. Count unproved framing as bytes
+arrive even if the method will not use the body. Do not decode an ignored
+body as GraphQL input. A Fetch Request can expose bodies on other methods
+but its constructor rejects bodies on GET and HEAD. A host that receives
+raw HTTP before constructing a Fetch Request owns limits on bytes it
+discards there.
+
 Require a nonempty `GraphQL-Require-Preflight` request header on GET and
 HEAD, including trusted IDs. Validate any configured replacement as a
 browser-settable, non-CORS-safelisted HTTP header name. Reject an absent
@@ -248,12 +256,13 @@ transport signal. Default to 15,000 ms for queries and 60,000 ms for
 mutations, including defer and stream from the originating operation.
 Keep a numeric absolute deadline for ordinary decoded operations and
 HTTP operations without a context factory or incremental delivery.
-Check it at synchronous completion. Allocate a deadline scope when work
+Check it before publishing timed-out work. Allocate a deadline scope when work
 suspends or when context preparation or incremental delivery needs it.
 Arm a timer only for pending work. Check the same absolute deadline
 when pending work fulfills or rejects, even if its timer has not fired.
 Take the entry sample before input preparation and the exit sample after
-synchronous execution. Both samples use `performance.now()` in the same
+synchronous execution for a direct scalar root. Other execution checks the
+clock at dispatch and completion boundaries. Use `performance.now()` in the same
 monotonic clock domain as asynchronous expiry. Skip both samples when the
 deadline is `Infinity`. Leave optional phase measurements at their own
 boundaries.
@@ -266,6 +275,15 @@ On timeout abort in-flight work, suppress its late results, finish the
 affected operation or subscription once and clear timers. Cancellation of a
 caller that has disconnected requires no reply. Deadline delivery is
 cooperative and does not preempt synchronous JavaScript or reverse writes.
+Return input overruns from context, variable or argument coercion, or
+input-policy preparation without `data`. Once streaming has started, use
+the existing incremental framing rather than rewriting the response status.
+On execution expiry keep already completed values, including before the
+first payload. Give each unfinished field a timeout error with its response
+path and null it using ordinary non-null propagation. Close unfinished
+deferred work and list sources, and retain the data already delivered.
+Capture unfinished positions from the request's pending work only on
+expiry. Do not retain timeout state across executions.
 See LLP 0009 and LLP 0010.
 
 Classify errors where they enter the runner. Engine-controlled syntax,
@@ -273,8 +291,9 @@ validation and input diagnostics can be sent to clients. An unexpected
 resolver, scalar hook, context or downstream failure gets a generic
 message when masking is enabled. For example, an invalid scalar literal
 retains its validation phase and locations. A thrown unmarked hook error
-can supply a cause to the host while the client sees the invalid-value
-diagnostic. Treat application-supplied errors as exposable only when
+can supply a cause to the host. Use the generic `Invalid GraphQL input.`
+message for unmarked scalar failures in validation or input coercion.
+Treat application-supplied errors as exposable only when
 explicitly marked by trusted application code. A GraphQLError class or an
 extension code conveys no permission. Mark only the individual error with
 `markSafeError(error)` and authorize its message and deliberately safe
@@ -338,8 +357,8 @@ LLP 0015 and LLP 0016.
 | Source, token or syntax nesting ceiling | `parse`. Request error with `errors` and no `data`. Include a location when the parser has one. | 400 for a single HTTP reply. WS operation error. |
 | Document budgets, introspection denial or validation | `validation`. Request error with source locations where available and no `data`. | 422 for a single HTTP reply under the default runner status contract. WS operation error. |
 | Input policy or weighted cost rejection | `input`. Request error with no `data` and no resolver execution. | Default 422 for a single HTTP reply. WS operation error. |
-| Deadline after selection, during input preparation | `input` if it expires before execution starts. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
-| Execution deadline or unexpected field failure | `execution`. GraphQL execution error with a known path if one exists and normal null propagation. Preserve data already produced. | Existing single-result status of 294 when data and errors are present. Once streaming starts, use its payload and terminal messages. Subscription events with errors use the execution-result channel. |
+| Deadline after selection, during input preparation or coercion | `input`. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
+| Execution deadline or unexpected field failure | `execution`. Keep completed values, null unfinished fields with their response paths on timeout, and apply normal null propagation. | Existing single-result status of 294 when data and errors are present. Once streaming starts, use its payload and terminal messages. Subscription events with errors use the execution-result channel. |
 | Host failure without a GraphQL result | Transport failure, or a rejected decoded promise for a host programming failure. Preserve host cause. | Generic 500 before a reply. After output starts, close through the transport's failure path. |
 
 Keep LLP 0016 media negotiation, accepted SSE and multipart framing for

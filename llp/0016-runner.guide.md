@@ -24,7 +24,10 @@
   negotiation (HTTP §3.1, §4.2, §5.1), and status codes (HTTP §5.4) through
   the runner’s response helpers. Mutations over GET get 405. Require the
   configured preflight header on GET and HEAD, including trusted IDs.
-  Count the encoded target and POST upload against byte ceilings.
+  Count the encoded target and every exposed upload against byte ceilings.
+  The direct Node handler counts bodies for every method. Fetch hosts
+  enforce limits on any raw GET or HEAD body they discard before
+  constructing the Request (LLP 0018).
 - For custom transports, import `serialize`, `httpStatus`, `mediaType`,
   `negotiateMediaType`, `encodeMultipart` and `encodeEventStream` from
   `@gqqql/runner/response`. `httpStatus` returns 422 for a request error
