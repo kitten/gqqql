@@ -11,6 +11,7 @@ import {
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult,
 } from './response';
+import { deadlineExceeded, fieldTimeout, hasTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
 
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
@@ -60,6 +61,7 @@ interface WorkResult {
   readonly complete: boolean;
   readonly errors?: readonly ResponseError[];
   readonly invalidate?: ResponsePath;
+  readonly timedOut?: boolean;
 }
 
 interface Work {
@@ -68,6 +70,7 @@ interface Work {
   readonly label: string | undefined;
   readonly alive: () => boolean;
   readonly advance: (id: string) => PromiseOrValue<WorkResult>;
+  readonly timeout: (id: string) => WorkResult;
   readonly cursor?: ListCursor;
   announced: boolean;
 }
@@ -87,14 +90,17 @@ export class IncrementalDelivery<Context> {
   private nextId = 0;
   private announcementsPending = false;
   private closed = false;
+  private readonly deadline: ExecutionDeadline | undefined;
 
   constructor(
     private readonly plan: OperationPlan,
-    private readonly options: ResolverOptions<Context>,
+    private readonly options: ResolverOptions<Context> & DeadlineOptions,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private readonly inline: boolean,
   ) {
+    const deadline = options[operationDeadline];
+    this.deadline = typeof deadline === 'object' ? deadline : undefined;
     if (options.signal?.aborted) this.close();
     else options.signal?.addEventListener('abort', this.close, { once: true });
   }
@@ -179,9 +185,17 @@ export class IncrementalDelivery<Context> {
     this.add(path, selection.label, alive, async id => {
       const result = await this.engine(path, boundary).runScope(value, selection.scope, type);
       const errors = result.errors;
+      const timedOut = hasTimeout(result);
       return result.data === null
-        ? { complete: true, errors, invalidate: boundary }
-        : { complete: true, patch: { id, data: result.data, ...(errors && { errors }) } };
+        ? { complete: true, errors, invalidate: boundary, timedOut }
+        : { complete: true, patch: { id, data: result.data, ...(errors && { errors }) }, timedOut };
+    }, id => {
+      const fields = this.collect(selection.scope, type).fields;
+      const errors = fields.map(field => fieldTimeout([...path, field.responseKey]));
+      if (fields.some(field => !field.nullable)) return { complete: true, errors, invalidate: boundary };
+      const data: Record<string, unknown> = Object.create(null);
+      for (const field of fields) data[field.responseKey] = null;
+      return { complete: true, patch: { id, data, errors } };
     });
   }
 
@@ -191,8 +205,10 @@ export class IncrementalDelivery<Context> {
     this.add(path, label, cursor.alive, async id => {
       let item: Read;
       try {
-        item = await cursor.read();
+        const next = cursor.read();
+        item = await (this.deadline ? this.deadline.wait(next) : next);
       } catch (cause) {
+        if (cause === deadlineExceeded) return { complete: true, timedOut: true, errors: [fieldTimeout([...path, index])] };
         return {
           complete: true,
           invalidate: boundary,
@@ -201,19 +217,21 @@ export class IncrementalDelivery<Context> {
       }
       if (item.done || this.closed) return { complete: true };
       const result = await this.engine(path, boundary).runItem(field, type, args, index, item.value);
-      if (result.data === null) return { complete: true, errors: result.errors, invalidate: boundary };
+      const timedOut = hasTimeout(result);
+      if (result.data === null) return { complete: true, errors: result.errors, invalidate: boundary, timedOut };
       const { errors } = result;
       return {
-        complete: false,
+        complete: timedOut,
+        timedOut,
         patch: { id, subPath: [index++], items: [result.data.item], ...(errors && { errors }) },
       };
-    }, cursor);
+    }, () => ({ complete: true, errors: [fieldTimeout([...path, index])] }), cursor);
   }
 
   private add(path: ResponsePath, label: string | undefined, alive: () => boolean,
-    advance: Work['advance'], cursor?: ListCursor): void {
+    advance: Work['advance'], timeout: Work['timeout'], cursor?: ListCursor): void {
     const id = String(this.nextId++);
-    this.work.set(id, { id, path, label, alive, advance, cursor, announced: false });
+    this.work.set(id, { id, path, label, alive, advance, timeout, cursor, announced: false });
     this.announcementsPending = true;
   }
 
@@ -240,6 +258,37 @@ export class IncrementalDelivery<Context> {
   }
 
   private finishInitial(result: ExecutionResult): GraphQLResult | AsyncIterableIterator<IncrementalPayload> {
+    if (hasTimeout(result)) {
+      let { data } = result;
+      const errors = [...result.errors!];
+      const at = (path: ResponsePath) => {
+        let target: unknown = data;
+        for (const key of path) {
+          if (target === null || typeof target !== 'object') return;
+          target = (target as Record<string | number, unknown>)[key];
+        }
+        if (target !== null && typeof target === 'object') return target as Record<string | number, unknown>;
+      };
+      for (const work of this.work.values()) {
+        if (!work.alive()) continue;
+        const { patch, errors: completion, invalidate } = this.timeoutWork(work);
+        if (completion) errors.push(...completion);
+        if (patch?.errors) errors.push(...patch.errors);
+        if (invalidate !== undefined) {
+          const key = invalidate.at(-1);
+          if (key === undefined) data = null;
+          else {
+            const target = at(invalidate.slice(0, -1));
+            if (target) target[key] = null;
+          }
+        } else if (patch?.data) {
+          const target = at(work.path);
+          if (target) Object.assign(target, patch.data);
+        }
+      }
+      this.close();
+      return { data, errors };
+    }
     this.discardDeadSources();
     const pending = this.changes([]);
     if (!pending || this.closed) {
@@ -258,8 +307,17 @@ export class IncrementalDelivery<Context> {
       }
       const work = this.work.values().next().value;
       if (!work) return end;
+      if (this.deadline?.expired()) {
+        return { done: false, value: this.completeTimedOut([], []) };
+      }
       const { id } = work;
-      const outcome = await this.untilClosed(work.advance(id));
+      let outcome: WorkResult | undefined;
+      try {
+        outcome = await this.untilClosed(work.advance(id));
+      } catch (cause) {
+        if (cause !== inputDeadlineExceeded) throw cause;
+        outcome = { ...this.timeoutWork(work), timedOut: true };
+      }
       if (outcome === undefined || this.closed) return end;
       const completed: CompletedResult[] = [];
       if (outcome.complete) {
@@ -268,6 +326,11 @@ export class IncrementalDelivery<Context> {
       } else {
         this.work.delete(id);
         this.work.set(id, work);
+      }
+      if (outcome.timedOut) {
+        return { done: false, value: this.completeTimedOut(
+          completed, outcome.patch ? [outcome.patch] : [], outcome.invalidate,
+        ) };
       }
       const pending = this.changes(completed, outcome.invalidate);
       const hasNext = this.work.size !== 0;
@@ -295,6 +358,31 @@ export class IncrementalDelivery<Context> {
     return iterator;
   }
 
+  private timeoutWork(work: Work): WorkResult {
+    try {
+      return work.timeout(work.id);
+    } catch {
+      return { complete: true, errors: [fieldTimeout(work.path)] };
+    }
+  }
+
+  private completeTimedOut(completed: CompletedResult[], patches: IncrementalPatch[], invalidate?: ResponsePath): IncrementalPayload {
+    const invalidations: ResponsePath[] = invalidate ? [invalidate] : [];
+    for (const work of this.work.values()) {
+      if (!work.announced) continue;
+      if (!work.alive() || invalidations.some(path => byPath(path, work.path))) {
+        completed.push({ id: work.id });
+        continue;
+      }
+      const { errors, patch, invalidate } = this.timeoutWork(work);
+      if (invalidate) invalidations.push(invalidate);
+      if (patch) patches.push(patch);
+      completed.push({ id: work.id, ...(errors?.length && { errors }) });
+    }
+    this.close();
+    return { hasNext: false, ...(patches.length && { incremental: patches }), completed };
+  }
+
   private untilClosed<T>(value: PromiseOrValue<T>): Promise<T | undefined> {
     if (this.closed) return Promise.resolve(undefined);
     return new Promise((resolve, reject) => {
@@ -313,6 +401,7 @@ export class IncrementalDelivery<Context> {
   private close = (): void => {
     if (this.closed) return;
     this.closed = true;
+    this.deadline?.stop();
     this.options.signal?.removeEventListener('abort', this.close);
     this.controller.abort(this.options.signal?.reason);
     for (const source of this.sources) this.release(source);

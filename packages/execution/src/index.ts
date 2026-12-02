@@ -18,10 +18,11 @@ import {
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
 import { isSourceStream, responseStream } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
+import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
 
 export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
 /** @internal */
-export { ExecutionDeadline, deadlineError, deadlineExceeded, operationDeadline } from './deadline';
+export { ExecutionDeadline, deadlineError, deadlineExceeded, inputDeadlineExceeded, operationDeadline } from './deadline';
 export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
   type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
 export type {
@@ -92,6 +93,8 @@ function prepareOperation<Context>(
   const coerced = template.operation.variables.length
     ? compileVariableCoercion(request.schema, template.operation.variables, hooks && { scalars: hooks }).coerce(request.variables)
     : emptyArguments;
+  const deadline = (request as DeadlineOptions)[operationDeadline];
+  if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = coerced.value;
   if (variables !== EMPTY_VALUES) (request as PreparationObserver<Context>)[preparedVariables]?.(variables);
@@ -136,6 +139,7 @@ function prepareOperation<Context>(
   };
   if (cost === undefined) return { operation, variables, coercion };
   const prepared = prepareFieldPolicies(operation, variables, coercion, cost);
+  if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
   return 'message' in prepared ? requestError([prepared]) : { operation, variables, coercion: prepared };
 }
 
@@ -191,6 +195,10 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
       if (value != null && typeof value !== 'object' && typeof value !== 'function') {
         const data = Object.create(null) as Record<string, unknown>;
         data[responseKey] = coercion.leaf(leaf, value);
+        if (deadlinePassed((request as DeadlineOptions)[operationDeadline])) {
+          data[responseKey] = null;
+          return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
+        }
         return { data };
       }
     } catch (cause) {
@@ -289,7 +297,7 @@ export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | Reques
 
 function prepareSubscription<Context>(request: ExecutionRequest<Context>): PromiseOrValue<RequestError | {
   source: AsyncIterable<unknown>;
-  execute: (source: unknown, signal: AbortSignal) => PromiseOrValue<ExecutionResult>;
+  execute: (source: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>;
 }> {
   const sourceFailure = (cause: unknown): RequestError => requestError([{ message: message(cause), cause }]);
   let prepared: ReturnType<typeof prepare<Context>>;
@@ -324,8 +332,8 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;
       return {
         source,
-        execute: (event: unknown, signal: AbortSignal) =>
-          new Engine(operation, { ...request, signal }, variables, coercion)
+        execute: (event: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) =>
+          new Engine(operation, { ...request, signal, [operationDeadline]: deadline }, variables, coercion)
             .runSubscriptionEvent(event, collected ??= new Map()),
       };
     } catch (cause) {

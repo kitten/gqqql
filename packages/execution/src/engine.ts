@@ -16,7 +16,7 @@ import {
 
 import { IndexedResolverView } from './indexed-resolver-view';
 import { recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
-import { ExecutionDeadline, operationDeadline, type DeadlineOptions } from './deadline';
+import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
@@ -231,6 +231,9 @@ export class Engine<Context> {
   private readonly result: { data: Data | null } = { data: Object.create(null) as Data };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
   private completion: ((result: ExecutionResult) => void) | undefined;
+  private rejectCompletion: ((cause: unknown) => void) | undefined;
+  private deadlineMisses: Set<Position> | undefined;
+  private inputExpired = false;
   private scheduled = false;
   private finished = false;
 
@@ -320,16 +323,24 @@ export class Engine<Context> {
       if (this.lazyQueue.size) this.drainLoaders();
     }
     const result = this.drain();
-    if (result) return result;
-    return new Promise(resolve => {
+    if (result) {
+      if (this.inputExpired) throw inputDeadlineExceeded;
+      return result;
+    }
+    return new Promise((resolve, reject) => {
       this.completion = resolve;
+      this.rejectCompletion = reject;
       let deadline = this.options[operationDeadline];
       if (typeof deadline === 'number') {
         this.options[operationDeadline] = deadline = new ExecutionDeadline(signal, deadline);
       }
       const activeSignal = deadline?.signal ?? signal;
       if (activeSignal?.aborted) this.abort();
-      else activeSignal?.addEventListener('abort', this.abort, { once: true });
+      else {
+        activeSignal?.addEventListener('abort', this.abort, { once: true });
+        if (activeSignal !== signal) signal?.addEventListener('abort', this.abort, { once: true });
+        deadline?.watch();
+      }
     });
   }
 
@@ -337,8 +348,14 @@ export class Engine<Context> {
     if (this.finished) return;
     if (isAlive(this.rootPosition)) {
       const deadline = this.options[operationDeadline];
-      const signal = (typeof deadline === 'object' ? deadline.activeSignal : undefined) ?? this.options.signal;
-      this.errors.push({ message: 'Execution was aborted.', cause: signal?.reason });
+      const signal = this.options.signal;
+      const reason = signal?.aborted ? signal.reason : typeof deadline === 'object' ? deadline.activeSignal?.reason : undefined;
+      if (reason === deadlineExceeded) {
+        this.missDeadline();
+        this.requestDrain();
+        return;
+      }
+      this.errors.push({ message: 'Execution was aborted.', cause: reason });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
       this.cancelDeadWork(this.rootPosition);
@@ -346,13 +363,45 @@ export class Engine<Context> {
     if (this.completion) this.requestDrain();
   };
 
+  private missDeadline(positions: readonly Position[] = []): void {
+    let misses = this.deadlineMisses;
+    if (!misses) {
+      this.deadlineMisses = misses = new Set();
+      for (const ticket of this.active) {
+        for (const position of ticket.positions) if (position && isAlive(position)) misses.add(position);
+        if ('remaining' in ticket) ticket.positions.length = 0;
+      }
+      this.active.clear();
+      this.pendingIndex = undefined;
+      for (const requests of this.lazyQueue.values()) {
+        for (const entry of requests) if (isAlive(entry.position)) misses.add(entry.position);
+      }
+      this.lazyQueue.clear();
+      for (const scope of this.signals) scope.controller.abort(deadlineExceeded);
+      this.signals.clear();
+      const deadline = this.options[operationDeadline];
+      if (typeof deadline === 'object') deadline.expire();
+    }
+    for (const position of positions) if (isAlive(position)) misses.add(position);
+  }
+
+  private fieldExpired(position: Position, value?: unknown): boolean {
+    if (!this.deadlineMisses && !deadlinePassed(this.options[operationDeadline])) return false;
+    this.missDeadline([position]);
+    if (pending(value)) void Promise.resolve(value).catch(() => {});
+    return true;
+  }
+
   private requestDrain(): void {
     if (this.scheduled || this.finished) return;
     this.scheduled = true;
     queueMicrotask(() => {
       this.scheduled = false;
       const result = this.drain();
-      if (result) this.completion?.(result);
+      if (result) {
+        if (this.inputExpired) this.rejectCompletion?.(inputDeadlineExceeded);
+        else this.completion?.(result);
+      }
     });
   }
 
@@ -379,12 +428,20 @@ export class Engine<Context> {
       }
     }
     if (this.active.size) return undefined;
+    const deadline = this.options[operationDeadline];
+    if (this.deadlineMisses?.size) {
+      for (const position of this.deadlineMisses) this.errors.push(fieldTimeout(this.responsePath(position)));
+      for (const position of this.deadlineMisses) if (isAlive(position)) this.nullPosition(position);
+    } else if ((this.deadlineMisses || deadlinePassed(deadline)) && isAlive(this.rootPosition)) {
+      this.errors.push(deadlineError);
+    }
     this.finished = true;
     if (this.completion) {
-      const deadline = this.options[operationDeadline];
       const signal = (typeof deadline === 'object' ? deadline.activeSignal : undefined) ?? this.options.signal;
       signal?.removeEventListener('abort', this.abort);
+      if (signal !== this.options.signal) this.options.signal?.removeEventListener('abort', this.abort);
     }
+    if (!this.delivery && typeof deadline === 'object') deadline.stop();
     this.signals.clear();
     const data = this.result.data;
     this.result.data = null;
@@ -456,7 +513,8 @@ export class Engine<Context> {
   }
 
   private resolveRecord(work: Work): void {
-    if (this.delivery?.partition) {
+    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.options[operationDeadline])) this.missDeadline();
+    if (this.delivery?.partition && !this.deadlineMisses) {
       const { fields, deferred } = this.basePath
         ? this.delivery.collect(work.scope, work.type)
         : collectIncrementalFields(this.plan, work.scope, work.type, this.variables);
@@ -519,6 +577,11 @@ export class Engine<Context> {
 
   private resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
     if (this.errors.length !== 0 && !records.some(record => isAlive(record.position))) return;
+    const deadline = this.options[operationDeadline];
+    if (this.deadlineMisses || deadlinePassed(deadline)) {
+      this.missDeadline(records.map(record => this.fieldPosition(field, record)));
+      return;
+    }
 
     let args: ReturnType<Coercion['arguments']> = emptyArguments;
     if (field.definition.arguments.length !== 0) {
@@ -527,6 +590,11 @@ export class Engine<Context> {
         const cached = this.argumentsCache.get(field);
         if (cached) args = cached;
         else this.argumentsCache.set(field, args = this.coercion.arguments(field));
+      }
+      if (deadlinePassed(deadline)) {
+        this.inputExpired = this.plan.operation.operation !== 'subscription';
+        this.missDeadline(records.map(record => this.fieldPosition(field, record)));
+        return;
       }
     }
     if (!args.ok) {
@@ -571,6 +639,10 @@ export class Engine<Context> {
           for (const position of positions) this.fail(position, field, cause);
         });
       } catch (cause) {
+        if (deadlinePassed(deadline)) {
+          this.missDeadline(positions);
+          return;
+        }
         this.releaseSignals(signals);
         for (const position of positions) this.fail(position, field, cause);
       }
@@ -593,7 +665,8 @@ export class Engine<Context> {
   private completePropertyLeafPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
   ): readonly [index: number, property: unknown] | undefined {
-    if (records.length >= 8 && this.coercion.canonicalPropertyLeaves && leaf.kind === Kind.ScalarType) {
+    const deadline = this.options[operationDeadline];
+    if (deadline === undefined && records.length >= 8 && this.coercion.canonicalPropertyLeaves && leaf.kind === Kind.ScalarType) {
       switch (leaf.name) {
         case 'ID': return this.completePropertyIDPrefix(field, records);
         case 'String': return this.completePropertyStringPrefix(field, records);
@@ -607,15 +680,12 @@ export class Engine<Context> {
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       try {
         const value = readFieldProperty(record.source, field.name);
-        if (value == null) {
-          if (!field.nullable) return [index, value];
-          record.data[key] = null;
-        } else if (typeof value === 'object' || typeof value === 'function') {
-          return [index, value];
-        } else {
-          record.data[key] = this.coercion.leaf(leaf, value);
-        }
+        if (value == null ? !field.nullable : typeof value === 'object' || typeof value === 'function') return [index, value];
+        const output = value == null ? null : this.coercion.leaf(leaf, value);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [index, value];
+        record.data[key] = output;
       } catch (cause) {
+        if (deadline !== undefined && deadlinePassed(deadline)) return [index, fieldFailure(cause)];
         this.fail(this.fieldPosition(field, record), field, cause);
       }
     }
@@ -727,19 +797,18 @@ export class Engine<Context> {
   ): readonly [number, unknown] | undefined {
     const key = field.responseKey;
     const required = !field.nullable;
+    const deadline = this.options[operationDeadline];
     for (let i = 0; i < records.length; i++) {
       const { position, source, data } = records[i];
       if (this.errors.length && !isAlive(position)) continue;
       try {
         const value = resolve(source, args, this.context);
-        if (value == null) {
-          if (required) return [i, value];
-          data[key] = null;
-          continue;
-        }
-        if (typeof value === 'object' || typeof value === 'function') return [i, value];
-        data[key] = this.coercion.leaf(leaf, value);
+        if (value == null ? required : typeof value === 'object' || typeof value === 'function') return [i, value];
+        const output = value == null ? null : this.coercion.leaf(leaf, value);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value];
+        data[key] = output;
       } catch (cause) {
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause)];
         this.fail(createPosition(position, key, required, data), field, cause);
       }
     }
@@ -757,6 +826,7 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
+    const timed = this.options[operationDeadline] !== undefined;
     let prefetched: readonly [number, unknown] | undefined;
     if (leaf && plain) {
       prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
@@ -776,6 +846,7 @@ export class Engine<Context> {
       const record = records[index];
       if (this.errors.length !== 0 && !isAlive(record.position)) continue;
       const position = createPosition(record.position, responseKey, required, record.data);
+      if (timed && this.fieldExpired(position, prefetched?.[0] === index ? prefetched[1] : undefined)) continue;
       const parent = record.source;
       try {
         let value: unknown;
@@ -799,7 +870,8 @@ export class Engine<Context> {
         } else {
           value = this.metaField(field, parent, valueArgs);
         }
-        if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
+        if (timed && this.fieldExpired(position, value)) continue;
+        if (!timed && leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           try {
             switch (canonical) {
@@ -828,6 +900,7 @@ export class Engine<Context> {
         }
         this.settleField(value, position, field, valueArgs);
       } catch (cause) {
+        if (timed && this.fieldExpired(position)) continue;
         if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         this.fail(position, field, cause);
       }
@@ -845,6 +918,7 @@ export class Engine<Context> {
     type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
   ): void {
     if (this.errors.length !== 0 && !isAlive(position)) return;
+    if (this.options[operationDeadline] !== undefined && this.fieldExpired(position, value)) return;
     try {
       if (isFieldFailure(value)) {
         this.fail(position, field, value.cause);
@@ -883,7 +957,9 @@ export class Engine<Context> {
         }
         const result: unknown[] = [];
         write(position, result);
+        const timed = this.options[operationDeadline] !== undefined;
         for (const entry of value) {
+          if (timed && this.fieldExpired(position)) break;
           if (this.errors.length !== 0 && !isAlive(position)) break;
           const index = result.length;
           result.push(null);
@@ -895,7 +971,8 @@ export class Engine<Context> {
       const schemaType = field.namedReturnType;
       if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
-        write(position, this.coercion.leaf(schemaType, value));
+        const output = this.coercion.leaf(schemaType, value);
+        if (this.options[operationDeadline] === undefined || !this.fieldExpired(position)) write(position, output);
       } else if (schemaType.kind === Kind.ObjectType) {
         if (!field.children || !this.projectRoot(position, field, value)) {
           this.completeObject(position, value, schemaType, field.children);
@@ -925,6 +1002,7 @@ export class Engine<Context> {
         throw new TypeError('A field cannot return an input object type.');
       }
     } catch (cause) {
+      if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) return;
       this.fail(position, field, cause);
     }
   }
@@ -960,6 +1038,7 @@ export class Engine<Context> {
         field !== rootFieldSchedule(this.plan)) return false;
     const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
     if (projected === undefined) return false;
+    if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) return true;
     write(position, projected);
     position.target = releasedTarget;
     return true;
@@ -976,7 +1055,9 @@ export class Engine<Context> {
     const isPendingEntry = pending;
     const result: unknown[] = [];
     write(position, result);
+    const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
+      if (timed && this.fieldExpired(position)) break;
       if (this.errors.length !== 0 && !isAlive(position)) break;
       const index = result.length;
       const child = createPosition(position, index, required, result);
@@ -1011,13 +1092,17 @@ export class Engine<Context> {
   ): void {
     const result: unknown[] = [];
     write(position, result);
+    const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
+      if (timed && this.fieldExpired(position)) break;
       if (this.errors.length !== 0 && !isAlive(position)) break;
       const index = result.length;
       result.push(null);
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
-          result[index] = this.coercion.leaf(leaf, entry);
+          const output = this.coercion.leaf(leaf, entry);
+          if (timed && this.fieldExpired(position)) break;
+          result[index] = output;
         } catch (cause) {
           this.fail(createPosition(position, index, required, result), field, cause);
         }
@@ -1041,6 +1126,10 @@ export class Engine<Context> {
 
     const add = (item: IteratorResult<unknown>) => {
       if (item.done || !isAlive(position)) return;
+      if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) {
+        delivery.release(cursor);
+        return;
+      }
       const index = result.length;
       result.push(null);
       const child = createPosition(position, index, required, result);
@@ -1081,6 +1170,10 @@ export class Engine<Context> {
     value: PromiseOrValue<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
   ): void {
     if (!pending(value)) {
+      if (deadlinePassed(this.options[operationDeadline])) {
+        this.missDeadline(positions);
+        return;
+      }
       success(value);
       return;
     }
@@ -1143,6 +1236,12 @@ export class Engine<Context> {
   }
 
   private takeColumnPosition(column: PendingColumn, slot: number, position: Position): boolean {
+    if (this.finished) return false;
+    if (deadlinePassed(this.options[operationDeadline])) {
+      this.missDeadline();
+      this.requestDrain();
+      return false;
+    }
     if (column.tickets) {
       const ticket = column.tickets.get(position);
       column.tickets.delete(position);
@@ -1157,6 +1256,12 @@ export class Engine<Context> {
   }
 
   private finishTicket(ticket: Pending, finish: () => void): void {
+    if (this.finished) return;
+    if (deadlinePassed(this.options[operationDeadline])) {
+      this.missDeadline();
+      this.requestDrain();
+      return;
+    }
     if (!this.active.delete(ticket)) return;
     if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
     finish();
@@ -1276,6 +1381,10 @@ export class Engine<Context> {
       const alive = requests.filter(entry => isAlive(entry.position));
       if (!alive.length) continue;
       const positions = alive.map(entry => entry.position);
+      if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
+        this.missDeadline(positions);
+        continue;
+      }
       const owned: SignalScope[] = [];
       const fail = (cause: unknown) => {
         this.releaseSignals(owned);

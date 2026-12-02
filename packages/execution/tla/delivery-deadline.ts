@@ -18,6 +18,11 @@ let closes = 0;
 let ticks = 0;
 let origin = 0;
 let startedAt = 0;
+let executing = false;
+let firstFieldDone = false;
+let timeoutData = false;
+let keptFirstField = false;
+let timeoutPath = false;
 
 export const start = (delivery: Delivery) => {
   if (state !== 'new') return;
@@ -32,8 +37,18 @@ export const tick = () => {
   ticks += 1;
 };
 
+export const beginExecution = () => {
+  if (state !== 'active' || executing || ticks - startedAt >= 2) return;
+  executing = true;
+};
+
+export const finishField = () => {
+  if (state !== 'active' || !executing || firstFieldDone || ticks - startedAt >= 2) return;
+  firstFieldDone = true;
+};
+
 export const firstPayload = () => {
-  if (state !== 'active' || initial || mode !== 'incremental') return;
+  if (state !== 'active' || !executing || initial || mode !== 'incremental') return;
   if (ticks - startedAt >= 2) return;
   initial = true;
   lastDelivery = ticks;
@@ -43,6 +58,9 @@ export const expire = () => {
   if (state !== 'active' || ticks - startedAt < 2) return;
   expired = true;
   timedOut = true;
+  timeoutData = executing;
+  keptFirstField = executing && firstFieldDone;
+  timeoutPath = executing;
   cutoff = emitted;
   state = 'closed';
   closes += 1;
@@ -50,6 +68,7 @@ export const expire = () => {
 
 export const complete = () => {
   if (state !== 'active' || mode === 'incremental' && !initial) return;
+  if (!executing) return;
   if (ticks - startedAt >= 2) return;
   emitted += 1;
   lastDelivery = ticks;
@@ -74,3 +93,6 @@ export const deadlineEmitsTimeout = () => !expired || timedOut;
 export const observesAbsoluteDeadline = () => !initial && emitted === 0 || lastDelivery - startedAt < 2;
 export const noLateDelivery = () => !expired && !disconnect || emitted === cutoff;
 export const closesOnce = () => state !== 'closed' || closes === 1;
+export const inputTimeoutOmitsData = () => !expired || executing || !timeoutData;
+export const executionTimeoutKeepsCompleted = () => !expired || !executing || timeoutData && keptFirstField === firstFieldDone;
+export const executionTimeoutHasUnfinishedPath = () => !expired || !executing || timeoutPath;

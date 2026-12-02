@@ -1,7 +1,7 @@
 // @ref LLP 0009#executor
 import type { ExecutionResult } from './response';
 import type { PromiseOrValue } from './resolvers';
-import { deadlineError, deadlineExceeded, ExecutionDeadline } from './deadline';
+import { ExecutionDeadline, hasTimeout } from './deadline';
 
 const done = { done: true, value: undefined } as const;
 
@@ -12,7 +12,7 @@ export function isSourceStream(value: unknown): value is AsyncIterable<unknown> 
 
 export function responseStream(
   source: AsyncIterable<unknown>,
-  execute: (event: unknown, signal: AbortSignal) => PromiseOrValue<ExecutionResult>,
+  execute: (event: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>,
   signal?: AbortSignal,
   deadlineMs = Infinity,
 ): AsyncIterableIterator<ExecutionResult> {
@@ -82,8 +82,7 @@ export function responseStream(
         if (stopped || result.done) return done;
         const deadline = deadlineMs === Infinity ? undefined : new ExecutionDeadline(controller.signal, performance.now() + deadlineMs);
         try {
-          const work = execute(result.value, deadline?.signal ?? controller.signal);
-          const value = await (deadline ? deadline.wait(work) : work);
+          const value = await execute(result.value, controller.signal, deadline);
           return stopped ? done : { done: false, value } as const;
         } finally {
           deadline?.stop();
@@ -94,10 +93,6 @@ export function responseStream(
         const result = await outcome;
         if (stopped) return done;
         if ('error' in result) {
-          if (result.error === deadlineExceeded) {
-            void close(false).catch(() => undefined);
-            return { done: false, value: { data: null, errors: [deadlineError] } } as const;
-          }
           try {
             await close(false);
           } finally {
@@ -105,6 +100,7 @@ export function responseStream(
           }
         }
         if (result.value.done) await close(false);
+        else if (hasTimeout(result.value.value)) void close(false).catch(() => undefined);
         return result.value;
       });
       deliveries = ordered.catch(() => undefined);

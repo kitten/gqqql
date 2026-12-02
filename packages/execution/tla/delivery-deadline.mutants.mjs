@@ -13,4 +13,10 @@ export default [
   { name: 'skip teardown on a deadline', property: 'closesOnce',
     find: "cutoff = emitted;\n  state = 'closed';\n  closes += 1;\n};\n\nexport const complete",
     replace: "cutoff = emitted;\n  state = 'closed';\n};\n\nexport const complete" },
+  { name: 'render an input timeout as an execution result', property: 'inputTimeoutOmitsData',
+    find: 'timeoutData = executing;', replace: 'timeoutData = true;' },
+  { name: 'discard a completed field before the first payload', property: 'executionTimeoutKeepsCompleted',
+    find: 'keptFirstField = executing && firstFieldDone;', replace: 'keptFirstField = false;' },
+  { name: 'omit the unfinished field path', property: 'executionTimeoutHasUnfinishedPath',
+    find: 'timeoutPath = executing;', replace: 'timeoutPath = false;' },
 ];

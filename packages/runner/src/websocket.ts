@@ -1,12 +1,12 @@
 // @ref LLP 0016#websocket-adapter
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
-import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, isRequestProblem, operationDeadline, subscribe } from '@gqqql/execution';
+import { deadlineError, execute, executeIncrementally, ExecutionDeadline, getOperation, inputDeadlineExceeded, isRequestProblem, operationDeadline, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
 import type { ValidationRule } from '@gqqql/validation';
 import { validateAdditional, validateAdmission } from './admission';
-import { operationCost, subscriptionEventDeadline, timedDelivery } from './deadline';
+import { operationCost, subscriptionEventDeadline } from './deadline';
 import { checkScalarDocument, createParseFIFO, openParser, validateStandard } from './document';
 import { maskDelivery, maskResult } from './masking';
 import { assertParameters, HTTPRequestError, type RequestParameters } from './request';
@@ -122,7 +122,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
 
       let deadline: ExecutionDeadline | undefined;
-      let phase: 'admission' | 'validation' | 'execution' = 'admission';
+      let admitting = true;
       try {
         if (!acknowledged) {
           await acknowledgement;
@@ -133,7 +133,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
         const document = readDocument(source);
         const selected = getOperation(document, payload.operationName);
-        phase = 'validation';
+        admitting = false;
         const useIncremental = incremental === true && selected.operation !== 'subscription';
         const activeSchema = useIncremental ? schema : standardSchema;
         const checked = !trusted && options.scalars?.size ? checkScalarDocument(activeSchema, document, source, options.scalars, security) : undefined;
@@ -152,39 +152,31 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           ...options, schema: activeSchema, document, context, operationName: payload.operationName,
           scalars: checked?.scalars ?? options.scalars,
           variables: payload.variables ?? undefined,
-          signal: useIncremental ? deadline?.signal ?? operation.controller.signal : operation.controller.signal,
+          signal: operation.controller.signal,
           validate: false,
-          [operationDeadline]: useIncremental ? undefined : deadline,
+          [operationDeadline]: deadline,
           [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
           ...((schema.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity) &&
             { [operationCost]: security.limits.maxOperationCost }),
         };
-        phase = 'execution';
         const work = selected.operation === 'subscription'
           ? subscribe(request)
           : useIncremental ? executeIncrementally(request) : execute(request);
-        const result = await (deadline ? deadline.wait(work) : work);
+        const result = await work;
         if ('next' in result) {
-          let delivery: AsyncIterator<GraphQLResult | IncrementalPayload> = result;
+          const delivery: AsyncIterator<GraphQLResult | IncrementalPayload> = result;
           operation.iterator = delivery;
           if (!current()) {
             cancel(operation);
             return;
           }
-          let first = true;
           while (current()) {
-            const item = delivery.next();
-            const step = await (first && deadline ? deadline.wait(item) : item);
+            const step = await delivery.next();
             if (!current()) return;
             if (step.done) {
               operation.iterator = undefined;
               break;
             }
-            if (first && deadline && 'hasNext' in step.value && step.value.hasNext) {
-              delivery = timedDelivery(result as AsyncIterableIterator<IncrementalPayload>, deadline, step.value);
-              operation.iterator = delivery;
-            }
-            first = false;
             const sent = send({ type: 'next', id, payload: security.maskErrors ? maskDelivery(step.value) : step.value });
             if (sent) await sent;
           }
@@ -198,15 +190,10 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         }
         await terminal('complete');
       } catch (cause) {
-        if (cause === deadlineExceeded && current()) {
+        if (cause === inputDeadlineExceeded && current()) {
           cancel(operation);
-          if (phase === 'execution') {
-            await send({ type: 'next', id, payload: { data: null, errors: [deadlineError] } });
-            await terminal('complete');
-          } else {
-            await terminal('error', [deadlineError]);
-          }
-        } else if (phase === 'admission' && (isSyntaxError(cause) || cause instanceof ParserLimitError ||
+          await terminal('error', [deadlineError]);
+        } else if (admitting && (isSyntaxError(cause) || cause instanceof ParserLimitError ||
             cause instanceof HTTPRequestError || isRequestProblem(cause))) {
           await terminal('error', [formatError(cause)]);
         } else if (current()) {

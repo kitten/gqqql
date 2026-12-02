@@ -1,6 +1,6 @@
 // @ref LLP 0018#execution-and-delivery
 import type { ResponseError } from '@gqqql/errors';
-import type { PromiseOrValue } from './resolvers';
+import type { PromiseOrValue, ResponsePath } from './resolvers';
 import { pending } from './resolver-values';
 
 export const deadlineError: ResponseError = Object.freeze({
@@ -8,10 +8,23 @@ export const deadlineError: ResponseError = Object.freeze({
   extensions: Object.freeze({ code: 'OPERATION_TIMEOUT' }),
 });
 export const deadlineExceeded = Symbol('GraphQL operation deadline');
+export const inputDeadlineExceeded = Symbol('GraphQL input deadline');
 export const operationDeadline = Symbol.for('gqqql.execution.operationDeadline');
 
 export interface DeadlineOptions {
   [operationDeadline]?: number | ExecutionDeadline;
+}
+
+export function deadlinePassed(deadline: DeadlineOptions[typeof operationDeadline]): boolean {
+  return typeof deadline === 'number' ? performance.now() >= deadline : deadline?.expired() === true;
+}
+
+export function fieldTimeout(path: ResponsePath): ResponseError {
+  return { ...deadlineError, path };
+}
+
+export function hasTimeout(result: { readonly errors?: readonly ResponseError[] }): boolean {
+  return result.errors?.some(error => error.extensions === deadlineError.extensions) === true;
 }
 
 export class ExecutionDeadline {
@@ -29,6 +42,16 @@ export class ExecutionDeadline {
 
   get activeSignal(): AbortSignal | undefined {
     return this.composed;
+  }
+
+  expired(): boolean { return this.composed?.reason === deadlineExceeded || performance.now() >= this.end; }
+
+  expire(): void { this.controller?.abort(deadlineExceeded); }
+
+  watch(): AbortSignal {
+    const signal = this.signal;
+    if (!signal.aborted && this.timer === undefined) this.arm(this.end - performance.now());
+    return signal;
   }
 
   private arm(remaining: number): void {

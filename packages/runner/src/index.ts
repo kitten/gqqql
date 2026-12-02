@@ -1,13 +1,13 @@
 // @ref LLP 0016#shape
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
-import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, isRequestProblem, operationDeadline, plan, subscribe } from '@gqqql/execution';
+import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, inputDeadlineExceeded, isRequestProblem, operationDeadline, plan, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
 import type { ValidationRule } from '@gqqql/validation';
 import { validateAdditional, validateAdmission } from './admission';
-import { operationCost, subscriptionEventDeadline, timedDelivery } from './deadline';
+import { operationCost, subscriptionEventDeadline } from './deadline';
 import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, recipeOwner, standardValidationHit, validateStandard, type RecipeStamp } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
@@ -249,7 +249,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
   function executionRequest(
     schema: Schema, document: Document, parameters: RequestParameters, context: Context | undefined, signal?: AbortSignal,
-    scalars = options.scalars, deadline?: number | ExecutionDeadline, useIncremental = false,
+    scalars = options.scalars, deadline?: number | ExecutionDeadline,
   ): ExecutionRequest<Context> & { [operationDeadline]?: number | ExecutionDeadline } {
     const request: ExecutionRequest<Context> & { [operationDeadline]?: number | ExecutionDeadline; [operationCost]?: number } = {
       schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
@@ -262,8 +262,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
       scalars,
-      signal: useIncremental && typeof deadline === 'object' ? deadline.signal : signal,
-      [operationDeadline]: useIncremental ? undefined : deadline,
+      signal,
+      [operationDeadline]: deadline,
       validate: false,
     };
     if (enforceInputPolicies) request[operationCost] = security.limits.maxOperationCost;
@@ -306,31 +306,21 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (incremental && expires !== undefined) deadline = new ExecutionDeadline(host.signal, expires);
       if (onPhase) measured('plan', () => plan(decodedSchema, document, parameters.operationName));
       const execution = executionRequest(decodedSchema, document, parameters, host.context, host.signal, checked?.scalars,
-        deadline ?? expires, incremental);
+        deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
       const work = !incremental && useValidatedSelection
         ? executeValidated(execution, issues === standardValidationHit ? recipeOwner(document) : undefined, operation)
         : executeDecoded(execution);
-      let result: GraphQLResult;
-      if ('then' in work) {
-        const activeDeadline = execution[operationDeadline];
-        if (expires !== undefined) deadline ??=
-          typeof activeDeadline === 'object' ? activeDeadline : new ExecutionDeadline(host.signal, expires);
-        result = await (deadline ? deadline.wait(work) : work);
-      } else {
-        if (expires !== undefined && clock!.now() >= expires) throw deadlineExceeded;
-        result = work;
-      }
+      const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!result.errors?.length) return { phase, operation, result };
       phase = resultPhase(result);
       return { phase, operation, result: security.maskErrors && !formatResult ? maskResult(result, phase) : result };
     } catch (cause) {
       if (cause instanceof HostCallbackFailure) throw cause.cause;
-      if (cause === deadlineExceeded) {
-        return { phase, operation, result: phase === 'execution'
-          ? { data: null, errors: [deadlineError] } : { errors: [deadlineError] } };
+      if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
+        return { phase: 'input', operation, result: { errors: [deadlineError] } };
       }
       if ((phase === 'request' && cause instanceof HTTPRequestError) ||
           (phase === 'parse' && (isSyntaxError(cause) || cause instanceof ParserLimitError)) ||
@@ -444,7 +434,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
       const produceContext = async () => context!(fetchRequest ? await fetchRequest() : request as Request);
       const value = context && await (deadline ? deadline.wait(produceContext()) : produceContext());
-      const execution = executionRequest(activeSchema, document, parameters, value, signal, checked?.scalars, deadline ?? expires, useIncremental);
+      const execution = executionRequest(activeSchema, document, parameters, value, signal, checked?.scalars, deadline ?? expires);
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {
@@ -460,18 +450,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         : useValidatedSelection
           ? executeValidated(execution, issues === standardValidationHit ? recipeOwner(document) : undefined, operation)
           : execute(execution);
-      let result: GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
-      if ('then' in work) {
-        const activeDeadline = execution[operationDeadline];
-        if (expires !== undefined) deadline ??=
-          typeof activeDeadline === 'object' ? activeDeadline : new ExecutionDeadline(signal, expires);
-        result = await (deadline ? deadline.wait(work) : work);
-      } else if (deadline) {
-        result = await deadline.wait(work);
-      } else {
-        if (expires !== undefined && performance.now() >= expires) throw deadlineExceeded;
-        result = work;
-      }
+      const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
         if (formatResult) return single(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));
@@ -480,14 +459,13 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         }
         return single(result);
       }
-      const firstPayload = result.next();
-      const initial = await (deadline ? deadline.wait(firstPayload) : firstPayload);
+      const initial = await result.next();
       if (initial.done || !initial.value.hasNext || !('data' in initial.value)) {
         await result.return?.();
         return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
       }
       let payload = initial.value as InitialIncrementalPayload;
-      let subsequent = deadline ? timedDelivery(result, deadline, payload) : result;
+      let subsequent = result;
       if (formatResult) {
         const format = executionFormatter(operation, value, signal);
         const { pending, hasNext, ...initialResult } = payload;
@@ -525,10 +503,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       return response;
     } catch (cause) {
       if (phase === 'request' && isPayloadTooLarge(cause)) return plain(reply, 413, 'The request body is too large.', signal);
-      if (cause === deadlineExceeded) {
-        const result: GraphQLResult = phase === 'execution'
-          ? { data: null, errors: [deadlineError] } : { errors: [deadlineError] };
-        return single(result, phase === 'execution' ? 294 : 408);
+      if (cause === inputDeadlineExceeded || cause === deadlineExceeded) {
+        phase = 'input';
+        return single({ errors: [deadlineError] }, 408);
       }
       if (phase === 'request' && cause instanceof HTTPRequestError) {
         const result = errorResult(cause.message);
