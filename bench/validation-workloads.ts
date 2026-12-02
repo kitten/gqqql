@@ -97,20 +97,21 @@ export function validationReferences() {
 export async function warmValidationRequest() {
   const schema = validationSchema();
   const parseCache = new Map<string, ReturnType<typeof parse>>();
-  const cachedRunner = createRunner({ schema, parseCache });
+  const cachedRunner = createRunner({ schema, parseCache, security: { limits: { maxQueryRootKeys: items.length } } });
   const source = validationFixtures[0].source;
   const requestURL = 'http://localhost/graphql?' + new URLSearchParams({ query: source });
-  const warm = await cachedRunner(new Request(requestURL));
+  const request = () => new Request(requestURL, { headers: { 'GraphQL-Require-Preflight': '1' } });
+  const warm = await cachedRunner(request());
   assert.equal(warm.status, 200);
   assert('data' in await warm.json());
   const [key, document] = parseCache.entries().next().value!;
 
-  const hit = await cachedRunner(new Request(requestURL));
+  const hit = await cachedRunner(request());
   assert('data' in await hit.json());
   assert.equal(parseCache.get(key), document);
 
   return async () => {
-    const response = await cachedRunner(new Request(requestURL));
+    const response = await cachedRunner(request());
     await response.arrayBuffer();
   };
 }
