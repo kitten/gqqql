@@ -37,7 +37,9 @@ entry with no matching proof prompts a bounded reparse (LLP 0018).
 Keep per-document work inside one request or delivery except for the
 runner's bounded parse FIFO, successful validation stamp, and private
 document plan. Schema-level precomputation may retain schema-owned
-facts. Keep executable request state, coercion programs and dynamic schedules local.
+facts. Keep executable request state, coerced request values and dynamic
+schedules local. A shared plan can retain data-only field argument
+bindings and pure schema defaults within its existing budget (LLP 0009).
 
 The runner can retain parsed query text in its bounded FIFO or a host-supplied
 parse cache whose owner controls eviction (LLP 0016). The FIFO removes parsing
@@ -85,7 +87,7 @@ Apply the following boundaries when changing a hot path:
 | Errors under already-nulled positions | Never collected | LLP 0009 |
 | Field plans for abstract selections | Select the field group for the concrete type resolved by the request. Build the group on first use when no recipe supplies it. | LLP 0009 |
 | Schema validation | Cache default schema validation by schema identity | LLP 0007 |
-| Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Eligible repeated documents share fixed-inclusion field plans. Coercion and dynamic planning stay request-local. | LLP 0008, LLP 0009, LLP 0016 |
+| Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Eligible repeated documents share fixed-inclusion field plans and eligible argument bindings. Coerced request values and dynamic planning stay request-local. | LLP 0008, LLP 0009, LLP 0016 |
 | Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
 | Per-field instrumentation | Dropped; phase-level only | LLP 0016 |
 | Deprecated graphql-js positional APIs | Dropped | LLP 0011 |

@@ -68,10 +68,21 @@ abstract-type resolution, deadlines, cancellation and response state.
 Use the ordinary collector for variable-dependent scopes and ordinary
 planning for fragment-argument and incremental operations.
 
+For a fixed field whose built-in scalar arguments all bind directly to
+variables, a recipe can retain the argument names, variable names,
+required flags and pure schema defaults as data. Read the current
+coerced variables to build a fresh frozen argument record. Use a
+schema default only when its variable is absent. Keep the ordinary
+binder for literal or omitted arguments, other input types, missing
+bindings, and requests with scalar hooks. Check input deadlines at the
+same coercion boundaries (LLP 0018).
+
 Keep the plan within a structural accounting budget of 512 bytes per
 authored definition or selection, capped at 32 KiB. Charge the fragment
 index, scope and concrete-type entries, descriptors and retained pointer
-lists. Leave oversize plans request-local. These are accounting units,
+lists. Charge 96 bytes for the optional argument index, 64 bytes per
+field entry and 64 bytes per binding. Leave oversize plans request-local
+and skip argument recipes that do not fit. These are accounting units,
 not exact heap byte sizes. The weak document key cannot keep the AST
 alive. Retain no per-request data in the plan. Keep plan construction in
 its own private runtime chunk.
@@ -82,8 +93,8 @@ ordered plans for matching keys until a ninth distinct key needs an index.
 Track and merge only the keys selected more than once. Reuse field plans
 already compiled for the same concrete type.
 
-Compile variables for the current operation and scalar registry. Reuse
-argument and leaf coercion programs only within that execution or delivery.
+Compile variables for the current operation and scalar registry. Keep
+generic argument and leaf coercion programs within that execution or delivery.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the frozen empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
