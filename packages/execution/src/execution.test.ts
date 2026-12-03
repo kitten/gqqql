@@ -136,6 +136,63 @@ it('shares field metadata only for the same schema and concrete field', () => {
   }
 });
 
+it('keeps live root bindings and resumes a prepared leaf column without rereading it', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { touch: Int!, card: Card!, rows(limit: Int!): [Row!]! }
+    type Card { value: Int! }
+    type Row { value: Int!, title: String! }
+  `));
+  const document = parse('query Read($n: Int!) { touch card { value } roster: rows(limit: $n) { value title } }');
+  const trace: string[] = [];
+  function title(this: unknown, _args: unknown, _context: unknown, info: ResolverField) {
+    expect(this).toBe(first);
+    expect(info.path()).toEqual(['roster', 0, 'title']);
+    trace.push('method');
+    return 'first';
+  }
+  const first = {
+    value: Promise.resolve(7),
+    get title() {
+      trace.push('read method');
+      return title;
+    },
+  };
+  function staleRows(): unknown {
+    throw Error('stale root binding');
+  }
+  function rows(_parent: unknown, args: Readonly<Record<string, unknown>>): unknown {
+    trace.push('rows:' + args.limit);
+    return [first, { value: 8, title: 'second' }];
+  }
+  const request = {
+    schema, document, variables: { n: 2 }, root: {},
+    plainResolvers: {
+      'Query.touch': () => {
+        trace.push('touch');
+        request.plainResolvers['Query.rows'] = rows;
+        return 1;
+      },
+      'Query.card': () => ({ value: 9 }),
+      'Query.rows': rows,
+      get 'Row.value'() {
+        trace.push('lookup');
+        return (row: unknown) => {
+          trace.push('value');
+          return (row as { value: unknown }).value;
+        };
+      },
+    },
+  };
+  for (let i = 0; i < 3; i++) {
+    trace.length = 0;
+    request.plainResolvers['Query.rows'] = staleRows;
+    expect(await execute(request)).toEqual({
+      data: { touch: 1, card: { value: 9 }, roster: [{ value: 7, title: 'first' }, { value: 8, title: 'second' }] },
+    });
+    expect(trace).toEqual(['touch', 'rows:2', 'lookup', 'value', 'value', 'read method', 'method']);
+  }
+});
+
 it('keeps strict subscription root collection separate from ordinary schedules', () => {
   const document = parse('subscription { item { id } missing }');
   const operation = plan(schema, document);
