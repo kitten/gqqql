@@ -135,18 +135,19 @@ the frozen concrete-type group array by index. Collect the remaining
 groups per request. When building the recipe, mark a fixed
 root selection as eligible for the single-ready-group cursor when exactly
 one field has a concrete object as its named return type and no field has
-an abstract return type. Scalar fields do not create ready groups. Choose the cursor or direct group reads
-with the ordinary depth queue at query entry using that flag. Misses,
-incremental delivery and serial mutations use the ordinary scheduler.
+an abstract return type. Scalar fields do not create ready groups. Choose
+the cursor or the prepared-column dispatcher on the ordinary depth queue
+at query entry. Misses, incremental delivery and serial mutations use
+the ordinary scheduler.
 
 Dispatch the root before entering the cursor. For each descendant group,
 walk its prepared field array by index in plan order and dispatch each
 field across its parents before advancing. On a competing or unprepared
 group, a pending result, a lazy value or an abstract completion, transfer
 queued work to the ordinary depth queue and use that queue for the rest of
-the request. Use the same field dispatch, completion, positions and deadline
-checks in both schedulers. Bind resolvers from the current request.
-Retain no cursor state or callbacks on the recipe.
+the request. Share completion, positions and deadline checks across
+the schedulers. Bind resolvers from the current request. Retain no
+scheduler state or callbacks on the recipe.
 
 For an untimed cursor group with one live parent and no scalar hooks, use
 a prepared dispatch descriptor for an ordinary argumentless field with
@@ -159,6 +160,16 @@ ordinary execution. Write successful leaf results directly and build a
 position whenever the callback needs a view or the result needs queueing,
 error or suspension handling. Timed and other ineligible fields use the
 ordinary field dispatcher.
+
+On the ordinary depth queue, dispatch fixed recipe groups by index.
+For untimed fields without scalar hooks or rich, batch or fallback
+registries, use the prepared leaf descriptor to enter the ordinary
+primitive prefix loop directly. Use the same argument coercer before
+reading a plain resolver for a concrete root. Read the live registry
+at that field's turn. A callable default or a value that leaves the
+primitive prefix continues from the value already read, using ordinary
+view construction, completion and settlement. Finished primitive
+prefixes allocate neither a field position nor a resolver view.
 
 A response position carries its enclosing write target and ancestry. Output
 records are updated in place. In untimed per-object dispatch, let

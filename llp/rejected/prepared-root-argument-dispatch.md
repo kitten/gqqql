@@ -5,8 +5,8 @@ lists reused the existing argument coercer and completion path. It added
 root-specific tagging and dispatch checks without saving enough work to
 justify them. The smaller experiment used singleton field steps on the
 ordinary breadth queue and left argument-bearing fields on the ordinary
-dispatcher. Neither variant landed. The production dispatcher still uses
-prepared field steps on the cursor ([LLP 0009](../0009-execution.guide.md#executor)).
+dispatcher. Neither variant landed. See [LLP 0009](../0009-execution.guide.md#executor)
+for the current dispatcher.
 
 Four accepted contention-filtered mirrored pairs per row against
 `3268ea5` on Node 22.23.5 and 24.22.2. Entries are paired throughput
