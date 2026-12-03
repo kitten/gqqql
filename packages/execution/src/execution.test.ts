@@ -82,6 +82,60 @@ it('collects ordered breadth groups per request with merged fragments, live argu
   }
 });
 
+it('keeps the public plan and lazily exposed scope view on their original shapes', async () => {
+  const document = parse(`
+    { a: item { ...Part } b: item { ...Part } }
+    fragment Part on Item { nested { id } }
+  `);
+  const publicPlan = plan(schema, document);
+  expect(publicPlan.scopes.rest.get(publicPlan.operation.selectionSet)?.scope).toBe(publicPlan.root);
+  expect(Object.keys(publicPlan.root)).toEqual(['sets', 'concrete']);
+
+  const views: NonNullable<ResolverField['children']>[] = [];
+  const info: ResolverField[] = [];
+  const result = await execute({
+    schema, document, root: { item: { nested: { id: 'i' } } },
+    resolvers: {
+      'Item.nested': (parent, _, _context, field) => {
+        info.push(field);
+        return (parent as { nested: unknown }).nested;
+      },
+    },
+  });
+  expect(JSON.stringify(result.data)).toBe('{"a":{"nested":{"id":"i"}},"b":{"nested":{"id":"i"}}}');
+  for (const field of info) views.push(field.children!);
+  expect(views).toHaveLength(2);
+  expect(views[0]).toBe(views[1]);
+  expect(Object.getPrototypeOf(views[0])).toBe(Object.prototype);
+  expect(Object.keys(views[0])).toEqual(['sets', 'concrete']);
+  expect(views[0].concrete).toBeInstanceOf(WeakMap);
+  expect(info[0].path()).toEqual(['a', 'nested']);
+  expect(info[1].path()).toEqual(['b', 'nested']);
+});
+
+it('shares field metadata only for the same schema and concrete field', () => {
+  const first = schemaFromSDL(parseSchema('type Query { value: String }'));
+  const second = schemaFromSDL(parseSchema('type Query { value: Int! }'));
+  for (const [current, expectedType, nullable, value] of [
+    [first, 'String', true, 'first'],
+    [second, 'Int', false, 42],
+    [first, 'String', true, 'again'],
+  ] as const) {
+    const resolve = vi.fn((_parent, _args, _context, field: ResolverField) => {
+      expect(field.coordinate).toBe('Query.value');
+      expect(field.namedReturnType).toBe(current.types.get(expectedType));
+      expect(field.nullable).toBe(nullable);
+      return value;
+    });
+    expect(execute({
+      schema: current,
+      document: parse('{ alias: value kind: __typename }'),
+      resolvers: { 'Query.value': resolve },
+    })).toEqual({ data: { alias: value, kind: 'Query' } });
+    expect(resolve).toHaveBeenCalledOnce();
+  }
+});
+
 it('keeps strict subscription root collection separate from ordinary schedules', () => {
   const document = parse('subscription { item { id } missing }');
   const operation = plan(schema, document);
