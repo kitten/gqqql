@@ -27,9 +27,19 @@ definition, child scope and nullability. Collection evaluates directives and
 merges in first-seen response order. Collect fields once for a reusable
 selection scope, concrete object type and set of bindings. Share those
 fields across phases of the execution and events of the same subscription.
-In ordinary breadth collection, store the first concrete type and its
-collected fields directly for each scope. Allocate a type index only when
-the same scope runs on a different concrete type.
+For ordinary queries without fragment arguments, apply request-local
+indices to child scopes. Keep the root scope on the ordinary path. Intern
+single-set child scopes in one lazy index and use the ordered trie for
+merged scopes. Store the first concrete child group by scope index and
+use the ordinary group map for additional concrete types.
+Create a plain children scope with its concrete map only when resolver
+metadata exposes it, and retain that view's identity within the request.
+Keep the public `plan()` scope layout unchanged.
+
+Reuse schema-owned return type, coordinate and nullability facts for each
+concrete field. Keep the cache weakly tied to schema identity and do not
+store AST nodes or request state in it. Materialise those facts as direct
+properties of collected field records, just as for prepared field records.
 A later execution builds its own local state even when it receives a
 shared structural plan.
 
