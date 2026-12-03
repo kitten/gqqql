@@ -528,7 +528,7 @@ export class Engine<Context> {
     }
   }
 
-  private resolveRecord(work: Work): void {
+  protected resolveRecord(work: Work): void {
     if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.options[operationDeadline])) this.missDeadline();
     if (this.delivery?.partition && !this.deadlineMisses) {
       const { fields, deferred } = this.basePath
@@ -624,6 +624,112 @@ export class Engine<Context> {
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
     if (batch) this.resolveBatch(batch, field, records, args.value, deadline);
     else this.resolvePerObject(field, records, args.value);
+  }
+
+  protected resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
+    const { records } = work;
+    const root = records.length === 1 && records[0].position === this.rootPosition;
+    const options = this.options;
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i];
+      if (this.errors.length || this.deadlineMisses || options[operationDeadline] !== undefined ||
+          options.batchResolvers || options.resolvers || options.fallbackResolver || !this.coercion.canonicalPropertyLeaves) {
+        this.resolveField(field, records, root);
+        continue;
+      }
+      const step = (field as FieldPlan & { [dispatchStep]?: true | Parameters<Coercion['leaf']>[0] })[dispatchStep];
+      if (step && step !== true) {
+        const plain = lookup(options.plainResolvers, field.coordinate!);
+        const prefix = plain
+          ? this.completePlainScalarPrefix(field, records, step, plain, EMPTY_VALUES)
+          : this.completePropertyLeafPrefix(field, records, step);
+        if (prefix) this.resumePreparedColumn(field, records, plain, prefix);
+      } else if (root && field.coordinate && field.namedReturnType?.kind === Kind.ObjectType) {
+        this.resolvePreparedConcreteRoot(field, records[0]);
+      } else {
+        this.resolveField(field, records, root);
+      }
+    }
+  }
+
+  private resolvePreparedConcreteRoot(field: FieldPlan, record: Target): void {
+    let args = EMPTY_VALUES;
+    if (field.definition.arguments.length) {
+      const result = this.coercion.arguments(field);
+      if (!result.ok) {
+        this.fail(this.fieldPosition(field, record), field, result.error);
+        return;
+      }
+      args = result.value;
+    }
+    const plain = lookup(this.options.plainResolvers, field.coordinate!);
+    const { source, data, position: parent } = record;
+    const key = field.responseKey;
+    const required = !field.nullable;
+    let position: Position | undefined;
+    try {
+      let value = plain ? plain(source, args, this.context) : readFieldProperty(source, field.name);
+      if (!plain && typeof value === 'function') {
+        position = createPosition(parent, key, required, data);
+        value = this.callPreparedDefault(value, source, field, position, args);
+      }
+      position ??= createPosition(parent, key, required, data);
+      if (pending(value)) {
+        write(position, null);
+        this.settleField(value, position, field, args);
+      } else {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.complete(field.definition.type, position, value, field, args, true, true);
+      }
+    } catch (cause) {
+      position ??= createPosition(parent, key, required, data);
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.fail(position, field, cause);
+    }
+  }
+
+  private callPreparedDefault(
+    property: Function, source: unknown, field: FieldPlan, position: Position, args: Arguments,
+  ): unknown {
+    const view = this.resolverFieldAt(resolverFieldPlan(field), args, position);
+    const adapter = (this.options as ResolverOptions<Context> & { [defaultMethod]?: MethodAdapter<Context> })[defaultMethod];
+    return adapter ? adapter(property, source, args, this.context, view) : property.call(source, args, this.context, view);
+  }
+
+  private resumePreparedColumn(
+    field: FieldPlan, records: readonly Target[], plain: PlainFieldResolver<Context> | undefined,
+    [offset, first]: readonly [number, unknown],
+  ): void {
+    const key = field.responseKey;
+    const required = !field.nullable;
+    let count = 0;
+    let column: PendingColumn | undefined;
+    for (let i = offset; i < records.length; i++) {
+      const { source, data, position: parent } = records[i];
+      if (this.errors.length && !isAlive(parent)) continue;
+      const position = createPosition(parent, key, required, data);
+      try {
+        let value = i === offset ? first : plain
+          ? plain(source, EMPTY_VALUES, this.context) : readFieldProperty(source, field.name);
+        if (!plain && typeof value === 'function') value = this.callPreparedDefault(value, source, field, position, EMPTY_VALUES);
+        if (!pending(value)) {
+          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+          this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
+          continue;
+        }
+        write(position, null);
+        if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
+            !column?.tickets && ++count >= pendingColumnThreshold) {
+          column ??= { positions: [], remaining: 0 };
+          this.settleColumn(value, column, position, field, EMPTY_VALUES);
+        } else {
+          this.settleField(value, position, field, EMPTY_VALUES);
+        }
+      } catch (cause) {
+        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+        this.fail(position, field, cause);
+      }
+    }
   }
 
   private resolveBatch(
@@ -1508,6 +1614,15 @@ interface PreparedWave extends Work {
 export class DirectRecipeEngine<Context> extends Engine<Context> {
   protected override fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
     return (scope instanceof RecipeScope ? scope.fields(type) : undefined) ?? super.fieldsFor(scope, type);
+  }
+}
+
+export class PreparedColumnEngine<Context> extends DirectRecipeEngine<Context> {
+  protected override resolveRecord(work: Work): void {
+    const scope = work.scope;
+    const fields = scope instanceof RecipeScope ? scope.fields(work.type) : undefined;
+    if (fields) this.resolvePreparedColumns(work, fields);
+    else super.resolveRecord(work);
   }
 }
 

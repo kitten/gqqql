@@ -6,7 +6,7 @@ import {
   EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, prepareLiteralCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap,
 } from '@gqqql/values';
-import { DirectRecipeEngine, Engine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
+import { Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { operationCost, prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
@@ -268,7 +268,7 @@ function executePreparedTemplate<Context>(
       return leaf(type, value);
     };
   }
-  const Scheduler = cursor ? PreparedEngine : DirectRecipeEngine;
+  const Scheduler = cursor ? PreparedEngine : PreparedColumnEngine;
   return (!direct ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion).run(request.root);
 }
