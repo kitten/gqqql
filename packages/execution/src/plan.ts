@@ -10,6 +10,8 @@ import { compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, t
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
+import { RequestScope, RequestScopeIndex } from './request-scope';
+import { fieldShape, fieldShapes } from './request-field';
 
 export interface RequestProblem {
   readonly kind: 'execution-request';
@@ -93,12 +95,19 @@ function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionSc
     const baked = recipe.read(sets);
     if (baked) return baked;
   }
+  const local = index instanceof RequestScopeIndex ? index : undefined;
+  if (local && sets.length === 1) {
+    const set = sets[0];
+    let scope = local.singles.get(set);
+    if (!scope) local.singles.set(set, scope = local.make(sets));
+    return scope;
+  }
   for (const set of sets) {
     let next = index.rest.get(set);
     if (!next) index.rest.set(set, next = { rest: new WeakMap() });
     index = next;
   }
-  return index.scope ??= { sets, concrete: new WeakMap() };
+  return index.scope ??= local ? local.make(sets) : { sets, concrete: new WeakMap() };
 }
 
 export function plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan {
@@ -106,7 +115,7 @@ export function plan(schema: Schema, document: ValidationDocument, operationName
 }
 
 export function planOperation(
-  schema: Schema, document: ValidationDocument, operation: Operation, validated = false,
+  schema: Schema, document: ValidationDocument, operation: Operation, validated = false, indexed = false,
 ): OperationPlan {
   const profile = schemaProfile(schema);
   const hasFragmentArguments = (!validated || profile?.fragmentArguments === true) && requiresFragmentArguments(document);
@@ -119,16 +128,26 @@ export function planOperation(
   for (const definition of document.definitions) {
     if (definition.kind === Kind.Fragment && !fragments.has(definition.name)) fragments.set(definition.name, definition);
   }
-  const scopes = { rest: new WeakMap<SelectionSet, ScopeIndex>() };
-  return { schema, document, operation, rootType: root, root: scopeFor(scopes, [operation.selectionSet]), fragments, scopes, hasFragmentArguments };
+  const scopes = indexed && !hasFragmentArguments && operation.operation === 'query' ? new RequestScopeIndex() :
+    { rest: new WeakMap<SelectionSet, ScopeIndex>() };
+  const rootScope = scopes instanceof RequestScopeIndex
+    ? { sets: [operation.selectionSet], concrete: new WeakMap() }
+    : scopeFor(scopes, [operation.selectionSet]);
+  return { schema, document, operation, rootType: root, root: rootScope, fragments, scopes, hasFragmentArguments };
 }
 
-function fieldPlan(operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField): FieldPlan {
-  return fieldRecord(
-    node.name, node.alias ?? node.name, definition, type, operation.schema.types.get(unwrapType(definition.type)),
-    node.name.startsWith('__') ? undefined : type.name + '.' + node.name, definition.type.kind !== Kind.NonNullType,
-    node, node.selectionSet ? scopeFor(operation.scopes, [node.selectionSet]) : undefined,
-  );
+function fieldPlan(
+  operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField,
+  shapes?: ReturnType<typeof fieldShapes>,
+): FieldPlan {
+  const shape = shapes && fieldShape(shapes, operation.schema, type, definition);
+  const child = node.selectionSet ? scopeFor(operation.scopes, [node.selectionSet]) : undefined;
+  return shape
+    ? fieldRecord(node.name, node.alias ?? node.name, definition, type, shape.namedReturnType,
+      shape.coordinate, shape.nullable, node, child)
+    : fieldRecord(node.name, node.alias ?? node.name, definition, type, operation.schema.types.get(unwrapType(definition.type)),
+      node.name.startsWith('__') ? undefined : type.name + '.' + node.name, definition.type.kind !== Kind.NonNullType,
+      node, child);
 }
 
 export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
@@ -216,7 +235,9 @@ function collect(
   let visited: Set<string> | undefined;
   let visitedDefers: Set<Directive> | undefined;
   let pending: { set: SelectionSet; variables: ValueMap; index: number; compiledIndex: number }[] | undefined;
-  const concrete = bindings ? undefined : scope.concrete.get(type);
+  const local = scope instanceof RequestScope ? scope : undefined;
+  const concrete = bindings ? undefined : (local ? local.compiled : scope.concrete)?.get(type);
+  const shapes = local ? fieldShapes(operation.schema, type) : undefined;
   for (let entry = 0; entry < scope.sets.length; entry++) {
     let set = scope.sets[entry];
     let currentVariables = entries?.[entry].variables ?? variables;
@@ -250,7 +271,7 @@ function collect(
           if ('field' in cached) field = cached.field;
         } else {
           const definition = getField(operation.schema, type, node.name);
-          if (definition) field = fieldPlan(operation, type, node, definition);
+          if (definition) field = fieldPlan(operation, type, node, definition, shapes);
         }
         if (!field) {
           if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');

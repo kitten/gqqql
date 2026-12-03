@@ -15,6 +15,7 @@ import {
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
+import { RequestScope, resolverScope } from './request-scope';
 import { dispatchStep, RecipeScope, recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
 import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
@@ -159,7 +160,7 @@ class PositionResolverView implements ResolverField {
   get coordinate() { return this.#plan.coordinate; }
   get nullable() { return this.#plan.nullable; }
   get node() { return this.#plan.node; }
-  get children() { return this.#recipe ? this.#recipe.children(this.#plan) : this.#plan.children; }
+  get children() { return this.#recipe ? this.#recipe.children(this.#plan) : resolverScope(this.#plan.children); }
   get mergedNodes() { return this.#recipe ? this.#recipe.mergedNodes(this.#plan.mergedNodes) : this.#plan.mergedNodes; }
   get streamSuppressed() { return this.#plan.streamSuppressed; }
   get args() { return this.#args; }
@@ -216,7 +217,9 @@ export type CollectedFields = Map<SelectionScope, {
 export class Engine<Context> {
   private queue: Map<number, Wave> | undefined;
   private lastEnqueued: Work | undefined;
-  private fields: CollectedFields = new Map();
+  private fields: CollectedFields | undefined;
+  private indexedTypes: ObjectType[] | undefined;
+  private indexedFields: (readonly FieldPlan[])[] | undefined;
   private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
   private readonly active = new Set<Pending | PendingColumn>();
   private pendingIndex: PendingIndex | undefined;
@@ -490,10 +493,23 @@ export class Engine<Context> {
   }
 
   protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
-    const concrete = this.fields.get(scope);
+    if (scope instanceof RequestScope) {
+      const types = this.indexedTypes ??= [];
+      const stored = this.indexedFields ??= [];
+      const index = scope.index;
+      if (types[index] === type) return stored[index];
+      if (types[index] === undefined) {
+        const fields = collectFields(this.plan, scope, type, this.variables);
+        types[index] = type;
+        stored[index] = fields;
+        return fields;
+      }
+    }
+    const groups = this.fields ??= new Map();
+    const concrete = groups.get(scope);
     if (!concrete) {
       const fields = collectFields(this.plan, scope, type, this.variables);
-      this.fields.set(scope, { type, fields, others: undefined });
+      groups.set(scope, { type, fields, others: undefined });
       return fields;
     }
     if (concrete.type === type) return concrete.fields;

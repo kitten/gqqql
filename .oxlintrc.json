@@ -69,6 +69,14 @@
             "packages/execution/src/index.ts": {
               "defaultScalars": "@ref LLP 0009#field-plans"
             },
+            "packages/execution/src/request-field.ts": {
+              "shapesBySchema": "@ref LLP 0005#reuse-and-retention",
+              "fieldShapes/types": "@ref LLP 0005#reuse-and-retention",
+              "fieldShapes/fields": "@ref LLP 0005#reuse-and-retention"
+            },
+            "packages/execution/src/request-scope.ts": {
+              "RequestScopeIndex.#singles": "@ref LLP 0009#field-plans"
+            },
             "packages/execution/src/operation-recipe.ts": {
               "programs": "@ref LLP 0009#operation-recipes",
               "findOperationRecipe": "@ref LLP 0009#operation-recipes",

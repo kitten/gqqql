@@ -9,7 +9,7 @@ import {
 import { DirectRecipeEngine, Engine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { operationCost, prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
-import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type ArgumentRecipes } from './operation-recipe';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
@@ -70,14 +70,16 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
 }
 
-function checkedPlan<Context>(request: ExecutionRequest<Context>, literalCoercion?: ValidationOptions['literalCoercion']): OperationPlan | RequestError {
+function checkedPlan<Context>(
+  request: ExecutionRequest<Context>, literalCoercion?: ValidationOptions['literalCoercion'], indexed = false,
+): OperationPlan | RequestError {
   const { schema, document } = request;
   const { definitions } = document;
   if (definitions.length === 1) {
     const definition = definitions[0];
     if (definition.kind === Kind.Operation && !request.validate) {
       const { operationName } = request;
-      if (operationName == null || operationName === definition.name) return planOperation(schema, document, definition);
+      if (operationName == null || operationName === definition.name) return planOperation(schema, document, definition, false, indexed);
     }
   }
   if (definitions.some(definition => definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment)) {
@@ -88,7 +90,8 @@ function checkedPlan<Context>(request: ExecutionRequest<Context>, literalCoercio
     const errors = validate(schema, document, literalCoercion ? { ...options, literalCoercion } : options);
     if (errors.length) return requestError(errors);
   }
-  return plan(schema, document, request.operationName);
+  return indexed ? planOperation(schema, document, getOperation(document, request.operationName), false, true) :
+    plan(schema, document, request.operationName);
 }
 
 function prepareOperation<Context>(
@@ -276,8 +279,8 @@ function executeOperation<Context>(
   try {
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
     const template = selected
-      ? planOperation(request.schema, request.document, selected, true)
-      : checkedPlan(request, literals?.check);
+      ? planOperation(request.schema, request.document, selected, true, true)
+      : checkedPlan(request, literals?.check, true);
     return 'errors' in template ? template : executeTemplate(request, template, literals?.scalars ?? request.scalars);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
