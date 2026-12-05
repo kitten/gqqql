@@ -78,10 +78,9 @@ runtime selects their entry by the input variant.
 
 ## Fragment argument semantics
 
-Use graphql-spec #1081 at `dfd847524d25b27c210186e10c58a08977f856eb` and
-graphql-tla PR 9 at `0b85aa11c6661816b15dfc36581019f5ea848801`.
-Record later spec movement before changing behavior. Correctness against
-this reading takes precedence over matching GraphQL.js 17.1.
+Use graphql-spec #1081 at `a2ae06090dcbd2aafca725b01e36a96af9c8b56f` and
+graphql-tla main at `638d3f9cd6455aaa3a9981ea465a3b062fb95302`.
+Follow this proposal reading rather than GraphQL.js 17.1 where they differ.
 A spread evaluates inputs in the caller scope. The callee sees its own
 declared fragment variables and operation variables, with local
 declarations shadowing operation variables. Caller's other locals do not
@@ -91,13 +90,17 @@ into field arguments, directives and nested spreads.
 
 Validate argument names, uniqueness, required inputs, types and variable
 uses with the relevant scope. Merge keys must account for variable
-definition and enclosing spread argument scope. Preserve the draft's
+definition and enclosing spread argument scope. Compare spread arguments as
+written, including omission versus an explicit default. The kit records this
+reading without grading those ambiguous cases. Preserve the draft's
 collection behavior for repeated spreads, including compared spreads
 with different enclosing scopes. Do not treat a shared AST field node
 as a unique argument-cache entry when its bindings differ. Preserve
 field order, null propagation and incremental behavior. Argument coercion
 failures raised during selection collection use the parent response
-position. A query or mutation root collection failure returns null data
+position. Do not execute fields in a failed selection set. Report a spread
+error once for each resulting null position that survives propagation. A
+query or mutation root collection failure returns null data
 and a pathless error before any root resolver runs. A subscription root
 collection failure is a request error before its source is opened.
 

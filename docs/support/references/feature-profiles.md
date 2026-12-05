@@ -8,8 +8,8 @@
   is a related closed draft and points to #1081.
 - The November 28 #1081 revisions specify [scope-aware merging](https://github.com/graphql/graphql-spec/commit/c7a6b837e9164e4ee504f323db283882d255174e)
   and [selection collection coercion errors](https://github.com/graphql/graphql-spec/commit/a2ae06090dcbd2aafca725b01e36a96af9c8b56f).
-- [graphql-spec #1081 at `dfd8475`](https://github.com/graphql/graphql-spec/pull/1081/commits/dfd847524d25b27c210186e10c58a08977f856eb)
-  and [graphql-tla PR 9 at `0b85aa1`](https://github.com/JoviDeCroock/graphql-tla/blob/0b85aa11c6661816b15dfc36581019f5ea848801/docs/fragment-arguments.md)
+- [graphql-spec #1081 at `a2ae060`](https://github.com/graphql/graphql-spec/pull/1081/commits/a2ae06090dcbd2aafca725b01e36a96af9c8b56f)
+  and [graphql-tla main at `638d3f9`](https://github.com/JoviDeCroock/graphql-tla/blob/638d3f9cd6455aaa3a9981ea465a3b062fb95302/docs/fragment-arguments.md)
   are the proposal text and oracle for [LLP 0017](../../../llp/0017-feature-profiles.guide.md).
 
 ## Parser prior art

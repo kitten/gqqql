@@ -37,14 +37,15 @@ rather than restating them.  Run commands and pitfalls:
    unspecified validation readings.
 
 The workspace pins the kit to
-`0b85aa11c6661816b15dfc36581019f5ea848801`.
+`638d3f9cd6455aaa3a9981ea465a3b062fb95302`.
 The September 2026 verdicts remain in their original checks. The kit
-groups proposal fixture outcomes under the informational `fragmentArguments`
-check. Require all four fixtures and reject every proposal finding except
+groups proposal outcomes under the informational `fragmentArguments` check.
+Require the pinned proposal vectors in parse, validate and coerce, the pinned
+proposal execution fixtures, and exact coverage of each. Reject every proposal finding except
 the exact remapping of Q40's `errorLocationsPresent` advisory. An
 informational data, error or resolver trace mismatch fails our gate.
 
-The breadth refinement checks all 31 pinned fixture configurations.
+The breadth refinement checks the pinned fixture configurations.
 The original Node checker stack overflows on the abstract configuration
 at this pin. The checker supports a larger Node stack for the breadth
 bridge and a `TLA_CHECKER` command for running that bridge with
