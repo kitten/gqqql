@@ -167,8 +167,8 @@ importers:
   .:
     devDependencies:
       '@0no-co/graphql-tla':
-        specifier: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801
-        version: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801
+        specifier: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302
+        version: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302
       '@rollup/plugin-typescript':
         specifier: 12.3.1
         version: 12.3.1(rollup@4.59.0)(tslib@2.9.1)(typescript@5.9.3)
@@ -536,8 +536,8 @@ importers:
   verification:
     devDependencies:
       '@0no-co/graphql-tla':
-        specifier: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801
-        version: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801
+        specifier: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302
+        version: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302
       '@gqqql/ast':
         specifier: workspace:*
         version: link:../packages/ast
@@ -574,8 +574,8 @@ importers:
 
 packages:
 
-  '@0no-co/graphql-tla@https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801':
-    resolution: {gitHosted: true, integrity: sha512-Dbk6DKUxQOZQ6dN0lK+Vei51t9qPU0c8MQpy8K1dBPbTdrGUsZFdet9GqukNpj2Q+vBuZQUuQWeEnPNwI4z1BA==, tarball: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801}
+  '@0no-co/graphql-tla@https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302':
+    resolution: {gitHosted: true, integrity: sha512-X2njH1bO64sdVF6ZEyqfXDoo8+7x5nxjK/sOF51KSrmkyZ2TnVcDmWlah/BW9OjpmTZJMrjZnOAUDWYPE/0XpA==, tarball: https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302}
     version: 0.1.0
     engines: {node: '>=22'}
     hasBin: true
@@ -1668,7 +1668,7 @@ packages:
 
 snapshots:
 
-  '@0no-co/graphql-tla@https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/0b85aa11c6661816b15dfc36581019f5ea848801':
+  '@0no-co/graphql-tla@https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302':
     dependencies:
       graphql17: graphql@17.1.0
       tla-ts: 0.0.10
