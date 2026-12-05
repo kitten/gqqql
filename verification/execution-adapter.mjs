@@ -33,9 +33,9 @@ function executionDocument(source) {
   return document;
 }
 
-function executionSchema(source, document) {
+export function executionSchema(source, document, proposal = requiresFragmentArguments(document)) {
   const schema = schemaFor(source);
-  if (!requiresFragmentArguments(document)) return schema;
+  if (!proposal) return schema;
   let optedIn = fragmentSchemas.get(schema);
   if (!optedIn) {
     optedIn = profileSchemaFromSDL(schema.source, fragmentProfile);

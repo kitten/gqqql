@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { capabilities } from './adapter.mjs';
 import { coerceCapabilities } from './coerce-adapter.mjs';
@@ -9,8 +10,8 @@ const requiredCapabilities = [
   ...coerceCapabilities, ...executionCapabilities,
 ];
 const negativeControls = {
-  parse: 10, coordinate: 12, schema: 1015, introspect: 353,
-  validate: 15, coerce: 38540, execution: 88,
+  parse: 32, coordinate: 12, schema: 1015, introspect: 353,
+  validate: 41, coerce: 38609, execution: 91,
 };
 const allowedFailures = new Set(['errorLocationsPresent']);
 const fragmentLocationWarning = 'with fragment arguments, errorLocationsPresent: execution errors raised at a field have no locations';
@@ -21,6 +22,10 @@ const untested = {
   execution: ['extensions', 'errorLocations', 'errorLocationsAccurate', 'disabledPropagation'],
 };
 const subsumed = { validate: ['inputObjectFieldNames', 'inputObjectRequiredFields'] };
+const proposalCheck = { id: 'fragmentArguments', level: 'INFO' };
+const proposals = new Map(['parse', 'validate', 'coerce'].map(area => [
+  area, JSON.parse(readFileSync(new URL(`kit/${area}/fragment-arguments.json`, kitRoot), 'utf8')).vectors,
+]));
 const reservedFixture = 'noPropagation';
 const executionFixtures = kitModules.fixtures.loadFixtures(fileURLToPath(new URL('fixtures/', kitRoot)));
 const areas = new Map(AREAS.filter(area => area !== 'execution').map(area => [area, readVectors(area)]));
@@ -34,10 +39,10 @@ const validationChecks = [
 ];
 const expectedChecks = {
   ...Object.fromEntries(['parse', 'coordinate', 'introspect', 'coerce', 'execution'].map(area => [
-    area, kitModules[area].CHECKS,
+    area, proposals.has(area) ? [...kitModules[area].CHECKS, proposalCheck] : kitModules[area].CHECKS,
   ])),
   schema: schemaChecks,
-  validate: validationChecks.map(id => ({ id })),
+  validate: [...validationChecks.map(id => ({ id })), proposalCheck],
 };
 
 function coversReadings(checks, vectors) {
@@ -61,15 +66,35 @@ function coversVectors(area, report, checks) {
   const unspecified = ['schema', 'validate'].includes(area) ?
     vectors.filter(vector => vector.unspecified).length : 0;
   const graded = vectors.length - unspecified;
-  if (provenance.vectors !== vectors.length || cases.submitted !== graded) return false;
-  if (area === 'coerce') return provenance.skipped === 0 && provenance.run === graded && cases.distinct === graded;
+  const proposal = proposals.get(area);
+  let extra = 0;
+  if (proposal) {
+    const unspecifiedProposal = proposal.filter(vector => vector.unspecified);
+    const ungraded = unspecifiedProposal.length;
+    const readings = new Set(unspecifiedProposal.flatMap(({ readings }) => [
+      `valid (${readings.valid})`, `invalid (${readings.invalid})`,
+    ]));
+    extra = proposal.length - ungraded;
+    const recorded = provenance.outside?.['fragment-arguments'];
+    const skipped = Object.entries(recorded?.skipped ?? {});
+    const check = checks.get(proposalCheck.id);
+    if (recorded?.vectors !== proposal.length || recorded.graded !== extra ||
+        Object.keys(provenance.outside).length !== 1 ||
+        (ungraded ? skipped.length !== 1 || recorded.skipped.unspecified !== ungraded : skipped.length !== 0) ||
+        check.cases !== extra || check.status !== 'pass' ||
+        Object.entries(check.observed ?? {}).reduce((sum, [reading, count]) =>
+          readings.has(reading) && Number.isSafeInteger(count) && count > 0 ? sum + count : NaN, 0) !== ungraded) return false;
+  } else if (provenance.outside !== undefined) return false;
+  if (provenance.vectors !== vectors.length || cases.submitted !== graded + extra) return false;
+  if (area === 'coerce') return provenance.skipped === 0 && provenance.run === graded && cases.distinct === graded + extra;
   const skips = Object.entries(provenance.skipped ?? {});
   if (unspecified ? skips.length !== 1 || provenance.skipped.unspecified !== unspecified : skips.length !== 0) return false;
   if ((provenance.graded ?? provenance.vectors) !== graded) return false;
   if (area === 'introspect' && (report.profile !== 'September2026' || report.missingFields?.length ||
       Object.keys(cases.notGraded ?? {}).length)) return false;
   if (area === 'validate' && !coversReadings(checks, vectors)) return false;
-  return cases.distinct === (area === 'parse' ? new Set(vectors.map(vector => vector.source)).size : graded);
+  return cases.distinct === (area === 'parse' ? new Set(vectors.map(vector => vector.source)).size +
+    new Set(proposal.map(vector => vector.source)).size : graded + extra);
 }
 
 function coversStreams(checks) {

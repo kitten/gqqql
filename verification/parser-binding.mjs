@@ -1,5 +1,5 @@
 import { Kind } from '@gqqql/ast';
-import { parse, parseSchemaCoordinate } from '@gqqql/query-parser';
+import { parse, parseWithFragmentArguments, parseSchemaCoordinate } from '@gqqql/query-parser';
 
 export const executable = {
   parse,
@@ -7,6 +7,8 @@ export const executable = {
   operationKind: Kind.Operation,
   fragmentKind: Kind.Fragment,
 };
+
+export const fragmentExecutable = { ...executable, parse: parseWithFragmentArguments };
 
 export const coordinate = {
   parse: parseSchemaCoordinate,

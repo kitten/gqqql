@@ -2,7 +2,7 @@ import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { isSyntaxError } from '@gqqql/errors';
 import { parse, parseSchemaCoordinate } from '@gqqql/query-parser';
-import { parseDocument, parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments, parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { resolveCoordinate, schemaFromSDL, validateSchema } from '@gqqql/schema';
 
 const parsers = new Map([
@@ -11,12 +11,13 @@ const parsers = new Map([
   ['document', [parseDocument, Kind.Document]],
 ]);
 
-export function parseSDL(grammar, source) {
+export function parseSDL(grammar, source, fragmentArguments) {
   const entry = parsers.get(grammar);
   if (!entry) throw new TypeError('Unknown document grammar.');
   const [parseSource, kind] = entry;
   try {
-    const document = parseSource(source);
+    const document = fragmentArguments && grammar === 'document' ?
+      parseDocumentWithFragmentArguments(source) : parseSource(source);
     if (document.kind !== kind || !document.definitions.length) throw new TypeError('Unexpected document AST.');
     return true;
   } catch (error) {

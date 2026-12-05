@@ -33,14 +33,20 @@
   ],
   "provenance": {
     "kit": "v0.1.0",
-    "date": "2026-11-29",
+    "date": "2026-12-05",
     "strict": true,
-    "vectors": 2847
+    "vectors": 2847,
+    "outside": {
+      "fragment-arguments": {
+        "vectors": 890,
+        "graded": 890
+      }
+    }
   },
-  "checkerSelfTest": "passed (10 negative controls)",
+  "checkerSelfTest": "passed (32 negative controls)",
   "cases": {
-    "submitted": 2847,
-    "distinct": 2819,
+    "submitted": 3737,
+    "distinct": 3708,
     "malformed": 0
   },
   "adapterProblems": 0,
@@ -870,6 +876,19 @@
       "since": "September2026",
       "status": "pass",
       "cases": 37,
+      "failing": 0
+    },
+    {
+      "id": "fragmentArguments",
+      "title": "With fragment arguments switched on, a source parses exactly when the proposal's grammar accepts it (graphql-spec#1081)",
+      "level": "INFO",
+      "requires": [
+        "fragment-arguments"
+      ],
+      "spec": [],
+      "basis": "The proposal's grammar: \"FragmentSpread : ... FragmentName Arguments? Directives?\" and \"FragmentDefinition : Description? fragment FragmentName VariablesDefinition? TypeCondition Directives? SelectionSet\". Each vector is asked with \"fragmentArguments\": true, and its verdict is Parser.tla's with the proposal. Not a GraphQL rule: no release (October 2021, September 2025, September 2026) has fragment arguments. They are a proposal, graphql-spec#1081, taken here at commit a2ae060; docs/fragment-arguments.md lists the readings the reference takes and the gaps in the proposal's text. Every wrong answer and every crash on one of these vectors counts here, never against a spec section, and never fails the run.",
+      "status": "pass",
+      "cases": 890,
       "failing": 0
     }
   ],

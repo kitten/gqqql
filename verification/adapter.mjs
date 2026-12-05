@@ -3,30 +3,32 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stringifyLine } from '@0no-co/graphql-tla/ndjson';
 import { formatError } from '@gqqql/errors';
-import { parseDocument } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { coerceAnswer, coerceCapabilities } from './coerce-adapter.mjs';
-import { executionActor, executionCapabilities } from './execution-adapter.mjs';
-import { executable } from './parser-binding.mjs';
+import { executionActor, executionCapabilities, executionSchema } from './execution-adapter.mjs';
+import { executable, fragmentExecutable } from './parser-binding.mjs';
 import { errorMessage, parseExecutable } from './parser-adapter.mjs';
 import { coordinateAnswer, introspectionAnswer, parseSDL, schemaAnswer, schemaFor } from './schema-adapter.mjs';
 
 export const capabilities = Object.freeze(['parse', 'parse-sdl', 'coordinate', 'schema', 'schema-extensions', 'introspect', 'custom-directives', 'validate', 'custom-scalar-literals', ...coerceCapabilities, ...executionCapabilities]);
 
 export function answer(request, binding = executable, { runtime, introspect = introspectionAnswer } = {}) {
-  const { id, type, source, grammar } = request;
+  const { id, type, source, grammar, fragmentArguments } = request;
   try {
     switch (type) {
       case 'parse': {
         if (typeof source !== 'string') throw new TypeError('Expected a source string.');
         const ok = grammar === undefined || grammar === 'executable' ?
-          parseExecutable(binding, source).ok : parseSDL(grammar, source);
+          parseExecutable(fragmentArguments ? fragmentExecutable : binding, source).ok : parseSDL(grammar, source, fragmentArguments);
         return { type: 'result', id, ok };
       }
       case 'schema': return { type: 'result', id, ...schemaAnswer(request) };
       case 'coordinate': return { type: 'result', id, ...coordinateAnswer(request) };
       case 'validate': {
-        const errors = validate(schemaFor(request.schema), parseDocument(request.document));
+        const document = (fragmentArguments ? parseDocumentWithFragmentArguments : parseDocument)(request.document);
+        const schema = fragmentArguments ? executionSchema(request.schema, document, true) : schemaFor(request.schema);
+        const errors = validate(schema, document);
         return { type: 'result', id, valid: errors.length === 0, errors: errors.map(formatError) };
       }
       case 'coerce':

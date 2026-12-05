@@ -2,26 +2,27 @@ import { Kind } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { execute, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
 import { outputType, validateSchema } from '@gqqql/schema';
-import { parseDocument } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
+import { executionSchema } from './execution-adapter.mjs';
 import { fieldResolvers, schemaFor } from './schema-adapter.mjs';
 
 export const coerceCapabilities = Object.freeze([
   'coerce', 'absent-vs-null', 'unvalidated', 'nested-fields', 'subscription-source', 'request-extensions',
 ]);
 
-export async function coerceAnswer({ schema: sdl, document: source, variables, operationName, subscribe: behavior, extensions }, runtime) {
+export async function coerceAnswer({ schema: sdl, document: source, variables, operationName, subscribe: behavior, extensions, fragmentArguments }, runtime) {
   const calls = [];
   const sourceCalls = [];
   let document;
   try {
-    document = parseDocument(source);
+    document = (fragmentArguments ? parseDocumentWithFragmentArguments : parseDocument)(source);
   } catch (error) {
     if (!isSyntaxError(error)) throw error;
     return { response: { errors: [formatError(error)] }, calls, sourceCalls };
   }
 
-  const schema = schemaFor(sdl);
+  const schema = fragmentArguments ? executionSchema(sdl, document, true) : schemaFor(sdl);
   if (extensions !== undefined) JSON.parse(extensions);
   const request = {
     schema,

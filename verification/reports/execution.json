@@ -33,16 +33,16 @@
   ],
   "provenance": {
     "kit": "v0.1.0",
-    "date": "2026-11-29",
+    "date": "2026-12-05",
     "strict": true,
     "random": 1500,
     "seed": 1,
     "exhaustive": true
   },
-  "checkerSelfTest": "passed (88 negative controls)",
+  "checkerSelfTest": "passed (91 negative controls)",
   "cases": {
-    "submitted": 48612,
-    "distinct": 7350,
+    "submitted": 50162,
+    "distinct": 7446,
     "malformed": 0
   },
   "adapterProblems": 0,
@@ -279,7 +279,7 @@
       "spec": [],
       "basis": "§6.3.2: collecting fields \"ensures that multiple references to fields with the same response name will only be executed once\". That describes what the algorithm does, and Appendix A lets an implementation fulfil it \"in any way as long as the perceived result is equivalent\". §6.3.4: \"the resolution of fields other than top-level mutation fields must always be side effect-free and idempotent\", so calling such a field's resolver twice isn't perceived in the response, which the reference still grades whenever both calls settled to the same outcome. Recorded, never a failure. A mutation root field called twice is mutationFieldsOnce, a MUST.",
       "status": "pass",
-      "cases": 48576,
+      "cases": 50126,
       "failing": 0
     },
     {
@@ -289,7 +289,7 @@
       "spec": [],
       "basis": "CollectFields (§6.3.2) leaves out fields that @skip, @include or a fragment's type condition exclude, so the algorithm never executes them. As for callsOnce, Appendix A's \"perceived result is equivalent\" and §6.3.4's side-effect-free fields mean an extra call below the mutation root isn't perceived; the reference still grades the response. A mutation root field the operation doesn't select is mutationFieldsOnce, a MUST.",
       "status": "pass",
-      "cases": 48576,
+      "cases": 50126,
       "failing": 0
     },
     {
@@ -299,7 +299,7 @@
       "spec": [],
       "basis": "CompleteValue (§6.4.3) executes subfields only for an object value, and list items only for the items of a list. The example in §6.3.4 that says \"of course `birthday` must be resolved before `month`\" is non-normative (Appendix A). A call under a parent that settled null, or past a list's length, isn't perceived in the response for side-effect-free fields (§6.3.4, Appendix A), and the reference still grades the response.",
       "status": "pass",
-      "cases": 48576,
+      "cases": 50126,
       "failing": 0
     },
     {
@@ -985,7 +985,7 @@
       ],
       "basis": "ResolveFieldValue (§6.4.2): \"Return the result of calling {resolver}, providing {objectValue} and {argumentValues}\". ExecuteCollectedFields (§6.3.3) passes its {objectValue} to ExecuteField for every field; CompleteValue (§6.4.3) runs an object's subfields with {result}, the resolved value, as theirs; ExecuteRootSelectionSet passes the {initialValue} (§6.2.1: \"An initial value may be provided when executing a query operation\"), and §6.2.3.2: \"Each event from the underlying source stream triggers execution of the subscription selection set using that event's value as the {initialValue}\". Algorithm steps have the algorithm's level (Appendix A). Graded only for adapters with parent-values: the kit names each object its outcomes stand for, and each call reports the one its resolver got. September 2025 and October 2021 have the same algorithms.",
       "status": "pass",
-      "cases": 48576,
+      "cases": 42264,
       "failing": 0
     },
     {
@@ -995,7 +995,7 @@
       "spec": [],
       "basis": "Not a spec rule: the kit's protocol with the adapter (docs/conformance.md). A case where the adapter broke it says nothing reliable about the implementation.",
       "status": "pass",
-      "cases": 48576,
+      "cases": 50126,
       "failing": 0
     },
     {
@@ -1016,10 +1016,10 @@
         "fragment-arguments"
       ],
       "spec": [],
-      "basis": "Not a GraphQL rule: no release (October 2021, September 2025, September 2026) has fragment arguments. They are a proposal, graphql-spec#1081, whose CollectFields coerces a fragment spread's arguments into fragment variables (CoerceArgumentValues with the fragment's variable definitions), reads @skip and @include through GetScopedVariableValues, where a fragment's variable hides the operation's variable of the same name, and keeps each collected field with the fragment variables it was selected under (field details). Every failure of the response (its data and errors) in a fixture that uses them counts here, never against a spec section, and never fails the run. The reference takes the proposal's text at the commit docs/fragment-arguments.md names, and that page lists where the text leaves a choice: where the error goes when a spread's arguments can't be coerced is one. Protocol problems and the checks on calls (callsOnce, callsSelected, callsReachable, mutationFieldsOnce, calledSerially) keep their own checks.",
+      "basis": "Not a GraphQL rule: no release (October 2021, September 2025, September 2026) has fragment arguments. They are a proposal, graphql-spec#1081, whose CollectFields coerces a fragment spread's arguments into fragment variables (CoerceArgumentValues with the fragment's variable definitions), reads @skip and @include through GetScopedVariableValues, where a fragment's variable hides the operation's variable of the same name, and keeps each collected field with the fragment variables it was selected under (field details). Every failure of the response (its data and errors) in a fixture that uses them counts here, never against a spec section, and never fails the run. Where a spread's arguments can't be coerced while a field's sub-selection is collected, the proposal's §6.4.4 has the error \"raised at the response position whose value is being completed\", and none of that selection set's fields executed. The reference takes the proposal's text at the commit docs/fragment-arguments.md names, and that page lists where the text leaves a choice. Protocol problems and the checks on calls (callsOnce, callsSelected, callsReachable, mutationFieldsOnce, calledSerially) keep their own checks.",
       "status": "fail",
-      "cases": 6312,
-      "failing": 4480
+      "cases": 7862,
+      "failing": 5302
     }
   ],
   "findings": [
@@ -1104,12 +1104,13 @@
           ]
         }
       },
-      "cases": 4480,
+      "cases": 5302,
       "fixtures": {
         "fragmentArguments_on": 1182,
         "fragmentArguments_off": 1182,
         "fragmentArgumentsDetails": 796,
-        "fragmentArgumentsNull": 1320
+        "fragmentArgumentsNull": 1069,
+        "fragmentArgumentsScope": 1073
       }
     }
   ],
@@ -1475,7 +1476,16 @@
       "status": "pass",
       "cases": 1566,
       "failing": 0,
-      "informational": 1320,
+      "informational": 1069,
+      "note": "outside the spec (the fragment arguments proposal, graphql-spec#1081): its failures are informational, under fragmentArguments, except protocol problems and the checks on resolver calls"
+    },
+    {
+      "id": "fragmentArgumentsScope",
+      "spec": [],
+      "status": "pass",
+      "cases": 1550,
+      "failing": 0,
+      "informational": 1073,
       "note": "outside the spec (the fragment arguments proposal, graphql-spec#1081): its failures are informational, under fragmentArguments, except protocol problems and the checks on resolver calls"
     },
     {

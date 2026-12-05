@@ -92,3 +92,23 @@ it('requires conclusive serial mutation and subscription scenario evidence', () 
   cancel.cases--;
   expect(acceptsKitReport('execution', 1, report)).toBe(false);
 });
+
+it.each(['parse', 'validate', 'coerce'])('requires complete and passing %s proposal evidence', area => {
+  const report = readReport(area);
+  const incomplete = structuredClone(report);
+  incomplete.provenance.outside['fragment-arguments'].graded--;
+  incomplete.cases.submitted--;
+  expect(acceptsKitReport(area, 0, incomplete)).toBe(false);
+
+  const check = report.checks.find(check => check.id === 'fragmentArguments');
+  check.status = 'fail';
+  check.failing = 1;
+  report.findings.push({ checks: [check.id], kind: 'wrong', cases: 1 });
+  expect(acceptsKitReport(area, 0, report)).toBe(false);
+});
+
+it('rejects a malformed answer reported as an unspecified proposal reading', () => {
+  const report = readReport('validate');
+  report.checks.find(check => check.id === 'fragmentArguments').observed = { malformed: 2 };
+  expect(acceptsKitReport('validate', 0, report)).toBe(false);
+});

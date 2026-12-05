@@ -1,7 +1,7 @@
 ## Third-party notice
 
 graphql-tla material in the checked-in conformance reports includes material covered by the following
-[upstream license](https://github.com/JoviDeCroock/graphql-tla/blob/0b85aa11c6661816b15dfc36581019f5ea848801/LICENSE).
+[upstream license](https://github.com/JoviDeCroock/graphql-tla/blob/638d3f9cd6455aaa3a9981ea465a3b062fb95302/LICENSE).
 
 MIT License
 

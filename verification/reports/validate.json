@@ -33,18 +33,27 @@
   ],
   "provenance": {
     "kit": "v0.1.0",
-    "date": "2026-11-29",
+    "date": "2026-12-05",
     "strict": true,
     "vectors": 3370,
     "graded": 3357,
     "skipped": {
       "unspecified": 13
+    },
+    "outside": {
+      "fragment-arguments": {
+        "vectors": 607,
+        "graded": 605,
+        "skipped": {
+          "unspecified": 2
+        }
+      }
     }
   },
-  "checkerSelfTest": "passed (15 negative controls)",
+  "checkerSelfTest": "passed (41 negative controls)",
   "cases": {
-    "submitted": 3357,
-    "distinct": 3357,
+    "submitted": 3962,
+    "distinct": 3962,
     "malformed": 0
   },
   "adapterProblems": 0,
@@ -675,6 +684,23 @@
       },
       "note": "valid (their literal values or their coerced values): 1; invalid (their literal values or their text): 4",
       "basis": "FieldsInSetCanMerge: \"fieldA and fieldB must have identical sets of arguments\", without defining identical. The arguments can be compared by their literal values (the reference), by their text, or by their coerced values (defaults included)."
+    },
+    {
+      "id": "fragmentArguments",
+      "title": "With fragment arguments, a document is valid exactly when it breaks none of the proposal's validation rules (graphql-spec#1081)",
+      "level": "INFO",
+      "requires": [
+        "fragment-arguments"
+      ],
+      "spec": [],
+      "basis": "The proposal's changes to §5: SameArguments and SameVariableScope in Field Selection Merging and the check of two spreads of one fragment, Argument Names, Argument Uniqueness and Required Arguments for a spread's arguments, Values of Correct Type for them and for a fragment variable's default, Variable Uniqueness and Variables Are Input Types for a fragment's variables, and All Variable Uses Defined, All Variables Used and All Variable Usages Are Allowed with a fragment's variables in scope. Each vector is asked with \"fragmentArguments\": true, and its verdict is Validation.tla's. Vectors the proposal's text doesn't settle are asked and only counted, by the reading the answer follows. Not a GraphQL rule: no release (October 2021, September 2025, September 2026) has fragment arguments. They are a proposal, graphql-spec#1081, taken here at commit a2ae060; docs/fragment-arguments.md lists the readings the reference takes and the gaps in the proposal's text. Every wrong answer and every crash on one of these vectors counts here, never against a spec section, and never fails the run.",
+      "status": "pass",
+      "cases": 605,
+      "failing": 0,
+      "observed": {
+        "invalid (the arguments as written, as the reference compares them)": 2
+      },
+      "note": "invalid (the arguments as written, as the reference compares them): 2"
     }
   ],
   "findings": [],
