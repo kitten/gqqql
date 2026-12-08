@@ -58,7 +58,9 @@ interface Work {
   readonly records: Target[];
 }
 
-type Wave = Work | Map<SelectionScope, Map<ObjectType, Work>>;
+const shallowQueueLimit = 32;
+const smallWaveLimit = 8;
+type Wave = Work | Work[] | Map<SelectionScope, Map<ObjectType, Work>>;
 
 interface Pending {
   readonly positions: readonly Position[];
@@ -215,23 +217,27 @@ export type CollectedFields = Map<SelectionScope, {
 }>;
 
 export class Engine<Context> {
-  private queue: Map<number, Wave> | undefined;
+  private waves: (Wave | undefined)[] | undefined;
+  private waveCount = 0;
+  private minDepth = shallowQueueLimit;
+  private maxDepth = -1;
+  private overflowQueue: Map<number, Wave> | undefined;
   private lastEnqueued: Work | undefined;
   private fields: CollectedFields | undefined;
   private indexedTypes: ObjectType[] | undefined;
   private indexedFields: (readonly FieldPlan[])[] | undefined;
-  private readonly argumentsCache = new Map<FieldPlan, ReturnType<Coercion['arguments']>>();
-  private readonly active = new Set<Pending | PendingColumn>();
+  private argumentsCache: Map<FieldPlan, ReturnType<Coercion['arguments']>> | undefined;
+  private active: Set<Pending | PendingColumn> | undefined;
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
   private readonly signals = new Set<SignalScope>();
-  protected readonly lazyQueue = new Map<Loader<unknown, Context>, Deferred<Context>[]>();
-  private readonly errors: ErrorRecord[] = [];
+  protected lazyQueue: Map<Loader<unknown, Context>, Deferred<Context>[]> | undefined;
+  private errors: ErrorRecord[] | undefined;
   private readonly context: Context;
   private readonly deliverySignal: AbortSignal | undefined;
   private readonly recipe: RecipeResolverViews | undefined;
   protected readonly rootPosition: Position;
-  private readonly result: { data: Data | null } = { data: Object.create(null) as Data };
+  private readonly result: { data: Data | null };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
   private completion: ((result: ExecutionResult) => void) | undefined;
   private rejectCompletion: ((cause: unknown) => void) | undefined;
@@ -256,6 +262,8 @@ export class Engine<Context> {
     this.context = options.context as Context;
     this.deliverySignal = delivery?.signal;
     this.recipe = recipeResolverViews(plan);
+    const data: Data = { ...emptyResponse, __proto__: null };
+    this.result = { data };
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
   }
 
@@ -323,7 +331,7 @@ export class Engine<Context> {
           this.resolveRecord({ depth: 0, scope: this.plan.root, type: this.plan.rootType, records });
         }
       }
-      if (this.lazyQueue.size) this.drainLoaders();
+      if (this.lazyQueue?.size) this.drainLoaders();
     }
     const result = this.drain();
     if (result) {
@@ -358,7 +366,7 @@ export class Engine<Context> {
         this.requestDrain();
         return;
       }
-      this.errors.push({ message: 'Execution was aborted.', cause: reason });
+      (this.errors ??= []).push({ message: 'Execution was aborted.', cause: reason });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
       this.cancelDeadWork(this.rootPosition);
@@ -370,16 +378,20 @@ export class Engine<Context> {
     let misses = this.deadlineMisses;
     if (!misses) {
       this.deadlineMisses = misses = new Set();
-      for (const ticket of this.active) {
-        for (const position of ticket.positions) if (position && isAlive(position)) misses.add(position);
-        if ('remaining' in ticket) ticket.positions.length = 0;
+      if (this.active) {
+        for (const ticket of this.active) {
+          for (const position of ticket.positions) if (position && isAlive(position)) misses.add(position);
+          if ('remaining' in ticket) ticket.positions.length = 0;
+        }
+        this.active.clear();
       }
-      this.active.clear();
       this.pendingIndex = undefined;
-      for (const requests of this.lazyQueue.values()) {
-        for (const entry of requests) if (isAlive(entry.position)) misses.add(entry.position);
+      if (this.lazyQueue) {
+        for (const requests of this.lazyQueue.values()) {
+          for (const entry of requests) if (isAlive(entry.position)) misses.add(entry.position);
+        }
+        this.lazyQueue.clear();
       }
-      this.lazyQueue.clear();
       for (const scope of this.signals) scope.controller.abort(deadlineExceeded);
       this.signals.clear();
       const deadline = this.options[operationDeadline];
@@ -409,34 +421,52 @@ export class Engine<Context> {
   }
 
   protected drain(): ExecutionResult | undefined {
-    while (this.queue?.size || this.lazyQueue.size || this.canAdvanceMutation()) {
-      const queue = this.queue;
-      if (queue?.size) {
-        let depth = Infinity;
-        for (const readyDepth of queue.keys()) if (readyDepth < depth) depth = readyDepth;
-        const wave = queue.get(depth)!;
-        queue.delete(depth);
+    while (this.waveCount || this.overflowQueue?.size || this.lazyQueue?.size || this.canAdvanceMutation()) {
+      let wave: Wave | undefined;
+      let depth = -1;
+      if (this.waveCount) {
+        const waves = this.waves!;
+        let d = this.minDepth;
+        while (d <= this.maxDepth && waves[d] === undefined) d++;
+        depth = d;
+        wave = waves[d]!;
+        waves[d] = undefined;
+        this.waveCount--;
+        this.minDepth = this.waveCount ? d + 1 : shallowQueueLimit;
+        if (!this.waveCount) this.maxDepth = -1;
+      } else if (this.overflowQueue?.size) {
+        const queue = this.overflowQueue;
+        let min = Infinity;
+        for (const readyDepth of queue.keys()) if (readyDepth < min) min = readyDepth;
+        depth = min;
+        wave = queue.get(min)!;
+        queue.delete(min);
+      }
+      if (wave !== undefined) {
         if (this.lastEnqueued?.depth === depth) this.lastEnqueued = undefined;
-        if (wave instanceof Map) {
+        if (Array.isArray(wave)) {
+          for (let i = 0; i < wave.length; i++) this.resolveRecord(wave[i]);
+        } else if (wave instanceof Map) {
           for (const types of wave.values()) for (const record of types.values()) this.resolveRecord(record);
         } else {
           this.resolveRecord(wave);
         }
       }
-      if (this.lazyQueue.size) this.drainLoaders();
-      if (!this.queue?.size && !this.lazyQueue.size && this.canAdvanceMutation()) {
+      if (this.lazyQueue?.size) this.drainLoaders();
+      if (!this.waveCount && !this.overflowQueue?.size && !this.lazyQueue?.size && this.canAdvanceMutation()) {
         const serial = this.serial!;
         const next = serial.fields[serial.index++];
         this.resolveField(next, [serial.target]);
       }
     }
-    if (this.active.size) return undefined;
+    if (this.active?.size) return undefined;
     const deadline = this.options[operationDeadline];
     if (this.deadlineMisses?.size) {
-      for (const position of this.deadlineMisses) this.errors.push(fieldTimeout(this.responsePath(position)));
+      const errors = this.errors ??= [];
+      for (const position of this.deadlineMisses) errors.push(fieldTimeout(this.responsePath(position)));
       for (const position of this.deadlineMisses) if (isAlive(position)) this.nullPosition(position);
     } else if ((this.deadlineMisses || deadlinePassed(deadline)) && isAlive(this.rootPosition)) {
-      this.errors.push(deadlineError);
+      (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
     if (this.completion) {
@@ -448,12 +478,63 @@ export class Engine<Context> {
     this.signals.clear();
     const data = this.result.data;
     this.result.data = null;
-    return this.errors.length ? { data, errors: this.errors.map(formatError) } : { data };
+    return this.errors ? { data, errors: this.errors.map(formatError) } : { data };
   }
 
   private canAdvanceMutation(): boolean {
-    return this.serial !== undefined && isAlive(this.rootPosition) && this.active.size === 0 &&
+    return this.serial !== undefined && isAlive(this.rootPosition) && !this.active?.size &&
       this.serial.index < this.serial.fields.length;
+  }
+
+  private insertIntoWave(wave: Wave, depth: number, scope: SelectionScope, type: ObjectType, target: Target): Wave {
+    if (Array.isArray(wave)) {
+      let afterScope = wave.length;
+      for (let i = 0; i < wave.length; i++) {
+        const entry = wave[i];
+        if (entry.scope !== scope) continue;
+        if (entry.type === type) {
+          entry.records.push(target);
+          this.lastEnqueued = entry;
+          return wave;
+        }
+        afterScope = i + 1;
+      }
+      const entry = { depth, scope, type, records: [target] };
+      this.lastEnqueued = entry;
+      if (wave.length < smallWaveLimit) {
+        if (afterScope === wave.length) wave.push(entry);
+        else wave.splice(afterScope, 0, entry);
+        return wave;
+      }
+      const indexed = new Map<SelectionScope, Map<ObjectType, Work>>();
+      for (let i = 0; i < wave.length; i++) {
+        const item = wave[i];
+        let concrete = indexed.get(item.scope);
+        if (!concrete) indexed.set(item.scope, concrete = new Map());
+        concrete.set(item.type, item);
+      }
+      let concrete = indexed.get(scope);
+      if (!concrete) indexed.set(scope, concrete = new Map());
+      concrete.set(type, entry);
+      return indexed;
+    }
+    if (!(wave instanceof Map)) {
+      if (wave.scope === scope && wave.type === type) {
+        wave.records.push(target);
+        this.lastEnqueued = wave;
+        return wave;
+      }
+      const entry = { depth, scope, type, records: [target] };
+      this.lastEnqueued = entry;
+      return [wave, entry];
+    }
+    let concrete = wave.get(scope);
+    if (!concrete) wave.set(scope, concrete = new Map());
+    let entry = concrete.get(type);
+    if (!entry) concrete.set(type, entry = { depth, scope, type, records: [] });
+    this.lastEnqueued = entry;
+    entry.records.push(target);
+    return wave;
   }
 
   protected enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
@@ -463,33 +544,32 @@ export class Engine<Context> {
       last.records.push(target);
       return;
     }
-    const queue = this.queue ??= new Map();
-    let wave = queue.get(depth);
+    if (depth < shallowQueueLimit) {
+      const waves = this.waves ??= [];
+      const wave = waves[depth];
+      if (!wave) {
+        const entry = { depth, scope, type, records: [target] };
+        waves[depth] = entry;
+        this.waveCount++;
+        if (depth < this.minDepth) this.minDepth = depth;
+        if (depth > this.maxDepth) this.maxDepth = depth;
+        this.lastEnqueued = entry;
+        return;
+      }
+      const updated = this.insertIntoWave(wave, depth, scope, type, target);
+      if (updated !== wave) waves[depth] = updated;
+      return;
+    }
+    const queue = this.overflowQueue ??= new Map();
+    const wave = queue.get(depth);
     if (!wave) {
       const entry = { depth, scope, type, records: [target] };
       queue.set(depth, entry);
       this.lastEnqueued = entry;
       return;
     }
-    if (!(wave instanceof Map)) {
-      if (wave.scope === scope && wave.type === type) {
-        wave.records.push(target);
-        this.lastEnqueued = wave;
-        return;
-      }
-      const first = wave;
-      const types = new Map<ObjectType, Work>();
-      types.set(first.type, first);
-      wave = new Map();
-      wave.set(first.scope, types);
-      queue.set(depth, wave);
-    }
-    let concrete = wave.get(scope);
-    if (!concrete) wave.set(scope, concrete = new Map());
-    let entry = concrete.get(type);
-    if (!entry) concrete.set(type, entry = { depth, scope, type, records: [] });
-    this.lastEnqueued = entry;
-    entry.records.push(target);
+    const updated = this.insertIntoWave(wave, depth, scope, type, target);
+    if (updated !== wave) queue.set(depth, updated);
   }
 
   protected fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
@@ -567,7 +647,9 @@ export class Engine<Context> {
   }
 
   private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
-    const { basePath, signals: active, deliverySignal } = this;
+    const { basePath, deliverySignal } = this;
+    const active = this.signals;
+    const recipe = this.recipe;
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
@@ -587,12 +669,12 @@ export class Engine<Context> {
         return signal;
       },
       positions.length === 1 ? 0 : -1,
-      this.recipe,
+      recipe,
     );
   }
 
   protected resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
-    if (this.errors.length !== 0 && !records.some(record => isAlive(record.position))) return;
+    if (this.errors !== undefined && !records.some(record => isAlive(record.position))) return;
     const deadline = this.options[operationDeadline];
     if (this.deadlineMisses || deadlinePassed(deadline)) {
       this.missDeadline(records.map(record => this.fieldPosition(field, record)));
@@ -603,9 +685,10 @@ export class Engine<Context> {
     if (field.definition.arguments.length !== 0) {
       if (singleDispatch) args = this.coercion.arguments(field);
       else {
-        const cached = this.argumentsCache.get(field);
+        const cache = this.argumentsCache ??= new Map();
+        const cached = cache.get(field);
         if (cached) args = cached;
-        else this.argumentsCache.set(field, args = this.coercion.arguments(field));
+        else cache.set(field, args = this.coercion.arguments(field));
       }
       if (deadlinePassed(deadline)) {
         this.inputExpired = this.plan.operation.operation !== 'subscription';
@@ -632,7 +715,7 @@ export class Engine<Context> {
     const options = this.options;
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
-      if (this.errors.length || this.deadlineMisses || options[operationDeadline] !== undefined ||
+      if (this.errors !== undefined || this.deadlineMisses || options[operationDeadline] !== undefined ||
           options.batchResolvers || options.resolvers || options.fallbackResolver || !this.coercion.canonicalPropertyLeaves) {
         this.resolveField(field, records, root);
         continue;
@@ -706,7 +789,7 @@ export class Engine<Context> {
     let column: PendingColumn | undefined;
     for (let i = offset; i < records.length; i++) {
       const { source, data, position: parent } = records[i];
-      if (this.errors.length && !isAlive(parent)) continue;
+      if (this.errors !== undefined && !isAlive(parent)) continue;
       const position = createPosition(parent, key, required, data);
       try {
         let value = i === offset ? first : plain
@@ -785,7 +868,7 @@ export class Engine<Context> {
       return;
     }
     const record = records[0];
-    if (this.errors.length !== 0 && !isAlive(record.position)) return;
+    if (this.errors !== undefined && !isAlive(record.position)) return;
     const coordinates = field.coordinate!;
     const batch = lookup(this.options.batchResolvers, coordinates);
     if (batch) {
@@ -817,15 +900,45 @@ export class Engine<Context> {
             property.call(parent, EMPTY_VALUES, this.context, view);
         } else value = property;
       }
-      if (step !== true && (value == null ? !required : typeof value !== 'object' && typeof value !== 'function')) {
+      if (step !== true) {
+        if (value == null) {
+          if (!required) {
+            if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
+            record.data[key] = null;
+            return;
+          }
+        } else if (typeof value !== 'object' && typeof value !== 'function') {
+          if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
+          if (step.kind === Kind.ScalarType) {
+            switch (step.name) {
+              case 'Boolean': record.data[key] = canonicalBooleanResult(value); return;
+              case 'ID': record.data[key] = canonicalIDResult(value); return;
+              case 'Int': record.data[key] = canonicalIntResult(value); return;
+              case 'String': record.data[key] = canonicalStringResult(value); return;
+            }
+          }
+          record.data[key] = this.coercion.leaf(step, value);
+          return;
+        }
+      }
+      const deferred = pending(value);
+      if (step === true && !deferred && (value == null ? !required : !isFieldFailure(value) && !isLazy(value))) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
-        record.data[key] = value == null ? null : this.coercion.leaf(step, value);
+        if (this.errors !== undefined && !isAlive(record.position)) return;
+        if (value == null) {
+          record.data[key] = null;
+          return;
+        }
+        position ??= createPosition(record.position, key, required, record.data);
+        const data: Data = { ...emptyResponse, __proto__: null };
+        record.data[key] = data;
+        if (field.children) this.enqueue(field.children, field.namedReturnType as ObjectType, { position, source: value, data });
         return;
       }
       position ??= createPosition(record.position, key, required, record.data);
-      if (pending(value)) {
+      if (deferred) {
         write(position, null);
-        this.settleField(value, position, field, EMPTY_VALUES);
+        this.settleField(value as PromiseLike<unknown>, position, field, EMPTY_VALUES);
       } else {
         if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
         this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
@@ -862,7 +975,7 @@ export class Engine<Context> {
     const key = field.responseKey;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) continue;
       try {
         const value = readFieldProperty(record.source, field.name);
         if (value == null ? !field.nullable : typeof value === 'object' || typeof value === 'function') return [index, value];
@@ -882,7 +995,7 @@ export class Engine<Context> {
     const { responseKey: key, name } = field;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) continue;
       try {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
@@ -907,7 +1020,7 @@ export class Engine<Context> {
     const { responseKey: key, name } = field;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) continue;
       try {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
@@ -932,7 +1045,7 @@ export class Engine<Context> {
     const { responseKey: key, name } = field;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) continue;
       try {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
@@ -957,7 +1070,7 @@ export class Engine<Context> {
     const { responseKey: key, name } = field;
     for (let index = 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) continue;
       try {
         const source = record.source;
         const value = source !== null && (typeof source === 'object' || typeof source === 'function')
@@ -985,7 +1098,7 @@ export class Engine<Context> {
     const deadline = this.options[operationDeadline];
     for (let i = 0; i < records.length; i++) {
       const { position, source, data } = records[i];
-      if (this.errors.length && !isAlive(position)) continue;
+      if (this.errors !== undefined && !isAlive(position)) continue;
       try {
         const value = resolve(source, args, this.context);
         if (value == null ? required : typeof value === 'object' || typeof value === 'function') return [i, value];
@@ -1029,7 +1142,7 @@ export class Engine<Context> {
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors.length !== 0 && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) continue;
       const position = createPosition(record.position, responseKey, required, record.data);
       if (timed && this.fieldExpired(position, prefetched?.[0] === index ? prefetched[1] : undefined)) continue;
       const parent = record.source;
@@ -1103,7 +1216,7 @@ export class Engine<Context> {
   private complete(
     type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
   ): void {
-    if (this.errors.length !== 0 && !isAlive(position)) return;
+    if (this.errors !== undefined && !isAlive(position)) return;
     if (this.options[operationDeadline] !== undefined && this.fieldExpired(position, value)) return;
     try {
       if (isFieldFailure(value)) {
@@ -1146,7 +1259,7 @@ export class Engine<Context> {
         const timed = this.options[operationDeadline] !== undefined;
         for (const entry of value) {
           if (timed && this.fieldExpired(position)) break;
-          if (this.errors.length !== 0 && !isAlive(position)) break;
+          if (this.errors !== undefined && !isAlive(position)) break;
           const index = result.length;
           result.push(null);
           const child = createPosition(position, index, required, result);
@@ -1199,7 +1312,7 @@ export class Engine<Context> {
   }
 
   private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
-    if (this.errors.length !== 0 && !isAlive(position)) return;
+    if (this.errors !== undefined && !isAlive(position)) return;
     const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
     if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(abstractName)?.includes(object)) {
       this.fail(position, field, 'Abstract type ' + abstractName + ' must resolve to one of its possible object types.');
@@ -1212,8 +1325,9 @@ export class Engine<Context> {
     type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
     write(position, null);
-    let list = this.lazyQueue.get(value.loader);
-    if (!list) this.lazyQueue.set(value.loader, list = []);
+    const lazyQueue = this.lazyQueue ??= new Map<Loader<unknown, Context>, Deferred<Context>[]>();
+    let list = lazyQueue.get(value.loader);
+    if (!list) lazyQueue.set(value.loader, list = []);
     list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue) });
   }
 
@@ -1250,7 +1364,7 @@ export class Engine<Context> {
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
       if (timed && this.fieldExpired(position)) break;
-      if (this.errors.length !== 0 && !isAlive(position)) break;
+      if (this.errors !== undefined && !isAlive(position)) break;
       const index = result.length;
       const child = createPosition(position, index, required, result);
       try {
@@ -1287,7 +1401,7 @@ export class Engine<Context> {
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
       if (timed && this.fieldExpired(position)) break;
-      if (this.errors.length !== 0 && !isAlive(position)) break;
+      if (this.errors !== undefined && !isAlive(position)) break;
       const index = result.length;
       result.push(null);
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
@@ -1376,7 +1490,7 @@ export class Engine<Context> {
     value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
   ): void {
     const ticket = { positions };
-    this.active.add(ticket);
+    (this.active ??= new Set()).add(ticket);
     if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     Promise.resolve(value).then(
       value => this.finishTicket(ticket, () => {
@@ -1406,7 +1520,7 @@ export class Engine<Context> {
   ): void {
     const slot = column.positions.length;
     column.positions.push(position);
-    if (column.remaining++ === 0) this.active.add(column);
+    if (column.remaining++ === 0) (this.active ??= new Set()).add(column);
     Promise.resolve(value).then(
       value => {
         if (!this.takeColumnPosition(column, slot, position)) return;
@@ -1437,13 +1551,13 @@ export class Engine<Context> {
     if (column.tickets) {
       const ticket = column.tickets.get(position);
       column.tickets.delete(position);
-      if (!ticket || !this.active.delete(ticket)) return false;
+      if (!ticket || !this.active?.delete(ticket)) return false;
       if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
       return true;
     }
     if (column.positions[slot] === undefined) return false;
     column.positions[slot] = undefined;
-    if (--column.remaining === 0) this.active.delete(column);
+    if (--column.remaining === 0) this.active?.delete(column);
     return true;
   }
 
@@ -1454,7 +1568,7 @@ export class Engine<Context> {
       this.requestDrain();
       return;
     }
-    if (!this.active.delete(ticket)) return;
+    if (!this.active?.delete(ticket)) return;
     if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
     finish();
     this.requestDrain();
@@ -1463,7 +1577,7 @@ export class Engine<Context> {
   private failCollection(position: Position, failure: FragmentArgumentError, coordinate?: string): void {
     if (!isAlive(position)) return;
     const errorPath = this.responsePath(position);
-    this.errors.push({ ...failure.error, coordinate, ...(errorPath.length ? { path: errorPath } : {}) });
+    (this.errors ??= []).push({ ...failure.error, coordinate, ...(errorPath.length ? { path: errorPath } : {}) });
     this.nullPosition(position);
   }
 
@@ -1476,7 +1590,7 @@ export class Engine<Context> {
     const extensions = cause !== null && typeof cause === 'object' && 'extensions' in cause &&
       typeof cause.extensions === 'object' && cause.extensions !== null && !Array.isArray(cause.extensions)
       ? cause.extensions as Readonly<Record<string, unknown>> : undefined;
-    this.errors.push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
+    (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
     this.nullPosition(position);
   }
 
@@ -1513,50 +1627,53 @@ export class Engine<Context> {
 
   private cancelDeadWork(boundary: Position): void {
     this.delivery?.discardDeadSources();
+    const active = this.active;
     const index = this.pendingIndex;
     if (this.rootPosition.dead) {
-      for (const ticket of this.active) {
-        if ('remaining' in ticket) ticket.positions.length = 0;
+      if (active) {
+        for (const ticket of active) {
+          if ('remaining' in ticket) ticket.positions.length = 0;
+        }
+        active.clear();
       }
-      this.active.clear();
       this.pendingIndex = undefined;
-    } else if (index) {
+    } else if (index && active) {
       const tickets = index.byBoundary.get(boundary);
       if (tickets) {
         for (const ticket of tickets) {
-          this.active.delete(ticket);
+          active.delete(ticket);
           this.unindexTicket(ticket, index);
         }
       }
       for (const ticket of index.unindexed) {
         if (!ticket.positions.some(isAlive)) {
-          this.active.delete(ticket);
+          active.delete(ticket);
           index.unindexed.delete(ticket);
         }
       }
-    } else if (this.active.size) {
-      for (const ticket of this.active) {
+    } else if (active?.size) {
+      for (const ticket of active) {
         if ('remaining' in ticket) {
-          this.active.delete(ticket);
+          active.delete(ticket);
           const positions = ticket.positions;
           const tickets = ticket.tickets = new WeakMap<Position, Pending>();
           for (const position of positions) {
             if (!position || !isAlive(position)) continue;
             const individual = { positions: [position] };
             tickets.set(position, individual);
-            this.active.add(individual);
+            active.add(individual);
           }
           positions.length = 0;
-        } else if (!ticket.positions.some(isAlive)) this.active.delete(ticket);
+        } else if (!ticket.positions.some(isAlive)) active.delete(ticket);
       }
-      if (this.scannedPending && this.active.size) {
+      if (this.scannedPending && active.size) {
         const index: PendingIndex = { byBoundary: new Map(), unindexed: new Set() };
-        for (const ticket of this.active) {
+        for (const ticket of active) {
           if (!('remaining' in ticket)) this.indexTicket(ticket, index);
         }
         this.pendingIndex = index;
       }
-      this.scannedPending = this.active.size > 0;
+      this.scannedPending = active.size > 0;
     }
     for (const signal of this.signals) {
       if (!signal.positions.some(isAlive)) {
@@ -1567,8 +1684,10 @@ export class Engine<Context> {
   }
 
   protected drainLoaders(): void {
-    const entries = [...this.lazyQueue.entries()];
-    this.lazyQueue.clear();
+    const lazyQueue = this.lazyQueue;
+    if (!lazyQueue?.size) return;
+    const entries = [...lazyQueue.entries()];
+    lazyQueue.clear();
     for (const [load, requests] of entries) {
       const alive = requests.filter(entry => isAlive(entry.position));
       if (!alive.length) continue;
@@ -1656,7 +1775,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
       const { fields, records } = this.ready;
       this.ready = undefined;
       for (let i = 0; i < fields.length; i++) this.dispatchPreparedStep(fields[i], records);
-      if (this.lazyQueue.size) this.drainLoaders();
+      if (this.lazyQueue?.size) this.drainLoaders();
     }
     return super.drain();
   }

@@ -3,7 +3,7 @@ import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import {
-  EMPTY_VALUES, builtinPropertyResultCoercers, compileArgumentCoercion, compileLeafResultCoercion, compileVariableCoercion, prepareLiteralCoercion, type ArgumentCoercionPlan,
+  EMPTY_VALUES, builtinPropertyResultCoercers, coerceVariables, compileArgumentCoercion, compileLeafResultCoercion, prepareLiteralCoercion, type ArgumentCoercionPlan,
   type LeafResultCoercionPlan, type ScalarHooks, type ValueMap,
 } from '@gqqql/values';
 import { Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
@@ -64,6 +64,7 @@ interface CoercionCache {
 
 const defaultScalars: ReadonlyMap<string, ScalarHooks> = new Map();
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
+const emptyResponse = {};
 const quietSignal = new AbortController().signal;
 
 function requestError(errors: readonly ErrorRecord[]): RequestError {
@@ -100,7 +101,7 @@ function prepareOperation<Context>(
 ) {
   const scalars = hooks ?? defaultScalars;
   const coerced = template.operation.variables.length
-    ? compileVariableCoercion(request.schema, template.operation.variables, hooks && { scalars: hooks }).coerce(request.variables)
+    ? coerceVariables(request.schema, template.operation.variables, request.variables, hooks && { scalars: hooks })
     : emptyArguments;
   const deadline = (request as DeadlineOptions)[operationDeadline];
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -202,7 +203,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
     try {
       value = resolver(request.root, EMPTY_VALUES, request.context!);
       if (value != null && typeof value !== 'object' && typeof value !== 'function') {
-        const data = Object.create(null) as Record<string, unknown>;
+        const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
         data[responseKey] = coercion.leaf(leaf, value);
         if (deadlinePassed((request as DeadlineOptions)[operationDeadline])) {
           data[responseKey] = null;

@@ -6,7 +6,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import * as validation from '@gqqql/validation';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, lazy, operationDeadline, type BatchResolver, type ExecutionRequest } from './index';
+import { execute, fieldFailure, lazy, operationDeadline, type BatchResolver, type ExecutionRequest } from './index';
 import { findOperationRecipe } from './operation-recipe';
 
 const schema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }'));
@@ -483,4 +483,170 @@ test('keeps response slots in selection order across synchronous and suspended c
     expect(Object.keys(row)).toEqual(['first', 'pending', 'queued', 'member', 'last']);
   }
   expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
+});
+
+test('preserves breadth wave and insertion order across shallow arrays, map promotion, and deep overflow', async () => {
+  const fields = Array.from({ length: 10 }, (_, i) => `g${i}: Node`).join(' ');
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { ${fields} deep: Deep }
+    type Node { id: Int! }
+    type Deep { id: Int! next: Deep }
+  `));
+  const wideQuery = '{ ' + Array.from({ length: 10 }, (_, i) => `g${i} { id }`).join(' ') + ' }';
+  const order: string[] = [];
+  const rootWide = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`g${i}`, { id: i }]));
+  const wideResult = await execute({
+    schema: localSchema,
+    document: parse(wideQuery),
+    root: rootWide,
+    plainResolvers: {
+      'Node.id': parent => {
+        const id = (parent as { id: number }).id;
+        order.push(`n${id}`);
+        return id;
+      },
+    },
+  });
+  expect(wideResult).toEqual({
+    data: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`g${i}`, { id: i }])),
+  });
+  expect(order).toEqual(Array.from({ length: 10 }, (_, i) => `n${i}`));
+
+  let selection = 'id';
+  let deepRoot: Record<string, unknown> = { id: 36 };
+  let expectedDeep: Record<string, unknown> = { id: 36 };
+  for (let d = 35; d >= 0; d--) {
+    selection = `id next { ${selection} }`;
+    deepRoot = { id: d, next: deepRoot };
+    expectedDeep = { id: d, next: expectedDeep };
+  }
+  const deepDoc = parse(`{ g0 { id } deep { ${selection} } }`);
+  for (let i = 0; i < 4; i++) {
+    const res = await execute({
+      schema: localSchema,
+      document: deepDoc,
+      root: { g0: { id: 0 }, deep: deepRoot },
+      plainResolvers: { 'Deep.id': p => (p as { id: number }).id },
+    });
+    expect(res).toEqual({ data: { g0: { id: 0 }, deep: expectedDeep } });
+  }
+});
+
+test('handles canonical scalars, null objects, failures, lazy, pending, and abort on prepared steps', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    enum Tag { A B }
+    type Query { node: Node }
+    type Node {
+      id: ID!
+      name: String
+      score: Int
+      active: Boolean
+      ratio: Float
+      tag: Tag
+      child: Node
+      reqChild: Node!
+    }
+  `));
+  const document = parse('{ node { id name score active ratio tag child { id } reqChild { id } } }');
+  const resolvers = {
+    'Node.id': (p: unknown) => (p as { id: unknown }).id,
+    'Node.name': (p: unknown) => (p as { name: unknown }).name,
+    'Node.score': (p: unknown) => (p as { score: unknown }).score,
+    'Node.active': (p: unknown) => (p as { active: unknown }).active,
+    'Node.ratio': (p: unknown) => (p as { ratio: unknown }).ratio,
+    'Node.tag': (p: unknown) => (p as { tag: unknown }).tag,
+    'Node.child': (p: unknown) => (p as { child: unknown }).child,
+    'Node.reqChild': (p: unknown) => (p as { reqChild: unknown }).reqChild,
+  };
+  for (let i = 0; i < 3; i++) {
+    const ok = await execute({
+      schema: localSchema, document, resolvers,
+      root: { node: { id: 1, name: 'ok', score: 7, active: true, ratio: 1.25, tag: 'A', child: { id: 2 }, reqChild: { id: 9 } } },
+    });
+    expect(ok).toEqual({
+      data: { node: { id: '1', name: 'ok', score: 7, active: true, ratio: 1.25, tag: 'A', child: { id: '2' }, reqChild: { id: '9' } } },
+    });
+    expect(Object.getPrototypeOf(ok.data)).toBeNull();
+  }
+  const nullChild = await execute({
+    schema: localSchema, document, resolvers,
+    root: { node: { id: '1', name: null, score: 2, active: false, ratio: 0.5, tag: 'B', child: null, reqChild: { id: 9 } } },
+  });
+  expect(nullChild).toEqual({
+    data: { node: { id: '1', name: null, score: 2, active: false, ratio: 0.5, tag: 'B', child: null, reqChild: { id: '9' } } },
+  });
+  const nullRequired = await execute({
+    schema: localSchema, document, resolvers,
+    root: { node: { id: '1', name: 'n', score: 2, active: false, ratio: 0.5, tag: 'B', child: null, reqChild: null } },
+  });
+  expect(nullRequired).toEqual({
+    data: { node: null },
+    errors: [{
+      message: 'Cannot return null for non-nullable field Node.reqChild.',
+      path: ['node', 'reqChild'],
+      extensions: { coordinate: 'Node.reqChild' },
+    }],
+  });
+  const pendingChild = await execute({
+    schema: localSchema, document, resolvers,
+    root: { node: { id: '1', name: 'p', score: 2, active: true, ratio: 0.5, tag: 'A', child: Promise.resolve({ id: '3' }), reqChild: { id: 9 } } },
+  });
+  expect(pendingChild).toEqual({
+    data: { node: { id: '1', name: 'p', score: 2, active: true, ratio: 0.5, tag: 'A', child: { id: '3' }, reqChild: { id: '9' } } },
+  });
+  const failedChild = await execute({
+    schema: localSchema, document, resolvers,
+    root: { node: { id: '1', name: 'f', score: 2, active: true, ratio: 0.5, tag: 'A', child: fieldFailure('boom'), reqChild: { id: 9 } } },
+  });
+  expect(failedChild).toEqual({
+    data: { node: { id: '1', name: 'f', score: 2, active: true, ratio: 0.5, tag: 'A', child: null, reqChild: { id: '9' } } },
+    errors: [{ message: 'boom', path: ['node', 'child'], extensions: { coordinate: 'Node.child' } }],
+  });
+  const lazyChild = await execute({
+    schema: localSchema, document, resolvers,
+    root: { node: { id: '1', name: 'l', score: 2, active: true, ratio: 0.5, tag: 'A', child: lazy(() => [{ id: '4' }], 0), reqChild: { id: 9 } } },
+  });
+  expect(lazyChild).toEqual({
+    data: { node: { id: '1', name: 'l', score: 2, active: true, ratio: 0.5, tag: 'A', child: { id: '4' }, reqChild: { id: '9' } } },
+  });
+  const controller = new AbortController();
+  controller.abort('stopped');
+  const aborted = await execute({
+    schema: localSchema, document, resolvers, signal: controller.signal,
+    root: { node: { id: '1', name: 'a', score: 2, active: true, ratio: 0.5, tag: 'A', child: { id: 2 }, reqChild: { id: 9 } } },
+  });
+  expect(aborted).toEqual({
+    data: null,
+    errors: [{ message: 'Execution was aborted.' }],
+  });
+});
+
+test('keeps concrete groups of a shared child scope together within a breadth wave', async () => {
+  const localSchema = schemaFromSDL(parseSchema(`
+    type Query { left: Parent right: Parent }
+    type Parent { child: Child extra: Extra }
+    interface Child { id: Int }
+    type First implements Child { id: Int }
+    type Second implements Child { id: Int }
+    type Extra { id: Int }
+  `));
+  const document = parse('{ left { ...Fields extra { id } } right { ...Fields } } fragment Fields on Parent { child { id } }');
+  const root = {
+    left: { child: { __typename: 'First', id: 1 }, extra: { id: 3 } },
+    right: { child: { __typename: 'Second', id: 2 } },
+  };
+  for (let run = 0; run < 3; run++) {
+    const order: number[] = [];
+    const id = (parent: unknown) => {
+      const value = (parent as { id: number }).id;
+      order.push(value);
+      return value;
+    };
+    const result = await execute({
+      schema: localSchema, document, root,
+      plainResolvers: { 'First.id': id, 'Second.id': id, 'Extra.id': id },
+    });
+    expect(result).toEqual({ data: { left: { child: { id: 1 }, extra: { id: 3 } }, right: { child: { id: 2 } } } });
+    expect(order).toEqual([1, 2, 3]);
+  }
 });

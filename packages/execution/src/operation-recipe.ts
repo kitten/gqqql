@@ -123,10 +123,24 @@ export function bindArgumentRecipes(
   };
 }
 
+class RecipeScopeMap implements ScopeIndex, RecipeState {
+  #rest?: WeakMap<SelectionSet, ScopeIndex>;
+  compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
+  readonly [recipeKey]: RecipeState;
+
+  constructor(readonly read: OperationRecipe) {
+    this[recipeKey] = this;
+  }
+
+  get rest(): WeakMap<SelectionSet, ScopeIndex> {
+    return this.#rest ??= new WeakMap();
+  }
+}
+
 export function useOperationRecipe(
   schema: Schema, document: ValidationDocument, program: Program,
 ): OperationPlan {
-  const scopes: RecipeScopeIndex = { rest: new WeakMap(), [recipeKey]: { read: program.read } };
+  const scopes: RecipeScopeIndex = new RecipeScopeMap(program.read);
   return { schema, document, operation: program.operation, rootType: program.rootType, root: program.root,
     fragments: program.fragments, scopes, hasFragmentArguments: false };
 }

@@ -108,8 +108,10 @@ ordered plans for matching keys until a ninth distinct key needs an index.
 Track and merge only the keys selected more than once. Reuse field plans
 already compiled for the same concrete type.
 
-Compile variables for the current operation and scalar registry. Keep
-generic argument and leaf coercion programs within that execution or delivery.
+Coerce request variables directly for built-in scalars and fall back to the
+input compiler for enums, lists, input objects, custom scalars and unknown
+types. Keep generic argument and leaf coercion programs within that execution
+or delivery.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the frozen empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
@@ -155,8 +157,10 @@ a named leaf or concrete object result. The descriptor identifies the
 completion kind without retaining any resolver binding. At the field's
 dispatch turn, select a resolver using the same batch, rich, plain and
 fallback precedence and default-method behavior. Share
-batch dispatch and all exceptional, object and pending completion with
-ordinary execution. Write successful leaf results directly and build a
+batch dispatch and all exceptional and pending completion with
+ordinary execution. Write successful canonical built-in leaf results and
+synchronous concrete object results directly, enqueueing child selections
+without entering generic completion. Build a
 position whenever the callback needs a view or the result needs queueing,
 error or suspension handling. Timed and other ineligible fields use the
 ordinary field dispatcher.
@@ -176,8 +180,13 @@ records are updated in place. In untimed per-object dispatch, let
 synchronous completion write the result slot. Reserve a null slot before
 promise, lazy or abstract completion can suspend, preserving field order.
 Keep the pre-completion reservation on timed dispatch. Allocate breadth
-queue entries and position
-state where scheduling, publication or error propagation needs them.
+queue entries, argument caches, pending sets, loader queues, error lists,
+recipe fallback maps and position state when needed. Initialize the signal
+set and the recipe's resolver-view cache at engine construction to keep
+the per-object resolver-view path unchanged.
+Store shallow breadth waves in a depth-indexed array with a small ordered
+group array before promoting to nested maps, and fall back to a depth map
+at greater depths.
 Apply cheap root and other concrete object completion to eligible shapes.
 Ordinary scalar property completion can write
 synchronous primitives without a field position. The breadth property loop tries canonical built-in coercion for groups of
@@ -228,7 +237,7 @@ Q38's source-location boundary.
 Use null-prototype records for response names, the released response
 sentinel and scoped input bindings. Store aliases as ordered own data
 properties, including `__proto__` and names present on `Object.prototype`.
-Allocate projected and breadth-completed child records with an empty leading
+Allocate response and coerced-input records with an empty leading
 spread followed by `__proto__: null`. This keeps the prototype null from
 creation, and lets V8 clone a fast-property map. Keep fixed-shape scheduler
 records in ordinary objects.

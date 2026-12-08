@@ -197,12 +197,13 @@
           {
             "packages/execution/src/engine.ts": {
               "releasedTarget": "@ref LLP 0009#result-representation",
-              "data": "@ref LLP 0009#result-representation",
+              "Engine.constructor/data/leading-spread": "@ref LLP 0009#result-representation",
+              "Engine.dispatchPreparedStep/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation"
             },
             "packages/execution/src/index.ts": {
-              "bindPlainRoot/data": "@ref LLP 0009#result-representation"
+              "bindPlainRoot/data/leading-spread": "@ref LLP 0009#result-representation"
             },
             "packages/execution/src/plan.ts": {
               "fragmentVariables/values": "@ref LLP 0009#result-representation"
