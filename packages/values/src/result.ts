@@ -29,8 +29,10 @@ export function atInput(result: CoercionFailure, segment: string | number): Coer
   };
 }
 
+const emptyRecord = {};
+
 export function map(): Record<string, unknown> {
-  return Object.create(null);
+  return { ...emptyRecord, __proto__: null };
 }
 
 export const EMPTY_VALUES: ValueMap = Object.freeze(map());

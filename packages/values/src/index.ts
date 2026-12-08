@@ -1,12 +1,14 @@
 import { Kind, type Argument, type InputValueDefinition, type ScalarType, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import type { Enum, Schema } from '@gqqql/schema';
-import { bindValues, coerceVariableArguments, compileVariableArguments, createInputCompiler, once } from './input';
+import { bindValues, coerceVariableArguments, coerceVariablesDirect, compileVariableArguments, createInputCompiler, once } from './input';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 import { hasVariable, scalarResult, type CoercionOptions } from './scalars';
 
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
 export { EMPTY_VALUES } from './result';
 export type { CoercionOptions, ScalarHooks } from './scalars';
+/** @internal */
+export { coerceVariablesDirect as coerceVariables };
 /** @internal */
 export { builtinPropertyResultCoercers, prepareLiteralCoercion } from './scalars';
 

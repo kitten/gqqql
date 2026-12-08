@@ -4,7 +4,7 @@ import { rootType, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  compileArgumentCoercion, compileInputCoercion, compileLeafResultCoercion, compileVariableCoercion,
+  coerceVariables, compileArgumentCoercion, compileInputCoercion, compileLeafResultCoercion, compileVariableCoercion,
   type CoercionOptions, type CoercionResult,
 } from './index';
 
@@ -271,5 +271,53 @@ describe('coercion plans', () => {
       scalars: new Map([['Opaque', { coerceResult: raw => ({ serialized: String(raw) }) }]]),
     });
     expect(value(result.coerce(7))).toEqual({ serialized: '7' });
+  });
+
+  it('matches compiled variable coercion for built-in scalars, defaults, __proto__, and complex inputs', () => {
+    const source = `query Q(
+      $i: Int! = 7,
+      $f: Float = 1.5,
+      $s: String = null,
+      $b: Boolean! = true,
+      $id: ID,
+      $__proto__: Int,
+      $color: Color = RED,
+      $point: Point,
+      $opaque: Opaque
+    ) { sample }`;
+    const operation = parse(source).definitions[0];
+    if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
+    const options: CoercionOptions = { scalars: new Map([['Opaque', { coerceInput: raw => `v:${String(raw)}` }]]) };
+    const compiled = compileVariableCoercion(schema, operation.variables, options);
+    const cases: (Record<string, unknown> | undefined)[] = [
+      undefined,
+      {},
+      { i: 42, f: 2.25, s: 'ok', b: false, id: 9n, ['__proto__']: 3, color: 'BLUE', point: { x: 1 }, opaque: 'x' },
+      { i: null },
+      { i: 1.5 },
+      { s: '\ud800' },
+      { b: 'yes' },
+      { f: Infinity },
+      { id: true },
+      { id: 123 },
+      { color: 'INVALID' },
+      { point: { x: 'bad' } },
+    ];
+    for (const raw of cases) {
+      const expected = compiled.coerce(raw);
+      const actual = coerceVariables(schema, operation.variables, raw, options);
+      expect(actual).toEqual(expected);
+      if (actual.ok) {
+        expect(Object.getPrototypeOf(actual.value)).toBeNull();
+        expect(Object.isFrozen(actual.value)).toBe(true);
+      }
+    }
+    const protoCase = coerceVariables(schema, operation.variables, Object.assign(Object.create(null), { ['__proto__']: 5 }), options);
+    expect(protoCase.ok).toBe(true);
+    if (protoCase.ok) {
+      expect(Object.getPrototypeOf(protoCase.value)).toBeNull();
+      expect(Object.hasOwn(protoCase.value, '__proto__')).toBe(true);
+      expect(protoCase.value['__proto__']).toBe(5);
+    }
   });
 });

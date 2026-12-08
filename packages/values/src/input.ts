@@ -1,6 +1,6 @@
-import { Kind, type Argument, type ConstValue, type TypeRef, type Value } from '@gqqql/ast';
+import { Kind, type Argument, type ConstValue, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema';
-import { scalarInput, type CoercionOptions } from './scalars';
+import { integerID, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 
 type Coerce = (raw: unknown, variables?: ValueMap) => CoercionResult;
@@ -58,9 +58,69 @@ export function coerceVariableArguments(
   return success(Object.freeze(values));
 }
 
+export function coerceVariablesDirect(
+  schema: Schema, definitions: readonly VariableDefinition[], variables: ValueMap = EMPTY_VALUES,
+  options?: CoercionOptions,
+): CoercionResult<ValueMap> {
+  if (!definitions.length) return success(EMPTY_VALUES);
+  const values = map();
+  let compiler: ReturnType<typeof inputCompiler> | undefined;
+  for (let i = 0; i < definitions.length; i++) {
+    const definition = definitions[i];
+    const name = definition.name;
+    const raw = own(variables, name);
+    const required = definition.type.kind === Kind.NonNullType;
+    const nullable = required ? definition.type.type : definition.type;
+    if (nullable.kind === Kind.NamedType) {
+      const typeName = nullable.name;
+      const named = inputType(schema, nullable);
+      if (named?.kind === Kind.ScalarType &&
+          (typeName === 'Int' || typeName === 'String' || typeName === 'Boolean' || typeName === 'Float' || typeName === 'ID')) {
+        if (raw === undefined) {
+          const literal = definition.defaultValue;
+          if (literal === null) {
+            if (required) return atInput(nullError(), name);
+          } else if (literal.kind === Kind.Null) {
+            if (required) return atInput(nullError(), name);
+            values[name] = null;
+          } else {
+            const coerced = scalarInput(typeName, undefined, literal, EMPTY_VALUES);
+            if (!coerced.ok) return atInput(coerced, name);
+            if (coerced.value === null && required) return atInput(nullError(), name);
+            values[name] = coerced.value;
+          }
+          continue;
+        }
+        if (raw === null) {
+          if (required) return atInput(nullError(), name);
+          values[name] = null;
+          continue;
+        }
+        if (typeName === 'Int') {
+          if (isInt(raw)) { values[name] = raw; continue; }
+        } else if (typeName === 'String') {
+          if (isString(raw)) { values[name] = raw; continue; }
+        } else if (typeName === 'Boolean') {
+          if (typeof raw === 'boolean') { values[name] = raw; continue; }
+        } else if (typeName === 'Float') {
+          if (isFloat(raw)) { values[name] = raw; continue; }
+        } else {
+          const id = isString(raw) ? raw : integerID(raw);
+          if (id !== undefined) { values[name] = id; continue; }
+        }
+        return atInput(failure(`Expected an input value of type "${typeName}".`), name);
+      }
+    }
+    const result = (compiler ??= createInputCompiler(schema, options ?? {})).compileSlot(definition)(raw);
+    if (!result.ok) return atInput(result, name);
+    if (result.value !== undefined) values[name] = result.value;
+  }
+  return success(Object.freeze(values));
+}
+
 export function bindValues(slots: readonly LiteralSlot[]): Bound<ValueMap> {
   function evaluate(variables: ValueMap): CoercionResult<ValueMap> {
-    const values: Record<string, unknown> = Object.setPrototypeOf({}, null);
+    const values = map();
     for (let index = 0; index < slots.length; index++) {
       const slot = slots[index];
       const name = slot[0];
