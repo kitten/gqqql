@@ -608,8 +608,8 @@ security: {
 
 ### Default-on benchmark results
 
-Interleave native confirmations against `70ecf03` in 32 accepted
-mirrored blocks per workload, using the contention rule in LLP 0013.
+These native confirmations against `70ecf03` used 32 accepted mirrored
+blocks per workload under the contention filter in effect at the time.
 Each process warms for 420 ms and samples three 170 ms windows. Fresh
 uses new text, and random draws from 4,096 texts.
 
@@ -639,7 +639,7 @@ Hello over HTTP.
 For the Node 22.23.5 warm tree-in-list HTTP comparison against
 `70ecf03`, use the same launch path, default V8 heap settings, two seconds
 of warmup and four seconds of measurement per window. Over 32 accepted
-mirrored pairs screened under LLP 0013, rates are 408.5 → 411.8 ops/s,
+mirrored pairs screened under the former contention filter, rates are 408.5 → 411.8 ops/s,
 with a paired change of +1.50% [+0.20, +2.82]. Count 38 baseline and
 17 current major collections inside the timed windows. Median p99
 is 16.8 → 16.4 ms.

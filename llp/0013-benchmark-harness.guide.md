@@ -57,8 +57,9 @@ direct and HTTP row requires at least parity in both orders. The gate verifies
 responses against authored fixtures, compares their hashes, and audits
 the HTTP document cache. The matrix has 16 direct rows and 14 HTTP rows.
 Nested defer runs in the direct comparison. Use the default timing for
-the gate. Run on a quiet host. If contention invalidates a measurement,
-repeat the mirrored runs on a quiet host and retain both results.
+the gate. Do not gate runs on quiet-host waits, CPU preflights or
+unrelated-CPU discards; keep the mirrored processes and both-order
+parity floor.
 Stage each packed HTTP arm in the same temporary launch directory,
 including cache audits. Compare both engines with the same absolute
 pack location and default V8 heap settings.
@@ -113,14 +114,9 @@ drivers for stable recordings. The scripts in the
 CPU profiles, allocation and garbage-collection measurements. For a
 runtime or build comparison, verify the resolved ESM and CommonJS artifacts,
 run cases serially on the same host, compare both process orders and preserve
-matching inputs and results. Apply the contention protocol around the
-mirrored confirmation driver. The scoreboard does not sample host CPU
-itself. For gate confirmations, sample unrelated
-process CPU before and after each matched block and every 250 ms during
-it. Wait before starting if an unrelated process reaches 80% of one
-logical CPU or unrelated processes total 200%. Reject the entire block
-on either threshold during or after sampling, retain the samples and
-reason, and repeat all arms in the same order.
+matching inputs and results. Do not add CPU preflights, quiet-host waits or
+unrelated-CPU block discards around mirrored runs or gate confirmations;
+report uncertainty from the paired blocks directly.
 Profile the emitted projector chunk from the
 built execution package when measuring projection. The source transform used
 by tests does not reproduce the packed module layout (LLP 0009).

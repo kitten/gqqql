@@ -15,7 +15,7 @@ checker interleaves dispatches and individual job settlements. The local
 `Breadth.tla` driver has two parents, each with one child, and an
 independent sibling to exercise both batching and depth priority.
 
-`BreadthConformance.tla` drives the same scheduler with all 31 execution
+`BreadthConformance.tla` drives the same scheduler with all execution
 fixtures from the installed graphql-tla pin in
 [LLP 0012](../../../llp/0012-tla-verification.guide.md#steps).
 The fixture bounds include list lengths from zero through each
