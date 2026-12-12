@@ -9,6 +9,7 @@ const assets = [
   ['bench/compat/mercurius-workloads.mjs', ['mercurius-workloads.mjs', 'bench/compat/mercurius-workloads.mjs']],
   ['bench/scoreboard-http.mjs', ['bench/scoreboard-http.mjs']],
   ['bench/scoreboard-fixtures.mjs', ['bench/scoreboard-fixtures.mjs']],
+  ['bench/scoreboard-output.mjs', ['bench/scoreboard-output.mjs']],
   ['bench/execution-workloads.ts', ['bench/execution-workloads.ts']],
 ];
 

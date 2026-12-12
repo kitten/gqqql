@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { commonFixtures, requestText, scoreFixture } from './scoreboard-fixtures.mjs';
+import { checkResponse, responseBytes, responseHash } from './scoreboard-output.mjs';
 
 const [id, engine, phase] = process.argv.slice(2);
 const extraFixtures = ['flat1000', 'nested-arrays', 'multi-root', 'mixed-192', 'deep-narrow'];
@@ -159,7 +159,7 @@ function stagedBytes(payloads) {
 
 const doc = prepared(sameText);
 const hot = new Map([[sameText, executable(doc)]]);
-const expectedBytes = JSON.stringify({ data: expected });
+const expectedBytes = responseBytes(expected);
 let payloadCount;
 const probeDocs = [prepared(newText()), prepared(newText())];
 assert.notEqual(probeDocs[0], probeDocs[1]);
@@ -176,10 +176,10 @@ for (const input of [hot.get(sameText), ...probeDocs.map(executable)]) {
     assert.equal(typeof result.then, 'undefined');
     bytes = JSON.stringify(result);
   }
-  assert.equal(bytes, expectedBytes, id + '/' + engine);
+  checkResponse(bytes, expectedBytes, id + '/' + engine);
 }
 
-const sha256 = createHash('sha256').update(expectedBytes).digest('hex');
+const sha256 = responseHash(expectedBytes);
 const execute = phase === 'compile' ? () => compile(doc)
   : phase === 'hot' ? () => {
       cacheHits++;

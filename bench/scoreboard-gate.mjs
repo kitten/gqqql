@@ -18,13 +18,13 @@ const labels = new Map([
   ['deep-tree', 'Tree in list 24×512'], ['custom-scalars', 'Custom scalar 10,000'], ['nested-defer', 'Nested defer'],
 ]);
 for (const engine of engines) {
-  console.error('Prepare packed ' + engine);
-  const packed = mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
+  console.error('Prepare workspace ' + engine);
+  const workspace = mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
   execFileSync('pnpm', [
     '--filter', './bench', 'run', 'compat', engine === 'shim' ? 'shim' : 'baseline',
-    '--prepare-mercurius', '--destination', packed,
+    '--prepare-mercurius', '--destination', workspace,
   ], { cwd: root, stdio: 'inherit' });
-  workspaces[engine] = packed;
+  workspaces[engine] = workspace;
 }
 
 const httpDirectory = mkdtempSync(join(tmpdir(), 'gqqql-score-'));

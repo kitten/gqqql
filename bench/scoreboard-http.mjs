@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createHistogram } from 'node:perf_hooks';
 import { scoreFixture, requestText } from './scoreboard-fixtures.mjs';
+import { checkResponse, responseBytes, responseHash as sha256 } from './scoreboard-output.mjs';
 
 const native = mode => mode === 'native' || mode === 'native-uncached';
 const modes = ['native', 'native-uncached', 'shim', 'stock', 'stock-jit'];
@@ -13,7 +13,6 @@ const warmupSeconds = Number(process.env.GQQQL_HTTP_WARMUP ?? 2);
 const durationSeconds = Number(process.env.GQQQL_HTTP_DURATION ?? 4);
 const common = new Set(['hello', 'wide', 'variables', 'multi-root', 'mixed-192']);
 const cacheTotals = () => ({ hits: 0, misses: 0 });
-const sha256 = body => createHash('sha256').update(body).digest('hex');
 
 function requestBody(fixture, sequence) {
   return JSON.stringify({ query: requestText(fixture.query, sequence), variables: fixture.variables });
@@ -193,7 +192,7 @@ async function measure(mode, fixture, temperature, checkOnly) {
     worker.send('stats');
     return response.then(message => message.stats);
   }
-  const expected = JSON.stringify({ data: fixture.expected });
+  const expected = responseBytes(fixture.expected);
   async function check(url) {
     const response = await fetch(url, {
       method: 'POST', headers, body: nextBody(), signal: AbortSignal.timeout(10000),
@@ -204,13 +203,12 @@ async function measure(mode, fixture, temperature, checkOnly) {
     if (fixture.staged) {
       assert.match(contentType, /^multipart\/mixed\b/);
       const { data, parts, patches } = multipartData(bytes, contentType);
-      const normalized = JSON.stringify({ data });
-      assert.equal(normalized, expected);
-      return { sha256: sha256(normalized), parts, patches, wireSha256: sha256(bytes) };
+      const normalized = responseBytes(data);
+      return { sha256: checkResponse(normalized, expected), parts, patches, wireSha256: sha256(bytes) };
     }
     assert.match(contentType, /^application\/json\b/);
-    assert(bytes === expected, `Unexpected response (${bytes.length} B, expected ${expected.length} B): ${bytes.slice(0, 200)}`);
-    return { sha256: sha256(bytes) };
+    return { sha256: checkResponse(bytes, expected,
+      `Unexpected response (${bytes.length} B, expected ${expected.length} B): ${bytes.slice(0, 200)}`) };
   }
   try {
     const { url } = await receive();
@@ -292,7 +290,7 @@ assert(check === undefined || check === '--check');
 const fixture = scoreFixture(id);
 assert(fixture, 'Unknown fixture ' + id);
 assert(!fixture.staged || native(mode) || mode === 'stock',
-  'Packed shim lacks Mercurius legacyExecuteIncrementally support, and graphql-jit does not deliver @defer');
+  'The shim lacks Mercurius legacyExecuteIncrementally support, and graphql-jit does not deliver @defer');
 if (command === 'serve') {
   await serve(mode, fixture, check === '--check');
 } else {

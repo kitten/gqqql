@@ -71,7 +71,7 @@ async function probe(name, run) {
 }
 
 if (expected === '@gqqql/graphql-js') {
-  await probe('Packed runtime profile at the shim boundary', async () => {
+  await probe('Workspace runtime profile at the shim boundary', async () => {
     const esm = await import('@gqqql/runtime');
     const cjs = require('@gqqql/runtime');
     const sdl = 'type Query { numbers: [Int!]! item(n: Int!): Int! }';

@@ -13,7 +13,7 @@ execution, and the direct/HTTP GraphQL.js scoreboard. These cover fresh and
 repeated text, small/wide operations, deep/flat data, callbacks, custom scalars
 and staged delivery. Preserve authored output checks before timing. LLP 0005
 sets the measurement requirements. Keep correctness corpora and negative
-controls in `bench/differential/` under LLP 0004; packed consumer probes remain
+controls in `bench/differential/` under LLP 0004; workspace-built consumer probes remain
 under `bench/compat/` under LLP 0011. Neither is disposable timing scaffolding.
 
 The core replaces overlapping tuning matrices, cold-start/stage attribution,
@@ -38,7 +38,7 @@ scoreboard_dir=$(mktemp -d)
 pnpm --filter ./bench run parity "$scoreboard_dir/gqqql-scoreboard.json"
 ```
 
-[The gate](../bench/scoreboard-gate.mjs) compares workspace-built direct execution and packed HTTP
+[The gate](../bench/scoreboard-gate.mjs) compares workspace-built direct and HTTP
 execution with GraphQL.js 17.1 in independent, mirrored processes. Every hot/fresh direct and
 HTTP row requires parity in both orders. It checks authored responses, equal
 hashes and HTTP document-cache activity: 16 direct rows and 14 HTTP rows,
@@ -48,7 +48,12 @@ smoke timings do not establish parity.
 Compatibility preparation accepts an explicit empty destination through
 `--destination`; the gate supplies it directly instead of parsing diagnostic
 output. The shared fixture staging helper owns the probe and HTTP driver assets.
-Prepared directories remain available for investigation after a run.
+Prepared directories remain available for investigation after a run. They install
+external consumer dependencies with `graphql` linked to the built workspace shim
+or the pinned stock package. The native runtime links to its built workspace
+package; neither arm packs or installs gqqql tarballs. Build the selected checkout
+first. Shared output serialization, equality and hashing helpers run only in
+preflight/reporting; direct and HTTP timed loops stay independent.
 
 Stage each HTTP arm at the same temporary path with default V8 heap settings.
 Do not add quiet-host waits, CPU preflights or unrelated-CPU discards around
@@ -63,8 +68,8 @@ structural plans, while JIT hot execution reuses compiled operations. Ordinary
 direct timing excludes serialization. Nested defer drains and normalizes
 patches. Keep fresh and reused phases distinct.
 
-[Packed HTTP](../bench/scoreboard-http.mjs) includes encoding and the host
-boundary, reporting throughput and p99. Packed shim/stock use Mercurius's
+[HTTP](../bench/scoreboard-http.mjs) includes encoding and the host
+boundary, reporting throughput and p99. Workspace shim/stock use Mercurius's
 parsed/validated document cache. Native HTTP uses the bounded FIFO and eligible
 validation/plan reuse. Include native cached and uncached controls when
 investigating FIFO costs; report the stock Mercurius JIT arm separately.

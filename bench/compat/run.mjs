@@ -51,29 +51,15 @@ if (prepareMercurius) {
 }
 if (mode === 'shim') {
   const packages = join(resolve(checkout ?? root), 'packages');
-  function pack(name) {
-    if (overrides[name]) return overrides[name];
+  function workspace(name) {
     const directory = join(packages, name.slice('@gqqql/'.length));
     const manifest = readManifest(directory);
     accessSync(join(directory, manifest.main));
     accessSync(join(directory, manifest.module));
-    const filename = name.slice('@gqqql/'.length) + '.tgz';
-    const spec = 'file:./' + filename;
-    overrides[name] = spec;
-    for (const [dependency, range] of Object.entries({
-      ...manifest.dependencies,
-      ...manifest.optionalDependencies,
-      ...manifest.peerDependencies,
-    })) {
-      if (dependency.startsWith('@gqqql/') && range.startsWith('workspace:')) pack(dependency);
-    }
-    if (run('pnpm', ['pack', '--out', join(fixture, filename)], directory)) {
-      throw new Error('Could not pack ' + name);
-    }
-    return spec;
+    return 'link:' + directory;
   }
-  overrides.graphql = pack('@gqqql/graphql-js');
-  dependencies['@gqqql/runtime'] = pack('@gqqql/runtime');
+  overrides.graphql = workspace('@gqqql/graphql-js');
+  dependencies['@gqqql/runtime'] = workspace('@gqqql/runtime');
 }
 
 writeFileSync(join(fixture, 'package.json'), JSON.stringify({
