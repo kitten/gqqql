@@ -43,6 +43,9 @@ and [LLP 0016](../../llp/0016-runner.guide.md) for transports.
 
 ## API Reference
 
+Declarations and supporting aliases are available through the
+[source entrypoint](src/index.ts).
+
 All four exports below come from `@gqqql/runtime`. The facade signatures use
 AST types from [`@gqqql/ast`](../ast/README.md), schema types from
 [`@gqqql/schema`](../schema/README.md), validation types from
@@ -186,114 +189,26 @@ socket attach function. It takes a `GraphQLWebSocket` and optional context,
 then returns a `WebSocketConnection` with `receive` and `closed` methods.
 See [the WebSocket entry](../runner/README.md).
 
-[Source](src/index.ts)
-
 ### `FeatureSettings`
 
 ```ts
-export interface FeatureSettings {
-    readonly [fragmentArgumentsOption]?: boolean;
-    readonly oneOf?: boolean;
-    readonly incrementalDelivery?: boolean;
-}
+export type { FeatureSettings } from '@gqqql/ast';
 ```
 
-Re-exported from `@gqqql/ast`. `fragmentArgumentsOption` in this declaration
-is the string constant `'fragmentArguments'` from that package.
-
-- `fragmentArguments`: enables proposed fragment parameters/spread arguments;
-  default `false`.
-- `oneOf`: enables OneOf input-object semantics; default `true`. Disabling it
-  selects a restricted schema profile and rejects reserved `@oneOf` use.
-- `incrementalDelivery`: enables proposed `@defer`/`@stream` delivery; default
-  `false`. Transport negotiation cannot enable a disabled feature.
-
-[Source](../ast/src/features.ts)
+Re-exported from [`@gqqql/ast`](../ast/README.md).
 
 ### `markSafeError`
 
 ```ts
-export declare function markSafeError<ErrorValue extends {
-    readonly message: string;
-}>(error: ErrorValue): ErrorValue;
+export { markSafeError } from '@gqqql/errors';
 ```
 
-- `error`: an application error object with a string `message`.
-- Returns the same object, marked so native runner error masking can expose
-  its message. A null/non-object input or non-string message throws
-  `TypeError`.
-
-Re-exported from `@gqqql/runner`; the implementation belongs to
-[`@gqqql/errors`](../errors/README.md). This marks a particular error object,
-not a constructor or every error with the same message.
-
-[Source](../errors/src/index.ts)
+Re-exported from [`@gqqql/errors`](../errors/README.md).
 
 ### `RunnerSecurityPolicy`
 
 ```ts
-interface DepthLimits {
-  readonly maxDepth: number;
-  readonly maxListDepth: number;
-  readonly maxSelfReferences: number;
-}
-
-type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>;
-type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides };
-
-interface Limits extends ParserLimits, DepthPolicy {
-  readonly maxAliasesPerOperation: number;
-  readonly maxDirectivesPerDocument: number;
-  readonly maxDirectivesPerLocation: number;
-  readonly maxQueryRootKeys: number;
-  readonly maxMutationRootKeys: number;
-  readonly maxExpandedSelections: number;
-  readonly maxFieldMergeComparisons: number;
-  readonly maxValidationErrors: number;
-  readonly maxOperationCost: number;
-}
-
-interface Deadlines {
-  readonly queryMs: number;
-  readonly mutationMs: number;
-  readonly subscriptionEventMs: number;
-}
-
-interface HTTPPolicy {
-  readonly maxBodyBytes: number;
-  readonly maxRequestTargetBytes: number;
-  readonly preflightHeader: string;
-}
-
-type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
-type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
-
-export interface RunnerSecurityPolicy {
-    readonly limits?: Partial<Limits>;
-    readonly introspection?: Partial<IntrospectionPolicy>;
-    readonly deadlines?: Partial<Deadlines>;
-    readonly http?: Partial<HTTPPolicy>;
-    readonly maskErrors?: boolean;
-}
+export type { RunnerSecurityPolicy } from '@gqqql/runner';
 ```
 
-Re-exported from `@gqqql/runner`. `ParserLimits` in the supporting declaration
-comes from [`@gqqql/query-parser`](../query-parser/README.md).
-
-- `limits`: optional source/token/nesting, selection-depth, list-depth,
-  self-reference, aliases/directives/root-key, expansion, comparison,
-  validation-error and operation-cost ceilings, with coordinate overrides.
-- `introspection`: optional `bounded`, `manifest` or `deny` mode and separate
-  depth/list/self-reference budgets with coordinate overrides.
-- `deadlines`: optional query, mutation and subscription-event durations in
-  milliseconds.
-- `http`: optional request body/target byte ceilings and preflight header name.
-- `maskErrors`: whether runner errors are masked; default `true`.
-
-Omitted properties receive runner defaults individually. Numeric settings
-accept positive safe integers or `Infinity`; invalid configuration throws at
-runner construction. Full defaults and trusted-document interactions are in
-[the runner README](../runner/README.md) and
-[LLP 0018](../../llp/0018-runner-security.guide.md).
-
-[Source](../runner/src/security.ts)
+Re-exported from [`@gqqql/runner`](../runner/README.md).

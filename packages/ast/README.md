@@ -1,10 +1,8 @@
-# @gqqql/ast
-
+# @gqqql/as
 Native GraphQL AST records and numeric kind tags. Use these types when consuming parser results or building transforms without graphql-js node wrappers.
 
 ```sh
-pnpm add @gqqql/ast
-```
+pnpm add @gqqql/as```
 
 ```ts
 import { EMPTY, Kind, isSelection, type Field } from '@gqqql/ast';
@@ -31,10 +29,19 @@ interface TypeDefinition extends Described, WithConstDirectives {
 }
 ```
 
+Common record fields use numeric `kind` tags, plain `name` strings and child
+arrays in source order. SDL records inherit the description, extension marker
+and constant directives shown by their structural bases above.
+
 ## API Reference
 
-All exports below are available from the package root. Entries marked internal
-are exported for workspace integration and described here to show the complete surface.
+Signature-only supporting aliases:
+
+```ts
+t
+```
+
+Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 
 ### `EMPTY`
 
@@ -43,7 +50,6 @@ Shared frozen empty list. Its `never` element type makes it assignable to readon
 ```ts
 declare const EMPTY: readonly never[];
 ```
-
 
 ### `Kind`
 
@@ -96,7 +102,6 @@ declare const Kind: {
 type Kind = (typeof Kind)[keyof typeof Kind];
 ```
 
-
 - Each named constant is the numeric `kind` discriminant of its corresponding node.
 
 ### `fragmentArgumentsOption`
@@ -107,60 +112,31 @@ Internal export. Internal property-name constant for the fragment-arguments opti
 declare const fragmentArgumentsOption = "fragmentArguments";
 ```
 
-
 ### `isExecutableDefinition(node: Node): node is ExecutableDefinition`
-
-```ts
-declare function isExecutableDefinition(node: Node): node is ExecutableDefinition;
-```
-
-- `node`: Native node to inspect.
 
 Returns a type predicate for an operation or named fragment.
 
 ### `isSelection(node: Node): node is Selection`
 
-```ts
-declare function isSelection(node: Node): node is Selection;
-```
-
-- `node`: Native node to inspect.
-
 Returns a type predicate for field, fragment-spread, or inline-fragment selections.
 
 ### `requiresFragmentArguments(document: FeatureDocument): boolean`
 
-Internal export.
-
 ```ts
 type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
-declare function requiresFragmentArguments(document: FeatureDocument): boolean;
 ```
-
-- `document`: Executable or mixed document to inspect.
 
 Returns whether a fragment defines variables or a spread supplies arguments. Internal helper; it inspects syntax, not feature validity.
 
 ### `requiresIncrementalDelivery(document: FeatureDocument): boolean`
 
-Internal export.
-
 ```ts
 type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
-declare function requiresIncrementalDelivery(document: FeatureDocument): boolean;
 ```
-
-- `document`: Executable or mixed document to inspect.
 
 Returns whether a selection uses `@defer` or `@stream`. Internal helper; it does not validate those directives.
 
 ### `resolveFeatures(settings?: FeatureSettings): FeatureProfile`
-
-Internal export.
-
-```ts
-declare function resolveFeatures(settings?: FeatureSettings): FeatureProfile;
-```
 
 - `settings`: Optional feature switches.
 
@@ -178,10 +154,6 @@ interface Argument<T extends Value = Value> {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `value`: Represented literal payload.
-
 ### `type ConstValue`
 
 A recursively variable-free value node.
@@ -189,7 +161,6 @@ A recursively variable-free value node.
 ```ts
 type ConstValue = LeafValue | ListValue<ConstValue> | ObjectValue<ConstValue>;
 ```
-
 
 ### `interface Directive`
 
@@ -202,10 +173,6 @@ interface Directive<T extends Value = Value> {
     readonly arguments: readonly Argument<T>[];
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `arguments`: Arguments or argument definitions in source order.
 
 ### `interface DirectiveDefinition`
 
@@ -220,11 +187,8 @@ interface DirectiveDefinition extends TypeDefinition {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `arguments`: Arguments or argument definitions in source order.
 - `repeatable`: Whether a directive is repeatable.
 - `locations`: Allowed uppercase directive-location names.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
 
 ### `interface Document`
 
@@ -237,9 +201,6 @@ interface Document<Definition extends ExecutableDefinition | TypeSystemDefinitio
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `definitions`: Definitions in source order.
-
 ### `interface EnumType`
 
 An enum definition or extension and value definitions.
@@ -251,9 +212,7 @@ interface EnumType extends TypeDefinition {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
 - `values`: Enum value definitions.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
 
 ### `interface EnumValueDefinition`
 
@@ -266,10 +225,6 @@ interface EnumValueDefinition extends Described, WithConstDirectives {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- Inherited `description`, `directives`: Optional description and constant directives.
-
 ### `type ExecutableDefinition`
 
 An operation or named fragment.
@@ -277,7 +232,6 @@ An operation or named fragment.
 ```ts
 type ExecutableDefinition = Operation | Fragment;
 ```
-
 
 ### `interface FeatureProfile`
 
@@ -292,8 +246,6 @@ interface FeatureProfile {
 ```
 
 - `fragmentArguments`: Whether fragment-argument grammar is enabled.
-- `oneOf`: Whether OneOf inputs are enabled.
-- `incrementalDelivery`: Whether incremental delivery is enabled.
 
 ### `interface FeatureSettings`
 
@@ -308,8 +260,6 @@ interface FeatureSettings {
 ```
 
 - `[fragmentArgumentsOption]` (`fragmentArguments`): Whether fragment-argument syntax is enabled.
-- `oneOf`: Whether OneOf inputs are enabled.
-- `incrementalDelivery`: Whether incremental delivery is enabled.
 
 ### `interface Field`
 
@@ -326,12 +276,7 @@ interface Field {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
 - `alias`: Response alias, or `null`.
-- `arguments`: Arguments or argument definitions in source order.
-- `directives`: Directive invocations in source order.
-- `selectionSet`: Nested selections; nullable where the grammar permits no selection set.
 
 ### `interface FieldDefinition`
 
@@ -345,12 +290,6 @@ interface FieldDefinition extends Described, WithConstDirectives {
     readonly type: TypeRef;
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `arguments`: Arguments or argument definitions in source order.
-- `type`: Referenced type or nested type wrapper.
-- Inherited `description`, `directives`: Optional description and constant directives.
 
 ### `interface Fragment`
 
@@ -368,14 +307,6 @@ interface Fragment {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `description`: Decoded description node, or `null` when absent.
-- `variables`: Variable definitions in source order.
-- `typeCondition`: Named type condition.
-- `directives`: Directive invocations in source order.
-- `selectionSet`: Nested selections; nullable where the grammar permits no selection set.
-
 ### `interface FragmentSpread`
 
 A named fragment reference. `arguments` holds proposal fragment arguments when present.
@@ -388,11 +319,6 @@ interface FragmentSpread {
     readonly directives: readonly Directive[];
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `arguments`: Arguments or argument definitions in source order.
-- `directives`: Directive invocations in source order.
 
 ### `interface InlineFragment`
 
@@ -407,11 +333,6 @@ interface InlineFragment {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `typeCondition`: Named type condition.
-- `directives`: Directive invocations in source order.
-- `selectionSet`: Nested selections; nullable where the grammar permits no selection set.
-
 ### `interface InputObjectType`
 
 An input-object definition or extension.
@@ -422,10 +343,6 @@ interface InputObjectType extends TypeDefinition {
     readonly fields: readonly InputValueDefinition[];
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `fields`: Ordered field nodes.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
 
 ### `interface InputValueDefinition`
 
@@ -440,11 +357,7 @@ interface InputValueDefinition extends Described, WithConstDirectives {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `type`: Referenced type or nested type wrapper.
 - `defaultValue`: Constant default value, or `null`.
-- Inherited `description`, `directives`: Optional description and constant directives.
 
 ### `interface InterfaceType`
 
@@ -457,11 +370,6 @@ interface InterfaceType extends TypeDefinition {
     readonly fields: readonly FieldDefinition[];
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `interfaces`: Implemented interface names.
-- `fields`: Ordered field nodes.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
 
 ### `type LeafValue`
 
@@ -485,9 +393,6 @@ type LeafValue = StringValue | {
 };
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `value`: Represented literal payload.
-
 ### `interface ListType`
 
 A list wrapper around another type reference.
@@ -498,9 +403,6 @@ interface ListType {
     readonly type: TypeRef;
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `type`: Referenced type or nested type wrapper.
 
 ### `interface ListValue`
 
@@ -513,7 +415,6 @@ interface ListValue<T = Value> {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
 - `items`: Ordered list items.
 
 ### `interface NamedType`
@@ -527,9 +428,6 @@ interface NamedType {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-
 ### `type Node`
 
 The union of traversable native AST nodes.
@@ -537,7 +435,6 @@ The union of traversable native AST nodes.
 ```ts
 type Node = Document<ExecutableDefinition | TypeSystemDefinition> | ExecutableDefinition | VariableDefinition | SelectionSet | Selection | Argument | Directive | Value | ObjectField | TypeRef | SchemaCoordinate | SchemaDocument | TypeSystemDefinition | RootOperation | FieldDefinition | InputValueDefinition | EnumValueDefinition;
 ```
-
 
 ### `interface NonNullType`
 
@@ -549,9 +446,6 @@ interface NonNullType {
     readonly type: NamedType | ListType;
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `type`: Referenced type or nested type wrapper.
 
 ### `interface ObjectField`
 
@@ -565,10 +459,6 @@ interface ObjectField<T = Value> {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `value`: Represented literal payload.
-
 ### `interface ObjectType`
 
 An object definition or extension with implemented interfaces and fields.
@@ -581,11 +471,6 @@ interface ObjectType extends TypeDefinition {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `interfaces`: Implemented interface names.
-- `fields`: Ordered field nodes.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
-
 ### `interface ObjectValue`
 
 An ordered object literal.
@@ -596,9 +481,6 @@ interface ObjectValue<T = Value> {
     readonly fields: readonly ObjectField<T>[];
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `fields`: Ordered field nodes.
 
 ### `interface Operation`
 
@@ -616,14 +498,6 @@ interface Operation {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `operation`: Operation category.
-- `name`: Plain name without GraphQL punctuation.
-- `description`: Decoded description node, or `null` when absent.
-- `variables`: Variable definitions in source order.
-- `directives`: Directive invocations in source order.
-- `selectionSet`: Nested selections; nullable where the grammar permits no selection set.
-
 ### `type OperationKind`
 
 The three GraphQL operation categories.
@@ -631,7 +505,6 @@ The three GraphQL operation categories.
 ```ts
 type OperationKind = 'query' | 'mutation' | 'subscription';
 ```
-
 
 ### `interface RootOperation`
 
@@ -645,10 +518,6 @@ interface RootOperation {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `operation`: Operation category.
-- `type`: Referenced type or nested type wrapper.
-
 ### `interface ScalarType`
 
 A scalar definition or extension.
@@ -658,9 +527,6 @@ interface ScalarType extends TypeDefinition {
     readonly kind: typeof Kind.ScalarType;
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
 
 ### `type SchemaCoordinate`
 
@@ -689,9 +555,6 @@ type SchemaCoordinate = {
 };
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `type`: Referenced type or nested type wrapper.
 - `member`: Field, enum value, or input-field name within the named type.
 - `argument`: Argument name within the field or directive.
 
@@ -707,10 +570,8 @@ interface SchemaDefinition extends Described, WithConstDirectives {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
 - `extension`: Whether this node is an SDL extension.
 - `operations`: Explicit root operation mappings.
-- Inherited `description`, `directives`: Optional description and constant directives.
 
 ### `interface SchemaDocument`
 
@@ -723,9 +584,6 @@ interface SchemaDocument {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `definitions`: Definitions in source order.
-
 ### `type Selection`
 
 A field, named fragment spread, or inline fragment.
@@ -733,7 +591,6 @@ A field, named fragment spread, or inline fragment.
 ```ts
 type Selection = Field | FragmentSpread | InlineFragment;
 ```
-
 
 ### `interface SelectionSet`
 
@@ -746,7 +603,6 @@ interface SelectionSet {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
 - `selections`: Field, fragment-spread and inline-fragment nodes in source order.
 
 ### `interface StringValue`
@@ -761,8 +617,6 @@ interface StringValue {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `value`: Represented literal payload.
 - `block`: Whether the source string used block syntax.
 
 ### `type TypeRef`
@@ -773,7 +627,6 @@ A named, list, or non-null type reference.
 type TypeRef = NamedType | ListType | NonNullType;
 ```
 
-
 ### `type TypeSystemDefinition`
 
 Any supported SDL definition or extension variant.
@@ -781,7 +634,6 @@ Any supported SDL definition or extension variant.
 ```ts
 type TypeSystemDefinition = SchemaDefinition | ScalarType | ObjectType | InterfaceType | UnionType | EnumType | InputObjectType | DirectiveDefinition;
 ```
-
 
 ### `interface UnionType`
 
@@ -794,9 +646,7 @@ interface UnionType extends TypeDefinition {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
 - `members`: Union member type names.
-- Inherited `name`, `extension`, `description`, `directives`: Definition identity, extension marker, optional description and constant directives.
 
 ### `type Value`
 
@@ -805,7 +655,6 @@ Any literal or variable value node.
 ```ts
 type Value = LeafValue | Variable | ListValue | ObjectValue;
 ```
-
 
 ### `interface Variable`
 
@@ -817,9 +666,6 @@ interface Variable {
     readonly name: string;
 }
 ```
-
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
 
 ### `interface VariableDefinition`
 
@@ -836,9 +682,4 @@ interface VariableDefinition {
 }
 ```
 
-- `kind`: Numeric discriminant identifying the node variant.
-- `name`: Plain name without GraphQL punctuation.
-- `description`: Decoded description node, or `null` when absent.
-- `type`: Referenced type or nested type wrapper.
 - `defaultValue`: Constant default value, or `null`.
-- `directives`: Directive invocations in source order.

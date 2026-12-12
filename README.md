@@ -101,7 +101,7 @@ validated document; they exclude ordinary serialization and HTTP.
 
 These are medians from six measurement windows per engine across both
 process orders, not a general speedup guarantee. The
-[measurement record](docs/support/prerelease-benchmarks.md) includes cold
+[measurement record](llp/references.md#prerelease-benchmarks) includes cold
 parse/validate/execute results, methodology and reproduction commands.
 
 The native implementation uses compact AST records, shared validation

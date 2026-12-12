@@ -8,8 +8,8 @@
 ## Workflow
 
 Read the governing LLP before changing a package; update durable intent in the
-same change. Active LLPs specify the implemented system. Put rejected trials
-and evidence in [the archive](rejected/README.md). Add a numbered LLP only for
+same change. Active LLPs specify the implemented system. Past experiment logs
+are not part of the public tree. Add a numbered LLP only for
 independently useful cross-package intent; never reuse a number.
 
 Name files `NNNN-slug.explainer.md` (what and why) or `NNNN-slug.guide.md`
@@ -32,10 +32,12 @@ do not annotate obvious code. Heading slugs are stable interfaces: update every
 reference when renaming one. Use `/* */` in tla-ts sources; JSDoc tags break its
 parser.
 
-LLPs cite only in-repository artifacts and other LLPs. External evidence lives
-in `docs/support/`; never put external URLs or machine-local paths in LLPs.
-Resolve `Spec §N.N` through [the section index](../docs/support/spec-sections.md)
-and `HTTP §N.N` through [the HTTP index](../docs/support/http-spec-sections.md).
+Numbered LLPs cite only in-repository artifacts and other LLPs. External
+readings, citation indexes and measurements live in `llp/references.md`; it
+is an attributed reference appendix, not a project contract. Never put external
+URLs in numbered LLPs or machine-local paths in repository documentation.
+Resolve `Spec §N.N` through [the section index](references.md#graphql-section-index)
+and `HTTP §N.N` through [the HTTP index](references.md#http-section-index).
 Date snapshots, mark unverified claims and refresh before relying on a newer
 revision. Generate published examples locally under LLP 0004.
 
@@ -49,9 +51,9 @@ justifications and exceptions; models define behaviour over their inputs and
 schedules. Keep decisions and reasons in the governing LLP, and assumptions
 that affect a proof with its model.
 
-READMEs hold navigation, examples and commands. Support documents hold
-maintained references and attributed spec readings. The rejected archive is
-historical, not governing. Attribute summaries of external normative text.
+READMEs hold usage and API documentation; `llp/references.md` holds maintained
+source readings and measurements. Attribute summaries of external normative
+text. Historical experiment logs stay outside the public tree.
 
 In production, tests and scripts, comments are sparse `@ref` references,
 required tool annotations or `NOTE(@kitten):` for non-obvious local intent;

@@ -10,7 +10,7 @@
 The root setup combines the [LLP documentation structure](0002-using-llp-in-gqqql.guide.md)
 with a pnpm monorepo.
 Per-package setup (build, tsconfig, exports, tests) follows gql.tada
-([gql.tada source](../docs/support/requirements.md#repository-references)).
+([gql.tada source](references.md#repository-references)).
 
 ## Decisions
 
@@ -51,7 +51,7 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 `packages/*` contains library workspaces; `verification` contains the private
 oracle adapter/model runner; `bench` contains private benchmarks. Root
 `scripts/` supplies build, graph and documentation checks. `AGENTS.md` enforces
-LLPs, `packages/README.md` indexes them, and `docs/support/` holds references.
+LLPs, `packages/README.md` indexes them, and `llp/references.md` holds attributed references.
 
 `pnpm-workspace.yaml` lists those three workspace groups and sets no linker.
 Use gql.tada's per-package setup, not its root `overrides`.
@@ -126,7 +126,7 @@ Public repository visibility is required for this provenance route.
 A new package may need a maintainer's initial publication before its trusted
 publisher can be configured. These external steps are not performed by editing
 workflow files. Tooling sources are indexed in
-[publishing references](../docs/support/requirements.md#publishing-tooling).
+[publishing references](references.md#publishing-tooling).
 
 ## Tests, type tests and benchmarks
 

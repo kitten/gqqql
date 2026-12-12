@@ -15,7 +15,7 @@ that can replace graphql-js. "Reference implementation" means the
 correctness goal only, not the GraphQL Foundation's official implementation.
 gqqql tracks the GraphQL working draft, with the September 2026 edition as
 the published-edition reference. Cite sections as `Spec §N.N`
-(`docs/support/spec-sections.md` resolves them and lists draft differences).
+(`llp/references.md#graphql-section-index` resolves them and lists draft differences).
 License: MIT only.
 
 **Internals follow graphql-query-rs, not graphql-js.** It is vital that
@@ -36,7 +36,7 @@ from the request source (LLP 0008). Drop redundant features entirely, such as "d
 suggestions (LLP 0000, LLP 0005).
 
 Repository references (every repo to use, pinned commit, role and note):
-`docs/support/requirements.md`, section "Repository references".
+`llp/references.md`, section "Repository references".
 
 The two top goals are correctness and high performance, in service of the
 final goal. They are the tie-breakers: correctness first, then performance,
@@ -81,9 +81,9 @@ before the shim.
 - The gqqql runtime does not generate code.
 - Read the governing LLP before changing a package. Update durable decisions
   in its LLP in the same change; use sparse `@ref LLP NNNN#anchor` comments.
-- LLPs cite only files in this repository and other LLPs. Material that does
-  not fit an LLP (references, research, snapshots, open questions, spec-gap
-  readings) goes in `docs/support/`.
+- LLPs cite only files in this repository and other LLPs. Attributed source readings, citation indexes and
+  measurements live in `llp/references.md`; historical experiment logs stay
+  outside the public tree.
 - No credentials, tokens or machine-local paths in the repository. Follow
   [LLP 0001](llp/0001-project-setup.guide.md#milestone-pushes) for milestone
   pushes and the separate approval requirements for other upstream actions.

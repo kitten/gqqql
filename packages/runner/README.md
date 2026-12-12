@@ -45,6 +45,9 @@ routing, CORS, authentication and WebSocket upgrade/origin checks.
 
 ## API Reference
 
+The table below identifies public import paths. Supporting aliases are defined
+in the [source entrypoint](src/index.ts) and its re-exported modules.
+
 | Import | Exports |
 |---|---|
 | `@gqqql/runner` | `createRunner`, `RunnerOptions`, `RunnerPhase`, `FetchHandler`, `RunnerSecurityPolicy`, `markSafeError` |
@@ -77,14 +80,6 @@ const legacyJSON = 'application/json';
 
 ### `createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & { readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>; }`
 
-Import: `@gqqql/runner`.
-
-```ts
-export declare function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
-    readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
-};
-```
-
 - `options`: schema, execution bindings and runner configuration described by `RunnerOptions`.
 - Returns an async Fetch handler with `runOperation(parsedBody, host)` for already-decoded envelopes.
 - `parsedBody`: ordinary `{ query, operationName?, variables?, extensions? }` input, or `{ documentId, ... }` for a trusted registry.
@@ -96,11 +91,7 @@ HTTP JSON defaults to `application/graphql-response+json`. Absent `Accept`
 selects modern JSON; unsupported negotiation returns 406. HEAD suppresses the
 body after processing a query. The formatter runs before masking and serialization.
 
-[Source](src/index.ts)
-
 ### `type RunnerPhase`
-
-Import: `@gqqql/runner`.
 
 ```ts
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
@@ -108,11 +99,7 @@ export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise
 
 The `onPhase` callback labels parse, validate, plan, execute and serialise durations. Streaming timings cover setup/initial delivery, not the full consumer-driven stream.
 
-[Source](src/index.ts)
-
 ### `type FetchHandler`
-
-Import: `@gqqql/runner`.
 
 ```ts
 export type FetchHandler = (request: Request) => Promise<Response>;
@@ -121,11 +108,7 @@ export type FetchHandler = (request: Request) => Promise<Response>;
 - `request`: a Fetch `Request` with URL, headers, body and disconnect signal.
 - Returns a promise for a Fetch `Response`. This type describes the callable Fetch entry; `createRunner` additionally exposes `runOperation`.
 
-[Source](src/index.ts)
-
 ### `interface RunnerSecurityPolicy`
-
-Import: `@gqqql/runner`, `@gqqql/runner/websocket`.
 
 ```ts
 export interface RunnerSecurityPolicy {
@@ -207,27 +190,15 @@ but retain transport limits, deadlines, masking and field-input policies.
 Schema pagination, bulk-ID and cost metadata is documented by
 [`@gqqql/schema`](../schema/README.md).
 
-[Source](src/security.ts)
-
 ### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue): ErrorValue`
 
-Import: `@gqqql/runner`, `@gqqql/runner/websocket`.
-
 ```ts
-export declare function markSafeError<ErrorValue extends {
-    readonly message: string;
-}>(error: ErrorValue): ErrorValue;
+export { markSafeError } from '@gqqql/errors';
 ```
 
-- `error`: an object with a string `message`; invalid input throws `TypeError`.
-- Returns the same object, marked exposable to the runner's error masker. Throw that object from a resolver to expose an intentional application error.
-- Available from the root and `/websocket`; it is the same marker exported by `@gqqql/errors`.
-
-[Source](../errors/src/index.ts)
+Re-exported from [`@gqqql/errors`](../errors/README.md).
 
 ### `interface RunnerOptions`
-
-Import: `@gqqql/runner`.
 
 ```ts
 export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<Context>, 'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
@@ -251,79 +222,35 @@ Inherits `ExecutionRequest` schema, roots, resolver maps, scalar hooks and other
 - `formatResult`: synchronous result replacement using operation phase/result and host context/signal. Formatting applies to decoded, Fetch and Node results, including applicable stream results, before default masking.
 - `security`: optional construction-time policy.
 
-[Source](src/index.ts)
-
 ### `createNodeHandler(handle: (request: Request) => Response | Promise<Response>): RequestListener`
-
-Import: `@gqqql/runner/node`.
-
-```ts
-export declare function createNodeHandler(handle: (request: Request) => Response | Promise<Response>): RequestListener;
-```
 
 - `handle`: a Fetch-style handler returning a `Response` synchronously or asynchronously.
 - Returns a Node HTTP `RequestListener`, suitable for `createServer(createNodeHandler(handle))`.
 - An exact `createRunner` handler uses the shared native transport path; custom wrappers receive real Fetch objects. Response streaming observes write backpressure and disconnect cancellation. Node-specific imports stay in this subpath.
 
-[Source](src/node.ts)
-
 ### `serialize(result: GraphQLResult): string`
-
-Import: `@gqqql/runner/response`.
-
-```ts
-export declare function serialize(result: GraphQLResult): string;
-```
 
 - `result`: a native GraphQL result.
 - Returns `JSON.stringify(result)`. Serialization errors, including unsupported output values, propagate. This helper does not mask or otherwise alter the result.
 
-[Source](src/response.ts)
-
 ### `httpStatus(result: GraphQLResult, requestErrorStatus?: 400 | 422): number`
-
-Import: `@gqqql/runner/response`.
-
-```ts
-export declare function httpStatus(result: GraphQLResult, requestErrorStatus?: 400 | 422): number;
-```
 
 - `result`: a GraphQL result.
 - `requestErrorStatus`: optional 400 or 422, default 422, used when the result has no own `data` property.
 - Returns 294 for data with nonempty errors, or 200 for data without errors. Negotiation/method/transport failures are handled separately by the adapters.
 
-[Source](src/response.ts)
-
 ### `mediaType(accept?: string): GraphQLMediaType | null`
-
-Import: `@gqqql/runner/response`.
-
-```ts
-export declare function mediaType(accept?: string): GraphQLMediaType | null;
-```
 
 - `accept`: optional HTTP `Accept` value.
 - Returns the negotiated modern or legacy GraphQL JSON media type, or `null` when neither is acceptable. Absent input defaults to modern JSON. UTF-8 charset parameters participate in matching.
 
-[Source](src/response.ts)
-
 ### `negotiateMediaType<T extends string>(accept: string | undefined, offers: readonly MediaOffer<T>[]): T | null`
-
-Import: `@gqqql/runner/response`.
-
-```ts
-export declare function negotiateMediaType<T extends string>(accept: string | undefined, offers: readonly MediaOffer<T>[]): T | null;
-```
 
 - `accept`: header value or `undefined`.
 - `offers`: server-ordered candidate media types with optional parameters and explicit-selection flags.
 - Returns the selected offered media-type value, preserving its literal type, or `null`. Selection accounts for quality, specificity, parameters and server order. Explicit offers need a positive exact type/subtype range.
 
-[Source](src/accept.ts)
-
 ### `interface MediaOffer`
-
-Import: `@gqqql/runner/response`.
 
 ```ts
 export interface MediaOffer<T extends string> {
@@ -337,39 +264,17 @@ export interface MediaOffer<T extends string> {
 - `parameters`: offered media parameters such as `charset` or multipart `boundary`.
 - `explicit`: when true, wildcard ranges alone do not select this offer.
 
-[Source](src/accept.ts)
-
 ### `encodeEventStream(payloads: AsyncIterable<GraphQLResult | IncrementalPayload>): AsyncIterableIterator<Chunk>`
 
-Import: `@gqqql/runner/response`.
-
-```ts
-export declare function encodeEventStream(payloads: AsyncIterable<GraphQLResult | IncrementalPayload>): AsyncIterableIterator<Chunk>;
-```
-
-- `payloads`: asynchronous native results or incremental payloads.
 - Returns UTF-8 data-only SSE chunks (`data: <JSON>\n\n`) as an async iterator. It ends when the source ends; the subscription transport adds named `next`/`complete` events separately. Returning the iterator cancels the source, including a pending read.
 - The standalone helper preserves error messages; runner masking happens at its own boundary.
 
-[Source](src/encode-incremental.ts)
-
 ### `encodeMultipart(payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary?: string): AsyncIterableIterator<Chunk>`
 
-Import: `@gqqql/runner/response`.
-
-```ts
-export declare function encodeMultipart(payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, boundary?: string): AsyncIterableIterator<Chunk>;
-```
-
-- `payloads`: asynchronous native results or incremental payloads.
 - `boundary`: MIME boundary, default `'-'`; invalid values throw when iterating.
 - Returns UTF-8 multipart chunks with JSON parts and closing framing. Terminal payloads end delivery; returning the iterator cancels its source. The helper does not apply runner masking.
 
-[Source](src/encode-incremental.ts)
-
 ### `type GraphQLMediaType`
-
-Import: `@gqqql/runner/response`.
 
 ```ts
 export type GraphQLMediaType = typeof graphqlJSON | typeof legacyJSON;
@@ -377,26 +282,14 @@ export type GraphQLMediaType = typeof graphqlJSON | typeof legacyJSON;
 
 The union of `'application/graphql-response+json'` and `'application/json'`. These are the literal values of the signature-supporting constants above.
 
-[Source](src/response.ts)
-
 ### `createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>): (socket: GraphQLWebSocket, context?: Context) => WebSocketConnection`
-
-Import: `@gqqql/runner/websocket`.
-
-```ts
-export declare function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>): (socket: GraphQLWebSocket, context?: Context) => WebSocketConnection;
-```
 
 - `options`: schema, execution bindings and connection/admission configuration.
 - Returns an attach function taking the host socket and optional connection context.
 - The attach function returns `receive`/`closed` methods. The host negotiates the protocol, performs access/origin checks and forwards decoded text frames. The adapter handles initialization, ping/pong, operation IDs, results and cancellation.
 - Promise-returning `send` delays further result pulling until settlement; the adapter closes on protocol/send failures and cancels live operations on disconnect.
 
-[Source](src/websocket.ts)
-
 ### `graphqlTransportWs`
-
-Import: `@gqqql/runner/websocket`.
 
 ```ts
 export declare const graphqlTransportWs = "graphql-transport-ws";
@@ -404,11 +297,7 @@ export declare const graphqlTransportWs = "graphql-transport-ws";
 
 The exact subprotocol identifier for host WebSocket negotiation: `'graphql-transport-ws'`.
 
-[Source](src/websocket.ts)
-
 ### `interface GraphQLWebSocket`
-
-Import: `@gqqql/runner/websocket`.
 
 ```ts
 export interface GraphQLWebSocket {
@@ -422,11 +311,7 @@ export interface GraphQLWebSocket {
 - `send(text)`: write encoded JSON text; a returned promise represents transport backpressure.
 - `close(code, reason)`: host socket close operation. The adapter supplies protocol/error codes and short reasons.
 
-[Source](src/websocket.ts)
-
 ### `interface WebSocketOptions`
-
-Import: `@gqqql/runner/websocket`.
 
 ```ts
 export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>, 'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
@@ -448,11 +333,7 @@ Connection context is supplied to the returned attach function. The host owns
 WebSocket frame/connection quotas; this options type has no HTTP context factory
 or result formatter.
 
-[Source](src/websocket.ts)
-
 ### `interface WebSocketConnection`
-
-Import: `@gqqql/runner/websocket`.
 
 ```ts
 export interface WebSocketConnection {
@@ -463,5 +344,3 @@ export interface WebSocketConnection {
 
 - `receive(message)`: consume a decoded text frame; returns a promise for message handling. Operation delivery can continue after it resolves.
 - `closed()`: notify disconnect; cancels live operations and initialization timers. Repeated calls are harmless.
-
-[Source](src/websocket.ts)

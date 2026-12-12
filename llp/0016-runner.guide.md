@@ -43,7 +43,7 @@
   serialise. There is no per-field hook (LLP 0005).
 - Subscriptions use graphql-sse's distinct connections mode, one SSE response
   per operation with `next` and `complete` events. The core yields event streams. Evidence:
-  [transport references](../docs/support/rfcs.md#graphql-over-http-and-related).
+  [transport references](references.md#graphql-over-http-and-related).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter. See the WebSocket adapter below.
 
@@ -215,7 +215,7 @@ status, framing and cleanup. Correctness decides those guards.
 
 ## Verification and completion
 
-- The [HTTP checklist](../docs/support/http-spec-sections.md#endpoint-conformance-checklist)
+- The [HTTP checklist](references.md#endpoint-conformance-checklist)
   maps the draft's MUST and SHOULD requirements to end-to-end tests or
   records the applicable boundary or gap.
 - [WebSocket contract tests](../packages/runner/test/websocket.test.ts)

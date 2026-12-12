@@ -13,7 +13,7 @@ gqqql writes no TLA+ of its own for it: it answers the kit, and any gqqql
 spec that touches the area extends or refines graphql-tla's modules (for
 example `GraphQLResponse.tla`, `TypeSystem.tla`) and reuses its fixtures
 rather than restating them.  Commands are in [the verification entry](../verification/README.md);
-[oracle references](../docs/support/requirements.md#oracle-references) record source provenance.
+[oracle references](references.md#oracle-references) record source provenance.
 
 ## Steps
 

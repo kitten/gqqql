@@ -167,10 +167,10 @@ test('the LLP gate checks directory spelling, references and explicit rejected-t
     expect(result.stderr).toContain('README.md:1: use the llp directory name');
     expect(result.stderr).toContain('README.md:2: use the llp directory name');
     expect(result.stderr).toContain('README.md:3: use the llp directory name');
-    expect(result.stderr).toContain('move "Rejected experiments" to llp/rejected/');
-    expect(result.stderr).toContain('move "Alternatives considered" to llp/rejected/');
-    expect(result.stderr).toContain('move "Superseded designs" to llp/rejected/');
-    expect(result.stderr).toContain('move "Rejected: resolver plans" to llp/rejected/');
+    expect(result.stderr).toContain('remove historical section "Rejected experiments" from active LLPs');
+    expect(result.stderr).toContain('remove historical section "Alternatives considered" from active LLPs');
+    expect(result.stderr).toContain('remove historical section "Superseded designs" from active LLPs');
+    expect(result.stderr).toContain('remove historical section "Rejected: resolver plans" from active LLPs');
     expect(result.stderr).toContain('only active LLPs belong in the numbered directory');
     expect(result.stderr).toContain('fixture.ts:1: use an LLP reference');
   } finally {

@@ -89,7 +89,7 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 ## Coding style for hot paths
 
 From graphcache and graphql.web
-([graphcache source](../docs/support/requirements.md#repository-references)):
+([graphcache source](references.md#repository-references)):
 
 - indexed `for` loops and early returns; no intermediate arrays or closures
   per item;

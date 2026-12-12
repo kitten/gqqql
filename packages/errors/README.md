@@ -20,14 +20,9 @@ console.log(formatError(error));
 
 ## API Reference
 
-All exports below are available from the package root. Entries marked internal
-are exported for workspace integration and described here to show the complete surface.
+Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 
 ### `formatError(error: ErrorRecord): ResponseError`
-
-```ts
-declare function formatError(error: ErrorRecord): ResponseError;
-```
 
 - `error`: Native diagnostic record.
 
@@ -35,45 +30,19 @@ Returns a new response error. Explicit locations take precedence over derived sy
 
 ### `hasResponseErrorCause(error: ResponseError): boolean`
 
-Internal export.
-
-```ts
-declare function hasResponseErrorCause(error: ResponseError): boolean;
-```
-
 - `error`: A response error produced by `formatError`.
 
 Internal predicate distinguishing an absent cause from a stored `undefined` cause.
 
 ### `isSafeError(error: unknown): error is ResponseError`
 
-Internal export.
-
-```ts
-declare function isSafeError(error: unknown): error is ResponseError;
-```
-
-- `error`: Unknown value to inspect.
-
 Internal predicate checking the safe-error identity registry.
 
 ### `isSyntaxError(error: unknown): error is SyntaxErrorRecord`
 
-```ts
-declare function isSyntaxError(error: unknown): error is SyntaxErrorRecord;
-```
-
-- `error`: Unknown value to inspect.
-
 Returns whether the value has syntax-error location fields and a string message.
 
 ### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue): ErrorValue`
-
-```ts
-declare function markSafeError<ErrorValue extends {
-    readonly message: string;
-}>(error: ErrorValue): ErrorValue;
-```
 
 - `error`: An object with a string `message`.
 
@@ -81,31 +50,18 @@ Returns the same object and marks its identity safe for runner error disclosure.
 
 ### `responseErrorCause(error: ResponseError): unknown`
 
-```ts
-declare function responseErrorCause(error: ResponseError): unknown;
-```
-
 - `error`: A response error produced by `formatError`.
 
 Returns its retained cause, or `undefined` when no cause is stored.
 
 ### `syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord`
 
-```ts
-declare function syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord;
-```
-
-- `source`: Original GraphQL source.
 - `offset`: Zero-based UTF-16 code-unit offset.
 - `message`: Diagnostic text.
 
 Returns a syntax-error record without computing line and column.
 
 ### `syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation`
-
-```ts
-declare function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation;
-```
 
 - `source`, `offset`: Fields destructured from a syntax-error record.
 
@@ -126,9 +82,7 @@ interface ErrorRecord {
 }
 ```
 
-- `message`: Human-readable diagnostic text.
 - `locations`: Explicit one-based source positions, when available.
-- `path`: Response path of field names and list indices, when available.
 - `coordinate`: Schema coordinate associated with the diagnostic.
 - `extensions`: Additional structured error metadata.
 - `cause`: Original thrown value, retained outside response serialization.
@@ -146,9 +100,7 @@ interface ResponseError {
 }
 ```
 
-- `message`: Human-readable diagnostic text.
 - `locations`: Explicit one-based source positions, when available.
-- `path`: Response path of field names and list indices, when available.
 - `extensions`: Additional structured error metadata.
 
 ### `interface SourceLocation`
@@ -178,5 +130,4 @@ interface SyntaxErrorRecord extends ErrorRecord {
 ```
 
 - `kind`: The literal string `syntax`, identifying a parser syntax error.
-- `source`: Original GraphQL source.
 - `offset`: Zero-based UTF-16 code-unit offset.

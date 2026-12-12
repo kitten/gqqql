@@ -20,14 +20,9 @@ SDL parsing reuses the query parser’s lexical, value, directive, and type prod
 
 ## API Reference
 
-All exports below are available from the package root. Entries marked internal
-are exported for workspace integration and described here to show the complete surface.
+Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 
 ### `parseDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition>`
-
-```ts
-declare function parseDocument(source: string): Document<ExecutableDefinition | TypeSystemDefinition>;
-```
 
 - `source`: A nonempty combined executable/type-system document.
 
@@ -35,31 +30,17 @@ Returns definitions and extensions in source order in a native `Document`.
 
 ### `parseDocumentWithFragmentArguments(source: string): Document<ExecutableDefinition | TypeSystemDefinition>`
 
-Internal export.
-
-```ts
-declare function parseDocumentWithFragmentArguments(source: string): Document<ExecutableDefinition | TypeSystemDefinition>;
-```
-
 - `source`: A combined document that may contain fragment-argument syntax.
 
 Internal counterpart of `parseDocument` with proposal fallback enabled.
 
 ### `parseSchema(source: string): SchemaDocument`
 
-```ts
-declare function parseSchema(source: string): SchemaDocument;
-```
-
 - `source`: A nonempty type-system definition document.
 
 Returns `SchemaDocument`; extensions or invalid syntax throw native syntax-error records. It does not perform schema validation.
 
 ### `parseSchemaExtension(source: string): SchemaDocument`
-
-```ts
-declare function parseSchemaExtension(source: string): SchemaDocument;
-```
 
 - `source`: A nonempty type-system extension document, which may also contain definitions.
 

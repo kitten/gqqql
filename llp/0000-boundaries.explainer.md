@@ -15,12 +15,12 @@ not GraphQL Foundation status. License: MIT only.
 
 gqqql tracks the GraphQL working draft, not only the September 2026 edition.
 The September 2026 edition stays the published-edition reference. `Spec §N.N`
-citations resolve through [the section index](../docs/support/spec-sections.md),
+citations resolve through [the section index](references.md#graphql-section-index),
 which also records how the draft differs from the edition. Changes merged into
 the draft are on by default when they are small (editorial changes,
 clarifications, validation and coercion fixes). Large additions, such as
 `@defer`/`@stream`, sit behind a flag. Proposals not yet in the draft are
-opt-in and experimental. The [RFC snapshot](../docs/support/rfcs.md) records proposal status.
+opt-in and experimental. The [RFC snapshot](references.md#implemented-proposals) records proposal status.
 Conformance criteria trace to spec sections (LLP 0004).
 
 ## Top goals
@@ -66,7 +66,7 @@ models alongside the code they cover. Reuse the installed oracle where it covers
 graphql-js is not a source of design, algorithms, tests or verdicts. It is
 read only to define the compatibility surface of the `graphql-js` shim
 package, which exists only so that libraries expecting graphql-js work with
-gqqql (LLP 0011). The [consumer import snapshot](../docs/support/compat-surface.md) records the evidence.
+gqqql (LLP 0011). The [consumer import snapshot](references.md#shim-compatibility-evidence) records the evidence.
 
 ## Internal shapes follow graphql-query-rs
 
@@ -107,4 +107,4 @@ HTTP with gqqql's packages directly. Use it for native integration.
 LLPs in `llp/` are the specification of gqqql. `packages/README.md` is the LLP
 map; `AGENTS.md` is the enforcement layer for whoever implements the plans.
 Material that does not belong in an LLP (external references, research,
-and specification readings) goes in `docs/support/` (LLP 0002).
+and specification readings) lives in the reference appendix (LLP 0002).

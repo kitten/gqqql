@@ -32,6 +32,9 @@ See [LLP 0008](../../llp/0008-validation.guide.md) for validation and
 
 ## API Reference
 
+Declarations and supporting aliases are available through the
+[source entrypoint](src/index.ts).
+
 All exports below come from `@gqqql/validation`. `ErrorRecord` is defined by
 [`@gqqql/errors`](../errors/README.md), AST types by
 [`@gqqql/ast`](../ast/README.md), and visitor hooks by
@@ -41,19 +44,11 @@ from [`@gqqql/values`](../values/README.md). Internal `AdmissionPolicy` and
 `standardGrammar` are defined in [admission.ts](src/admission.ts) and
 [index.ts](src/index.ts), respectively.
 
-### `validate`
-
-```ts
-export declare function validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[];
-```
+### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
 
 Returns validation errors in traversal/rule order. With no options it runs the standard schema-profile-aware rules. An explicit `rules` list replaces the defaults; `[]` or `maxErrors: 0` returns no errors.
 
-- `schema`: native schema metadata.
 - `document`: parsed native executable/combined document.
-- `options`: optional settings described by the declared options type.
-
-[Source](src/index.ts)
 
 ### `InputPosition`
 
@@ -72,8 +67,6 @@ Expected type/default and optional coordinate/OneOf context for a value in the d
 - `defaultValue`: default literal/source, or null when absent.
 - `coordinate`: schema coordinate associated with a diagnostic or expected input.
 - `oneOf`: whether this input position belongs to a OneOf field.
-
-[Source](src/context.ts)
 
 ### `RuleContext`
 
@@ -123,11 +116,8 @@ Per-validation schema position, definition/fragment indexes and diagnostic sink 
 - `frame`: current schema-position frame.
 - `parent`: preceding frame, when present.
 - `checkScalarLiteral`: internal custom scalar literal diagnostic hook.
-- `compareFields`: internal field-comparison accounting hook.
 - `mergeComparisonLimit`: internal field-merge budget.
 - `report`: append a diagnostic with optional coordinate.
-
-[Source](src/context.ts)
 
 ### `ValidationRule`
 
@@ -136,8 +126,6 @@ export type ValidationRule = (context: RuleContext) => Visitor;
 ```
 
 A rule factory receiving fresh validation context and returning enter/leave visitor hooks.
-
-[Source](src/context.ts)
 
 ### `singletonListVariableUsages`
 
@@ -150,11 +138,6 @@ export declare const singletonListVariableUsages: BuiltInValidationRule;
 
 Alternative variable-usage rule allowing singleton-to-list compatibility in addition to standard default-value handling. It is not installed by default.
 
-- `context`: this validation call's `RuleContext`.
-- Returns a visitor whose hooks continue traversal with `Next`.
-
-[Source](src/references.ts)
-
 ### `strictVariableUsages`
 
 ```ts
@@ -163,11 +146,6 @@ export declare const strictVariableUsages: BuiltInValidationRule;
 
 Alternative variable-usage rule that disallows the nullable-variable/default-value exception at non-null or OneOf positions. It is not installed by default.
 
-- `context`: this validation call's `RuleContext`.
-- Returns a visitor whose hooks continue traversal with `Next`.
-
-[Source](src/references.ts)
-
 ### `ValidationDocument`
 
 ```ts
@@ -175,8 +153,6 @@ export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefin
 ```
 
 Combined native document shape accepted by executable validation; type-system definitions can be reported as non-executable.
-
-[Source](src/index.ts)
 
 ### `ValidationOptions`
 
@@ -200,11 +176,8 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `scalars`: scalar hooks keyed by scalar name.
 - `literalCoercion`: internal prepared literal checker.
 - `literalError`: internal source-backed literal error enrichment hook.
-- `compareFields`: internal field-comparison accounting hook.
 - `admission`: internal runner admission policy.
 - `[standardGrammar]`: internal symbol-keyed marker for a standard-grammar document.
-
-[Source](src/index.ts)
 
 ### `specifiedRules`
 
@@ -245,5 +218,3 @@ export declare const specifiedRules: Readonly<Record<
 ```
 
 Frozen name-to-rule map. Passing `Object.values(specifiedRules)` explicitly configures those rule factories; it replaces the optimized default schedule.
-
-[Source](src/index.ts)

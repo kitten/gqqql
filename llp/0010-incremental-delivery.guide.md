@@ -17,9 +17,9 @@ The `executeIncrementally` entry point runs against the resulting schema.
 The runner encodes the wire formats clients consume. Incremental delivery stays opt-in under LLP 0000.
 The ordinary schema omits the built-in incremental directives. Use the
 RFC reading below for the enabled profile. Evidence:
-[incremental delivery notes](../docs/support/rfcs.md#incremental-delivery),
-[RFC snapshot](../docs/support/rfcs.md),
-[GraphQL over HTTP index](../docs/support/http-spec-sections.md). LLPs cite that
+[incremental delivery notes](references.md#incremental-delivery),
+[RFC snapshot](references.md#implemented-proposals),
+[GraphQL over HTTP index](references.md#http-section-index). LLPs cite that
 draft as `HTTP §N.N`.
 
 ## Scope
@@ -38,7 +38,7 @@ draft as `HTTP §N.N`.
   urql's `fetchSource.ts` parses. The GraphQL over HTTP draft does not define
   either streaming format and warns that undescribed formats may conflict with
   future versions (HTTP §6.3); they follow the separate RFC documents listed in
-  the [RFC snapshot](../docs/support/rfcs.md#graphql-over-http-and-related).
+  the [RFC snapshot](references.md#graphql-over-http-and-related).
 - Pass the initial execution result to `httpStatus` for the stream's HTTP
   status. The runner passes it after confirming the initial payload has
   data (LLP 0016).
@@ -70,7 +70,7 @@ and subscription selections disallow both directives. Nested subscription
 directives must be disableable, including via `if: false` or a variable. The
 validation draft's explanatory text and formal condition disagree on the
 `false` case. gqqql follows the explanatory text. See the
-[draft reading](../docs/support/rfcs.md#incremental-delivery).
+[draft reading](references.md#incremental-delivery).
 
 The executor runs each deferred group or stream item through the ordinary
 breadth scheduler in a separate stage. Each consumer read admits one stage.

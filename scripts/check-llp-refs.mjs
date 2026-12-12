@@ -64,7 +64,7 @@ function loadLlpDocs(errors) {
       if (!match) continue;
       const base = slugify(match[2]);
       if (!base) continue;
-      if (ARCHIVE_HEADING_RE.test(base)) errors.push(`llp/${name}: move "${match[2]}" to llp/rejected/`);
+      if (ARCHIVE_HEADING_RE.test(base)) errors.push(`llp/${name}: remove historical section "${match[2]}" from active LLPs`);
       const count = seen.get(base) ?? 0;
       seen.set(base, count + 1);
       anchors.add(count === 0 ? base : `${base}-${count}`);
@@ -122,9 +122,9 @@ function main() {
         errors.push(`${rel}:${index + 1}: use the llp directory name`);
       }
     }
-    if (rel.startsWith('llp/')) continue;
+    if (/^llp\/\d{4}-[^/]+\.md$/.test(rel)) continue;
     if (extname(path) === '.md') {
-      if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source, rel.startsWith('docs/support/'))) {
+      if (!MARKDOWN_METADATA.has(rel)) for (const line of markdownIssues(source, rel === 'llp/references.md')) {
         errors.push(`${rel}:${line}: record rules, justifications and exceptions in an LLP or TLA+ model`);
       }
       continue;

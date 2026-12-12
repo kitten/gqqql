@@ -21,6 +21,4 @@ The LLP corpus is the specification:
 - [0017: Feature profiles](../llp/0017-feature-profiles.guide.md)
 - [0018: Runner security defaults](../llp/0018-runner-security.guide.md)
 
-Supporting material: [docs/support](../docs/support/README.md).
-
-Historical proposals: [rejected LLPs](../llp/rejected/README.md).
+Source readings and citation indexes: [references](../llp/references.md).

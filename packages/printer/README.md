@@ -22,14 +22,9 @@ The printer renders native numeric-kind records with deterministic indentation. 
 
 ## API Reference
 
-All exports below are available from the package root. Entries marked internal
-are exported for workspace integration and described here to show the complete surface.
+Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 
 ### `print(node: Node): string`
-
-```ts
-declare function print(node: Node): string;
-```
 
 - `node`: Any native AST node.
 

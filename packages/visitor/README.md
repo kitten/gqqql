@@ -3,8 +3,7 @@
 Traverse and transform native GraphQL AST nodes. Use visitors for inspection with independent traversal control, and folders for immutable structural edits.
 
 ```sh
-pnpm add @gqqql/visitor @gqqql/query-parser @gqqql/ast
-```
+pnpm add @gqqql/visitor @gqqql/query-parser @gqqql/as```
 
 ```ts
 import { Kind } from '@gqqql/ast';
@@ -27,8 +26,13 @@ Traversal follows AST child properties and array indices in order. `compose` sha
 
 ## API Reference
 
-All exports below are available from the package root. Entries marked internal
-are exported for workspace integration and described here to show the complete surface.
+Signature-only supporting aliases:
+
+```ts
+t
+```
+
+Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 
 ### `Break`
 
@@ -38,7 +42,6 @@ End the current visitor’s walk without visiting further nodes.
 declare const Break: 2;
 ```
 
-
 ### `Next`
 
 Continue to this node’s children and leave hook.
@@ -47,7 +50,6 @@ Continue to this node’s children and leave hook.
 declare const Next: 0;
 ```
 
-
 ### `Skip`
 
 Skip this node’s children and leave hook for the current visitor.
@@ -55,7 +57,6 @@ Skip this node’s children and leave hook for the current visitor.
 ```ts
 declare const Skip: 1;
 ```
-
 
 ### `VisitFlow`
 
@@ -76,10 +77,6 @@ type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
 
 ### `compose(...visitors: Visitor[]): Visitor`
 
-```ts
-declare function compose(...visitors: Visitor[]): Visitor;
-```
-
 - `visitors`: Visitors in callback order.
 
 Returns a visitor recognized by `visit`. Nested compositions flatten, and each input visitor retains independent Skip/Break control.
@@ -88,35 +85,19 @@ Returns a visitor recognized by `visit`. Nested compositions flatten, and each i
 
 ```ts
 type NodeByKind = { [K in Kind]: Extract<Node, { kind: K }> };
-declare function fold<K extends Kind>(root: Node & {
-    readonly kind: K;
-}, folder: Folder): NodeByKind[K];
 ```
 
-- `root`: Native root node.
 - `folder`: Optional postorder callback for each numeric node kind.
 
 Returns the postorder-transformed root, retaining unchanged nodes and lists by identity. Replacement kinds match the input kind in the type signature.
 
 ### `visit(root: Node, visitor: Visitor): void`
 
-```ts
-declare function visit(root: Node, visitor: Visitor): void;
-```
-
-- `root`: Native root node.
 - `visitor`: Ordinary or composed traversal callbacks.
 
 Walks depth-first with enter/leave hooks and path information. `Skip` suppresses that visitor’s children and leave hook; `Break` ends only that visitor in a composition. Copy `info.path` if retaining it after a callback.
 
 ### `visitAll(node: Node, visitor: { enter(node: Node): void; leave(node: Node): void; }): void`
-
-```ts
-declare function visitAll(node: Node, visitor: {
-    enter(node: Node): void;
-    leave(node: Node): void;
-}): void;
-```
 
 - `node`: Native root node.
 - `visitor`: Required `enter` and `leave` callbacks; their return values do not control traversal.
@@ -133,7 +114,6 @@ type Folder = {
     [K in Kind]?: (node: NodeByKind[K]) => NodeByKind[K] | undefined;
 };
 ```
-
 
 ### `interface VisitInfo`
 
@@ -159,7 +139,6 @@ interface Visitor {
     leave?(node: Node, info: VisitInfo): VisitFlow;
 }
 ```
-
 
 - `enter(node, info)`: Invoked before children.
 - `leave(node, info)`: Invoked after children unless skipped or broken.

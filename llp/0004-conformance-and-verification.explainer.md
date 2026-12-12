@@ -11,7 +11,7 @@
    published-edition reference (LLP 0000).
 2. graphql-tla, the shared conformance oracle: its hand-written TLA+
    references for Spec §2–§7, its conformance kit and its scenario models
-   ([oracle references](../docs/support/requirements.md#oracle-references)).
+   ([oracle references](references.md#oracle-references)).
 3. gqqql's own TLA+ specs for what graphql-tla does not cover.
 
 graphql-js is not a source of truth, tests or expected results (LLP 0000).
@@ -197,6 +197,6 @@ the inventory only for a deliberate change of the published edition.
 
 Keep findings about graphql-tla local to this repository. Record the
 spec reading and any known disagreement in the governing LLP, with
-supporting evidence in `docs/support/`. Do not prepare or send reports,
+supporting evidence in `llp/references.md`. Do not prepare or send reports,
 issues, pull requests or other findings upstream to graphql-tla. Do not
 change gqqql to match a verdict the spec does not support.
