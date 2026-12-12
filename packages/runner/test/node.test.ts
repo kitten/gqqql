@@ -1,7 +1,7 @@
+import { buildTestSchema } from './schema-helper';
 import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
-import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
 import { createNodeHandler } from '../src/node';
@@ -66,7 +66,7 @@ test('preserves the mounted URL and Node header semantics', async () => {
 
 test('accepts absolute request targets and rejects credentials before a native POST', async () => {
   const hello = vi.fn(() => 'Hello');
-  const schema = schemaFromSDL(parseSchema('type Query { hello: String! }'));
+  const schema = buildTestSchema('type Query { hello: String! }');
   const base = await listen(createNodeHandler(createRunner({ schema, plainResolvers: { 'Query.hello': hello } })));
   const body = JSON.stringify({ query: '{ hello }' });
   async function post(path: string) {
@@ -210,12 +210,12 @@ test('suppresses and cancels HEAD bodies and handles a handler rejection', async
   expect((await fetch(base)).status).toBe(500);
 });
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { greeting: String! item: Item numbers: [Int!]! }
   type Item { label: String! broken: String! }
   type Mutation { greet: String! }
   type Subscription { greeting: String! }
-`));
+`);
 const root = { greeting: 'Olá 🚀', item: { label: 'Bean' }, numbers: [1, 2, 3], greet: 'Updated' };
 const json = 'application/graphql-response+json';
 const sse = 'text/event-stream';

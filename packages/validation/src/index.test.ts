@@ -179,31 +179,25 @@ it('checks transitive variable usages separately for each operation', () => {
   ]);
 });
 
-it('reports unused definitions in order when there are no variable usages', () => {
-  const document = parse('query A($first: Int, $second: Int) { ...Shared } ' +
-    'query B($third: Int) { ...Shared } fragment Shared on Query { item { id } } ' +
-    'fragment Unused on Query { item { id } }');
-  const expected = [
-    { message: 'Fragment Unused is not used by an operation.' },
-    { message: 'Variable $first is not used by this operation.' },
-    { message: 'Variable $second is not used by this operation.' },
-    { message: 'Variable $third is not used by this operation.' },
-  ];
+it.each([
+  ['reports unused definitions in order when there are no variable usages',
+    'query A($first: Int, $second: Int) { ...Shared } query B($third: Int) { ...Shared } ' +
+    'fragment Shared on Query { item { id } } fragment Unused on Query { item { id } }', [
+      { message: 'Fragment Unused is not used by an operation.' },
+      { message: 'Variable $first is not used by this operation.' },
+      { message: 'Variable $second is not used by this operation.' },
+      { message: 'Variable $third is not used by this operation.' },
+    ], 2],
+  ['reports fragment variable uses even when an operation defines no variables',
+    'query A { ...Shared } query B($v: String) { ...Shared } fragment Shared on Query { value(arg: $v) }', [
+      { message: 'Variable $v is not defined by this operation.' },
+      { message: 'Variable $v is not compatible with its input position.', coordinate: 'Query.value(arg:)' },
+    ], 1],
+] as const)('%s', (_name, source, expected, maxErrors) => {
+  const document = parse(source);
   expect(validate(schema, document)).toEqual(expected);
   expect(validate(schema, document, { rules: Object.values(specifiedRules) })).toEqual(expected);
-  expect(validate(schema, document, { maxErrors: 2 })).toEqual(expected.slice(0, 2));
-});
-
-it('reports fragment variable uses even when an operation defines no variables', () => {
-  const document = parse('query A { ...Shared } query B($v: String) { ...Shared } ' +
-    'fragment Shared on Query { value(arg: $v) }');
-  const expected = [
-    { message: 'Variable $v is not defined by this operation.' },
-    { message: 'Variable $v is not compatible with its input position.', coordinate: 'Query.value(arg:)' },
-  ];
-  expect(validate(schema, document)).toEqual(expected);
-  expect(validate(schema, document, { rules: Object.values(specifiedRules) })).toEqual(expected);
-  expect(validate(schema, document, { maxErrors: 1 })).toEqual(expected.slice(0, 1));
+  expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
 });
 
 it('reports operation variable uses before uses in its shared fragment', () => {

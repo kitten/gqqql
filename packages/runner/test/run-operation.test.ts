@@ -1,9 +1,9 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#decoded-operations
 import { responseErrorCause } from '@gqqql/errors';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { createRunner, markSafeError, type RunnerOptions } from '../src';
@@ -11,11 +11,11 @@ import { createNodeHandler } from '../src/node';
 
 type Formatter<Context> = NonNullable<RunnerOptions<Context>['formatResult']>;
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { echo(text: String!): String!, failure: String }
   type Mutation { change: Int }
   type Subscription { changes: Int }
-`));
+`);
 
 test('labels decoded outcomes and passes the original resolver error to formatting', async () => {
   const failure = new Error('private error');
@@ -144,7 +144,7 @@ test('propagates a host abort signal and lets formatter failures reject', async 
 });
 
 test('returns one completed result for an incremental query on an enabled schema', async () => {
-  const schema = withIncrementalDirectives(schemaFromSDL(parseSchema('type Query { values: [Int!]! }')));
+  const schema = withIncrementalDirectives(buildTestSchema('type Query { values: [Int!]! }'));
   const { runOperation: run } = createRunner({ schema, root: { values: [1, 2] } });
   expect(await run({ query: '{ values @stream(initialCount: 1) }' }, { context: undefined })).toMatchObject({
     phase: 'execution', result: { data: { values: [1, 2] } },
@@ -238,11 +238,11 @@ test('enforces trusted-document admission and policy for decoded requests', asyn
 });
 
 test('formats subscription events and later incremental errors', async () => {
-  const schema = withIncrementalDirectives(schemaFromSDL(parseSchema(`
+  const schema = withIncrementalDirectives(buildTestSchema(`
     type Query { greeting: String!, detail: Detail }
     type Detail { value: String }
     type Subscription { changes: String }
-  `)));
+  `));
   const run = createRunner({
     schema,
     root: { greeting: 'hi', detail: {} },
@@ -273,9 +273,9 @@ test('formats subscription events and later incremental errors', async () => {
 });
 
 test('closes incremental work when formatting replaces the initial result with a request error', async () => {
-  const schema = withIncrementalDirectives(schemaFromSDL(parseSchema(`
+  const schema = withIncrementalDirectives(buildTestSchema(`
     type Query { values: [Int!]! }
-  `)));
+  `));
   const close = vi.fn();
   const values = {
     *[Symbol.iterator]() {

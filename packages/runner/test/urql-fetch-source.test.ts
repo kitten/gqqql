@@ -1,6 +1,6 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#verification-and-completion
-import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { createRequest, makeOperation } from '@urql/core';
 import { makeFetchBody, makeFetchOptions, makeFetchSource } from '@urql/core/internal';
 import { expect, test, vi } from 'vitest';
@@ -11,11 +11,11 @@ const url = 'https://example.test/graphql';
 const json = 'application/graphql-response+json';
 const sse = 'text/event-stream';
 const multipart = 'multipart/mixed';
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { viewer: Person! }
   type Person { name: String!, bio: String! }
   type Subscription { greeting: String! }
-`));
+`);
 const root = { viewer: { name: 'Zoë', bio: 'First\nline' } };
 const deferredQuery = '{ viewer { name ... @defer(label: "Bio") { bio } } }';
 const subscription = 'subscription { greeting }';
@@ -186,7 +186,7 @@ test('cancelling a Fetch subscription forwards return during a blocked source re
 });
 
 test('JSON delivery inlines an async list without losing elements', async () => {
-  const streamSchema = schemaFromSDL(parseSchema('type Query { numbers: [Int!]! }'));
+  const streamSchema = buildTestSchema('type Query { numbers: [Int!]! }');
   const run = createRunner({
     schema: withIncrementalDirectives(streamSchema),
     resolvers: { 'Query.numbers': async function* () { yield 1; yield 2; } },
@@ -197,7 +197,7 @@ test('JSON delivery inlines an async list without losing elements', async () => 
 });
 
 test('incremental status is selected from the initial result', async () => {
-  const partialSchema = schemaFromSDL(parseSchema('type Query { before: String, after: String }'));
+  const partialSchema = buildTestSchema('type Query { before: String, after: String }');
   for (const failing of ['before', 'after']) {
     const run = createRunner({
       schema: withIncrementalDirectives(partialSchema), root: { before: 'first', after: 'next' },
@@ -210,7 +210,7 @@ test('incremental status is selected from the initial result', async () => {
 });
 
 test('an unserialisable initial incremental result fails before committing streaming headers', async () => {
-  const scalarSchema = schemaFromSDL(parseSchema('scalar Custom type Query { initial: Custom, later: String }'));
+  const scalarSchema = buildTestSchema('scalar Custom type Query { initial: Custom, later: String }');
   const later = vi.fn(() => 'next');
   const run = createRunner({
     schema: withIncrementalDirectives(scalarSchema), root: { initial: 1n },
@@ -224,7 +224,7 @@ test('an unserialisable initial incremental result fails before committing strea
 });
 
 test('urql reconstructs a streamed list from multipart item patches and completion', async () => {
-  const streamSchema = schemaFromSDL(parseSchema('type Query { numbers: [Int!]! }'));
+  const streamSchema = buildTestSchema('type Query { numbers: [Int!]! }');
   const run = createRunner({
     schema: withIncrementalDirectives(streamSchema),
     resolvers: { 'Query.numbers': async function* () { yield 1; yield 2; yield 3; } },

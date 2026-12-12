@@ -1,18 +1,17 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#verification-and-completion
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
 import { createNodeHandler } from '../src/node';
 
 const modern = 'application/graphql-response+json';
 const legacy = 'application/json';
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { echo(text: String!): String! failure: String required: String! }
   type Mutation { change: Int! }
-`));
+`);
 const change = vi.fn(() => 1);
 const echo = vi.fn((_root, args) => args.text);
 const run = createRunner({

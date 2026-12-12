@@ -1,17 +1,16 @@
+import { buildTestSchema } from './schema-helper';
 import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   scalar Token
   input Box { item: Token, list: [Token!] }
   type Query { single(value: Token): String, boxed(value: Box): String, list(value: [Token!]): String }
-`));
+`);
 
 const invalid = [
   ['inline', '{\r\n  single(value: "bad")\r\n}', { line: 2, column: 17 }],

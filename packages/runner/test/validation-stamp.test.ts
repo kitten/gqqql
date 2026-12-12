@@ -1,8 +1,7 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#decisions
 import type { Document } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
@@ -12,7 +11,7 @@ vi.mock('@gqqql/validation', async importOriginal => {
   return { ...original, validate: vi.fn(original.validate) };
 });
 
-const schema = schemaFromSDL(parseSchema('type Query { hello: String }'));
+const schema = buildTestSchema('type Query { hello: String }');
 const query = '{ hello }';
 const input = { query };
 const host = { context: undefined };
@@ -31,7 +30,7 @@ test('a successful standard stamp is reused only for the exact schema', async ()
   expect(Object.isFrozen(document)).toBe(true);
   expect(Object.isFrozen(document.definitions[0])).toBe(true);
 
-  const replacement = schemaFromSDL(parseSchema('type Query { other: String }'));
+  const replacement = buildTestSchema('type Query { other: String }');
   const changed = createRunner({ schema: replacement, parseCache });
   expect((await changed.runOperation(input, host)).phase).toBe('validation');
   expect(vi.mocked(validate).mock.lastCall?.[0]).toBe(replacement);

@@ -1,14 +1,14 @@
+import { buildTestSchema } from './schema-helper';
 import { parse } from '@gqqql/query-parser';
-import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import { createRunner, type FetchHandler } from '../src';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { greeting: String echo(text: String!): String }
   type Mutation { write: String }
   type Subscription { greeting: String }
-`));
+`);
 const endpoint = 'https://example.test/graphql';
 
 function post(body: object, accept = 'application/graphql-response+json') {
@@ -93,7 +93,7 @@ test('registration verifies the SHA-256 of exact UTF-8 source text before servin
 test('registration rejects invalid documents and revalidates against a replacement schema', async () => {
   const sources = new Map([['read', '{ greeting }']]);
   const run = createRunner({ schema, root: { greeting: 'Hello' }, trustedDocuments: sources });
-  const replacement = schemaFromSDL(parseSchema('type Query { other: String }'));
+  const replacement = buildTestSchema('type Query { other: String }');
   expect(() => createRunner({ schema: replacement, trustedDocuments: sources })).toThrow(/Invalid trusted document/);
   expect(() => createRunner({ schema, trustedDocuments: new Map([['malformed', '{']]) })).toThrow();
   expect(await result(run, { documentId: 'read' })).toEqual([200, { data: { greeting: 'Hello' } }]);

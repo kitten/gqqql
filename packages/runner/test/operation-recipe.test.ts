@@ -1,9 +1,9 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Field } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../src/security';
-import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
 import { createParseFIFO, standardValidationHit, validateStandard } from '../src/document';
@@ -22,7 +22,7 @@ vi.mock('@gqqql/execution', async load => {
 });
 
 const sdl = 'type Query { row: Row echo(value: Int): Int } type Row { id: Int label: String }';
-const schema = schemaFromSDL(parseSchema(sdl));
+const schema = buildTestSchema(sdl);
 const host = { context: undefined };
 
 afterEach(() => vi.restoreAllMocks());
@@ -58,7 +58,7 @@ test('holds validation proof separately from executor plan reuse', () => {
   const source = 'query A { row { id } } query B { echo(value: 2) }';
   validateStandard(schema, read(source), policy, true);
   const document = read(source);
-  const other = schemaFromSDL(parseSchema(sdl));
+  const other = buildTestSchema(sdl);
   expect(validateStandard(schema, document, policy, true)).not.toBe(standardValidationHit);
   expect(validateStandard(schema, document, policy, true)).toBe(standardValidationHit);
   expect(validateStandard(other, document, policy, true)).not.toBe(standardValidationHit);
@@ -82,12 +82,12 @@ test('recoerces arguments and evaluates variable-driven selection and merging on
 });
 
 test('resolves abstract values again and isolates resolver-visible merge and scope data', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { item: Item }
     interface Item { id: Int }
     type First implements Item { id: Int label: String }
     type Second implements Item { id: Int other: String }
-  `));
+  `);
   const query = '{ item { id ...Fields } item { id } } fragment Fields on Item { ... on First { label } ... on Second { other } }';
   const views = new Set<object>();
   const scopes = new Set<object>();

@@ -1,17 +1,17 @@
+import { buildTestSchema } from '../test/schema-helper';
 import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseDocument, parseSchema } from '@gqqql/schema-parser';
+import { parseDocument } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
 import { collectFields, collectIncrementalFields } from './plan';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { items: [Item], item: Item }
   type Mutation { first: Item, second: Boolean! }
   type Subscription { item: Item }
   type Item { id: ID!, required: Boolean!, label(prefix: String = "!"): String, waiting: String, nested: Item }
-`));
+`);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -114,8 +114,8 @@ it('keeps the public plan and lazily exposed scope view on their original shapes
 });
 
 it('shares field metadata only for the same schema and concrete field', () => {
-  const first = schemaFromSDL(parseSchema('type Query { value: String }'));
-  const second = schemaFromSDL(parseSchema('type Query { value: Int! }'));
+  const first = buildTestSchema('type Query { value: String }');
+  const second = buildTestSchema('type Query { value: Int! }');
   for (const [current, expectedType, nullable, value] of [
     [first, 'String', true, 'first'],
     [second, 'Int', false, 42],
@@ -137,11 +137,11 @@ it('shares field metadata only for the same schema and concrete field', () => {
 });
 
 it('keeps live root bindings and resumes a prepared leaf column without rereading it', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { touch: Int!, card: Card!, rows(limit: Int!): [Row!]! }
     type Card { value: Int! }
     type Row { value: Int!, title: String! }
-  `));
+  `);
   const document = parse('query Read($n: Int!) { touch card { value } roster: rows(limit: $n) { value title } }');
   const trace: string[] = [];
   function title(this: unknown, _args: unknown, _context: unknown, info: ResolverField) {
@@ -204,7 +204,7 @@ it('keeps strict subscription root collection separate from ordinary schedules',
 });
 
 it('reports the response and input paths for a mixed argument on plan reuse', () => {
-  const argumentSchema = schemaFromSDL(parseSchema('type Query { value(items: [Int!]): Int }'));
+  const argumentSchema = buildTestSchema('type Query { value(items: [Int!]): Int }');
   const document = parse('query($n: Int) { alias: value(items: [$n, false]) }');
   const resolver = vi.fn(() => 1);
   const request = { schema: argumentSchema, document, resolvers: { 'Query.value': resolver } };
@@ -221,7 +221,7 @@ it('reports the response and input paths for a mixed argument on plan reuse', ()
 });
 
 it('keeps wide root schedules ordered and reads argument variables and resolvers on each request', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { value(n: Int!): Int }'));
+  const schema = buildTestSchema('type Query { value(n: Int!): Int }');
   const names = ['__proto__', ...Array.from({ length: 15 }, (_, index) => 'row' + index)];
   const document = parse('query($n: Int!) { ' + names.map(name => name + ': value(n: $n)').join(' ') + ' }');
   for (const n of [1, 2, 3]) {
@@ -274,12 +274,12 @@ it('reevaluates a nested variable selection after the root field schedule warms'
 });
 
 it('keeps concrete argument defaults separate for a shared selection node', () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { items: [Item!]! }
     interface Item { value(n: Int = 0): Int }
     type First implements Item { value(n: Int = 1): Int }
     type Second implements Item { value(n: Int = 2): Int }
-  `));
+  `);
   const document = parse('{ items { value } }');
   const resolve = (_parent: unknown, args: Readonly<Record<string, unknown>>) => args.n;
   const request = { schema, document, resolvers: { 'First.value': resolve, 'Second.value': resolve } };
@@ -291,7 +291,7 @@ it('keeps concrete argument defaults separate for a shared selection node', () =
 });
 
 it('completes a metadata-free leaf root once across sync, async and failure outcomes', async () => {
-  const rootSchema = schemaFromSDL(parseSchema('type Query { value: Int! }'));
+  const rootSchema = buildTestSchema('type Query { value: Int! }');
   const document = parse('{ __proto__: value }');
   const parent = { id: 'root' };
   const context = { user: 'viewer' };
@@ -318,7 +318,7 @@ it('completes a metadata-free leaf root once across sync, async and failure outc
 });
 
 it('reads the live plain resolver registry on a prepared root entry', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { value: Int! }'));
+  const schema = buildTestSchema('type Query { value: Int! }');
   const document = parse('{ value }');
   const resolver = vi.fn((_root: unknown, _args: Readonly<Record<string, unknown>>, context: number) => context);
   const load = vi.fn<() => PlainFieldResolver<number>>(() => resolver);
@@ -335,7 +335,7 @@ it('reads the live plain resolver registry on a prepared root entry', async () =
 });
 
 it('checks the current definitions and validation mode before using a cached single-operation plan', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { value: Int }'));
+  const schema = buildTestSchema('type Query { value: Int }');
   const document = { ...parseDocument('query First { value }') };
   const request = { schema, document, root: { value: 1 } };
   expect(execute({ ...request, operationName: 'First' })).toEqual({ data: { value: 1 } });
@@ -356,7 +356,7 @@ it('checks the current definitions and validation mode before using a cached sin
 });
 
 it('keeps variable and scalar coercion on the prepared entry boundary', () => {
-  const schema = schemaFromSDL(parseSchema('scalar Value type Query { value: Value! }'));
+  const schema = buildTestSchema('scalar Value type Query { value: Value! }');
   const document = parse('{ value }');
   const plainResolvers = { 'Query.value': vi.fn(() => 1) };
   const custom = (value: string) => new Map([['Value', { coerceResult: () => value }]]);
@@ -371,11 +371,11 @@ it('keeps variable and scalar coercion on the prepared entry boundary', () => {
 });
 
 it('hands a captured plain thenable to breadth and suppresses later scalar hooks', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     scalar Token
     type Query { rows: [Row!] }
     type Row { a: Token!, b: Token! }
-  `));
+  `);
   const trace: string[] = [];
   const result = execute({
     schema, document: parse('{ rows { a b } }'), root: { rows: [0, 1, 2, 3] },
@@ -415,7 +415,7 @@ it('hands a captured plain thenable to breadth and suppresses later scalar hooks
 });
 
 it('honors cancellation and selected resolver precedence for a plain scalar root', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { value: Int other: Int }'));
+  const schema = buildTestSchema('type Query { value: Int other: Int }');
   const controller = new AbortController();
   const waiting = deferred<number>();
   const plain = vi.fn(() => waiting.promise);
@@ -447,7 +447,7 @@ it('honors cancellation and selected resolver precedence for a plain scalar root
 });
 
 it('keeps nullable values, indexed errors and live siblings in a resumed plain column', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { rows: [Row] } type Row { value: Int other: Int }'));
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { value: Int other: Int }');
   const waiting = deferred<number[]>();
   const value = vi.fn((parent: unknown) => {
     if (parent === 1) return null;
@@ -580,11 +580,11 @@ it('keeps root resolver metadata usable after publishing a default subtree', () 
 });
 
 it('completes a solitary object returned by a default method with one invocation', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { row: Row! }
     type Row { child: Child! }
     type Child { value: Int! }
-  `));
+  `);
   const document = parse('{ row { child { alias: value } } }');
   const data = { child: { value: 7 } };
   const row = vi.fn(() => data);
@@ -601,11 +601,11 @@ it('completes a solitary object returned by a default method with one invocation
 });
 
 it('merges repeated response keys in a short child selection', () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { parent: Parent! }
     type Parent { branch: Branch! }
     type Branch { first: Int!, second: Int! }
-  `));
+  `);
   const views: ResolverField[] = [];
   const branch = vi.fn((_parent: unknown, _args: unknown, _context: unknown, field: ResolverField) => {
     views.push(field);
@@ -623,11 +623,11 @@ it('merges repeated response keys in a short child selection', () => {
 });
 
 it.each([4, 5, 8, 9])('keeps response order and merges selections at width %i', width => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { row: Row! }
     type Row { value: Int!, child: Child! }
     type Child { first: Int!, second: Int! }
-  `));
+  `);
   const aliases = ['__proto__', ...Array.from({ length: width - 2 }, (_, index) => 'value' + index)];
   const fields = aliases.map(key => key + ': value').join(' ');
   const merged = 'branch: child { first second }';
@@ -653,11 +653,11 @@ it.each([4, 5, 8, 9])('keeps response order and merges selections at width %i', 
 });
 
 it('publishes the shallower failure when a solitary object projection bails', () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { row: Row! }
     type Row { child: Child!, side: Int! }
     type Child { value: Int! }
-  `));
+  `);
   const result = execute({
     schema, document: parse('{ row { child { value } side } }'),
     root: { row: { child: { value: 'invalid child' }, side: 'invalid sibling' } },
@@ -666,11 +666,11 @@ it('publishes the shallower failure when a solitary object projection bails', ()
 });
 
 it('preserves root response order and reads a pending list field once per execution', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { viewer: User! roster: [User!]! broken: [Entry!] }
     type User { name: String! }
     type Entry { id: ID! }
-  `));
+  `);
   const document = parse('{ person: viewer { name } roster { name } broken { key: id } }');
   const id = vi.fn(() => Promise.resolve(null));
   const readId = vi.fn(() => id);
@@ -693,11 +693,11 @@ it('preserves root response order and reads a pending list field once per execut
 });
 
 it('keeps deeply selected resolver coordinates on breadth', () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { rows: [Row!]! }
     type Row { child: Child! }
     type Child { value: Int! }
-  `));
+  `);
   const resolve = vi.fn(() => 7);
   const resolvers = { 'Child.value': resolve };
   const result = execute({
@@ -710,16 +710,16 @@ it('keeps deeply selected resolver coordinates on breadth', () => {
 });
 
 it('keeps nested scalar failures in breadth order and suppresses dead rows', () => {
-  const nullable = schemaFromSDL(parseSchema(`
+  const nullable = buildTestSchema(`
     type Query { rows: [Row] }
     type Row { child: Child }
     type Child { a: Int b: Int }
-  `));
-  const required = schemaFromSDL(parseSchema(`
+  `);
+  const required = buildTestSchema(`
     type Query { rows: [Row!] }
     type Row { child: Child! }
     type Child { a: Int! b: Int! }
-  `));
+  `);
   const document = parse('{ rows { child { a b } } }');
   const rows = [{ child: { a: 1, b: 'bad' } }, { child: { a: 'bad', b: 2 } }];
   const first = { path: ['rows', 1, 'child', 'a'], extensions: { coordinate: 'Child.a' } };
@@ -736,7 +736,7 @@ it('keeps nested scalar failures in breadth order and suppresses dead rows', () 
 });
 
 it('invokes a callable default field only on the breadth path', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID! }'));
+  const schema = buildTestSchema('type Query { items: [Item] } type Item { id: ID! }');
   const calls: ResponsePath[] = [];
   const item = {
     id(_args: unknown, _context: unknown, info: ResolverField) {
@@ -751,11 +751,11 @@ it('invokes a callable default field only on the breadth path', () => {
 });
 
 it('consumes a custom iterator in a default subtree only on fallback', () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { rows: [Row] }
     type Row { items: [Item] }
     type Item { id: ID! }
-  `));
+  `);
   let iterations = 0;
   const items = [{ id: 'unused' }];
   items[Symbol.iterator] = function* (): Generator<{ id: string }, undefined, unknown> {
@@ -770,7 +770,7 @@ it('consumes a custom iterator in a default subtree only on fallback', () => {
 });
 
 it('uses current selected resolver bindings when a document is reused', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID! }'));
+  const schema = buildTestSchema('type Query { items: [Item] } type Item { id: ID! }');
   const resolve = vi.fn(() => 'from resolver');
   const resolvers: Record<string, (() => string) | undefined> = { 'Item.other': () => 'unselected' };
   const request = {
@@ -783,11 +783,11 @@ it('uses current selected resolver bindings when a document is reused', () => {
 });
 
 it('completes primitive leaf properties alongside pending values', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     scalar Token
     type Query { items: [TokenItem]! }
     type TokenItem { token: Token! }
-  `));
+  `);
   const later = deferred<string>();
   const trace: string[] = [];
   const item = (token: unknown) => ({ token });
@@ -810,10 +810,10 @@ it('completes primitive leaf properties alongside pending values', async () => {
 });
 
 it('preserves scalar property columns across coercion, methods and pending values', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { rows: [Row] }
     type Row { id: ID!, name: String, score: Int, active: Boolean }
-  `));
+  `);
   const document = parse('{ rows { id __proto__: name score active } }');
   const reads: string[] = [];
   const rows = Array.from({ length: 8 }, (_, index) => ({
@@ -867,7 +867,7 @@ it('preserves scalar property columns across coercion, methods and pending value
 it.each(['rich', 'resumed plain'] as const)(
   'preserves callback scalar failure order and null bubbling for %s resolvers',
   async mode => {
-    const schema = schemaFromSDL(parseSchema('type Query { rows: [Row] } type Row { id: ID! score: Int }'));
+    const schema = buildTestSchema('type Query { rows: [Row] } type Row { id: ID! score: Int }');
     const rows = [0, 1, 2];
     const id = vi.fn((parent: unknown) => parent === 0 ? Promise.resolve(0) : parent === 1 ? 1.5 : 2n);
     const score = vi.fn((parent: unknown) => parent === 0 ? 2147483648 : 2);
@@ -893,7 +893,7 @@ it.each(['rich', 'resumed plain'] as const)(
 );
 
 it('keeps aliased String errors and sibling nulling after projected completion bails', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { rows: [Row]! } type Row { marker: Int! name: String! score: Int }'));
+  const schema = buildTestSchema('type Query { rows: [Row]! } type Row { marker: Int! name: String! score: Int }');
   const result = execute({
     schema,
     document: parse('{ rows { marker __proto__: name score } }'),
@@ -909,7 +909,7 @@ it('keeps aliased String errors and sibling nulling after projected completion b
 });
 
 it('resumes ordinary completion for promised built-in scalar properties', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { row: Row! } type Row { id: ID! active: Boolean! }'));
+  const schema = buildTestSchema('type Query { row: Row! } type Row { id: ID! active: Boolean! }');
   const result = await execute({
     schema,
     document: parse('{ row { key: id active } }'),
@@ -919,12 +919,12 @@ it('resumes ordinary completion for promised built-in scalar properties', async 
 });
 
 it('uses finite Float, enum and custom result coercion across property columns', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { rows: [Row!]! }
     type Row { value: Float tag: Tag code: Code }
     enum Tag { ON OFF }
     scalar Code
-  `));
+  `);
   const document = parse('{ rows { number: value, tag, code } }');
   const floatValues = [1.5, Infinity, NaN, -0, -Infinity, '2.5', undefined, Promise.resolve(2.5)];
   const rows = floatValues.map((value, index) => ({ value, tag: index === 2 ? 'INVALID' : 'ON', code: index }));
@@ -960,7 +960,7 @@ it('uses finite Float, enum and custom result coercion across property columns',
 });
 
 it('stops scalar property reads when a required list item invalidates the list', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { rows: [Row!] ok: Boolean } type Row { score: Int! active: Boolean }'));
+  const schema = buildTestSchema('type Query { rows: [Row!] ok: Boolean } type Row { score: Int! active: Boolean }');
   const reads: string[] = [];
   const rows = Array.from({ length: 8 }, (_, index) => ({
     get score() {
@@ -1000,7 +1000,7 @@ it('keeps a reused selection in separate batches at different response depths', 
 });
 
 it('keeps ordered own response keys on null-prototype records', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { items: [Item!]! } type Item { name: String! }'));
+  const schema = buildTestSchema('type Query { items: [Item!]! } type Item { name: String! }');
   const result = await execute({
     schema, document: parse('{ items { __proto__: name first: name } }'),
     root: { items: [{ name: 'value' }] },
@@ -1016,7 +1016,7 @@ it('keeps ordered own response keys on null-prototype records', async () => {
 });
 
 it('ignores inherited setters and read-only properties when writing response aliases', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { items: [Item!]! } type Item { name: String! }'));
+  const schema = buildTestSchema('type Query { items: [Item!]! } type Item { name: String! }');
   const document = parse('{ items { __proto__: name constructor: name responseSetter: name responseReadOnly: name } }');
   const root = { items: [{ name: 'value' }] };
   const setter = vi.fn();
@@ -1081,7 +1081,7 @@ it('merges a repeated alias before reading a default list field', () => {
 });
 
 it('drains lazy root values before the next ready depth', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { child: Child, label: String } type Child { name: String }'));
+  const schema = buildTestSchema('type Query { child: Child, label: String } type Child { name: String }');
   const calls: string[] = [];
   const load = (keys: readonly string[]) => { calls.push('load'); return keys; };
   const result = execute({
@@ -1112,7 +1112,7 @@ it('completes a wide property column through a failure and a thenable', async ()
 });
 
 it('uses the value supplied by a proxied default field', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { items: [Item] } type Item { id: ID }'));
+  const schema = buildTestSchema('type Query { items: [Item] } type Item { id: ID }');
   const item = new Proxy({ id: 'stored' }, {
     get: (target, key, receiver) => key === 'id' ? 'observed' : Reflect.get(target, key, receiver),
   });
@@ -1122,7 +1122,7 @@ it('uses the value supplied by a proxied default field', () => {
 });
 
 it('uses a proxied array’s custom iterator without reading its length', () => {
-  const schema = schemaFromSDL(parseSchema('type Query { items: [Item!] } type Item { id: ID! }'));
+  const schema = buildTestSchema('type Query { items: [Item!] } type Item { id: ID! }');
   const items: ({ id: string } | null)[] = [{ id: 'ignored' }];
   const trace: string[] = [];
   items[Symbol.iterator] = function* (): Generator<{ id: string } | null, undefined> {
@@ -1156,7 +1156,7 @@ it('uses a proxied array’s custom iterator without reading its length', () => 
 });
 
 it('completes leaf arrays with thenables, sparse slots and indexed errors', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { values: [Int] }'));
+  const schema = buildTestSchema('type Query { values: [Int] }');
   const then = vi.fn((resolve: (value: number) => void) => resolve(2));
   const values = [1, { then }, , 'invalid', lazy(() => [4], 'key')];
   const result = await execute({ schema, document: parse('{ values }'), root: { values } });
@@ -1194,12 +1194,12 @@ it('keeps concrete array slots and iterator order across synchronous and pending
 });
 
 it('dispatches sibling scopes and their concrete types in insertion order', () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { items: [Entry] }
     interface Entry { label: String }
     type First implements Entry { label: String }
     type Second implements Entry { label: String }
-  `));
+  `);
   const items = [
     { __typename: 'First', label: 'one' },
     { __typename: 'Second', label: 'two' },
@@ -1382,7 +1382,7 @@ it('dispatches ready descendants and cancels individual positions in a large pen
 });
 
 it('suppresses default property reads when a pending parent is cancelled', async () => {
-  const schema = schemaFromSDL(parseSchema('type Query { tag: Int rows: [Row!]! } type Row { value: Int! }'));
+  const schema = buildTestSchema('type Query { tag: Int rows: [Row!]! } type Row { value: Int! }');
   const controller = new AbortController();
   const parent = deferred<object[]>();
   const read = vi.fn(() => 1);
@@ -1607,12 +1607,12 @@ it('keeps per-object field views bound while sibling resolvers overlap', async (
 });
 
 it('settles implicit and hooked abstract names independently and validates possible types', async () => {
-  const schema = schemaFromSDL(parseSchema(`
+  const schema = buildTestSchema(`
     type Query { rows: [Row] }
     interface Row { id: Int }
     type Item implements Row { id: Int }
     type Unrelated { id: Int }
-  `));
+  `);
   const document = parse('{ rows { id } }');
   for (const hooked of [false, true]) {
     const late = deferred<string>();

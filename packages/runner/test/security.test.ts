@@ -1,3 +1,4 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0018#admission-pipeline
 import { responseErrorCause } from '@gqqql/errors';
 import { parse } from '@gqqql/query-parser';
@@ -11,13 +12,13 @@ import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../src';
 import { createNodeHandler } from '../src/node';
 import { createWebSocketRunner, graphqlTransportWs } from '../src/websocket';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   directive @tag repeatable on FIELD
   type Query { one: Int two: Int three: Int page(n: Int): [Item] bulk(ids: [ID]): Int child: Item list: [Item] }
   type Item { value: Int child: Item list: [Item] deepList: [[Int]] }
   type Mutation { one: Int two: Int three: Int }
   type Subscription { one: Int }
-`));
+`);
 const host = { context: undefined };
 const endpoint = 'http://localhost/graphql';
 const bodyHeaders = { 'Content-Type': 'application/json' };
@@ -757,7 +758,7 @@ test('reports late promise fulfillment as a partial timeout before the timer can
 
 test('classifies variable coercion crossing the deadline as input on decoded and HTTP', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const dataSchema = schemaFromSDL(parseSchema('scalar Key type Query { lookup(id: Key!): Int }'));
+  const dataSchema = buildTestSchema('scalar Key type Query { lookup(id: Key!): Int }');
   const resolve = vi.fn(() => 1);
   const coerceInput = vi.fn((value: unknown) => { vi.advanceTimersByTime(10); return value; });
   const run = createRunner({
@@ -775,7 +776,7 @@ test('classifies variable coercion crossing the deadline as input on decoded and
 
 test('classifies shared argument binding at the deadline as input', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const dataSchema = schemaFromSDL(parseSchema('type Query { lookup(id: Int! = 9): Int }'));
+  const dataSchema = buildTestSchema('type Query { lookup(id: Int! = 9): Int }');
   const resolve = vi.fn(() => 1);
   const run = createRunner({
     schema: dataSchema, security: { deadlines: { queryMs: 10 } },
@@ -923,7 +924,7 @@ test('canceling a timed incremental reply still aborts its active resolver', asy
 
 test('retains siblings outside the nearest nullable boundary on timeout', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const strictSchema = schemaFromSDL(parseSchema('type Query { keep: Int child: Child } type Child { required: Int! optional: Int }'));
+  const strictSchema = buildTestSchema('type Query { keep: Int child: Child } type Child { required: Int! optional: Int }');
   const run = createRunner({
     schema: strictSchema, root: { keep: 1, child: {} }, security: { deadlines: { queryMs: 10 } },
     plainResolvers: {

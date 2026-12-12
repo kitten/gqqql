@@ -1,17 +1,17 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#websocket-adapter
 import { once, on } from 'node:events';
 import { createServer } from 'node:http';
-import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { createWebSocketRunner, graphqlTransportWs, type WebSocketOptions } from '../src/websocket';
 
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   type Query { greeting: String! values: [Int!]! }
   type Mutation { closeBook: Int! }
   type Subscription { number: Int! }
-`));
+`);
 
 async function withSocket(options: Partial<WebSocketOptions>, run: (client: WebSocket) => Promise<void>,
   protocol: string = graphqlTransportWs) {

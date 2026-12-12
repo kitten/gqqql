@@ -1,17 +1,17 @@
+import { buildTestSchema } from '../test/schema-helper';
 import { parse } from '@gqqql/query-parser';
 import type { IncrementalPayload, SubsequentIncrementalPayload } from './response';
-import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
 import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from './index';
 
-const ordinarySchema = schemaFromSDL(parseSchema(`
+const ordinarySchema = buildTestSchema(`
   type Query { viewer: Person, loose: [Int], strict: [Int!], health: String }
   type Person { name: String, bio: String, years: Int, required: Int!, friends: [Person!] }
   type Mutation { update: Person, audit: String }
   type Subscription { changes: Person }
-`));
+`);
 
 const schema = withIncrementalDirectives(ordinarySchema);
 
@@ -27,10 +27,10 @@ async function payloads(result: IncrementalExecutionResult): Promise<Incremental
 }
 
 it('reuses field arguments for detached stream items', async () => {
-  const schema = withIncrementalDirectives(schemaFromSDL(parseSchema(`
+  const schema = withIncrementalDirectives(buildTestSchema(`
     scalar Filter
     type Query { items(filter: Filter!): [Int!]! }
-  `)));
+  `));
   const coerceLiteral = vi.fn((_value, variables) => variables.id);
   const resolve = vi.fn((_source, args) => [args.filter, 2, 3]);
   const result = await executeIncrementally({

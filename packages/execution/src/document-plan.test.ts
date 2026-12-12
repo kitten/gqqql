@@ -1,15 +1,14 @@
+import { buildTestSchema } from '../test/schema-helper';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Document, type Operation } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
 import * as validation from '@gqqql/validation';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { execute, fieldFailure, lazy, operationDeadline, type BatchResolver, type ExecutionRequest } from './index';
 import { findOperationRecipe } from './operation-recipe';
 
-const schema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }'));
+const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
 const query = 'query Read($show: Boolean!) { row { one ... @include(if: $show) { one two } row { one } } }';
 
 test('admits a frozen parser-owned direct document on its second execution', async () => {
@@ -41,7 +40,7 @@ test('reuses structural work while binding current resolvers and variables only 
 
 test('keeps the admitted direct recipe while alternating operations and schemas', async () => {
   const document = parse('query A { row { x: one } } query B { row { x: two } }');
-  const other = schemaFromSDL(parseSchema('type Query { row: Row } type Row { one: String two: String }'));
+  const other = buildTestSchema('type Query { row: Row } type Row { one: String two: String }');
   const a = { schema, document, operationName: 'A', root: { row: { one: 7, two: 8 } } };
   for (let call = 0; call < 2; call++) expect(await execute(a)).toEqual({ data: { row: { x: 7 } } });
   const recipe = findOperationRecipe(document, schema, 'A');
@@ -116,7 +115,7 @@ test('runs configured validation even when the same operation already has a plan
 });
 
 test('binds the current variables to scalar arguments without changing defaults or errors', async () => {
-  const localSchema = schemaFromSDL(parseSchema('type Query { echo(n: Int! = 7, flag: Boolean, key: ID): String }'));
+  const localSchema = buildTestSchema('type Query { echo(n: Int! = 7, flag: Boolean, key: ID): String }');
   const source = 'query Bind($n: Int, $flag: Boolean, $key: ID) { echo(n: $n, flag: $flag, key: $key) }';
   const document = parse(source);
   const echo = vi.fn((_parent, args) => {
@@ -160,7 +159,7 @@ test('never retains previous rich, plain or batch bindings for fixed scopes', as
 });
 
 test('keeps sibling dispatch ahead of descendant work when a reused plan encounters a promise', async () => {
-  const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { a: Row b: Row n: Int }'));
+  const localSchema = buildTestSchema('type Query { row: Row } type Row { a: Row b: Row n: Int }');
   const document = parse('{ row { a { n } b { n } } }');
   const calls: string[] = [];
   let resolveLater!: (value: { n: number }) => void;
@@ -189,7 +188,7 @@ test('keeps sibling dispatch ahead of descendant work when a reused plan encount
 });
 
 test('does not dispatch a queued child invalidated by a later non-null sibling', async () => {
-  const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { child: Row gate: Int! n: Int }'));
+  const localSchema = buildTestSchema('type Query { row: Row } type Row { child: Row gate: Int! n: Int }');
   const document = parse('{ row { child { n } gate } }');
   const n = vi.fn(() => 3);
   let invalid = false;
@@ -209,11 +208,11 @@ test('does not dispatch a queued child invalidated by a later non-null sibling',
 });
 
 test('keeps abstract resolution ahead of queued descendant work under a reused plan', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { row: Row }
     interface Member { key: Int }
     type Row implements Member { child: Row member: Member key: Int }
-  `));
+  `);
   const document = parse('{ row { child { key } member { key } } }');
   const calls: string[] = [];
   const request = {
@@ -237,7 +236,7 @@ test('keeps abstract resolution ahead of queued descendant work under a reused p
 test('keeps completed fields when a deadline expires inside a prepared group', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
-    const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { first: Int second: Int }'));
+    const localSchema = buildTestSchema('type Query { row: Row } type Row { first: Int second: Int }');
     const document = parse('{ row { first second } }');
     let expire = false;
     const request = {
@@ -261,11 +260,11 @@ test('keeps completed fields when a deadline expires inside a prepared group', a
 
 
 test('drains lazy values before the prepared child groups and preserves group order', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { row: Row }
     type Row { left: Item right: Item later: Item }
     type Item { key: Int }
-  `));
+  `);
   const document = parse('{ row { left { key } right { key } later { key } } }');
   const calls: string[] = [];
   const request = {
@@ -293,11 +292,11 @@ test('drains lazy values before the prepared child groups and preserves group or
 });
 
 test('keeps a ready multi-parent group intact when a competing group needs the queue', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { row: Row }
     type Row { left: [Item!]! right: [Item!]! }
     type Item { key: Int }
-  `));
+  `);
   const document = parse('{ row { left { key } right { key } } }');
   const groups: number[][] = [];
   const request = {
@@ -322,11 +321,11 @@ test('keeps a ready multi-parent group intact when a competing group needs the q
 });
 
 test('selects the cursor for one fixed concrete root group even beside scalar fields', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     interface Member { key: Int }
     type Item implements Member { key: Int }
     type Query { label: String left: Item right: Item abstract: Member }
-  `));
+  `);
   const root = { label: 'ready', left: { key: 1 }, right: { key: 2 }, abstract: { __typename: 'Item', key: 3 } };
   for (const [source, cursor] of [
     ['{ label left { key } }', true],
@@ -342,10 +341,10 @@ test('selects the cursor for one fixed concrete root group even beside scalar fi
 });
 
 test('completes prepared built-in properties without changing order, paths or fallback', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { row: Row }
     type Row { id: ID! label: String count: Int valid: Boolean }
-  `));
+  `);
   const document = parse('{ row { __proto__: id label count valid } }');
   const validRow = { id: BigInt(18), label: 'ready', count: 6, valid: true };
   const request = { schema: localSchema, document, root: { row: validRow } };
@@ -372,10 +371,10 @@ test('completes prepared built-in properties without changing order, paths or fa
 });
 
 test('reads each live resolver registry entry at its breadth dispatch turn on a reused plan', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { row: Row }
     type Row { id: Int! child: Row gate: Int! }
-  `));
+  `);
   const document = parse('{ row { id child { id } gate } }');
   const calls: string[] = [];
   const resolvers = {
@@ -411,7 +410,7 @@ test('reads each live resolver registry entry at its breadth dispatch turn on a 
 });
 
 test('selects a late batch resolver before reading the rich registry in a singleton group', async () => {
-  const localSchema = schemaFromSDL(parseSchema('type Query { row: Row } type Row { set: Int! value: Int! last: Int! }'));
+  const localSchema = buildTestSchema('type Query { row: Row } type Row { set: Int! value: Int! last: Int! }');
   const document = parse('{ row { set value last } }');
   const calls: string[] = [];
   let install = false;
@@ -455,12 +454,12 @@ test('selects a late batch resolver before reading the rich registry in a single
 });
 
 test('keeps response slots in selection order across synchronous and suspended completion', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { row: Row }
     type Row { first: String pending: String queued: String member: Member last: String }
     interface Member { name: String }
     type Concrete implements Member { name: String }
-  `));
+  `);
   const document = parse('{ row { first pending queued member { name } last } }');
   const root = { row: {
     first: 'first',
@@ -487,11 +486,11 @@ test('keeps response slots in selection order across synchronous and suspended c
 
 test('preserves breadth wave and insertion order across shallow arrays, map promotion, and deep overflow', async () => {
   const fields = Array.from({ length: 10 }, (_, i) => `g${i}: Node`).join(' ');
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { ${fields} deep: Deep }
     type Node { id: Int! }
     type Deep { id: Int! next: Deep }
-  `));
+  `);
   const wideQuery = '{ ' + Array.from({ length: 10 }, (_, i) => `g${i} { id }`).join(' ') + ' }';
   const order: string[] = [];
   const rootWide = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`g${i}`, { id: i }]));
@@ -533,7 +532,7 @@ test('preserves breadth wave and insertion order across shallow arrays, map prom
 });
 
 test('handles canonical scalars, null objects, failures, lazy, pending, and abort on prepared steps', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     enum Tag { A B }
     type Query { node: Node }
     type Node {
@@ -546,7 +545,7 @@ test('handles canonical scalars, null objects, failures, lazy, pending, and abor
       child: Node
       reqChild: Node!
     }
-  `));
+  `);
   const document = parse('{ node { id name score active ratio tag child { id } reqChild { id } } }');
   const resolvers = {
     'Node.id': (p: unknown) => (p as { id: unknown }).id,
@@ -622,14 +621,14 @@ test('handles canonical scalars, null objects, failures, lazy, pending, and abor
 });
 
 test('keeps concrete groups of a shared child scope together within a breadth wave', async () => {
-  const localSchema = schemaFromSDL(parseSchema(`
+  const localSchema = buildTestSchema(`
     type Query { left: Parent right: Parent }
     type Parent { child: Child extra: Extra }
     interface Child { id: Int }
     type First implements Child { id: Int }
     type Second implements Child { id: Int }
     type Extra { id: Int }
-  `));
+  `);
   const document = parse('{ left { ...Fields extra { id } } right { ...Fields } } fragment Fields on Parent { child { id } }');
   const root = {
     left: { child: { __typename: 'First', id: 1 }, extra: { id: 3 } },

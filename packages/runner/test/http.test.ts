@@ -1,13 +1,13 @@
+import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#verification-and-completion
-import { schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import { createRunner } from '../src';
 
 const endpoint = 'https://example.test/graphql';
 const modern = 'application/graphql-response+json';
 const legacy = 'application/json';
-const schema = schemaFromSDL(parseSchema(`
+const schema = buildTestSchema(`
   scalar Tag
   type Query {
     greeting: String!
@@ -18,7 +18,7 @@ const schema = schemaFromSDL(parseSchema(`
   }
   type Mutation { change: String! }
   type Subscription { greeting: String! }
-`));
+`);
 
 function post(body: unknown, accept?: string) {
   const headers = new Headers({ 'Content-Type': legacy });
