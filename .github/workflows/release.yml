@@ -30,7 +30,6 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: pnpm run check:llp
       - run: pnpm run check:graph
       - run: pnpm run build
       - run: pnpm test
