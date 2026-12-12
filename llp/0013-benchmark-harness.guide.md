@@ -87,3 +87,27 @@ CPU/heap profiles and charts outside the checkout. Node's built-in CPU/heap
 profilers can wrap the direct driver without a separate profiling framework.
 Profile the emitted projector chunk rather than Vitest's source transform
 when investigating projection or recipe module layout (LLP 0009).
+
+## Security policy comparisons
+
+Compare baseline and policy builds using the same schema, inputs, Node runtime,
+launch path, heap settings, warmup and timing windows. Measure decoded operations
+first, then adapter and WebSocket end-to-end paths; verify rejection shapes on
+both decoded and wire boundaries. [LLP 0018](0018-runner-security.guide.md#benchmark-and-release-checks)
+owns the security corpus, budget probes and reuse transitions.
+
+Use mirrored paired windows and report ops/s, CPU, allocation per request,
+retained heap after GC and rejection latency including p99. Report arm medians,
+paired 95% throughput intervals and paired reciprocal-rate latency differences;
+apply the release gate per row under the existing measurement boundaries.
+Compare policy arms within each block, with one group explicitly disabled per
+control, including validator allocation/optimization for static admission.
+Attribute costs with independent CPU/allocation profiles. Keep fresh text and
+random pools separate. Match fixed-framing/chunked Node uploads: an infinite-body
+Fetch control selects the platform reader and changes both reader and ceiling.
+Fixed-framing Node POST and infinite-body controls use different framing proofs
+even when they share a collector.
+
+Isolate two clock reads, one deadline addition and one comparison when pricing
+clock overhead, preserving the same monotonic millisecond domain as async expiry.
+Do not remove samples merely because synchronous work never yields to timers.

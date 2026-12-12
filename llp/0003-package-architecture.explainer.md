@@ -53,8 +53,11 @@ lowest first: `ast`; `errors`; `query-parser`, `printer`, `visitor`;
 `schema-parser`; `schema`; `values`; `validation`; `execution`; `runner`,
 `graphql-js`; `runtime`.
 
-[The graph check](../scripts/check-graph.mjs) enforces layer order across
-manifest dependency sections and declared workspace imports in source.
+[The graph check](../scripts/check-graph.mjs) enforces library layer order
+across manifest dependency sections and declared workspace imports in library
+`src` trees. It does not scan bench or verification imports. The workspace-wide
+GraphQL dependency restriction allows only the shim and bench to depend on
+`graphql`.
 Use the executor's `validate` option or a prevalidated document (Spec §6.1.1).
 Incremental execution validates by default.
 
@@ -67,31 +70,18 @@ serves correctness.
 
 ### Against envelop
 
-envelop inspired the package structure only: a contract package with no
-dependency on graphql (`@envelop/types`), a small core, and many
-single-purpose packages ([Envelop source](references.md#repository-references)).
-Envelop is not a runtime concern for gqqql. Outside package structure it
-matters only for shim compatibility, because yoga runs on it.
-
-- `@gqqql/ast` plays the contract role: types and kind tags only, so every other
-  package and third-party tool can depend on it without pulling in a parser.
-- Parse, validate and execute are separate packages, each a plain function.
-- There is no engine package, no hooks and no orchestration. Caches (parse,
-  validation, plans) live in gqqql's runner (LLP 0016) or in the host, above
-  the pure functions.
-- The shim is one more package, not a mode of the core. Envelop's `useEngine`
-  and its plugins see graphql-js shapes, so yoga uses the shim (LLP 0011).
+Envelop inspired small single-purpose packages and the dependency-free
+contract role of `@gqqql/ast` ([source](references.md#repository-references)).
+Its runtime belongs only to shim consumers such as Yoga (LLP 0011).
 
 #### Envelop units mapped to gqqql packages
 
-The [source index](references.md#repository-references)
-records Envelop provenance. Parse, validate, execute and subscribe map to plain
-phase functions; each phase owns its signature types. Context belongs to
-the runner/host and is opaque to execution. Immutable schema metadata belongs
-to `schema`; resolver wrapping remains in the shim. Error policy, response
-formatting, phase instrumentation and trusted IDs belong to the runner/host.
-There is no public testing package or orchestration layer. Parser reuse uses
-the runner FIFO and validation stamps; plans obey LLP 0009 lifetimes.
+Parse, validate, execute and subscribe are plain phase functions with their
+own signature types. Context is host-owned and opaque to execution; immutable
+schema metadata belongs to `schema`, resolver wrapping to the shim. The runner
+owns caches, trusted IDs, error/response policy and phase instrumentation.
+There is no public testing package, hook orchestration or engine layer.
+Parser/validation reuse follows LLP 0016; plans follow LLP 0009.
 
 ### Against graphql-query-rs
 
@@ -103,8 +93,8 @@ graphql-query-rs has modules `ast` (lexer, parser, printer), `schema`
 - `ast` splits into `ast`, `query-parser` and `printer`, because TS packages
   are the unit of reuse and many consumers need AST types or printing without
   parsing.
-- `schema/sdl` becomes `schema-parser`: the brief names it, and the crate
-  already keeps SDL parsing separate from the query parser.
+- `schema/sdl` becomes `schema-parser`, preserving the crate's separation
+  of SDL parsing from the query parser.
 - `schema` keeps the model, the schema reference (schema pointer) and the
   builders together, as the crate does; gqqql adds schema validation (§3) and
   introspection (§4), which a full implementation needs.

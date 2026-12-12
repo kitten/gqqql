@@ -47,11 +47,8 @@ do not apply to the shim (LLP 0018).
 
 ## Shapes at the boundary (decided)
 
-Everything below the shim uses gqqql's graphql-query-rs-derived shapes
-(LLP 0000, LLP 0003). The shim exposes graphql-js shapes only where its
-consumers need them, as lazy look-alike views over gqqql data. Where a
-consumer does not look, there is no view.
-Adapt at the shim boundary and preserve the core's performance decisions.
+The native shape boundary is owned by LLP 0003. Adapt only where shim
+consumers need views over native data, preserving the core performance contract.
 Use one-time wrappers with stable identity. Library source does not construct
 proxies.
 Use a private slot or symbol for metadata owned by a wrapper. Keep the

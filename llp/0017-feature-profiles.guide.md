@@ -78,8 +78,7 @@ runtime selects their entry by the input variant.
 
 ## Fragment argument semantics
 
-Use graphql-spec #1081 at `a2ae06090dcbd2aafca725b01e36a96af9c8b56f` and
-graphql-tla main at `638d3f9cd6455aaa3a9981ea465a3b062fb95302`.
+Use the [fragment-arguments proposal and oracle pins](references.md#fragment-arguments).
 Follow this proposal reading rather than GraphQL.js 17.1 where they differ.
 A spread evaluates inputs in the caller scope. The callee sees its own
 declared fragment variables and operation variables, with local

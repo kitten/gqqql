@@ -51,9 +51,9 @@ Check the HTTP request target before parsing parameters. Count bytes in the
 path and query, including percent escapes. Count the original target as
 received by Node and the serialized target visible to the Fetch Request.
 Raw wire enforcement before Fetch URL normalization stays with the host.
-Reject above 8,192 bytes with HTTP 414. Reject a declared length above
-1,048,576 bytes with HTTP 413 before reading the body. For bodies with
-unproved framing, count actual bytes as chunks arrive and return HTTP 413
+Use the [public contract](#public-contract) ceilings: reject an oversized
+target with HTTP 414 and declared body with HTTP 413 before reading it.
+For bodies with unproved framing, count actual bytes as chunks arrive and return HTTP 413
 on the first chunk that crosses the ceiling. Cancel the Fetch reader or
 discard unread Node data while preserving the reply. Check the ceiling
 before decoding JSON.
@@ -95,10 +95,10 @@ targets at entry to reject credentials.
 Check exact decoded source length during parsing. A private FIFO hit
 already proves the source passed. Check length before probing a
 host-supplied cache.
-The ceiling is 262,144 UTF-16 code units. Count at most 5,000 significant
-tokens as the shared cursor advances to its next lookahead. Ignore
-whitespace, comments, BOM, commas and end of input. A complete string or
-block string is one token. Bound syntactic nesting at 128 simultaneously
+Use the [public contract](#public-contract) source, token and nesting ceilings.
+Count significant tokens as the shared cursor advances to its next lookahead.
+Ignore whitespace, comments, BOM, commas and end of input. A complete string or
+block string is one token. Bound syntactic nesting by simultaneously
 active grammar constructs. Charge a recognized opening delimiter
 before descent, and release its nesting slot when consuming the closer.
 Include selection sets, argument and variable lists, value lists and
@@ -138,18 +138,18 @@ Count directives and selections that require exact checks during the
 standard validation walk, using its resolved fields and schema
 coordinates. Count
 directives across the source document, including definitions and unused
-fragments. Limit the document to 50 occurrences and any attachment site
-to eight. Keep an authored count for each definition and record named
-spread edges as the walker visits them. Keep standard diagnostics for cycles, missing targets and independent
-validation errors within the cap. Skip document-wide merging when the
+fragments. Apply the document and attachment-site ceilings in the public contract.
+Keep an authored count for each definition and record named spread edges as the
+walker visits them. Keep standard diagnostics for cycles, missing targets and
+independent validation errors within the cap. Skip document-wide merging when the
 spread graph contains a cycle or missing target.
 
 For each operation, sum expanded selection occurrences across its
 reachable fragment graph. Charge fields, inline fragments and spreads,
 with repeated spreads charged at each use, including occurrences guarded
 by directives. Use a bottom-up saturated sum on the DAG, with an overflow
-sentinel, and stop above 100,000. Keep counters and traversal scratch
-request-local. Never materialize the expanded tree. Finish the graph
+sentinel, and stop above the expansion ceiling. Keep counters and traversal
+scratch request-local. Never materialize the expanded tree. Finish the graph
 checks before field merging. Apply the same ceiling to any unselected
 fragment definition that validation processes independently.
 See Spec §5.5.2.2 and LLP 0008.
@@ -164,9 +164,9 @@ Each coordinate check is independent, so it uses its own maximum even
 when the maxima come from different operations. Do not replay expansion
 when the occurrence ceiling is disabled.
 Count every expanded alias before merging, even if its response key
-duplicates another or a directive skips it. Allow 30 aliases per operation.
+duplicates another or a directive skips it; apply the per-operation ceiling.
 Count distinct root response keys after root fragments, before runtime
-directives. Allow 50 for queries and 10 for mutations. Keep the spec rule
+directives, with separate query and mutation ceilings. Keep the spec rule
 for subscriptions. Union bounded sets of distinct fragment root keys
 bottom-up without expanding the graph. When the authored root fits the ceiling, start collecting only
 on reaching a root inline fragment and seed the preceding field keys.
@@ -174,7 +174,7 @@ Use schema output types to measure height along each selection
 path. Count fields for depth, list wrappers for list depth and subsequent
 occurrences of the same schema field coordinate for self-reference. Count
 the first field as depth one. Non-null wrappers, fragment boundaries and
-aliases do not increase those counts. Default ceilings are 12, 4 and 1.
+aliases do not increase those counts; defaults are in the public contract.
 Compile list widths, introspection entry points and coordinate overrides
 once per runner against its schema. Resolve the field and its policy in
 one field-name lookup in the current parent type's compiled scope. Use
@@ -187,17 +187,17 @@ validation frames for their path fields when the frames are created.
 Allocate error storage when validation first reports an issue.
 
 For permitted `__schema` and `__type` subtrees on open endpoints, apply
-depth 15, list depth 3 and self-reference 2 in that subtree. Allow nine
-self-references at `__Type.ofType`. Count depth from the introspection
-root field. Keep general document budgets in force. `deny` rejects
+the public contract's introspection depth, list depth and self-reference
+ceilings, including its `__Type.ofType` override. Count depth from the
+introspection root field. Keep general document budgets in force. `deny` rejects
 `__schema` and `__type` even at manifest admission. Always allow
 `__typename` under ordinary validity and resource limits. Use schema
 field identity so aliases cannot bypass the rule.
 
 Charge each actual field-merge comparison before it runs, including
 comparisons skipped later by type overlap or cache checks in the comparison
-path. Share the 100,000 comparison budget across the entire validation of
-a client document. Keep one 20-error budget across native policy, standard
+path. Share the comparison budget across the entire validation of
+a client document. Keep one error budget across native policy, standard
 and configured validation passes. Stop at the cap. Return the limit
 diagnostic for a work-limit rejection, within the same cap. Configure
 callbacks to run after native policy and standard validation succeed and
@@ -370,130 +370,77 @@ implicit shim behavior. See LLP 0011 and
 
 ## Benchmark and release checks
 
-Compare a baseline runner and the security-policy build on the same
-schema, inputs, Node versions and harness. Report ops/s, CPU and
-allocations per request, retained heap after GC, and rejection latency
-including p99. Keep paired windows, report intervals and record cache,
-stamp and recipe eligibility for each row. Measure decoded first to
-separate service checks from wire overhead. Repeat adapter and WS
-end-to-end paths and verify the decoded and wire rejection shapes.
-
-- Measure first sight, promotion, standard stamp hit and recipe hit as
-  different transitions. Include a no-cache control and a long unique
-  valid stream larger than the FIFO. Compare policy-enabled and explicitly
-  disabled ceilings. Probe host cache and trusted-ID behavior separately.
-- Include an invalid syntax stream, invalid documents that exercise the
-  error cap, and a valid large single token with lengths below, at and
-  above the source ceiling. Test both proposal-grammar success and parser
-  limit rejection with a retry-attempt count.
-- Probe just below, at and above every budget. Include wide operations,
-  repeated fragments and merge conflicts. Measure counts and heap to
-  verify bounded DAG work and timely cutoff. Include distinct directives,
-  aliases, output list nesting and very large bodies arriving in chunks.
-- Before release, run representative production codegen-heavy manifests
-  as open source and as registered IDs. Run standard tooling introspection
-  with fragments and full type-reference nesting and record headroom.
-  Exercise bounded and denied introspection, manifest control and
-  `__typename`. Record which defaults reject real operations before
-  adopting them as release defaults.
-- Exercise successful pagination and bulk-ID inputs plus rejects before
-  resolver I/O. Measure masked errors on initial and incremental results
-  and WS subscription events. Exercise deadline and disconnect races for
-  deferred, streamed and subscription work, including late results and
-  iterator cleanup. Run the normal conformance, model and shim gates
-  alongside the runner suite. See LLP 0013.
+Use [LLP 0013's policy comparison procedure](0013-benchmark-harness.guide.md#security-policy-comparisons)
+and the normal conformance, model and packed-shim gates. Keep these
+security-specific probes:
 
 ### Release corpus
 
-Probe representative manifests with validated schemas and each operation's
-transitive fragments. Separate authored and server text when client-only
-directives differ. Exercise open admission and trusted registration under the
-same policy. Include tooling introspection with fragments, optional metadata
-and full type-reference nesting; probe its overrides separately.
+Probe representative production codegen-heavy manifests with validated schemas
+and transitive fragments, both as open source and registered IDs under the
+same policy. Separate authored/server text when client-only directives differ.
+Run tooling introspection with fragments, optional metadata and full type-reference
+nesting, bounded/denied introspection, manifest controls and `__typename`.
+Record headroom and which defaults reject real operations before adopting them.
 
 ### Corpus limit headroom
 
-Measure every static budget independently and together so one rejection cannot
-hide another. Count each list wrapper, including multiple wrappers on one field.
-Test ordinary list depth four and explicit overrides for deeper paths; test
-introspection depth and `__Type.ofType` re-entry overrides separately, including
-rejections when too small. Corpus headroom is not a universal safe minimum;
-transport and deadline ceilings also need wire/resolver measurements.
+Probe below, at and above each budget independently and together so one
+rejection cannot hide another. Include wide operations, repeated fragments,
+merge conflicts, distinct directives, aliases, nested list wrappers and large
+chunked bodies. Measure counts/heap for bounded DAG work and timely cutoff.
+Test ordinary list depth and deeper overrides, introspection depth and
+`__Type.ofType` recurrence overrides, including undersized overrides.
+Corpus headroom is not a universal safe minimum: wire and resolver bounds
+need separate measurements.
 
 ### Policy costs on hits and misses
 
-On a validation-stamp hit, reuse the parser and validation verdict.
-Skip token accounting, selection accounting and field-merge checks.
-Resolve the decoded execution schema and operation deadlines when creating
-the runner. Sample the monotonic clock at entry and at completion to catch
-synchronous overruns. An ordinary synchronous success allocates no deadline
-scope, controller or timer and does no error masking work. The transport
-still monitors connection cancellation.
-
-A source miss counts significant tokens as the shared cursor advances
-and syntax nesting as the grammar consumes delimiters. Pass the packed
-upper bounds on the fresh AST without a separate proof allocation. Skip
-allocating the admission walk when the bounds discharge all its checks.
-Apply these same bounds to source accepted by `runOperation`.
-For exact checks, reuse the compiled field information and store path
-state on the validation frame. Carry the repeat count from the nearest
-matching ancestor. Derive diagnostic coordinates when an argument position
-or diagnostic needs them (LLP 0008). Carry the parser's packed bounds
-when promoting the exact source to a frozen FIFO document, so its first
-validation can use the same conservative proof. Subsequent requests
-reuse the standard validation stamp when eligible.
-
-On the Multi-root random probe, all 49,902 validations across 50,000
-requests discharge the admission walk with parser bounds. This
-includes 3,047 FIFO promotions of the exact parsed source.
-
-A runner-owned parse in the standard grammar proves that the document
-does not require fragment arguments. With standard validation and
-ordinary execution, pass the selected operation to the executor so it
-can reuse both facts. Standalone validation and execution still check
-caller-supplied documents.
+Measure first sight, promotion, standard stamp and recipe hits separately,
+including no-cache, unique valid streams larger than the FIFO, host caches
+and trusted IDs. Reuse eligibility follows [reuse proof](#reuse-proof); stamp
+hits skip token/selection accounting and field-merge checks. Resolve decoded
+execution schemas and operation deadlines at runner construction.
+A standard owned parse also proves fragment arguments unnecessary; pass the
+selected operation through ordinary execution to reuse those facts.
+Standalone validation/execution still check caller-supplied documents.
 
 ### Parser throughput
 
-Measure token-only, nesting-only and combined ceilings against the same
-parser/source baseline in mirrored pairs with equal warmup on each supported
-Node runtime. Leave the other ceiling infinite in isolated arms. Measure the
-complete parser so optimization effects remain included.
+Include invalid syntax, error-cap documents and valid large single tokens
+below/at/above the source ceiling. Exercise proposal success and limit
+rejection with retry counts. Measure token-only, nesting-only and combined
+ceilings against the same complete parser/source baseline on each supported
+Node runtime; leave the other ceiling infinite for isolated arms.
 
 ### Admission allocations
 
-Measure the default and static-admission-off routes with allocation
-sampling in both orders. Use the same process warmup and workloads.
-Skip the admission walk allocation when parser bounds discharge its
-checks. Use one result object for the exact walk and its policy state.
-Size nested frames for their policy fields when they are created. Allocate
-fragment facts and graph traversal scratch for named fragments only.
-Allocate distinct root keys when the authored shape can exceed the
-root ceiling. Carry the field-merge limit as a number. Create the
-comparison counter only when the merge check runs. Allocate error storage
-and its validation-local cutoff on the error path.
-Use the standard validator's private empty fragment index until there
-is a named fragment to index (LLP 0008).
+Compare default and static-admission-off routes in both orders. Skip admission
+walk allocation when owned packed parser bounds discharge its checks, including
+on `runOperation` and promotion of exact source. Fresh ASTs carry packed bounds
+without a separate proof allocation. For exact walks use one result
+object for policy state and compiled field information. Carry repeat counts
+from matching ancestors and derive diagnostic coordinates on demand (LLP 0008).
+Allocate named-fragment facts/scratch only for named fragments, distinct root
+keys only when the authored shape can exceed the ceiling, and the comparison
+counter only when merging runs; carry the merge limit as a number. Error storage/cutoff belongs on the error path;
+use the validator's private empty fragment index until needed.
 
 ### Policy control measurements
 
-Compare enabled policy with one disabled group in mirrored pairs. Static
-admission controls include validator allocation and optimization. Separate
-fixed-length and chunked Node uploads. Fetch with an infinite body ceiling
-selects the platform reader, so that control changes both reader and ceiling.
-Attribute costs with independent CPU and allocation profiles.
-
-Preserve entry and completion clock samples: synchronous work may never yield
-to timers. Use the same monotonic millisecond domain for comparisons and
-asynchronous expiry. Isolate two reads, one deadline addition and one
-comparison when measuring clock overhead.
+Exercise pagination/bulk success and rejection before resolver I/O, masking
+for initial/incremental/WS subscription results, and deadline/disconnect races
+for defer, stream and subscriptions, including late results and iterator cleanup.
+Preserve the entry/completion monotonic clock samples: synchronous work may
+never yield to a timer. An ordinary synchronous success needs no deadline scope,
+controller, timer or masking copy; transport cancellation remains monitored.
 
 ### Deep 18 host policy
 
-Use the same successful workload on the baseline and with the following
-opt-in policy. The fixture traverses `Widget.child` 17 times and selects
-`Widget.id` at field depth 19. The recursive coordinate admits 16
-re-entries. The terminal selection needs a depth override too.
+Compare the same successful workload with and without this opt-in policy.
+The fixture traverses `Widget.child` 17 times and selects `Widget.id` at field
+depth 19; its recursive coordinate admits 16 re-entries and the terminal
+selection needs its own depth override.
 
 ```ts
 security: {
@@ -508,21 +455,15 @@ security: {
 
 ### Default-on benchmark results
 
-Confirm every default-policy row against a matched baseline under LLP 0013's
-contention filter. Use fresh text and random-document pools independently.
-Report arm medians, paired 95% throughput intervals and paired reciprocal-rate
-latency differences. Apply the release gate per row. Compare policy arms
-within each block; a fixed-framing Node POST and an infinite-body control
-use different framing proofs even when they share the collector.
+Apply LLP 0013's per-row comparison procedure; record cache, stamp and recipe
+eligibility. Fresh text and random pools are independent controls.
 
 ### Shim scoreboard
 
-Run LLP 0013's packed scoreboard against stock in both orders on each
-supported runtime. Match launch path, heap settings and timing windows.
-Record major collections and p99 for tree-in-list HTTP. Measure first
-validation with a copied `specifiedRules` list separately, including retained
-heap per document after collection. Use the same native AST provenance as
-the packed HTTP row.
+Run the packed scoreboard in both orders on each supported runtime. Record
+major collections and p99 for tree-in-list HTTP. Measure copied `specifiedRules`
+first-validation and retained heap separately using the packed HTTP row's
+native AST provenance.
 
 ## Public contract
 

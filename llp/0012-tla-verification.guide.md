@@ -7,37 +7,34 @@
 
 ## Intent and status
 
-The rule: write TLA+ alongside the code, in the same change, except for what
-graphql-tla already covers. Where graphql-tla already covers something,
-gqqql writes no TLA+ of its own for it: it answers the kit, and any gqqql
-spec that touches the area extends or refines graphql-tla's modules (for
-example `GraphQLResponse.tla`, `TypeSystem.tla`) and reuses its fixtures
-rather than restating them.  Commands are in [the verification entry](../verification/README.md);
-[oracle references](references.md#oracle-references) record source provenance.
+[LLP 0004](0004-conformance-and-verification.explainer.md) owns oracle reuse,
+model layout, mutants and conformance gates. This guide owns the adapter,
+report acceptance and model-runner mechanics. Commands are in
+[the verification entry](../verification/README.md); source provenance is in
+[oracle references](references.md#oracle-references).
 
 ## Steps
 
-1. The verification workspace pins `@0no-co/graphql-tla` and `tla-ts`. Scripts:
-   `kit` runs the seven strict adapter areas and the coordinate syntax
-   check. It stages reports and replaces the committed report outputs only
-   after every stage passes. `specs` checks generated artifacts, scenarios,
-   and isolated mutants across `packages/*/tla/` and runs the two installed
-   scenario modules configured under `verification/tla/`.
-   Because `--strict` makes the kit exit non-zero on any SHOULD failure and
-   the kit cannot waive single checks, `kit` decides from each report, not
-   the exit code. It passes only if the only checks with `status: "fail"`
-   are instances of `errorLocationsPresent` in the `execution` area.
-   This strict-kit waiver covers the omission of ordinary execution-error
-   locations (LLP 0000). `errorLocationsAccurate` may be untested when no
-   locations are supplied. Accuracy failures block the gate. Any other failing check, crash, adapter
-   problem or failed self-test fails the gate. Check inventory, vector totals,
-   fixture identities and the lifecycle scenario inventory come from the
-   pinned kit. Require the pinned negative control counts, conclusive checks
-   where the kit has evidence, and well-formed observations for all
-   unspecified validation readings.
+The verification workspace pins `@0no-co/graphql-tla` and `tla-ts`.
+`kit` runs the seven strict adapter areas and the coordinate syntax
+check. It stages reports and replaces the committed report outputs only
+after every stage passes. `specs` checks generated artifacts, scenarios,
+and isolated mutants across `packages/*/tla/` and runs the two installed
+scenario modules configured under `verification/tla/`.
+Because `--strict` makes the kit exit non-zero on any SHOULD failure and
+the kit cannot waive single checks, `kit` decides from each report, not
+the exit code. It passes only if the only checks with `status: "fail"`
+are instances of `errorLocationsPresent` in the `execution` area.
+This strict-kit waiver covers the omission of ordinary execution-error
+locations (LLP 0000). `errorLocationsAccurate` may be untested when no
+locations are supplied. Accuracy failures block the gate. Any other failing check, crash, adapter
+problem or failed self-test fails the gate. Check inventory, vector totals,
+fixture identities and the lifecycle scenario inventory come from the
+pinned kit. Require the pinned negative control counts, conclusive checks
+where the kit has evidence, and well-formed observations for all
+unspecified validation readings.
 
-The workspace pins the kit to
-`638d3f9cd6455aaa3a9981ea465a3b062fb95302`.
+The [repository index](references.md#repository-references) records the kit pin.
 The September 2026 verdicts remain in their original checks. The kit
 groups proposal outcomes under the informational `fragmentArguments` check.
 Require the pinned proposal vectors in parse, validate and coerce, the pinned
@@ -52,29 +49,19 @@ bridge and a `TLA_CHECKER` command for running that bridge with
 Java TLC. When selecting Java TLC in a full run, delegate other modules
 to the installed tla-ts CLI. Java TLC's parser rejects the pinned
 TypeSystem operator precedence at a site accepted by tla-ts.
-2. Adapter: NDJSON over stdio, `hello` with capabilities for claimed areas;
-   execution installs one resolver on every field that reports `call` and
-   settles on `settle`, as graphql-tla's protocol requires; escape U+2028 and
-   U+2029 in output.
-3. Maintained specs, each with mutants:
-   - [Execution models](../packages/execution/tla/README.md):
-     `Breadth.tla`, `BreadthDefault.tla`, and `BreadthConformance.tla`
-     check breadth scheduling, default-property work, and refinement of
-     the installed `GraphQLResponse.tla` contract.
-   - `execution/tla/cancel.ts`: abort and iterator `return()`.
-   - `execution/tla/subscription-overlap.ts`: overlapping events, unsubscribe.
-   - `execution/tla/Incremental.tla`, `IncrementalDefer.tla` and
-     `IncrementalStream.tla`: mixed delivery and upstream projections.
-   - [Registration](../packages/runner/tla/registration.ts): trusted hashes,
-     readiness, and document admission.
-   - [SDL build models](../packages/schema/tla/README.md): `SdlBuild.tla`
-     checks SDL projection and `SdlBuildTypeSystem.tla` compares that
-     projection with the installed `TypeSystem.tla`.
-   - `validation/tla/composition.ts`: composed traversal equals per-rule
-     results.
-4. Gate (LLP 0004): `verify:kit` and the specs of changed packages on every
-   change. Run the full model gate without a filter on a schedule or
-   on request.
+
+The adapter uses NDJSON over stdio and `hello` capabilities for claimed areas.
+Execution installs one resolver on every field that reports `call` and settles
+on `settle`, as graphql-tla's protocol requires. Escape U+2028 and U+2029 in output.
+
+### Model runner
+
+Model bounds and coverage belong to the [execution](../packages/execution/tla/README.md),
+[SDL build](../packages/schema/tla/README.md) and
+[validation composition](../packages/validation/tla/README.md) descriptions.
+[LLP 0018](0018-runner-security.guide.md#model-coverage) maps security models;
+[LLP 0015](0015-trusted-documents.guide.md) covers registration. These are
+coverage pointers, not a separate hardcoded discovery list.
 
 The spec runner discovers package models and checks committed generated
 artifacts against tla-ts output before model checking. Each mutant runs with

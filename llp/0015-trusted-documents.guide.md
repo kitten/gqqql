@@ -7,8 +7,9 @@
 
 ## Decisions (2026-11-27)
 
-Use a host-supplied identifier for allowlisted exact query text. Ordinary parsing and validation stamps follow LLP 0016. Execution builds a
-plan for each request or delivery.
+Use a host-supplied identifier for allowlisted exact query text. Parsing and
+validation reuse follows LLP 0016; request/delivery-local planning and eligible
+bounded structural-plan reuse follow LLP 0009.
 
 ## Runner admission policy
 

@@ -29,33 +29,18 @@ consumer boundary (LLP 0003, LLP 0011).
 
 ## Reuse and retention
 
-Bind a runner-owned AST's parser proof to exact source and the fixed
-policy and parser profile. Require that proof before reusing the positive
-standard-validation stamp or entering shared planning from HTTP. A host cache
-entry with no matching proof prompts a bounded reparse (LLP 0018).
+Keep request values, executable state and dynamic schedules local to one
+request or delivery. Retained state is limited to schema-owned facts, the
+runner's bounded parse FIFO/host cache and successful validation stamp
+(LLP 0016), and the bounded document-keyed structural plan (LLP 0009).
+Schema ownership is weak where the plan requires it; document-keyed plans
+expire with their keys. Shared bindings/defaults remain within that budget.
 
-Keep per-document work inside one request or delivery except for the
-runner's bounded parse FIFO, successful validation stamp, and private
-document plan. Schema-level precomputation may retain schema-owned
-facts. Keep executable request state, coerced request values and dynamic
-schedules local. A shared plan can retain data-only field argument
-bindings and pure schema defaults within its existing budget (LLP 0009).
-
-The runner can retain parsed query text in its bounded FIFO or a host-supplied
-parse cache whose owner controls eviction (LLP 0016). The FIFO removes parsing
-noise on repeated-text benchmarks. A cached AST may carry its successful
-standard-validation stamp for the exact schema and rules. Repeated stamp hits in
-the default HTTP FIFO use the same bounded document-keyed structural plan
-as eligible direct execution (LLP 0009 and LLP 0016). Hold the schema
-weakly and let the plan expire with the document key. Shim
-AST provenance serves public identity and trusted registration admits
-source (LLP 0011, LLP 0015).
-
-Keep hot projector bindings in the private ESM and CommonJS projector
-chunk enforced by the execution build (LLP 0009). Growth in planning,
-breadth execution or recipes does not add bindings to that context.
-Keep recipe construction in its own chunk to protect the resolver callback
-loop's module context as well.
+Exact-source, profile and policy proof governs reuse from HTTP and host
+caches ([LLP 0018](0018-runner-security.guide.md#reuse-proof)). Shim identity
+and trusted source admission have separate owners (LLP 0011, LLP 0015).
+Private projector and recipe chunk boundaries protect hot module contexts
+and are specified in LLP 0009.
 
 ## graphql-query-rs principles, not graphql-js shapes
 
