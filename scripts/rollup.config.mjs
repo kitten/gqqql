@@ -6,6 +6,7 @@ import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const tsconfig = '../../tsconfig.json';
+const declarationOptions = { customConditions: [], preserveSymlinks: false };
 const entries = [...new Map(Object.values(manifest.exports).map(conditions => [conditions['gqqql-source'], conditions])).values()].map(conditions => ({
   input: conditions['gqqql-source'],
   esm: conditions.import.default,
@@ -31,7 +32,7 @@ function declarations({ input, esmTypes, cjsTypes }) {
     input,
     external: externalFor(input),
     onwarn,
-    plugins: [dts({ tsconfig, respectExternal: true })],
+    plugins: [dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true })],
     output: [
       { file: esmTypes, format: 'es' },
       { file: cjsTypes, format: 'es' },
@@ -121,7 +122,7 @@ const typeBuilds = shim ? [{
   external: externalFor(),
   onwarn,
   plugins: [
-    dts({ tsconfig, respectExternal: true }),
+    dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true }),
     {
       name: 'shim-declaration-identity',
       generateBundle() {

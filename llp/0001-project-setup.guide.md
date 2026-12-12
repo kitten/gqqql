@@ -86,7 +86,11 @@ The shared `scripts/rollup.config.mjs` derives inputs from each export's
 `peerDependencies`, emits ESM and CJS with sourcemaps, bundles declarations,
 and checks CJS output, as gql.tada's does.
 Both compilation stages use the shared root `tsconfig.json`; packages need no
-identical forwarding configs.
+identical forwarding configs. Runtime compilation keeps development resolution
+for the shared source program. Declaration bundling clears development
+conditions and resolves workspace symlinks to their real paths, consuming
+ordered built dependencies with portable package names. Correctness decides
+this declaration boundary.
 
 ## Packed package boundary
 
