@@ -1,0 +1,33 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "scripts/rollup.config.mjs",
+    "scripts/build.mjs"
+  ],
+  "globalEnv": [
+    "GQQQL_TOOLCHAIN_ID"
+  ],
+  "remoteCache": {
+    "enabled": false
+  },
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "src/**",
+        "tsconfig.json",
+        "package.json"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": [
+        "NODE_ENV",
+        "NODE_OPTIONS"
+      ]
+    }
+  }
+}

@@ -98,12 +98,24 @@ The shared `scripts/rollup.config.mjs` derives inputs from each export's
 `gqqql-source` condition and externals from `dependencies` and
 `peerDependencies`, emits ESM and CJS with sourcemaps, bundles declarations,
 and checks CJS output, as gql.tada's does.
-Both compilation stages use the shared root `tsconfig.json`; packages need no
-identical forwarding configs. Runtime compilation keeps development resolution
-for the shared source program. Declaration bundling clears development
-conditions and resolves workspace symlinks to their real paths, consuming
-ordered built dependencies with portable package names. Correctness decides
-this declaration boundary.
+The shared `tsconfig.base.json` owns compiler defaults. Root and thin package
+projects enable `gqqql-source`; package projects omit `rootDir` so editors
+resolve live upstream source before a build. Build plugins clear that condition
+and set `rootDir: './src'`, consuming ordered dependency declarations. TypeScript
+diagnostics fail the build; declaration bundling resolves workspace symlinks to
+real paths and retains portable package names.
+
+Root `build` uses pinned Turbo through `scripts/build.mjs`; optional library
+package names select a dependency closure. Verification's build-first commands
+use the same entrypoint. The wrapper fingerprints the running Node toolchain,
+platform, architecture and package manager; Turbo hashes package inputs and
+upstream build tasks. Shared compiler defaults and Rollup configuration invalidate
+all builds. Each package caches only `dist/`; remote caching is disabled and
+`.turbo/` stays untracked. Keep checks, tests and fresh conformance evidence
+uncached. A failed build must not produce a successful cache entry.
+CI restores the local artifact cache by runner, exact Node version and lockfile;
+only successful main-push jobs save it. Release jobs restore without saving.
+Turbo's task hashes independently validate restored entries against build inputs.
 
 ## Packed package boundary
 

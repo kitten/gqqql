@@ -1,14 +1,14 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "strict": true,
-    "noEmit": true,
-    "isolatedModules": true,
-    "verbatimModuleSyntax": true,
-    "skipLibCheck": true,
-    "customConditions": ["gqqql-source"]
+    "customConditions": [
+      "gqqql-source"
+    ]
   },
-  "include": ["packages/*/src", "packages/*/tla", "bench", "vitest.config.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/tla",
+    "bench",
+    "vitest.config.ts"
+  ]
 }

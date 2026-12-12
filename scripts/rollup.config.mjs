@@ -5,8 +5,8 @@ import cjsCheck from 'rollup-plugin-cjs-check';
 import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
-const tsconfig = '../../tsconfig.json';
-const declarationOptions = { customConditions: [], preserveSymlinks: false };
+const tsconfig = './tsconfig.json';
+const declarationOptions = { customConditions: [], rootDir: "./src", preserveSymlinks: false };
 const entries = [...new Map(Object.values(manifest.exports).map(conditions => [conditions['gqqql-source'], conditions])).values()].map(conditions => ({
   input: conditions['gqqql-source'],
   esm: conditions.import.default,
@@ -24,6 +24,9 @@ const externalFor = input => id =>
   dependencies.some(name => id === name || id.startsWith(name + '/'));
 const onwarn = (warning, warn) => {
   if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
+  if (warning.plugin === 'typescript' && /^TS\d+$/.test(warning.pluginCode ?? '')) {
+    throw Object.assign(new Error(warning.message), warning);
+  }
   warn(warning);
 };
 
@@ -84,7 +87,7 @@ const builds = shim ? [{
   external: externalFor(),
   onwarn,
   plugins: [
-    typescript({ tsconfig, noEmit: false, declaration: false, sourceMap: true }),
+    typescript({ tsconfig, customConditions: [], rootDir: "./src", noEmit: false, declaration: false, sourceMap: true }),
     {
       name: 'shim-module-identity',
       generateBundle(_options, bundle) {
@@ -109,6 +112,8 @@ const builds = shim ? [{
     onwarn,
     plugins: [typescript({
       tsconfig,
+      customConditions: [],
+      rootDir: "./src",
       noEmit: false,
       declaration: false,
       sourceMap: true,

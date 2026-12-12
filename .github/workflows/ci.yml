@@ -23,10 +23,17 @@ jobs:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
+        id: node
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: .turbo/cache
+          key: gqqql-build-${{ runner.os }}-${{ runner.arch }}-node${{ steps.node.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            gqqql-build-${{ runner.os }}-${{ runner.arch }}-node${{ steps.node.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Generate published specification examples
         run: |
           spec_file=$(mktemp)
@@ -34,3 +41,8 @@ jobs:
           curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o "$spec_file"
           pnpm exec node verification/spec-examples/generate.mjs "$spec_file"
       - run: pnpm run verify
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: .turbo/cache
+          key: gqqql-build-${{ runner.os }}-${{ runner.arch }}-node${{ steps.node.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}

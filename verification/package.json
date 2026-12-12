@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "conformance": "pnpm --filter '@gqqql/execution...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
+    "conformance": "node ../scripts/build.mjs @gqqql/execution @gqqql/schema-parser && node kit.mjs",
     "conformance:built": "node kit.mjs",
-    "conformance:trusted": "pnpm --filter '@gqqql/runner...' --filter '@gqqql/schema-parser...' run build && node kit.mjs --trusted",
+    "conformance:trusted": "node ../scripts/build.mjs @gqqql/runner @gqqql/schema-parser && node kit.mjs --trusted",
     "models": "node specs.mjs",
     "spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --root .. --project spec-examples"
   },
