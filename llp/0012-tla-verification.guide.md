@@ -16,6 +16,9 @@ report acceptance and model-runner mechanics. Commands are in
 ## Steps
 
 The verification workspace pins `@0no-co/graphql-tla` and `tla-ts`.
+The kit accepts only its optional `--trusted` mode; the model runner accepts
+one optional model-name filter. Reject unknown flags and extra arguments before
+loading adapters, compiling models or writing reports.
 `kit` runs the seven strict adapter areas and the coordinate syntax
 check. It stages reports and replaces the committed report outputs only
 after every stage passes. `specs` checks generated artifacts, scenarios,

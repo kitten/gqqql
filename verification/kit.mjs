@@ -4,14 +4,19 @@ import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { capabilities } from './adapter.mjs';
-import { runCoordinateParse } from './coordinate-parse.mjs';
-import { coordinate } from './parser-binding.mjs';
-import { AREAS } from './kit-metadata.mjs';
-import { acceptsKitReport } from './report-gate.mjs';
+
+const args = process.argv.slice(2);
+if (args.length > 1 || args.length === 1 && args[0] !== '--trusted') {
+  console.error('Usage: node kit.mjs [--trusted]');
+  process.exit(1);
+}
+const [{ capabilities }, { runCoordinateParse }, { coordinate }, { AREAS }, { acceptsKitReport }] = await Promise.all([
+  import('./adapter.mjs'), import('./coordinate-parse.mjs'), import('./parser-binding.mjs'),
+  import('./kit-metadata.mjs'), import('./report-gate.mjs'),
+]);
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
-const trusted = process.argv[2] === '--trusted';
+const trusted = args[0] === '--trusted';
 const areas = trusted ? ['introspect', 'coerce', 'execution'] : [...AREAS.filter(area => area !== 'execution'), 'execution'];
 const adapter = trusted ? 'trusted-adapter.mjs' : 'adapter.mjs';
 for (const area of areas) {
