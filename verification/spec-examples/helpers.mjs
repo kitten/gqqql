@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
-import { inventory, sha256 } from './extract.mjs';
+import { sha256, verifyInventory } from './extract.mjs';
 
-const manifest = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
 let fixtures;
 
-function loadFixtures() {
+export function loadFixtures() {
   if (fixtures) return fixtures;
   const local = new URL('./fixtures.local.json', import.meta.url);
   let contents;
@@ -17,7 +16,7 @@ function loadFixtures() {
     throw new Error('Generate local spec examples first. See verification/spec-examples/README.md.', { cause: error });
   }
   const cases = JSON.parse(contents);
-  assert.deepEqual(inventory(cases), manifest, 'Local fixture inventory matches the published edition');
+  verifyInventory(cases);
   for (const item of cases) {
     assert.equal(sha256(item.code), item.sha256, `Spec example ${item.number} content hash`);
   }

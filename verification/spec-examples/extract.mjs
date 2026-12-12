@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 export const edition = 'https://spec.graphql.org/September2026/';
 export const htmlSha256 = '9fb86ac1d89201668261ee9536cd3b487dff1c81317ad9ce5a12235fb27bf615';
+export const inventorySha256 = 'd59a32023ffe05c91da695ed098a9cc197fcb4630539bc8e8b00f2a6e70ed1aa';
 
 export function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
@@ -48,4 +49,14 @@ export function inventory(cases) {
     edition, htmlSha256,
     cases: cases.map(({ code, ...metadata }) => metadata),
   };
+}
+
+export function inventoryDigest(cases) {
+  return sha256(JSON.stringify(inventory(cases), (_key, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item));
+}
+
+export function verifyInventory(cases) {
+  assert.equal(inventoryDigest(cases), inventorySha256, 'Local fixture inventory matches the published edition');
 }

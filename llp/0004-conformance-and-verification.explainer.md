@@ -190,8 +190,14 @@ the governing LLP.
 - A fragment-only example illustrates the named validation rule. Other
   rules can reject the whole document, including unused fragments.
 
-The generator validates the inventory against its committed hashes. Update
-the inventory only for a deliberate change of the published edition.
+The generator and fixture loader verify the complete canonical inventory against
+an independently pinned SHA-256 in `verification/spec-examples/extract.mjs`,
+then verify each code hash. The canonical inventory includes every block's
+number, section, anchors, ranges, classification and content hash. Its expanded
+JSON is derivable, not a separate committed artifact. Use `--print-inventory`
+to review metadata and its digest outside the checkout; update the pin only for
+a deliberate published-edition change. Every section and all numbered cases
+still require explicit assertions.
 
 ## Disagreements
 
