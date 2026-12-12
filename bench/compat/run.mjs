@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { accessSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { accessSync, copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,11 +85,7 @@ writeFileSync(join(fixture, 'pnpm-workspace.yaml'), [
   '',
 ].join('\n'));
 
-mkdirSync(join(fixture, 'bench'));
-for (const file of ['measure.mjs', 'profile.mjs', 'workload-matrix.mjs', 'runner.bench.ts', 'runner-workloads.ts', 'execution-preflight.ts', 'vitest.record.config.ts']) {
-  copyFileSync(join(root, 'bench', file), join(fixture, 'bench', file));
-}
-for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs', 'argument-workloads.mjs', 'mercurius-workloads.mjs', 'mercurius-bench.mjs']) {
+for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs', 'argument-workloads.mjs', 'mercurius-workloads.mjs']) {
   copyFileSync(join(root, 'bench/compat', file), join(fixture, file));
 }
 if (mode === 'shim') {
@@ -103,19 +99,4 @@ const types = mode === 'shim' ? run('pnpm', [
   join(fixture, 'probe-types.mts'),
 ], root) : 0;
 const probes = run(process.execPath, ['--experimental-import-meta-resolve', 'probe.mjs', mode]);
-const benchEnvironment = { ...process.env, GQQQL_BENCH_YOGA_ONLY: '1', GQQQL_BENCH_SHIM: mode === 'shim' ? '1' : '0' };
-const phase = process.env.GQQQL_BENCH_COMPAT_PHASE ?? 'runner';
-const measurementPath = process.env.GQQQL_BENCH_COMPAT_MEASURE;
-const measurement = measurementPath ? run(process.execPath, [
-  'bench/measure.mjs', phase, resolve(measurementPath),
-], fixture, benchEnvironment) : 0;
-const profilePath = process.env.GQQQL_BENCH_COMPAT_PROFILE;
-const profile = profilePath ? run(process.execPath, [
-  '--expose-gc', 'bench/profile.mjs', phase, resolve(profilePath),
-], fixture, benchEnvironment) : 0;
-const yoga = run('pnpm', [
-  'exec', 'vitest', 'bench', '--run', '--no-file-parallelism',
-  '--config', 'bench/vitest.record.config.ts', 'runner.bench.ts',
-], fixture, benchEnvironment);
-
-process.exitCode = types || probes || measurement || profile || yoga;
+process.exitCode = types || probes;

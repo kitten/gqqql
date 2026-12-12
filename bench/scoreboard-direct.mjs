@@ -5,9 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { commonFixtures, requestText, scoreFixture } from './scoreboard-fixtures.mjs';
 
 const [id, engine, phase] = process.argv.slice(2);
-const catalogNames = ['catalog 72x48', 'catalog 192x1', 'catalog 144x96'];
-const catalogIds = catalogNames.map(name => name.replace(' ', ''));
-const extraFixtures = ['flat1000', 'nested-arrays', 'multi-root', 'mixed-192', 'deep-narrow', ...catalogIds];
+const extraFixtures = ['flat1000', 'nested-arrays', 'multi-root', 'mixed-192', 'deep-narrow'];
 if (id === '--list') {
   console.log([...commonFixtures, ...extraFixtures].join('\n'));
   process.exit(0);
@@ -16,10 +14,6 @@ assert(['native', 'shim', 'stock', 'jit'].includes(engine), 'engine');
 assert(['hot', 'cold', 'same-text-uncached', 'compile'].includes(phase), 'phase');
 assert(phase !== 'compile' || engine === 'jit');
 let fixture = scoreFixture(id);
-if (!fixture && catalogIds.includes(id)) {
-  const { scaledDocuments } = await import('./pipeline-workloads.mjs');
-  fixture = scaledDocuments().find(item => item.name === catalogNames[catalogIds.indexOf(id)]);
-}
 assert(fixture, id);
 assert(!fixture.staged || engine !== 'jit', 'graphql-jit has no incremental execution');
 assert(!fixture.staged || phase !== 'compile');
