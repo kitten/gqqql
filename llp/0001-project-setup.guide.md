@@ -7,8 +7,8 @@
 
 ## Intent and status
 
-The root setup follows linn's structure plus what a pnpm monorepo needs
-([linn structure](../docs/support/references/linn-llp-structure.md)).
+The root setup combines the LLP documentation structure with a pnpm monorepo
+([repository structure](../docs/support/references/linn-llp-structure.md)).
 Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 ([gql.tada notes](../docs/support/references/gql-tada.md)).
 
@@ -66,8 +66,8 @@ gqqql/
 ```
 
 `pnpm-workspace.yaml` lists `packages/*`, `verification` and `bench`, and
-never sets a linker. The root follows linn, not gql.tada: gql.tada informs
-everything except the root, so its root `overrides` are not copied.
+never sets a linker. The root uses the layout above; gql.tada informs
+per-package setup, so its root `overrides` are not copied.
 
 Root `package.json` scripts:
 

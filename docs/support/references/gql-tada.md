@@ -2,8 +2,8 @@
 
 Source: https://github.com/0no-co/gql.tada, read at `074ae3f` (2026-11-16).
 Role for gqqql: model for **per-package** project setup (build, tsconfig,
-exports, tests, publishing, lint/format, CI). The root project setup follows
-linn's structure plus pnpm monorepo needs instead (LLP 0001).
+exports, tests, publishing, lint/format, CI). The root project setup is described in
+[LLP 0001](../../../llp/0001-project-setup.guide.md).
 
 | Concern | gql.tada |
 |---|---|
