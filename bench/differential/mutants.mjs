@@ -18,11 +18,6 @@ export const mutants = [
     file: 'packages/validation/src/context.ts',
     find: "  if (parent) report('Field ' + name + ' is not defined on ' + parent.name + '.', parent.name);",
     replace: '',
-    previous: {
-      file: 'packages/validation/src/structure.ts',
-      find: "      context.report('Field ' + node.name + ' is not defined on ' + parent.name + '.', parent.name);",
-      replace: '',
-    },
   },
   {
     id: 'validate-subscription-root-count',
@@ -63,15 +58,14 @@ export const mutants = [
   {
     id: 'collect-drop-merged-selections',
     file: 'packages/execution/src/plan.ts',
-    find: '    if (fields.length === 1) return first;',
-    replace: '    if (fields.length > 0) return first;',
+    find: '  const first = fields[0];',
+    replace: '  const first = fields[0];\n  if (fields.length > 0) return first;',
   },
   {
     id: 'collect-ignore-fragment-bindings',
     file: 'packages/execution/src/plan.ts',
-    find: `      const variables = node.kind === Kind.FragmentSpread
-        ? fragmentVariables(operation, node, fragment!, current.variables) : current.variables;`,
-    replace: '      const variables = current.variables;',
+    find: '    prepared.set(caller, values);\n  }\n  return values;',
+    replace: '    prepared.set(caller, values);\n  }\n  return caller;',
   },
   {
     id: 'null-omit-bubbling',
@@ -198,8 +192,8 @@ export const deliveryProtocolMutants = [
     id: 'delivery-move-deferred-error-to-completion',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: ': { complete: true, patch: { id, data: result.data, ...(errors && { errors }) } };',
-    replace: ': { complete: true, errors, patch: { id, data: result.data } };',
+    find: ': { complete: true, patch: { id, data: result.data, ...(errors && { errors }) }, timedOut };',
+    replace: ': { complete: true, errors, patch: { id, data: result.data }, timedOut };',
   },
   {
     id: 'delivery-offset-stream-index',
@@ -226,8 +220,12 @@ export const deliveryProtocolMutants = [
     id: 'http-wrong-get-mutation-status',
     suite: 'http.test.ts',
     file: 'packages/runner/src/index.ts',
-    find: "return single(errorResult('A mutation requires POST.'), 405, 'POST');",
-    replace: "return single(errorResult('A mutation requires POST.'), 400, 'POST');",
+    find: `        return formatResult
+          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 405, 'POST'))
+          : single(result, 405, 'POST');`,
+    replace: `        return formatResult
+          ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 400, 'POST'))
+          : single(result, 400, 'POST');`,
   },
   {
     id: 'http-send-legacy-type-for-modern',
@@ -240,8 +238,8 @@ export const deliveryProtocolMutants = [
     id: 'http-execute-without-variables',
     suite: 'http.test.ts',
     file: 'packages/runner/src/index.ts',
-    find: '        variables: parameters.variables,',
-    replace: '        variables: undefined,',
+    find: 'variables: parameters.variables, context,',
+    replace: 'variables: undefined, context,',
   },
   {
     id: 'http-partial-as-ok',
@@ -269,8 +267,8 @@ export const deliveryProtocolMutants = [
     id: 'ws-complete-before-result',
     suite: 'websocket.test.ts',
     file: 'packages/runner/src/websocket.ts',
-    find: "          const sent = send({ type: 'next', id, payload: result });",
-    replace: "          await terminal('complete');\n          const sent = send({ type: 'next', id, payload: result });",
+    find: "          const sent = send({ type: 'next', id, payload: security.maskErrors ? maskResult(result) : result });",
+    replace: "          await terminal('complete');\n          const sent = send({ type: 'next', id, payload: security.maskErrors ? maskResult(result) : result });",
   },
   {
     id: 'ws-wrong-duplicate-operation-close',

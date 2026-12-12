@@ -8,21 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { deliveryProtocolMutants, mutants, surfaceMutants } from './mutants.mjs';
 
 const [revision = 'HEAD', ...flags] = process.argv.slice(2);
-assert.ok(flags.length <= 1 && flags.every(flag =>
-  ['--original', '--surfaces', '--delivery-protocol', '--delivery-protocol-before'].includes(flag)),
-  'usage: node mutate.mjs [revision] [--original|--surfaces|--delivery-protocol|--delivery-protocol-before]');
-const original = flags.includes('--original');
+assert.ok(!revision.startsWith('-') && flags.length <= 1 && flags.every(flag =>
+  ['--surfaces', '--delivery-protocol'].includes(flag)),
+  'usage: node mutate.mjs [revision] [--surfaces|--delivery-protocol]');
 const surfacesOnly = flags.includes('--surfaces');
-const deliveryProtocolBefore = flags.includes('--delivery-protocol-before');
-const deliveryProtocolOnly = deliveryProtocolBefore || flags.includes('--delivery-protocol');
-const mutations = original ? mutants : surfacesOnly ? surfaceMutants :
-  deliveryProtocolOnly ? deliveryProtocolMutants : [...mutants, ...surfaceMutants, ...deliveryProtocolMutants];
-const previousSuites = ['corpus', 'input', 'introspection', 'profiles', 'sdl', 'subscription'];
-const suites = original ? ['bench/differential/corpus.test.ts'] : deliveryProtocolBefore
-  ? previousSuites.map(suite => 'bench/differential/' + suite + '.test.ts')
-  : surfacesOnly || deliveryProtocolOnly
-    ? [...new Set(mutations.map(mutant => 'bench/differential/' + mutant.suite))]
-    : ['bench/differential/'];
+const deliveryProtocolOnly = flags.includes('--delivery-protocol');
+const mutations = surfacesOnly ? surfaceMutants : deliveryProtocolOnly ? deliveryProtocolMutants
+  : [...mutants, ...surfaceMutants, ...deliveryProtocolMutants];
+const suites = surfacesOnly || deliveryProtocolOnly
+  ? [...new Set(mutations.map(mutant => 'bench/differential/' + mutant.suite))]
+  : ['bench/differential/'];
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'gqqql-differential-mutants-'));
 const checkout = join(directory, 'checkout');
@@ -85,20 +80,15 @@ try {
   assert.deepEqual(test(), [], 'Unmutated corpus must pass');
   const report = [];
   for (const mutant of mutations) {
-    let target = mutant;
-    let file = join(checkout, target.file);
-    let source = readFileSync(file, 'utf8');
-    if (target.previous && !source.includes(target.find)) {
-      target = target.previous;
-      file = join(checkout, target.file);
-      source = readFileSync(file, 'utf8');
-    }
+    const target = mutant;
+    const file = join(checkout, target.file);
+    const source = readFileSync(file, 'utf8');
     assert.equal(source.split(target.find).length, 2, `${mutant.id} must match exactly once`);
     try {
       writeFileSync(file, source.replace(target.find, () => target.replace));
       checked('pnpm', ['run', 'check']);
       const failures = test();
-      const caught = failures.some(failure => deliveryProtocolBefore || !mutant.suite || failure.suite === mutant.suite);
+      const caught = failures.some(failure => !mutant.suite || failure.suite === mutant.suite);
       report.push({ id: mutant.id, status: caught ? 'caught' : 'survived', failures });
     } finally {
       writeFileSync(file, source);
@@ -107,10 +97,10 @@ try {
   assert.equal(checked('git', ['status', '--porcelain']), '', 'Scratch checkout was restored');
   assert.deepEqual(test(), [], 'Restored corpus must pass');
   console.log(JSON.stringify({
-    revision: checked('git', ['rev-parse', 'HEAD']), original, surfacesOnly, deliveryProtocolOnly, deliveryProtocolBefore,
+    revision: checked('git', ['rev-parse', 'HEAD']), surfacesOnly, deliveryProtocolOnly,
     mutants: report,
   }, null, 2));
-  if (!original && !deliveryProtocolBefore && report.some(row => row.status === 'survived')) process.exitCode = 1;
+  if (report.some(row => row.status === 'survived')) process.exitCode = 1;
 } finally {
   if (added) checked('git', ['worktree', 'remove', checkout], root);
   rmSync(directory, { recursive: true, force: true });
