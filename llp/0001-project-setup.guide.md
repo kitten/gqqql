@@ -63,7 +63,7 @@ The root [package manifest](../package.json) defines the everyday commands:
 layer/import graph check; `lint` runs source Oxlint only; `test` runs Vitest
 with its default type tests; `build` builds all library packages; `bench`
 invokes the short source benchmark matrix. Focus type tests with
-`pnpm test --typecheck.only`.
+`pnpm test .test-d.ts --typecheck.only`.
 
 `verify` runs the ordinary CI-equivalent gate: published examples, `check`,
 `test`, `build`, then already-built conformance. Generate the local published
