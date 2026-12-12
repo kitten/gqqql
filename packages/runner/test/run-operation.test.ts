@@ -38,10 +38,10 @@ test('labels decoded outcomes and passes the original resolver error to formatti
     formatResult: format,
   });
   const query = 'query Echo($text: String!) { echo(text: $text) failure }';
-  expect(await run({ query, operationName: 'Echo', variables: { text: 'Expo' } }, host)).toMatchObject({
+  expect(await run({ query, operationName: 'Echo', variables: { text: 'World' } }, host)).toMatchObject({
     phase: 'execution',
     operation: { name: 'Echo' },
-    result: { data: { echo: 'Hello Expo', failure: null }, errors: [{ message: 'example', path: ['failure'] }] },
+    result: { data: { echo: 'Hello World', failure: null }, errors: [{ message: 'example', path: ['failure'] }] },
   });
   for (const [input, phase] of [
     [[{ query }], 'request'],
