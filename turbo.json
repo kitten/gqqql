@@ -1,5 +1,4 @@
 {
-  "$schema": "https://turborepo.dev/schema.json",
   "globalDependencies": [
     "tsconfig.base.json",
     "scripts/rollup.config.mjs",

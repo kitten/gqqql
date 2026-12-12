@@ -11,11 +11,11 @@ const prepareMercurius = args.includes('--prepare-mercurius');
 const destinationIndex = args.indexOf('--destination');
 const destination = destinationIndex < 0 ? undefined : args[destinationIndex + 1];
 if (destinationIndex >= 0) args.splice(destinationIndex, 2);
-const [mode, checkout, ...extra] = args.filter(arg => arg !== '--prepare-mercurius');
-if (!['baseline', 'shim'].includes(mode) || extra.length || (mode === 'baseline' && checkout) ||
+const [mode, ...extra] = args.filter(arg => arg !== '--prepare-mercurius');
+if (!['baseline', 'shim'].includes(mode) || extra.length ||
     (destinationIndex >= 0 && (!destination || destination.startsWith('-'))) ||
     args.some(arg => arg.startsWith('--') && arg !== '--prepare-mercurius')) {
-  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [built gqqql checkout] [--prepare-mercurius] [--destination <directory>]');
+  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [--prepare-mercurius] [--destination <directory>]');
 }
 
 const readManifest = directory => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
@@ -50,7 +50,7 @@ if (prepareMercurius) {
   overrides['graphql-jit'] = bench['graphql-jit'];
 }
 if (mode === 'shim') {
-  const packages = join(resolve(checkout ?? root), 'packages');
+  const packages = join(root, 'packages');
   function workspace(name) {
     const directory = join(packages, name.slice('@gqqql/'.length));
     const manifest = readManifest(directory);
