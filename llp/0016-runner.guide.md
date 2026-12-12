@@ -45,7 +45,7 @@
   per operation with `next` and `complete` events. The core yields event streams. Evidence:
   [transport notes](../docs/support/references/subscription-transports.md).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
-  an isolated adapter (Q36). See the WebSocket adapter below.
+  an isolated adapter. See the WebSocket adapter below.
 
 ## Decoded operations
 

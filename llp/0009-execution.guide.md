@@ -232,7 +232,7 @@ optional errors. `RequestError` has errors and omits data. Response data
 maps use a null prototype. On final drain, the engine puts completed data
 into the result and releases its root write target. Error records expose
 paths and coordinates where applicable. See LLP 0003 for error causes and
-Q38's source-location boundary.
+the source-location boundary.
 
 Use null-prototype records for response names, the released response
 sentinel and scoped input bindings. Store aliases as ordered own data

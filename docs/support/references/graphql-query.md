@@ -77,7 +77,7 @@ graphql-parser ~25 µs, apollo-parser ~36 µs for its fixture).
    `SelectionSet::is_empty`). Selections and definitions are enums. `Document`
    carries a `size_hint` for printing, and nodes carry no location objects.
    TS translation for gqqql: numeric kind tags, string names, shared frozen
-   empty arrays, no positions on nodes (Q38: only the parser tracks offsets,
+   empty arrays, no positions on nodes (only the parser tracks offsets,
    for its own errors).
 10. **Errors are data.** `ValidationContext { arena, errors }` collects
     messages; rules never throw.

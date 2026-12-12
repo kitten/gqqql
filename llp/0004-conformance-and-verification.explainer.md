@@ -135,8 +135,9 @@ compares the presence of data, its ordered JSON, and the multiset of
 error paths, including pathless request errors. Resolver-supplied
 messages in the generated cases must survive. Other diagnostic
 phrasing, suggestions, source references and extension metadata do
-not enter the comparison. This preserves Q37–Q39 and the Q40 gate
-reading described below. No fixture is removed based on a mismatch.
+not enter the comparison. This preserves the AST and error boundaries in
+LLP 0003 and LLP 0011 and the strict-kit waiver described below. No fixture
+is removed based on a mismatch.
 
 Run a longer corpus from the repository root. Use the seed printed
 with the failing SDL, document and variables and set the count to
@@ -160,9 +161,9 @@ invalid runs.
 
 The table maps the maintained gates to the spec sections they exercise. SHOULD-level checks pass too unless an
 LLP records why not. One such record exists: errors outside the parser have
-no `locations` for ordinary execution errors (Q38, LLP 0000), which affects graphql-tla's execution checks
+no `locations` for ordinary execution errors (LLP 0000), which affects graphql-tla's execution checks
 `errorLocationsPresent` and `errorLocationsAccurate` (both SHOULDs). The gate
-keeps `--strict` and waives only `errorLocationsPresent` (Q40; LLP 0012).
+keeps `--strict` and waives only `errorLocationsPresent` (LLP 0012).
 It accepts an untested accuracy check while there are no applicable
 locations. A reported accuracy failure fails the gate. Spec
 examples are compared without `locations` on non-parser errors.
@@ -180,12 +181,12 @@ milestone verification.
 | §3.5, §3.9–§3.12, §6.1.2, §6.4.1 | Input coercion | Kit `coerce` zero failures |
 | §4 Introspection | Introspection result for any schema | Kit `introspect` zero failures |
 | §5 Validation | Every rule, no over-strictness | Kit `validate` zero failures except vectors marked `unspecified`, each with a recorded reading |
-| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures outside `errorLocationsPresent` (Q40 waiver for Q38); breadth model refines `GraphQLResponse.tla` |
+| §6 Execution, §7 Response | Only allowed responses, for every schedule | Kit `execution --strict` zero failures outside `errorLocationsPresent` (location-presence waiver); breadth model refines `GraphQLResponse.tla` |
 | §6.2.2, §6.3.4 | Serial mutations | Kit `RootFieldsAreSerial` |
 | §6.2.3 Subscription | Source and response streams, unsubscribe | Kit subscription scenarios; gqqql overlapping-event model |
 | §6.4.4, §7.1.4–§7.1.6 | Error placement and propagation | Kit execution checks |
 | §7.2 Serialization | Ordered maps, JSON | gqqql unit tests from spec examples |
-| Appendix A Conformance | MUST/SHOULD requirements | Spec examples as vitest cases, one file per section; `locations` in non-parser error examples are not compared (Q38) |
+| Appendix A Conformance | MUST/SHOULD requirements | Spec examples as vitest cases, one file per section; `locations` in non-parser error examples are not compared |
 | Spec examples | Every numbered example and counter-example in the published HTML | Per-block assertions follow the surrounding prose, including valid syntax used in a style counter-example |
 
 A kit vector marked `unspecified` is answered and its reading recorded in

@@ -216,7 +216,7 @@ Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
   Selections, arguments, directives and variable definitions are always
   present, using shared frozen empty arrays.
-- Nodes carry no positions (Q38). The parser records offsets on syntax
+- Nodes carry no positions. The parser records offsets on syntax
   errors and replays value positions for custom-scalar validation errors
   when the request source is available. Native nodes carry no lexer or
   source objects.
@@ -241,9 +241,9 @@ collected in a context and returned as data, after graphql-query-rs's
 
 Other validation and execution errors omit `locations`. Spec §7.1.6 makes them
 a SHOULD for errors tied to a point in the document, so this is a conscious,
-maintainer-approved departure at SHOULD level (Q38, LLP 0000). A field
+maintainer-approved departure at SHOULD level (LLP 0000). A field
 error keeps its response `path`, including when no schema coordinate
 applies. In the response the coordinate is serialised as
-`extensions.coordinate` only, with no top-level entry (decided 2026-11-27,
-Q39). `responseErrorCause(error)` from `@gqqql/errors` reads the original
+`extensions.coordinate` only, with no top-level entry.
+`responseErrorCause(error)` from `@gqqql/errors` reads the original
 cause from the formatted error without adding it to the wire result.

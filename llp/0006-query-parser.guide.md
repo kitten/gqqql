@@ -33,7 +33,7 @@ AST nodes use numeric kinds, string names and shared empty lists (LLP 0003).
 Missing optional subtrees use null. Numbers retain their spelling until
 coercion. Syntax errors retain a UTF-16 source offset. Formatting computes
 one-based line and Unicode-scalar column, with CRLF as one terminator.
-The AST carries no source positions (Q38).
+The AST carries no source positions.
 
 The [visitor](../packages/visitor/src/index.ts) composes enter and leave
 callbacks with independent Next, Skip and Break control. The folder handles

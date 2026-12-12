@@ -54,8 +54,8 @@ Known departures from full compliance, each approved by the maintainer and
 limited in scope:
 
 - Ordinary validation and execution errors omit `locations`. Spec §7.1.6
-  makes `locations` a SHOULD, so this is a conscious SHOULD-level departure
-  (Q38). LLP 0004 records the conformance gate, and LLP 0003 defines the error record.
+  makes `locations` a SHOULD, so this is a conscious SHOULD-level departure.
+  LLP 0004 records the conformance gate, and LLP 0003 defines the error record.
 
 ## Sources of correctness
 

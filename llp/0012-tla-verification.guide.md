@@ -27,9 +27,9 @@ rather than restating them.  Run commands and pitfalls:
    the kit cannot waive single checks, `kit` decides from each report, not
    the exit code. It passes only if the only checks with `status: "fail"`
    are instances of `errorLocationsPresent` in the `execution` area.
-   Q40 is the strict-kit waiver for the Q38 decision to omit those
-   locations. `errorLocationsAccurate` may be untested when no locations
-   are supplied. Accuracy failures block the gate. Any other failing check, crash, adapter
+   This strict-kit waiver covers the omission of ordinary execution-error
+   locations (LLP 0000). `errorLocationsAccurate` may be untested when no
+   locations are supplied. Accuracy failures block the gate. Any other failing check, crash, adapter
    problem or failed self-test fails the gate. Check inventory, vector totals,
    fixture identities and the lifecycle scenario inventory come from the
    pinned kit. Require the pinned negative control counts, conclusive checks
@@ -42,7 +42,7 @@ The September 2026 verdicts remain in their original checks. The kit
 groups proposal outcomes under the informational `fragmentArguments` check.
 Require the pinned proposal vectors in parse, validate and coerce, the pinned
 proposal execution fixtures, and exact coverage of each. Reject every proposal finding except
-the exact remapping of Q40's `errorLocationsPresent` advisory. An
+the exact remapping of the `errorLocationsPresent` advisory. An
 informational data, error or resolver trace mismatch fails our gate.
 
 The breadth refinement checks the pinned fixture configurations.
@@ -94,7 +94,8 @@ The introspection report leaves two older-profile checks untested. Coercion
 checks that require an integrated validation step have no cases in the
 unvalidated coercion profile. Execution has no extension payload cases,
 and the propagation-off fixture requires a capability outside LLP 0009.
-Error location shape and accuracy have no cases under Q38.
+Error location shape and accuracy have no cases because ordinary execution
+errors omit locations (LLP 0000).
 
 LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
 [composition model](../packages/validation/tla/README.md) checks independent

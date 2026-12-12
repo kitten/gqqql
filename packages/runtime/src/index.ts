@@ -1,4 +1,4 @@
-// @ref LLP 0017#control-surface-q42
+// @ref LLP 0017#control-surface
 import { fragmentArgumentsOption, requiresIncrementalDelivery, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
 import { execute, executeIncrementally, plan, subscribe, type ExecutionRequest } from '@gqqql/execution';
 import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';

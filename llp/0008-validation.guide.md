@@ -10,7 +10,7 @@
 
 `@gqqql/validation` implements executable-document validation. Schema
 validation stays with LLP 0007. The native validator reports error records
-with schema coordinates where applicable (Q38).
+with schema coordinates where applicable.
 
 ## Design notes
 

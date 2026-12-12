@@ -78,10 +78,10 @@ Apply the following boundaries when changing a hot path:
 | Work | Decision | Where |
 |---|---|---|
 | Parser error line/column | Computed when the error is reported, from the parser's offset and the source | LLP 0003, LLP 0006 |
-| `locations` on validation and execution errors | Recover locations on source-backed custom literal errors. Ordinary errors use schema coordinates (Q38). | LLP 0003, LLP 0008, LLP 0009 |
+| `locations` on validation and execution errors | Recover locations on source-backed custom literal errors. Ordinary errors use schema coordinates. | LLP 0003, LLP 0008, LLP 0009 |
 | "Did you mean" suggestions | Dropped | LLP 0008 |
 | Stack traces | Native records carry no stack field. Keep the thrown value as the resolver error cause. | LLP 0003 |
-| `Location`, `Token`, `Source` objects; `NameNode` wrappers; node positions | Dropped; the AST carries no positions (Q38) | LLP 0003 |
+| `Location`, `Token`, `Source` objects; `NameNode` wrappers; node positions | Dropped; the AST carries no positions | LLP 0003 |
 | Response paths | Build paths on demand for errors and resolver metadata. Staged delivery also uses paths to announce and invalidate work. | LLP 0009 |
 | Resolver metadata | Plain resolvers take three arguments. Rich resolvers receive a native field view. The shim exposes public metadata through lazy accessors. | LLP 0009, LLP 0011 |
 | Errors under already-nulled positions | Never collected | LLP 0009 |

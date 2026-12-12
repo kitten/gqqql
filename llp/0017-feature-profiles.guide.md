@@ -6,7 +6,7 @@
 **Related:** LLP 0000, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0013, LLP 0015, LLP 0016
 
 
-## Control surface (Q42)
+## Control surface
 
 Use `createGraphQL({ features })` from `@gqqql/runtime`, a thin
 facade over the existing packages. It resolves settings into an immutable,

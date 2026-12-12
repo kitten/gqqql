@@ -68,7 +68,7 @@ need to preserve their identities.
 - Errors: `GraphQLError` views over error records. Recover locations for
   syntax errors and rejecting custom scalar literals in parsed source.
   Respect `noLocation` for literal diagnostics. Other validation and
-  execution errors omit locations (Q38). Parser adapters provide
+  execution errors omit locations. Parser adapters provide
   `source` and `positions`. The shim's `execute` and
   `subscribe` return results carrying `GraphQLError`s, which is the contract
   envelop's result-processing plugins (`useMaskedErrors`,
@@ -87,7 +87,7 @@ need to preserve their identities.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
-  Native views and their conversions omit `loc` (Q37).
+  Native views and their conversions omit `loc`.
 - Utilities in the consumers' surface (`buildClientSchema`, `getOperationAST`,
   `TypeInfo`, `valueFromAST` and others) are implemented here on top of
   gqqql, not in lower packages. GraphQL Tools' HTTP executor uses the shim's
