@@ -91,11 +91,42 @@ artifacts. Omit a top-level source pointer because source files are not shipped.
 Keep all supported subpaths and import/require conditions in the packed map.
 
 Every package carries the root MIT license or its existing MIT third-party
-notices. Build the workspace before packing or publishing. Audit all thirteen tarballs outside the checkout: runtime dependencies contain
+notices. Build the workspace before packing or publishing. The release scripts
+build once for the workspace instead of adding redundant per-package hooks.
+Audit all thirteen tarballs outside the checkout: runtime dependencies contain
 no `workspace:` ranges, all entrypoint/type/export targets exist, licenses and
 READMEs are present, and no tests, source trees or scratch artifacts are shipped.
 Verify isolated packed ESM and CommonJS consumers rather than relying on
 workspace symlinks. Correctness decides this boundary.
+
+## Release workflows
+
+Changesets records version intent with public access, `main` as the base,
+`commit: false`, and patch updates for internal dependencies. Versioning and
+publication are separate explicit commands; adding tooling does not authorize
+running either. Package versions change only with maintainer authorization.
+
+The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile
+and runs type/lint, LLP, graph, build, tests, published specification examples
+and the strict oracle gate on main pushes and pull requests. Generate the
+September 2026 fixture before its separate example gate (LLP 0004).
+
+The [release workflow](../.github/workflows/release.yml) is manually dispatched
+from `main`. Canary mode creates an all-package snapshot release plan and
+publishes its versioned artifacts under `canary`; the stable Changesets flow
+opens a version-update pull request; once no changesets remain, a separate
+pnpm step publishes prepared versions. Both routes build before pnpm
+publication, with OIDC and provenance. Keep permission
+to request an OIDC token confined to release jobs; no registry token is stored.
+
+Maintainers configure the npm trusted publisher for every package to the
+`kitten/gqqql` repository and `release.yml` workflow, with direct publication
+allowed. Enable GitHub Actions pull-request creation for the version-PR flow.
+Public repository visibility is required for this provenance route.
+A new package may need a maintainer's initial publication before its trusted
+publisher can be configured. These external steps are not performed by editing
+workflow files. Tooling sources are indexed in
+[publishing references](../docs/support/requirements.md#publishing-tooling).
 
 ## Tests, type tests and benchmarks
 

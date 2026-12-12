@@ -18,10 +18,16 @@
     "check:graph": "node scripts/check-graph.mjs",
     "verify:specs": "pnpm --filter ./verification run specs",
     "verify:kit": "pnpm --filter ./verification run kit",
-    "test:spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --project spec-examples"
+    "test:spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --project spec-examples",
+    "changeset": "changeset",
+    "version-packages": "pnpm exec changeset version && pnpm install --lockfile-only",
+    "version-canary": "node scripts/canary-changeset.mjs && pnpm exec changeset version --snapshot canary && pnpm install --lockfile-only",
+    "release": "pnpm run build && pnpm --filter './packages/*' -r publish --access public --provenance --tag latest --no-git-checks",
+    "release:canary": "pnpm run version-canary && pnpm run build && pnpm --filter './packages/*' -r publish --access public --provenance --tag canary --no-git-checks"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",
+    "@changesets/cli": "3.1.0",
     "@rollup/plugin-typescript": "12.3.1",
     "@types/node": "^22.0.0",
     "oxlint": "1.95.0",

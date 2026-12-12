@@ -55,3 +55,13 @@ and `sha256:` over exact UTF-8 source text, including whitespace; it does not
 define canonical printing. urql's document-key implementation at the pin above
 hashes sanitized/printed text rather than the AST. gqqql's implemented registry
 and identity contract is in [LLP 0015](../../llp/0015-trusted-documents.guide.md).
+
+## Publishing tooling
+
+- [pnpm manifest overrides](https://pnpm.io/package_json#publishconfig): publish-time export maps.
+- [pnpm publish](https://pnpm.io/cli/publish): recursive pnpm publication and provenance options.
+- [pnpm 12.12.1 OIDC support](https://github.com/pnpm/pnpm/releases/tag/v12.12.1): native trusted publishing in the pinned pnpm major.
+- [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/): per-package OIDC publisher configuration and provenance requirements.
+- [Changesets](https://github.com/changesets/changesets): release plans and snapshot versioning.
+- [Changesets Action inputs](https://github.com/changesets/action/blob/v2/action.yml): version-pull-request and release orchestration.
+- [GitHub Actions repository settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository): enabling workflow-created version pull requests.
