@@ -1,7 +1,7 @@
 # Shared resolver frame and lazy leaf positions
 
-The request-object trial on `@kitten/perf/request-objects`
-keeps the current breadth scheduler. Rich views share a request frame.
+The request-object trial keeps the current breadth scheduler. Rich views
+share a request frame.
 An eligible leaf view starts with its parent and response key, and promotes
 to a writable position for signals, exceptional completion or suspension.
 Each callback still gets a distinct view. Timed, staged and batch work

@@ -7,8 +7,8 @@
 
 ## Intent and status
 
-The root setup combines the LLP documentation structure with a pnpm monorepo
-([repository structure](../docs/support/references/linn-llp-structure.md)).
+The root setup combines the [LLP documentation structure](0002-using-llp-in-gqqql.guide.md)
+with a pnpm monorepo.
 Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 ([gql.tada notes](../docs/support/references/gql-tada.md)).
 

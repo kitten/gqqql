@@ -1,7 +1,7 @@
 # Direct singleton selection scopes
 
-The prototype and reference profiles on `@kitten/perf/cpu-phase-layout`
-measure the random Deep 18 planning gap at `b1941c0`. Native plan entry
+The prototype and reference profiles measure the random Deep 18 planning
+gap at `b1941c0`. Native plan entry
 and collection took 3,072 ns and 2,996 ns on Nodes 22 and 24. Stock
 GraphQL.js took 1,299 ns and 1,448 ns in that phase. Native still won
 end to end. The JIT arm is not a planner-only comparison on this row

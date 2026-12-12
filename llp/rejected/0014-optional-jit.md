@@ -13,6 +13,5 @@ and staged delivery. Generated functions also require a runtime that
 allows dynamic compilation. The proposal was rejected and the workspace
 has no JIT package.
 
-The original LLP, control scripts and evidence are available in Git at
-`d0df92f`. The active executor contract is in
+The active executor contract is in
 [LLP 0009](../0009-execution.guide.md).

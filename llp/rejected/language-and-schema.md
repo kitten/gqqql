@@ -10,6 +10,3 @@ These alternatives came from LLPs 0005–0008 and 0017.
 | Broad precomputation or extra schema frames in validation | Rejected where added setup or allocation slowed fresh and deep documents. |
 | Aggressively sharing visits across field-merge scopes | Rejected where distinct spread input environments or applicability could be conflated. |
 | Alternate configured-visitor composition and scheduling | Screened independently of the default rule schedule. The retained rule paths preserve independent visitor control and error order. |
-
-The archived versions of LLPs 0006–0008 and 0017 at `d0df92f` contain the
-individual variants and counterexamples.
