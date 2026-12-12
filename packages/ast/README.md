@@ -1,8 +1,10 @@
-# @gqqql/as
+# @gqqql/ast
+
 Native GraphQL AST records and numeric kind tags. Use these types when consuming parser results or building transforms without graphql-js node wrappers.
 
 ```sh
-pnpm add @gqqql/as```
+pnpm add @gqqql/ast
+```
 
 ```ts
 import { EMPTY, Kind, isSelection, type Field } from '@gqqql/ast';
@@ -34,12 +36,6 @@ arrays in source order. SDL records inherit the description, extension marker
 and constant directives shown by their structural bases above.
 
 ## API Reference
-
-Signature-only supporting aliases:
-
-```ts
-t
-```
 
 Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 

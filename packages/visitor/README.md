@@ -3,7 +3,8 @@
 Traverse and transform native GraphQL AST nodes. Use visitors for inspection with independent traversal control, and folders for immutable structural edits.
 
 ```sh
-pnpm add @gqqql/visitor @gqqql/query-parser @gqqql/as```
+pnpm add @gqqql/visitor @gqqql/query-parser @gqqql/ast
+```
 
 ```ts
 import { Kind } from '@gqqql/ast';
@@ -25,12 +26,6 @@ console.log(names); // ['hello']
 Traversal follows AST child properties and array indices in order. `compose` shares a walk while preserving each visitor’s independent skip/break state. Folders run after children and copy only changed branches. See [LLP 0006](../../llp/0006-query-parser.guide.md#design-notes) and [LLP 0008](../../llp/0008-validation.guide.md#design-notes).
 
 ## API Reference
-
-Signature-only supporting aliases:
-
-```ts
-t
-```
 
 Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
 
