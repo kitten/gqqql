@@ -29,6 +29,6 @@ schema-pointer state, error formatting, cross-rule error order and
 The pinned graphql-tla `validate` kit and its `Validation.tla` reference
 supply Spec §5 rule verdicts for the validation adapter.
 
-Run `pnpm run verify:specs composition` to check the generated model and
+Run `pnpm --filter ./verification run models composition` to check the generated model and
 its mutants. The runner checks that each mutant violates its named
 invariant in isolation and passes the other invariant.

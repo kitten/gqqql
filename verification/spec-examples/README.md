@@ -13,7 +13,7 @@ spec_file=$(mktemp)
 curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o "$spec_file"
 pnpm exec node verification/spec-examples/generate.mjs "$spec_file"
 rm "$spec_file"
-pnpm run test:spec-examples
+pnpm --filter ./verification run spec-examples
 ```
 
 Generation verifies the HTML hash, both block totals, unique anchors, contiguous
@@ -33,7 +33,7 @@ directive requires opt-in.
 
 The full run checks that every section in the inventory has a test file. To run
 an individual section while editing it, pass its filename, for example
-`pnpm run test:spec-examples spec-examples/3.test.mjs`.
+`pnpm --filter ./verification run spec-examples spec-examples/3.test.mjs`.
 
 For an edition update, `generate.mjs <HTML> --print-inventory` prints the
 expanded inventory to stdout and its canonical digest to stderr without writing

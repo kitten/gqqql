@@ -58,12 +58,25 @@ LLPs, `packages/README.md` indexes them, and `llp/references.md` holds attribute
 `pnpm-workspace.yaml` lists those three workspace groups and sets no linker.
 Use gql.tada's per-package setup, not its root `overrides`.
 
-The root [package manifest](../package.json) defines the commands: `check`
-runs TypeScript then lint; `lint` runs LLP checks and type-aware Oxlint;
-`test` and `test:types` run Vitest; `build` builds all library packages;
-`check:graph` validates library layers/source imports and workspace GraphQL dependency restrictions; `verify:specs`, `verify:kit` and
-`verify:trusted` invoke verification; `test:spec-examples` runs generated
-published examples; `bench` invokes the benchmark workspace.
+The root [package manifest](../package.json) defines the everyday commands:
+`check` runs TypeScript, type-aware source lint, LLP checks and the library
+layer/import graph check; `lint` runs source Oxlint only; `test` runs Vitest
+with its default type tests; `build` builds all library packages; `bench`
+invokes the short source benchmark matrix. Focus type tests with
+`pnpm test --typecheck.only`.
+
+`verify` runs the ordinary CI-equivalent gate: published examples, `check`,
+`test`, `build`, then already-built conformance. Generate the local published
+fixture explicitly before running it; examples run first to report a missing
+fixture before an expensive build. It does not fetch specification text or
+replace conditional model, trusted-registry or performance gates.
+
+The [verification workspace](../verification/package.json) owns `conformance`
+(build first), `conformance:built` (dependencies already built),
+`conformance:trusted` (trusted-runner comparison after ordinary reports),
+`models` (optionally filtered TLA+ checks) and `spec-examples` (the generated
+published fixture). [LLP 0012](0012-tla-verification.guide.md) defines their
+verification contracts.
 
 ## Package template
 
@@ -115,11 +128,14 @@ Changesets records version intent with public access, `main` as the base,
 `commit: false`, and patch updates for internal dependencies. Versioning and
 publication are separate explicit commands; adding tooling does not authorize
 running either. Package versions change only with maintainer authorization.
+`changeset` records intent; `release:version` and `release:version:canary`
+prepare versions and the lockfile without publishing. `release:publish`
+publishes prepared stable versions; `release:publish:canary` prepares and
+publishes a snapshot. The explicit phase and channel names share one family.
 
-The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile
-and runs type/lint, LLP, graph, build, tests, published specification examples
-and the strict oracle gate on main pushes and pull requests. Generate the
-September 2026 fixture before its separate example gate (LLP 0004).
+The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile,
+generates the September 2026 fixture, then runs `verify` on main pushes and
+pull requests. It includes the strict oracle gate after the successful build.
 
 The [release workflow](../.github/workflows/release.yml) is manually dispatched
 from `main`. Canary mode creates an all-package snapshot release plan and
@@ -154,14 +170,21 @@ registers each package as a project. Benchmarks live in `bench/` and in
 
 ## Checks for every change
 
-After a frozen-lockfile install, run `check`, `test`, `check:llp`,
-`check:graph`, `build` and `verify:kit` for every claimed area. Run
-`verify:specs` when a spec or the code it models changes; pure refactors that
-leave modeled behavior untouched need no model change (LLP 0004). Full model
-checks run on a schedule or on request. For conformance-sensitive code/fixture
-changes and milestones, generate the September 2026 fixture using
+After a frozen-lockfile install, run `check`, `test`, `build` and
+`pnpm --filter ./verification run conformance:built` for every claimed area.
+Use the build-first `conformance` task when its dependencies are not already
+built. Run `pnpm --filter ./verification run models` when a spec or the code
+it models changes; pure refactors that leave modeled behavior untouched need
+no model change (LLP 0004). Full model checks run on a schedule or on request.
+For conformance-sensitive code/fixture changes and milestones, generate the
+September 2026 fixture using
 [the published-example recipe](../verification/spec-examples/README.md) and run
-`test:spec-examples`. The adapter's claimed profile is defined in LLP 0012.
+`pnpm --filter ./verification run spec-examples`.
+
+`verify` is a convenient superset of these ordinary checks, including published
+examples, not a new fixture requirement for every local documentation edit.
+Conditional model, trusted-registry and performance gates still apply. The
+adapter's claimed profile is defined in LLP 0012.
 
 ## Milestone pushes
 

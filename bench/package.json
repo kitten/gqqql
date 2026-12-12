@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "bench": "vitest bench --run --root .. --no-file-parallelism",
-    "bench:direct": "node scoreboard-direct.mjs",
-    "bench:scoreboard": "node scoreboard-gate.mjs",
+    "direct": "node scoreboard-direct.mjs",
+    "parity": "node scoreboard-gate.mjs",
     "compat": "node compat/run.mjs"
   },
   "devDependencies": {

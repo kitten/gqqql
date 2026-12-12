@@ -41,8 +41,9 @@ and `HTTP §N.N` through [the HTTP index](references.md#http-section-index).
 Date snapshots, mark unverified claims and refresh before relying on a newer
 revision. Generate published examples locally under LLP 0004.
 
-`pnpm run check:llp` validates references and indexes numbered files directly
-under `llp/`.
+`pnpm run check` includes reference validation and indexes numbered files
+directly under `llp/`. For focused documentation checks, use
+`pnpm exec node scripts/check-llp-refs.mjs`.
 
 ## Documentation authority
 
@@ -59,7 +60,8 @@ In production, tests and scripts, comments are sparse `@ref` references,
 required tool annotations or `NOTE(@kitten):` for non-obvious local intent;
 no rationale, policy or exceptions. Model sources may state assumptions.
 
-`check:llp` checks references, documentation/comment boundaries and singular
-LLP directory naming. It rejects rule/exception headings and common repository
-rules outside governing Markdown, and common rationale/exception markers in
-notes. Semantic review still distinguishes measurements from decisions.
+The documentation checker included in `check` checks references,
+documentation/comment boundaries and singular LLP directory naming. It rejects
+rule/exception headings and common repository rules outside governing Markdown,
+and common rationale/exception markers in notes. Semantic review still
+distinguishes measurements from decisions.

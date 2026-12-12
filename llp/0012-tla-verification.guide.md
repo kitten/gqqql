@@ -16,17 +16,18 @@ report acceptance and model-runner mechanics. Commands are in
 ## Steps
 
 The verification workspace pins `@0no-co/graphql-tla` and `tla-ts`.
-The kit accepts only its optional `--trusted` mode; the model runner accepts
-one optional model-name filter. Reject unknown flags and extra arguments before
-loading adapters, compiling models or writing reports.
-`kit` runs the seven strict adapter areas and the coordinate syntax
-check. It stages reports and replaces the committed report outputs only
-after every stage passes. `specs` checks generated artifacts, scenarios,
-and isolated mutants across `packages/*/tla/` and runs the two installed
-scenario modules configured under `verification/tla/`.
+The conformance runner accepts only its optional `--trusted` mode; the model
+runner accepts one optional model-name filter. Reject unknown flags and extra
+arguments before loading adapters, compiling models or writing reports.
+`conformance` builds its dependencies and runs the seven strict adapter areas
+and the coordinate syntax check; `conformance:built` runs the same gate after
+an existing successful build. The runner stages reports and replaces the
+committed report outputs only after every stage passes. `models` checks
+generated artifacts, scenarios and isolated mutants across `packages/*/tla/`
+and runs the two installed scenario modules configured under `verification/tla/`.
 Because `--strict` makes the kit exit non-zero on any SHOULD failure and
-the kit cannot waive single checks, `kit` decides from each report, not
-the exit code. It passes only if the only checks with `status: "fail"`
+the kit cannot waive single checks, the conformance runner decides from each
+report, not the exit code. It passes only if the only checks with `status: "fail"`
 are instances of `errorLocationsPresent` in the `execution` area.
 This strict-kit waiver covers the omission of ordinary execution-error
 locations (LLP 0000). `errorLocationsAccurate` may be untested when no
@@ -120,7 +121,8 @@ include both passes through each fixture.
 
 ## Verification and completion
 
-Run `pnpm run verify:kit` and `pnpm run verify:specs`. The model gate
-checks that a mutant isolates each configured local property. For registry
-changes, also run `pnpm run verify:trusted` after the ordinary kit to compare
-its introspection, coercion and execution reports.
+Run `pnpm --filter ./verification run conformance` and
+`pnpm --filter ./verification run models`. The model gate checks that a mutant
+isolates each configured local property. For registry changes, also run
+`pnpm --filter ./verification run conformance:trusted` after ordinary
+conformance to compare its introspection, coercion and execution reports.

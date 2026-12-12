@@ -1,8 +1,9 @@
 # graphql-tla verification
 
-Run pnpm run verify:kit to build the packages the adapter uses, run the
-pinned kit in strict mode and publish reports after every enabled stage
-passes.
+Run `pnpm --filter ./verification run conformance` to build the packages the
+adapter uses, run the pinned kit in strict mode and publish reports after
+every enabled stage passes. `conformance:built` runs the same gate after an
+existing successful build; the root `pnpm verify` uses that route.
 
 - parse and parse-sdl cover executable, type system, extension and combined
   documents. The adapter checks the native AST and returns its syntax verdict.
@@ -26,8 +27,12 @@ passes.
 
 The pinned kit has no `@defer` or `@stream` operation protocol.
 The incremental model bridge runs the upstream properties directly with
-`pnpm run verify:specs Incremental`.
+`pnpm --filter ./verification run models Incremental`.
 
 [Gate and report contract](../llp/0012-tla-verification.guide.md).
 
-Run adapter tests with pnpm run test --project verification.
+Run adapter tests with `pnpm test --project verification`. The
+[published-example recipe](spec-examples/README.md) generates the fixture for
+`pnpm --filter ./verification run spec-examples`. The conditional trusted-runner
+comparison is `pnpm --filter ./verification run conformance:trusted`, after
+ordinary conformance reports exist.

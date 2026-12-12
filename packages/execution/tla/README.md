@@ -39,7 +39,7 @@ runtime equivalence are outside the model.
 
 The scheduler and both drivers are hand-written TLA+ so the bridge can use
 upstream operators and the shared scheduler directly. Run
-`pnpm run verify:specs Breadth` with the frozen dependencies installed.
+`pnpm --filter ./verification run models Breadth` with the frozen dependencies installed.
 The runner stages the installed oracle modules in a temporary directory.
 It checks both scheduler mutants on `lists`, premature mutation dispatch
 on `mutationRoot`, and omitted response errors on `leaves`. [LLP 0012](../../../llp/0012-tla-verification.guide.md) defines mutant isolation.
@@ -106,7 +106,7 @@ cancellation and cleanup of a source acquired during an initial stage.
 Initial list exhaustion, initial null propagation and later source errors
 are separate outcomes.
 
-Run `pnpm run verify:specs Incremental` with the frozen dependencies
+Run `pnpm --filter ./verification run models Incremental` with the frozen dependencies
 installed. This checks the mixed model and all three oracle configurations.
 The bridge asserts each upstream operator through the `Safety` and
 `Observations` properties. Its local mutants isolate those two configured

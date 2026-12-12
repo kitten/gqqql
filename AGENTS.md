@@ -9,7 +9,7 @@ the same change. [The LLP map](packages/README.md) routes package work.
 - [Project setup](llp/0001-project-setup.guide.md): pnpm/toolchain, packaging,
   required checks, privacy and separately authorized upstream/release actions.
 - [Documentation workflow](llp/0002-using-llp-in-gqqql.guide.md): canonical rule
-  ownership, source comments, references and `check:llp`.
+  ownership, source comments, references and the complete `check` command.
 - [Package architecture](llp/0003-package-architecture.explainer.md): layers,
   public API, native AST/error shapes and shim-only compatibility shapes.
 - [Conformance policy](llp/0004-conformance-and-verification.explainer.md):

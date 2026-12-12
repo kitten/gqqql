@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "trusted": "pnpm --filter '@gqqql/runner...' --filter '@gqqql/schema-parser...' run build && node kit.mjs --trusted",
-    "kit": "pnpm --filter '@gqqql/execution...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
-    "specs": "node specs.mjs"
+    "conformance": "pnpm --filter '@gqqql/execution...' --filter '@gqqql/schema-parser...' run build && node kit.mjs",
+    "conformance:built": "node kit.mjs",
+    "conformance:trusted": "pnpm --filter '@gqqql/runner...' --filter '@gqqql/schema-parser...' run build && node kit.mjs --trusted",
+    "models": "node specs.mjs",
+    "spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --root .. --project spec-examples"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",

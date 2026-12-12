@@ -161,10 +161,10 @@ remain separate states even when the wrapper always has a close method.
 
 ## Verification and completion
 
-- `pnpm run verify:specs` checks the mixed-delivery model and isolated
+- `pnpm --filter ./verification run models` checks the mixed-delivery model and isolated
   mutants for nested and multiple deferred fragments and streams under
   nulled parents. See the [model bounds](../packages/execution/tla/README.md).
-- `pnpm run verify:specs Incremental` checks the
+- `pnpm --filter ./verification run models Incremental` checks the
   pinned graphql-tla defer and stream properties directly. The pinned kit
   has no incremental operation protocol.
 - `pnpm run test` checks runtime demand, payloads, errors and cancellation,

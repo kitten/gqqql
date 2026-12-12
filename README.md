@@ -150,8 +150,11 @@ For development, use Node.js 22 or newer and the pinned pnpm version:
 pnpm install --frozen-lockfile
 pnpm run check
 pnpm run test
-pnpm run build
 ```
+
+Use `pnpm run build` for distributable artifacts. After generating the
+[published-example fixture](verification/spec-examples/README.md),
+`pnpm run verify` runs the ordinary CI-equivalent completion gate.
 
 See the [verification commands](verification/README.md),
 [design-document map](packages/README.md) and [LLPs](llp/) for implementation

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { commonFixtures } from './scoreboard-fixtures.mjs';
 
 const [destination] = process.argv.slice(2);
-assert(destination && process.argv.length === 3, 'Usage: pnpm --filter ./bench run bench:scoreboard <report.json>');
+assert(destination && process.argv.length === 3, 'Usage: pnpm --filter ./bench run parity <report.json>');
 const output = resolve(destination);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const engines = ['shim', 'stock'];

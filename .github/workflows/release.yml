@@ -29,18 +29,13 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
-      - run: pnpm run check:graph
-      - run: pnpm run build
-      - run: pnpm test
       - name: Generate published specification examples
         run: |
           spec_file=$(mktemp)
           trap 'rm -f "$spec_file"' EXIT
           curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o "$spec_file"
           pnpm exec node verification/spec-examples/generate.mjs "$spec_file"
-      - run: pnpm run test:spec-examples
-      - run: pnpm --filter ./verification exec node kit.mjs
+      - run: pnpm run verify
 
   release:
     needs: verify
@@ -61,17 +56,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Publish canary snapshot
         if: inputs.mode == 'canary'
-        run: pnpm run release:canary
+        run: pnpm run release:publish:canary
       - name: Create or update version pull request
         if: inputs.mode == 'release'
         id: changesets
         uses: changesets/action@v2
         with:
-          version-script: pnpm run version-packages
+          version-script: pnpm run release:version
           commit-message: Version packages
           pr-title: Version packages
           create-github-releases: false
           push-git-tags: false
       - name: Publish versioned packages
         if: inputs.mode == 'release' && steps.changesets.outputs['has-changesets'] == 'false'
-        run: pnpm run release
+        run: pnpm run release:publish

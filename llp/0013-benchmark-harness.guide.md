@@ -35,7 +35,7 @@ push (LLP 0001).
 ```sh
 pnpm run build
 scoreboard_dir=$(mktemp -d)
-pnpm --filter ./bench run bench:scoreboard "$scoreboard_dir/gqqql-scoreboard.json"
+pnpm --filter ./bench run parity "$scoreboard_dir/gqqql-scoreboard.json"
 ```
 
 [The gate](../bench/scoreboard-gate.mjs) compares workspace-built direct execution and packed HTTP
@@ -78,12 +78,12 @@ savings from constructor counts alone.
 ## Recording and profiling
 
 `pnpm run bench` runs the short Vitest parser/printer/execution matrix.
-`GQQQL_BENCH_FULL=1` selects longer samples. `bench:direct` exposes the built
+`GQQQL_BENCH_FULL=1` selects longer samples. `direct` exposes the built
 scoreboard driver; for example:
 
 ```sh
-pnpm --filter ./bench run bench:direct hello shim cold
-pnpm --filter ./bench run bench:direct hello stock cold
+pnpm --filter ./bench run direct hello shim cold
+pnpm --filter ./bench run direct hello stock cold
 ```
 
 Use independent process orders for recorded comparisons. Verify resolved ESM

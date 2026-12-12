@@ -28,7 +28,7 @@ sequence in `Extended(S)`. Effective roots are the optional names returned
 by `TypeSystem!RootTypeName(Extended(S), op)`. Slots are internal to gqqql
 and have no upstream counterpart.
 
-`pnpm run verify:specs SdlBuild` checks the symbolic fixture expectations and
+`pnpm --filter ./verification run models SdlBuild` checks the symbolic fixture expectations and
 the bridge against the installed `TypeSystem.tla` from
 `@0no-co/graphql-tla@0.1.0`, matching repository pin `b74c41c`. The runner
 stages the oracle module in a temporary directory. The same four mutations

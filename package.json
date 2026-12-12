@@ -7,23 +7,17 @@
     "node": ">=22"
   },
   "scripts": {
-    "verify:trusted": "pnpm --filter ./verification run trusted",
-    "check": "tsc && pnpm run lint",
-    "lint": "pnpm run check:llp && oxlint --type-aware packages",
+    "check": "tsc && pnpm run lint && node scripts/check-llp-refs.mjs && node scripts/check-graph.mjs",
+    "lint": "oxlint --type-aware packages",
     "test": "vitest run",
-    "test:types": "vitest run --typecheck.only --passWithNoTests",
-    "bench": "pnpm --filter ./bench run bench",
     "build": "pnpm -r --filter './packages/*' run build",
-    "check:llp": "node scripts/check-llp-refs.mjs",
-    "check:graph": "node scripts/check-graph.mjs",
-    "verify:specs": "pnpm --filter ./verification run specs",
-    "verify:kit": "pnpm --filter ./verification run kit",
-    "test:spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --project spec-examples",
+    "verify": "pnpm --filter ./verification run spec-examples && pnpm run check && pnpm test && pnpm run build && pnpm --filter ./verification run conformance:built",
+    "bench": "pnpm --filter ./bench run bench",
     "changeset": "changeset",
-    "version-packages": "pnpm exec changeset version && pnpm install --lockfile-only",
-    "version-canary": "node scripts/canary-changeset.mjs && pnpm exec changeset version --snapshot canary && pnpm install --lockfile-only",
-    "release": "pnpm run build && pnpm --filter './packages/*' -r publish --access public --provenance --tag latest --no-git-checks",
-    "release:canary": "pnpm run version-canary && pnpm run build && pnpm --filter './packages/*' -r publish --access public --provenance --tag canary --no-git-checks"
+    "release:version": "pnpm exec changeset version && pnpm install --lockfile-only",
+    "release:version:canary": "node scripts/canary-changeset.mjs && pnpm exec changeset version --snapshot canary && pnpm install --lockfile-only",
+    "release:publish": "pnpm run build && pnpm --filter './packages/*' -r publish --access public --provenance --tag latest --no-git-checks",
+    "release:publish:canary": "pnpm run release:version:canary && pnpm run build && pnpm --filter './packages/*' -r publish --access public --provenance --tag canary --no-git-checks"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",

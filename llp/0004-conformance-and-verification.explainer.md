@@ -72,9 +72,9 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 ## Gate
 
 - Every change: graphql-tla's vectors for every claimed area
-  (`pnpm run verify:kit`), and the specs of changed packages.
+  (`pnpm --filter ./verification run conformance`), and the specs of changed packages.
 - Full model checks of all specs with mutants run on a schedule or when
-  requested. Run `pnpm run verify:specs` without a filter.
+  requested. Run `pnpm --filter ./verification run models` without a filter.
 
 ## Tests that are not model checking
 
@@ -160,7 +160,7 @@ examples are compared without `locations` on non-parser errors.
 The default test run uses only committed fixtures. The published examples
 require the hash-checked local fixture, generated as described in the
 [fixture instructions](../verification/spec-examples/README.md). Use
-`pnpm run test:spec-examples` for conformance-sensitive changes and
+`pnpm --filter ./verification run spec-examples` for conformance-sensitive changes and
 milestone verification.
 
 | Spec | Requirement | Evidence |
