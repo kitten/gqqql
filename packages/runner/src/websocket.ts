@@ -1,5 +1,5 @@
 // @ref LLP 0016#websocket-adapter
-import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
+import { formatError, isSyntaxError } from '@gqqql/errors';
 import { deadlineError, execute, executeIncrementally, ExecutionDeadline, getOperation, inputDeadlineExceeded, isRequestProblem, operationDeadline, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';

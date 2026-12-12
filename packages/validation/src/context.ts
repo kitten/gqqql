@@ -4,7 +4,7 @@ import {
   type Fragment, type InputValueDefinition, type Node, type TypeRef, type TypeSystemDefinition, type Value,
 } from '@gqqql/ast';
 import {
-  createSchemaPointer, inputType, type Directive, type Field,
+  createSchemaPointer, inputType, type Directive,
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema';
 import { Next, type Visitor } from '@gqqql/visitor';

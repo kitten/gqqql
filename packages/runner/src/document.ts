@@ -1,5 +1,5 @@
 // @ref LLP 0016#decisions
-import { EMPTY, type Document, type Operation } from '@gqqql/ast';
+import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { literalLocations, parse, parseBounded, parseWithFragmentArguments } from '@gqqql/query-parser';
 import { schemaProfile, type Schema } from '@gqqql/schema';

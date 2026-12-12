@@ -1,6 +1,6 @@
 // @ref LLP 0016#shape
 import type { Document, Operation } from '@gqqql/ast';
-import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
+import { formatError, isSyntaxError } from '@gqqql/errors';
 import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, inputDeadlineExceeded, isRequestProblem, operationDeadline, plan, subscribe } from '@gqqql/execution';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
