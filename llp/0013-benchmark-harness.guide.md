@@ -5,27 +5,27 @@
 **Systems:** Bench\
 **Related:** LLP 0001, LLP 0005, LLP 0009, LLP 0011, LLP 0015, LLP 0016
 
-
 ## Workloads
 
-Lead comparisons with fresh-query throughput. The [benchmark workspace](../bench/package.json)
-measures parser and printer work, validation and coercion, execution, incremental
-delivery, subscriptions, and host transports. It includes practical small and
-wide requests, deep and flat data, callbacks, batch and async work, and
-custom scalars. LLP 0005 defines comparison and measurement requirements.
-For an external-suite comparison use the existing `node-graphql-benchmarks`
-workloads without adding fixtures to that suite. Run that comparison separately
-from the maintained in-repository benchmarks and parity gate.
+Keep a small maintained core in the [benchmark workspace](../bench/package.json):
+parser/printer comparisons, synchronous/asynchronous and per-object/batch
+execution, and the direct/HTTP GraphQL.js scoreboard. These cover fresh and
+repeated text, small/wide operations, deep/flat data, callbacks, custom scalars
+and staged delivery. Preserve authored output checks before timing. LLP 0005
+sets the measurement requirements. Keep correctness corpora and negative
+controls in `bench/differential/` under LLP 0004; packed consumer probes remain
+under `bench/compat/` under LLP 0011. Neither is disposable timing scaffolding.
 
-For response-record allocation comparisons, measure Wide and both Flat 50,000
-rows. The default-property row exercises projection and the callback row
-exercises breadth completion. Check response prototypes and property
-descriptors separately from the scoreboard's response hashes.
+The core replaces overlapping tuning matrices, cold-start/stage attribution,
+recording wrappers and bespoke profiler drivers. Use the maintained fixtures
+for a new investigation rather than restoring a general matrix dispatcher.
+Tie-breaker: maintainability after correctness and representative performance
+coverage are preserved.
 
-Use `deep-narrow` to measure request-local field collection through a chain
-of concrete objects with callbacks. Vary selection width, directives and
-repeated response keys when comparing collection costs. Warm direct runs reuse
-the parsed document and exercise shared plans where eligible (LLP 0009).
+For response-record changes, measure Wide and both Flat 50,000 rows. Defaults
+exercise projection; callbacks exercise breadth completion. Check prototypes
+and descriptors separately from response hashes. Use `deep-narrow` for a
+concrete callback chain and the tree-in-list row for broad/deep completion.
 
 ## Shim performance parity gate
 
@@ -39,73 +39,51 @@ pnpm --filter ./bench run bench:scoreboard "$scoreboard_dir/gqqql-scoreboard.jso
 ```
 
 [The gate](../bench/scoreboard-gate.mjs) compares the packed shim with
-GraphQL.js 17.1 in independent, mirrored processes. Every hot and fresh
-direct and HTTP row requires at least parity in both orders. The gate verifies
-responses against authored fixtures, compares their hashes, and audits
-the HTTP document cache. The matrix has 16 direct rows and 14 HTTP rows.
-Nested defer runs in the direct comparison. Use the default timing for
-the gate. Do not gate runs on quiet-host waits, CPU preflights or
-unrelated-CPU discards; keep the mirrored processes and both-order
-parity floor.
-Stage each packed HTTP arm in the same temporary launch directory,
-including cache audits. Compare both engines with the same absolute
-pack location and default V8 heap settings.
+GraphQL.js 17.1 in independent, mirrored processes. Every hot/fresh direct and
+HTTP row requires parity in both orders. It checks authored responses, equal
+hashes and HTTP document-cache activity: 16 direct rows and 14 HTTP rows,
+including nested defer in direct execution. Use default timings for the gate;
+smoke timings do not establish parity.
+
+Stage each HTTP arm at the same temporary path with default V8 heap settings.
+Do not add quiet-host waits, CPU preflights or unrelated-CPU discards around
+mirrored measurements or gate confirmations. Report uncertainty directly.
 
 ## Timing boundaries
 
-[Direct scoreboard](../bench/scoreboard-direct.mjs) fresh runs use new source
-text and charge parsing, validation and any JIT compilation. Repeated-text
-rows must identify which phases reuse work. Hot direct runs reuse a
-parsed and validated document. Warm native direct execution also reuses
-the eligible structural document plan. A hot JIT arm reuses its compiled
-operation. Hot native HTTP uses the bounded parse FIFO, standard-validation
-stamps, and eligible structural document plans. Packed shim and stock HTTP
-use Mercurius's host cache for parsed and validated queries. Direct timing
-excludes wire encoding for ordinary results.
-The nested-defer driver drains the stream and normalizes patches.
+[Direct scoreboard](../bench/scoreboard-direct.mjs) fresh rows charge parsing,
+validation and execution for new text; JIT rows also charge compilation. Hot
+rows reuse parsed/validated documents; native hot execution may reuse eligible
+structural plans, while JIT hot execution reuses compiled operations. Ordinary
+direct timing excludes serialization. Nested defer drains and normalizes
+patches. Keep fresh and reused phases distinct.
 
-[Cold pipeline](../bench/cold-pipeline.mjs) includes parse, validate,
-execution and serialization. Its instrumentation attributes stage costs.
-[Cold startup](../bench/cold-start.mjs) measures a worker through first byte.
-[Packed HTTP](../bench/scoreboard-http.mjs) measures throughput and p99
-through the full host boundary, with explicit cache and feature checks.
-Report cache state for each engine and include native runner measurements
-with its cache enabled and disabled. Report the stock Mercurius JIT arm
-independently of ordinary GraphQL.js.
-Use higher-is-better units in comparison charts. Convert latency in
-milliseconds to `1000 / ms` and label it as an ops/s equivalent.
+[Packed HTTP](../bench/scoreboard-http.mjs) includes encoding and the host
+boundary, reporting throughput and p99. Packed shim/stock use Mercurius's
+parsed/validated document cache. Native HTTP uses the bounded FIFO and eligible
+validation/plan reuse. Include native cached and uncached controls when
+investigating FIFO costs; report the stock Mercurius JIT arm separately.
+Use higher-is-better units; label `1000 / latencyMs` as an ops/s equivalent.
 
-Measure FIFO overhead with unique source texts in both arms. Compare
-the default FIFO with `parseCache: false` and time parsing, lookup, eviction,
-insertion, freezing and validation stamps separately when profiling a miss.
-Warm the default FIFO through promotion before timing repeated text (LLP 0016).
-
-Measure recipe reuse through the decoded runner with its default FIFO.
-Compare unique source text, a seeded random pool larger than 256 entries,
-and a repeated source warmed through recipe admission.
-Sample retained heap after collection both before and after the recipe
-admission step and at several points in the random stream (LLP 0009).
+For recipe retention changes, compare unique source, a seeded pool larger
+than 256 and repeated text warmed through admission; sample retained heap
+before/after collection and admission (LLP 0009). Do not infer allocation
+savings from constructor counts alone.
 
 ## Recording and profiling
 
-For a short harness smoke run, run `pnpm run bench`. The default Vitest
-matrix uses short samples unless `GQQQL_BENCH_FULL=1` is set.
+`pnpm run bench` runs the short Vitest parser/printer/execution matrix.
+`GQQQL_BENCH_FULL=1` selects longer samples. `bench:direct` exposes the built
+scoreboard driver; for example:
 
-Use Vitest for benchmark workloads and the workspace's built-package
-drivers for stable recordings. The scripts in the
-[benchmark manifest](../bench/package.json) expose recording, comparison,
-CPU profiles, allocation and garbage-collection measurements. For a
-runtime or build comparison, verify the resolved ESM and CommonJS artifacts,
-run cases serially on the same host, compare both process orders and preserve
-matching inputs and results. Do not add CPU preflights, quiet-host waits or
-unrelated-CPU block discards around mirrored runs or gate confirmations;
-report uncertainty from the paired blocks directly.
-Profile the emitted projector chunk from the
-built execution package when measuring projection. The source transform used
-by tests does not reproduce the packed module layout (LLP 0009).
-Measure default-property and callback-heavy workloads when changing the
-emitted projector or recipe chunks. Retain reproducible workload code in
-the workspace. Write generated timing, profiling and chart artifacts
-outside the checkout. See
-[prepared plan milestone measurements](../docs/support/prepared-plan-milestones.md)
-for paired evidence behind the structural plan and scheduler choices.
+```sh
+pnpm --filter ./bench run bench:direct hello shim cold
+pnpm --filter ./bench run bench:direct hello stock cold
+```
+
+Use independent process orders for recorded comparisons. Verify resolved ESM
+and CommonJS artifacts and matching inputs/results; keep generated timing,
+CPU/heap profiles and charts outside the checkout. Node's built-in CPU/heap
+profilers can wrap the direct driver without a separate profiling framework.
+Profile the emitted projector chunk rather than Vitest's source transform
+when investigating projection or recipe module layout (LLP 0009).

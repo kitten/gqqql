@@ -24,7 +24,7 @@ do not apply to the shim (LLP 0018).
 - graphql's directory layout is kept only for deep imports the target
   consumers use (envelop's fragment-arguments plugin imports
   `graphql/language/parser`). The export map follows graphql-web-lite's
-  technique ([graphql-web-lite notes](../docs/support/references/graphql-web-lite.md)).
+  technique ([graphql-web-lite source](../docs/support/requirements.md#repository-references)).
   Apollo's `graphql-tag` dependency reads `DocumentNode` through
   `graphql/language/ast`. The Envelop integration with Apollo Server 3 uses
   `execute` and `defaultFieldResolver` through `graphql/execution`.

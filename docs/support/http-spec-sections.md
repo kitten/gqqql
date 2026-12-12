@@ -1,6 +1,6 @@
 # GraphQL over HTTP (Current Working Draft): section index
 
-Source: https://http-spec.graphql.org/draft/, fetched 2026-11-27 (HTTP 200 on the first attempt), titled "GraphQL over HTTP — Current Working Draft".
+Source: https://http-spec.graphql.org/draft/, fetched 2026-11-27, titled "GraphQL over HTTP — Current Working Draft".
 The draft extends the GraphQL spec for HTTP transport. LLP citations use `HTTP §N.N`.
 
 | § | Title | Link |

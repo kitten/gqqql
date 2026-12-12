@@ -11,7 +11,7 @@
    published-edition reference (LLP 0000).
 2. graphql-tla, the shared conformance oracle: its hand-written TLA+
    references for Spec §2–§7, its conformance kit and its scenario models
-   ([graphql-tla notes](../docs/support/references/graphql-tla.md)).
+   ([oracle references](../docs/support/requirements.md#oracle-references)).
 3. gqqql's own TLA+ specs for what graphql-tla does not cover.
 
 graphql-js is not a source of truth, tests or expected results (LLP 0000).

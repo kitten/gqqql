@@ -40,12 +40,3 @@ The sampled IDs were `hello` and `deep-tree`, phases `hot` and `cold`,
 with each engine order reversed for the second pair. Workload, cache state,
 hardware and runtime affect the result. This sample says nothing about
 HTTP throughput, other Node versions or the native runner's security overhead.
-
-Per-process median rates, in execution order:
-
-| Workload / state | Shim-first shim | Shim-first stock | Stock-first stock | Stock-first shim |
-|---|---:|---:|---:|---:|
-| hello / hot | 2,189,755 | 431,582 | 431,615 | 2,224,755 |
-| hello / cold | 123,287 | 17,954 | 18,543 | 118,099 |
-| deep-tree / hot | 644 | 355 | 353 | 626 |
-| deep-tree / cold | 600 | 325 | 319 | 592 |

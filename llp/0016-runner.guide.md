@@ -43,7 +43,7 @@
   serialise. There is no per-field hook (LLP 0005).
 - Subscriptions use graphql-sse's distinct connections mode, one SSE response
   per operation with `next` and `complete` events. The core yields event streams. Evidence:
-  [transport notes](../docs/support/references/subscription-transports.md).
+  [transport references](../docs/support/rfcs.md#graphql-over-http-and-related).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter. See the WebSocket adapter below.
 

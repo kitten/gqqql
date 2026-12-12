@@ -68,7 +68,7 @@ serves correctness.
 
 envelop inspired the package structure only: a contract package with no
 dependency on graphql (`@envelop/types`), a small core, and many
-single-purpose packages ([envelop notes](../docs/support/references/envelop.md)).
+single-purpose packages ([Envelop source](../docs/support/requirements.md#repository-references)).
 Envelop is not a runtime concern for gqqql. Outside package structure it
 matters only for shim compatibility, because yoga runs on it.
 
@@ -83,8 +83,8 @@ matters only for shim compatibility, because yoga runs on it.
 
 #### Envelop units mapped to gqqql packages
 
-The [source mapping](../docs/support/references/envelop.md#unit-mapping)
-records Envelop units. Parse, validate, execute and subscribe map to plain
+The [source index](../docs/support/requirements.md#repository-references)
+records Envelop provenance. Parse, validate, execute and subscribe map to plain
 phase functions; each phase owns its signature types. Context belongs to
 the runner/host and is opaque to execution. Immutable schema metadata belongs
 to `schema`; resolver wrapping remains in the shim. Error policy, response
@@ -97,7 +97,7 @@ the runner FIFO and validation stamps; plans obey LLP 0009 lifetimes.
 graphql-query-rs has modules `ast` (lexer, parser, printer), `schema`
 (model, schema reference, introspection and SDL builders), `validate`
 (context, rules), `visit` (visitor, composed visitor, folder, path) and `json`
-([graphql-query notes](../docs/support/references/graphql-query.md#package-mapping-see-llp-0003)).
+([graphql-query source](../docs/support/requirements.md#repository-references)).
 
 - `ast` splits into `ast`, `query-parser` and `printer`, because TS packages
   are the unit of reuse and many consumers need AST types or printing without
@@ -138,7 +138,7 @@ The shim's package export map defines its compatibility paths (LLP 0011).
 ## AST shape
 
 Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
-([graphql-query notes](../docs/support/references/graphql-query.md#principles-to-carry-into-typescript)):
+([graphql-query source](../docs/support/requirements.md#repository-references)):
 
 - Treat the plain AST records and arrays returned by a parse as immutable. Each
   node kind has a fixed public shape, created once with all fields.

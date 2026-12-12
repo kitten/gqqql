@@ -1,9 +1,11 @@
 # Support references
 
-- [Requirements and repository references](requirements.md)
-- [GraphQL spec section index](spec-sections.md)
-- [GraphQL over HTTP index](http-spec-sections.md)
-- [RFC snapshot](rfcs.md)
-- [Shim consumer surface](compat-surface.md)
-- [Pinned source notes](references/)
-- [Rejected proposal archive](../../llp/rejected/README.md)
+- [Pinned source inputs and roles](requirements.md)
+- [GraphQL section index and draft differences](spec-sections.md)
+- [HTTP section index and conformance checklist](http-spec-sections.md)
+- [Implemented proposal references](rfcs.md)
+- [Shim compatibility evidence](compat-surface.md)
+- [Prerelease benchmark sample](prerelease-benchmarks.md)
+
+API documentation lives in [package READMEs](../../README.md#packages);
+project contracts live in the [LLP index](../../packages/README.md).

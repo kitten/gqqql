@@ -13,7 +13,7 @@ correctness (LLP 0000). Performance comes from data structures and
 algorithms first: request-local precomputation, the schema pointer,
 single-pass validation, breadth-first execution and allocation discipline.
 The executor is an interpreter. Runtime code generation is outside the current
-design. Use `graphql-jit` as a benchmark and study its output to identify
+design. Use the direct scoreboard's `graphql-jit` arm and study its output to identify
 interpreter costs that can be removed. Investigate interpreter costs with
 measurements before proposing a change to that boundary.
 
@@ -89,7 +89,7 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 ## Coding style for hot paths
 
 From graphcache and graphql.web
-([graphcache notes](../docs/support/references/graphcache.md)):
+([graphcache source](../docs/support/requirements.md#repository-references)):
 
 - indexed `for` loops and early returns; no intermediate arrays or closures
   per item;
@@ -113,10 +113,10 @@ compatibility dictionary boundaries in LLP 0009 and LLP 0011.
 
 ## Measurement rules
 
-- Tool: `vitest bench`, in `bench/` and `*.bench.ts` files; GC and allocation
-  measured separately with `node --expose-gc` runs.
-- Baselines: graphql-js 16 and 17, graphql-jit, graphql-breadth-js, and
-  graphql.web for parsing. Baselines are timed, never used as expected output.
+- Tools: the maintained Vitest matrix and built-package scoreboard in LLP 0013.
+  Measure GC/allocation separately with Node profiling and collection controls.
+- Baselines: graphql-js 16 and 17 and graphql-jit for execution; graphql.web
+  also participates in parsing/printing. Baselines are timed, never expected output.
 - Before timing, check each implementation's output is stable across runs and
   gqqql's output matches its own expected results.
 - Record Node version, CPU, OS, power settings and commit with every result.
