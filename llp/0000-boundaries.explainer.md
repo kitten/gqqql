@@ -63,10 +63,13 @@ gqqql finds stay local in the governing LLP and its supporting evidence
 models alongside the code they cover. Reuse the installed oracle where it covers the behavior
 (LLP 0004, LLP 0012).
 
-graphql-js is not a source of design, algorithms, tests or verdicts. It is
-read only to define the compatibility surface of the `graphql-js` shim
-package, which exists only so that libraries expecting graphql-js work with
-gqqql (LLP 0011). The [consumer import snapshot](references.md#shim-compatibility-evidence) records the evidence.
+Do not copy or consult graphql-js source, design, algorithms or tests for
+native implementation or expected results. Read its source only to define the
+compatibility surface of the `graphql-js` shim (LLP 0011). Black-box differential
+comparisons are allowed with independently authored expectations; the spec and
+oracle decide differences, never the reference output (LLP 0004).
+The [consumer import snapshot](references.md#shim-compatibility-evidence) records
+compatibility evidence.
 
 ## Internal shapes follow graphql-query-rs
 

@@ -14,8 +14,10 @@
    ([oracle references](references.md#oracle-references)).
 3. gqqql's own TLA+ specs for what graphql-tla does not cover.
 
-graphql-js is not a source of truth, tests or expected results (LLP 0000).
-gqqql does not port graphql-js's test suite.
+The [consultation boundary](0000-boundaries.explainer.md#sources-of-correctness)
+allows black-box differential comparisons with independently authored
+expectations. Neither reference output nor copied GraphQL.js tests define a
+conformance verdict.
 
 ## Reuse what graphql-tla covers
 
@@ -76,8 +78,9 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 
 ## Tests that are not model checking
 
-- Spec examples and counter-examples as
-  vitest cases, one file per section, named by section number. The
+- Canonical published spec examples and counter-examples as Vitest cases,
+  one file per section, named by section number. Default-run grammar/schema
+  smoke tests use behavior names and preserve their independent coverage. The
   [published example inventory](../verification/spec-examples/README.md) records
   block identities and hashes, and the fixture generator verifies the pinned
   edition. Spec §A blocks 217 and 218 illustrate non-normative prose markup

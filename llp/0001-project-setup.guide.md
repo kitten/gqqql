@@ -22,7 +22,7 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 - Library workspace packages use `@gqqql/*`.
 - Library packages are public `@gqqql/*` packages. The root, benchmark and
   verification workspaces remain private. Declare dependencies at the importing
-  layer; the graph check rejects undeclared workspace imports.
+  layer; the graph check rejects undeclared workspace imports in library sources.
 - Use pnpm 12, TypeScript 5.9 and Vitest 4 for the workspace. The
   shared build emits distinct ESM and CJS declarations so TypeScript resolves
   the correct module kind for each export condition.
@@ -30,6 +30,8 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
   pin exposes its executable with the isolated linker.
 
 ## Tooling rules
+
+Never commit credentials, tokens or machine-local paths.
 
 - pnpm only. Never npm or npx. One-off tools run with `pnpm dlx`; installed
   binaries with `pnpm exec`. Pin pnpm with `packageManager` in the root
@@ -59,7 +61,7 @@ Use gql.tada's per-package setup, not its root `overrides`.
 The root [package manifest](../package.json) defines the commands: `check`
 runs TypeScript then lint; `lint` runs LLP checks and type-aware Oxlint;
 `test` and `test:types` run Vitest; `build` builds all library packages;
-`check:graph` validates dependencies; `verify:specs`, `verify:kit` and
+`check:graph` validates library layers/source imports and workspace GraphQL dependency restrictions; `verify:specs`, `verify:kit` and
 `verify:trusted` invoke verification; `test:spec-examples` runs generated
 published examples; `bench` invokes the benchmark workspace.
 
@@ -140,9 +142,14 @@ registers each package as a project. Benchmarks live in `bench/` and in
 
 ## Checks for every change
 
-Run locally: `check`, `test`, `check:llp`, `check:graph`, `build`, and
-`verify:kit` for claimed areas. Run `verify:specs` when a spec or the code it
-models changes, and full model checks on a schedule or on request (LLP 0004).
+After a frozen-lockfile install, run `check`, `test`, `check:llp`,
+`check:graph`, `build` and `verify:kit` for every claimed area. Run
+`verify:specs` when a spec or the code it models changes; pure refactors that
+leave modeled behavior untouched need no model change (LLP 0004). Full model
+checks run on a schedule or on request. For conformance-sensitive code/fixture
+changes and milestones, generate the September 2026 fixture using
+[the published-example recipe](../verification/spec-examples/README.md) and run
+`test:spec-examples`. The adapter's claimed profile is defined in LLP 0012.
 
 ## Milestone pushes
 
@@ -158,8 +165,3 @@ pushed history or retry around a rejection. Report a rejected push and stop.
 
 Pull requests, merges elsewhere, tags, releases, publication and version
 bumps require separate approval from the maintainer.
-
-## Verification and completion
-
-Run the commands above after a frozen-lockfile install. The strict kit
-expects the capability profile implemented by the adapter (LLP 0012).
