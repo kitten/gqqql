@@ -81,6 +81,8 @@ compatibility subpaths under LLP 0011.
 The shared `scripts/rollup.config.mjs` derives inputs from `exports.*.source`,
 externals from `dependencies` and `peerDependencies`, emits ESM and CJS with
 sourcemaps, bundles declarations, and checks CJS output, as gql.tada's does.
+Both compilation stages use the shared root `tsconfig.json`; packages need no
+identical forwarding configs.
 
 ## Packed package boundary
 

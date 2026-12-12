@@ -5,6 +5,7 @@ import cjsCheck from 'rollup-plugin-cjs-check';
 import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+const tsconfig = '../../tsconfig.json';
 const entries = [...new Map(Object.values(manifest.exports).map(conditions => [conditions.source, conditions])).values()].map(conditions => ({
   input: conditions.source,
   esm: conditions.import.default,
@@ -30,7 +31,7 @@ function declarations({ input, esmTypes, cjsTypes }) {
     input,
     external: externalFor(input),
     onwarn,
-    plugins: [dts({ respectExternal: true })],
+    plugins: [dts({ tsconfig, respectExternal: true })],
     output: [
       { file: esmTypes, format: 'es' },
       { file: cjsTypes, format: 'es' },
@@ -82,7 +83,7 @@ const builds = shim ? [{
   external: externalFor(),
   onwarn,
   plugins: [
-    typescript({ noEmit: false, declaration: false, sourceMap: true }),
+    typescript({ tsconfig, noEmit: false, declaration: false, sourceMap: true }),
     {
       name: 'shim-module-identity',
       generateBundle(_options, bundle) {
@@ -106,6 +107,7 @@ const builds = shim ? [{
     external: externalFor(input),
     onwarn,
     plugins: [typescript({
+      tsconfig,
       noEmit: false,
       declaration: false,
       sourceMap: true,
@@ -119,7 +121,7 @@ const typeBuilds = shim ? [{
   external: externalFor(),
   onwarn,
   plugins: [
-    dts({ respectExternal: true }),
+    dts({ tsconfig, respectExternal: true }),
     {
       name: 'shim-declaration-identity',
       generateBundle() {
