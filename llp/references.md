@@ -17,18 +17,13 @@ implementation contracts and design choices are in the [LLP index](../packages/R
 | GraphQL over HTTP persisted documents appendix, PR: https://github.com/graphql/graphql-over-http/pull/264 | `b47d9b3` (PR head; open, not merged) | Document identifier format for the runner allowlist (LLP 0015) |
 | GraphQL RFCs: https://rfcs.graphql.org/rfcs/ | Snapshot 2026-11-27 | Proposal status snapshot |
 | graphql-tla: https://github.com/JoviDeCroock/graphql-tla | `638d3f9cd6455aaa3a9981ea465a3b062fb95302` | Shared conformance oracle: kit, vectors, references, TLA+ layout; kit comparison and known gaps |
-| graphql-query-rs (StellateHQ graphql-query): https://github.com/StellateHQ/graphql-query | `842f47a` | Primary internal design source: AST, schema pointer, visitors and validation; no executor. |
-| envelop (in graphql-yoga): https://github.com/graphql-hive/graphql-yoga/tree/main/packages/envelop | `graphql-hive/graphql-yoga@d450b6e` | Inspiration for package structure only (contracts, small core, single-purpose packages); otherwise relevant only for shim compatibility, since yoga runs on it |
+| envelop (in graphql-yoga): https://github.com/graphql-hive/graphql-yoga/tree/main/packages/envelop | `graphql-hive/graphql-yoga@d450b6e` | Shim compatibility dependency used by the Yoga consumer probes |
 | graphql-yoga: https://github.com/graphql-hive/graphql-yoga | `d450b6e` | Shim consumer and end-to-end baseline; runner scope, not implementation design |
 | apollo-server: https://github.com/apollographql/apollo-server | `89486b2` | First shim compatibility target (peers `graphql ^17.1.0`) |
 | graphql.web: https://github.com/0no-co/graphql.web | `b0376b3` | Parser material, printer and visitor techniques, and the parser benchmark baseline |
-| graphql-web-lite: https://github.com/0no-co/graphql-web-lite | `e8b88d7` | How the shim stands in for `graphql`: alias/override, export map, differences table |
-| graphql-breadth-js: https://github.com/gmac/graphql-breadth-js | `5e6dd02` | The executor algorithm (confirmed), field plans, batch resolvers; benchmark shapes |
 | graphql-jit: https://github.com/zalando-incubator/graphql-jit | `87963a6` | Benchmark baseline and workloads |
-| graphcache (urql): https://github.com/urql-graphql/urql/tree/main/exchanges/graphcache | `urql-graphql/urql@70626db` | Hot-path coding style |
 | urql `fetchSource.ts`: https://github.com/urql-graphql/urql/blob/main/packages/core/src/internal/fetchSource.ts | `70626db` | Incremental delivery wire formats a client consumes |
 | urql core document keys (`keyDocument`, `stringifyDocument`, `phash`): https://github.com/urql-graphql/urql/blob/main/packages/core/src/utils/request.ts | `70626db` | Prior art for document keys (LLP 0015) |
-| gql.tada: https://github.com/0no-co/gql.tada | `074ae3f` | Per-package setup: build, tsconfig, exports, vitest |
 | graphql-tools, graphql-ws, graphql-http, mercurius: https://github.com/ardatan/graphql-tools, https://github.com/enisdenjo/graphql-ws, https://github.com/graphql/graphql-http, https://github.com/mercurius-js/mercurius | `feb5c4b`, `98b3e23`, `2c70d95`, `757b24d` | Shim compatibility consumers, added as they are tried; graphql-ws's protocol for the runner's separate WebSocket transport |
 | graphql-sse: https://github.com/enisdenjo/graphql-sse | `c798fa5` | SSE subscription protocol for the runner (LLP 0016), distinct connections mode first |
 | graphql-js: https://github.com/graphql/graphql-js | `32e9bf1` (17.1.0 surface) | Shim compatibility surface and benchmark baseline only; never internal design, algorithms or expected results |
@@ -62,7 +57,7 @@ and identity contract is in [LLP 0015](../llp/0015-trusted-documents.guide.md).
 
 ### Publishing tooling
 
-- [pnpm manifest overrides](https://pnpm.io/package_json#publishconfig): publish-time export maps.
+- [pnpm manifest settings](https://pnpm.io/package_json#publishconfig): publication access and provenance.
 - [pnpm publish](https://pnpm.io/cli/publish): recursive pnpm publication and provenance options.
 - [pnpm 12.12.1 OIDC support](https://github.com/pnpm/pnpm/releases/tag/v12.12.1): native trusted publishing in the pinned pnpm major.
 - [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/): per-package OIDC publisher configuration and provenance requirements.
@@ -458,7 +453,6 @@ The November 2026 import scan used these source pins:
 | Mercurius | `mercurius-js/mercurius@757b24d` |
 | urql | `urql-graphql/urql@70626db` |
 | graphql-jit | `zalando-incubator/graphql-jit@87963a6` |
-| graphql-breadth | `gmac/graphql-breadth-js@5e6dd02` |
 
 That scan counted named imports and destructured requires in non-test source;
 namespace access, dynamic imports and re-exports were not complete. Import-site
@@ -475,7 +469,7 @@ roles are in [the source index](references.md#repository-references).
 
 Measured 2026-12-12 on Apple M3 Ultra (arm64), Node.js 24.22.3,
 using the built workspace shim and GraphQL.js 17.1.0. This is a small
-single-host sample, not the full packed-shim direct/HTTP parity gate.
+single-host sample, not the full workspace-built shim direct/HTTP parity gate.
 
 The existing [direct scoreboard driver](../bench/scoreboard-direct.mjs)
 ran each row in two independent process orders: shim then stock, and stock

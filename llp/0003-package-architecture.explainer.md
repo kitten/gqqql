@@ -12,12 +12,12 @@ verification workspaces remain private.
 
 | Package | Owns | Spec |
 |---|---|---|
-| `@gqqql/ast` | gqqql AST node types (graphql-query-rs principles, see [AST shape](#ast-shape)), numeric kind tags, operation kinds, node guards. No runtime dependencies. | §2, §3 (node shapes) |
+| `@gqqql/ast` | gqqql AST node types (see [AST shape](#ast-shape)), numeric kind tags, operation kinds, node guards. No runtime dependencies. | §2, §3 (node shapes) |
 | `@gqqql/errors` | Plain error records (message, a source offset for parser errors only, path, schema coordinate, extensions) collected in contexts and returned as data; conversion to the response error shape. No `Error` subclass; `GraphQLError` exists only in the shim. | §7.1.6 |
 | `@gqqql/query-parser` | Lexer and parser for executable documents, values and types; schema coordinate parsing. | §2, §2.14, Appendix C |
 | `@gqqql/schema-parser` | Parser for type system and type system extension documents. | §3, §3.1, Appendix C |
 | `@gqqql/printer` | Printing executable and type system ASTs; string and block string printing. | §2.10.4 |
-| `@gqqql/visitor` | Control-flow visitors (`Next`/`Skip`/`Break`, no replacement returns), composed visitors, folders for transforms, paths (graphql-query-rs `visit`). | — |
+| `@gqqql/visitor` | Control-flow visitors (`Next`/`Skip`/`Break`, no replacement returns), composed visitors, folders for transforms, paths. | — |
 | `@gqqql/schema` | Schema model, builders (SDL AST, config, introspection result), schema validation, introspection data, schema pointer, coordinate resolution, schema printing. | §3, §4, §2.14 |
 | `@gqqql/validation` | Executable-document rules and a shared traversal. | §5 |
 | `@gqqql/values` | Input coercion, variable and argument coercion, leaf result coercion, AST value conversion. | §3.5, §3.9–§3.12, §6.1.2, §6.4.1, §6.4.3 |
@@ -37,14 +37,12 @@ runner, LLP 0012) and `bench` (LLP 0013). There is no engine package: caches
 belong to the runner or the host (decided; tie-breaker performance, with no
 orchestration layer on the hot path).
 
-Internal shapes follow graphql-query-rs, not graphql-js (LLP 0000). It is
-vital that gqqql takes graphql-query-rs's principles to heart for
-performance, rather than graphql-js's abstractions. No package except
+Internal packages use plain records and a schema pointer (LLP 0000). No package except
 `@gqqql/graphql-js` defines or accepts graphql-js shapes or utilities
 (`DocumentNode` with `NameNode`s and `Location`s, `TypeInfo`,
 `GraphQLSchema` classes, `GraphQLError`, `GraphQLResolveInfo`,
 `buildClientSchema`, `getOperationAST`, `valueFromAST` and similar). Table:
-[requirements](./0000-boundaries.explainer.md#internal-shapes-follow-graphql-query-rs).
+[requirements](./0000-boundaries.explainer.md#internal-shapes).
 
 ## Dependency graph
 
@@ -63,18 +61,12 @@ Incremental execution validates by default.
 
 ## Why this split
 
-Tie-breakers: correctness and performance (LLP 0000). Neither decides the
-package boundaries directly; they come from the two structural inputs below
-and from keeping each spec chapter's implementation testable alone, which
-serves correctness.
-
-### Against envelop
-
-Envelop inspired small single-purpose packages and the dependency-free
-contract role of `@gqqql/ast` ([source](references.md#repository-references)).
-Its runtime belongs only to shim consumers such as Yoga (LLP 0011).
-
-#### Envelop units mapped to gqqql packages
+Tie-breakers: correctness and performance (LLP 0000). Each spec chapter's
+implementation can be tested alone. AST types, executable parsing and printing
+have separate packages so consumers can reuse one without the others. SDL
+parsing is separate from executable parsing. Schema metadata, its pointer and
+builders share one owner; schema validation (§3) and introspection (§4) belong
+there too. Values and execution follow the spec's chapter boundaries (§6, §7).
 
 Parse, validate, execute and subscribe are plain phase functions with their
 own signature types. Context is host-owned and opaque to execution; immutable
@@ -82,27 +74,6 @@ schema metadata belongs to `schema`, resolver wrapping to the shim. The runner
 owns caches, trusted IDs, error/response policy and phase instrumentation.
 There is no public testing package, hook orchestration or engine layer.
 Parser/validation reuse follows LLP 0016; plans follow LLP 0009.
-
-### Against graphql-query-rs
-
-graphql-query-rs has modules `ast` (lexer, parser, printer), `schema`
-(model, schema reference, introspection and SDL builders), `validate`
-(context, rules), `visit` (visitor, composed visitor, folder, path) and `json`
-([graphql-query source](references.md#repository-references)).
-
-- `ast` splits into `ast`, `query-parser` and `printer`, because TS packages
-  are the unit of reuse and many consumers need AST types or printing without
-  parsing.
-- `schema/sdl` becomes `schema-parser`, preserving the crate's separation
-  of SDL parsing from the query parser.
-- `schema` keeps the model, the schema reference (schema pointer) and the
-  builders together, as the crate does; gqqql adds schema validation (§3) and
-  introspection (§4), which a full implementation needs.
-- `validate` becomes `validation`, `visit` becomes `visitor`, `json` becomes
-  part of `values`.
-- `values` and `execution` have no counterpart in the crate,
-  which does not execute; they follow the spec's chapter boundaries (§6, §7)
-  and graphql-breadth-js's executor structure.
 
 ## Public entry points
 
@@ -128,8 +99,7 @@ The shim's package export map defines its compatibility paths (LLP 0011).
 
 ## AST shape
 
-Decided: the AST follows graphql-query-rs's `ast` module, not graphql-js
-([graphql-query source](references.md#repository-references)):
+Decided: native AST nodes use plain records:
 
 - Treat the plain AST records and arrays returned by a parse as immutable. Each
   node kind has a fixed public shape, created once with all fields.
@@ -158,8 +128,7 @@ syntax errors or explicit locations for source-backed custom literal errors;
 path; the schema coordinate (Spec §2.14) of the
 element involved, where there is one; extensions; and the cause for a thrown
 resolver error). They are
-collected in a context and returned as data, after graphql-query-rs's
-`ValidationContext`. Formatting a syntax error computes its line and column
+collected in a context and returned as data. Formatting a syntax error computes its line and column
 (LLP 0000). The shim provides `GraphQLError`. Tie-breaker: performance.
 
 Other validation and execution errors omit `locations`. Spec §7.1.6 makes them

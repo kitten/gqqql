@@ -42,9 +42,9 @@ and trusted source admission have separate owners (LLP 0011, LLP 0015).
 Private projector and recipe chunk boundaries protect hot module contexts
 and are specified in LLP 0009.
 
-## graphql-query-rs principles, not graphql-js shapes
+## Native shapes
 
-Use LLP 0000's graphql-query-rs shapes: monomorphic records, plain names,
+Use LLP 0000's native shapes: monomorphic records, plain names,
 always-present lists, no AST positions, a schema pointer, composed validation
 and errors as data. Only the shim constructs graphql-js shapes. Measure each
 conversion as its own workload (LLP 0013), never hidden in another benchmark.
@@ -73,9 +73,6 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 
 ## Coding style for hot paths
 
-From graphcache and graphql.web
-([graphcache source](references.md#repository-references)):
-
 - indexed `for` loops and early returns; no intermediate arrays or closures
   per item;
 - monomorphic object shapes, created once with all fields;
@@ -83,8 +80,7 @@ From graphcache and graphql.web
   input-controlled;
 - module-level cursor state only in synchronous, non-reentrant code (parser);
 - `Map`/`Set` keyed by strings for lookups; shared frozen empty constants;
-- synchronous fast paths when values are already settled (graphql-breadth-js
-  `ExecutionPromise`).
+- synchronous fast paths when values are already settled.
 
 Measure complexity added to hot paths when introducing it or reviewing its cost.
 Keep specialisation gated by general schema and operation properties.
@@ -111,8 +107,7 @@ compatibility dictionary boundaries in LLP 0009 and LLP 0011.
 - Separate synchronous and asynchronous resolvers, and per-object from batch
   resolvers.
 - Report GC time and allocation alongside throughput.
-- Report losing cases. graphql-breadth-js's author measured it slower than
-  graphql-js on deep narrow trees; gqqql's suite keeps that shape.
+- Report losing cases, including deep narrow trees as well as wide shapes.
 - Upstream numbers in reference READMEs are not gqqql results until
   reproduced.
 - Measure when claiming a gain, choosing a design, or investigating a gate
@@ -126,7 +121,7 @@ compatibility dictionary boundaries in LLP 0009 and LLP 0011.
 
 ## Workloads
 
-Use the maintained workloads and packed comparison commands in
+Use the maintained workloads and workspace-built comparison commands in
 [LLP 0013](0013-benchmark-harness.guide.md#workloads).
 
 ## Instrumentation

@@ -371,7 +371,7 @@ implicit shim behavior. See LLP 0011 and
 ## Benchmark and release checks
 
 Use [LLP 0013's policy comparison procedure](0013-benchmark-harness.guide.md#security-policy-comparisons)
-and the normal conformance, model and packed-shim gates. Keep these
+and the normal conformance, model and workspace-built shim gates. Keep these
 security-specific probes:
 
 ### Release corpus
@@ -460,9 +460,9 @@ eligibility. Fresh text and random pools are independent controls.
 
 ### Shim scoreboard
 
-Run the packed scoreboard in both orders on each supported runtime. Record
+Run the workspace-built scoreboard in both orders on each supported runtime. Record
 major collections and p99 for tree-in-list HTTP. Measure copied `specifiedRules`
-first-validation and retained heap separately using the packed HTTP row's
+first-validation and retained heap separately using the workspace-built HTTP row's
 native AST provenance.
 
 ## Public contract

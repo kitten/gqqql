@@ -71,10 +71,9 @@ oracle decide differences, never the reference output (LLP 0004).
 The [consumer import snapshot](references.md#shim-compatibility-evidence) records
 compatibility evidence.
 
-## Internal shapes follow graphql-query-rs
+## Internal shapes
 
-Internal packages follow graphql-query-rs's performance principles, never
-graphql-js abstractions:
+Internal packages use these performance-oriented shapes:
 
 - plain monomorphic AST nodes;
 - the schema pointer instead of a type-info object;
@@ -87,11 +86,8 @@ consumers need them (LLP 0003, LLP 0011).
 
 ## Structure
 
-Small utility packages form a pnpm monorepo (LLP 0003). The maintainer's
-graphql-query-rs supplies the schema model, pointer, validation design and
-module structure. Envelop informs package structure only; there is no engine
-package or hook orchestration. Its runtime matters only to shim consumers
-such as Yoga.
+Small utility packages form a pnpm monorepo (LLP 0003). There is no engine
+package or hook orchestration.
 
 gqqql's own runner, `@gqqql/runner` (LLP 0016), serves GraphQL over
 HTTP with gqqql's packages directly. Use it for native integration.

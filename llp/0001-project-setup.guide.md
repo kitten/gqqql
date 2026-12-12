@@ -9,12 +9,10 @@
 
 The root setup combines the [LLP documentation structure](0002-using-llp-in-gqqql.guide.md)
 with a pnpm monorepo.
-Per-package setup (build, tsconfig, exports, tests) follows gql.tada
-([gql.tada source](references.md#repository-references)).
 
 ## Decisions
 
-- Build: Rollup with one shared config, as gql.tada. Output: ESM and CJS.
+- Build: Rollup with one shared config. Output: ESM and CJS.
 - Node 22 or newer for development (graphql-tla's kit needs 22). Library code
   uses portable APIs. Node-specific library code belongs in the runner's
   Node adapter (LLP 0016).
@@ -56,7 +54,6 @@ oracle adapter/model runner; `bench` contains private benchmarks. Root
 LLPs, `packages/README.md` indexes them, and `llp/references.md` holds attributed references.
 
 `pnpm-workspace.yaml` lists those three workspace groups and sets no linker.
-Use gql.tada's per-package setup, not its root `overrides`.
 
 The root [package manifest](../package.json) defines the everyday commands:
 `check` runs TypeScript, type-aware source lint, LLP checks and the library
@@ -97,7 +94,7 @@ compatibility subpaths under LLP 0011.
 The shared `scripts/rollup.config.mjs` derives inputs from each export's
 `gqqql-source` condition and externals from `dependencies` and
 `peerDependencies`, emits ESM and CJS with sourcemaps, bundles declarations,
-and checks CJS output, as gql.tada's does.
+and checks CJS output.
 The shared `tsconfig.base.json` owns compiler defaults. Root and thin package
 projects enable `gqqql-source`; package projects omit `rootDir` so editors
 resolve live upstream source before a build. Build plugins clear that condition
@@ -130,11 +127,11 @@ types in the packed map.
 Every package carries the root MIT license or its existing MIT third-party
 notices. Build the workspace before packing or publishing. The release scripts
 build once for the workspace instead of adding redundant per-package hooks.
-Audit all thirteen tarballs outside the checkout: runtime dependencies contain
-no `workspace:` ranges, all entrypoint/type/export targets exist, licenses and
-READMEs are present, and no tests, source trees or scratch artifacts are shipped.
-Verify isolated packed ESM and CommonJS consumers rather than relying on
-workspace symlinks. Correctness decides this boundary.
+Test and benchmark built workspace entrypoints directly, without packing or
+installing temporary tarballs. Check ESM, CommonJS and declaration entrypoints
+against `dist/`; package metadata still limits shipped files and declares
+runtime dependencies. Release packaging must retain licenses and READMEs and
+resolve workspace dependency ranges without shipping tests or scratch artifacts.
 
 ## Release workflows
 

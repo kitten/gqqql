@@ -14,7 +14,7 @@ explicit rule replacement. Native runner security ceilings and masking
 do not apply to the shim (LLP 0018).
 
 - It covers the exports and execution contracts used by the target
-  consumers. Use full end-to-end requests against the packed shim as the
+  consumers. Use full end-to-end requests against the workspace-built shim as the
   consumer gate. Match observable contracts and documented differences.
   Consumer unit-test wording and parser-location assertions do not set
   the compatibility contract.
@@ -23,20 +23,19 @@ do not apply to the shim (LLP 0018).
   time. The shim provides its own implementation of the supported exports.
 - graphql's directory layout is kept only for deep imports the target
   consumers use (envelop's fragment-arguments plugin imports
-  `graphql/language/parser`). The export map follows graphql-web-lite's
-  technique ([graphql-web-lite source](references.md#repository-references)).
+  `graphql/language/parser`).
   Apollo's `graphql-tag` dependency reads `DocumentNode` through
   `graphql/language/ast`. The Envelop integration with Apollo Server 3 uses
   `execute` and `defaultFieldResolver` through `graphql/execution`.
 - The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
-  is updated with changes to observable shim behaviour. Add a packed consumer
+  is updated with changes to observable shim behaviour. Add a workspace-built consumer
   probe when a change affects an end-to-end contract.
 - The unbound shim translates GraphQL.js's fragment parser and incremental
   execution options. When wrapping a profile-bound schema, both module
   formats enforce its native policy (LLP 0017).
   The shim parser uses `fragmentArguments`. Stock GraphQL.js 17.1 spells
   this option `experimentalFragmentArguments`.
-- Packed compatibility installs override `graphql`. The shim’s CommonJS
+- Workspace compatibility probes resolve `graphql` to the built shim. The shim’s CommonJS
   implementation backs both import modes and deep imports so constructors
   and rule identities agree.
 - Keep integrations needed by supported consumers. Remove Envelop-specific
@@ -171,7 +170,7 @@ Event-local path state stays with the event.
 
 ## Verification and completion
 
-Use the packed consumer checks and shim scoreboard (LLP 0013) for observable
+Use the workspace-built consumer checks and shim scoreboard (LLP 0013) for observable
 compatibility and throughput. The
 [package differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
 records the supported boundary.

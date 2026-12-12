@@ -109,7 +109,7 @@ traversal and breadth-first execution. Eligible repeated documents reuse
 bounded structural plans; request values and dynamic work remain local.
 There is no runtime compilation or generated-function warmup. The
 [benchmark guide](llp/0013-benchmark-harness.guide.md) defines cache states,
-measurement boundaries and the broader packed-shim parity gate.
+measurement boundaries and the broader workspace-built shim parity gate.
 
 ## Conformance and security
 

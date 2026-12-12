@@ -232,4 +232,4 @@ status, framing and cleanup. Correctness decides those guards.
   Fetch interoperability, exact response bytes, backpressure and disconnect
   cleanup for custom and native handlers.
 - Use [LLP 0013](0013-benchmark-harness.guide.md#workloads) for native
-  Fetch and packed server benchmark commands.
+  Fetch and workspace-built server benchmark commands.

@@ -45,8 +45,7 @@ schema definitions. It cannot retain a query's variable type nodes
 - Plain metadata records, not graphql-js-style classes (`GraphQLSchema`,
   `GraphQLObjectType`, field thunks, `instanceof` guards). The shim wraps the
   schema in those classes (LLP 0011).
-- Builders: from SDL through placeholders then finalizers (graphql-query-rs
-  `sdl/`), from programmatic config, and from introspection results. There
+- Builders: from SDL through placeholders then finalizers, from programmatic config, and from introspection results. There
   are no graphql-js-style utility helpers (`buildClientSchema`,
   `buildASTSchema`, `typeFromAST`); the shim maps those names onto the
   builders.
@@ -55,7 +54,7 @@ schema definitions. It cannot retain a query's variable type nodes
 
 A stateful pointer created from a root operation type or fragment type
 condition, with `selectField`, `selectCondition`, `leave` and `current`,
-keeping a stack of output types, after graphql-query-rs's `SchemaReference`.
+keeping a stack of output types.
 The validator shares one cursor's current output type and field with its
 rules. Cursor stacks are local to a traversal. The immutable schema's
 resolved field transitions are reused across traversals, and normal field
