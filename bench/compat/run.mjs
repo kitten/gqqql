@@ -1,19 +1,28 @@
 import { spawnSync } from 'node:child_process';
-import { accessSync, copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { accessSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stageFixture } from './fixture.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const prepareMercurius = process.argv.includes('--prepare-mercurius');
-const [mode, checkout, ...extra] = process.argv.slice(2).filter(arg => arg !== '--prepare-mercurius');
-if (!['baseline', 'shim'].includes(mode) || extra.length || (mode === 'baseline' && checkout)) {
-  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [built gqqql checkout] [--prepare-mercurius]');
+const args = process.argv.slice(2);
+const prepareMercurius = args.includes('--prepare-mercurius');
+const destinationIndex = args.indexOf('--destination');
+const destination = destinationIndex < 0 ? undefined : args[destinationIndex + 1];
+if (destinationIndex >= 0) args.splice(destinationIndex, 2);
+const [mode, checkout, ...extra] = args.filter(arg => arg !== '--prepare-mercurius');
+if (!['baseline', 'shim'].includes(mode) || extra.length || (mode === 'baseline' && checkout) ||
+    (destinationIndex >= 0 && (!destination || destination.startsWith('-'))) ||
+    args.some(arg => arg.startsWith('--') && arg !== '--prepare-mercurius')) {
+  throw new Error('Usage: pnpm --filter ./bench run compat <baseline|shim> [built gqqql checkout] [--prepare-mercurius] [--destination <directory>]');
 }
 
 const readManifest = directory => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 const { devDependencies: bench } = readManifest(join(root, 'bench'));
-const fixture = mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
+const fixture = destination ? resolve(destination) : mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
+mkdirSync(fixture, { recursive: true });
+if (readdirSync(fixture).length) throw new Error('Fixture destination must be empty: ' + fixture);
 console.log('Compatibility fixture:', fixture);
 
 function run(command, args, cwd = fixture, env = process.env) {
@@ -85,12 +94,7 @@ writeFileSync(join(fixture, 'pnpm-workspace.yaml'), [
   '',
 ].join('\n'));
 
-for (const file of ['probe.mjs', 'server-requests.mjs', 'extra-consumers.mjs', 'argument-workloads.mjs', 'mercurius-workloads.mjs']) {
-  copyFileSync(join(root, 'bench/compat', file), join(fixture, file));
-}
-if (mode === 'shim') {
-  copyFileSync(join(root, 'bench/compat/probe-types.mts.fixture'), join(fixture, 'probe-types.mts'));
-}
+stageFixture(root, fixture, mode === 'shim');
 
 if (run('pnpm', ['install', '--no-frozen-lockfile'])) process.exit(1);
 if (prepareMercurius) process.exit(0);

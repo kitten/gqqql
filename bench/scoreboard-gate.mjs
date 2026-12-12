@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,19 +19,11 @@ const labels = new Map([
 ]);
 for (const engine of engines) {
   console.error('Prepare packed ' + engine);
-  const logs = execFileSync('pnpm', [
-    '--filter', './bench', 'run', 'compat', engine === 'shim' ? 'shim' : 'baseline', '--prepare-mercurius',
-  ], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-  const packed = /^Compatibility fixture: (.+)$/m.exec(logs)?.[1];
-  assert(packed, logs);
-  for (const name of [
-    'bench/scoreboard-http.mjs', 'bench/scoreboard-fixtures.mjs', 'bench/execution-workloads.ts',
-    'bench/compat/mercurius-workloads.mjs', 'bench/compat/argument-workloads.mjs',
-  ]) {
-    const target = join(packed, name);
-    mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(join(root, name), target);
-  }
+  const packed = mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
+  execFileSync('pnpm', [
+    '--filter', './bench', 'run', 'compat', engine === 'shim' ? 'shim' : 'baseline',
+    '--prepare-mercurius', '--destination', packed,
+  ], { cwd: root, stdio: 'inherit' });
   workspaces[engine] = packed;
 }
 

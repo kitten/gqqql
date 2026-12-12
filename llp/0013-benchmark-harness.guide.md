@@ -29,7 +29,7 @@ concrete callback chain and the tree-in-list row for broad/deep completion.
 
 ## Shim performance parity gate
 
-Build the workspace, then run the packed shim scoreboard before a milestone
+Build the workspace, then run the shim scoreboard before a milestone
 push (LLP 0001).
 
 ```sh
@@ -38,12 +38,17 @@ scoreboard_dir=$(mktemp -d)
 pnpm --filter ./bench run bench:scoreboard "$scoreboard_dir/gqqql-scoreboard.json"
 ```
 
-[The gate](../bench/scoreboard-gate.mjs) compares the packed shim with
-GraphQL.js 17.1 in independent, mirrored processes. Every hot/fresh direct and
+[The gate](../bench/scoreboard-gate.mjs) compares workspace-built direct execution and packed HTTP
+execution with GraphQL.js 17.1 in independent, mirrored processes. Every hot/fresh direct and
 HTTP row requires parity in both orders. It checks authored responses, equal
 hashes and HTTP document-cache activity: 16 direct rows and 14 HTTP rows,
 including nested defer in direct execution. Use default timings for the gate;
 smoke timings do not establish parity.
+
+Compatibility preparation accepts an explicit empty destination through
+`--destination`; the gate supplies it directly instead of parsing diagnostic
+output. The shared fixture staging helper owns the probe and HTTP driver assets.
+Prepared directories remain available for investigation after a run.
 
 Stage each HTTP arm at the same temporary path with default V8 heap settings.
 Do not add quiet-host waits, CPU preflights or unrelated-CPU discards around
