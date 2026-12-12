@@ -1,13 +1,11 @@
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL, validateSchema } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
 import { expect } from 'vitest';
 import { specCases, specFixture } from './helpers.mjs';
+import { buildSchema } from './runtime.mjs';
 
 function introspect(sdl, source, expected) {
-  const schema = schemaFromSDL(parseSchema(sdl));
-  expect(validateSchema(schema)).toEqual([]);
+  const schema = buildSchema(sdl);
   expect(execute({ schema, document: parse(source), validate: true })).toEqual({ data: expected });
 }
 

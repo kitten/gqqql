@@ -3,12 +3,13 @@ import { expect, it } from 'vitest';
 import { inventoryDigest, sha256, verifyInventory } from './extract.mjs';
 import { loadFixtures } from './helpers.mjs';
 
-it('has one assertion suite per published section with numbered examples', () => {
+it('has assertion suites for every published section with numbered examples', () => {
   const cases = loadFixtures();
   const sections = [...new Set(cases.map(item => item.section.split('.')[0]))];
   const namedSuites = readdirSync(new URL('./', import.meta.url))
     .filter(name => name !== 'coverage.test.mjs' && name.endsWith('.test.mjs'));
-  expect(namedSuites.sort()).toEqual(sections.map(section => section + '.test.mjs').sort());
+  const files = sections.map(section => ['6', '7'].includes(section) ? 'runtime-examples.test.mjs' : section + '.test.mjs');
+  expect(namedSuites.sort()).toEqual([...new Set(files)].sort());
 });
 
 it('rejects changed inventory metadata even when local content hashes are rewritten', () => {

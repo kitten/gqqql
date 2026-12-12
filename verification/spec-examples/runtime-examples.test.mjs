@@ -9,6 +9,8 @@ function check({ number, code }) {
   return runtimeExamples[number](code, specFixture);
 }
 
+specCases('6', Object.fromEntries([203, 204, 205, 206, 207, 208, 209, 210].map(number => [number, check])));
+
 specCases('7', Object.fromEntries([211, 212, 213, 214, 215, 216].map(number => [number, check])));
 
 it('Spec §7.2.1 maps GraphQL values to JSON values', async () => {

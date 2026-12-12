@@ -79,7 +79,8 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 ## Tests that are not model checking
 
 - Canonical published spec examples and counter-examples as Vitest cases,
-  one file per section, named by section number. Default-run grammar/schema
+  grouped by spec section, sharing execution/response setup in the runtime
+  suite. Default-run grammar/schema
   smoke tests use behavior names and preserve their independent coverage. The
   [published example inventory](../verification/spec-examples/README.md) records
   block identities and hashes, and the fixture generator verifies the pinned
@@ -176,7 +177,7 @@ milestone verification.
 | §6.2.3 Subscription | Source and response streams, unsubscribe | Kit subscription scenarios; gqqql overlapping-event model |
 | §6.4.4, §7.1.4–§7.1.6 | Error placement and propagation | Kit execution checks |
 | §7.2 Serialization | Ordered maps, JSON | gqqql unit tests from spec examples |
-| Appendix A Conformance | MUST/SHOULD requirements | Spec examples as vitest cases, one file per section; `locations` in non-parser error examples are not compared |
+| Appendix A Conformance | MUST/SHOULD requirements | Spec examples as vitest cases grouped by section; `locations` in non-parser error examples are not compared |
 | Spec examples | Every numbered example and counter-example in the published HTML | Per-block assertions follow the surrounding prose, including valid syntax used in a style counter-example |
 
 A kit vector marked `unspecified` is answered and its reading recorded in

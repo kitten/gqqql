@@ -11,12 +11,8 @@ export function buildSchema(sdl) {
   return schema;
 }
 
-function run(schema, source, options = {}) {
-  return execute({ schema, document: parse(source), validate: true, ...options });
-}
-
 function executeExample(source, sdl, options) {
-  return run(buildSchema(sdl), source, options);
+  return execute({ schema: buildSchema(sdl), document: parse(source), validate: true, ...options });
 }
 
 async function messageEvent(source) {
