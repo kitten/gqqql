@@ -1,10 +1,10 @@
 {
   "name": "@gqqql/graphql-js",
   "version": "0.0.0",
-  "private": true,
+  "description": "GraphQL.js-compatible schema, AST and execution APIs backed by gqqql",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "source": "./src/index.ts",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -301,6 +301,211 @@
       "execution/execute.js": [
         "dist/execution/index.d.ts"
       ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kitten/gqqql.git",
+    "directory": "packages/graphql-js"
+  },
+  "bugs": {
+    "url": "https://github.com/kitten/gqqql/issues"
+  },
+  "homepage": "https://github.com/kitten/gqqql/tree/main/packages/graphql-js#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "exports": {
+      ".": {
+        "import": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/index.js"
+        },
+        "require": {
+          "types": "./dist/index.d.cts",
+          "default": "./dist/index.cjs"
+        }
+      },
+      "./language/ast": {
+        "import": {
+          "types": "./dist/language/ast.d.ts",
+          "default": "./dist/language/ast.js"
+        },
+        "require": {
+          "types": "./dist/language/ast.d.cts",
+          "default": "./dist/language/ast.cjs"
+        }
+      },
+      "./language/parser": {
+        "import": {
+          "types": "./dist/language/parser.d.ts",
+          "default": "./dist/language/parser.js"
+        },
+        "require": {
+          "types": "./dist/language/parser.d.cts",
+          "default": "./dist/language/parser.cjs"
+        }
+      },
+      "./language/parser.js": {
+        "import": {
+          "types": "./dist/language/parser.d.ts",
+          "default": "./dist/language/parser.js"
+        },
+        "require": {
+          "types": "./dist/language/parser.d.cts",
+          "default": "./dist/language/parser.cjs"
+        }
+      },
+      "./language/lexer": {
+        "import": {
+          "types": "./dist/language/lexer.d.ts",
+          "default": "./dist/language/lexer.js"
+        },
+        "require": {
+          "types": "./dist/language/lexer.d.cts",
+          "default": "./dist/language/lexer.cjs"
+        }
+      },
+      "./language/lexer.js": {
+        "import": {
+          "types": "./dist/language/lexer.d.ts",
+          "default": "./dist/language/lexer.js"
+        },
+        "require": {
+          "types": "./dist/language/lexer.d.cts",
+          "default": "./dist/language/lexer.cjs"
+        }
+      },
+      "./index": {
+        "import": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/index.js"
+        },
+        "require": {
+          "types": "./dist/index.d.cts",
+          "default": "./dist/index.cjs"
+        }
+      },
+      "./index.js": {
+        "import": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/index.js"
+        },
+        "require": {
+          "types": "./dist/index.d.cts",
+          "default": "./dist/index.cjs"
+        }
+      },
+      "./validation/validate": {
+        "import": {
+          "types": "./dist/validation/validate.d.ts",
+          "default": "./dist/validation/validate.js"
+        },
+        "require": {
+          "types": "./dist/validation/validate.d.cts",
+          "default": "./dist/validation/validate.cjs"
+        }
+      },
+      "./validation/validate.js": {
+        "import": {
+          "types": "./dist/validation/validate.d.ts",
+          "default": "./dist/validation/validate.js"
+        },
+        "require": {
+          "types": "./dist/validation/validate.d.cts",
+          "default": "./dist/validation/validate.cjs"
+        }
+      },
+      "./type": {
+        "import": {
+          "types": "./dist/type.d.ts",
+          "default": "./dist/type.js"
+        },
+        "require": {
+          "types": "./dist/type.d.cts",
+          "default": "./dist/type.cjs"
+        }
+      },
+      "./type.js": {
+        "import": {
+          "types": "./dist/type.d.ts",
+          "default": "./dist/type.js"
+        },
+        "require": {
+          "types": "./dist/type.d.cts",
+          "default": "./dist/type.cjs"
+        }
+      },
+      "./execution": {
+        "import": {
+          "types": "./dist/execution/index.d.ts",
+          "default": "./dist/execution/index.js"
+        },
+        "require": {
+          "types": "./dist/execution/index.d.cts",
+          "default": "./dist/execution/index.cjs"
+        }
+      },
+      "./execution/values": {
+        "import": {
+          "types": "./dist/execution/values.d.ts",
+          "default": "./dist/execution/values.js"
+        },
+        "require": {
+          "types": "./dist/execution/values.d.cts",
+          "default": "./dist/execution/values.cjs"
+        }
+      },
+      "./execution/values.js": {
+        "import": {
+          "types": "./dist/execution/values.d.ts",
+          "default": "./dist/execution/values.js"
+        },
+        "require": {
+          "types": "./dist/execution/values.d.cts",
+          "default": "./dist/execution/values.cjs"
+        }
+      },
+      "./jsutils/isObjectLike": {
+        "import": {
+          "types": "./dist/jsutils/isObjectLike.d.ts",
+          "default": "./dist/jsutils/isObjectLike.js"
+        },
+        "require": {
+          "types": "./dist/jsutils/isObjectLike.d.cts",
+          "default": "./dist/jsutils/isObjectLike.cjs"
+        }
+      },
+      "./jsutils/isObjectLike.js": {
+        "import": {
+          "types": "./dist/jsutils/isObjectLike.d.ts",
+          "default": "./dist/jsutils/isObjectLike.js"
+        },
+        "require": {
+          "types": "./dist/jsutils/isObjectLike.d.cts",
+          "default": "./dist/jsutils/isObjectLike.cjs"
+        }
+      },
+      "./execution/execute": {
+        "import": {
+          "types": "./dist/execution/index.d.ts",
+          "default": "./dist/execution/index.js"
+        },
+        "require": {
+          "types": "./dist/execution/index.d.cts",
+          "default": "./dist/execution/index.cjs"
+        }
+      },
+      "./execution/execute.js": {
+        "import": {
+          "types": "./dist/execution/index.d.ts",
+          "default": "./dist/execution/index.js"
+        },
+        "require": {
+          "types": "./dist/execution/index.d.cts",
+          "default": "./dist/execution/index.cjs"
+        }
+      }
     }
   }
 }

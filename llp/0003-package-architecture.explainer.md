@@ -7,7 +7,8 @@
 
 ## Packages
 
-Library workspaces use the private `@gqqql/` scope.
+Library workspaces are public `@gqqql/*` packages. The root, benchmark and
+verification workspaces remain private.
 
 | Package | Owns | Spec |
 |---|---|---|

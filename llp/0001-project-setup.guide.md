@@ -20,8 +20,9 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
   Node adapter (LLP 0016).
 - License: MIT. See the root [license](../LICENSE.md).
 - Library workspace packages use `@gqqql/*`.
-- Library packages are private. Declare dependencies at the importing layer. The package graph check validates declared dependencies and
-  rejects undeclared workspace imports.
+- Library packages are public `@gqqql/*` packages. The root, benchmark and
+  verification workspaces remain private. Declare dependencies at the importing
+  layer; the graph check rejects undeclared workspace imports.
 - Use pnpm 12, TypeScript 5.9 and Vitest 4 for the workspace. The
   shared build emits distinct ESM and CJS declarations so TypeScript resolves
   the correct module kind for each export condition.
@@ -67,10 +68,11 @@ published examples; `bench` invokes the benchmark workspace.
 Use this layout for library packages. The shim also exports
 compatibility subpaths under LLP 0011.
 
-- `package.json` with `name`, `version`, `sideEffects: false`, `source`,
-  `main`, `module`, `types`, and `exports` entries with a source path
-  and separate import and require type declarations; `files` limited to `dist/`,
-  `README.md`, `LICENSE.md`; scripts
+- `package.json` with `name`, `version`, `sideEffects: false`, MIT license,
+  description, repository directory, bugs and homepage metadata. Keep `main`,
+  `module`, `types`, and local `exports` entries with source inputs and separate
+  import/require declarations. Publish as public packages with provenance.
+  `files` is limited to `dist/`, `README.md`, `LICENSE.md`; scripts
   `build` (`rollup -c ../../scripts/rollup.config.mjs`), `test`, `clean`.
 - `src/index.ts`; place `*.test.ts`, `*.test-d.ts`, and `*.bench.ts` in the package.
 - `tla/` when the package has TLA+ specs (LLP 0004).
@@ -79,6 +81,21 @@ compatibility subpaths under LLP 0011.
 The shared `scripts/rollup.config.mjs` derives inputs from `exports.*.source`,
 externals from `dependencies` and `peerDependencies`, emits ESM and CJS with
 sourcemaps, bundles declarations, and checks CJS output, as gql.tada's does.
+
+## Packed package boundary
+
+Use `publishConfig.exports` to mirror each local export without its `source`
+condition. pnpm applies that supported override when packing. Local source
+conditions remain Rollup inputs; published entrypoints refer only to built
+artifacts. Omit a top-level source pointer because source files are not shipped.
+Keep all supported subpaths and import/require conditions in the packed map.
+
+Every package carries the root MIT license or its existing MIT third-party
+notices. Build the workspace before packing or publishing. Audit all thirteen tarballs outside the checkout: runtime dependencies contain
+no `workspace:` ranges, all entrypoint/type/export targets exist, licenses and
+READMEs are present, and no tests, source trees or scratch artifacts are shipped.
+Verify isolated packed ESM and CommonJS consumers rather than relying on
+workspace symlinks. Correctness decides this boundary.
 
 ## Tests, type tests and benchmarks
 

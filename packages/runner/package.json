@@ -1,10 +1,10 @@
 {
   "name": "@gqqql/runner",
   "version": "0.0.0",
-  "private": true,
+  "description": "GraphQL Fetch, Node HTTP and WebSocket adapters with native request security",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "source": "./src/index.ts",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -80,5 +80,60 @@
     "vitest": "4.1.12",
     "wonka": "6.3.6",
     "ws": "8.23.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kitten/gqqql.git",
+    "directory": "packages/runner"
+  },
+  "bugs": {
+    "url": "https://github.com/kitten/gqqql/issues"
+  },
+  "homepage": "https://github.com/kitten/gqqql/tree/main/packages/runner#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "exports": {
+      ".": {
+        "import": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/index.js"
+        },
+        "require": {
+          "types": "./dist/index.d.cts",
+          "default": "./dist/index.cjs"
+        }
+      },
+      "./node": {
+        "import": {
+          "types": "./dist/node.d.ts",
+          "default": "./dist/node.js"
+        },
+        "require": {
+          "types": "./dist/node.d.cts",
+          "default": "./dist/node.cjs"
+        }
+      },
+      "./response": {
+        "import": {
+          "types": "./dist/response.d.ts",
+          "default": "./dist/response.js"
+        },
+        "require": {
+          "types": "./dist/response.d.cts",
+          "default": "./dist/response.cjs"
+        }
+      },
+      "./websocket": {
+        "import": {
+          "types": "./dist/websocket.d.ts",
+          "default": "./dist/websocket.js"
+        },
+        "require": {
+          "types": "./dist/websocket.d.cts",
+          "default": "./dist/websocket.cjs"
+        }
+      }
+    }
   }
 }

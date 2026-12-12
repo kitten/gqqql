@@ -1,10 +1,10 @@
 {
   "name": "@gqqql/validation",
   "version": "0.0.0",
-  "private": true,
+  "description": "Native GraphQL executable-document validation and custom rule traversal",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "source": "./src/index.ts",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -43,5 +43,30 @@
     "@gqqql/query-parser": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "vitest": "4.1.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kitten/gqqql.git",
+    "directory": "packages/validation"
+  },
+  "bugs": {
+    "url": "https://github.com/kitten/gqqql/issues"
+  },
+  "homepage": "https://github.com/kitten/gqqql/tree/main/packages/validation#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "exports": {
+      ".": {
+        "import": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/index.js"
+        },
+        "require": {
+          "types": "./dist/index.d.cts",
+          "default": "./dist/index.cjs"
+        }
+      }
+    }
   }
 }
