@@ -38,4 +38,4 @@ jobs:
           curl --fail --silent --show-error --location https://spec.graphql.org/September2026/ -o "$spec_file"
           pnpm exec node verification/spec-examples/generate.mjs "$spec_file"
       - run: pnpm run test:spec-examples
-      - run: pnpm run verify:kit
+      - run: pnpm --filter ./verification exec node kit.mjs
