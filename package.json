@@ -10,7 +10,7 @@
     "verify:trusted": "pnpm --filter ./verification run trusted",
     "check": "tsc && pnpm run lint",
     "lint": "pnpm run check:llp && oxlint --type-aware packages",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "test:types": "vitest run --typecheck.only --passWithNoTests",
     "bench": "pnpm --filter ./bench run bench",
     "build": "pnpm -r --filter './packages/*' run build",
