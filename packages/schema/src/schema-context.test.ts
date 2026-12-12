@@ -9,7 +9,7 @@ const examples: readonly (readonly [string, string, string | null])[] = [
   ["conventional query root", "type Query {\n  someField: String\n}", null],
   ["unreferenced mutation-named object", "schema {\n  query: Query\n}\n\ntype Query {\n  latestVirus: Virus\n}\n\ntype Virus {\n  name: String\n  mutations: [Mutation]\n}\n\ntype Mutation {\n  name: String\n}", null],
   ["described explicit roots", "\"\"\"\nExample schema\n\"\"\"\nschema {\n  query: Query\n  mutation: Mutation\n}\n\ntype Query {\n  someField: String\n}\n\ntype Mutation {\n  someMutation: String\n}", null],
-  ["specified scalar URLs", "type Query { ok: Boolean }\n\nscalar UUID @specifiedBy(url: \"https://tools.ietf.org/html/rfc4122\")\nscalar URL @specifiedBy(url: \"https://tools.ietf.org/html/rfc3986\")\nscalar DateTime\n  @specifiedBy(url: \"https://scalars.graphql.org/andimarek/date-time\")", null],
+  ["specified scalar URLs", "type Query { ok: Boolean }\n\nscalar UUID @specifiedBy(url: \"https://example.test/scalars/uuid\")\nscalar URL @specifiedBy(url: \"https://example.test/scalars/url\")\nscalar DateTime\n  @specifiedBy(url: \"https://example.test/scalars/date-time\")", null],
   ["scalar field types", "type Query { ok: Boolean }\nscalar Url\ntype Person {\n  name: String\n  age: Int\n  picture: Url\n}", null],
   ["self-referencing output type", "type Query { ok: Boolean }\nscalar Url\ntype Person {\n  name: String\n  age: Int\n  picture: Url\n  relationship: Person\n}", null],
   ["field arguments", "type Query { ok: Boolean }\nscalar Url\ntype Person {\n  name: String\n  picture(size: Int): Url\n}", null],
@@ -40,7 +40,7 @@ const examples: readonly (readonly [string, string, string | null])[] = [
   ["self-using directive", "type Query { ok: Boolean }\n\ndirective @invalidExample(arg: String @invalidExample) on ARGUMENT_DEFINITION", "directiveUsesItself"],
   ["deprecated field and argument reasons", "type Query { ok: Boolean }\n\ntype ExampleType {\n  newField: String\n  oldField: String @deprecated(reason: \"Use `newField`.\")\n\n  anotherField(\n    newArg: String\n    oldArg: String @deprecated(reason: \"Use `newArg`.\")\n  ): String\n}", null],
   ["deprecated required argument", "type Query { ok: Boolean }\n\ntype ExampleType {\n  invalidField(\n    newArg: String\n    oldArg: String! @deprecated(reason: \"Use `newArg`.\")\n  ): String\n}", "requiredArgNotDeprecated"],
-  ["specified scalar URL", "type Query { ok: Boolean }\n\nscalar UUID @specifiedBy(url: \"https://tools.ietf.org/html/rfc4122\")", null],
+  ["specified scalar URL", "type Query { ok: Boolean }\n\nscalar UUID @specifiedBy(url: \"https://example.test/scalars/uuid\")", null],
   ["nested OneOf input", "type Query { ok: Boolean }\ninput OrganizationAndEmailInput { organization: String email: String }\ninput UserUniqueCondition @oneOf {\n  id: ID\n  username: String\n  organizationAndEmail: OrganizationAndEmailInput\n}", null],
 ];
 

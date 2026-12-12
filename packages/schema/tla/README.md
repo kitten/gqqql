@@ -30,7 +30,7 @@ and have no upstream counterpart.
 
 `pnpm --filter ./verification run models SdlBuild` checks the symbolic fixture expectations and
 the bridge against the installed `TypeSystem.tla` from
-`@0no-co/graphql-tla@0.1.0`, matching repository pin `b74c41c`. The runner
+the pinned `@0no-co/graphql-tla` dependency. The runner
 stages the oracle module in a temporary directory. The same four mutations
 run against both models, using the oracle-based field and root properties
 in the bridge.

@@ -43,24 +43,24 @@ function selection(depth: number, inner: string): string {
 }
 
 function documentFor(
-  input: InputCase, depth: number, relayCount: number, reversed: boolean, matches: readonly boolean[],
+  input: InputCase, depth: number, forwardCount: number, reversed: boolean, matches: readonly boolean[],
 ): string {
-  const entry = relayCount ? 'Relay0' : 'Target';
+  const entry = forwardCount ? 'Forward0' : 'Target';
   const spread = (value: string) => value ? `...${entry}(input: ${value})` : `...${entry}`;
   const operations = matches.map((match, index) => {
     const variables = (match ? input.matchingVariables : input.conflictingVariables) ?? '';
     const branches = [`...Home(own: ${index})`, spread(match ? input.equal : input.different)];
     return `query Read${index}${variables} { ${(reversed ? branches.reverse() : branches).join(' ')} }`;
   });
-  const relays = Array.from({ length: relayCount }, (_, index) => {
-    const next = index + 1 === relayCount ? 'Target' : `Relay${index + 1}`;
-    return `fragment Relay${index}($input: ${input.type}) on Query { ...${next}(input: $input) }`;
+  const forwards = Array.from({ length: forwardCount }, (_, index) => {
+    const next = index + 1 === forwardCount ? 'Target' : `Forward${index + 1}`;
+    return `fragment Forward${index}($input: ${input.type}) on Query { ...${next}(input: $input) }`;
   });
   return [
     ...operations,
     `fragment Home($own: Int) on Query { fromHome: value(n: $own) ${selection(depth, spread(input.input))} }`,
     `fragment Target($input: ${input.type}) on Query { ${input.field} ${selection(depth, input.field)} }`,
-    ...relays,
+    ...forwards,
   ].join('\n');
 }
 
@@ -88,9 +88,9 @@ test('merged fragment homes preserve a reconstructed binding through forwarding 
 
 test('generated cross-home bindings agree with lexical invocation equality', () => {
   const orders = [[true], [false], [true, true], [true, false], [false, true]];
-  for (const input of inputs) for (const depth of [1, 2, 4]) for (const relays of [0, 1, 3]) {
+  for (const input of inputs) for (const depth of [1, 2, 4]) for (const forwards of [0, 1, 3]) {
     for (const reversed of [false, true]) for (const order of orders) {
-      const source = documentFor(input, depth, relays, reversed, order);
+      const source = documentFor(input, depth, forwards, reversed, order);
       const document = parseWithFragmentArguments(source);
       const valid = order.every(Boolean);
       expect(validate(schema, document, mergeOnly).length === 0, source).toBe(valid);
