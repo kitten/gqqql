@@ -149,8 +149,10 @@ export const surfaceMutants = [
     id: 'subscription-close-after-first-event',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: '        if (result.value.done) await close(false);',
-    replace: '        await close(false);',
+    find: `        if (result.value.done) await close(false);
+        else if (hasTimeout(result.value.value)) void close(false).catch(() => undefined);`,
+    replace: `        await close(false);
+        if (!result.value.done && hasTimeout(result.value.value)) void close(false).catch(() => undefined);`,
   },
   {
     id: 'subscription-hide-source-failure',
