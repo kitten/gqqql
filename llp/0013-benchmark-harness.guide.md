@@ -51,7 +51,7 @@ output. The shared fixture staging helper owns the probe and HTTP driver assets.
 Prepared directories remain available for investigation after a run. They install
 external consumer dependencies with `graphql` linked to the built workspace shim
 or the pinned stock package. The native runtime links to its built workspace
-package; neither arm packs or installs gqqql tarballs. Build the selected checkout
+package; neither arm packs or installs gqqql tarballs. Build the workspace
 first. Shared output serialization, equality and hashing helpers run only in
 preflight/reporting; direct and HTTP timed loops stay independent.
 

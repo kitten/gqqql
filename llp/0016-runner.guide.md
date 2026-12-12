@@ -216,8 +216,7 @@ status, framing and cleanup. Correctness decides those guards.
 ## Verification and completion
 
 - The [HTTP checklist](references.md#endpoint-conformance-checklist)
-  maps the draft's MUST and SHOULD requirements to end-to-end tests or
-  records the applicable boundary or gap.
+  routes the ordinary HTTP contract to end-to-end tests.
 - [WebSocket contract tests](../packages/runner/test/websocket.test.ts)
   cover handshake, operations, streaming, close codes and cancellation over
   loopback.

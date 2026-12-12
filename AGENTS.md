@@ -19,5 +19,5 @@ the same change. [The LLP map](packages/README.md) routes package work.
   [verification mechanics](llp/0012-tla-verification.guide.md) and
   [benchmark procedures](llp/0013-benchmark-harness.guide.md).
 
-[Source readings, pinned repositories and citation indexes](llp/references.md)
-provide attributed supporting material. Active LLPs describe the current system.
+[Normative sources and verification pointers](llp/references.md)
+route specification citations and maintained checks. Active LLPs describe the current system.

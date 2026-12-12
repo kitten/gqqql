@@ -10,7 +10,7 @@
 [LLP 0004](0004-conformance-and-verification.explainer.md) owns oracle reuse,
 model layout, mutants and conformance gates. This guide owns the adapter,
 report acceptance and model-runner mechanics. Commands are in
-[the verification entry](../verification/README.md); source provenance is in
+[the verification entry](../verification/README.md); installed inputs are in
 [oracle references](references.md#oracle-references).
 
 ## Steps
@@ -38,7 +38,7 @@ pinned kit. Require the pinned negative control counts, conclusive checks
 where the kit has evidence, and well-formed observations for all
 unspecified validation readings.
 
-The [repository index](references.md#repository-references) records the kit pin.
+The [workspace manifests](references.md#repository-references) record the kit pin.
 The September 2026 verdicts remain in their original checks. The kit
 groups proposal outcomes under the informational `fragmentArguments` check.
 Require the pinned proposal vectors in parse, validate and coerce, the pinned
@@ -104,11 +104,8 @@ the direct comparisons and reject a filter that selects no models.
 The gate also checks all configured properties of the installed Mutation
 and Subscription scenario modules. The package publishes their TLA+
 modules but omits source mutants and configs. The checked-in configs select
-the upstream properties. To run the native upstream mutants, use the
-pinned source tree's `scripts/check.mjs` with its checker dependencies and
-the filters `Mutation` and `Subscription`. Those runs test the oracle's
-scenario models. The breadth and overlapping-event models cover gqqql's
-scheduling policies.
+the upstream properties. The breadth and overlapping-event models cover
+gqqql's scheduling policies.
 
 The adapter submits intentionally unvalidated coercion vectors directly to
 execution. Trusted registration rejects those inputs, so its comparison

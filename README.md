@@ -93,17 +93,6 @@ Each package README contains usage examples and its complete exported API.
 
 ## Performance
 
-A direct-execution sample on **Node.js 24.22.3, Apple M3 Ultra** compared
-`@gqqql/graphql-js` with GraphQL.js 17.1.0. The hot Hello row measured
-**2,207,548 vs 431,599 ops/s (5.11×)**; hot tree-in-list (24 levels × 512
-items) measured **634 vs 354 ops/s (1.79×)**. Hot rows reuse a parsed,
-validated document; they exclude ordinary serialization and HTTP.
-
-These are medians from six measurement windows per engine across both
-process orders, not a general speedup guarantee. The
-[measurement record](llp/references.md#prerelease-benchmarks) includes cold
-parse/validate/execute results, methodology and reproduction commands.
-
 The native implementation uses compact AST records, shared validation
 traversal and breadth-first execution. Eligible repeated documents reuse
 bounded structural plans; request values and dynamic work remain local.

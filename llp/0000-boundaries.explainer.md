@@ -16,11 +16,11 @@ not GraphQL Foundation status. License: MIT only.
 gqqql tracks the GraphQL working draft, not only the September 2026 edition.
 The September 2026 edition stays the published-edition reference. `Spec §N.N`
 citations resolve through [the section index](references.md#graphql-section-index),
-which also records how the draft differs from the edition. Changes merged into
+using the edition’s section numbering. Changes merged into
 the draft are on by default when they are small (editorial changes,
 clarifications, validation and coercion fixes). Large additions, such as
 `@defer`/`@stream`, sit behind a flag. Proposals not yet in the draft are
-opt-in and experimental. The [RFC snapshot](references.md#implemented-proposals) records proposal status.
+opt-in and experimental. The [proposal index](references.md#implemented-proposals) routes implemented semantics.
 Conformance criteria trace to spec sections (LLP 0004).
 
 ## Top goals
@@ -68,7 +68,7 @@ native implementation or expected results. Read its source only to define the
 compatibility surface of the `graphql-js` shim (LLP 0011). Black-box differential
 comparisons are allowed with independently authored expectations; the spec and
 oracle decide differences, never the reference output (LLP 0004).
-The [consumer import snapshot](references.md#shim-compatibility-evidence) records
+The [consumer checks](references.md#shim-compatibility-evidence) record
 compatibility evidence.
 
 ## Internal shapes

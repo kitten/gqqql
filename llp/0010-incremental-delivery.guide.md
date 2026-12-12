@@ -16,9 +16,9 @@ executor. Encode results and apply masking at the runner boundary
 The `executeIncrementally` entry point runs against the resulting schema.
 The runner encodes the wire formats clients consume. Incremental delivery stays opt-in under LLP 0000.
 The ordinary schema omits the built-in incremental directives. Use the
-RFC reading below for the enabled profile. Evidence:
+contract below for the enabled profile. Supporting checks:
 [incremental delivery notes](references.md#incremental-delivery),
-[RFC snapshot](references.md#implemented-proposals),
+[proposal index](references.md#implemented-proposals),
 [GraphQL over HTTP index](references.md#http-section-index). LLPs cite that
 draft as `HTTP §N.N`.
 
@@ -37,8 +37,8 @@ draft as `HTTP §N.N`.
   encoders emit boundary framing and SSE `data:` events matching what
   urql's `fetchSource.ts` parses. The GraphQL over HTTP draft does not define
   either streaming format and warns that undescribed formats may conflict with
-  future versions (HTTP §6.3); they follow the separate RFC documents listed in
-  the [RFC snapshot](references.md#graphql-over-http-and-related).
+  future versions (HTTP §6.3); their implemented contracts are indexed in
+  [the transport notes](references.md#graphql-over-http-and-related).
 - Pass the initial execution result to `httpStatus` for the stream's HTTP
   status. The runner passes it after confirming the initial payload has
   data (LLP 0016).
@@ -65,12 +65,9 @@ prevalidated request. Hosts pass `{ inline: true }` as the second argument
 when serving clients that accept a single JSON result. Inline execution
 retains async list support.
 
-Operation validation follows the RFC at its July 2026 head. Root mutation
-and subscription selections disallow both directives. Nested subscription
-directives must be disableable, including via `if: false` or a variable. The
-validation draft's explanatory text and formal condition disagree on the
-`false` case. gqqql follows the explanatory text. See the
-[draft reading](references.md#incremental-delivery).
+Root mutation and subscription selections disallow both directives. Nested subscription
+directives must be disableable, including via `if: false` or a variable. See the
+[delivery checks](references.md#incremental-delivery).
 
 The executor runs each deferred group or stream item through the ordinary
 breadth scheduler in a separate stage. Each consumer read admits one stage.

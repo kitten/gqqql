@@ -32,9 +32,9 @@ do not annotate obvious code. Heading slugs are stable interfaces: update every
 reference when renaming one. Use `/* */` in tla-ts sources; JSDoc tags break its
 parser.
 
-Numbered LLPs cite only in-repository artifacts and other LLPs. External
-readings, citation indexes and measurements live in `llp/references.md`; it
-is an attributed reference appendix, not a project contract. Never put external
+Numbered LLPs cite only in-repository artifacts and other LLPs. Normative
+source pointers live in `llp/references.md`; implemented contracts stay in
+the governing LLP. Never put external
 URLs in numbered LLPs or machine-local paths in repository documentation.
 Resolve `Spec §N.N` through [the section index](references.md#graphql-section-index)
 and `HTTP §N.N` through [the HTTP index](references.md#http-section-index).
@@ -52,8 +52,8 @@ justifications and exceptions; models define behaviour over their inputs and
 schedules. Keep decisions and reasons in the governing LLP, and assumptions
 that affect a proof with its model.
 
-READMEs hold usage and API documentation; `llp/references.md` holds maintained
-source readings and measurements. Attribute summaries of external normative
+READMEs hold usage and API documentation; `llp/references.md` routes normative
+sources and maintained checks. Attribute summaries of external normative
 text. Historical experiment logs stay outside the public tree.
 
 In production, tests and scripts, comments are sparse `@ref` references,
