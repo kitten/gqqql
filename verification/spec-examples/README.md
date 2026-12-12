@@ -21,7 +21,8 @@ numbering and the independently pinned inventory digest. Vitest verifies that
 same digest before using fixtures, then checks each decoded code hash.
 [LLP 0004](../../llp/0004-conformance-and-verification.explainer.md#published-example-readings) describes updating the inventory.
 
-Each numbered section has its own test file. Call
+Sections 6 and 7 share `runtime-examples.test.mjs`; every other section uses
+`<section>.test.mjs`. Call
 `specCases(section, assertions)` with assertions keyed by the
 printed example number. Each callback receives the inventory entry plus
 `code`. The helper requires exactly one assertion per block in that section. Use enclosing context for
@@ -31,7 +32,7 @@ non-normative prose markup. Those cases check their classification and the
 separate Appendix A runtime case checks that the experimental `@defer`
 directive requires opt-in.
 
-The full run checks that every section in the inventory has a test file. To run
+The full run compares suite filenames against that section-to-file mapping. To run
 an individual section while editing it, pass its filename, for example
 `pnpm --filter ./verification run spec-examples spec-examples/3.test.mjs`.
 
