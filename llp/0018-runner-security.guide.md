@@ -419,79 +419,34 @@ end-to-end paths and verify the decoded and wire rejection shapes.
 
 ### Release corpus
 
-The Expo website snapshot at revision `2db622e4a` yields 468 operations
-from 605 static GraphQL tags, with 137 named fragment definitions. Assemble
-the transitive fragment dependencies for each operation. The largest
-authored document has 9,683 UTF-16 code units and 882 significant tokens.
-Peak authored syntactic nesting is 11.
+Use representative manifests and schemas to verify release ceilings. Assemble
+each operation with its transitive fragment dependencies and validate the
+schema before probing admission. Check authored documents and server text
+separately when client tooling adds directives that the server does not accept.
+Exercise both open admission and trusted registration with the same service
+policy.
 
-The probe removes four implementation-field deprecations on `App` from
-the in-memory schema to pass native schema validation. On authored text,
-the open endpoint admits 452 operations and the trusted registry admits
-461. Seven operations use a client-only `@connection` directive. Removing
-only those directive spans for the server-text probe keeps the authored
-whitespace. All 468 register and pass open admission with the service
-defaults.
-
-GraphQL.js 17.1.0's tooling introspection query with all optional metadata
-enabled passes bounded admission. It uses 2,075 UTF-16 code units, 184
-significant tokens and ten syntactic levels, and returns 1,183 types for
-the probe schema.
+Include tooling introspection with fragments, optional metadata and full
+type-reference nesting. Verify its bounded-introspection overrides separately
+from ordinary operation ceilings.
 
 ### Corpus limit headroom
 
-Each path lists the list-bearing schema coordinates in order. A repeated
-entry marked ×2 contributes two list wrappers on the same field.
+Measure source length, significant tokens, syntax nesting, selection depth,
+list depth, self-references, root keys, aliases, directives, expanded
+selections and field-merge comparisons. Count every list wrapper along a
+selected schema path, including nested wrappers on one field. Probe ceilings
+individually and together so one rejection does not hide another.
 
-| Operation | Required list depth | Paths at that depth |
-|---|---:|---|
-| `AppByFullNameRuntimes` | 3 | `RuntimesConnection.edges` → `DeploymentsConnection.edges` → `UpdateChannel.updateBranches`; `RuntimesConnection.edges` → `DeploymentsConnection.edges` → `Deployment.latestUpdatesPerBranch`; `RuntimesConnection.edges` → `DeploymentsConnection.edges` → `DeploymentBuildsConnection.edges` |
-| `ChannelDetail` | 3 | `UpdateChannel.updateBranches` → `UpdateBranch.updateGroups` ×2 |
-| `StatuspageServiceByServiceNames` | 3 | `StatuspageServiceQuery.byServiceNames` → `StatuspageService.incidents` → `StatuspageIncident.updates` |
-| `BranchesPaginated` | 3 | `AppBranchesConnection.edges` → `UpdateBranch.updateGroups` ×2 |
-| `DashboardAppTiles` | 3 | `UserActor.pinnedApps` → `WorkerDeploymentsConnection.edges` → `WorkerDeployment.aliases`; `UserActor.pinnedApps` → `TimelineActivityConnection.edges` → `WorkflowRun.jobs`; `AccountAppsConnection.edges` → `WorkerDeploymentsConnection.edges` → `WorkerDeployment.aliases`; `AccountAppsConnection.edges` → `TimelineActivityConnection.edges` → `WorkflowRun.jobs` |
-| `FeedbackSummary` | 3 | `AppObserveFeedbackSummary.groups` → `AppObserveFeedbackGroup.scales` → `AppObserveFeedbackScaleSummary.ratingCounts` |
-| `MetricTimeSeries` | 3 | `AppObserveTimeSeries.appVersionMarkers` → `AppObserveAppVersion.buildNumbers` → `AppObserveAppBuildNumber.easBuilds`; `AppObserveTimeSeries.appVersionMarkers` → `AppObserveAppVersion.updates` → `AppObserveAppUpdate.easBuilds` |
-| `ObserveAppVersions` | 4 | `AppObserve.appVersions` → `AppObserveAppVersion.buildNumbers` → `AppObserveAppBuildNumber.updates` → `AppObserveAppUpdate.easBuilds` |
-| `AccessTokensScene` | 4 | `AccountMembersConnection.edges` → `Robot.accessTokens` → `AccessToken.scopes` → `AccessTokenScope.permissions` |
-| `UpdatesByGroupId` | 3 | `RootQuery.updatesByGroup` → `UpdateDeploymentsConnection.edges` → `UpdateChannel.updateBranches`; `RootQuery.updatesByGroup` → `UpdateDeploymentsConnection.edges` → `Deployment.latestUpdatesPerBranch`; `RootQuery.updatesByGroup` → `UpdateDeploymentsConnection.edges` → `DeploymentBuildsConnection.edges` |
-| `WorkflowRuns` | 3 | `WorkflowRun.jobs` → `JobRun.updateGroups` ×2 |
+Use four as the ordinary list-depth ceiling. Exercise operations at that
+boundary and verify that deeper paths require an explicit policy override.
+Keep introspection depth and `__Type.ofType` re-entry limits separate from
+ordinary operation limits. Verify both successful tooling queries and
+rejection when their overrides are too small.
 
-A self-reference ceiling of one rejects none of the 468 operations.
-The tooling query reaches nine occurrences of `__Type.ofType`, which
-is eight re-entries. Its introspection override keeps it admissible.
-With that override set to one, the tooling query is rejected.
-
-These are the smallest positive static ceilings for the measured server
-text. The runner accepted all 468 operations and the tooling query
-together at these settings. Scope these minima to this corpus.
-
-| Budget | Minimum |
-|---|---:|
-| `maxSourceCodeUnits` | 9,683 |
-| `maxTokens` | 882 |
-| `maxSyntaxNesting` | 11 |
-| `maxDepth` | 12 |
-| `maxListDepth` | 4 |
-| `maxSelfReferences` | 1 |
-| `maxQueryRootKeys` | 6 |
-| `maxMutationRootKeys` | 2 |
-| `maxAliasesPerOperation` | 27 |
-| `maxDirectivesPerDocument` | 12 |
-| `maxDirectivesPerLocation` | 1 |
-| `maxExpandedSelections` | 1,027 |
-| `maxFieldMergeComparisons` | 283 |
-| `maxValidationErrors` | 1 |
-| Introspection depth | 15 |
-| Introspection list depth | 3 |
-| Introspection self-references with the `__Type.ofType` override | 1 |
-| Introspection `__Type.ofType` re-entries | 8 |
-
-Use four as the ordinary list-depth ceiling. This is the smallest ceiling
-that admits all 468 server operations. A ceiling of three rejects
-`ObserveAppVersions` and `AccessTokensScene`. Transport and deadline ceilings
-depend on wire inputs and resolver work, which the static corpus does not
-measure.
+A corpus establishes headroom for its own operations, not a universal safe
+minimum. Transport and deadline ceilings require wire-input and resolver-work
+measurements in addition to static document admission.
 
 ### Policy costs on hits and misses
 
