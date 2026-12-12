@@ -38,22 +38,13 @@ Project design: [LLP 0003 and LLP 0011](../../../llp/0003-package-architecture.e
 Read at the same commit. Summary table and fit: LLP 0003, "Envelop units
 mapped to gqqql packages".
 
-How envelop orchestrates: `envelop({ plugins })` builds an orchestrator
-([core/src/orchestrator.ts](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/core/src/orchestrator.ts)) that runs
-`onPluginInit` once per plugin, then returns `getEnveloped(initialContext)`.
-Each call yields per-request `parse`, `validate`, `contextFactory`, `execute`,
-`subscribe` and `schema` ([types/src/get-enveloped.ts](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/types/src/get-enveloped.ts)).
-Each phase function runs the plugins' `on*` hooks in order, then the current
-phase function (replaceable via `setParseFn` / `setValidationFn` /
-`setExecuteFn` / `setSubscribeFn`), then the `after*` / `on*Done` callbacks.
-Hooks may short-circuit a phase (`setParsedDocument`, validate's `setResult`,
-`setResultAndStopExecution`) and extend the context (`extendContext`)
-([types/src/hooks.ts](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/types/src/hooks.ts)). `onExecuteDone` and
-`onSubscribeResult` handle async-iterable results through `onNext` / `onEnd`.
-`onSchemaChange` fires when a plugin calls `replaceSchema` / `setSchema`.
-Instrumentation wraps whole phases (`init`, `parse`, `validate`, `context`,
-`execute`, ...) ([types/src/plugin.ts](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/types/src/plugin.ts),
-[core/src/create.ts](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/core/src/create.ts)).
+The [orchestrator](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/core/src/orchestrator.ts)
+runs plugin initialization once and returns per-request phase functions and
+schema. Ordered `on*` hooks can replace/short-circuit a phase or extend context;
+`after*`/`on*Done` hooks process results. Async result hooks expose `onNext` and
+`onEnd`; replacing a schema fires `onSchemaChange`. Instrumentation wraps whole
+phases. The [hook types](https://github.com/graphql-hive/graphql-yoga/blob/d450b6ea2acb7594dc4135c359a8989bd85ba2ba/packages/envelop/types/src/hooks.ts)
+record these payloads.
 
 Findings relevant to gqqql:
 

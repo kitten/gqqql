@@ -7,10 +7,9 @@
 
 ## Final goal
 
-gqqql implements GraphQL in TypeScript. Full spec compliance and the ability
-to replace graphql-js are project goals. "Reference implementation"
-describes the correctness goal only. gqqql does not aim to become the GraphQL Foundation's official
-reference implementation. License: MIT only.
+gqqql implements GraphQL in TypeScript, aiming for full spec compliance and
+replacement of graphql-js. "Reference implementation" describes correctness,
+not GraphQL Foundation status. License: MIT only.
 
 ## Spec tracking
 
@@ -26,11 +25,9 @@ Conformance criteria trace to spec sections (LLP 0004).
 
 ## Top goals
 
-The two top goals are correctness and high performance, both in service of
-the final goal. They are the tie-breakers for every design decision:
-correctness first, then performance, then everything else (ergonomics, size,
-effort). Similarity to graphql-js is not a criterion outside the shim. An LLP
-that records a decision names the tie-breaker that decided it.
+Resolve design decisions by correctness first, performance second, then
+other concerns. Name the deciding tie-breaker in the LLP. Similarity to
+graphql-js matters only in the shim.
 
 ## Avoid unnecessary work
 
@@ -73,13 +70,8 @@ gqqql (LLP 0011). The [consumer import snapshot](../docs/support/compat-surface.
 
 ## Internal shapes follow graphql-query-rs
 
-It is vital that gqqql takes graphql-query-rs's principles to heart for
-performance, rather than graphql-js's abstractions. graphql-js is not an
-inspiration source for the GraphQL implementation, only for the shim.
-graphql-js adds utilities and sub-optimal shapes that are used across the
-ecosystem, and gqqql does not replicate them outside the shim.
-graphql-query-rs generally has better principles, and every internal package
-follows them:
+Internal packages follow graphql-query-rs's performance principles, never
+graphql-js abstractions:
 
 - plain monomorphic AST nodes;
 - the schema pointer instead of a type-info object;
@@ -92,14 +84,11 @@ consumers need them (LLP 0003, LLP 0011).
 
 ## Structure
 
-A pnpm monorepo of small utility packages. graphql-query-rs's module
-structure informs the split, and so does envelop's repository shape, but
-only as inspiration for package structure. Envelop is not a runtime concern
-for gqqql: there is no engine package and no hook orchestration. Outside
-package structure, envelop matters only for shim compatibility, because yoga
-runs on it. graphql-query-rs was originally authored by the maintainer and
-supplies the schema model, the schema pointer and the validation design
-(LLP 0003).
+Small utility packages form a pnpm monorepo (LLP 0003). The maintainer's
+graphql-query-rs supplies the schema model, pointer, validation design and
+module structure. Envelop informs package structure only; there is no engine
+package or hook orchestration. Its runtime matters only to shim consumers
+such as Yoga.
 
 gqqql's own runner, `@gqqql/runner` (LLP 0016), serves GraphQL over
 HTTP with gqqql's packages directly. Use it for native integration.

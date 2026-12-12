@@ -26,20 +26,6 @@ infinite ceiling disables its check. An infinite deadline arms no timer. For
 a pagination default, infinity means supply no runner default and requires
 an independently finite effective size before I/O when a maximum is set.
 
-Omit unused groups. This construction example changes three defaults and
-retains the rest.
-
-```ts
-createRunner({
-  schema,
-  security: {
-    limits: { maxDepth: 14 },
-    introspection: { mode: 'deny' },
-    deadlines: { mutationMs: 45_000 },
-  },
-});
-```
-
 Apply defaults whenever a native runner accepts client-authored text. Use
 the trusted manifest for first-party IDs. A trusted runner admits the matching
 registered source under its schema and profile at construction, with
@@ -419,34 +405,20 @@ end-to-end paths and verify the decoded and wire rejection shapes.
 
 ### Release corpus
 
-Use representative manifests and schemas to verify release ceilings. Assemble
-each operation with its transitive fragment dependencies and validate the
-schema before probing admission. Check authored documents and server text
-separately when client tooling adds directives that the server does not accept.
-Exercise both open admission and trusted registration with the same service
-policy.
-
-Include tooling introspection with fragments, optional metadata and full
-type-reference nesting. Verify its bounded-introspection overrides separately
-from ordinary operation ceilings.
+Probe representative manifests with validated schemas and each operation's
+transitive fragments. Separate authored and server text when client-only
+directives differ. Exercise open admission and trusted registration under the
+same policy. Include tooling introspection with fragments, optional metadata
+and full type-reference nesting; probe its overrides separately.
 
 ### Corpus limit headroom
 
-Measure source length, significant tokens, syntax nesting, selection depth,
-list depth, self-references, root keys, aliases, directives, expanded
-selections and field-merge comparisons. Count every list wrapper along a
-selected schema path, including nested wrappers on one field. Probe ceilings
-individually and together so one rejection does not hide another.
-
-Use four as the ordinary list-depth ceiling. Exercise operations at that
-boundary and verify that deeper paths require an explicit policy override.
-Keep introspection depth and `__Type.ofType` re-entry limits separate from
-ordinary operation limits. Verify both successful tooling queries and
-rejection when their overrides are too small.
-
-A corpus establishes headroom for its own operations, not a universal safe
-minimum. Transport and deadline ceilings require wire-input and resolver-work
-measurements in addition to static document admission.
+Measure every static budget independently and together so one rejection cannot
+hide another. Count each list wrapper, including multiple wrappers on one field.
+Test ordinary list depth four and explicit overrides for deeper paths; test
+introspection depth and `__Type.ofType` re-entry overrides separately, including
+rejections when too small. Corpus headroom is not a universal safe minimum;
+transport and deadline ceilings also need wire/resolver measurements.
 
 ### Policy costs on hits and misses
 
@@ -483,24 +455,10 @@ caller-supplied documents.
 
 ### Parser throughput
 
-Benchmark the parser directly on the same source and ceilings in six
-mirrored pairs with the same warmup. Each cell is paired throughput change
-against the lexer with policy checks in the ignored-input scanner.
-Each isolated arm leaves the other ceiling infinite. These experiments
-measure the complete parser in each mode, including changes in
-optimization.
-
-| Workload | Active ceilings | Node 22.23.5 | Node 24.22.2 |
-|---|---|---:|---:|
-| Hello | Tokens only | +7.9% [+2.5, +13.5] | +6.6% [+2.9, +10.4] |
-| Hello | Nesting only | +23.0% [+16.6, +29.8] | +12.7% [+10.0, +15.4] |
-| Hello | Both | +7.8% [+5.7, +9.9] | +0.0% [−3.8, +4.1] |
-| Multi-root | Tokens only | +17.2% [+14.9, +19.6] | +9.3% [+6.9, +11.8] |
-| Multi-root | Nesting only | +30.3% [+25.0, +35.7] | +24.9% [+22.1, +27.9] |
-| Multi-root | Both | +12.5% [+9.7, +15.3] | +9.5% [+5.8, +13.3] |
-| Deep 18 | Tokens only | +18.6% [+15.3, +21.9] | +20.6% [+16.6, +24.6] |
-| Deep 18 | Nesting only | +36.0% [+33.0, +39.2] | +38.9% [+34.9, +43.1] |
-| Deep 18 | Both | +17.2% [+14.0, +20.6] | +9.5% [+5.8, +13.4] |
+Measure token-only, nesting-only and combined ceilings against the same
+parser/source baseline in mirrored pairs with equal warmup on each supported
+Node runtime. Leave the other ceiling infinite in isolated arms. Measure the
+complete parser so optimization effects remain included.
 
 ### Admission allocations
 
@@ -519,29 +477,16 @@ is a named fragment to index (LLP 0008).
 
 ### Policy control measurements
 
-Compare the policy-enabled route with one disabled group in mirrored
-pairs. Static admission controls measure the whole validator route,
-including allocation and optimization. Separate fixed-length and chunked
-uploads when timing Node body limits. Setting the Fetch body ceiling to
-infinity selects the platform body reader, so that control measures both
-the reader and the ceiling change.
-Use independent CPU and allocation profiles to attribute costs. Three
-samples of 400,000 fresh decoded Hello requests on Node 22.23.5 put 68 ns
-per request in the native clock and its JavaScript wrapper. The bounded
-parser samples 37 ns more than the baseline parser. The combined
-validation, visitor and schema-pointer samples add 76 ns. Allocation
-sampling gives 13,576 bytes per request against 14,094 on the baseline.
-In an instrumented 50,000-request run, parser bounds discharge the
-static admission walk on every request. Each request takes two clock
-readings. Neither field merging nor error masking runs. Preserve both
-samples so synchronous work that never yields to the timer queue still
-observes its absolute deadline.
+Compare enabled policy with one disabled group in mirrored pairs. Static
+admission controls include validator allocation and optimization. Separate
+fixed-length and chunked Node uploads. Fetch with an infinite body ceiling
+selects the platform reader, so that control changes both reader and ceiling.
+Attribute costs with independent CPU and allocation profiles.
 
-Measure the cost of the deadline comparison with two clock reads, one
-deadline addition and one comparison per iteration. Use a monotonic
-millisecond clock throughout the runner and the execution deadline scope.
-The shared `performance.now()` clock measures 52.5 ns for this pair on
-Node 22.23.5 and 46.5 ns on Node 24.22.2 in a tight loop.
+Preserve entry and completion clock samples: synchronous work may never yield
+to timers. Use the same monotonic millisecond domain for comparisons and
+asynchronous expiry. Isolate two reads, one deadline addition and one
+comparison when measuring clock overhead.
 
 ### Deep 18 host policy
 
@@ -563,51 +508,21 @@ security: {
 
 ### Default-on benchmark results
 
-These native confirmations against `70ecf03` used 32 accepted mirrored
-blocks per workload under the contention filter in effect at the time.
-Each process warms for 420 ms and samples three 170 ms windows. Fresh
-uses new text, and random draws from 4,096 texts.
-
-Rates are arm medians. Added time is the median within-pair reciprocal
-throughput difference. Apply the release gate to the paired 95% interval
-for each default-policy row.
-
-| Workload | Node | Baseline → default-policy ops/s | Paired change | Added ns/request |
-|---|---:|---:|---:|---:|
-| Hello decoded fresh | 22.23.5 | 250,744 → 258,853 | +3.21% [+2.27, +4.16] | −131 |
-| Node POST fresh | 24.22.2 | 16,734 → 16,509 | −0.61% [−1.50, +0.29] | +753 |
-| Multi-root random | 22.23.5 | 72,122 → 72,462 | +0.86% [−0.43, +2.17] | −41 |
-
-Compare policy arms directly within each block to attribute costs.
-The Node POST fixture supplies `Content-Length` and uses the
-fixed-framing route. Setting the body ceiling to infinity bypasses the
-framing proof and uses the same collector.
+Confirm every default-policy row against a matched baseline under LLP 0013's
+contention filter. Use fresh text and random-document pools independently.
+Report arm medians, paired 95% throughput intervals and paired reciprocal-rate
+latency differences. Apply the release gate per row. Compare policy arms
+within each block; a fixed-framing Node POST and an infinite-body control
+use different framing proofs even when they share the collector.
 
 ### Shim scoreboard
 
-Use the packed scoreboard process in LLP 0013. Test each row against stock
-in both orders on each supported benchmark runtime.
-All 30 rows clear both orders on Node 22.23.5 and 24.22.2. The lowest
-order-specific ratios are 1.327× and 1.253× respectively, both on warm
-Hello over HTTP.
-
-For the Node 22.23.5 warm tree-in-list HTTP comparison against
-`70ecf03`, use the same launch path, default V8 heap settings, two seconds
-of warmup and four seconds of measurement per window. Over 32 accepted
-mirrored pairs screened under the former contention filter, rates are 408.5 → 411.8 ops/s,
-with a paired change of +1.50% [+0.20, +2.82]. Count 38 baseline and
-17 current major collections inside the timed windows. Median p99
-is 16.8 → 16.4 ms.
-
-Measure first validation separately with a copied `specifiedRules` list
-as used by Mercurius. The packed tree-in-list parse-and-validate row on
-Node 22.23.5 measures 17,750 ops/s with the copied-list guard. The packed
-`70ecf03` shim measures 17,753 ops/s. Across twelve mirrored pairs, the
-change is −0.02% [−0.75, +0.70].
-In five separate processes retaining 512 parsed documents, the median
-post-collection heap increase after copied-list validation is 304 bytes
-per document. Measure this with the same native AST provenance used by the
-packed HTTP row.
+Run LLP 0013's packed scoreboard against stock in both orders on each
+supported runtime. Match launch path, heap settings and timing windows.
+Record major collections and p99 for tree-in-list HTTP. Measure first
+validation with a copied `specifiedRules` list separately, including retained
+heap per document after collection. Use the same native AST provenance as
+the packed HTTP row.
 
 ## Public contract
 

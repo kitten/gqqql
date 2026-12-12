@@ -47,68 +47,15 @@ performance, rather than graphql-js's abstractions. No package except
 
 ## Dependency graph
 
-```mermaid
-graph BT
-  execution --> ast
-  execution --> errors
-  execution --> schema
-  execution --> validation
-  execution --> values
-  graphql-js --> ast
-  graphql-js --> errors
-  graphql-js --> execution
-  graphql-js --> printer
-  graphql-js --> query-parser
-  graphql-js --> schema
-  graphql-js --> schema-parser
-  graphql-js --> validation
-  graphql-js --> values
-  graphql-js --> visitor
-  printer --> ast
-  query-parser --> ast
-  query-parser --> errors
-  runner --> ast
-  runner --> errors
-  runner --> execution
-  runner --> query-parser
-  runner --> schema
-  runner --> validation
-  runner --> values
-  runtime --> ast
-  runtime --> errors
-  runtime --> execution
-  runtime --> query-parser
-  runtime --> runner
-  runtime --> schema
-  runtime --> schema-parser
-  runtime --> validation
-  schema --> ast
-  schema --> errors
-  schema --> query-parser
-  schema --> printer
-  schema-parser --> ast
-  schema-parser --> query-parser
-  validation --> ast
-  validation --> errors
-  validation --> printer
-  validation --> schema
-  validation --> values
-  validation --> visitor
-  values --> ast
-  values --> errors
-  values --> schema
-  visitor --> ast
-```
+Direct production dependencies are declared in package manifests. Layers,
+lowest first: `ast`; `errors`; `query-parser`, `printer`, `visitor`;
+`schema-parser`; `schema`; `values`; `validation`; `execution`; `runner`,
+`graphql-js`; `runtime`.
 
-Arrows point to direct production dependencies in the manifests. Layers,
-lowest first:
-`ast`; `errors`; `query-parser`, `printer`, `visitor`; `schema-parser`;
-`schema`; `values`; `validation`; `execution`; `runner`,
-`graphql-js`; `runtime`. [The graph check](../scripts/check-graph.mjs) enforces
-layer order across manifest dependency sections and checks that workspace
-imports under package source trees are declared. Use the executor’s
-`validate` request option to select validation, or pass a prevalidated
-document (Spec §6.1.1). Incremental execution validates by default.
+[The graph check](../scripts/check-graph.mjs) enforces layer order across
+manifest dependency sections and declared workspace imports in source.
+Use the executor's `validate` option or a prevalidated document (Spec §6.1.1).
+Incremental execution validates by default.
 
 ## Why this split
 
@@ -136,29 +83,14 @@ matters only for shim compatibility, because yoga runs on it.
 
 #### Envelop units mapped to gqqql packages
 
-The split matches envelop where envelop has a phase function (parse,
-validate, execute, subscribe): each is one gqqql package and one plain
-function. Where envelop has orchestration, context or per-request state,
-gqqql deliberately has nothing; those concerns belong to the runner, the
-host, or the shim's compatibility surface. Evidence:
-[envelop notes](../docs/support/references/envelop.md#unit-mapping).
-
-| envelop unit | gqqql | Decision |
-|---|---|---|
-| `@envelop/types` (contracts, no graphql dependency) | `@gqqql/ast` (AST types, kind tags); each phase package exports its own signature types | No separate types package |
-| `@envelop/core` orchestrator, `envelop()` | None | No engine, hooks or orchestration |
-| `useEngine` seam | `@gqqql/graphql-js` phase functions | Shim compatibility only |
-| `onParse` / `afterParse` | `@gqqql/query-parser` `parse` | Phase function |
-| `onValidate` / `afterValidate` | `@gqqql/validation` `validate(schema, doc, { rules })` | Phase function |
-| `onContextBuilding` / `contextFactory` | Runner option; otherwise the host. `context` is an opaque `execute` argument | No context package |
-| `onExecute` / `onExecuteDone` | `@gqqql/execution` `execute`, `executeIncrementally` | Phase function; envelop's result contract is met by the shim |
-| `onSubscribe*` | `@gqqql/execution` `subscribe` | Phase function |
-| `onSchemaChange`, `useSchema` | `@gqqql/schema` (immutable) | Resolver wrapping only through the shim's graphql-js objects; no `execute` middleware |
-| `useMaskedErrors`, `usePayloadFormatter`, `useErrorHandler` | `@gqqql/errors`, `@gqqql/runner/response` | Policy is the runner's or the host's; envelop plugins work through the shim |
-| `@envelop/instrumentation` | Runner phase callbacks; hosts wrap phase calls | Phase level only, no per-field hook |
-| Parser reuse | Runner parse FIFO with validation stamps | Execution plans live for one execution or delivery |
-| `usePersistedOperations`, `useAPQ` | Fetch runner trusted-document registry (LLP 0015) | Host IDs identify pre-registered exact query text |
-| `@envelop/testing` | None; private test helpers only | No public testing package |
+The [source mapping](../docs/support/references/envelop.md#unit-mapping)
+records Envelop units. Parse, validate, execute and subscribe map to plain
+phase functions; each phase owns its signature types. Context belongs to
+the runner/host and is opaque to execution. Immutable schema metadata belongs
+to `schema`; resolver wrapping remains in the shim. Error policy, response
+formatting, phase instrumentation and trusted IDs belong to the runner/host.
+There is no public testing package or orchestration layer. Parser reuse uses
+the runner FIFO and validation stamps; plans obey LLP 0009 lifetimes.
 
 ### Against graphql-query-rs
 

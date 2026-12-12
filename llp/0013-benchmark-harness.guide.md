@@ -27,19 +27,6 @@ of concrete objects with callbacks. Vary selection width, directives and
 repeated response keys when comparing collection costs. Warm direct runs reuse
 the parsed document and exercise shared plans where eligible (LLP 0009).
 
-Median direct fresh-query throughput on Apple M3 Ultra, in operations per
-second. Each result uses four independent processes with four 425 ms
-measurement windows per process. Fresh timing includes parsing, validation
-and execution.
-
-| Workload | Node 22.23.5 | Node 24.22.2 |
-|---|---:|---:|
-| Deep 18 | 41,110 | 42,477 |
-| Wide | 31,336 | 29,298 |
-| Multi-root | 81,030 | 82,841 |
-| Flat 50,000 defaults | 702 | 799 |
-| Flat 50,000 callbacks | 206 | 223 |
-
 ## Shim performance parity gate
 
 Build the workspace, then run the packed shim scoreboard before a milestone
@@ -91,11 +78,7 @@ milliseconds to `1000 / ms` and label it as an ops/s equivalent.
 Measure FIFO overhead with unique source texts in both arms. Compare
 the default FIFO with `parseCache: false` and time parsing, lookup, eviction,
 insertion, freezing and validation stamps separately when profiling a miss.
-Warm the default FIFO through promotion before timing repeated text
-(LLP 0016). On the one-field fresh decoded workload, the default FIFO
-measures 234,790 ops/s and `parseCache: false` measures 242,349 ops/s
-(3.1% lower throughput with the FIFO). These medians use 14 windows of
-400 ms per arm on Node 22.23.5.
+Warm the default FIFO through promotion before timing repeated text (LLP 0016).
 
 Measure recipe reuse through the decoded runner with its default FIFO.
 Compare unique source text, a seeded random pool larger than 256 entries,

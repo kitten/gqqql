@@ -1,7 +1,7 @@
 # Per-field shared-plan dispatch checks
 
 Do not branch on shared-plan state in the ordinary resolver dispatch.
-The variant tested against `983a5bc` put a plan check and an optional
+The variant tested put a plan check and an optional
 indexed resolver binding in the field-dispatch path. Sharing the runner's
 structural plan with direct execution raised warm Deep 18 throughput by
 95.44% on Node 22 and 97.47% on Node 24, and fixed Multi-root by 33.72%
@@ -22,6 +22,5 @@ descriptor after parsing. Removing that mark from the split executor
 saved 349 ns [40, 659] on Node 24 Deep 18 fresh. Do not record every
 first sighting in the plan WeakMap. With the same parser provenance
 slot, the entry-time WeakMap variant lost 231 ns [40, 422] on Node 22
-random Multi-root and 346 ns [155, 538] on Node 24 fresh Deep 18
-against `983a5bc`. Runner-only observation left the direct warm rows
+random Multi-root and 346 ns [155, 538] on Node 24 fresh Deep 18. Runner-only observation left the direct warm rows
 at baseline, so it did not replace direct admission.

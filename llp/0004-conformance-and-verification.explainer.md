@@ -19,24 +19,11 @@ gqqql does not port graphql-js's test suite.
 
 ## Reuse what graphql-tla covers
 
-gqqql does not re-specify or re-derive anything graphql-tla already checks.
-It answers graphql-tla's kit through an adapter in `verification/` that
-speaks the kit's NDJSON protocol and claims each area once the governing
-package passes it:
-
-| Kit area | gqqql packages | Spec |
-|---|---|---|
-| `parse` (+ `parse-sdl`) | `query-parser`, `schema-parser` | §2, §3 grammar |
-| `coordinate` | `query-parser`, `schema` | §2.14 |
-| `schema` (+ `schema-extensions`) | `schema-parser`, `schema` | §3, §3.1 |
-| `introspect` | `schema`, `execution` | §4 |
-| `validate` | `validation` | §5 |
-| `coerce` | `values`, `execution` | §3.5, §3.9–§3.12, §6.1, §6.2.3.1, §7.1 |
-| `execution` | `execution` | §6, §7 |
-
-The kit's reports are committed under `verification/reports/` and form the
-conformance record. A claimed area may not regress. The graphql-tla version
-is pinned and upgraded deliberately, with the report diff in the same change.
+Reuse graphql-tla's checks rather than re-deriving them. The NDJSON adapter in
+`verification/` claims an area only after its governing package passes. The
+conformance table below maps areas to spec sections; LLP 0003 maps packages.
+Commit reports under `verification/reports/`; claimed areas may not regress.
+Pin oracle upgrades deliberately and include report diffs in the same change.
 
 ## gqqql's own specs
 

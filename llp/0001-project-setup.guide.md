@@ -47,44 +47,20 @@ Per-package setup (build, tsconfig, exports, tests) follows gql.tada
 
 ## Root layout
 
-```text
-gqqql/
-  AGENTS.md                 contributor rules (LLP 0002)
-  README.md                 short project description
-  llp/                      Active LLPs
-  llp/rejected/             Archived proposals
-  docs/support/             supporting material that is not an LLP
-  packages/README.md        LLP map
-  packages/<name>/          library workspaces (LLP 0003)
-  verification/             private: graphql-tla adapter, TLA+ runner (LLP 0012)
-  bench/                    private: benchmarks (LLP 0013)
-  scripts/                  check-llp-refs.mjs, rollup.config.mjs, check-graph.mjs
-  package.json              private root, scripts and development dependencies
-  pnpm-workspace.yaml
-  tsconfig.json             root typecheck, paths to packages/*/src
-  vitest.config.ts          root config with source aliases and projects
-```
+`packages/*` contains library workspaces; `verification` contains the private
+oracle adapter/model runner; `bench` contains private benchmarks. Root
+`scripts/` supplies build, graph and documentation checks. `AGENTS.md` enforces
+LLPs, `packages/README.md` indexes them, and `docs/support/` holds references.
 
-`pnpm-workspace.yaml` lists `packages/*`, `verification` and `bench`, and
-never sets a linker. The root uses the layout above; gql.tada informs
-per-package setup, so its root `overrides` are not copied.
+`pnpm-workspace.yaml` lists those three workspace groups and sets no linker.
+Use gql.tada's per-package setup, not its root `overrides`.
 
-Root `package.json` scripts:
-
-| Script | Command |
-|---|---|
-| `check` | `tsc` (root, no emit), then `pnpm run lint` |
-| `lint` | `pnpm run check:llp && oxlint --type-aware packages` |
-| `test` | `vitest run --passWithNoTests` |
-| `test:types` | `vitest run --typecheck.only --passWithNoTests` |
-| `bench` | `pnpm --filter ./bench run bench` |
-| `build` | `pnpm -r --filter ./packages/* run build` |
-| `check:llp` | `node scripts/check-llp-refs.mjs` |
-| `check:graph` | `node scripts/check-graph.mjs` (package graph acyclic and in layer order, LLP 0003) |
-| `verify:specs` | `pnpm --filter ./verification run specs` |
-| `verify:kit` | `pnpm --filter ./verification run kit` |
-| `verify:trusted` | `pnpm --filter ./verification run trusted` |
-| `test:spec-examples` | Run the separate published-example Vitest project with the generated fixture |
+The root [package manifest](../package.json) defines the commands: `check`
+runs TypeScript then lint; `lint` runs LLP checks and type-aware Oxlint;
+`test` and `test:types` run Vitest; `build` builds all library packages;
+`check:graph` validates dependencies; `verify:specs`, `verify:kit` and
+`verify:trusted` invoke verification; `test:spec-examples` runs generated
+published examples; `bench` invokes the benchmark workspace.
 
 ## Package template
 

@@ -59,38 +59,32 @@ loop's module context as well.
 
 ## graphql-query-rs principles, not graphql-js shapes
 
-It is vital that gqqql takes graphql-query-rs's principles to heart for
-performance, rather than graphql-js's abstractions (LLP 0000). Internal data
-shapes come from graphql-query-rs: monomorphic AST nodes with plain-string
-names, always-present lists and no positions; a schema pointer instead of
-a type-info object; one composed validation pass; errors as data. They do not
-come from graphql-js's utilities and object shapes. Only the shim builds
-graphql-js shapes, and only where consumers need them. Any conversion cost
-is measured as its own workload (LLP 0013) and is never hidden inside another
-benchmark.
+Use LLP 0000's graphql-query-rs shapes: monomorphic records, plain names,
+always-present lists, no AST positions, a schema pointer, composed validation
+and errors as data. Only the shim constructs graphql-js shapes. Measure each
+conversion as its own workload (LLP 0013), never hidden in another benchmark.
 
 ## Unnecessary work
 
-LLP 0000's principle: compute derived data lazily, when it is used, and drop
-redundant features entirely. Implement it cleanly, not as special cases.
-Apply the following boundaries when changing a hot path:
+Apply LLP 0000's lazy-work principle and the governing package contracts:
 
-| Work | Decision | Where |
-|---|---|---|
-| Parser error line/column | Computed when the error is reported, from the parser's offset and the source | LLP 0003, LLP 0006 |
-| `locations` on validation and execution errors | Recover locations on source-backed custom literal errors. Ordinary errors use schema coordinates. | LLP 0003, LLP 0008, LLP 0009 |
-| "Did you mean" suggestions | Dropped | LLP 0008 |
-| Stack traces | Native records carry no stack field. Keep the thrown value as the resolver error cause. | LLP 0003 |
-| `Location`, `Token`, `Source` objects; `NameNode` wrappers; node positions | Dropped; the AST carries no positions | LLP 0003 |
-| Response paths | Build paths on demand for errors and resolver metadata. Staged delivery also uses paths to announce and invalidate work. | LLP 0009 |
-| Resolver metadata | Plain resolvers take three arguments. Rich resolvers receive a native field view. The shim exposes public metadata through lazy accessors. | LLP 0009, LLP 0011 |
-| Errors under already-nulled positions | Never collected | LLP 0009 |
-| Field plans for abstract selections | Select the field group for the concrete type resolved by the request. Build the group on first use when no recipe supplies it. | LLP 0009 |
-| Schema validation | Cache default schema validation by schema identity | LLP 0007 |
-| Validation and planning | The bounded runner parse cache carries successful standard validation on owned ASTs. Eligible repeated documents share fixed-inclusion field plans and eligible argument bindings. Coerced request values and dynamic planning stay request-local. | LLP 0008, LLP 0009, LLP 0016 |
-| Shim views of graphql-js shapes | Lazy and only where a consumer reads them; full converter opt-in | LLP 0011 |
-| Per-field instrumentation | Dropped; phase-level only | LLP 0016 |
-| Deprecated graphql-js positional APIs | Dropped | LLP 0011 |
+- Compute syntax locations, response paths and resolver metadata on demand.
+  Paths also identify staged announcements/invalidation. Native plain
+  resolvers take three arguments; rich resolvers use field views; shim metadata
+  uses lazy accessors (LLP 0003, LLP 0006, LLP 0009, LLP 0011).
+- Recover source-backed custom-literal locations only on error. Ordinary
+  diagnostics use coordinates; native records omit stacks but retain causes.
+  Omit suggestions, lexer/location/name wrappers and AST positions
+  (LLP 0003, LLP 0008).
+- Do not collect errors under already-null positions. Resolve abstract groups
+  for the concrete type, constructing them on first use unless a recipe
+  supplies them (LLP 0009).
+- Cache default schema validation by identity (LLP 0007). Owned ASTs may retain
+  successful standard validation; eligible repeated documents share fixed
+  plans/bindings. Request values and dynamic planning remain local
+  (LLP 0008, LLP 0009, LLP 0016).
+- Shim views are lazy; full conversion is opt-in. Omit deprecated positional
+  APIs and per-field instrumentation (LLP 0011, LLP 0016).
 
 ## Coding style for hot paths
 
