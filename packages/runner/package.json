@@ -10,7 +10,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "source": "./src/index.ts",
+      "gqqql-source": "./src/index.ts",
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -21,7 +21,7 @@
       }
     },
     "./node": {
-      "source": "./src/node.ts",
+      "gqqql-source": "./src/node.ts",
       "import": {
         "types": "./dist/node.d.ts",
         "default": "./dist/node.js"
@@ -32,7 +32,7 @@
       }
     },
     "./response": {
-      "source": "./src/response.ts",
+      "gqqql-source": "./src/response.ts",
       "import": {
         "types": "./dist/response.d.ts",
         "default": "./dist/response.js"
@@ -43,7 +43,7 @@
       }
     },
     "./websocket": {
-      "source": "./src/websocket.ts",
+      "gqqql-source": "./src/websocket.ts",
       "import": {
         "types": "./dist/websocket.d.ts",
         "default": "./dist/websocket.js"

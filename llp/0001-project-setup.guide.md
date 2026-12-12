@@ -40,8 +40,8 @@ Never commit credentials, tokens or machine-local paths.
   linker; every package declares what it imports.
 - vitest for unit tests, type tests (`expectTypeOf`, `*.test-d.ts`) and
   benchmarks (`vitest bench`).
-- TypeScript strict mode everywhere; typecheck without building, through
-  `paths` to package sources.
+- TypeScript strict mode everywhere; typecheck without building through
+  package exports with `customConditions: ["gqqql-source"]`.
 - Pin Oxlint and its type-aware engine in the workspace. Scope lint rules
   to the source that owns the contract. Use built-in rules where available
   and exercise custom rules with positive and negative fixtures. Review
@@ -72,23 +72,25 @@ compatibility subpaths under LLP 0011.
 
 - `package.json` with `name`, `version`, `sideEffects: false`, MIT license,
   description, repository directory, bugs and homepage metadata. Keep `main`,
-  `module`, `types`, and local `exports` entries with source inputs and separate
-  import/require declarations. Publish as public packages with provenance.
+  `module`, `types`, and local `exports` entries with `gqqql-source` inputs
+  before separate import/require declarations. Publish as public packages with
+  provenance.
   `files` is limited to `dist/`, `README.md`, `LICENSE.md`; scripts
   `build` (`rollup -c ../../scripts/rollup.config.mjs`), `test`, `clean`.
 - `src/index.ts`; place `*.test.ts`, `*.test-d.ts`, and `*.bench.ts` in the package.
 - `tla/` when the package has TLA+ specs (LLP 0004).
 - `README.md` stating its governing LLP.
 
-The shared `scripts/rollup.config.mjs` derives inputs from `exports.*.source`,
-externals from `dependencies` and `peerDependencies`, emits ESM and CJS with
-sourcemaps, bundles declarations, and checks CJS output, as gql.tada's does.
+The shared `scripts/rollup.config.mjs` derives inputs from each export's
+`gqqql-source` condition and externals from `dependencies` and
+`peerDependencies`, emits ESM and CJS with sourcemaps, bundles declarations,
+and checks CJS output, as gql.tada's does.
 Both compilation stages use the shared root `tsconfig.json`; packages need no
 identical forwarding configs.
 
 ## Packed package boundary
 
-Use `publishConfig.exports` to mirror each local export without its `source`
+Use `publishConfig.exports` to mirror each local export without its `gqqql-source`
 condition. pnpm applies that supported override when packing. Local source
 conditions remain Rollup inputs; published entrypoints refer only to built
 artifacts. Omit a top-level source pointer because source files are not shipped.
@@ -134,8 +136,14 @@ workflow files. Tooling sources are indexed in
 
 ## Tests, type tests and benchmarks
 
-Root `vitest.config.ts` aliases each `@gqqql/*` import to its `src` entry so
-tests run without builds, enables `typecheck` for `*.test-d.ts`, and
+Root `vitest.config.ts` selects `gqqql-source` through SSR resolution conditions
+so Node-environment tests run without builds, preserving the installed server
+default conditions. TypeScript uses the same export condition; neither config
+mirrors package paths or subpaths. The namespaced condition avoids selecting
+unrelated packages' generic source exports; ordinary built Node entrypoints
+keep their default conditions.
+Client resolution keeps its default conditions; a browser test environment would
+need its own source condition. Vitest enables `typecheck` for `*.test-d.ts` and
 registers each package as a project. Benchmarks live in `bench/` and in
 `*.bench.ts` files next to code; `vitest bench --run` is the smoke test
 (LLP 0005).

@@ -6,8 +6,8 @@ import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const tsconfig = '../../tsconfig.json';
-const entries = [...new Map(Object.values(manifest.exports).map(conditions => [conditions.source, conditions])).values()].map(conditions => ({
-  input: conditions.source,
+const entries = [...new Map(Object.values(manifest.exports).map(conditions => [conditions['gqqql-source'], conditions])).values()].map(conditions => ({
+  input: conditions['gqqql-source'],
   esm: conditions.import.default,
   cjs: conditions.require.default,
   esmTypes: conditions.import.types,

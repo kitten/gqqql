@@ -10,7 +10,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "source": "./src/index.ts",
+      "gqqql-source": "./src/index.ts",
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -21,7 +21,7 @@
       }
     },
     "./language/ast": {
-      "source": "./src/language/ast.ts",
+      "gqqql-source": "./src/language/ast.ts",
       "import": {
         "types": "./dist/language/ast.d.ts",
         "default": "./dist/language/ast.js"
@@ -32,7 +32,7 @@
       }
     },
     "./language/parser": {
-      "source": "./src/language/parser.ts",
+      "gqqql-source": "./src/language/parser.ts",
       "import": {
         "types": "./dist/language/parser.d.ts",
         "default": "./dist/language/parser.js"
@@ -43,7 +43,7 @@
       }
     },
     "./language/parser.js": {
-      "source": "./src/language/parser.ts",
+      "gqqql-source": "./src/language/parser.ts",
       "import": {
         "types": "./dist/language/parser.d.ts",
         "default": "./dist/language/parser.js"
@@ -54,7 +54,7 @@
       }
     },
     "./language/lexer": {
-      "source": "./src/language/lexer.ts",
+      "gqqql-source": "./src/language/lexer.ts",
       "import": {
         "types": "./dist/language/lexer.d.ts",
         "default": "./dist/language/lexer.js"
@@ -65,7 +65,7 @@
       }
     },
     "./language/lexer.js": {
-      "source": "./src/language/lexer.ts",
+      "gqqql-source": "./src/language/lexer.ts",
       "import": {
         "types": "./dist/language/lexer.d.ts",
         "default": "./dist/language/lexer.js"
@@ -76,7 +76,7 @@
       }
     },
     "./index": {
-      "source": "./src/index.ts",
+      "gqqql-source": "./src/index.ts",
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -87,7 +87,7 @@
       }
     },
     "./index.js": {
-      "source": "./src/index.ts",
+      "gqqql-source": "./src/index.ts",
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -98,7 +98,7 @@
       }
     },
     "./validation/validate": {
-      "source": "./src/compat/validation.ts",
+      "gqqql-source": "./src/compat/validation.ts",
       "import": {
         "types": "./dist/validation/validate.d.ts",
         "default": "./dist/validation/validate.js"
@@ -109,7 +109,7 @@
       }
     },
     "./validation/validate.js": {
-      "source": "./src/compat/validation.ts",
+      "gqqql-source": "./src/compat/validation.ts",
       "import": {
         "types": "./dist/validation/validate.d.ts",
         "default": "./dist/validation/validate.js"
@@ -120,7 +120,7 @@
       }
     },
     "./type": {
-      "source": "./src/compat/type.ts",
+      "gqqql-source": "./src/compat/type.ts",
       "import": {
         "types": "./dist/type.d.ts",
         "default": "./dist/type.js"
@@ -131,7 +131,7 @@
       }
     },
     "./type.js": {
-      "source": "./src/compat/type.ts",
+      "gqqql-source": "./src/compat/type.ts",
       "import": {
         "types": "./dist/type.d.ts",
         "default": "./dist/type.js"
@@ -142,7 +142,7 @@
       }
     },
     "./execution": {
-      "source": "./src/compat/execution.ts",
+      "gqqql-source": "./src/compat/execution.ts",
       "import": {
         "types": "./dist/execution/index.d.ts",
         "default": "./dist/execution/index.js"
@@ -153,7 +153,7 @@
       }
     },
     "./execution/values": {
-      "source": "./src/compat/values.ts",
+      "gqqql-source": "./src/compat/values.ts",
       "import": {
         "types": "./dist/execution/values.d.ts",
         "default": "./dist/execution/values.js"
@@ -164,7 +164,7 @@
       }
     },
     "./execution/values.js": {
-      "source": "./src/compat/values.ts",
+      "gqqql-source": "./src/compat/values.ts",
       "import": {
         "types": "./dist/execution/values.d.ts",
         "default": "./dist/execution/values.js"
@@ -175,7 +175,7 @@
       }
     },
     "./jsutils/isObjectLike": {
-      "source": "./src/compat/isObjectLike.ts",
+      "gqqql-source": "./src/compat/isObjectLike.ts",
       "import": {
         "types": "./dist/jsutils/isObjectLike.d.ts",
         "default": "./dist/jsutils/isObjectLike.js"
@@ -186,7 +186,7 @@
       }
     },
     "./jsutils/isObjectLike.js": {
-      "source": "./src/compat/isObjectLike.ts",
+      "gqqql-source": "./src/compat/isObjectLike.ts",
       "import": {
         "types": "./dist/jsutils/isObjectLike.d.ts",
         "default": "./dist/jsutils/isObjectLike.js"
@@ -197,7 +197,7 @@
       }
     },
     "./execution/execute": {
-      "source": "./src/compat/execution.ts",
+      "gqqql-source": "./src/compat/execution.ts",
       "import": {
         "types": "./dist/execution/index.d.ts",
         "default": "./dist/execution/index.js"
@@ -208,7 +208,7 @@
       }
     },
     "./execution/execute.js": {
-      "source": "./src/compat/execution.ts",
+      "gqqql-source": "./src/compat/execution.ts",
       "import": {
         "types": "./dist/execution/index.d.ts",
         "default": "./dist/execution/index.js"
