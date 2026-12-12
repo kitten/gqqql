@@ -8,6 +8,11 @@ it.each([
   ['specs.mjs', ['--trused'], 'Usage: node specs.mjs [model-filter]'],
   ['specs.mjs', ['Breadth', 'extra'], 'Usage: node specs.mjs [model-filter]'],
   ['specs.mjs', [''], 'Usage: node specs.mjs [model-filter]'],
+  ['specs.mjs', ['--checker'], 'Usage: node specs.mjs [model-filter]'],
+  ['specs.mjs', ['--checker=not-a-real-checker'], 'Usage: node specs.mjs [model-filter]'],
+  ['specs.mjs', ['--checker', 'not-a-real-checker'], 'Usage: node specs.mjs [model-filter]'],
+  ['specs.mjs', ['--checker', 'not-a-real-checker', 'Breadth'], 'Usage: node specs.mjs [model-filter]'],
+  ['specs.mjs', ['Breadth', '--checker', 'not-a-real-checker'], 'Usage: node specs.mjs [model-filter]'],
 ])('rejects invalid %s arguments %j before verification starts', (file, args, usage) => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL(file, import.meta.url)), ...args], { encoding: 'utf8' });
   expect(result.status).toBe(1);

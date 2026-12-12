@@ -1,5 +1,4 @@
 // @ref LLP 0012#steps
-import { runChecker } from '@0no-co/graphql-tla/checker';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -10,6 +9,7 @@ if (args.length > 1 || args.some(arg => !arg || arg.startsWith('-'))) {
   console.error('Usage: node specs.mjs [model-filter]');
   process.exit(1);
 }
+const { runChecker } = await import('@0no-co/graphql-tla/checker');
 const packages = fileURLToPath(new URL('../packages/', import.meta.url));
 const tlaTs = dirname(fileURLToPath(import.meta.resolve('tla-ts/package.json')));
 const { compile } = await import(pathToFileURL(join(tlaTs, 'dist/compile.js')).href);
