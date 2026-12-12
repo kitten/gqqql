@@ -16,8 +16,8 @@ if (cases.length !== 33) throw new Error('Expected all 33 pinned proposal parser
 const parsers = {
   executable: [parse, parseWithFragmentArguments],
   document: [parseDocument, parseDocumentWithFragmentArguments],
-  typeSystem: [parseSchema, parseSchema],
-  typeSystemExtension: [parseSchemaExtension, parseSchemaExtension],
+  typeSystem: [parseSchema],
+  typeSystemExtension: [parseSchemaExtension],
 };
 
 function accepted(read, source) {
@@ -33,5 +33,6 @@ function accepted(read, source) {
 it.each(cases)('matches the proposal parser vector $grammar $source', ({ grammar, source, ok }) => {
   const [ordinary, experimental] = parsers[grammar];
   expect(accepted(ordinary, source)).toBe(false);
-  expect(accepted(experimental, source)).toBe(ok);
+  if (experimental) expect(accepted(experimental, source)).toBe(ok);
+  else expect(ok).toBe(false);
 });
