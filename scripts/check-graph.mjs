@@ -1,6 +1,6 @@
 // @ref LLP 0003#dependency-graph
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -36,18 +36,19 @@ function checkImports(directory, files, manifest) {
   for (const file of files) {
     if (!file.isFile() || !/\.[cm]?[jt]sx?$/.test(file.name)) continue;
     const path = resolve(file.parentPath, file.name);
+    const location = relative(fileURLToPath(root), path).split(sep).join('/');
     const test = /\.(?:test|test-d|spec|bench)\.[cm]?[jt]sx?$/.test(file.name) ||
       path.split(sep).includes('__tests__');
     const declared = test ? { ...dependencies, ...manifest.devDependencies } : dependencies;
     const { importedFiles } = ts.preProcessFile(readFileSync(path, 'utf8'), true, true);
     for (const { fileName: specifier } of importedFiles) {
       if (specifier.startsWith('.') && !resolve(dirname(path), specifier).startsWith(owner + sep)) {
-        errors.push(`${directory}/src: use a declared package dependency for ${specifier}`);
+        errors.push(`${location}: use a declared package dependency for ${specifier}`);
       }
       if (specifier.startsWith('@gqqql/')) {
         const name = specifier.split('/').slice(0, 2).join('/');
         if (name !== manifest.name && !Object.hasOwn(declared, name)) {
-          errors.push(`${directory}/src: undeclared workspace dependency ${name}`);
+          errors.push(`${location}: undeclared workspace dependency ${name}`);
         }
       }
     }
@@ -91,5 +92,5 @@ if (errors.length) {
   console.error(errors.join('\n'));
   process.exitCode = 1;
 } else {
-  console.log('Package graph check passed.');
+  console.log('Library package layers and source imports, and workspace GraphQL dependency restrictions passed.');
 }

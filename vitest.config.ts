@@ -12,6 +12,7 @@ const alias = Object.fromEntries(packages.map(name => [
 export default defineConfig({
   resolve: {
     alias: {
+      '@gqqql/runner/node': fileURLToPath(new URL('./packages/runner/src/node.ts', import.meta.url)),
       '@gqqql/runner/websocket': fileURLToPath(new URL('./packages/runner/src/websocket.ts', import.meta.url)),
       '@gqqql/runner/response': fileURLToPath(new URL('./packages/runner/src/response.ts', import.meta.url)),
 
