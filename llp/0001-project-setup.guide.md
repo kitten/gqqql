@@ -107,11 +107,13 @@ this declaration boundary.
 
 ## Packed package boundary
 
-Use `publishConfig.exports` to mirror each local export without its `gqqql-source`
-condition. pnpm applies that supported override when packing. Local source
-conditions remain Rollup inputs; published entrypoints refer only to built
-artifacts. Omit a top-level source pointer because source files are not shipped.
-Keep all supported subpaths and import/require conditions in the packed map.
+Keep one `exports` map for development and publication. Its namespaced
+`gqqql-source` condition supplies workspace source inputs; ordinary consumers
+skip that condition and select the built import/require targets. Source files
+are not shipped, so consumers must not enable the workspace-only condition.
+Do not duplicate the export map in `publishConfig`; retain its public access
+and provenance settings. Keep all supported subpaths and separate ESM/CJS
+types in the packed map.
 
 Every package carries the root MIT license or its existing MIT third-party
 notices. Build the workspace before packing or publishing. The release scripts
