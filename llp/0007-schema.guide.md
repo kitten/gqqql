@@ -97,14 +97,18 @@ keeps an explicit query keyword where shorthand would begin an SDL body.
 the default result, including failures. An optional list of rule names limits
 the checks. `schemaValidationRules` lists the accepted names. Filtered runs
 consume matching build errors, execute the selected checks independently,
-and leave the default cache untouched.
+and leave the default cache untouched. Each input-field rule visits fields
+in definition order and constructs coordinates when it reports errors.
 
 Correctness decided that extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,
 §3.10.2, §3.13.6). Validation also reads the source document for directive
 application sites and the merged schema for final type relationships.
 Directive definition cycles and directive extension cycles have separate
-checks (Spec §3.13 and §3.13.6). A default `Query` object counts as an implicit
+checks (Spec §3.13 and §3.13.6). Profile enforcement uses the same directive
+sites, checking a directive definition's name first and nested applications
+before their owners. Schema validation checks owners before their children.
+A default `Query` object counts as an implicit
 schema definition for §3.3.2.
 
 An input type admits a finite value when all of its required singular input

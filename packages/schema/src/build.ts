@@ -1,10 +1,11 @@
 // @ref LLP 0007#schema-model
 import {
   EMPTY, Kind, fragmentArgumentsOption, resolveFeatures, type DirectiveDefinition, type FeatureProfile, type OperationKind, type FieldDefinition,
-  type Node, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
+  type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition,
 } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, string } from './builtins';
 import { buildFieldPolicies } from './field-policies';
+import { appliedNames } from './validation-directives';
 import {
   indexPossibleTypes, nameIndex, readonlyIndex, type Directive, type Field, type Interface, type NamedType,
   type Object as ObjectType, type Schema, type SchemaConfig, type SchemaError, type TypeDefinition,
@@ -31,37 +32,16 @@ const ordinaryIntrospection = introspectionTypes.map(type =>
     : type,
 );
 
-function disabledDirective(name: string, profile: FeatureProfile | undefined): boolean {
-  return profile !== undefined && (
-    (!profile.oneOf && name === 'oneOf') ||
-    (!profile.incrementalDelivery && (name === 'defer' || name === 'stream'))
-  );
-}
-
-function assertProfileDirectives(node: Node, profile: FeatureProfile): void {
-  if ((node.kind === Kind.Directive || node.kind === Kind.DirectiveDefinition) &&
-      disabledDirective(node.name, profile)) {
-    throw new TypeError('The @' + node.name + ' directive is disabled.');
+function assertProfileDirectives(input: SchemaDocument, profile: FeatureProfile): void {
+  function check(name: string) {
+    if ((!profile.oneOf && name === 'oneOf') ||
+        (!profile.incrementalDelivery && (name === 'defer' || name === 'stream'))) {
+      throw new TypeError('The @' + name + ' directive is disabled.');
+    }
   }
-  switch (node.kind) {
-    case Kind.SchemaDocument:
-      for (const definition of node.definitions) assertProfileDirectives(definition, profile);
-      break;
-    case Kind.ObjectType:
-    case Kind.InterfaceType:
-    case Kind.InputObjectType:
-      for (const field of node.fields) assertProfileDirectives(field, profile);
-      break;
-    case Kind.EnumType:
-      for (const value of node.values) assertProfileDirectives(value, profile);
-      break;
-    case Kind.DirectiveDefinition:
-    case Kind.FieldDefinition:
-      for (const argument of node.arguments) assertProfileDirectives(argument, profile);
-      break;
-  }
-  if ('directives' in node) {
-    for (const directive of node.directives) assertProfileDirectives(directive, profile);
+  for (const node of input.definitions) {
+    if (node.kind === Kind.DirectiveDefinition) check(node.name);
+    for (const name of appliedNames(node, true)) check(name);
   }
 }
 

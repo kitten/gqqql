@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
-import { inputType, outputType, type Field, type Interface, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { inputType, outputType, type Field, type InputObject, type Interface, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -28,10 +28,14 @@ function* inputObjects(schema: Schema) {
   for (const type of schema.types.values()) if (type.kind === Kind.InputObjectType) yield type;
 }
 
-function* inputs(schema: Schema) {
-  for (const type of inputObjects(schema)) {
-    for (const field of type.fields) yield { field, type, coordinate: type.name + '.' + field.name };
-  }
+function inputFieldRule(message: string, invalid: (field: InputValueDefinition, type: InputObject, schema: Schema) => boolean): Check {
+  return (schema, report) => {
+    for (const type of inputObjects(schema)) {
+      for (const field of type.fields) {
+        if (invalid(field, type, schema)) report(message, type.name + '.' + field.name);
+      }
+    }
+  };
 }
 
 function* fields(schema: Schema) {
@@ -310,38 +314,18 @@ const checks = {
       }
     }
   },
-  inputFieldNameReserved(schema, report) {
-    for (const { field, coordinate } of inputs(schema)) {
-      if (reserved(field.name)) report('Input field names cannot begin with "__".', coordinate);
-    }
-  },
-  inputFieldInputType(schema, report) {
-    for (const { field, coordinate } of inputs(schema)) {
-      if (!inputType(schema, field.type)) report('An input field must accept a defined input type.', coordinate);
-    }
-  },
-  requiredInputFieldNotDeprecated(schema, report) {
-    for (const { field, coordinate } of inputs(schema)) {
-      if (isRequired(field) && deprecated(field)) report('A required input field cannot be deprecated.', coordinate);
-    }
-  },
-  inputFieldDefaultCompatible(schema, report) {
-    for (const { field, coordinate } of inputs(schema)) {
-      if (field.defaultValue !== null && inputType(schema, field.type) && !acceptsConstant(schema, field.type, field.defaultValue)) {
-        report('The input field default is incompatible with its type.', coordinate);
-      }
-    }
-  },
-  oneOfFieldNullable(schema, report) {
-    for (const { type, field, coordinate } of inputs(schema)) {
-      if (field.type.kind === Kind.NonNullType && hasDirective(type, 'oneOf')) report('A OneOf field must be nullable.', coordinate);
-    }
-  },
-  oneOfFieldNoDefault(schema, report) {
-    for (const { type, field, coordinate } of inputs(schema)) {
-      if (field.defaultValue !== null && hasDirective(type, 'oneOf')) report('A OneOf field cannot have a default.', coordinate);
-    }
-  },
+  inputFieldNameReserved: inputFieldRule('Input field names cannot begin with "__".', field => reserved(field.name)),
+  inputFieldInputType: inputFieldRule('An input field must accept a defined input type.',
+    (field, _type, schema) => !inputType(schema, field.type)),
+  requiredInputFieldNotDeprecated: inputFieldRule('A required input field cannot be deprecated.',
+    field => isRequired(field) && deprecated(field)),
+  inputFieldDefaultCompatible: inputFieldRule('The input field default is incompatible with its type.',
+    (field, _type, schema) => field.defaultValue !== null && inputType(schema, field.type) !== undefined &&
+      !acceptsConstant(schema, field.type, field.defaultValue)),
+  oneOfFieldNullable: inputFieldRule('A OneOf field must be nullable.',
+    (field, type) => field.type.kind === Kind.NonNullType && hasDirective(type, 'oneOf')),
+  oneOfFieldNoDefault: inputFieldRule('A OneOf field cannot have a default.',
+    (field, type) => field.defaultValue !== null && hasDirective(type, 'oneOf')),
   inputObjectUnbreakableCycle(schema, report) {
     for (const type of uninhabitableInputs(schema)) report('An input object must admit a finite value.', type.name);
   },
