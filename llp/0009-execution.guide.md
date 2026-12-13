@@ -9,7 +9,7 @@
 ## Scope
 
 `@gqqql/values` owns variable, argument and scalar coercion. The
-[executor](../packages/execution/src/index.ts) owns query, mutation and
+[executor](../packages/execution/src/execute.ts) owns query, mutation and
 subscription execution and returns native result records. Incremental
 delivery uses LLP 0010. The response encoders belong to LLP 0016.
 The native runner passes opt-in schema field policies into input

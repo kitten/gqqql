@@ -1,7 +1,8 @@
 import { Kind, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
 import { isSyntaxError } from '@gqqql/errors';
 import { execute, fieldFailure, subscribe } from '@gqqql/execution';
-import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
+import { parse } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema';
 import { errorMessage } from './parser-adapter.mjs';
 import { fieldResolvers, schemaFor } from './schema-adapter.mjs';

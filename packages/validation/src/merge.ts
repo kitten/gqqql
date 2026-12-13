@@ -1,6 +1,6 @@
 // @ref LLP 0008#design-notes
 import { Kind, type Argument, type Document, type Field, type Fragment, type InlineFragment, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
-import { getField, isCompositeType, outputType, rootType, type CompositeType, type Schema } from '@gqqql/schema';
+import { getField, isCompositeType, outputType, rootType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 
 type Group<T = Occurrence> = T | T[];
 type ResponseGroups<T = Occurrence> = Map<string, Group<T>>;

@@ -1,10 +1,11 @@
+import { coerceVariables } from './internal';
 import { Kind } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
-import { rootType, schemaFromSDL } from '@gqqql/schema';
+import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  coerceVariables, compileArgumentCoercion, compileInputCoercion, compileLeafResultCoercion, compileVariableCoercion,
+   compileArgumentCoercion, compileInputCoercion, compileLeafResultCoercion, compileVariableCoercion,
   type CoercionOptions, type CoercionResult,
 } from './index';
 

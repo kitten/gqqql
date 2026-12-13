@@ -1,9 +1,11 @@
+import { standardGrammar } from './integration';
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type SelectionSet, type StringValue, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { print } from '@gqqql/printer';
-import { schemaProfile, type Schema } from '@gqqql/schema';
-import { prepareLiteralCoercion, type ScalarHooks } from '@gqqql/values';
+import { schemaProfile, type Schema } from '@gqqql/schema/internal';
+import { type ScalarHooks } from '@gqqql/values';
+import { prepareLiteralCoercion } from '@gqqql/values/internal';
 import { Next, compose, visit, visitAll } from '@gqqql/visitor';
 import { createContext, type BuiltInValidationRule, type ValidationRule } from './context';
 import { AdmissionRejection, comparisonBudget, type AdmissionPolicy } from './admission';
@@ -27,7 +29,6 @@ export type { InputPosition, RuleContext, ValidationRule } from './context';
 export { singletonListVariableUsages, strictVariableUsages };
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
-const standardGrammar = Symbol.for('gqqql.validation.standardGrammar');
 
 export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];

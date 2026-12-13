@@ -1,3 +1,4 @@
+import { defaultMethod, preparedVariables } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind, type Field as NativeField, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
@@ -242,8 +243,6 @@ interface SchemaRouting {
   readonly fields: Record<string, FieldRouting | undefined>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
-const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
-const preparedVariables = Symbol.for('gqqql.execution.preparedVariables');
 
 function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);

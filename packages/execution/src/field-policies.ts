@@ -1,12 +1,11 @@
 // @ref LLP 0018#before-execution
 import { Kind, type Field } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema';
+import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { Coercion } from './engine';
 import { collectFields, FragmentArgumentError, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 
-export const operationCost = Symbol.for('gqqql.execution.operationCost');
 
 function inputIssue(message: string): ErrorRecord {
   return { message, extensions: { code: 'INPUT_LIMIT_EXCEEDED' } };

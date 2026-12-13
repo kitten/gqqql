@@ -1,7 +1,7 @@
 import { buildTestSchema } from '../test/schema-helper';
 import { parse } from '@gqqql/query-parser';
 import type { IncrementalPayload, SubsequentIncrementalPayload } from './response';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
 import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from './index';

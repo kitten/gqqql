@@ -1,7 +1,7 @@
 // @ref LLP 0009#projector-module
 import type { Kind } from '@gqqql/ast';
-import type { InputType } from '@gqqql/schema';
-import { builtinPropertyResultCoercers } from '@gqqql/values';
+import type { InputType } from '@gqqql/schema/internal';
+import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import type { Coercion } from './engine';
 import { isFieldFailure, isLazy, pending } from './resolver-values';
 

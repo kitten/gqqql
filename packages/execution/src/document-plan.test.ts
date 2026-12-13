@@ -1,3 +1,4 @@
+import { executeValidated, operationDeadline } from './internal';
 import { buildTestSchema } from '../test/schema-helper';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Document, type Operation } from '@gqqql/ast';
@@ -5,7 +6,7 @@ import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, fieldFailure, lazy, operationDeadline, type BatchResolver, type ExecutionRequest } from './index';
+import { execute, fieldFailure, lazy, type BatchResolver, type ExecutionRequest } from './index';
 import { findOperationRecipe } from './operation-recipe';
 
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
@@ -55,10 +56,6 @@ test('keeps the admitted direct recipe while alternating operations and schemas'
 });
 
 test('keeps the admitted recipe when a stamped runner document selects another operation', async () => {
-  const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
-  const executeValidated = (execute as typeof execute & {
-    [recipeExecutor](request: ExecutionRequest, reuse: boolean, operation: Operation): ReturnType<typeof execute>;
-  })[recipeExecutor];
   const document = Object.freeze(parse('query A { row { x: one } } query B { row { x: two } }'));
   const [a, b] = document.definitions;
   if (a.kind !== Kind.Operation || b.kind !== Kind.Operation) throw new Error('Expected operations');

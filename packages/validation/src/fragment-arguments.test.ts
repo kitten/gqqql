@@ -1,6 +1,6 @@
 import { fragmentArgumentsOption, Kind, resolveFeatures, type SelectionSet } from '@gqqql/ast';
-import { parseWithFragmentArguments } from '@gqqql/query-parser';
-import { profileSchemaFromSDL } from '@gqqql/schema';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import { specifiedRules, validate, type ValidationRule } from './index';

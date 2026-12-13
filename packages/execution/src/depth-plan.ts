@@ -1,5 +1,5 @@
 import { Kind, type TypeRef } from '@gqqql/ast';
-import type { Object as ObjectType } from '@gqqql/schema';
+import type { Object as ObjectType } from '@gqqql/schema/internal';
 import { directScopeFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import { OutputKind, type Instruction, type Output } from './projector';
 

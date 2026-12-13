@@ -1,7 +1,7 @@
 // @ref LLP 0010#scope
 import type { Directive, TypeRef } from '@gqqql/ast';
 import { formatError, type ResponseError } from '@gqqql/errors';
-import type { Object as ObjectType } from '@gqqql/schema';
+import type { Object as ObjectType } from '@gqqql/schema/internal';
 import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
 import { Engine, type Coercion } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';

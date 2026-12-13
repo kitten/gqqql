@@ -1,7 +1,7 @@
 // @ref LLP 0011#scope-decided
 import { fragmentArgumentsOption } from '@gqqql/ast';
 import { schemaProfile } from '@gqqql/schema';
-import { prepareLiteralCoercion } from '@gqqql/values';
+import { prepareLiteralCoercion } from '@gqqql/values/internal';
 import { GraphQLError } from './error';
 import { execute, executeSync, type ExecutionArgs, type ExecutionResult } from './execution';
 import { parse, type Source } from './language/index';

@@ -6,7 +6,7 @@ import {
 import {
   createSchemaPointer, inputType, type Directive,
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
-} from '@gqqql/schema';
+} from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { Admission, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer, type AdmissionPolicy } from './admission';
 

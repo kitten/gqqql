@@ -141,7 +141,7 @@ export const surfaceMutants = [
   {
     id: 'subscription-reuse-setup-root-for-events',
     suite: 'subscription.test.ts',
-    file: 'packages/execution/src/index.ts',
+    file: 'packages/execution/src/execute.ts',
     find: '            .runSubscriptionEvent(event, collected ??= new Map()),',
     replace: '            .runSubscriptionEvent(request.root, collected ??= new Map()),',
   },

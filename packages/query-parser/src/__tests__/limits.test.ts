@@ -1,6 +1,7 @@
+import { parseBounded, parseWithFragmentArguments } from '../internal';
 // @ref LLP 0018#parser
 import { expect, test, vi } from 'vitest';
-import { parseBounded, ParserLimitError, parseWithFragmentArguments } from '..';
+import { ParserLimitError } from '..';
 
 const retry = vi.hoisted(() => vi.fn());
 

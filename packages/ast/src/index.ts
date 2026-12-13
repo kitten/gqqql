@@ -13,28 +13,6 @@ export interface Document<Definition extends ExecutableDefinition | TypeSystemDe
 }
 
 
-class ExecutableRecord implements Document {
-  declare readonly kind: typeof Kind.Document;
-  declare readonly definitions: readonly ExecutableDefinition[];
-
-  constructor(definitions: readonly ExecutableDefinition[]) {
-    return { kind: Kind.Document, definitions };
-  }
-}
-
-class ExecutableRoot extends ExecutableRecord {
-  #seen = false;
-
-  static observe(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean {
-    if (!(#seen in document)) return false;
-    if (document.#seen) return true;
-    document.#seen = true;
-    return false;
-  }
-}
-
-Object.defineProperty(Kind, Symbol.for('gqqql.ast.executableRoot'), { value: ExecutableRoot });
-
 export type ExecutableDefinition = Operation | Fragment;
 
 export interface Operation {

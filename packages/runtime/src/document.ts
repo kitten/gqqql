@@ -1,4 +1,4 @@
-import { admissionBoundsOf, parserAdmissionBounds } from '@gqqql/query-parser/internal';
+import { admissionBoundsOf, parserAdmissionBounds, type AdmissionDocument } from '@gqqql/query-parser/internal';
 // @ref LLP 0016#decisions
 import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
@@ -47,7 +47,7 @@ export let provenDocument: (document: Document, source: string, policy: Resolved
 class CachedDocument implements Document {
   readonly kind: Document['kind'];
   readonly definitions: Document['definitions'];
-  readonly [parserAdmissionBounds]: number | undefined;
+  readonly [parserAdmissionBounds]: AdmissionDocument[typeof parserAdmissionBounds];
   #validatedSchema?: WeakRef<Schema>;
   #source: string;
   #policy: ResolvedSecurity;

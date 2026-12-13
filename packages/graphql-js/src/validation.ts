@@ -1,9 +1,9 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { fragmentArgumentsOption, Kind as NativeKind, type SelectionSet } from '@gqqql/ast';
-import { literalSpans } from '@gqqql/query-parser';
+import { literalSpans } from '@gqqql/query-parser/internal';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
-import { prepareLiteralCoercion } from '@gqqql/values';
+import { prepareLiteralCoercion } from '@gqqql/values/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';

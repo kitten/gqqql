@@ -145,7 +145,7 @@ Custom scalar coercion callbacks. Returning `undefined` rejects an input; thrown
 
 ### `coerceVariables(schema: Schema, definitions: readonly VariableDefinition[], variables?: ValueMap, options?: CoercionOptions): CoercionResult<ValueMap>`
 
-Currently annotated `@internal`. Direct variable coercion without first creating a public variable plan; returns the same success/failure union.
+Imported from `@gqqql/values/internal`. Direct variable coercion without first creating a public variable plan; returns the same success/failure union.
 
 - `variables`: raw request variable map for direct variable coercion.
 
@@ -155,11 +155,11 @@ Currently annotated `@internal`. Direct variable coercion without first creating
 export declare const builtinPropertyResultCoercers: Readonly<{ canonicalBooleanResult: (value: unknown) => boolean; canonicalIDResult: (value: unknown) => string; canonicalIntResult: (value: unknown) => number; canonicalStringResult: (value: unknown) => string; }>;
 ```
 
-Currently annotated `@internal`. Frozen property-result fast-path functions. Invalid inputs throw native error records rather than returning `CoercionResult`.
+Imported from `@gqqql/values/internal`. Frozen property-result fast-path functions. Invalid inputs throw native error records rather than returning `CoercionResult`.
 
 ### `prepareLiteralCoercion(hooks: ReadonlyMap<string, ScalarHooks>): { readonly scalars: ReadonlyMap<string, ScalarHooks>; check(name: string, literal: Value): CoercionResult | undefined; }`
 
-Currently annotated `@internal`. Prepares cached constant-literal checks. `check` returns `undefined` for an unavailable literal hook or variable-dependent literal; successful checks can provide reusable scalar hooks.
+Imported from `@gqqql/values/internal`. Prepares cached constant-literal checks. `check` returns `undefined` for an unavailable literal hook or variable-dependent literal; successful checks can provide reusable scalar hooks.
 
 - `hooks`: scalar-name-to-hook map.
 
@@ -212,3 +212,10 @@ export interface LeafResultCoercionPlan {
 Reusable scalar/enum result coercion plan.
 
 - `coerce`: coerce one non-null scalar/enum resolver result. Returns `CoercionResult`.
+
+## Integration entrypoint
+
+`@gqqql/values/internal` also exports `compileVariableArguments` and
+`coerceVariableArguments` for request-local argument recipes. Public coercion
+plans remain at the root; integration functions share their implementation
+modules through the same package build.

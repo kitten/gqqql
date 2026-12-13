@@ -223,9 +223,6 @@ importers:
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../packages/query-parser
-      '@gqqql/runner':
-        specifier: workspace:*
-        version: link:../packages/runner
       '@gqqql/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
@@ -238,9 +235,6 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../packages/validation
-      '@gqqql/values':
-        specifier: workspace:*
-        version: link:../packages/values
       graphql:
         specifier: 17.1.0
         version: 17.1.0
@@ -361,7 +355,7 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(yaml@2.9.1))
 
-  packages/runner:
+  packages/runtime:
     dependencies:
       '@gqqql/ast':
         specifier: workspace:*
@@ -378,6 +372,9 @@ importers:
       '@gqqql/schema':
         specifier: workspace:*
         version: link:../schema
+      '@gqqql/schema-parser':
+        specifier: workspace:*
+        version: link:../schema-parser
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../validation
@@ -385,9 +382,9 @@ importers:
         specifier: workspace:*
         version: link:../values
     devDependencies:
-      '@gqqql/schema-parser':
+      '@gqqql/graphql-js':
         specifier: workspace:*
-        version: link:../schema-parser
+        version: link:../graphql-js
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
@@ -404,37 +401,6 @@ importers:
         specifier: 8.23.0
         version: 8.23.0
 
-  packages/runtime:
-    dependencies:
-      '@gqqql/ast':
-        specifier: workspace:*
-        version: link:../ast
-      '@gqqql/errors':
-        specifier: workspace:*
-        version: link:../errors
-      '@gqqql/execution':
-        specifier: workspace:*
-        version: link:../execution
-      '@gqqql/query-parser':
-        specifier: workspace:*
-        version: link:../query-parser
-      '@gqqql/runner':
-        specifier: workspace:*
-        version: link:../runner
-      '@gqqql/schema':
-        specifier: workspace:*
-        version: link:../schema
-      '@gqqql/schema-parser':
-        specifier: workspace:*
-        version: link:../schema-parser
-      '@gqqql/validation':
-        specifier: workspace:*
-        version: link:../validation
-    devDependencies:
-      '@gqqql/graphql-js':
-        specifier: workspace:*
-        version: link:../graphql-js
-
   packages/schema:
     dependencies:
       '@gqqql/ast':
@@ -449,10 +415,10 @@ importers:
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../query-parser
-    devDependencies:
       '@gqqql/schema-parser':
         specifier: workspace:*
         version: link:../schema-parser
+    devDependencies:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(yaml@2.9.1))
@@ -462,9 +428,9 @@ importers:
       '@gqqql/ast':
         specifier: workspace:*
         version: link:../ast
-      '@gqqql/query-parser':
+      '@gqqql/errors':
         specifier: workspace:*
-        version: link:../query-parser
+        version: link:../errors
     devDependencies:
       vitest:
         specifier: 4.1.12
@@ -481,6 +447,9 @@ importers:
       '@gqqql/printer':
         specifier: workspace:*
         version: link:../printer
+      '@gqqql/query-parser':
+        specifier: workspace:*
+        version: link:../query-parser
       '@gqqql/schema':
         specifier: workspace:*
         version: link:../schema
@@ -491,9 +460,6 @@ importers:
         specifier: workspace:*
         version: link:../visitor
     devDependencies:
-      '@gqqql/query-parser':
-        specifier: workspace:*
-        version: link:../query-parser
       '@gqqql/schema-parser':
         specifier: workspace:*
         version: link:../schema-parser
@@ -547,15 +513,18 @@ importers:
       '@gqqql/execution':
         specifier: workspace:*
         version: link:../packages/execution
+      '@gqqql/graphql-js':
+        specifier: workspace:*
+        version: link:../packages/graphql-js
       '@gqqql/printer':
         specifier: workspace:*
         version: link:../packages/printer
       '@gqqql/query-parser':
         specifier: workspace:*
         version: link:../packages/query-parser
-      '@gqqql/runner':
+      '@gqqql/runtime':
         specifier: workspace:*
-        version: link:../packages/runner
+        version: link:../packages/runtime
       '@gqqql/schema':
         specifier: workspace:*
         version: link:../packages/schema

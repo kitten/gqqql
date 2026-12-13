@@ -16,6 +16,10 @@ const builtinNames = new Set<string>(builtinScalars.map(type => type.name));
 const profileKey = Symbol.for('gqqql.schema.featureProfile');
 type ProfiledSchema = Schema & { readonly [profileKey]?: FeatureProfile };
 
+export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Schema {
+  return Object.freeze({ ...schema, [profileKey]: profile });
+}
+
 export function schemaProfile(schema: Schema): FeatureProfile | undefined {
   return (schema as ProfiledSchema)[profileKey];
 }

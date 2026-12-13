@@ -1,5 +1,5 @@
 import { Kind, type Argument, type ConstValue, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
-import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema';
+import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
 import { integerID, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 

@@ -1,7 +1,7 @@
 import { Kind } from '@gqqql/ast';
 import { formatError } from '@gqqql/errors';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
+import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { Break, Next, Skip } from '@gqqql/visitor';
 import { expect, it } from 'vitest';

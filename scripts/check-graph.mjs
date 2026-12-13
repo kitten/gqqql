@@ -7,13 +7,12 @@ import ts from 'typescript';
 const layers = [
   ['ast'],
   ['errors'],
-  ['query-parser', 'printer', 'visitor'],
-  ['schema-parser'],
+  ['query-parser', 'schema-parser', 'printer', 'visitor'],
   ['schema'],
   ['values'],
   ['validation'],
   ['execution'],
-  ['runner', 'graphql-js'],
+  ['graphql-js'],
   ['runtime'],
 ];
 const layerByName = new Map(

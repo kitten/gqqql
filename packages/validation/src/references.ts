@@ -1,6 +1,6 @@
 // @ref LLP 0008#empty-reference-inputs-at-document-exit
 import { EMPTY, Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
-import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema';
+import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { nullable, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
 

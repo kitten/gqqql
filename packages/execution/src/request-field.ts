@@ -1,6 +1,6 @@
 // @ref LLP 0009#field-plans
 import { Kind } from '@gqqql/ast';
-import { unwrapType, type Field as SchemaField, type Object as ObjectType, type Schema } from '@gqqql/schema';
+import { unwrapType, type Field as SchemaField, type Object as ObjectType, type Schema } from '@gqqql/schema/internal';
 import type { FieldPlan } from './plan';
 
 type Shape = Pick<FieldPlan, 'definition' | 'parentType' | 'namedReturnType' | 'coordinate' | 'nullable'>;

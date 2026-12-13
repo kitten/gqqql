@@ -1,6 +1,6 @@
 import { resolveFeatures } from '@gqqql/ast';
-import { parseWithFragmentArguments } from '@gqqql/query-parser';
-import { profileSchemaFromSDL } from '@gqqql/schema';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
 import { specifiedRules, validate } from './index';

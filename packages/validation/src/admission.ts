@@ -1,7 +1,8 @@
+import { admissionBoundsOf } from '@gqqql/query-parser/internal';
 // @ref LLP 0018#admission-pipeline
 import { Kind, type Document, type ExecutableDefinition, type Field, type Fragment, type OperationKind, type SelectionSet } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { isCompositeType, rootType, type Field as SchemaField, type OutputType, type Schema, type SchemaPointer } from '@gqqql/schema';
+import { isCompositeType, rootType, type Field as SchemaField, type OutputType, type Schema, type SchemaPointer } from '@gqqql/schema/internal';
 
 interface DepthBudget {
   readonly maxDepth: number;
@@ -46,7 +47,6 @@ export interface AdmissionPolicy {
   readonly scopes: ReadonlyMap<OutputType, AdmissionScope>;
 }
 
-const parserAdmissionBounds = Symbol.for('gqqql.parser.admissionBounds');
 
 const enum Check {
   Depth = 1,
@@ -97,7 +97,7 @@ export function createAdmissionPointer(
 }
 
 export function pendingAdmissionChecks(document: Document, policy: AdmissionPolicy): number {
-  const proof = (document as Document & { [parserAdmissionBounds]?: number })[parserAdmissionBounds];
+  const proof = admissionBoundsOf(document);
   if (!proof) return Check.All;
   const tokens = proof >>> 16;
   const nesting = (proof >>> 6) & 0x3ff;

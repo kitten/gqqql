@@ -1,7 +1,8 @@
+import { compileVariableArguments as compileArgumentRecipe, coerceVariableArguments as coerceArgumentRecipe } from '@gqqql/values/internal';
 // @ref LLP 0009#operation-recipes
-import { Kind, type Argument, type Field, type InputValueDefinition, type Operation, type SelectionSet } from '@gqqql/ast';
-import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema';
-import { compileArgumentCoercion, EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
+import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast';
+import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema/internal';
+import { EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { appliesTo as acceptsTypeCondition, collectFields, FieldPlan, OperationPlan, ScopeIndex, SelectionScope } from './plan';
 import type { ValidationDocument } from '@gqqql/validation';
 
@@ -53,16 +54,9 @@ interface SharedPlan {
   readonly program?: Program;
 }
 
-type VariableArguments = readonly unknown[];
+type VariableArguments = NonNullable<ReturnType<typeof compileArgumentRecipe>>;
 export type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
 
-const argumentProgram = Symbol.for('gqqql.values.variableArguments');
-const { compile: compileArgumentRecipe, coerce: coerceArgumentRecipe } = (compileArgumentCoercion as typeof compileArgumentCoercion & {
-  readonly [argumentProgram]: {
-    compile(schema: Schema, definitions: readonly InputValueDefinition[], args: readonly Argument[]): VariableArguments | undefined;
-    coerce(program: VariableArguments, variables: ValueMap): CoercionResult<ValueMap>;
-  };
-})[argumentProgram];
 
 interface CompiledRecipe {
   readonly read: OperationRecipe;

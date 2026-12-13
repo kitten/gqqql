@@ -1,6 +1,6 @@
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
-import { parseWithFragmentArguments as parse } from '@gqqql/query-parser';
-import { profileSchemaFromSDL } from '@gqqql/schema';
+import { parseWithFragmentArguments as parse } from '@gqqql/query-parser/internal';
+import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, executeIncrementally, subscribe } from './index';

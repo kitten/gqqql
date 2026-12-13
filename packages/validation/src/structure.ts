@@ -2,7 +2,7 @@ import {
   EMPTY, Kind, type Argument, type FragmentSpread, type Directive as AppliedDirective, type Node,
   type SelectionSet,
 } from '@gqqql/ast';
-import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema';
+import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema/internal';
 import { Next } from '@gqqql/visitor';
 import { frameOwner, reportLeafShape, reportUnknownField, type RuleContext, type BuiltInValidationRule } from './context';
 

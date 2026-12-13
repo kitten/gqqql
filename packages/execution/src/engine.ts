@@ -1,11 +1,11 @@
+import { defaultMethod, type ExecutionIntegrationOptions } from './integration';
 // @ref LLP 0009#executor
 import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
-import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema';
-import {
-  builtinPropertyResultCoercers, EMPTY_VALUES, type CoercionResult,
-} from '@gqqql/values';
+import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
+import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
+import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
@@ -23,9 +23,6 @@ const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonical
 
 const pendingColumnThreshold = 64;
 
-const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
-type MethodAdapter<Context> =
-  (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 
 const releasedTarget: Data = Object.freeze(Object.create(null));
 const emptyResponse = {};
@@ -775,7 +772,7 @@ export class Engine<Context> {
     property: Function, source: unknown, field: FieldPlan, position: Position, args: Arguments,
   ): unknown {
     const view = this.resolverFieldAt(resolverFieldPlan(field), args, position);
-    const adapter = (this.options as ResolverOptions<Context> & { [defaultMethod]?: MethodAdapter<Context> })[defaultMethod];
+    const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
     return adapter ? adapter(property, source, args, this.context, view) : property.call(source, args, this.context, view);
   }
 
@@ -895,7 +892,7 @@ export class Engine<Context> {
         if (typeof property === 'function') {
           position = createPosition(record.position, key, required, record.data);
           const view = this.resolverFieldAt(resolverFieldPlan(field), EMPTY_VALUES, position);
-          const adapter = (this.options as ResolverOptions<Context> & { [defaultMethod]?: MethodAdapter<Context> })[defaultMethod];
+          const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
           value = adapter ? adapter(property, parent, EMPTY_VALUES, this.context, view) :
             property.call(parent, EMPTY_VALUES, this.context, view);
         } else value = property;
@@ -1156,9 +1153,7 @@ export class Engine<Context> {
           const property = prefetched?.[0] === index ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
             const view = this.resolverFieldAt(viewPlan ??= resolverFieldPlan(field), valueArgs, position);
-            const adapter = (this.options as ResolverOptions<Context> & {
-              [defaultMethod]?: MethodAdapter<Context>;
-            })[defaultMethod];
+            const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
             value = adapter
               ? adapter(property, parent, valueArgs, this.context, view)
               : property.call(parent, valueArgs, this.context, view);

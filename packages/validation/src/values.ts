@@ -1,5 +1,5 @@
 import { Kind, type ObjectValue, type Value } from '@gqqql/ast';
-import { inputType, type InputObject } from '@gqqql/schema';
+import { inputType, type InputObject } from '@gqqql/schema/internal';
 import { Next } from '@gqqql/visitor';
 import { nullable, singletonType, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
 

@@ -1,5 +1,6 @@
 import { Kind } from '@gqqql/ast';
-import { parse, parseWithFragmentArguments, parseSchemaCoordinate } from '@gqqql/query-parser';
+import { parse, parseSchemaCoordinate } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 
 export const executable = {
   parse,

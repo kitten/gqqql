@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import {
   getField, rootType, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
-} from '@gqqql/schema';
+} from '@gqqql/schema/internal';
 import { compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
