@@ -278,3 +278,56 @@ it('removes synchronous batch positions in linear work', () => {
     has.mockRestore();
   }
 });
+
+it('stops normalization and backend dispatch when a cache key exhausts the deadline', () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const batch = vi.fn((keys: readonly string[]) => keys.map(() => 1));
+  const normalize = vi.fn((key: string) => {
+    if (key === 'burn') now = 101;
+    return key;
+  });
+  const loader = createLoader({ batch, cacheKey: normalize });
+  try {
+    const target = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
+    const result = execute({ schema: target, document: parse('{ nodes { value } }'),
+      root: { nodes: [{ id: 'early' }, { id: 'burn' }, { id: 'later' }] },
+      ...{ [operationDeadline]: 100 },
+      plainResolvers: { 'Node.value': parent => loader.load((parent as { id: string }).id) },
+    });
+    expect(normalize.mock.calls).toEqual([['early'], ['burn']]);
+    expect(batch).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ errors: [
+      { path: ['nodes', 0, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      { path: ['nodes', 1, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      { path: ['nodes', 2, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+    ] });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('orders detached flush timeouts by destination across interleaved loader sources', () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const target = buildTestSchema('type Query { node: Node } type Node { a: Int b: Int! c: Int! }');
+  const firstBatch = vi.fn((keys: readonly string[]) => keys.map(() => 1));
+  const secondBatch = vi.fn((keys: readonly string[]) => keys.map(() => 2));
+  const first = createLoader({ batch: firstBatch, cacheKey: (key: string) => { now = 101; return key; } });
+  const second = createLoader({ batch: secondBatch });
+  try {
+    const result = execute({ schema: target, document: parse('{ node { a b c } }'), root: { node: {} },
+      ...{ [operationDeadline]: 100 },
+      plainResolvers: { 'Node.a': () => first.load('a'), 'Node.b': () => second.load('b'), 'Node.c': () => first.load('c') },
+    });
+    expect(firstBatch).not.toHaveBeenCalled();
+    expect(secondBatch).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ data: { node: null }, errors: [
+      { path: ['node', 'a'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      { path: ['node', 'b'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      { path: ['node', 'c'], extensions: { code: 'OPERATION_TIMEOUT' } },
+    ] });
+  } finally {
+    clock.mockRestore();
+  }
+});

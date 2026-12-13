@@ -1791,8 +1791,10 @@ export class Engine<Context> {
         else this.deliverLoader(entry, value);
       };
       for (const entry of alive) {
+        if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position)) continue;
         try {
           const key = configuration?.cacheKey ? configuration.cacheKey(entry.lazy.key) : entry.lazy.key;
+          if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position)) continue;
           let prior = cache?.get(key);
           if (prior && !('value' in prior) && prior.batch?.signal.aborted) {
             cache!.delete(key);
@@ -1824,6 +1826,11 @@ export class Engine<Context> {
         }
       }
       if (misses.size) {
+        if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
+          for (const [key, { slot }] of misses) if (cache?.get(key) === slot) cache.delete(key);
+          this.missDeadline(alive.map(entry => entry.position));
+          continue;
+        }
         const positions = [...misses.values()].flatMap(({ slot }) => slot.positions);
         const fresh = new Set([...misses.values()].flatMap(({ slot }) => slot.requests));
         const owned: SignalScope[] = [];
@@ -1861,6 +1868,12 @@ export class Engine<Context> {
         };
         try {
           const load = typeof source === 'function' ? source : source.batch;
+          if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
+            for (const [key, { slot }] of misses) if (cache?.get(key) === slot) cache.delete(key);
+            this.releaseSignals(owned);
+            this.missDeadline(positions);
+            continue;
+          }
           const values = load([...misses.values()].map(entry => entry.key), this.context, batch.signal);
           const ticket = this.settleLoader(values, positions, result => {
             if (!Array.isArray(result) || result.length !== misses.size) {
@@ -1894,6 +1907,13 @@ export class Engine<Context> {
     flush.collecting = false;
     for (const [entry, value] of [...ready].sort(([left], [right]) => left.order - right.order)) {
       this.deliverLoader(entry, value);
+    }
+    if (this.deadlineMisses) {
+      const current = entries.flatMap(([, requests]) => requests)
+        .filter(entry => this.deadlineMisses!.has(entry.position)).sort((left, right) => left.order - right.order);
+      const positions = new Set(current.map(entry => entry.position));
+      const previous = [...this.deadlineMisses].filter(position => !positions.has(position));
+      this.deadlineMisses = new Set([...previous, ...positions]);
     }
   }
 

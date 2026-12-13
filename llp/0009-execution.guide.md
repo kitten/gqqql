@@ -252,7 +252,11 @@ when their context is shared. Store no response positions, field errors, paths o
 signals in settled entries. Pending entries own live subscribers; one dead
 subscriber cannot cancel another. Do not let completed consumers keep batch
 signals live, write to dead positions or reuse an already aborted pending entry.
-Keep loader state out of shared recipes and contexts.
+Keep loader state out of shared recipes and contexts. Check each destination's
+deadline around key normalization and selection, and immediately before backend
+dispatch. If preparation expires, evict fresh misses without starting a batch;
+continue observing promises from work that already started. Order this flush's
+timeouts by destination while retaining older pending timeouts first.
 
 objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
 completion classify a key and resume expansion after its loader finishes; use a
