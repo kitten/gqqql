@@ -46,7 +46,9 @@ spread targets and inline-fragment conditions in that schedule.
 
 ### Field merge scope visitation
 
-Field merging tracks the concrete scope and active fragment/spread bindings.
+Field merging indexes the authored selection sets, resolved field occurrences
+and ordered spreads once. Fragment-argument comparisons read lexical variable
+identities from each occurrence’s binding when comparing arguments.
 Scope visitation may deduplicate repeated work only when those bindings and
 applicability agree. The default schedule uses a selection-shape gate where
 the document can prove there are no conflicting response keys. Fragment

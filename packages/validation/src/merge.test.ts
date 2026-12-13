@@ -148,6 +148,18 @@ describe('Spec §5.3.2', () => {
     `)).toEqual([]);
   });
 
+  it('charges each field pair before its memo can skip a repeated comparison', () => {
+    const document = parse(`
+      { first: box { ...A ...B } second: box { ...B ...A } }
+      fragment A on Box { child { ...C } }
+      fragment B on Box { child { ...C } }
+      fragment C on Box { name }
+    `);
+    const events: string[] = [];
+    checkFieldMerging(schema, document, message => events.push(message), false, () => events.push('comparison'));
+    expect(events).toEqual(['comparison', 'comparison', 'comparison']);
+  });
+
   it('reports one conflict across multiple paths, even with cyclic or missing spreads', () => {
     expect(conflicts(`
       query A { box { ...Left ...Right } }
