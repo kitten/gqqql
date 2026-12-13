@@ -253,6 +253,29 @@ export function compileArgumentCoercion(
   return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
 }
 
+// @ref LLP 0009#field-plans
+export function compileFieldInputs(schema: Schema, definitions: readonly Definition[]) {
+  const compiler = createInputCompiler(schema, {});
+  const slots = definitions.map(definition => compiler.compileSlot(definition));
+  return (args: readonly Argument[], variables: ValueMap): CoercionResult<ValueMap> => {
+    const values = map();
+    for (let index = 0; index < slots.length; index++) {
+      const name = definitions[index].name;
+      let literal: Value | undefined;
+      for (let i = args.length - 1; i >= 0; i--) {
+        if (args[i].name === name) {
+          literal = args[i].value;
+          break;
+        }
+      }
+      const result = slots[index](literal, variables);
+      if (!result.ok) return atInput(result, name);
+      if (result.value !== undefined) values[name] = result.value;
+    }
+    return success(values);
+  };
+}
+
 const defaultCompilers = new WeakMap<Schema, ReturnType<typeof inputCompiler>>();
 
 export function createInputCompiler(schema: Schema, options: CoercionOptions) {

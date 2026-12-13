@@ -148,6 +148,12 @@ Use the enclosing input plan for validated argument and default constants
 Pass current variables to hook-dependent children of a mixed literal even
 when the child itself is constant. Evaluate omitted defaults lazily.
 Keep leaf programs local to execution or delivery.
+For consecutive uses of one field definition without scalar hooks or
+fragment arguments, compile its input slots once per run of aliases.
+Limit the reverse lookup to eight supplied and eight declared arguments.
+Read the last supplied occurrence on unchecked documents, apply defaults
+and errors in definition order and return a fresh record per alias. Keep
+the ordinary binder for wider fields and scoped or hook-dependent inputs.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`

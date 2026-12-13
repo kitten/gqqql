@@ -1,4 +1,4 @@
-import { coerceVariables } from '../internal';
+import { coerceVariables, compileFieldInputs } from '../internal';
 import { Kind } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
 import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
@@ -46,6 +46,32 @@ function value<T>(result: CoercionResult<T>): T {
 }
 
 describe('coercion plans', () => {
+  it('matches bound arguments when reusing field inputs across aliases', () => {
+    const definitions = rootType(schema, 'query')!.fieldMap.get('sample')!.arguments;
+    const coerce = compileFieldInputs(schema, definitions);
+    const operation = parse(`query($x: Int) {
+      a: sample(n: $x, points: { x: 1, y: $x }, list: [0, $x], choice: { color: RED })
+      b: sample(list: $x, n: 1, n: 2)
+      c: sample(strict: [1, $x])
+      d: sample(points: [{ x: 1 }, { x: $x }])
+      e: sample(choice: { point: { x: 1 }, color: RED })
+      f: sample(n: null)
+      g: sample
+    }`).definitions[0];
+    if (operation.kind !== Kind.Operation) throw new Error('Expected query');
+    for (const field of operation.selectionSet.selections) {
+      if (field.kind !== Kind.Field) throw new Error('Expected field');
+      const plan = compileArgumentCoercion(schema, definitions, field.arguments);
+      for (const variables of [{}, { x: 7 }, { x: null }]) {
+        const actual = coerce(field.arguments, variables);
+        expect(actual).toEqual(plan.coerce(variables));
+        if (actual.ok) {
+          expect(Object.getPrototypeOf(actual.value)).toBeNull();
+        }
+      }
+    }
+  });
+
   it('keeps dynamic literal input maps readonly, ordered and free of inherited keys', () => {
     const plan = plans('query($value: Int) { keys(value: { __proto__: $value, constructor: 2 }) }');
     const first = value(plan.arguments.coerce({ value: 3 })).value as object;

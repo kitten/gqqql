@@ -2,11 +2,11 @@ import { observeDocument } from '@gqqql/ast/internal';
 import { operationCost, preparedVariables, subscriptionEventDeadline, defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import { Kind, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import { schemaForUse, schemaProfile, type Enum, type Schema } from '@gqqql/schema/internal';
+import { schemaForUse, schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
 import { standardPass, validate } from '@gqqql/validation/internal';
 import { EMPTY_VALUES, compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
-import { builtinPropertyResultCoercers, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
+import { builtinPropertyResultCoercers, compileFieldInputs, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
@@ -76,7 +76,17 @@ function prepareOperation<Context>(
   const operation = template.hasFragmentArguments
     ? bindFragmentArguments(template, variables, inputs ??= new InputPlan(scalars), cost !== undefined) : template;
   let leaves: WeakMap<Enum | ScalarType, LeafResultCoercionPlan> | undefined;
+  let previous: SchemaField | undefined;
+  let slots: ReturnType<typeof compileFieldInputs> | undefined;
   function coerceArguments(field: FieldPlan, values = variables) {
+    if (!scalars?.size && !template.hasFragmentArguments && field.definition.arguments.length <= 8 && field.node.arguments.length <= 8) {
+      if (previous === field.definition) {
+        slots ??= compileFieldInputs(request.schema, previous.arguments);
+        return slots(field.node.arguments, values);
+      }
+      previous = field.definition;
+      slots = undefined;
+    }
     return (inputs ??= new InputPlan(scalars)).arguments(request.schema, field.node, field.definition.arguments).coerce(values);
   }
   const coercion: Coercion = {
