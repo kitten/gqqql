@@ -13,7 +13,8 @@
   "tasks": {
     "build": {
       "dependsOn": [
-        "^build"
+        "^build",
+        "clean"
       ],
       "inputs": [
         "src/**",
@@ -26,6 +27,12 @@
       "env": [
         "NODE_ENV",
         "NODE_OPTIONS"
+      ]
+    },
+    "clean": {
+      "cache": false,
+      "inputs": [
+        "package.json"
       ]
     }
   }

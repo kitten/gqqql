@@ -98,7 +98,9 @@ and checks CJS output. Each package has one multi-entry runtime graph and
 one declaration graph, including root and subpath entries. Shared modules
 are emitted once per module format so their private state is shared across
 entrypoints. Clear each package's output before its runtime graph so obsolete
-hashed chunks cannot accumulate in builds or cache entries. The shim uses one CommonJS implementation with relative ESM
+hashed chunks cannot accumulate in builds or cache entries. The existing clean
+task also precedes cached builds, preventing cache restores from retaining
+chunks from another task hash. The shim uses one CommonJS implementation with relative ESM
 and declaration forwarding entries to preserve cross-format class identity.
 Only the runtime Node adapter may import Node builtins; the build rejects
 other runtime entrypoints that reach them. The execution projector retains
