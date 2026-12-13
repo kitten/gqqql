@@ -83,7 +83,8 @@
               "rememberOperationRecipe": "@ref LLP 0009#operation-recipes"
             },
             "packages/graphql-js/src/execution.ts": {
-              "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate"
+              "routingBySchema": "@ref LLP 0011#resolver-routing-by-coordinate",
+              "routing/authored": "@ref LLP 0011#resolver-routing-by-coordinate"
             },
             "packages/graphql-js/src/feature-schema.ts": {
               "fragmentSchemas": "@ref LLP 0017#profile-boundaries",

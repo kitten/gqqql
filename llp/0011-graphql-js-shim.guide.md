@@ -158,8 +158,10 @@ fixed-shape adapter state. Centralise thenable classification in the shim's
 
 Bind installed hooks by concrete coordinate at execution entry. The default
 property route handles fields without an application hook. Editable
-documents are converted for each execution. Build document routing and resolver
-bindings for that execution or delivery. Schema-coordinate metadata and AST
+documents are converted for each execution. Cache the authored coordinate inventory
+for parser-owned immutable documents weakly within their schema routing. Include
+all definitions and preserve encounter order within each type. Rebuild editable
+inventories and snapshot live public hooks for every execution or delivery. Schema-coordinate metadata and AST
 provenance retain their identity across calls. When a document needs general
 routing, bind matching fields in document encounter order within each type.
 A membership probe examines only native schema metadata.

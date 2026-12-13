@@ -241,6 +241,7 @@ interface ResolverBindings {
 interface SchemaRouting {
   readonly abstract: readonly string[];
   readonly fields: Record<string, FieldRouting | undefined>;
+  readonly authored: WeakMap<NativeDocument, readonly FieldRouting[]>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 
@@ -251,7 +252,7 @@ function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
     for (const type of native.types.values()) {
       if (type.kind === Kind.InterfaceType || type.kind === Kind.UnionType) abstract.push(type.name);
     }
-    result = { abstract, fields: Object.create(null) };
+    result = { abstract, fields: Object.create(null), authored: new WeakMap() };
     routingBySchema.set(schema, result);
   }
   return result;
@@ -302,7 +303,7 @@ function operationRouting(
     const result = concreteRouting(schema, native, routes, staged, root, operation.selectionSet);
     if (result) return result;
   }
-  return { fields: generalFields(schema, native, document, routes) };
+  return { fields: generalFields(schema, native, document, routes, owned) };
 }
 
 function concreteRouting(
@@ -341,7 +342,11 @@ function concreteRouting(
   if (paths) return { paths, fields: [...byCoordinate.values()] };
 }
 
-function generalFields(schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting): FieldRouting[] {
+function generalFields(
+  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean,
+): readonly FieldRouting[] {
+  const previous = owned ? routes.authored.get(document) : undefined;
+  if (previous) return previous;
   const fields: FieldRouting[] = [];
   const names = new Set<string>();
   const selections: SelectionSet[] = [];
@@ -373,6 +378,7 @@ function generalFields(schema: GraphQLSchema, native: Schema, document: NativeDo
     }
     for (const name of names) if (type.fieldMap.has(name)) fields.push(fieldRouting(schema, routes, type.name + '.' + name));
   }
+  if (owned) routes.authored.set(document, fields);
   return fields;
 }
 

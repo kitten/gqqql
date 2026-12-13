@@ -32,7 +32,8 @@ consumer boundary (LLP 0003, LLP 0011).
 Keep request values, executable state and dynamic schedules local to one
 request or delivery. Retained state is limited to schema-owned facts, the
 runner's bounded parse FIFO/host cache and successful validation stamp
-(LLP 0016), and the bounded document-keyed structural plan (LLP 0009).
+(LLP 0016), the bounded document-keyed structural plan (LLP 0009), and the shim’s weak
+schema/document-owned authored-coordinate inventory (LLP 0011).
 Schema ownership is weak where the plan requires it; document-keyed plans
 expire with their keys. Shared bindings/defaults remain within that budget.
 
