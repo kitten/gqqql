@@ -1,5 +1,5 @@
-import { buildClientSchema, buildSchema, introspectionFromSchema } from '@gqqql/graphql-js';
-import { rootType, schemaFromSDL } from '@gqqql/schema';
+import { buildClientSchema, buildSchema, getVariableValues, introspectionFromSchema, Kind, parse } from '@gqqql/graphql-js';
+import { rootType, schemaFromSDL, validateSchema } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { bench, describe, expect } from 'vitest';
 import { matrixOptions } from './execution-preflight.js';
@@ -50,4 +50,23 @@ describe('shim introspection from a prepared schema', () => {
       bench(label, () => { introspectionFromSchema(schema, options); }, matrixOptions);
     }
   }
+});
+
+
+describe('schema input checks and shim variable metadata', () => {
+  const fields = Array.from({ length: 1000 }, (_, i) => 'f' + i + ': Int').join(' ');
+  const schema = schemaFromSDL(parseSchema('type Query { value: Int } input Filter { ' + fields + ' }'));
+  const rules = ['inputFieldNameReserved', 'inputFieldInputType', 'requiredInputFieldNotDeprecated',
+    'inputFieldDefaultCompatible', 'oneOfFieldNullable', 'oneOfFieldNoDefault'] as const;
+  expect(validateSchema(schema, rules)).toEqual([]);
+  bench('six checks over 1000 input fields', () => { validateSchema(schema, rules); }, matrixOptions);
+
+  const shim = buildSchema('type Query { value: Int }');
+  const inputs = Object.fromEntries(Array.from({ length: 32 }, (_, i) => ['v' + i, i]));
+  const declarations = Object.keys(inputs).map(name => '$' + name + ': Int!').join(', ');
+  const operation = parse('query Read(' + declarations + ') { value }').definitions[0];
+  if (operation.kind !== Kind.OPERATION_DEFINITION) throw new Error('Expected operation');
+  const definitions = operation.variableDefinitions!;
+  expect(getVariableValues(shim, definitions, inputs).variableValues?.coerced).toEqual(inputs);
+  bench('metadata for 32 scalar variables', () => { getVariableValues(shim, definitions, inputs); }, matrixOptions);
 });
