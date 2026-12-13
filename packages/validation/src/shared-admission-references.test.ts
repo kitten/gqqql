@@ -20,7 +20,7 @@ function policy(maxExpandedSelections = Infinity): AdmissionPolicy {
 
 test('admission shares ordered spread facts without changing bounded reference diagnostics', () => {
   for (const source of [
-    'query Q { ...A ...A } fragment A on Query { value(n: $a) ...B ...Missing } fragment B on Query { value(n: $b) } fragment Unused on Query { value }',
+    'query Q { ...A ...A } fragment A on Query { value(n: $a) ...B ...Missing } fragment B on Query { other: value(n: $b) } fragment Unused on Query { value }',
     'query Q { ...A } fragment A on Query { ...B ...B } fragment B on Query { ...A value(n: $n) }',
     'query Q($a: Int) { ...A ...A } query R { ...A } fragment A on Query { value(n: $a) }',
   ]) for (const rules of [undefined, Object.values(specifiedRules)]) {
