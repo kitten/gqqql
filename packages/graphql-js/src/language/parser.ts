@@ -1,4 +1,4 @@
-import { fragmentArgumentsOption } from '@gqqql/ast';
+import { fragmentArgumentsOption, type Node } from '@gqqql/ast';
 import { isSyntaxError } from '@gqqql/errors';
 import { parse as nativeExecutable, parseConstValue as nativeConstValue, parseSchemaCoordinate as nativeCoordinate,
   parseType as nativeType, parseValue as nativeValue } from '@gqqql/query-parser';
@@ -78,46 +78,32 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   return viewNativeDocument(readNative(input, read), tokenCount, options?.noLocation ? undefined : input);
 }
 
-export function parseValue(source: string | Source, options?: ParseOptions): ValueNode {
+function parseStandalone<T extends ValueNode | TypeNode>(
+  source: string | Source, options: ParseOptions | undefined, read: (text: string) => Node, parseNode: (parser: Parser) => T,
+): T {
   if (options?.lexer) {
     const parser = new Parser(source, options);
     parser.expectToken(TokenKind.SOF);
-    const node = parser.parseValueLiteral(false);
+    const node = parseNode(parser);
     parser.expectToken(TokenKind.EOF);
     return node;
   }
   const input = asSource(source);
   checkSourceLength(input, options);
   checkTokens(input, options);
-  return viewNativeNode(readNative(input, nativeValue)) as ValueNode;
+  return viewNativeNode(readNative(input, read)) as T;
+}
+
+export function parseValue(source: string | Source, options?: ParseOptions): ValueNode {
+  return parseStandalone(source, options, nativeValue, parser => parser.parseValueLiteral(false));
 }
 
 export function parseConstValue(source: string | Source, options?: ParseOptions): ConstValueNode {
-  if (options?.lexer) {
-    const parser = new Parser(source, options);
-    parser.expectToken(TokenKind.SOF);
-    const node = parser.parseValueLiteral(true);
-    parser.expectToken(TokenKind.EOF);
-    return node;
-  }
-  const input = asSource(source);
-  checkSourceLength(input, options);
-  checkTokens(input, options);
-  return viewNativeNode(readNative(input, nativeConstValue)) as ConstValueNode;
+  return parseStandalone(source, options, nativeConstValue, parser => parser.parseValueLiteral(true));
 }
 
 export function parseType(source: string | Source, options?: ParseOptions): TypeNode {
-  if (options?.lexer) {
-    const parser = new Parser(source, options);
-    parser.expectToken(TokenKind.SOF);
-    const node = parser.parseTypeReference();
-    parser.expectToken(TokenKind.EOF);
-    return node;
-  }
-  const input = asSource(source);
-  checkSourceLength(input, options);
-  checkTokens(input, options);
-  return viewNativeNode(readNative(input, nativeType)) as TypeNode;
+  return parseStandalone(source, options, nativeType, parser => parser.parseTypeReference());
 }
 
 export function parseSchemaCoordinate(source: string | Source): SchemaCoordinateNode {

@@ -125,6 +125,10 @@ Reuse an adapted copy of those containers at a compatible input type,
 including when building `info.variableValues`, if adaptation did not read
 mutable enum mappings or traverse an unowned container. Opaque scalar
 values retain their identity.
+For parser-owned variable lists, read type syntax from native definitions
+and construct fresh public wrappers for each variable signature. Read the
+public default literal only when present. Editable lists use their current
+public AST, and custom schema type lookups run for each signature.
 Callbacks follow the input-stability contract in LLP 0009. Keep the writable
 outer record required by the shim's signature and share safe nested
 adaptations within the request.

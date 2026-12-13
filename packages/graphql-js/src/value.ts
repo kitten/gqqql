@@ -198,80 +198,58 @@ export function inputValue(type: GraphQLInputType, value: unknown, inputs?: Vari
   return copy;
 }
 
-interface VariableLayout {
-  readonly name: string;
-  readonly typeName: string;
-  readonly wrappers: readonly ('ListType' | 'NonNullType')[];
-  readonly hasList: boolean;
-  readonly hasDefault: boolean;
-}
-
-function variableLayout(nodes: readonly VariableDefinitionNode[]): readonly VariableLayout[] | undefined {
-  const native = nativeVariableDefinitions(nodes);
-  if (!native) return;
-  return native.map(node => {
-    const wrappers: VariableLayout['wrappers'][number][] = [];
-    let hasList = false;
-    let type = node.type;
-    while (type.kind !== NativeKind.NamedType) {
-      if (type.kind === NativeKind.ListType) {
-        hasList = true;
-        wrappers.push('ListType');
-      } else {
-        wrappers.push('NonNullType');
-      }
-      type = type.type;
-    }
-    return {
-      name: node.name, typeName: type.name, wrappers: wrappers.reverse(),
-      hasList, hasDefault: node.defaultValue !== null,
-    };
-  });
-}
-
-function resolveVariableType(named: GraphQLType | undefined, layout: VariableLayout): GraphQLType | undefined {
-  let type = named;
-  for (const wrapper of layout.wrappers) {
-    if (!type) return undefined;
-    type = wrapper === 'ListType' ? new GraphQLList(type)
-      : type instanceof GraphQLNonNull ? undefined : new GraphQLNonNull(type);
-  }
-  return type;
-}
-
 // @ref LLP 0011#variable-and-argument-adaptation
 export function variableMetadata(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined, values: ObjMap,
   adaptation?: VariableInputs | null,
 ): VariableValues {
-  const layout = variableLayout(nodes);
-  const stableTypes = layout && schema.getType === GraphQLSchema.prototype.getType;
+  const native = nativeVariableDefinitions(nodes);
+  const stableTypes = native && schema.getType === GraphQLSchema.prototype.getType;
   const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
   const coerced = Object.create(null) as Record<string, unknown>;
   let lastName: string | undefined;
   let lastType: GraphQLNamedType | undefined;
+
+  const wrappers: TypeRef['kind'][] = [];
+  let scalar = false;
+  function nativeType(ref: TypeRef): GraphQLInputType | undefined {
+    let depth = 0;
+    let hasList = false;
+    while (ref.kind !== NativeKind.NamedType) {
+      if (ref.kind === NativeKind.ListType) hasList = true;
+      wrappers[depth++] = ref.kind;
+      ref = ref.type;
+    }
+    if (!stableTypes || ref.name !== lastName) {
+      lastName = ref.name;
+      lastType = schema.getType(lastName);
+    }
+    if (!hasList && lastType instanceof GraphQLScalarType) {
+      scalar = true;
+      return depth ? new GraphQLNonNull(lastType) : lastType;
+    }
+    if (!isInputType(lastType)) return;
+    let type: GraphQLInputType = lastType;
+    for (let index = depth - 1; index >= 0; index--) {
+      if (wrappers[index] === NativeKind.ListType) type = new GraphQLList(type);
+      else if (type instanceof GraphQLNonNull) return;
+      else type = new GraphQLNonNull(type);
+    }
+    return type;
+  }
+
   for (let index = 0; index < nodes.length; index++) {
-    const entry = layout?.[index];
     let name: string;
     let type: GraphQLInputType;
     let literal: ConstValueNode | undefined;
-    let scalar = false;
+    const entry = native?.[index];
+    scalar = false;
     if (entry) {
       name = entry.name;
-      if (!stableTypes || entry.typeName !== lastName) {
-        lastName = entry.typeName;
-        lastType = schema.getType(lastName);
-      }
-      const named = lastType;
-      if (!entry.hasList && named instanceof GraphQLScalarType) {
-        type = entry.wrappers.length ? new GraphQLNonNull(named) : named;
-        scalar = true;
-      } else {
-        const resolved = resolveVariableType(named, entry);
-        if (!isInputType(resolved)) continue;
-        type = resolved;
-      }
-      literal = entry.hasDefault ? nodes[index].defaultValue : undefined;
+      const resolved = nativeType(entry.type);
+      if (!resolved) continue;
+      type = resolved;
+      literal = entry.defaultValue === null ? undefined : nodes[index].defaultValue;
     } else {
       const node = nodes[index];
       name = node.variable.name.value;

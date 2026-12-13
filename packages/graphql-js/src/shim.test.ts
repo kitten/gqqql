@@ -572,6 +572,15 @@ test('keeps scalar variable metadata fresh and distinguishes omitted raw variabl
   expect(second.coerced).toEqual({ n: 3 });
 });
 
+test('resolves each parser-owned variable type through a custom schema lookup', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const definitions = getOperationAST(parse('query Read($a: Int, $b: [Int!], $c: String) { value }'))!.variableDefinitions!;
+  const lookup = vi.spyOn(schema, 'getType');
+  const result = getVariableValues(schema, definitions, {});
+  expect(lookup.mock.calls).toEqual([['Int'], ['Int'], ['String']]);
+  expect(String(result.variableValues?.sources.b.signature.type)).toBe('[Int!]');
+});
+
 test('coerces changed variables independently during validation and execution', () => {
   const parseValue = vi.fn((value: unknown) => ({ value }));
   const scalar = new GraphQLScalarType({ name: 'Custom', parseValue });
