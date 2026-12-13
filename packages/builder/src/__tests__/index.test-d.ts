@@ -4,6 +4,7 @@ import { Kind, type ConstValue, type FeatureSettings, type Value } from '@gqqql/
 import { fieldFailure } from '@gqqql/execution';
 import type { LazyValue, LoaderHandle, ResolverField } from '@gqqql/execution';
 import type { ValueMap } from '@gqqql/values';
+import { createBuilder as publicBuilder } from '@gqqql/builder';
 import { createBuilder, type Builder, type BuilderBundle, type FieldBuilder, type Input, type Output, type ResolveOutput, type ObjectRef, type ScalarRef } from '../index';
 
 type Context = { prefix: string; rows(ids: readonly string[]): readonly User[] };
@@ -720,4 +721,35 @@ test('conditional field argument branches retain their named input dependencies'
   t.schema({ query, types: [filter] });
   // @ts-expect-error
   t.schema({ query, types: [] });
+});
+
+test('public factory defaults cannot widen the declared type or outer nullability', () => {
+  const publicT = publicBuilder<Context>();
+  const declared: Builder<Context> = publicT;
+  const arg = declared.arg;
+  publicT.arg({ type: publicT.int, default: null });
+  arg({ type: publicT.int, default: null });
+  // @ts-expect-error
+  publicT.arg({ type: publicT.int, nonNull: true, default: null });
+  // @ts-expect-error
+  declared.arg({ type: publicT.int, nonNull: true, default: null });
+  // @ts-expect-error
+  arg({ type: publicT.int, nonNull: true, default: null });
+  // @ts-expect-error
+  publicBuilder<Context>().arg({ type: publicT.int, nonNull: true, default: null });
+  // @ts-expect-error
+  arg({ type: publicT.nonNull(publicT.int), default: null });
+  // @ts-expect-error
+  arg({ type: publicT.nonNull([publicT.nonNull(publicT.int)]), default: [1, null] });
+  // @ts-expect-error
+  arg({ type: publicT.int, default: '1' });
+  const required = arg({ type: publicT.int, nonNull: true, default: 2 });
+  const query = publicT.object(Query, { fields: f => ({ value: f.int({
+    args: { required },
+    resolve: (_parent, args) => {
+      expectTypeOf(args.required).toEqualTypeOf<number>();
+      return args.required;
+    },
+  }) }) });
+  publicT.schema({ query, types: [] });
 });

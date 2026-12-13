@@ -369,7 +369,7 @@ interface InputField {
       readonly defaultLiteral?: never;
     } & CheckOuter<T, N>,
     ...check: CheckArgs<
-      [D] extends [External<Apply<T, N>>]
+      [D] extends [External<Apply<NoInfer<T>, NoInfer<N>>>]
         ? unknown
         : Error<'Invalid default for declared input type'>
     >
