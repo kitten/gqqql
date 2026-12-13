@@ -1,7 +1,8 @@
-import { EMPTY, Kind } from '@gqqql/ast';
+import { EMPTY, Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
+import { profileSchemaFromSDL, withIncrementalDirectives } from './build';
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
@@ -77,6 +78,49 @@ it('freezes merged schema definitions, implicit roots and extended built-ins', (
   checkFrozen(schema.types.get('Int')!.directives);
   checkFrozen(schema.directives.get('skip')!.arguments);
   checkFrozen(schema.directives.get('skip')!.directives);
+});
+
+it('shares only private finalized built-ins across independent schema ownership', () => {
+  const input = parseSchema('type Query { value: Int }');
+  const first = schemaFromSDL(input);
+  const second = schemaFromSDL(input);
+  expect(first.types).not.toBe(second.types);
+  expect(first.directives).not.toBe(second.directives);
+  expect(first.possibleTypes).not.toBe(second.possibleTypes);
+  expect(first.source).not.toBe(second.source);
+  expect(first.types.get('Query')).not.toBe(second.types.get('Query'));
+  for (const name of ['Int', '__Type', '__DirectiveLocation']) {
+    expect(first.types.get(name)).toBe(second.types.get(name));
+  }
+  expect(first.directives.get('skip')).toBe(second.directives.get('skip'));
+  const introspection = first.types.get('__Type');
+  if (introspection?.kind !== Kind.ObjectType) throw new Error('Expected __Type.');
+  expect(Object.isFrozen(introspection.fieldMap)).toBe(true);
+  expect(Object.isFrozen(introspection.fields[0].type)).toBe(true);
+  expect(Object.isFrozen(introspection.fields[0].arguments)).toBe(true);
+  expect(introspection.fieldMap).not.toHaveProperty('set');
+
+  const ordinary = profileSchemaFromSDL(input, resolveFeatures({ oneOf: false }));
+  const ordinaryAgain = profileSchemaFromSDL(input, resolveFeatures({ oneOf: false }));
+  const ordinaryType = ordinary.types.get('__Type');
+  expect(ordinaryType).toBe(ordinaryAgain.types.get('__Type'));
+  expect(ordinaryType).not.toBe(introspection);
+  expect(ordinaryType?.kind === Kind.ObjectType && ordinaryType.fieldMap.has('isOneOf')).toBe(false);
+  expect(introspection.fieldMap.has('isOneOf')).toBe(true);
+  expect(ordinary.directives.has('oneOf')).toBe(false);
+  expect(first.directives.has('oneOf')).toBe(true);
+  expect(withIncrementalDirectives(first).directives.get('defer'))
+    .toBe(withIncrementalDirectives(second).directives.get('defer'));
+
+  const extended = extendSchema(first, parseSchemaExtension(
+    'directive @tag on SCALAR | DIRECTIVE_DEFINITION extend scalar Int @tag extend directive @skip @tag',
+  ));
+  expect(extended.types.get('Int')).not.toBe(first.types.get('Int'));
+  expect(extended.directives.get('skip')).not.toBe(first.directives.get('skip'));
+  expect(extended.types.get('Int')!.directives.map(directive => directive.name)).toEqual(['tag']);
+  expect(first.types.get('Int')!.directives).toEqual([]);
+  expect(first.directives.get('skip')!.directives).toEqual([]);
+  expect(extended.types.get('__Type')).toBe(introspection);
 });
 
 it('shares empty argument indexes and keeps the first entry for duplicate names', () => {

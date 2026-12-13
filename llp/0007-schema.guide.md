@@ -40,6 +40,9 @@ schema definitions. It cannot retain a query's variable type nodes
 - Schema objects are immutable after build; `extendSchema` returns a new one.
   Copy caller-owned SDL deeply, including children of frozen containers. The
   normalized document reuses frozen source subtrees when applying extensions.
+  Finalized built-in metadata shares deeply frozen copies keyed only by private
+  original definitions. Extended or caller-defined entries are finalized separately;
+  type, directive and possible-type indexes remain local to each schema.
   Decided: there is no resolver middleware or mutation hook. Wrapping
   resolvers is possible only through the shim's graphql-js objects (LLP 0011).
 - Default schema validation caches its result by schema identity. Filtered

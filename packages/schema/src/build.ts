@@ -126,6 +126,15 @@ function finalizeDirective(node: DirectiveDefinition, builtin: boolean): Directi
   return Object.freeze({ ...node, builtin, argumentMap: nameIndex(node.arguments) });
 }
 
+const finalizedBuiltinTypes = new Map<TypeDefinition, NamedType>(
+  [...new Set([...builtinScalars, ...introspectionTypes, ...ordinaryIntrospection])]
+    .map(type => [type, finalizeType(immutableCopy(type))]),
+);
+const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
+  [...builtinDirectives, ...incrementalDirectiveDefinitions]
+    .map(directive => [directive, finalizeDirective(immutableCopy(directive), true)]),
+);
+
 function makeDefinitions(config: SchemaConfig): readonly TypeSystemDefinition[] {
   const definitions: TypeSystemDefinition[] = [...config.types, ...(config.directives ?? EMPTY)];
   if (config.roots !== undefined || config.description != null) {
@@ -291,10 +300,10 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
     else if (node.kind !== Kind.Schema) types.set(node.name, finalizeType(node));
   }
   for (const type of [...implicitScalars.values(), ...(profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes)]) {
-    if (!types.has(type.name)) types.set(type.name, finalizeType(immutableCopy(type)));
+    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type) ?? finalizeType(immutableCopy(type)));
   }
   for (const directive of implicitDirectives.values()) {
-    if (!directives.has(directive.name)) directives.set(directive.name, finalizeDirective(immutableCopy(directive), true));
+    if (!directives.has(directive.name)) directives.set(directive.name, finalizedBuiltinDirectives.get(directive) ?? finalizeDirective(immutableCopy(directive), true));
   }
 
   const implementations = new Map<string, (ObjectType | Interface)[]>();
@@ -347,7 +356,7 @@ export function withIncrementalDirectives(schema: Schema): Schema {
   if (!variant) {
     const directives = new Map(schema.directives);
     for (const definition of incrementalDirectiveDefinitions) {
-      directives.set(definition.name, finalizeDirective(immutableCopy(definition), true));
+      directives.set(definition.name, finalizedBuiltinDirectives.get(definition)!);
     }
     variant = Object.freeze({
       ...schema, [profileKey]: resolveFeatures({ incrementalDelivery: true }), directives: readonlyIndex(directives),
