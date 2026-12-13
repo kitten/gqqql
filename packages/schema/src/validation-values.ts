@@ -17,9 +17,9 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   }
   if (value.kind === Kind.Null) return true;
   if (type.kind === Kind.ListType) {
-    return value.kind === Kind.List
-      ? value.items.every(item => acceptsConstant(schema, type.type, item))
-      : acceptsConstant(schema, type.type, value);
+    if (value.kind !== Kind.List) return acceptsConstant(schema, type.type, value);
+    for (const item of value.items) if (item === undefined || !acceptsConstant(schema, type.type, item)) return false;
+    return true;
   }
   const named = inputType(schema, type);
   if (!named) return false;
@@ -29,9 +29,10 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   if (named.kind === Kind.InputObjectType) {
     if (value.kind !== Kind.Object) return false;
     if (hasDirective(named, 'oneOf') &&
-        (value.fields.length !== 1 || value.fields[0].value.kind === Kind.Null)) return false;
+        (value.fields.length !== 1 || value.fields[0]?.value.kind === Kind.Null || value.fields[0] === undefined)) return false;
     const seen = new Set<string>();
     for (const entry of value.fields) {
+      if (entry === undefined) return false;
       const field = named.fieldMap.get(entry.name);
       if (!field || seen.has(entry.name) || !acceptsConstant(schema, field.type, entry.value)) return false;
       seen.add(entry.name);

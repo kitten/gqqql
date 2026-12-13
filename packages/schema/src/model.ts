@@ -138,10 +138,6 @@ export function typesOverlap(schema: Schema, first: CompositeType, second: Compo
   return left.some(type => right.includes(type));
 }
 
-export function nativeIndex<K, V>(map: Map<K, V>): ReadonlyMap<K, V> {
-  return map;
-}
-
 export function readonlyIndex<K, V>(map: Map<K, V>): ReadonlyMap<K, V> {
   const index: ReadonlyMap<K, V> = {
     get size() { return map.size; },
@@ -164,7 +160,7 @@ export function nativeNameIndex<T extends { readonly name: string }>(items: read
   if (!items.length) return emptyNameIndex;
   const index = new Map<string, T>();
   for (const item of items) if (!index.has(item.name)) index.set(item.name, item);
-  return nativeIndex(index);
+  return index;
 }
 
 export function nameIndex<T extends { readonly name: string }>(items: readonly T[]): ReadonlyMap<string, T> {

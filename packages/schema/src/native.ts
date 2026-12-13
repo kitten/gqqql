@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import { assertProfileDirective, finishNativeSchema } from './build';
 import { scalarNames } from './builtins';
-import { nativeNameIndex, nativeIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type SchemaError, type TypeDefinition } from './model';
+import { nativeNameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type SchemaError, type TypeDefinition } from './model';
 
 type NamedKind = 'scalar' | 'enum' | 'input' | 'object' | 'interface' | 'union';
 export interface NativeTypeRef {
@@ -44,11 +44,19 @@ function text(value: string, block: boolean): StringValue {
 }
 
 function constant(value: unknown, type: TypeRef, kind: NamedKind): ConstValue {
+  if (type.kind === Kind.NonNullType) {
+    if (value === null) throw new TypeError(unwrapType(type) + ': Non-null default cannot be null');
+    return constant(value, type.type, kind);
+  }
   if (value === null) return { kind: Kind.Null };
-  if (type.kind === Kind.NonNullType) return constant(value, type.type, kind);
   if (type.kind === Kind.ListType) {
     if (!Array.isArray(value)) throw new TypeError('Expected a list constant');
-    return { kind: Kind.List, items: value.map(item => constant(item, type.type, kind)) };
+    const items: ConstValue[] = [];
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i)) throw new TypeError('List defaults cannot contain missing items');
+      items.push(constant(value[i], type.type, kind));
+    }
+    return { kind: Kind.List, items };
   }
   if (kind === 'enum') {
     if (typeof value !== 'string') throw new TypeError('Expected enum name');
@@ -121,7 +129,7 @@ export function createNativeFieldTemplate<T extends object>(
   owner.nativeType = type.nativeType;
   owner.nativeDescription = description === undefined ? null : text(description, true);
   owner.nativeArguments = nativeArguments;
-  owner.argumentMap = argumentMap ? nativeIndex(argumentMap) : nativeNameIndex(nativeArguments);
+  owner.argumentMap = argumentMap ?? nativeNameIndex(nativeArguments);
   owner.nativeDirectives = nativeDirectives;
   return anchorOwner(owner, ownerAnchor);
 }
@@ -177,11 +185,11 @@ export function createNativeType(kind: TypeDefinition['kind'], name: string, des
     ? [{ kind: Kind.Directive, name: 'oneOf', arguments: EMPTY }] : EMPTY;
   if (kind === Kind.ObjectType || kind === Kind.InterfaceType)
     return nativeObjectRecord(kind, name, nativeDescription, false, names, fields as readonly Field[], directives,
-      fieldMap ? nativeIndex(fieldMap as Map<string, Field>) : nativeNameIndex(fields as readonly Field[]));
+      fieldMap ? fieldMap as Map<string, Field> : nativeNameIndex(fields as readonly Field[]));
   let native: NamedType;
   if (kind === Kind.InputObjectType)
     native = { kind, name, description: nativeDescription, extension: false, fields: fields as readonly InputValueDefinition[], directives,
-      fieldMap: fieldMap ? nativeIndex(fieldMap as Map<string, InputValueDefinition>) : nativeNameIndex(fields as readonly InputValueDefinition[]),
+      fieldMap: fieldMap ? fieldMap as Map<string, InputValueDefinition> : nativeNameIndex(fields as readonly InputValueDefinition[]),
       isOneOf: oneOf };
   else if (kind === Kind.EnumType) {
     const values = names.map(name => ({ kind: Kind.EnumValueDefinition, name, description: null, directives: EMPTY }));

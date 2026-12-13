@@ -330,6 +330,82 @@ it('full-validates complex native extensions and preserves their borrowed extens
   expect(printSchema(result)).toBe(printSchema(twin));
 });
 
+it('retains custom directive definitions and applications across simple and complex native extensions', () => {
+  const native = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('value', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({types:[native],roots:{query:'Query'}},profile));
+  const tagged = parseSchemaExtension('directive @tag(label:String="kept") on OBJECT | FIELD_DEFINITION extend type Query @tag');
+  const first = extendSchema(base, tagged);
+  const simple = parseSchemaExtension('extend type Query {other:Int}');
+  const second = extendSchema(first, simple);
+  expect(second.directives.get('tag')).toBe(first.directives.get('tag'));
+  const before = first.types.get('Query'), after = second.types.get('Query');
+  if (before?.kind !== Kind.ObjectType || after?.kind !== Kind.ObjectType) throw new Error('Expected Query.');
+  expect(after.directives).toBe(before.directives);
+  expect(after.directives[0]).toBe(tagged.definitions[1].directives[0]);
+  expect(second).not.toHaveProperty('source'); expect(second).not.toHaveProperty('document');
+  expect(schemaValidationRequired(second)).toBe(false);
+  expect(sourceDefinitions(second)).toContain(simple.definitions[0]);
+  const complex = parseSchemaExtension('extend type Query {third:Int @tag}');
+  const third = extendSchema(second, complex);
+  expect(schemaValidationRequired(third)).toBe(false);
+  expect(validateSchema(third)).toEqual([]);
+  for (const node of [...tagged.definitions,...simple.definitions,...complex.definitions]) expect(sourceDefinitions(third)).toContain(node);
+  expect(Object.isFrozen(tagged.definitions[0])).toBe(false);
+  expect(Object.isFrozen(complex.definitions[0])).toBe(false);
+  const twin = extendSchema(extendSchema(extendSchema(schemaFromSDL(parseSchema('type Query {value:Int}')),tagged),simple),complex);
+  expect(printSchema(third)).toBe(printSchema(twin));
+});
+
+it('rejects repeated nonrepeatable directives on an implicitly extended builtin scalar', () => {
+  const native = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('value', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({types:[native],roots:{query:'Query'}},profile));
+  const tagged = parseSchemaExtension('directive @tag on SCALAR extend scalar Int @tag');
+  const first = extendSchema(base, tagged);
+  expect(schemaValidationRequired(first)).toBe(false);
+  expect(first.types.get('Int')?.directives[0]).toBe(tagged.definitions[1].directives[0]);
+  const repeated = parseSchemaExtension('extend scalar Int @tag');
+  const result = extendSchema(first, repeated);
+  const twin = extendSchema(extendSchema(schemaFromSDL(parseSchema('type Query {value:Int}')),tagged),repeated);
+  expect(schemaValidationRequired(result)).toBe(true);
+  expect(validateSchema(result)).toEqual(validateSchema(twin));
+  expect(validateSchema(result)).toContainEqual(expect.objectContaining({code:'extensionDirectivesNotReapplied',coordinate:'Int'}));
+  expect(result).not.toHaveProperty('source'); expect(result).not.toHaveProperty('document');
+  for (const node of [...tagged.definitions,...repeated.definitions]) expect(sourceDefinitions(result)).toContain(node);
+  expect(Object.isFrozen(tagged.definitions[1])).toBe(false);
+  expect(Object.isFrozen(repeated.definitions[0])).toBe(false);
+  expect(first.types.get('Int')?.directives).toHaveLength(1);
+});
+
+it('retains repeatable builtin scalar applications by reference across native extensions', () => {
+  const native = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('value', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({types:[native],roots:{query:'Query'}},profile));
+  const tagged = parseSchemaExtension('directive @tag repeatable on SCALAR extend scalar Int @tag');
+  const repeated = parseSchemaExtension('extend scalar Int @tag');
+  const result = extendSchema(extendSchema(base, tagged), repeated);
+  expect(schemaValidationRequired(result)).toBe(false);
+  expect(result.types.get('Int')?.directives).toEqual([tagged.definitions[1].directives[0],repeated.definitions[0].directives[0]]);
+  expect(result.types.get('Int')?.directives[0]).toBe(tagged.definitions[1].directives[0]);
+  expect(result.types.get('Int')?.directives[1]).toBe(repeated.definitions[0].directives[0]);
+  expect(result).not.toHaveProperty('source'); expect(result).not.toHaveProperty('document');
+  const twin = extendSchema(extendSchema(schemaFromSDL(parseSchema('type Query {value:Int}')),tagged),repeated);
+  expect(printSchema(result)).toBe(printSchema(twin));
+});
+
+it('preserves previous applications when extending an implicit builtin directive again', () => {
+  const native = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('value', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({types:[native],roots:{query:'Query'}},profile));
+  const tagged = parseSchemaExtension('directive @tag on DIRECTIVE_DEFINITION extend directive @skip @tag');
+  const first = extendSchema(base, tagged);
+  const repeated = parseSchemaExtension('extend directive @skip @tag');
+  const result = extendSchema(first, repeated);
+  expect(first.directives.get('skip')?.directives[0]).toBe(tagged.definitions[1].directives[0]);
+  expect(schemaValidationRequired(result)).toBe(true);
+  expect(validateSchema(result)).toContainEqual(expect.objectContaining({code:'directiveExtensionNotReapplied',coordinate:'@skip'}));
+  const twin = extendSchema(extendSchema(schemaFromSDL(parseSchema('type Query {value:Int}')),tagged),repeated);
+  expect(validateSchema(result)).toEqual(validateSchema(twin));
+  expect(first.directives.get('skip')?.directives).toHaveLength(1);
+});
+
 it('full-validates the current graph after a typed schema spread replaces its types', () => {
   const field = bindNativeField('value', createNativeFieldTemplate({}, int));
   const query = createNativeType(Kind.ObjectType, 'Query', undefined, [], [field]);
