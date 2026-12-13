@@ -8,7 +8,7 @@ import type {
 } from '../language/index';
 import { toNativeNode } from '../language/conversion';
 import type { GraphQLFieldResolver, GraphQLIsTypeOfFn, GraphQLTypeResolver } from '../execution';
-import { untypedValue, replaceVariables } from './values';
+import { untypedValue, replaceVariables } from './untyped';
 
 type Maybe<T> = T | null | undefined;
 export type Thunk<T> = T | (() => T);

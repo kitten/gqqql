@@ -4,7 +4,7 @@ import { fromNativeNode } from '../language/index';
 import { specifiedScalars } from './builtins';
 import { toNativeSchema, type GraphQLSchema } from './schema';
 import { isScalarType } from './types';
-import { replaceVariables } from './values';
+import { replaceVariables } from './untyped';
 
 const hooksBySchema = new WeakMap<GraphQLSchema, ReadonlyMap<string, ScalarHooks>>();
 

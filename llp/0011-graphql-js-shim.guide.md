@@ -238,6 +238,11 @@ The budget is fixed. It is separate from the runner's
 `maxFieldMergeComparisons` (LLP 0018), which counts comparisons only
 (LLP 0008).
 
+Keep schema meta-field definitions with their schema wrapper. Untyped literal
+conversion and variable replacement are independent of schema constructors.
+Internal validation imports these owners directly to keep the runtime and
+declaration dependency graphs acyclic at those boundaries.
+
 ### Variable and argument adaptation
 
 Coerce inputs natively and give application callbacks a fresh, writable

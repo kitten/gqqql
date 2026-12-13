@@ -141,7 +141,7 @@ Names are grouped by their defining source module; the subpath table above and
 | [language/predicates](src/language/predicates.ts) | `isExecutableDefinitionNode`, `isTypeSystemDefinitionNode`, `isTypeDefinitionNode`, `isTypeSystemExtensionNode`, `isDefinitionNode`, `concatAST` |
 | [schema/index](src/schema/index.ts) | `buildSchema`, `buildASTSchema`, `extendSchema`, `printSchema`, `buildClientSchema`, `introspectionFromSchema`, `validateSchema` |
 |  | `validateSDL`, `assertValidSDL`, `assertValidSDLExtension`, `assertValidSchema`, `BuildSchemaOptions`, `IntrospectionQuery`, `IntrospectionOptions` |
-| [schema/schema](src/schema/schema.ts) | `GraphQLSchema`, `isSchema`, `toNativeSchema`, `wrapSchema`, `doTypesOverlap`, `GraphQLSchemaConfig`, `TypeMap` |
+| [schema/schema](src/schema/schema.ts) | `GraphQLSchema`, `isSchema`, `toNativeSchema`, `wrapSchema`, `doTypesOverlap`, `GraphQLSchemaConfig`, `TypeMap`, `SchemaMetaFieldDef`, `TypeMetaFieldDef`, `TypeNameMetaFieldDef` |
 | [schema/types](src/schema/types.ts) | `DirectiveLocation`, `GraphQLDirective`, `GraphQLEnumType`, `GraphQLInputObjectType`, `GraphQLInterfaceType`, `GraphQLList`, `GraphQLNonNull` |
 |  | `GraphQLObjectType`, `GraphQLScalarType`, `GraphQLUnionType`, `getNamedType`, `getNullableType`, `isAbstractType`, `isCompositeType` |
 |  | `isDirective`, `isEnumType`, `isInputObjectType`, `isInputType`, `isInterfaceType`, `isIntrospectionType`, `isLeafType` |
@@ -159,7 +159,6 @@ Names are grouped by their defining source module; the subpath table above and
 |  | `specifiedScalarTypes` |
 | [packages/schema/src/from-introspection](../schema/src/from-introspection.ts) | `IntrospectionDirective`, `IntrospectionType`, `IntrospectionInputValue`, `IntrospectionTypeRef` |
 | [schema/utilities](src/schema/utilities.ts) | `getIntrospectionQuery`, `lexicographicSortSchema` |
-| [schema/meta-fields](src/schema/meta-fields.ts) | `SchemaMetaFieldDef`, `TypeMetaFieldDef`, `TypeNameMetaFieldDef` |
 | [validation](src/validation.ts) | `visitWithTypeInfo`, `MaxIntrospectionDepthRule`, `validate`, `FragmentSignature`, `TypeInfo`, `ValidationOptions`, `ValidationContext` |
 |  | `ValidationRule`, `ExecutableDefinitionsRule`, `KnownOperationTypesRule`, `UniqueOperationNamesRule`, `LoneAnonymousOperationRule`, `SingleFieldSubscriptionsRule`, `FieldsOnCorrectTypeRule` |
 |  | `OverlappingFieldsCanBeMergedRule`, `ScalarLeafsRule`, `KnownArgumentNamesRule`, `UniqueArgumentNamesRule`, `ProvidedRequiredArgumentsRule`, `UniqueFragmentNamesRule`, `KnownTypeNamesRule` |
