@@ -1,0 +1,212 @@
+// @ref LLP 0019#verification-and-acceptance
+import { expect, it } from 'vitest';
+import { Kind } from '@gqqql/ast';
+import { execute, fieldFailure } from '@gqqql/execution';
+import { parse } from '@gqqql/query-parser';
+import { parseSchema } from '@gqqql/schema-parser';
+import { printSchema, schemaFromSDL, validateSchema } from '@gqqql/schema/internal';
+import { validate } from '@gqqql/validation';
+import { createBuilder } from '../index';
+
+const t = createBuilder<{ prefix: string }>();
+
+it('assembles native property reads without registries or wrappers', () => {
+  const Query = t.objectRef<{ greeting: string; count: number }>()('Query');
+  const definition = t.queryType(Query, { fields: f => ({ greeting: f.string({ nonNull: true }), count: f.int() }) });
+  const root = { greeting: 'hello', count: 7 };
+  const bundle = t.schema({ query: definition, types: [], root });
+  const twin = schemaFromSDL(parseSchema('type Query { greeting: String! count: Int }'));
+  expect(bundle.root).toBe(root);
+  expect(bundle.plainResolvers).toBeUndefined();
+  expect(bundle.resolvers).toBeUndefined();
+  expect(bundle.batchResolvers).toBeUndefined();
+  expect(bundle.scalars).toBeUndefined();
+  expect(bundle.objectLoaders).toBeUndefined();
+  expect(printSchema(bundle.schema)).toBe(printSchema(twin));
+  expect(validateSchema(bundle.schema)).toEqual([]);
+  expect(execute({ ...bundle, document: parse('{ greeting count }') })).toEqual({ data: { greeting: 'hello', count: 7 } });
+});
+
+it('retains exact callback identities, routes by arity and honors explicit overrides', () => {
+  const Query = t.objectRef<{}>()('Query');
+  const plain = (_: {}, _args: {}, ctx: { prefix: string }) => ctx.prefix;
+  const rich = (_: {}, _args: {}, _ctx: { prefix: string }, field: { name: string }) => field.name;
+  const rest = (..._args: unknown[]) => 'rest';
+  const forcedRich = () => 'rich';
+  const forcedPlain = (..._args: unknown[]) => 'plain';
+  const definition = t.objectType(Query, { fields: f => ({
+    plain: f.string({ resolve: plain }), rich: f.string({ resolve: rich }), rest: f.string({ resolve: rest }),
+    forcedRich: f.string({ resolve: forcedRich, plainResolver: false }),
+    forcedPlain: f.string({ resolve: forcedPlain, plainResolver: true }),
+  }) });
+  const bundle = t.schema({ query: definition, types: [] });
+  expect(bundle.plainResolvers?.['Query.plain']).toBe(plain);
+  expect(bundle.plainResolvers?.['Query.rest']).toBe(rest);
+  expect(bundle.plainResolvers?.['Query.forcedPlain']).toBe(forcedPlain);
+  expect(bundle.resolvers?.['Query.rich']).toBe(rich);
+  expect(bundle.resolvers?.['Query.forcedRich']).toBe(forcedRich);
+  expect(execute({ ...bundle, context: { prefix: 'hello' }, document: parse('{ plain rich rest forcedRich forcedPlain }') }))
+    .toEqual({ data: { plain: 'hello', rich: 'rich', rest: 'rest', forcedRich: 'rich', forcedPlain: 'plain' } });
+});
+
+it('matches SDL argument defaults, coercion errors, validation and nullable failure paths', async () => {
+  const Query = t.objectRef<{}>()('Query');
+  const definition = t.object(Query, { fields: f => ({
+    greet: f.string({
+      args: { who: t.arg({ type: t.string, default: 'world' }), count: t.arg({ type: t.int, nonNull: true, default: 2 }) },
+      resolve: (_, { who, count }, ctx) => ctx.prefix + Array.from({ length: count }, () => who).join(','),
+    }),
+    fail: f.int({ resolve: () => fieldFailure(new Error('expected failure')) }),
+  }) });
+  const bundle = t.schema({ query: definition, types: [] });
+  const schema = schemaFromSDL(parseSchema('type Query { greet(who: String = "world", count: Int! = 2): String fail: Int }'));
+  const plainResolvers = {
+    'Query.greet': (_: unknown, args: Readonly<Record<string, unknown>>, ctx: { prefix: string }) =>
+      ctx.prefix + Array.from({ length: Number(args.count) }, () => args.who).join(','),
+    'Query.fail': () => fieldFailure(new Error('expected failure')),
+  };
+  expect(printSchema(bundle.schema)).toBe(printSchema(schema));
+  for (const source of ['{ greet }', '{ greet(who: "Ada", count: 1) fail }', 'query($n: Int!) { greet(count: $n) }']) {
+    const document = parse(source);
+    const request = { document, context: { prefix: 'Hi ' }, variables: { n: 3 }, validate: true };
+    expect(await execute({ ...bundle, ...request })).toEqual(await execute({ schema, plainResolvers, ...request }));
+  }
+  for (const source of ['{ absent }', '{ greet(count: "bad") }', '{ greet(unknown: 1) }']) {
+    const document = parse(source);
+    expect(validate(bundle.schema, document)).toEqual(validate(schema, document));
+  }
+});
+
+it('combines explicit recall fragments without a mutable hidden definition registry', () => {
+  const User = t.objectRef<{ id: string; name: string }>()('User');
+  const id = t.object(User, { fields: f => ({ id: f.id({ nonNull: true }) }) });
+  const name = t.object(User, { fields: f => ({ name: f.string() }) });
+  const Query = t.objectRef<{}>()('Query');
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1', name: 'Ada' }) }) }) });
+  const bundle = t.schema({ query, types: [id, name] });
+  expect(printSchema(bundle.schema)).toBe(printSchema(schemaFromSDL(parseSchema('type Query { user: User } type User { id: ID! name: String }'))));
+  expect(execute({ ...bundle, document: parse('{ user { id name } }') })).toEqual({ data: { user: { id: '1', name: 'Ada' } } });
+  const onlyId = t.schema({ query, types: [id] });
+  expect(printSchema(onlyId.schema)).not.toContain('name:');
+  const accumulated = t.object(id, { fields: f => ({ name: f.string() }) });
+  expect(printSchema(t.schema({ query, types: [accumulated] }).schema)).toBe(printSchema(bundle.schema));
+});
+
+it('preserves root identity and serial mutation callback behavior', async () => {
+  type Root = { value: number };
+  const local = createBuilder();
+  const Query = local.objectRef<Root>()('Query');
+  const Mutation = local.objectRef<Root>()('Mutation');
+  const query = local.queryType(Query, { fields: f => ({ value: f.int({ nonNull: true }) }) });
+  const mutation = local.mutationType(Mutation, { fields: f => ({ increment: f.int({ resolve: parent => ++parent.value }) }) });
+  const root = { value: 0 };
+  const bundle = local.schema({ query, mutation, types: [], root });
+  expect(await execute({ ...bundle, document: parse('mutation { a: increment b: increment }') })).toEqual({ data: { a: 1, b: 2 } });
+  expect(root.value).toBe(2);
+});
+
+it('writes field policy metadata with native normalization and leaves it out of SDL', () => {
+  const Query = t.objectRef<{}>()('Query');
+  const query = t.object(Query, { fields: f => ({
+    users: f.field({ type: [t.id], args: { first: t.arg({ type: t.int }), ids: t.arg({ type: [t.id] }) },
+      fieldPolicies: { pagination: { sizeArgument: 'first', defaultSize: 5, maxSize: 20 }, bulkIds: { argument: 'ids', maxIds: 10 }, costWeight: 2 },
+      resolve: (_, args) => args.ids ?? [],
+    }),
+  }) });
+  const bundle = t.schema({ query, types: [] });
+  expect(bundle.schema.fieldPolicies?.['Query.users']).toEqual({
+    pagination: { sizeArgument: 'first', defaultSize: 5, maxSize: 20 }, bulkIds: { argument: 'ids', maxIds: 10 }, costWeight: 2,
+  });
+  expect(printSchema(bundle.schema)).not.toContain('pagination');
+});
+
+it('uses native NamedType/ListType/NonNullType nodes for nested list declarations', () => {
+  const Query = t.objectRef<{}>()('Query');
+  const query = t.object(Query, { fields: f => ({ matrix: f.field({ type: t.nonNull([t.nonNull([t.nonNull(t.int)])]), resolve: () => [[1, 2]] }) }) });
+  const bundle = t.schema({ query, types: [] });
+  const type = bundle.schema.types.get('Query');
+  expect(type?.kind).toBe(Kind.ObjectType);
+  if (type?.kind !== Kind.ObjectType) throw new Error('Expected Query object');
+  expect(type.fields[0].type).toEqual({ kind: Kind.NonNullType, type: { kind: Kind.ListType, type: {
+    kind: Kind.NonNullType, type: { kind: Kind.ListType, type: { kind: Kind.NonNullType, type: { kind: Kind.NamedType, name: 'Int' } } },
+  } } });
+  expect(execute({ ...bundle, document: parse('{ matrix }') })).toEqual({ data: { matrix: [[1, 2]] } });
+});
+
+
+it('retains descriptions, deprecations and all scalar shorthand types in SDL twins', () => {
+  const Query = t.objectRef<{}>()('Query');
+  const query = t.object(Query, { description: 'Root', fields: f => ({
+    name: f.string({ description: 'Display name', deprecationReason: 'Use label', resolve: () => 'Ada' }),
+    id: f.id({ resolve: () => '1' }), int: f.int({ resolve: () => 1 }), float: f.float({ resolve: () => 1.5 }), boolean: f.boolean({ resolve: () => true }),
+  }) });
+  const bundle = t.schema({ query, types: [] });
+  const twin = schemaFromSDL(parseSchema('"""Root""" type Query { """Display name""" name: String @deprecated(reason:"Use label") id: ID int: Int float: Float boolean: Boolean }'));
+  expect(printSchema(bundle.schema)).toBe(printSchema(twin));
+});
+
+it('uses native callable default semantics with the backing model as this', () => {
+  const local = createBuilder<{ prefix: string }>();
+  type Root = { name: string; greet(args: { readonly suffix?: string | null }, ctx: { prefix: string }): string };
+  const Query = local.objectRef<Root>()('Query');
+  const query = local.object(Query, { fields: f => ({ greet: f.string({ args: { suffix: local.arg({ type: local.string }) } }) }) });
+  const root: Root = { name: 'Ada', greet(args, ctx) { return ctx.prefix + this.name + (args.suffix ?? ''); } };
+  const bundle = local.schema({ query, types: [], root });
+  expect(bundle.plainResolvers).toBeUndefined();
+  expect(bundle.resolvers).toBeUndefined();
+  expect(execute({ ...bundle, context: { prefix: 'Hi ' }, document: parse('{ greet(suffix:"!") }') })).toEqual({ data: { greet: 'Hi Ada!' } });
+});
+
+it('omits explicitly undefined default witnesses in arguments', () => {
+  const Query = t.objectRef<{}>()('Query');
+  const query = t.object(Query, { fields: f => ({ value: f.string({ args: { a: t.arg({ type: t.string, default: undefined }), b: t.arg({ type: t.string, defaultLiteral: undefined }) }, resolve: (_, args) => Object.keys(args).join(',') }) }) });
+  const bundle = t.schema({ query, types: [] });
+  expect(printSchema(bundle.schema)).toBe(printSchema(schemaFromSDL(parseSchema('type Query { value(a: String, b: String): String }'))));
+  expect(execute({ ...bundle, document: parse('{ value }') })).toEqual({ data: { value: '' } });
+});
+
+it('rejects independent duplicate coordinates and same-name ref substitution at assembly', () => {
+  const User = t.objectRef<{ id: string }>()('User');
+  const Query = t.objectRef<{}>()('Query');
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1' }) }) }) });
+  const a = t.object(User, { fields: f => ({ id: f.id() }) });
+  const b = t.object(User, { fields: f => ({ id: f.id() }) });
+  expect(() => t.schema({ query, types: [a, b] })).toThrow('Duplicate field User.id');
+  const SameName = t.objectRef<{ id: string }>()('User');
+  const substitute = t.object(SameName, { fields: f => ({ id: f.id() }) });
+  expect(() => t.schema({ query, types: [substitute] })).toThrow('User');
+  expect(() => t.schema({ query, types: [] } as never)).toThrow('Types referenced but missing');
+});
+
+it('rejects malformed declarations at JavaScript boundaries without parsing type text', () => {
+  expect(() => t.objectRef<{}>()('bad-name')).toThrow('Invalid schema name');
+  expect(() => t.objectRef<{}>()('__Private')).toThrow('Invalid schema name');
+  expect(() => t.nonNull(t.nonNull(t.int) as never)).toThrow('already non-null');
+  const Query = t.objectRef<{}>()('Query');
+  const unsafe = t as any;
+  for (const type of [[], [t.string, t.int], '[String!]!']) {
+    expect(() => {
+      const query = unsafe.object(Query, { fields: (f: any) => ({ value: f.field({ type, resolve: () => [] }) }) });
+      return unsafe.schema({ query, types: [] });
+    }).toThrow();
+  }
+});
+
+it('rejects variable defaults and conflicting default spellings at untyped boundaries', () => {
+  const Query = t.objectRef<{}>()('Query');
+  const invalid = [
+    { type: t.int, defaultLiteral: { kind: Kind.Variable, name: 'n' } },
+    { type: t.int, default: 1, defaultLiteral: { kind: Kind.Int, value: '2' } },
+    { type: t.int, nonNull: true, default: null },
+    { type: t.int, nonNull: true, defaultLiteral: { kind: Kind.Null } },
+    { type: [t.string], default: [undefined] },
+    { type: t.float, default: Infinity },
+  ];
+  const unsafe = t as any;
+  for (const options of invalid) {
+    expect(() => {
+      const query = unsafe.object(Query, { fields: (f: any) => ({ value: f.int({ args: { n: unsafe.arg(options) }, resolve: () => 1 }) }) });
+      return unsafe.schema({ query, types: [] });
+    }).toThrow();
+  }
+});

@@ -3,7 +3,7 @@
 **Type:** Explainer\
 **Status:** Active\
 **Systems:** Packages, API\
-**Related:** LLP 0000, LLP 0001, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0015, LLP 0016
+**Related:** LLP 0000, LLP 0001, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0015, LLP 0016, LLP 0019
 
 ## Packages
 
@@ -22,6 +22,7 @@ verification workspaces remain private.
 | `@gqqql/validation` | Executable-document rules and a shared traversal. | §5 |
 | `@gqqql/values` | Input coercion, variable and argument coercion, leaf result coercion, AST value conversion. | §3.5, §3.9–§3.12, §6.1.2, §6.4.1, §6.4.3 |
 | `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling, result types and incremental payload types. | §6, §7, RFC #1110 |
+| `@gqqql/builder` | Typed code-first refs, field and argument contracts, native schema/resolver bundle assembly and development SDL saving (LLP 0019). | §3 |
 | `@gqqql/runtime` | Primary host facade for a feature profile, Fetch and Node HTTP adapters, WebSocket and SSE transports, decoded operations, response encoders, admission caches and phase timings (LLP 0016, LLP 0017). | HTTP §3–§5 |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
 
@@ -47,7 +48,7 @@ Internal packages use plain records and a schema pointer (LLP 0000). No package 
 
 Direct production dependencies are declared in package manifests. Layers,
 lowest first: `ast`; `errors`; `query-parser`, `schema-parser`, `printer`,
-`visitor`; `schema`; `values`; `validation`; `execution`; `graphql-js`;
+`visitor`; `schema`; `values`; `validation`; `execution`; `builder`; `graphql-js`;
 `runtime`. The executable and SDL parsers depend only on AST records and
 syntax errors, never on one another. Schema's public `typeRef` helper uses
 executable type parsing; introspection default values use SDL constant parsing.
@@ -58,6 +59,13 @@ contracts rather than restating registry-symbol types or attaching hidden
 methods to public functions. The AST internal entry owns executable-root
 observation. Validation owns its standard-grammar switch. Shared entrypoints
 are emitted from one package graph so private state is not duplicated.
+Builder depends on ast, schema, values, execution and printer. It imports schema
+only through schema/internal and constructs native type nodes directly. Production
+builder sources must not import either parser or the parsing typeRef helper,
+including renamed imports. Namespace/dynamic schema/internal access is disallowed
+so it cannot conceal that helper. Runtime and shim do not depend on
+builder. The graph check enforces this source boundary separately from layering.
+
 Schema's internal phase entry omits the SDL-dependent introspection builder;
 the runtime runner and its execution dependencies use it to avoid loading SDL
 parsing. The public schema entry keeps all builders.
@@ -99,7 +107,7 @@ typed internal paths, express the invariant in the types and remove
 checks that duplicate it. Preserve observable checks for absent array
 entries, external data and state that can change across calls.
 
-The twelve package manifests define supported imports. The
+The thirteen package manifests define supported imports. The
 [runtime facade](../packages/runtime/src/index.ts) binds a feature profile
 to parsing, schema construction, validation, execution and the runner.
 Its root exports `createGraphQL`, `markSafeError`, `FeatureSettings` and

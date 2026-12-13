@@ -58,7 +58,7 @@ const reachable = (bundle, chunk, predicate, dynamic = false, seen = new Set()) 
 };
 const execution = manifest.name === '@gqqql/execution';
 const shim = manifest.name === '@gqqql/graphql-js';
-const sharedDeclarations = shim || execution;
+const sharedDeclarations = shim || execution || manifest.name === '@gqqql/builder';
 const projectorSources = ['/src/projector.ts', '/src/resolver-values.ts'];
 const projectorModule = id => projectorSources.some(source => id.endsWith(source));
 const checkBoundaries = {

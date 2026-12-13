@@ -12,6 +12,7 @@ const layers = [
   ['values'],
   ['validation'],
   ['execution'],
+  ['builder'],
   ['graphql-js'],
   ['runtime'],
 ];
@@ -39,10 +40,35 @@ function checkImports(directory, files, manifest) {
     const test = /\.(?:test|test-d|spec|bench)\.[cm]?[jt]sx?$/.test(file.name) ||
       path.split(sep).includes('__tests__');
     const declared = test ? { ...dependencies, ...manifest.devDependencies } : dependencies;
-    const { importedFiles } = ts.preProcessFile(readFileSync(path, 'utf8'), true, true);
+    const text = readFileSync(path, 'utf8');
+    if (manifest.name === '@gqqql/builder' && !test) {
+      const syntax = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+      const checkSchemaAccess = node => {
+        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+            node.moduleSpecifier?.text === '@gqqql/schema/internal') {
+          const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+          if (ts.isExportDeclaration(node) && !bindings || bindings &&
+              (ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings) ||
+              bindings.elements?.some(item => (item.propertyName ?? item.name).text === 'typeRef'))) {
+            errors.push(`${location}: builder must not access schema/internal typeRef, including aliases/namespaces`);
+          }
+        }
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+            node.arguments[0]?.text === '@gqqql/schema/internal') {
+          errors.push(`${location}: builder must use named schema/internal imports without typeRef`);
+        }
+        ts.forEachChild(node, checkSchemaAccess);
+      };
+      checkSchemaAccess(syntax);
+    }
+    const { importedFiles } = ts.preProcessFile(text, true, true);
     for (const { fileName: specifier } of importedFiles) {
       if (specifier.startsWith('.') && !resolve(dirname(path), specifier).startsWith(owner + sep)) {
         errors.push(`${location}: use a declared package dependency for ${specifier}`);
+      }
+      if (manifest.name === '@gqqql/builder' && !test &&
+          (specifier === '@gqqql/schema' || /^@gqqql\/(?:query-parser|schema-parser)(?:\/|$)/.test(specifier))) {
+        errors.push(`${location}: builder must use schema/internal and construct AST without parsers`);
       }
       if (specifier.startsWith('@gqqql/')) {
         const name = specifier.split('/').slice(0, 2).join('/');

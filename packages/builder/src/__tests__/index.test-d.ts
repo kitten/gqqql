@@ -1,0 +1,723 @@
+// @ref LLP 0019#typescript-inference-evidence-and-acceptance
+import { expectTypeOf, test } from 'vitest';
+import { Kind, type ConstValue, type FeatureSettings, type Value } from '@gqqql/ast';
+import { fieldFailure } from '@gqqql/execution';
+import type { LazyValue, LoaderHandle, ResolverField } from '@gqqql/execution';
+import type { ValueMap } from '@gqqql/values';
+import { createBuilder, type Builder, type BuilderBundle, type FieldBuilder, type Input, type Output, type ResolveOutput, type ObjectRef, type ScalarRef } from '../index';
+
+type Context = { prefix: string; rows(ids: readonly string[]): readonly User[] };
+type User = { id: string; name: string | null; friend: string | null };
+const t = createBuilder<Context>();
+const Query = t.objectRef<{}>()('Query');
+const User = t.objectRef<User>()('User');
+
+test('single-call factory overloads retain feature literals after explicit context selection', () => {
+  expectTypeOf(t).toEqualTypeOf<Builder<Context, false>>();
+  expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: true } })).toEqualTypeOf<Builder<Context, true>>();
+  expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: false } })).toEqualTypeOf<Builder<Context, false>>();
+  const features: FeatureSettings = { incrementalDelivery: Math.random() > 0.5 };
+  expectTypeOf(createBuilder<Context>({ features })).toEqualTypeOf<Builder<Context, boolean>>();
+  expectTypeOf(createBuilder()).toEqualTypeOf<Builder<unknown, false>>();
+  // @ts-expect-error
+  createBuilder<Context>({ features: { incremental: true } });
+  // @ts-expect-error
+  createBuilder<Context>()();
+});
+
+test('literal refs retain backing domains and use unchained wrappers and singleton lists', () => {
+  expectTypeOf(User).toEqualTypeOf<ObjectRef<'User', User>>();
+  expectTypeOf(User.name).toEqualTypeOf<'User'>();
+  expectTypeOf(t.string).toEqualTypeOf<ScalarRef<'String', string>>();
+  expectTypeOf<Output<typeof t.string>>().toEqualTypeOf<string | null | undefined>();
+  const required = t.nonNull(t.string);
+  expectTypeOf<Output<typeof required>>().toEqualTypeOf<string>();
+  expectTypeOf<Input<typeof required>>().toEqualTypeOf<string>();
+  const list = [required] as const;
+  expectTypeOf<Input<typeof list>>().toEqualTypeOf<readonly string[] | null | undefined>();
+  const nested = t.nonNull([t.nonNull([required])]);
+  const nestedInput: Input<typeof nested> = [['a'], ['b']];
+  void nestedInput;
+  // @ts-expect-error
+  t.nonNull(required);
+  // @ts-expect-error
+  User.nonNull();
+  // @ts-expect-error
+  t.list(User);
+  const widened: string = 'Dynamic';
+  // @ts-expect-error
+  t.objectRef<User>()(widened);
+  // @ts-expect-error
+  t.objectRef<User>('User');
+});
+
+test('resolvers infer source, args, context and rich field metadata from the field contract', () => {
+  const query = t.objectType(Query, { fields: f => ({
+    user: f.field({
+      type: User,
+      args: { id: t.arg({ type: t.id, nonNull: true }), count: t.arg({ type: t.int, default: 2 }), optional: t.arg({ type: t.string }) },
+      resolve: (parent, args, ctx, field) => {
+        expectTypeOf(parent).toEqualTypeOf<{}>();
+        expectTypeOf(args.id).toEqualTypeOf<string>();
+        expectTypeOf(args.count).toEqualTypeOf<number | null>();
+        expectTypeOf(args.optional).toEqualTypeOf<string | null | undefined>();
+        expectTypeOf(ctx).toEqualTypeOf<Context>();
+        expectTypeOf(field.args.id).toEqualTypeOf<string>();
+        expectTypeOf(field.path()).toEqualTypeOf<readonly (string | number)[]>();
+        expectTypeOf(field.signal).toEqualTypeOf<AbortSignal>();
+        return { id: args.id, name: ctx.prefix, friend: null };
+      },
+    }),
+    name: f.string({ nonNull: true, resolve: () => 'Ada' }),
+    id: f.id({ resolve: () => '1' }),
+    int: f.int({ resolve: () => 1 }),
+    float: f.float({ resolve: () => 1.5 }),
+    boolean: f.boolean({ resolve: () => true }),
+  }) });
+  const user = t.object(User, { fields: f => ({ id: f.id({ nonNull: true }), name: f.string(), friend: f.string() }) });
+  expectTypeOf(t.schema({ query, types: [user] })).toEqualTypeOf<BuilderBundle<Context>>();
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.string({ resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.int({ nonNull: true, resolve: () => null }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.string({ resolve: (_: {}, _a: {}, ctx: { missing: string }) => ctx.missing }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.string({ resolve: (_, args) => args.missing }) }) });
+});
+
+test('plain overrides and batch callbacks preserve safe callback signatures', () => {
+  t.object(Query, { fields: f => ({
+    plain: f.string({ plainResolver: true, resolve: (root, args, ctx) => {
+      expectTypeOf(root).toEqualTypeOf<{}>();
+      expectTypeOf(ctx).toEqualTypeOf<Context>();
+      return ctx.prefix;
+    } }),
+    rich: f.string({ plainResolver: false, resolve: (_, __, ___, field) => field.name }),
+    rest: f.string({ resolve: (..._args: unknown[]) => 'rest' }),
+    dynamic: f.string({ plainResolver: Math.random() > 0.5, resolve: () => 'same signature' }),
+    batch: f.batch({ type: t.int, args: { n: t.arg({ type: t.int, nonNull: true }) }, resolve: (field, parents, ctx) => {
+      expectTypeOf(parents).toEqualTypeOf<readonly {}[]>();
+      expectTypeOf(field.args.n).toEqualTypeOf<number>();
+      expectTypeOf(ctx).toEqualTypeOf<Context>();
+      return parents.map(() => Promise.resolve(field.args.n));
+    } }),
+  }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.string({ plainResolver: true, resolve: (_: {}, _a: {}, _c: Context, field: ResolverField) => field.name }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.string({ plainResolver: Math.random() > 0.5, resolve: (_: {}, _a: {}, _c: Context, field: ResolverField) => field.name }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.batch({ type: t.int, resolve: () => ['wrong'] }) }) });
+  // @ts-expect-error
+  t.object(User, { fields: f => ({ x: f.batch({ type: t.int, resolve: (_, parents) => parents.map(p => p.absent) }) }) });
+});
+
+test('default property checking distinguishes explicit callbacks from resolverless fields', () => {
+  t.object(User, { fields: f => ({ id: f.id({ nonNull: true }), name: f.string() }) });
+  t.object(User, { fields: f => ({ computed: f.int({ resolve: () => 3 }) }) });
+  // @ts-expect-error
+  t.object(User, { fields: f => ({ absent: f.string() }) });
+  // @ts-expect-error
+  t.object(User, { fields: f => ({ id: f.int() }) });
+  // @ts-expect-error
+  t.object(User, { fields: f => ({ name: f.string({ nonNull: true }) }) });
+  type MethodModel = { value(args: { readonly n: number }, ctx: Context, field: ResolverField): string };
+  const method = t.objectRef<MethodModel>()('Method');
+  t.object(method, { fields: f => ({ value: f.string({ args: { n: t.arg({ type: t.int, nonNull: true }) } }) }) });
+  // @ts-expect-error
+  t.object(method, { fields: f => ({ value: f.string({ args: { n: t.arg({ type: t.string, nonNull: true }) } }) }) });
+  const first = t.object(User, { fields: f => ({ id: f.id() }) });
+  t.object(first, { fields: f => ({ name: f.string() }) });
+  // @ts-expect-error
+  t.object(first, { fields: f => ({ id: f.id() }) });
+});
+
+test('input objects, default presence and nested readonly argument domains agree', () => {
+  const Filter = t.inputRef<{ ids: readonly string[]; term?: string | null }>()('Filter');
+  const filter = t.inputType(Filter, { fields: a => ({ ids: a.field({ type: t.nonNull([t.nonNull(t.id)]) }), term: a.string() }) });
+  const query = t.object(Query, { fields: f => ({
+    search: f.string({ args: {
+      filter: t.arg({ type: Filter, nonNull: true }), required: t.arg({ type: t.int, nonNull: true }),
+      defaulted: t.arg({ type: t.string, default: 'text' }), nullableDefault: t.arg({ type: t.string, default: null }),
+      omitted: t.arg({ type: t.int, default: undefined }),
+    }, resolve: (_, args) => {
+      expectTypeOf(args.filter.ids).toEqualTypeOf<readonly string[]>();
+      expectTypeOf(args.filter.term).toEqualTypeOf<string | null | undefined>();
+      expectTypeOf(args.required).toEqualTypeOf<number>();
+      expectTypeOf(args.defaulted).toEqualTypeOf<string | null>();
+      expectTypeOf(args.nullableDefault).toEqualTypeOf<string | null>();
+      expectTypeOf(args.omitted).toEqualTypeOf<number | null | undefined>();
+      // @ts-expect-error
+      args.filter.ids.push('x');
+      // @ts-expect-error
+      args.required = 2;
+      return args.filter.ids.join(',');
+    } }),
+  }) });
+  t.schema({ query, types: [filter] });
+  const badShape = t.inputRef<{ count: number }>()('BadShape');
+  // @ts-expect-error
+  t.input(badShape, { fields: a => ({ count: a.string({ nonNull: true }) }) });
+  // @ts-expect-error
+  t.input(badShape, { fields: a => ({ count: a.int() }) });
+  // @ts-expect-error
+  t.input(badShape, { fields: a => ({ count: a.int({ nonNull: true }), extra: a.string() }) });
+  // @ts-expect-error
+  t.arg({ type: Filter, default: { ids: [] } });
+  // @ts-expect-error
+  t.arg({ type: User });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.field({ type: Filter, resolve: () => ({ ids: [] }) }) }) });
+});
+
+test('constant defaults reject undefined contents, non-null nulls and variable AST nodes', () => {
+  t.arg({ type: t.nonNull([t.nonNull(t.int)]), default: [1, 2] });
+  t.arg({ type: [t.string], default: ['a', null] });
+  t.arg({ type: t.int, default: undefined });
+  t.arg({ type: t.int, defaultLiteral: undefined });
+  const literal: ConstValue = { kind: Kind.Int, value: '1' };
+  t.arg({ type: t.int, defaultLiteral: literal });
+  // @ts-expect-error
+  t.arg({ type: t.int, nonNull: true, default: null });
+  // @ts-expect-error
+  t.arg({ type: [t.string], default: [undefined] });
+  // @ts-expect-error
+  t.arg({ type: t.int, default: '1' });
+  // @ts-expect-error
+  t.arg({ type: t.int, default: 1, defaultLiteral: literal });
+  // @ts-expect-error
+  t.arg({ type: t.int, defaultLiteral: { kind: Kind.Variable, name: 'n' } });
+  const flag: boolean = Math.random() > 0.5;
+  // @ts-expect-error
+  t.arg({ type: t.int, nonNull: flag });
+  // @ts-expect-error
+  t.arg({ type: t.nonNull(t.int), nonNull: true });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.int({ nonNull: flag, resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.field({ type: t.nonNull(t.int), nonNull: true, resolve: () => 1 }) }) });
+});
+
+test('OneOf inputs require an exclusive union and nullable defaultless members', () => {
+  type Choice = { id: string; name?: never } | { id?: never; name: string };
+  const Choice = t.inputRef<Choice>()('Choice');
+  t.input(Choice, { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  // @ts-expect-error
+  t.input(t.inputRef<{ id?: string | null; name?: string | null }>()('Loose'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  // @ts-expect-error
+  t.input(Choice, { oneOf: true, fields: a => ({ id: a.id({ nonNull: true }), name: a.string() }) });
+  // @ts-expect-error
+  t.input(Choice, { oneOf: true, fields: a => ({ id: a.id({ default: '1' }), name: a.string() }) });
+  type Invalid = Input<typeof Choice>;
+  const valid: Invalid = { id: '1' };
+  void valid;
+  // @ts-expect-error
+  const two: Invalid = { id: '1', name: 'Ada' };
+  void two;
+  // @ts-expect-error
+  const zero: Invalid = {};
+  void zero;
+});
+
+test('enum tuples must name every enum member exactly once and never map values', () => {
+  const Color = t.enumRef<'RED' | 'BLUE'>()('Color');
+  t.enumType(Color, { values: ['RED', 'BLUE'] });
+  // @ts-expect-error
+  t.enumType(Color, { values: ['RED'] });
+  // @ts-expect-error
+  t.enumType(Color, { values: ['RED', 'BLUE', 'RED'] });
+  // @ts-expect-error
+  t.enumType(Color, { values: ['RED', 'BLUE', 'GREEN'] });
+  // @ts-expect-error
+  t.enumType(Color, { values: { RED: 1, BLUE: 2 } });
+  const widened: ('RED' | 'BLUE')[] = ['RED', 'BLUE'];
+  // @ts-expect-error
+  t.enumType(Color, { values: widened });
+  expectTypeOf<Input<typeof Color>>().toEqualTypeOf<'RED' | 'BLUE' | null | undefined>();
+  expectTypeOf<Output<typeof Color>>().toEqualTypeOf<'RED' | 'BLUE' | null | undefined>();
+});
+
+test('typed field policies select Int and one-level ID-list argument names', () => {
+  t.object(Query, { fields: f => ({
+    users: f.string({ args: {
+      first: t.arg({ type: t.int }), required: t.arg({ type: t.int, nonNull: true }),
+      ids: t.arg({ type: t.nonNull([t.nonNull(t.id)]) }), name: t.arg({ type: t.string }),
+    }, fieldPolicies: { pagination: { sizeArgument: 'first', defaultSize: 2, maxSize: 100 }, bulkIds: { argument: 'ids', maxIds: 10 }, costWeight: 2 }, resolve: () => '' }),
+  }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.int({ args: { first: t.arg({ type: t.int }) }, fieldPolicies: { pagination: { sizeArgument: 'frist' } }, resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.int({ args: { first: t.arg({ type: t.string }) }, fieldPolicies: { pagination: { sizeArgument: 'first' } }, resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.int({ args: { ids: t.arg({ type: [t.string] }) }, fieldPolicies: { bulkIds: { argument: 'ids' } }, resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.int({ args: { ids: t.arg({ type: [[t.id]] }) }, fieldPolicies: { bulkIds: { argument: 'ids' } }, resolve: () => 1 }) }) });
+});
+
+test('interfaces are declaration-only and unions retain exact member domains', () => {
+  type A = { __typename: 'A'; id: string };
+  type B = { __typename: 'B'; id: string; count: number };
+  const Node = t.interfaceRef<A | B>()('Node');
+  const A = t.objectRef<A>()('A');
+  const B = t.objectRef<B>()('B');
+  const node = t.interfaceType(Node, { fields: f => ({ id: f.id({ nonNull: true }) }), resolveType: value => value.__typename });
+  const a = t.object(A, { interfaces: [Node], fields: f => ({ id: f.id({ nonNull: true }) }) });
+  const b = t.object(B, { interfaces: [Node], fields: f => ({ id: f.id({ nonNull: true }), count: f.int() }) });
+  const Result = t.unionRef<A | B>()('Result');
+  const result = t.unionType(Result, { types: [A, B], resolveType: value => value.__typename });
+  const query = t.object(Query, { fields: f => ({ node: f.field({ type: Node, resolve: () => ({ __typename: 'A' as const, id: 'a' }) }), result: f.field({ type: Result, resolve: () => ({ __typename: 'B' as const, id: 'b', count: 1 }) }) }) });
+  t.schema({ query, types: [node, a, b, result] });
+  // @ts-expect-error
+  t.interface(Node, { fields: f => ({ id: f.id({ resolve: () => 'id' }) }) });
+  // @ts-expect-error
+  t.interface(Node, { fields: f => ({ id: f.batch({ type: t.id, resolve: () => [] }) }) });
+  // @ts-expect-error
+  t.union(Result, { types: [A, B], resolveType: () => 'Unknown' });
+  // @ts-expect-error
+  t.union(Result, { types: [A], resolveType: () => 'A' });
+  const impossible = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: () => 'Unknown' });
+  // @ts-expect-error
+  t.schema({ query, types: [impossible, a, b, result] });
+});
+
+test('schema completeness retains backing kind, model, loader and root-role witnesses', () => {
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1', name: null, friend: null }) }) }) });
+  const user = t.object(User, { fields: f => ({ id: f.id() }) });
+  t.schema({ query, types: [user] });
+  // @ts-expect-error
+  t.schema({ query, types: [] });
+  const Wrong = t.objectRef<{ id: string }>()('User');
+  const wrong = t.object(Wrong, { fields: f => ({ id: f.id() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [wrong] });
+  const InputUser = t.inputRef<{ id?: string | null }>()('User');
+  const inputUser = t.input(InputUser, { fields: a => ({ id: a.id() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [inputUser] });
+  const rootQuery = t.object(t.objectRef<{ service: string }>()('Root'), { fields: f => ({ service: f.string() }) });
+  // @ts-expect-error
+  t.schema({ query: rootQuery, types: [] });
+  t.schema({ query: rootQuery, types: [], root: { service: 'safe' } });
+  // @ts-expect-error
+  t.schema({ query: rootQuery, types: [], root: { service: 1 } });
+  // @ts-expect-error
+  t.schema({ query: t.object(Query, { fields: f => ({ x: f.int({ resolve: () => 1 }) }) }) });
+});
+
+test('subscriptions infer producer event payloads into the resolve parent without chaining', () => {
+  const Subscription = t.objectRef<{}>()('Subscription');
+  const subscription = t.subscriptionType(Subscription, { fields: f => ({
+    event: f.subscription({ type: t.string, args: { id: t.arg({ type: t.id, nonNull: true }) },
+      subscribe: async function* (root, args, ctx, field) {
+        expectTypeOf(root).toEqualTypeOf<{}>();
+        expectTypeOf(args.id).toEqualTypeOf<string>();
+        expectTypeOf(ctx).toEqualTypeOf<Context>();
+        expectTypeOf(field.args.id).toEqualTypeOf<string>();
+        yield { message: ctx.prefix + args.id };
+      },
+      resolve: (event, args, ctx, field) => {
+        expectTypeOf(event).toEqualTypeOf<{ message: string }>();
+        expectTypeOf(args.id).toEqualTypeOf<string>();
+        expectTypeOf(ctx).toEqualTypeOf<Context>();
+        expectTypeOf(field.args.id).toEqualTypeOf<string>();
+        return event.message;
+      },
+    }),
+    plain: f.subscription({ type: t.int, plainResolver: true, subscribe: async function* () { yield { n: 1 }; }, resolve: event => event.n }),
+  }) });
+  const query = t.queryType(Query, { fields: f => ({ ok: f.boolean({ resolve: () => true }) }) });
+  t.schema({ query, subscription, types: [] });
+  // @ts-expect-error
+  t.schema({ query: subscription, types: [] });
+  // @ts-expect-error
+  t.schema({ query, subscription: query, types: [] });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ x: f.subscription({ type: t.int, subscribe: async function* () { yield 1; } }) }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ x: f.field({ type: t.int, resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.subscription(Subscription, { fields: f => ({ x: f.subscription({ type: t.int, subscribe: async function* () { yield { n: 1 }; }, resolve: event => event.missing }) }) });
+});
+
+test('scalar hooks retain independent input, accepted result, serialized output and AST domains', () => {
+  const DateRef = t.scalarRef<Date, Date, string>()('Date');
+  const date = t.scalarType(DateRef, {
+    coerceInput: raw => { expectTypeOf(raw).toEqualTypeOf<unknown>(); return new Date(String(raw)); },
+    coerceLiteral: (literal, variables) => { expectTypeOf(literal).toEqualTypeOf<Value>(); expectTypeOf(variables).toEqualTypeOf<ValueMap>(); return new Date(0); },
+    coerceResult: value => { expectTypeOf(value).toEqualTypeOf<Date>(); return value.toISOString(); },
+  });
+  const query = t.object(Query, { fields: f => ({ date: f.field({ type: DateRef, args: { date: t.arg({ type: DateRef, defaultLiteral: { kind: Kind.String, value: '2020', block: false } }) }, resolve: (_, args) => args.date }) }) });
+  t.schema({ query, types: [date] });
+  // @ts-expect-error
+  t.arg({ type: DateRef, default: new Date() });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ date: f.field({ type: DateRef, resolve: () => '2020-01-01' }) }) });
+  // @ts-expect-error
+  t.scalarType(DateRef, { coerceInput: () => new Date(), coerceLiteral: () => new Date(), coerceResult: () => 1 });
+});
+
+test('list output accepts real iterable containers, pending/lazy entries and only enabled async sources', () => {
+  const enabled = createBuilder<Context>({ features: { incrementalDelivery: true } });
+  const widened = createBuilder<Context>({ features: { incrementalDelivery: Math.random() > 0.5 } });
+  async function* numbers() { yield 1; }
+  t.object(Query, { fields: f => ({ values: f.field({ type: [t.int], resolve: () => new Set([1, 2]) }) }) });
+  t.object(Query, { fields: f => ({ values: f.field({ type: [t.int], resolve: () => [Promise.resolve(1), null] }) }) });
+  enabled.object(Query, { fields: f => ({ values: f.field({ type: [enabled.int], resolve: numbers }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ values: f.field({ type: [t.int], resolve: numbers }) }) });
+  // @ts-expect-error
+  widened.object(Query, { fields: f => ({ values: f.field({ type: [widened.int], resolve: numbers }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ values: f.field({ type: [t.string], resolve: () => 'abc' }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ values: f.field({ type: [], resolve: () => [] }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ values: f.field({ type: [t.int, t.string], resolve: () => [] }) }) });
+  const array = [t.int];
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ values: f.field({ type: array, resolve: () => [] }) }) });
+});
+
+test('bound loader handles infer context, rows and projections without explicit generic triples', () => {
+  const users = t.loader({ batch: (ids: readonly string[], ctx, signal) => {
+    expectTypeOf(ctx).toEqualTypeOf<Context>();
+    expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+    return ctx.rows(ids);
+  } });
+  expectTypeOf(users).toEqualTypeOf<LoaderHandle<string, Context, User>>();
+  expectTypeOf(users.load('1')).toEqualTypeOf<LazyValue<string, Context, User>>();
+  expectTypeOf(users.load('1', row => row.name)).toEqualTypeOf<LazyValue<string, Context, string | null>>();
+  expectTypeOf(users.load('1', row => Promise.resolve(row.id))).toEqualTypeOf<LazyValue<string, Context, string>>();
+  // @ts-expect-error
+  users.load(1);
+  // @ts-expect-error
+  users.load('1', row => row.absent);
+  // @ts-expect-error
+  users.load('1').then;
+  // @ts-expect-error
+  const promise: PromiseLike<User> = users.load('1');
+  void promise;
+  const asyncRows = t.loader({ batch: (ids: readonly number[]) => ids.map(id => Promise.resolve({ id })) });
+  expectTypeOf(asyncRows.load(1, row => row.id)).toEqualTypeOf<LazyValue<number, Context, number>>();
+  const loadable = t.objectRef('LoadedUser', users);
+  expectTypeOf(loadable.name).toEqualTypeOf<'LoadedUser'>();
+  t.loadableObject(loadable, { fields: f => ({ id: f.id(), name: f.string() }) });
+  t.object(Query, { fields: f => ({ user: f.field({ type: loadable, resolve: () => '1' }), full: f.field({ type: loadable, resolve: () => ({ id: '1', name: null, friend: null }) }), lazy: f.field({ type: loadable, resolve: () => users.load('1') }) }) });
+  // @ts-expect-error
+  t.object(loadable, { fields: f => ({ id: f.id() }) });
+  // @ts-expect-error
+  t.objectRef('Invalid', t.loader({ batch: (keys: readonly string[]) => keys }));
+});
+
+test('loadable composite domains require explicit discriminants and guards', () => {
+  type Key = { kind: 'key'; id: string };
+  type Model = { kind: 'model'; id: string; name: string };
+  const rows = t.loader({ batch: (keys: readonly Key[]) => keys.map(k => ({ kind: 'model' as const, id: k.id, name: 'Name' })) });
+  const Ref = t.objectRef('Composite', rows);
+  t.loadableObject(Ref, { isKey: (value): value is Key => value.kind === 'key', fields: f => ({ id: f.id(), name: f.string() }) });
+  // @ts-expect-error
+  t.loadableObject(Ref, { fields: f => ({ id: f.id() }) });
+  const overlapRows = t.loader({ batch: (keys: readonly { id: string }[]) => keys.map(() => ({ name: 'Name' })) });
+  const Overlap = t.objectRef('Overlap', overlapRows);
+  // @ts-expect-error
+  t.loadableObject(Overlap, { isKey: (value): value is { id: string } => 'id' in value, fields: f => ({ name: f.string() }) });
+  const Ordinary = t.objectRef<Model>()('Ordinary');
+  // @ts-expect-error
+  t.loadableObject(Ordinary, { isKey: (value: unknown): value is Key => false, fields: f => ({ id: f.id() }) });
+});
+
+test('recursive refs keep fields outside the model witness and nested uses require supplied definitions', () => {
+  type Tree = { label: string; children: readonly Tree[] };
+  const Tree = t.objectRef<Tree>()('Tree');
+  const tree = t.object(Tree, { fields: f => ({ label: f.string(), children: f.field({ type: [Tree] }) }) });
+  const query = t.object(Query, { fields: f => ({ tree: f.field({ type: Tree, resolve: () => ({ label: 'root', children: [] }) }) }) });
+  t.schema({ query, types: [tree] });
+  // @ts-expect-error
+  t.schema({ query, types: [] });
+  const Search = t.inputRef<{ child?: { child?: unknown } | null }>()('Search');
+  void Search;
+  const Filter = t.inputRef<{ term?: string | null }>()('DependencyFilter');
+  const filter = t.input(Filter, { fields: a => ({ term: a.string() }) });
+  const q = t.object(Query, { fields: f => ({ find: f.string({ args: { filter: t.arg({ type: Filter }) }, resolve: () => 'result' }) }) });
+  t.schema({ query: q, types: [filter] });
+  // @ts-expect-error
+  t.schema({ query: q, types: [] });
+});
+
+test('loadable schema dependencies retain capability and key domains beyond matching names', () => {
+  const users = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id })) });
+  const Loaded = t.objectRef('Capability', users);
+  const loaded = t.loadableObject(Loaded, { fields: f => ({ id: f.id() }) });
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: Loaded, resolve: () => '1' }) }) });
+  t.schema({ query, types: [loaded] });
+  const ordinary = t.object(t.objectRef<{ id: string }>()('Capability'), { fields: f => ({ id: f.id() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [ordinary] });
+  const numeric = t.objectRef('Capability', t.loader({ batch: (keys: readonly number[]) => keys.map(id => ({ id: String(id) })) }));
+  const numericDefinition = t.loadableObject(numeric, { fields: f => ({ id: f.id() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [numericDefinition] });
+  // @ts-expect-error
+  t.objectType(Loaded, { fields: f => ({ id: f.id() }) });
+});
+
+test('callback values never widen scalar nullability or permit incompatible lazy projections', () => {
+  const names = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id, name: id })) });
+  t.object(Query, { fields: f => ({ names: f.field({ type: [t.nonNull(t.string)], resolve: () => [names.load('1', row => row.name)] }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.int({ resolve: () => names.load('1', row => row.name) }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.field({ type: [t.nonNull(t.int)], resolve: () => [null] }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ wrong: f.field({ type: [t.nonNull(t.int)], resolve: () => [Promise.resolve(null)] }) }) });
+  const nullable = names.load('1', () => null);
+  // @ts-expect-error
+  const nonNull: ResolveOutput<ReturnType<typeof t.nonNull<typeof t.int>>, false, Context> = nullable;
+  void nonNull;
+  const required = t.nonNull(t.int);
+  const value: ResolveOutput<typeof required, false, Context> = Promise.resolve(2);
+  void value;
+});
+
+test('closed field and argument builders reject raw configuration records', () => {
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.string({ args: { n: { type: t.int } }, resolve: () => '' }) }) });
+  // @ts-expect-error
+  t.input(t.inputRef<{ n?: number | null }>()('RawInput'), { fields: () => ({ n: { type: t.int } }) });
+  // @ts-expect-error
+  t.object(Query, { fields: () => ({ x: { type: t.string, resolve: () => 'raw' } }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ x: f.string({ resolve: () => '', wrapResolve: true }) }) });
+});
+
+test('interface omission requires a literal typename and concrete backing models satisfy interface domains', () => {
+  const Named = t.interfaceRef<{ id: string }>()('Named');
+  // @ts-expect-error
+  t.interface(Named, { fields: f => ({ id: f.id() }) });
+  const named = t.interface(Named, { fields: f => ({ id: f.id() }), resolveType: () => 'Wrong' });
+  void named;
+  const Wrong = t.objectRef<{ id: number }>()('Wrong');
+  // @ts-expect-error
+  t.object(Wrong, { interfaces: [Named], fields: f => ({ id: f.int() }) });
+  type Tagged = { __typename: 'Tagged'; id: string };
+  const Tagged = t.interfaceRef<Tagged>()('TaggedNode');
+  t.interface(Tagged, { fields: f => ({ id: f.id() }) });
+});
+
+test('schema arrays retain a finite definition set rather than widened mutable inventory', () => {
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1', name: null, friend: null }) }) }) });
+  const user = t.object(User, { fields: f => ({ id: f.id() }) });
+  const definitions: typeof user[] = [user];
+  // @ts-expect-error
+  t.schema({ query, types: definitions });
+});
+
+
+test('loader-backed refs preserve nullable, asynchronous and per-key failure rows', () => {
+  const nullable = t.loader({ batch: (keys: readonly string[]) => keys.map(id => id === 'missing' ? null : { id }) });
+  const Nullable = t.objectRef('NullableRow', nullable);
+  t.loadableObject(Nullable, { fields: f => ({ id: f.id() }) });
+  const failed = t.loader({ batch: (keys: readonly string[]) => keys.map(id => id === 'missing' ? fieldFailure('not found') : { id }) });
+  const Failed = t.objectRef('FallibleRow', failed);
+  t.loadableObject(Failed, { fields: f => ({ id: f.id() }) });
+});
+
+
+test('definitions preserve the context required by their original callbacks', () => {
+  type A = { token: string };
+  type B = { other: number };
+  const a = createBuilder<A>();
+  const b = createBuilder<B>();
+  const richer = createBuilder<A & B>();
+  const Ref = a.objectRef<{}>()('ContextQuery');
+  const query = a.object(Ref, { fields: f => ({ token: f.string({ resolve: (_, __, ctx) => ctx.token }) }) });
+  a.schema({ query, types: [] });
+  richer.schema({ query, types: [] });
+  // @ts-expect-error
+  b.schema({ query, types: [] });
+  // @ts-expect-error
+  b.object(query, { fields: f => ({ other: f.int({ resolve: (_, __, ctx) => ctx.other }) }) });
+});
+
+test('hoisted finished fields retain both source-model and context requirements', () => {
+  type A = { token: string };
+  type B = { other: number };
+  const a = createBuilder<A>();
+  const b = createBuilder<B>();
+  const richer = createBuilder<A & B>();
+  const Ref = a.objectRef<{ id: string }>()('FieldSource');
+  const make = (f: FieldBuilder<{ id: string }, A>) => f.string({ resolve: (parent, _, ctx) => parent.id + ctx.token });
+  let saved!: ReturnType<typeof make>;
+  a.object(Ref, { fields: f => ({ value: saved = make(f) }) });
+  richer.object(Ref, { fields: () => ({ value: saved }) });
+  // @ts-expect-error
+  b.object(Ref, { fields: () => ({ value: saved }) });
+  const Wrong = a.objectRef<{ count: number }>()('WrongFieldSource');
+  // @ts-expect-error
+  a.object(Wrong, { fields: () => ({ value: saved }) });
+});
+
+test('hoisted incremental fields retain their enabled or widened feature-profile witness', () => {
+  const enabled = createBuilder({ features: { incrementalDelivery: true } });
+  const ordinary = createBuilder();
+  const widened = createBuilder({ features: { incrementalDelivery: Math.random() > 0.5 } });
+  const Ref = ordinary.objectRef<{}>()('ProfileQuery');
+  const makeAsync = (f: FieldBuilder<{}, unknown, true>) => f.field({ type: [enabled.int], resolve: async function* () { yield 1; } });
+  let asyncField!: ReturnType<typeof makeAsync>;
+  enabled.object(Ref, { fields: f => ({ values: asyncField = makeAsync(f) }) });
+  // @ts-expect-error
+  ordinary.object(Ref, { fields: () => ({ values: asyncField }) });
+  const makeWide = (f: FieldBuilder<{}, unknown, boolean>) => f.string({ resolve: () => 'value' });
+  let wideField!: ReturnType<typeof makeWide>;
+  widened.object(Ref, { fields: f => ({ value: wideField = makeWide(f) }) });
+  // @ts-expect-error
+  ordinary.object(Ref, { fields: () => ({ value: wideField }) });
+});
+
+test('primitive root parents require explicit callbacks rather than structural property reads', () => {
+  const Primitive = t.objectRef<string>()('PrimitiveRoot');
+  // @ts-expect-error
+  t.object(Primitive, { fields: f => ({ length: f.int({ nonNull: true }) }) });
+  const query = t.object(Primitive, { fields: f => ({ length: f.int({ nonNull: true, resolve: parent => parent.length }) }) });
+  t.schema({ query, types: [], root: 'abc' });
+});
+
+test('default validation checks whole unions and preserves definite undefined omission', () => {
+  function invalid(raw: unknown, mixed: string | number, optional: number | undefined) {
+    // @ts-expect-error
+    t.arg({ type: t.int, default: raw });
+    // @ts-expect-error
+    t.arg({ type: t.int, default: mixed });
+    // @ts-expect-error
+    t.arg({ type: t.int, default: optional });
+  }
+  void invalid;
+  // @ts-expect-error
+  t.arg({ type: t.int, nonNull: true, defaultLiteral: { kind: Kind.Null } });
+  // @ts-expect-error
+  t.arg({ type: t.nonNull(t.int), defaultLiteral: { kind: Kind.Null } });
+  // @ts-expect-error
+  t.input(t.inputRef<{ value: number }>()('NonNullDefault'), { fields: a => ({ value: a.int({ nonNull: true, defaultLiteral: { kind: Kind.Null } }) }) });
+  t.arg({ type: t.int, defaultLiteral: { kind: Kind.Null } });
+  const absent: undefined = undefined;
+  t.object(Query, { fields: f => ({ value: f.int({ args: { n: t.arg({ type: t.int, default: absent }) }, resolve: (_, args) => {
+    expectTypeOf(args.n).toEqualTypeOf<number | null | undefined>();
+    return args.n;
+  } }) }) });
+});
+
+test('every implemented interface must agree with the concrete backing model', () => {
+  const First = t.interfaceRef<{ id: string }>()('FirstInterface');
+  const Second = t.interfaceRef<{ name: string }>()('SecondInterface');
+  const Missing = t.objectRef<{ id: string }>()('MissingSecond');
+  // @ts-expect-error
+  t.object(Missing, { interfaces: [First, Second], fields: f => ({ id: f.id() }) });
+  const Complete = t.objectRef<{ id: string; name: string }>()('BothInterfaces');
+  t.object(Complete, { interfaces: [First, Second], fields: f => ({ id: f.id(), name: f.string() }) });
+});
+
+test('recall preserves interface edges and abstract resolver name witnesses', () => {
+  type Model = { __typename: 'RecalledUser'; id: string; name: string };
+  const Node = t.interfaceRef<Model>()('RecalledNode');
+  const User = t.objectRef<Model>()('RecalledUser');
+  const node = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: () => 'RecalledUser' });
+  const first = t.object(User, { interfaces: [Node], fields: f => ({ id: f.id() }) });
+  const extended = t.object(first, { fields: f => ({ name: f.string() }) });
+  const query = t.object(Query, { fields: f => ({ node: f.field({ type: Node, resolve: () => ({ __typename: 'RecalledUser' as const, id: '1', name: 'Ada' }) }) }) });
+  t.schema({ query, types: [node, extended] });
+  const badNode = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: () => 'ImpossibleUser' });
+  const recalledNode = t.interface(badNode, { fields: f => ({ name: f.string() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [recalledNode, extended] });
+});
+
+test('an interface implementing another interface never becomes a concrete resolver target', () => {
+  type Model = { __typename: 'Concrete'; id: string };
+  const Node = t.interfaceRef<Model>()('AbstractNode');
+  const Other = t.interfaceRef<Model>()('OtherAbstractNode');
+  const Concrete = t.objectRef<Model>()('Concrete');
+  const node = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: () => 'OtherAbstractNode' });
+  const other = t.interface(Other, { interfaces: [Node], fields: f => ({ id: f.id() }) });
+  const concrete = t.object(Concrete, { interfaces: [Node, Other], fields: f => ({ id: f.id() }) });
+  const query = t.object(Query, { fields: f => ({ node: f.field({ type: Node, resolve: () => ({ __typename: 'Concrete' as const, id: '1' }) }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, other, concrete] });
+});
+
+test('explicit guards support bigint loader keys without primitive default-classifier assumptions', () => {
+  const rows = t.loader({ batch: (keys: readonly bigint[]) => keys.map(id => ({ id: String(id) })) });
+  const Ref = t.objectRef('BigintRow', rows);
+  const row = t.loadableObject(Ref, { isKey: (value): value is bigint => typeof value === 'bigint', fields: f => ({ id: f.id() }) });
+  const query = t.object(Query, { fields: f => ({ row: f.field({ type: Ref, resolve: () => 1n }) }) });
+  t.schema({ query, types: [row] });
+  // @ts-expect-error
+  t.loadableObject(Ref, { fields: f => ({ id: f.id() }) });
+});
+
+test('conditional field dispatch still validates every resolverless branch against its backing model', () => {
+  const flag = Math.random() > 0.5;
+  const Primitive = t.objectRef<string>()('ConditionalPrimitive');
+  // @ts-expect-error
+  t.object(Primitive, { fields: f => ({ length: flag ? f.int({ nonNull: true, resolve: parent => parent.length }) : f.int({ nonNull: true }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ missing: flag ? f.string({ resolve: () => 'value' }) : f.string() }) });
+  t.object(Query, { fields: f => ({ value: flag ? f.string({ resolve: () => 'first' }) : f.string({ resolve: () => 'second' }) }) });
+});
+
+test('conditional hoisted field unions preserve requirements from every source branch', () => {
+  type A = { token: string };
+  type B = { other: number };
+  const a = createBuilder<A>();
+  const b = createBuilder<B>();
+  const richer = createBuilder<A & B>();
+  const Ref = a.objectRef<{}>()('ConditionalContext');
+  const makeA = (f: FieldBuilder<{}, A>) => f.string({ resolve: (_, __, ctx) => ctx.token });
+  const makeB = (f: FieldBuilder<{}, B>) => f.string({ resolve: (_, __, ctx) => String(ctx.other) });
+  let fieldA!: ReturnType<typeof makeA>;
+  let fieldB!: ReturnType<typeof makeB>;
+  a.object(Ref, { fields: f => ({ value: fieldA = makeA(f) }) });
+  b.object(Ref, { fields: f => ({ value: fieldB = makeB(f) }) });
+  const flag = Math.random() > 0.5;
+  // @ts-expect-error
+  a.object(Ref, { fields: () => ({ value: flag ? fieldA : fieldB }) });
+  richer.object(Ref, { fields: () => ({ value: flag ? fieldA : fieldB }) });
+
+  const local = createBuilder();
+  const Id = local.objectRef<{ id: string }>()('ConditionalId');
+  const Count = local.objectRef<{ count: number }>()('ConditionalCount');
+  const Both = local.objectRef<{ id: string; count: number }>()('ConditionalBoth');
+  const fromId = (f: FieldBuilder<{ id: string }, unknown>) => f.string({ resolve: parent => parent.id });
+  const fromCount = (f: FieldBuilder<{ count: number }, unknown>) => f.string({ resolve: parent => String(parent.count) });
+  let id!: ReturnType<typeof fromId>;
+  let count!: ReturnType<typeof fromCount>;
+  local.object(Id, { fields: f => ({ value: id = fromId(f) }) });
+  local.object(Count, { fields: f => ({ value: count = fromCount(f) }) });
+  // @ts-expect-error
+  local.object(Id, { fields: () => ({ value: flag ? id : count }) });
+  local.object(Both, { fields: () => ({ value: flag ? id : count }) });
+
+  const enabled = createBuilder({ features: { incrementalDelivery: true } });
+  const Plain = local.objectRef<{}>()('ConditionalProfile');
+  const fromEnabled = (f: FieldBuilder<{}, unknown, true>) => f.field({ type: [enabled.int], resolve: async function* () { yield 1; } });
+  const fromOrdinary = (f: FieldBuilder<{}, unknown, false>) => f.field({ type: [local.int], resolve: () => [1] });
+  let asyncField!: ReturnType<typeof fromEnabled>;
+  let ordinaryField!: ReturnType<typeof fromOrdinary>;
+  enabled.object(Plain, { fields: f => ({ values: asyncField = fromEnabled(f) }) });
+  local.object(Plain, { fields: f => ({ values: ordinaryField = fromOrdinary(f) }) });
+  // @ts-expect-error
+  local.object(Plain, { fields: () => ({ values: flag ? ordinaryField : asyncField }) });
+});
+
+test('conditional field argument branches retain their named input dependencies', () => {
+  const Filter = t.inputRef<{ term?: string | null }>()('ConditionalFilter');
+  const filter = t.input(Filter, { fields: a => ({ term: a.string() }) });
+  const flag = Math.random() > 0.5;
+  const query = t.object(Query, { fields: f => ({ value: flag
+    ? f.int({ args: { filter: t.arg({ type: Filter }) }, resolve: () => 1 })
+    : f.int({ resolve: () => 2 }),
+  }) });
+  t.schema({ query, types: [filter] });
+  // @ts-expect-error
+  t.schema({ query, types: [] });
+});
