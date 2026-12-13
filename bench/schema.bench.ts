@@ -1,6 +1,6 @@
 import { buildClientSchema, buildSchema, getVariableValues, introspectionFromSchema, Kind, parse } from '@gqqql/graphql-js';
-import { possibleTypes, rootType, schemaFromSDL, schemaValidationRules, validateSchema } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { extendSchema, possibleTypes, rootType, schemaFromSDL, schemaValidationRules, validateSchema } from '@gqqql/schema';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { bench, describe, expect } from 'vitest';
 import { matrixOptions } from './execution-preflight.js';
 import { catalogSchema } from './validation-fixture.js';
@@ -33,6 +33,17 @@ describe('schema construction from prepared SDL', () => {
     measure('500 fields, ' + percentage + '% with arguments', 'type Query { ' + fields.join(' ') + ' }', 1, 500);
   }
   measure('135 linked types', typeGraph(135), 135, 1);
+});
+
+describe('schema extension from prepared SDL', () => {
+  const fields = Array.from({ length: 500 }, (_, i) => 'f' + i + '(n: Int): Int');
+  const schema = schemaFromSDL(parseSchema('type Query { ' + fields.join(' ') + ' }'));
+  const extension = parseSchemaExtension('extend type Query { added: Int }');
+  const result = extendSchema(schema, extension);
+  expect(validateSchema(result)).toEqual([]);
+  expect(rootType(result, 'query')?.fieldMap.size).toBe(501);
+  expect(rootType(schema, 'query')?.fieldMap.has('added')).toBe(false);
+  bench('add one field to 500 fields', () => { extendSchema(schema, extension); }, matrixOptions);
 });
 
 describe('shim introspection from a prepared schema', () => {

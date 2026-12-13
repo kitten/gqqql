@@ -21,6 +21,7 @@
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",
+    "@gqqql/values": "workspace:*",
     "dataloader": "2.2.3",
     "graphql": "17.1.0",
     "graphql-http": "1.23.1",

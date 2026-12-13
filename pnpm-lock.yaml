@@ -235,6 +235,9 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../packages/validation
+      '@gqqql/values':
+        specifier: workspace:*
+        version: link:../packages/values
       dataloader:
         specifier: 2.2.3
         version: 2.2.3

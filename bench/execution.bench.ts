@@ -1,3 +1,4 @@
+import * as shim from '@gqqql/graphql-js';
 import { createGraphQL } from '@gqqql/runtime';
 import { serialize } from '@gqqql/runtime/response';
 import { bench, describe, expect } from 'vitest';
@@ -36,6 +37,19 @@ for (const workload of executionWorkloads) {
     for (const { name, run } of cases) bench(name, run, matrixOptions);
   });
 }
+
+describe('wide root field collection', () => {
+  const schema = shim.buildSchema('type Query { value: Int! }');
+  const fields = Array.from({ length: 192 }, (_, i) => 'r' + i + ': value');
+  const expected = { data: Object.fromEntries(fields.map((_, i) => ['r' + i, 7])) };
+  for (const duplicate of [false, true]) {
+    const document = shim.parse('{' + fields.join(' ') + (duplicate ? ' r0: value' : '') + '}');
+    const request = { schema, document, rootValue: { value: 7 } };
+    expect(shim.validate(schema, document)).toEqual([]);
+    expect(shim.executeSync(request)).toEqual(expected);
+    bench(duplicate ? '192 aliases plus a repeated key' : '192 aliases', () => { shim.executeSync(request); }, matrixOptions);
+  }
+});
 
 const ordinary = createGraphQL();
 for (const size of [8, 512]) {
