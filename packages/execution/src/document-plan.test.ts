@@ -481,7 +481,7 @@ test('keeps response slots in selection order across synchronous and suspended c
   expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ operation: document.definitions[0] });
 });
 
-test('preserves breadth wave and insertion order across shallow arrays, map promotion, and deep overflow', async () => {
+test('preserves breadth wave and insertion order for competing groups and deeply nested fields', async () => {
   const fields = Array.from({ length: 10 }, (_, i) => `g${i}: Node`).join(' ');
   const localSchema = buildTestSchema(`
     type Query { ${fields} deep: Deep }
@@ -525,6 +525,26 @@ test('preserves breadth wave and insertion order across shallow arrays, map prom
       plainResolvers: { 'Deep.id': p => (p as { id: number }).id },
     });
     expect(res).toEqual({ data: { g0: { id: 0 }, deep: expectedDeep } });
+  }
+});
+
+test.each([1, 2, 8, 9])('drains shallow work before already queued deeper groups at width %i', async width => {
+  const names = Array.from({ length: width }, (_, i) => 'g' + i);
+  const schema = buildTestSchema('type Query { deep: [[Node]] ' + names.map(name => name + ': Node').join(' ') +
+    ' } type Node { id: Int }');
+  const document = parse('{ deep { id } ' + names.map(name => name + ' { id }').join(' ') + ' }');
+  const root = { deep: [[{ id: -1 }]], ...Object.fromEntries(names.map((name, id) => [name, { id }])) };
+  for (let run = 0; run < 3; run++) {
+    const order: number[] = [];
+    const result = await execute({ schema, document, root, plainResolvers: {
+      'Node.id': parent => {
+        const { id } = parent as { id: number };
+        order.push(id);
+        return id;
+      },
+    } });
+    expect(result).toEqual({ data: root });
+    expect(order).toEqual([...names.map((_, i) => i), -1]);
   }
 });
 

@@ -82,14 +82,11 @@ within the same delivery. The initial stage collects directly. Request
 variables stay with the delivery, and each stage still creates its own
 positions, schedules its own work, and announces its own IDs. Reuse is limited to the selection plan.
 
-A partition with no deferred groups returns the immediate result. With one
-deferred group, its keys can be compared against the immediate groups
-directly. Allocate a combined key set when there are multiple deferred
-groups. For overlaps in operations with zero variable definitions and
-without fragment bindings, reuse the inlined selection by scope and
-concrete type. Keep variables, data, paths and positions on the individual
-request. Variable-dependent selections keep the per-delivery cache and
-collection boundary. Tie-breaker: performance.
+A partition with no deferred groups returns the immediate result. Otherwise,
+collect the response keys of the immediate fields in a set. Check each deferred
+group against the accumulated keys in selection order and skip empty groups.
+On the first overlap, collect the full selection inline at that position.
+Later stages reuse that partition within the delivery.
 
 An error contained within a patch travels with that patch. A failure that
 crosses a published boundary travels on `completed`, closes abandoned
