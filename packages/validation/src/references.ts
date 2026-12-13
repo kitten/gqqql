@@ -4,6 +4,8 @@ import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap
 import { Next, type Visitor } from '@gqqql/visitor';
 import { configured, nullable, on, onDocumentEnd, type InputPosition, type RuleContext } from './context';
 
+type AdmittedSpreads = ReadonlyMap<ExecutableDefinition, { readonly spreads: string[] }>;
+
 interface References {
   readonly spreads: string[];
   readonly usages: Usage[];
@@ -23,7 +25,7 @@ function references(context: RuleContext) {
   function add(definition: ExecutableDefinition): References {
     let found = facts.get(definition);
     if (!found) {
-      found = { spreads: [], usages: [] };
+      found = { spreads: graph.admitted?.get(definition)?.spreads ?? [], usages: [] };
       facts.set(definition, found);
     }
     return found;
@@ -88,7 +90,7 @@ function references(context: RuleContext) {
     }
     : operation => graph.operationOnly ? facts.get(operation)?.usages ?? EMPTY
       : graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
-  const graph = { add, addSpreads, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false, operationOnly: false };
+  const graph = { add, addSpreads, usages: relevantUsages, facts, admitted: undefined as AdmittedSpreads | undefined, hasUsages: false, shareFragmentClosures: false, operationOnly: false };
   return graph;
 }
 
@@ -102,17 +104,21 @@ function analysis(context: RuleContext) {
 }
 
 export function recordReferences(
-  context: RuleContext, shareFragmentClosures: boolean, operationOnly = false,
+  context: RuleContext, shareFragmentClosures: boolean, operationOnly = false, admitted?: AdmittedSpreads,
 ): Required<Pick<Visitor, 'enter'>> | undefined {
   const graph = analyses.get(context);
   if (!graph) return undefined;
+  graph.admitted = admitted;
   graph.shareFragmentClosures = shareFragmentClosures;
   graph.operationOnly = operationOnly;
   return {
     enter(node) {
       const definition = context.definition;
       if (!definition) return Next;
-      if (node.kind === Kind.FragmentSpread) graph.add(definition).spreads.push(node.name);
+      if (node.kind === Kind.FragmentSpread) {
+        const facts = graph.add(definition);
+        if (!graph.admitted) facts.spreads.push(node.name);
+      }
       if (node.kind === Kind.Variable) {
         const name = node.name;
         const position = context.frame.input;

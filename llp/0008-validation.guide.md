@@ -40,6 +40,9 @@ During standard validation with a runner admission policy, allocate a
 fragment index on the first named fragment. For a fragment-free document,
 built-in rules read a lazily initialized private index that stays empty.
 Use a fresh index for standalone validation and configured rules.
+When admission owns fragment summaries, reference checks share their ordered
+spread arrays within that validation call. Preserve repeated and unknown targets;
+admission counts each spread while reference rules retain their diagnostic order.
 Record spreads and variable positions together. Include lexical binding
 information for variables when fragment arguments are in use.
 In built-in validation under standard grammar, read each operation’s

@@ -178,13 +178,13 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   try {
     if (customRules) {
       const visitors = matchesSpecified(customRules) ? [configuredSpecified(context)] : customRules.map(rule => rule(context));
-      const references = recordReferences(context, false);
+      const references = recordReferences(context, false, false, admission?.summaries);
       if (references) visitors.unshift(references);
       visit(document, compose(enter, ...visitors, leave));
     } else {
       const checks = defaults.rules.map(rule => rule.prepare(context));
       let needsMerge = context.fragments.size !== 0;
-      const references = recordReferences(context, !fragmentArguments && operations > 1, !needsMerge);
+      const references = recordReferences(context, !fragmentArguments && operations > 1, !needsMerge, admission?.summaries);
       visitAll(document, {
         enter(node) {
           enter.enter(node, defaultVisitInfo);

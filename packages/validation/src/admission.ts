@@ -188,7 +188,7 @@ function limitSum(left: number, right: number, ceiling: number): number {
 }
 
 export class Admission {
-  private readonly summaries: Map<ExecutableDefinition, Summary> | undefined;
+  readonly summaries: Map<ExecutableDefinition, Summary> | undefined;
   private readonly facts: Map<Field, FieldAdmission> | undefined;
   private summary: Summary | undefined;
   private rootKeys: Set<string> | undefined;
@@ -276,7 +276,7 @@ export class Admission {
       return;
     }
     if (!this.fragments.has(selection.name)) this.missingTarget = true;
-    else this.summary!.spreads.push(selection.name);
+    this.summary?.spreads.push(selection.name);
   }
 
   field(node: Field, frame: AdmissionFrame, compiled: FieldAdmission | undefined): void {
