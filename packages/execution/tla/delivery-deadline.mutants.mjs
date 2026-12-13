@@ -1,4 +1,8 @@
 export default [
+  { name: 'capture a pending child before cutting off a throwing iterator read', property: 'listExpiryCutsOffQueuedDescendants',
+    find: 'listAlive = false;', replace: "if (readFailure === 'throw' && admitted > 0 && childPending !== 'none' && childTimeouts === 0) childTimeouts += 1;\n    listAlive = false;" },
+  { name: 'capture a pending child before cutting off a rejected iterator pull', property: 'listExpiryCutsOffQueuedDescendants',
+    find: 'listAlive = false;', replace: "if (readFailure === 'reject' && admitted > 0 && childPending !== 'none' && childTimeouts === 0) childTimeouts += 1;\n    listAlive = false;" },
   { name: 'capture an admitted lazy child before invalidating its expired list', property: 'listExpiryCutsOffQueuedDescendants',
     find: 'listAlive = false;', replace: "if (admitted > 0 && childPending === 'lazy' && childTimeouts === 0) childTimeouts += 1;\n    listAlive = false;" },
   { name: 'capture an admitted pending promise before invalidating its expired list', property: 'listExpiryCutsOffQueuedDescendants',

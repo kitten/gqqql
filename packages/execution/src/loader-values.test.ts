@@ -102,3 +102,32 @@ it('retains a loadable position marker through nested lazy and promise completio
   expect(innerBatch).toHaveBeenCalledTimes(1);
   expect(row).toEqual({ id: 'same', child: 'same' });
 });
+
+for (const kind of ['interface', 'union'] as const) {
+  for (const resolution of ['implicit', 'sync', 'async'] as const) {
+    it.each(['primitive', 'composite'] as const)(`rejects bare %s keys at ${kind} results with ${resolution} resolution`, async keyKind => {
+      const schema = buildTestSchema(`type Query { concrete: Node abstract: Named explicit: Named full: Named }
+        ${kind === 'interface' ? 'interface Named { value: Int } type Node implements Named { value: Int }'
+          : 'union Named = Node type Node { value: Int }'}`);
+      const row = { __typename: 'Node', kind: 'row', value: 7 };
+      const key = keyKind === 'primitive' ? 'one' : { __typename: 'Node', kind: 'key', id: 'one' };
+      const batch = vi.fn((keys: readonly unknown[]) => keys.map(() => row));
+      const loader = createLoader({ batch });
+      const child = vi.fn((parent: unknown) => (parent as typeof row).value);
+      const result = await execute({ schema,
+        document: parse('{ concrete { value } abstract { ... on Node { value } } explicit { ... on Node { value } } full { ... on Node { value } } }'),
+        root: { concrete: key, abstract: key, explicit: loader.load(key), full: row },
+        plainResolvers: { 'Node.value': child },
+        ...(resolution === 'implicit' ? {} : { abstractResolvers: { Named: () => resolution === 'sync' ? 'Node' : Promise.resolve('Node') } }),
+        objectLoaders: { Node: { loader, isKey: value => typeof value === 'string' ||
+          value !== null && typeof value === 'object' && 'kind' in value && value.kind === 'key' } },
+      });
+      expect(result).toMatchObject({ data: { concrete: { value: 7 }, abstract: null, explicit: { value: 7 }, full: { value: 7 } },
+        errors: [{ path: ['abstract'] }] });
+      expect(result.errors).toHaveLength(1);
+      expect(child).toHaveBeenCalledTimes(3);
+      expect(batch).toHaveBeenCalledTimes(1);
+      expect(batch.mock.calls[0][0]).toEqual([key]);
+    });
+  }
+}

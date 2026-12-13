@@ -1320,12 +1320,15 @@ export class Engine<Context> {
         throw new TypeError('A field cannot return an input object type.');
       }
     } catch (cause) {
-      if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) return;
+      if (this.options[operationDeadline] !== undefined &&
+          (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))) return;
       this.fail(position, field, cause);
     }
   }
 
   protected resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+    if (typeof value !== 'object' && typeof value !== 'function')
+      throw new TypeError('Abstract type ' + abstractName + ' must resolve from an object.');
     write(position, null);
     const resolve = lookup(this.options.abstractResolvers, abstractName);
     if (!resolve) {
@@ -1354,6 +1357,11 @@ export class Engine<Context> {
     const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
     if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(abstractName)?.includes(object)) {
       this.fail(position, field, 'Abstract type ' + abstractName + ' must resolve to one of its possible object types.');
+      return;
+    }
+    const loadable = this.options.objectLoaders && lookup(this.options.objectLoaders, object.name);
+    if (loadable?.isKey(value)) {
+      this.fail(position, field, 'Abstract type ' + abstractName + ' cannot return a bare loader key.');
       return;
     }
     this.completeObject(position, value, object, field.children);
@@ -1497,16 +1505,20 @@ export class Engine<Context> {
       const child = createPosition(position, index, required, result);
       this.complete(type, child, item.value, field, args, false);
     };
+    const fail = (cause: unknown) => {
+      const expired = this.options[operationDeadline] !== undefined && this.listExpired(position);
+      delivery.release(cursor);
+      if (!expired) this.fail(position, field, cause);
+    };
     const read = (): PromiseOrValue<void> => {
       while (isAlive(position) && result.length < limit && !cursor.done) {
         const item = cursor.read();
-        if (pending(item)) return Promise.resolve(item).then(value => { add(value); return read(); });
+        if (pending(item)) return Promise.resolve(item).then(value => { add(value); return read(); }).catch(cause => {
+          if (this.options[operationDeadline] === undefined || !this.listExpired(position)) throw cause;
+          delivery.release(cursor);
+        });
         add(item);
       }
-    };
-    const fail = (cause: unknown) => {
-      delivery.release(cursor);
-      this.fail(position, field, cause);
     };
     try {
       this.settle(read(), [position], () => {
@@ -1731,8 +1743,12 @@ export class Engine<Context> {
       }
       this.scannedPending = active.size > 0;
     }
-    for (const signal of this.signals) {
-      if (!signal.positions.some(isAlive)) {
+    this.cancelDeadSignals();
+  }
+
+  private cancelDeadSignals(signals: Iterable<SignalScope> = this.signals): void {
+    for (const signal of signals) {
+      if (this.signals.has(signal) && !signal.positions.some(isAlive)) {
         this.signals.delete(signal);
         signal.controller.abort();
       }
@@ -1741,6 +1757,7 @@ export class Engine<Context> {
 
   private settleLoader<T>(
     value: PromiseOrValue<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+    signals: readonly SignalScope[],
   ): Pending | undefined {
     if (!pending(value)) {
       if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
@@ -1756,6 +1773,7 @@ export class Engine<Context> {
       if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
       if (this.active?.delete(ticket) && this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
       callback();
+      this.cancelDeadSignals(signals);
       if (!this.finished) this.requestDrain();
     };
     Promise.resolve(value).then(
@@ -1911,14 +1929,14 @@ export class Engine<Context> {
             for (const [key, { slot }] of misses) {
               try {
                 slot.ticket = this.settleLoader(result[index++], slot.positions,
-                  value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)));
+                  value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)), owned);
               } catch (cause) {
                 finish(key, slot, fieldFailure(cause));
               }
             }
             distributing = undefined;
             for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
-          }, fail);
+          }, fail, owned);
           if (ticket) for (const { slot } of misses.values()) slot.ticket = ticket;
         } catch (cause) {
           fail(cause);

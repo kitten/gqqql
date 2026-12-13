@@ -63,21 +63,23 @@ Engine scenario and serial-root transition starts an empty cache. The mutation
 boundary waits for descendants; the other boundary scenarios check sequential
 Engine isolation, while overlapping events remain covered by SubscriptionOverlap.
 
-The fourteen properties check unique canonical backend keys, result-to-position
+The fifteen properties check unique canonical backend keys, result-to-position
 ordering, raw-cache and per-position projection isolation, loadable materialization
 before object expansion, exactly-once per-key and whole-batch failure delivery
-to every live subscriber, success-only caching, no writes to cancelled or expired positions, shared-batch signal liveness,
+to every live subscriber, success-only caching, no writes to cancelled or expired positions, shared-batch signal liveness
+and abortion when the last live row settles leaving abandoned rows pending,
 cross-wave hits and success retention, epoch freshness, settled serial roots and
 flushes at a ready breadth frontier. Successful completion is one transition;
 there is no invented promise hop. Missing backend rows, scalar coercion,
 projection exceptions, module-format tags, multi-loader separation and real
 scheduler timing remain runtime/type-test obligations under LLP 0019.
 
-The nineteen mutation needles independently remove dedupe, mismatch result indexes,
+The twenty mutation needles independently remove dedupe, mismatch result indexes,
 store a projected value, expand a raw loadable key, cache a failure or expired
 result, drop a failed-key/batch subscriber, write a dead/expired position, abort a live duplicate, refetch or fail to retain a successful key,
 leak cache entries into a mutation/defer/stream/event epoch, advance a serial root
-early and flush before its wave is ready. Each needle fails only its named property.
+early, flush before its wave is ready and retain a dead row's signal after its
+last live sibling settles. Each needle fails only its named property.
 `oracle.checks.mjs` supplies the eight local scenarios to the existing automatic
 model discovery in `verification/specs.mjs`; no model-name list is duplicated there.
 
@@ -105,7 +107,10 @@ abstracts interface/union arrays and object iterables that share the generic
 admission loop; it does not multiply those equivalent source shapes into
 separate scenarios. Retrieving the second entry can advance the clock to the
 deadline before child admission; an ordinary clock tick can also win between
-retrieval and admission. An admitted first object can leave a descendant queued
+retrieval and admission. The second read can succeed, throw or reject. A failing read before expiry
+remains an ordinary iterator error; after expiry it uses the same list cutoff
+before global pending-ticket deadline capture.
+An admitted first object can leave a descendant queued
 and a lazy or promise-valued child pending. A child timeout can already have
 been recorded before list admission notices expiry. An independent pending
 sibling remains outside the list even when its required boundary bubbles to
@@ -124,7 +129,8 @@ item nullability control bubbling, leave queued descendants live, erase an
 already captured sibling timeout, capture admitted lazy/promise children before
 the cutoff, skip invalidation only on the generic path, drop a previously
 recorded child timeout and discard unrelated pending work on required-root
-bubbling.
+bubbling. Two further needles capture a pending descendant before invalidation
+only on a synchronous read throw or asynchronous pull rejection.
 Existing delivery, cancellation, completed-field and source/event deadline
 properties and their isolated needles remain enabled. Runtime tests own actual
 array getters, iterator methods, abstract resolution, error paths and the full
@@ -132,7 +138,7 @@ nullability matrix; this model checks symbolic admission and capture ordering
 across those same nullable choices.
 
 Run `pnpm --filter ./verification run models DeliveryDeadline` for the thirteen
-properties and nineteen isolated needles, or use the full model gate.
+properties and twenty-one isolated needles, or use the full model gate.
 
 ## Subscription overlap and unsubscribe
 

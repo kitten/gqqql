@@ -1,4 +1,8 @@
 export default [
+  { name: 'keep a dead row signal live after its last live sibling settles', file: 'LoaderScope.tla',
+    property: 'AbandonedBatchAborts', scenario: 'cancel',
+    find: "batchAborted' = (batchAborted \\/\n             ((pending \\ {k}) # {} /\\\n              (\\A waiting \\in pending \\ {k} : \\A p \\in destinations[waiting] : ~alive[p])))",
+    replace: "batchAborted' = batchAborted" },
   { name: 'send every duplicate destination key to the backend', file: 'LoaderScope.tla',
     property: 'Dedupe', scenario: 'success', find: 'keys |-> MissingKeys, hits |-> Hits',
     replace: 'keys |-> SelectSeq(RequestedKeys, LAMBDA k : k \\notin Hits), hits |-> Hits' },

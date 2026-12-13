@@ -7,6 +7,7 @@
 type Delivery = 'incremental' | 'subscription';
 type State = 'new' | 'active' | 'closed';
 type ChildPending = 'none' | 'lazy' | 'promise';
+type ReadFailure = 'none' | 'throw' | 'reject';
 
 let mode: Delivery = 'incremental';
 let state: State = 'new';
@@ -34,6 +35,7 @@ let genericList = false;
 let childPending: ChildPending = 'none';
 let childTimeoutsAtExpiry = 0;
 let listRead = false;
+let readFailure: ReadFailure = 'none';
 let listStopped = false;
 let admitted = 0;
 let admittedAtExpiry = 0;
@@ -82,9 +84,10 @@ export const beginList = (requiredList: boolean, requiredItem: boolean, loadable
   pendingStarted = pendingSibling;
 };
 
-export const readListEntry = (crossesDeadline: boolean) => {
+export const readListEntry = (crossesDeadline: boolean, failure: ReadFailure) => {
   if (state !== 'active' || !listStarted || listRead || listStopped || admitted === 2) return;
   listRead = true;
+  readFailure = failure;
   const expiresAt = startedAt + 2;
   if (admitted === 1 && crossesDeadline && expiresAt <= 3 && ticks < expiresAt) ticks = expiresAt;
 };
@@ -109,6 +112,12 @@ export const admitListEntry = (pending: ChildPending) => {
     return;
   }
   listRead = false;
+  if (readFailure !== 'none') {
+    listNulled = true;
+    rootNulled = listRequired;
+    listStopped = true;
+    return;
+  }
   if (admitted === 0) childPending = pending;
   admitted += 1;
   if (late) {

@@ -58,6 +58,19 @@ test('keeps legacy function loaders, canonical keys and ordering types', () => {
   expectTypeOf(objectLoader.isKey).returns.toEqualTypeOf<boolean>();
 });
 
+test('preserves explicit one- and two-generic legacy lazy calls', () => {
+  const untyped: Loader<string> = keys => keys;
+  const contextual: Loader<string, Context> = (keys, context) => keys.map(key => context.prefix + key);
+  expectTypeOf(lazy<string>(untyped, 'one')).toEqualTypeOf<LazyValue<string>>();
+  expectTypeOf(lazy<string, Context>(contextual, 'one')).toEqualTypeOf<LazyValue<string, Context>>();
+  expectTypeOf(lazy<string>(untyped, 'one', value => value)).toEqualTypeOf<LazyValue<string>>();
+  expectTypeOf(lazy<string, Context>(contextual, 'one', value => value)).toEqualTypeOf<LazyValue<string, Context>>();
+  // @ts-expect-error
+  lazy<string>(untyped, 1);
+  // @ts-expect-error
+  lazy<string, Context>(contextual, 1);
+});
+
 test('narrows trailing parent/result generics without changing existing generic order', () => {
   const plain: PlainFieldResolver<Context, Args, Row, string> = (parent, args, context) => {
     expectTypeOf(args).toEqualTypeOf<Arguments<Args>>();

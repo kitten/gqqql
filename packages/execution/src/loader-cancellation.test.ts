@@ -201,6 +201,37 @@ it('removes completed destinations from the shared signal while other per-key ro
   rowA.resolve(1);
 });
 
+it('aborts a batch when its last live row settles after another row became dead', async () => {
+  const rowA = deferred<number>();
+  const rowB = deferred<number>();
+  const failure = deferred<number>();
+  const child = deferred<object>();
+  let signal!: AbortSignal;
+  const loader = createLoader({ batch: (keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
+    signal = shared;
+    return keys.map(key => key === 'a' ? rowA.promise : rowB.promise);
+  } });
+  const result = execute({ schema, document: parse('{ left { value required } right { value child { __typename } } }'),
+    root: { left: { id: 'a' }, right: { id: 'b', child: child.promise } },
+    plainResolvers: {
+      'Node.value': parent => loader.load((parent as { id: string }).id),
+      'Node.required': () => failure.promise,
+    },
+  });
+  failure.reject(new Error('left failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(signal.aborted).toBe(false);
+  rowB.resolve(7);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(signal.aborted).toBe(true);
+  child.resolve({});
+  expect(await result).toMatchObject({ data: { left: null, right: { value: 7, child: { __typename: 'Node' } } },
+    errors: [{ path: ['left', 'required'] }] });
+  rowA.reject(new Error('late abandoned row'));
+});
+
 it('observes abandoned rows without keeping their operation active', async () => {
   const outer = deferred<readonly Promise<number>[]>();
   const row = deferred<number>();

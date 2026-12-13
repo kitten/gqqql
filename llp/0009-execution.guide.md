@@ -257,6 +257,9 @@ when their context is shared. Store no response positions, field errors, paths o
 signals in settled entries. Pending entries own live subscribers; one dead
 subscriber cannot cancel another. Do not let completed consumers keep batch
 signals live, write to dead positions or reuse an already aborted pending entry.
+Recheck outstanding liveness when a destination settles after cancellation; abort
+the shared signal if only abandoned rows remain, without scanning ordinary
+synchronous batches after every row.
 Keep loader state out of shared recipes and contexts. Check each destination's
 deadline around key normalization and selection, and immediately before backend
 dispatch. If preparation expires, evict fresh misses without starting a batch;
@@ -274,6 +277,9 @@ cutoff to concrete/abstract arrays, generic iterables and incremental lists,
 with and without objectLoaders and independent of list/item nullability. Observe
 promises already read at the cutoff and previously admitted pending work while
 suppressing late publication. Leave untimed list loops on their existing path.
+Apply the same list cutoff when an iterator read throws or an asynchronous pull
+rejects after expiry, before ticket settlement can capture descendant deadlines.
+Before expiry, preserve the iterator's ordinary failure.
 
 objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
 completion classify a key and resume expansion after its loader finishes; use a

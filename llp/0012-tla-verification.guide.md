@@ -83,7 +83,9 @@ The DeliveryDeadline filter also checks the fast/generic list-admission expiry o
 separate ordinary/loadable, generic-path and list/item-nullability choices,
 immediate queued and admitted lazy/promise descendant cutoff before pending
 capture, preservation of previously recorded child timeouts and unrelated pending
-errors even when a required list bubbles to the root. Its generated
+errors even when a required list bubbles to the root. Iterator reads select
+success, synchronous throw or asynchronous rejection before that cutoff; isolated
+needles capture pending descendants in each failing-read path. Its generated
 artifacts and isolated mutation needles participate in the same full gate.
 
 LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The

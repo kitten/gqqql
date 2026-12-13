@@ -99,6 +99,9 @@ Settle(k, success) ==
          output == Delivery(k, rawValue, success)
          keep == memoize /\ success /\ ~expired /\ ~batchAborted
      IN /\ pending' = pending \ {k}
+        /\ batchAborted' = (batchAborted \/
+             ((pending \ {k}) # {} /\
+              (\A waiting \in pending \ {k} : \A p \in destinations[waiting] : ~alive[p])))
         /\ writes' = writes \o output
         /\ failures' = IF success THEN failures ELSE
           Append(failures, FailureRecord(Recipients(Delivery(k, rawValue, success)), output))
@@ -109,7 +112,7 @@ Settle(k, success) ==
         /\ stores' = IF keep THEN Append(stores,
              [key |-> k, epoch |-> epoch, success |-> success, expired |-> expired, aborted |-> batchAborted]) ELSE stores
   /\ UNCHANGED <<epoch, wave, phase, ready, memoize, queued, alive, destinations,
-    batchAborted, expired, batches, reads, boundaries>>
+    expired, batches, reads, boundaries>>
 
 FailBatch ==
   /\ Scenario = "failure"
@@ -187,6 +190,7 @@ NoFailureCaching ==
 NoDeadWrites == \A i \in 1..Len(writes) : writes[i].aliveAtWrite
 DeadlineSafe == \A i \in 1..Len(writes) : ~writes[i].expiredAtWrite
 SharedSignal == ~batchAborted \/ expired \/ NoLivePending
+AbandonedBatchAborts == pending = {} \/ ~NoLivePending \/ batchAborted
 CacheReuse == \A b \in 1..Len(batches) : \A i \in 1..Len(batches[b].keys) :
   batches[b].keys[i] \notin batches[b].hits
 SuccessMemoization == ~memoize \/ \A i \in 1..Len(stores) :

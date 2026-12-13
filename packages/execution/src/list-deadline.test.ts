@@ -158,3 +158,54 @@ it.each(wrappers)('cuts off incremental async-list admission before capturing de
     outside.resolve(1);
   } finally { clock.mockRestore(); }
 });
+
+for (const mode of ['sync', 'async'] as const) {
+  for (const entryMode of ['pending', 'lazy'] as const) {
+    it.each(wrappers)(`cuts off ${mode} iterator failures before capturing ${entryMode} descendants for %s`, async wrapper => {
+      const base = buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Node')} } type Node { value: Int }`);
+      const schema = mode === 'async' ? withIncrementalDirectives(base) : base;
+      const first = deferred<typeof row>();
+      const outside = deferred<number>();
+      const batch = vi.fn((keys: readonly unknown[]) => keys.map(() => row));
+      const loader = createLoader({ batch });
+      const entry = entryMode === 'pending' ? first.promise : loader.load('first');
+      const failure = new Error('iterator failed after deadline');
+      let now = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+      const next = () => {
+        if (now === 0) { now = 1; return { done: false, value: entry }; }
+        now = 101;
+        throw failure;
+      };
+      const nodes = mode === 'sync'
+        ? { [Symbol.iterator]: () => ({ next }) }
+        : { [Symbol.asyncIterator]: () => ({ next: async () => next() }) };
+      try {
+        const result = await execute({ schema, document: parse('{ outside nodes { value } }'),
+          root: { outside: outside.promise, nodes }, ...{ [operationDeadline]: 100 },
+        });
+        expect(result).toMatchObject({ data: wrapper.endsWith('!') ? null : { outside: null, nodes: null }, errors: [
+          { path: ['outside'], extensions: { code: 'OPERATION_TIMEOUT' } },
+          { path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        ] });
+        expect(result.errors).toHaveLength(2);
+        if (entryMode === 'pending') first.reject(new Error('late descendant'));
+        else first.resolve(row);
+        outside.resolve(1);
+        if (mode === 'sync') expect(batch).not.toHaveBeenCalled();
+      } finally { clock.mockRestore(); }
+    });
+  }
+
+  it(`preserves untimed ${mode} iterator errors`, async () => {
+    const base = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
+    const schema = mode === 'async' ? withIncrementalDirectives(base) : base;
+    const failure = new Error('ordinary iterator failure');
+    const next = () => { throw failure; };
+    const nodes = mode === 'sync'
+      ? { [Symbol.iterator]: () => ({ next }) }
+      : { [Symbol.asyncIterator]: () => ({ next: async () => next() }) };
+    expect(await execute({ schema, document: parse('{ nodes { value } }'), root: { nodes } }))
+      .toEqual({ data: { nodes: null }, errors: [{ message: failure.message, path: ['nodes'], extensions: { coordinate: 'Query.nodes' } }] });
+  });
+}

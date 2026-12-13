@@ -48,9 +48,9 @@ export interface LazyValue<Key, Context = unknown, Result = unknown> {
   readonly [lazySelect]?: (value: unknown) => unknown;
 }
 
-export function lazy<Key, Context, Result>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>): LazyValue<Key, Context, Awaited<Result>>;
-export function lazy<Key, Context, Result, Selected>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
-export function lazy<Key, Context, Result>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select?: (value: Awaited<Result>) => unknown): LazyValue<Key, Context> {
+export function lazy<Key, Context = unknown, Result = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>): LazyValue<Key, Context, Awaited<Result>>;
+export function lazy<Key, Context = unknown, Result = unknown, Selected = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
+export function lazy<Key, Context = unknown, Result = unknown>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select?: (value: Awaited<Result>) => unknown): LazyValue<Key, Context> {
   return { [lazyTag]: true, loader, key, [lazySelect]: select as ((value: unknown) => unknown) | undefined };
 }
 
