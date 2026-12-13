@@ -150,7 +150,9 @@ Bind installed hooks by concrete coordinate at execution entry. The default
 property route handles fields without an application hook. Editable
 documents are converted for each execution. Build document routing and resolver
 bindings for that execution or delivery. Schema-coordinate metadata and AST
-provenance retain their identity across calls.
+provenance retain their identity across calls. When a document needs general
+routing, bind matching fields in document encounter order within each type.
+A membership probe examines only native schema metadata.
 The language bridge keeps weak native-to-shim and shim-to-native associations,
 including fragment-argument views and variable lists, for public identity.
 The fragment-signature and variable-usage indexes belong to one validation

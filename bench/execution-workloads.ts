@@ -192,12 +192,33 @@ const introspection: ExecutionWorkload = {
   },
 };
 
+function typeFanout(count: number, density: 'sparse' | 'dense'): ExecutionWorkload {
+  const fields = Array.from({ length: 32 }, (_, i) => 'f' + i);
+  const definitions = (names: readonly string[]) => names.map(name => name + ': Int').join(' ');
+  const records = Array.from({ length: count }, (_, i) => {
+    const names = density === 'dense'
+      ? Array.from({ length: 18 }, (_, j) => fields[(i + j) % fields.length])
+      : [i % 4 === 0 ? fields[(i / 4) % fields.length] : 'otherA', 'otherB'];
+    return 'type Record' + i + ' { ' + definitions(names) + ' }';
+  });
+  const item = Object.fromEntries(fields.map((name, i) => [name, i]));
+  return {
+    name: 'type fan-out ' + count + ' ' + density,
+    sdl: ['type Query { item: Item! }', 'type Item { ' + definitions(fields) + ' }', ...records].join('\n'),
+    query: '{ item { ...Fields } } fragment Fields on Item { ' + fields.join(' ') + ' }',
+    root: { item }, resolvers: { 'Query.item': property('item') }, expected: { item: { ...item } },
+  };
+}
+
 export const executionWorkloads = [
   ...[1, 10, 100, 1_000, 10_000].map(flat),
   ...[1, 6, 18].flatMap(depth => [10, 100].map(breadth => tree(depth, breadth))),
   lazyList,
   ...Array.from({ length: 18 }, (_, i) => tree(i + 1)),
   introspection,
+  typeFanout(20, 'sparse'),
+  typeFanout(500, 'sparse'),
+  typeFanout(500, 'dense'),
   blog('few resolvers', sparse),
   blog('many resolvers', dense),
   blog('nested arrays', dense, true),

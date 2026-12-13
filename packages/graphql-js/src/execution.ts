@@ -297,6 +297,17 @@ function operationRouting(
     }
   }
 
+  const root = single ? rootType(native, operation.operation) : undefined;
+  if (single && root) {
+    const result = concreteRouting(schema, native, routes, staged, root, operation.selectionSet);
+    if (result) return result;
+  }
+  return { fields: generalFields(schema, native, document, routes) };
+}
+
+function concreteRouting(
+  schema: GraphQLSchema, native: Schema, routes: SchemaRouting, staged: boolean, root: NativeObject, set: SelectionSet,
+): OperationRouting | undefined {
   const byCoordinate = new Map<string, FieldRouting>();
   function add(parent: NativeObject, name: string) {
     const coordinate = parent.name + '.' + name;
@@ -326,28 +337,43 @@ function operationRouting(
     return paths;
   }
 
-  const root = single ? rootType(native, operation.operation) : undefined;
-  const paths = single && root ? concretePaths(root, operation.selectionSet) : undefined;
-  if (!paths) {
-    byCoordinate.clear();
-    const names = new Set<string>();
-    const selections: SelectionSet[] = [];
-    for (const definition of document.definitions) {
-      if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) selections.push(definition.selectionSet);
-    }
-    while (selections.length) {
-      for (const node of selections.pop()!.selections) {
-        if (node.kind === Kind.FragmentSpread) continue;
-        if (node.kind === Kind.Field && !node.name.startsWith('__')) names.add(node.name);
-        if (node.selectionSet) selections.push(node.selectionSet);
-      }
-    }
-    for (const type of native.types.values()) {
-      if (type.kind !== Kind.ObjectType || type.name.startsWith('__')) continue;
-      for (const name of names) if (type.fieldMap.has(name)) add(type, name);
+  const paths = concretePaths(root, set);
+  if (paths) return { paths, fields: [...byCoordinate.values()] };
+}
+
+function generalFields(schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting): FieldRouting[] {
+  const fields: FieldRouting[] = [];
+  const names = new Set<string>();
+  const selections: SelectionSet[] = [];
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) selections.push(definition.selectionSet);
+  }
+  while (selections.length) {
+    for (const node of selections.pop()!.selections) {
+      if (node.kind === Kind.FragmentSpread) continue;
+      if (node.kind === Kind.Field && !node.name.startsWith('__')) names.add(node.name);
+      if (node.selectionSet) selections.push(node.selectionSet);
     }
   }
-  return { paths, fields: [...byCoordinate.values()] };
+  const probeLimit = names.size > 2 ? names.size / 2 : 0;
+  for (const type of native.types.values()) {
+    if (type.kind !== Kind.ObjectType || type.name.startsWith('__')) continue;
+    if (probeLimit && type.fieldMap.size < probeLimit) {
+      let single: string | undefined;
+      let multiple = false;
+      for (const name of type.fieldMap.keys()) {
+        if (!names.has(name)) continue;
+        if (single !== undefined) { multiple = true; break; }
+        single = name;
+      }
+      if (!multiple) {
+        if (single !== undefined) fields.push(fieldRouting(schema, routes, type.name + '.' + single));
+        continue;
+      }
+    }
+    for (const name of names) if (type.fieldMap.has(name)) fields.push(fieldRouting(schema, routes, type.name + '.' + name));
+  }
+  return fields;
 }
 
 function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver'], signalled: boolean) {

@@ -1022,6 +1022,24 @@ test.each([
   expect(executeSync(request)).toEqual({ data: { replace: true, label: 'next' } });
 });
 
+test('binds fragment fields in encounter order when the type has fewer fields than selected names', () => {
+  const schema = buildSchema('type Query { item: Item! a: Int b: Int } type Item { update: Int! value: Int! }');
+  const fields = (schema.getType('Item') as GraphQLObjectType).getFields();
+  const document = parse('query Current { item { ...Values } } fragment Values on Item { value update } query Other { a b }');
+  const request = { schema, document, operationName: 'Current', rootValue: { item: {} } };
+  let next = 0;
+  fields.value.resolve = () => 0;
+  Object.defineProperty(fields.update, 'resolve', {
+    get() {
+      const value = ++next;
+      fields.value.resolve = () => value;
+      return () => value;
+    },
+  });
+  expect(executeSync(request)).toEqual({ data: { item: { value: 0, update: 1 } } });
+  expect(executeSync(request)).toEqual({ data: { item: { value: 1, update: 2 } } });
+});
+
 test('materializes aliased and indexed paths on demand for concrete operations', () => {
   const schema = buildSchema('type Query { items: [Item!]! } type Item { child: Child! } type Child { name: String! }');
   const child = (schema.getType('Child') as GraphQLObjectType).getFields();
@@ -1360,8 +1378,11 @@ test('passes prepared variables to the async completion hook without re-coercing
   expect(validatedExecutionArgs.rawVariableValues).toBe(raw);
 });
 
-test('maps subscription source results and returns the underlying iterator', async () => {
-  const schema = buildSchema('type Query { value: Int } type Subscription { value: Int }');
+test.each([
+  'subscription Events { alias: value }',
+  'subscription Events { ...Source } fragment Source on Subscription { alias: value } query Other { other another }',
+])('maps subscription source results and returns the underlying iterator for %s', async source => {
+  const schema = buildSchema('type Query { other: Int another: Int } type Subscription { value: Int }');
   const root = schema.getSubscriptionType();
   expect(root).toBeInstanceOf(GraphQLObjectType);
   const closed = vi.fn();
@@ -1370,7 +1391,7 @@ test('maps subscription source results and returns the underlying iterator', asy
     try { yield { value: 7 }; yield { value: 9 }; }
     finally { closed(); }
   };
-  const request = { schema, document: parse('subscription { alias: value }') };
+  const request = { schema, document: parse(source), operationName: 'Events' };
   const result = await subscribe(request);
   if (!('next' in result)) throw new Error('Expected a response stream');
   expect(await result.next()).toEqual({ done: false, value: { data: { alias: 7 } } });
