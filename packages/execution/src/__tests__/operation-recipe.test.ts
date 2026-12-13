@@ -38,6 +38,28 @@ test('admits a frozen parser-owned direct document on its second execution', asy
   expect(findOperationRecipe(document, schema, null)).toMatchObject({ operation: document.definitions[0] });
 });
 
+test('reuses a bounded projection while checking nested resolver overrides on every request', async () => {
+  const document = parse('{ row { one row { alias: two } } }');
+  const request = { schema, document, root: { row: { one: 1, row: { two: 2 } } } };
+  const expected = { data: { row: { one: 1, row: { alias: 2 } } } };
+  for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual(expected);
+  const projection = findOperationRecipe(document, schema, null)?.projection;
+  expect(projection?.coordinates.has('Row.two')).toBe(true);
+  expect(await execute({ ...request, plainResolvers: { 'Row.two': () => 3 } }))
+    .toEqual({ data: { row: { one: 1, row: { alias: 3 } } } });
+  expect(await execute(request)).toEqual(expected);
+  expect(findOperationRecipe(document, schema, null)?.projection).toBe(projection);
+});
+
+test('keeps oversized projection instructions out of an otherwise eligible recipe', async () => {
+  const document = parse('{ row { ' + Array.from({ length: 76 }, (_, i) => 'f' + i + ': one').join(' ') + ' } }');
+  const request = { schema, document, root: { row: { one: 7 } } };
+  for (let i = 0; i < 3; i++) expect((await execute(request)).data?.row).toMatchObject({ f75: 7 });
+  const recipe = findOperationRecipe(document, schema, null);
+  expect(recipe).toBeDefined();
+  expect(recipe?.projection).toBeUndefined();
+});
+
 test('reuses structural work while binding current resolvers and variables only for the request', async () => {
   const document = parse(query);
   const root = { row: { row: {}, two: 10 } };

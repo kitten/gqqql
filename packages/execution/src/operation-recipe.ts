@@ -4,6 +4,7 @@ import { Kind, type Field, type Operation, type SelectionSet } from '@gqqql/ast'
 import type { InputType, Object as ObjectType, Schema } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { appliesTo as acceptsTypeCondition, collectFields, FieldPlan, OperationPlan, ScopeIndex, SelectionScope } from './plan';
+import type { DepthPlan } from './depth-plan';
 import type { ValidationDocument } from '@gqqql/validation';
 
 export const dispatchStep = Symbol('prepared dispatch step');
@@ -42,6 +43,7 @@ type OperationRecipe = (sets: readonly SelectionSet[]) => RecipeScope | undefine
 
 export const recipeKey = Symbol('operation recipe');
 interface RecipeState {
+  readonly program: Program;
   readonly read: OperationRecipe;
   compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
 }
@@ -59,11 +61,13 @@ export type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
 
 
 interface CompiledRecipe {
+  readonly projectionBudget: number;
   readonly read: OperationRecipe;
   readonly fieldInputs: ArgumentRecipes | undefined;
 }
 
 interface Program extends CompiledRecipe {
+  projection?: DepthPlan | null;
   readonly cursor: boolean;
   readonly operation: Operation;
   readonly root: RecipeScope;
@@ -106,7 +110,7 @@ export function rememberOperationRecipe(
         else if (kind === Kind.InterfaceType || kind === Kind.UnionType) abstractRoot = true;
       }
     }
-    program = { ...compiled, operation: template.operation, root, rootType: template.rootType,
+    program = { ...compiled, projection: undefined, operation: template.operation, root, rootType: template.rootType,
       fragments: template.fragments, cursor: objectRoots === 1 && !abstractRoot };
   }
   programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
@@ -127,7 +131,10 @@ class RecipeScopeMap implements ScopeIndex, RecipeState {
   compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
   readonly [recipeKey]: RecipeState;
 
-  constructor(readonly read: OperationRecipe) {
+  readonly read: OperationRecipe;
+
+  constructor(readonly program: Program) {
+    this.read = program.read;
     this[recipeKey] = this;
   }
 
@@ -139,7 +146,7 @@ class RecipeScopeMap implements ScopeIndex, RecipeState {
 export function useOperationRecipe(
   schema: Schema, document: ValidationDocument, program: Program,
 ): OperationPlan {
-  const scopes: RecipeScopeIndex = new RecipeScopeMap(program.read);
+  const scopes: RecipeScopeIndex = new RecipeScopeMap(program);
   return { schema, document, operation: program.operation, rootType: program.rootType, root: program.root,
     fragments: program.fragments, scopes, hasFragmentArguments: false };
 }
@@ -217,7 +224,7 @@ export function buildOperationRecipe(
       if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
     }
   }
-  let remaining = 512 * Math.min(64, units) - 128 - operation.fragments.size * 40;
+  let remaining = 512 * Math.min(64, units) - 144 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
@@ -297,5 +304,5 @@ export function buildOperationRecipe(
       remaining -= bytes;
     }
   }
-  return { read: lookupRecipe(index), fieldInputs };
+  return { read: lookupRecipe(index), fieldInputs, projectionBudget: remaining };
 }

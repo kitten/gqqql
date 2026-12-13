@@ -1,10 +1,16 @@
 import { Kind, type TypeRef } from '@gqqql/ast';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import { directScopeFields, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { recipeKey, type RecipeScopeIndex } from './operation-recipe';
 import { OutputKind, type Instruction, type Output } from './projector';
 
+interface ProjectionBuilder {
+  readonly coordinates: Set<string>;
+  bytes: number;
+}
+
 function fieldsFor(
-  plan: OperationPlan, scope: SelectionScope, type: ObjectType, coordinates: Set<string>,
+  plan: OperationPlan, scope: SelectionScope, type: ObjectType, builder: ProjectionBuilder,
 ): readonly Instruction[] | undefined {
   if (type.name.startsWith('__')) return;
   const fields = directScopeFields(plan, scope, type);
@@ -12,8 +18,9 @@ function fieldsFor(
   const program: Instruction[] = [];
   for (const field of fields) {
     if (!field.coordinate || field.definition.arguments.length !== 0) return;
-    coordinates.add(field.coordinate);
-    const output = compile(plan, field, field.definition.type, coordinates);
+    builder.coordinates.add(field.coordinate);
+    builder.bytes += 96 + field.responseKey.length * 2;
+    const output = compile(plan, field, field.definition.type, builder);
     if (!output) return;
     const [key] = Object.keys({ [field.responseKey]: 0 });
     program.push({ name: field.name, key, output });
@@ -22,17 +29,18 @@ function fieldsFor(
 }
 
 function compile(
-  plan: OperationPlan, field: FieldPlan, type: TypeRef, coordinates: Set<string>,
+  plan: OperationPlan, field: FieldPlan, type: TypeRef, builder: ProjectionBuilder,
 ): Output | undefined {
+  builder.bytes += 48;
   const required = type.kind === Kind.NonNullType;
   const shape = required ? type.type : type;
   if (shape.kind === Kind.ListType) {
-    const item = compile(plan, field, shape.type, coordinates);
+    const item = compile(plan, field, shape.type, builder);
     return item && { kind: OutputKind.List, required, item };
   }
   const leaf = field.namedReturnType;
   if (leaf?.kind === Kind.ObjectType && field.children) {
-    const fields = fieldsFor(plan, field.children, leaf, coordinates);
+    const fields = fieldsFor(plan, field.children, leaf, builder);
     return fields && { kind: OutputKind.Object, required, fields };
   }
   if (leaf?.kind === Kind.EnumType) return { kind: OutputKind.Leaf, required, leaf };
@@ -46,13 +54,17 @@ function compile(
   }
 }
 
-interface DepthPlan {
+export interface DepthPlan {
   readonly output: Output;
   readonly coordinates: ReadonlySet<string>;
 }
 
 export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan | null {
-  const coordinates = new Set<string>();
-  const output = compile(operation, field, field.definition.type, coordinates);
-  return output ? { output, coordinates } : null;
+  const program = (operation.scopes as RecipeScopeIndex)[recipeKey]?.program;
+  if (program?.projection !== undefined) return program.projection;
+  const builder = { coordinates: new Set<string>(), bytes: 128 };
+  const output = compile(operation, field, field.definition.type, builder);
+  const projection = output ? { output, coordinates: builder.coordinates } : null;
+  if (program && (!projection || builder.bytes <= program.projectionBudget)) program.projection = projection;
+  return projection;
 }

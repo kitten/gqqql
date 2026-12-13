@@ -85,7 +85,7 @@ Choose shared or ordinary planning at operation entry. On a miss, use
 the ordinary collector and executor without plan-specific dispatch
 checks. Both routes use the same field completion.
 
-Retain only fixed-inclusion field groups by selection scope and concrete
+Retain only fixed projection instructions, fixed-inclusion field groups by selection scope and concrete
 type, their scope index, schema field metadata, a fixed-root scheduler flag,
 and one readonly descriptor per prepared field. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
@@ -112,7 +112,12 @@ authored definition or selection, capped at 32 KiB. Charge the fragment
 index, scope and concrete-type entries, descriptors and retained pointer
 lists. Charge 96 bytes for the optional argument index, 64 bytes per
 field entry and 64 bytes per binding. Charge each field's prepared dispatch
-descriptor eight bytes, within the same structural cap. Leave oversize plans
+descriptor eight bytes, within the same structural cap. Reserve 16 bytes
+for the projection slot and budget. On first eligible root projection, retain
+its static program if the remaining budget covers 128 bytes of fixed storage,
+48 per output, 96 per instruction including its coordinate entry and two per
+response-key code unit. Remember an unsupported shape. Recheck all current
+resolver registries and array eligibility on each attempt. Leave oversize plans
 request-local and skip argument recipes that do not fit. These are accounting units,
 not exact heap byte sizes. The weak document key cannot keep the AST
 alive. Retain no per-request data in the plan. Keep plan construction in
