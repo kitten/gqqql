@@ -59,6 +59,12 @@ function build(mode='default'){
  const Q=t.object(Query,{fields:f=>({nodes:f.field(opts(t.nonNull([t.nonNull(Node)]),'Query.nodes'))})});
  return t.schema({query:Q,types:[N],root});
 }
+function buildNatural(){
+ const t=createBuilder(),Node=t.objectRef()('Node'),Query=t.objectRef()('Query');
+ const N=t.object(Node,{fields:f=>({id:f.id({nonNull:true}),value:f.int({nonNull:true}),child:f.field({type:Node})})});
+ const Q=t.object(Query,{fields:f=>({nodes:f.field({type:t.nonNull([t.nonNull(Node)])})})});
+ return t.schema({query:Q,types:[N],root});
+}
 function fromSDL(mode='default',bound=false){
  return {schema:bound?profileSchemaFromSDL(parseSchema(sdl),resolveFeatures()):schemaFromSDL(parseSchema(sdl)),root,...(mode==='plain'?{plainResolvers:plain}:mode==='rich'?{resolvers:rich}:{})};
 }
@@ -85,14 +91,14 @@ const coldArm=option('--cold-arm',null);
 if(coldArm){
  const startCPU=process.cpuUsage();
  const start=performance.now();
- const bundle=coldArm.startsWith('builder')?build():fromSDL('default',coldArm.includes('bound'));
+ const bundle=coldArm.startsWith('builder-natural')?buildNatural():coldArm.startsWith('builder')?build():fromSDL('default',coldArm.includes('bound'));
  const value=coldArm.endsWith('runner')?createRunner({...bundle,validateSchema:true}):bundle;
  const ns=(performance.now()-start)*1e6;
  const usedCPU=process.cpuUsage(startCPU),cpuUs=usedCPU.user+usedCPU.system;
  assert(coldArm.endsWith('runner')?typeof value==='function':!!value.schema);
  console.log(JSON.stringify({ns,cpuUs}));process.exit(0);
 }
-if(!allocation)for(const arm of ordered(['builder-schema','sdl-schema','sdl-bound-schema','builder-runner','sdl-runner','sdl-bound-runner'])){
+if(!allocation)for(const arm of ordered(['builder-schema','builder-natural-schema','sdl-schema','sdl-bound-schema','builder-runner','builder-natural-runner','sdl-runner','sdl-bound-runner'])){
  if(only&&only!=='cold-first/'+arm)continue;
  const sampleNs=[],sampleCpuUs=[];
  for(let i=0;i<samples;i++){
@@ -102,12 +108,14 @@ if(!allocation)for(const arm of ordered(['builder-schema','sdl-schema','sdl-boun
  }
  rows.push({name:'cold-first/'+arm,medianNs:quantile(sampleNs,.5),p75Ns:quantile(sampleNs,.75),p99SampleNs:quantile(sampleNs,.99),sampleNs,sampleCpuUs,cpuUsPerOperation:sampleCpuUs.reduce((sum,value)=>sum+value,0)/sampleCpuUs.length,medianCpuUsPerOperation:quantile(sampleCpuUs,.5),cpuIncludesClockOverhead:true,freshProcess:true,includesModuleLoading:false});
 }
-const built=build(),twin=fromSDL();assert.equal(printSchema(built.schema),printSchema(twin.schema));
+const built=build(),natural=buildNatural(),twin=fromSDL();assert.equal(printSchema(built.schema),printSchema(twin.schema));assert.equal(printSchema(natural.schema),printSchema(twin.schema));assert.deepEqual(normalize(execute({...natural,document:doc})),expected);assert(!natural.plainResolvers&&!natural.resolvers);
 for(const [name,run,check] of ordered([
  ['startup/builder-schema',()=>build(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
+ ['startup/builder-natural-schema',()=>buildNatural(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/sdl-schema',()=>fromSDL(),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/sdl-bound-schema',()=>fromSDL('default',true),b=>assert.equal(printSchema(b.schema),printSchema(twin.schema))],
  ['startup/builder-runner',()=>createRunner({...build(),validateSchema:true}),v=>assert.equal(typeof v,'function')],
+ ['startup/builder-natural-runner',()=>createRunner({...buildNatural(),validateSchema:true}),v=>assert.equal(typeof v,'function')],
  ['startup/sdl-runner',()=>createRunner({...fromSDL(),validateSchema:true}),v=>assert.equal(typeof v,'function')],
  ['startup/sdl-bound-runner',()=>createRunner({...fromSDL('default',true),validateSchema:true}),v=>assert.equal(typeof v,'function')],
 ]))await measure(name,run,check);
@@ -162,5 +170,5 @@ assert.deepEqual(normalize(await stockRun()),waveExpected);assert.equal(stockCal
 await measure('waves/graphql-js+dataloader',stockRun,v=>assert.deepEqual(normalize(v),waveExpected));annotate('waves/graphql-js+dataloader',{batchCalls:1,uniqueMisses:16});
 if(!rows.length)throw Error('No benchmark rows selected');
 allocationObserver?.disconnect();allocationSession?.disconnect();
-const report={root:workspaceRoot,coldCpuTimingScope:'Process CPU deltas bracket both wall-clock reads and include their overhead equally in every arm; background-thread CPU is included and can exceed elapsed wall time.',mode:allocation?'allocation':'timing',allocationInterpretation:allocation?'Separate V8 statistical estimates including collected objects; GC pauses cover the profiled operation block, not request tails. Timings are not collected under profiling.':undefined,node:process.version,cpu:cpus()[0]?.model,os:`${platform()} ${release()}`,samples,durationMs:duration,preflights:['projection-failure','field-failure','serial-root-invalidation','cancellation'],rows};
+const report={root:workspaceRoot,startupFixtures:{primary:'Original shared opts helper retained unchanged',natural:'Direct scalar shorthands and field option literals'},coldCpuTimingScope:'Process CPU deltas bracket both wall-clock reads and include their overhead equally in every arm; background-thread CPU is included and can exceed elapsed wall time.',mode:allocation?'allocation':'timing',allocationInterpretation:allocation?'Separate V8 statistical estimates including collected objects; GC pauses cover the profiled operation block, not request tails. Timings are not collected under profiling.':undefined,node:process.version,cpu:cpus()[0]?.model,os:`${platform()} ${release()}`,samples,durationMs:duration,preflights:['projection-failure','field-failure','serial-root-invalidation','cancellation'],rows};
 const out=JSON.stringify(report,null,2)+'\n';const dest=option('--output',null);if(dest)writeFileSync(dest,out);else console.log(out);

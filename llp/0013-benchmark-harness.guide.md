@@ -192,6 +192,10 @@ the builder, for an equal-profile construction comparison. Measure canonical
 printing separately. Run a second process with --reverse to mirror arm order,
 retain both processes and treat small steady-state deltas as measurement noise.
 Both startup arms construct fresh schemas; do not reuse validated schema identity.
+Keep the original shared-options-helper builder fixture and its losing rows.
+Report a separate natural fixture using scalar shorthands and direct field option
+literals. Run both fixtures against every source snapshot with the same driver;
+do not replace the original fixture or mix the natural result into its history.
 Also collect one first construction in each of nine fresh Node processes per arm,
 including the initial builder factory call and full runner initialization where
 requested. Exclude module loading equally from those clocks, and label these
