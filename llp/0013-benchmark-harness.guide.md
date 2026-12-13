@@ -74,6 +74,9 @@ parsed/validated document cache. Native HTTP uses the bounded FIFO and eligible
 validation/plan reuse. Include native cached and uncached controls when
 investigating FIFO costs; report the stock Mercurius JIT arm separately.
 Use higher-is-better units; label `1000 / latencyMs` as an ops/s equivalent.
+The synthetic deep-tree HTTP fixture sets its depth, list-depth and
+self-reference limits to 64; ordinary runtime security defaults still apply
+to every other fixture.
 
 For recipe retention changes, compare unique source, a seeded pool larger
 than 256 and repeated text warmed through admission; sample retained heap

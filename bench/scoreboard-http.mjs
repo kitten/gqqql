@@ -73,6 +73,8 @@ async function prepare(mode, fixture, stats, audit) {
     const schema = runtime.schemaFromSDL(fixture.sdl);
     const listener = createNodeHandler(runtime.createRunner({
       schema,
+      ...(fixture.id === 'deep-tree'
+        ? { security: { limits: { maxSelfReferences: 64, maxDepth: 64, maxListDepth: 64 } } } : {}),
       root: fixture.root,
       [fixture.nativePlain ? 'plainResolvers' : 'resolvers']:
         Object.keys(fixture.resolvers).length ? fixture.resolvers : undefined,
