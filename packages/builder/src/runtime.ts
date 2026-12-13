@@ -22,7 +22,6 @@ const nonNullTag = Symbol.for('@gqqql/builder/v1/non-null');
 const definitionTag = Symbol.for('@gqqql/builder/v1/definition');
 const fieldTag = Symbol.for('@gqqql/builder/v1/field');
 const inputTag = Symbol.for('@gqqql/builder/v1/input');
-const namePattern = /^[_A-Za-z][_0-9A-Za-z]*$/;
 type Ref = {
   readonly [refTag]: true;
   readonly kind: string;
@@ -78,10 +77,19 @@ type Definition = {
 };
 const builtins = new Set(['String', 'ID', 'Int', 'Float', 'Boolean']);
 const rootRoles = ['query', 'mutation', 'subscription'] as const;
-function checkName(name: string): void {
-  if (typeof name !== 'string' || !namePattern.test(name) || name.startsWith('__'))
-    throw new TypeError('Invalid schema name: ' + name);
+function invalidName(name: string): never {
+  throw new TypeError('Invalid schema name: ' + name);
 }
+function checkName(name: string): void {
+  if (typeof name !== 'string' || !name.length ||
+      (name.charCodeAt(0) === 95 && name.charCodeAt(1) === 95)) invalidName(name);
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    if (code !== 95 && !(code >= 65 && code <= 90) && !(code >= 97 && code <= 122) &&
+        (i === 0 || code < 48 || code > 57)) invalidName(name);
+  }
+}
+
 function ref(kind: string, name: string, loader?: any): Ref {
   checkName(name);
   return Object.freeze({ [refTag]: true as const, kind, name, ...(loader ? { loader } : null) });
@@ -462,11 +470,11 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   if (hooks?.size) result.scalars = hooks;
   return Object.freeze(result);
 }
-function objectRef(): (name: string) => Ref;
-function objectRef(name: string, loader?: any): Ref;
+const objectName = ref.bind(null, 'object');
 function objectRef(name?: string, loader?: any): Ref | ((name: string) => Ref) {
-  return name === undefined ? objectRef : ref('object', name, loader);
+  return name === undefined ? objectName : ref('object', name, loader);
 }
+
 function interfaceName(name: string): Ref { return ref('interface', name); }
 function unionName(name: string): Ref { return ref('union', name); }
 function enumName(name: string): Ref { return ref('enum', name); }

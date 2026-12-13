@@ -210,3 +210,28 @@ it('rejects variable defaults and conflicting default spellings at untyped bound
     }).toThrow();
   }
 });
+
+
+it('checks the exact ASCII name grammar at public ref and field boundaries', () => {
+  const makeRef = t.objectRef<{}>() as (name: any) => { readonly name: string };
+  const check = (name: string) => {
+    const match = /^[_A-Za-z][_0-9A-Za-z]*/.exec(name);
+    const valid = match?.[0] === name && !name.startsWith('__');
+    if (valid) expect(makeRef(name).name).toBe(name);
+    else expect(() => makeRef(name)).toThrow(TypeError);
+  };
+  for (let code = 0; code < 128; code++) {
+    const character = String.fromCharCode(code);
+    for (const name of [character, character + 'A', 'A' + character, 'A' + character + '0']) check(name);
+  }
+  for (const name of ['', '_', '__', '__x', '_x', 'A0', 'A\n', 'A\r', 'A\r\n',
+    'A\u2028', 'A\u2029', '\u00e9', '\u0100', '\ud800', '\udc00', 'A\ud800', 'A😀']) check(name);
+  for (const name of [null, undefined, 1, 1n, Symbol('name'), {}, Object('Name')])
+    expect(() => makeRef(name as never)).toThrow(TypeError);
+  for (const name of ['field\n', 'field\r', '0field', '__private', 'f-é']) {
+    const query = t.object(t.objectRef<{}>()('Query'), {
+      fields: f => ({ [name]: f.string({ resolve: () => 'value' }) }),
+    });
+    expect(() => t.schema({ query, types: [] })).toThrow(TypeError);
+  }
+});
