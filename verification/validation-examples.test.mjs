@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { parseDocument } from '@gqqql/schema-parser';
+import { parseDocument } from './mixed-document.mjs';
 import { validate, specifiedRules } from '@gqqql/validation';
 import { expect, it } from 'vitest';
 import { answer } from './adapter.mjs';

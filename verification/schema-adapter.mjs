@@ -2,7 +2,8 @@ import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { isSyntaxError } from '@gqqql/errors';
 import { parse, parseSchemaCoordinate } from '@gqqql/query-parser';
-import { parseDocument, parseDocumentWithFragmentArguments, parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments } from './mixed-document.mjs';
 import { resolveCoordinate, schemaFromSDL, validateSchema } from '@gqqql/schema';
 
 const parsers = new Map([

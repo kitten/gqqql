@@ -1,7 +1,9 @@
 import { fragmentArgumentsOption } from '@gqqql/ast';
-import { parseConstValue as nativeConstValue, parseSchemaCoordinate as nativeCoordinate,
+import { isSyntaxError } from '@gqqql/errors';
+import { parse as nativeExecutable, parseConstValue as nativeConstValue, parseSchemaCoordinate as nativeCoordinate,
   parseType as nativeType, parseValue as nativeValue } from '@gqqql/query-parser';
-import { parseDocument as nativeDocument, parseDocumentWithFragmentArguments as nativeFragmentDocument } from '@gqqql/schema-parser';
+import { parseWithFragmentArguments as nativeFragmentExecutable } from '@gqqql/query-parser/internal';
+import { parseSchemaExtension as nativeSchema } from '@gqqql/schema-parser';
 import type {
   ArgumentNode, ConstArgumentNode, ConstDirectiveNode, ConstValueNode, DefinitionNode, DirectiveNode,
   DocumentNode, FieldNode, FragmentArgumentNode, FragmentDefinitionNode, FragmentSpreadNode,
@@ -9,7 +11,7 @@ import type {
   SelectionNode, SelectionSetNode, StringValueNode, TypeNode, ValueNode, VariableDefinitionNode, VariableNode,
 } from './ast';
 import { OperationTypeNode } from './ast';
-import { viewNativeDocument, viewNativeNode } from './conversion';
+import { toNativeDocument, viewNativeDocument, viewNativeNode } from './conversion';
 import { Kind } from './kinds';
 import { Lexer, type LexerInterface } from './lexer';
 import { Source, type Location, type Token } from './source';
@@ -65,7 +67,14 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   if (options?.lexer) return new Parser(input, options).parseDocument();
   checkSourceLength(input, options);
   const tokenCount = checkTokens(input, options);
-  const read = options?.[fragmentArgumentsOption] ? nativeFragmentDocument : nativeDocument;
+  const read = (text: string) => {
+    try {
+      return (options?.[fragmentArgumentsOption] ? nativeFragmentExecutable : nativeExecutable)(text);
+    } catch (error) {
+      if (!isSyntaxError(error)) throw error;
+      return toNativeDocument(new Parser(input, options).parseDocument());
+    }
+  };
   return viewNativeDocument(readNative(input, read), tokenCount, options?.noLocation ? undefined : input);
 }
 
@@ -477,7 +486,7 @@ export class Parser {
         this.skipBody(TokenKind.BRACE_L, TokenKind.BRACE_R);
         break;
     }
-    const document = readNative(this._lexer.source, nativeDocument, start, this._lexer.lastToken.end);
+    const document = readNative(this._lexer.source, nativeSchema, start, this._lexer.lastToken.end);
     return viewNativeNode(document.definitions[0]) as DefinitionNode;
   }
 

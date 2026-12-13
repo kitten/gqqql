@@ -1,7 +1,7 @@
 import { buildTestSchema } from '../test/schema-helper';
-import { Kind } from '@gqqql/ast';
+import { Kind, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import { parseDocument } from '@gqqql/schema-parser';
+import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
 import { collectFields, collectIncrementalFields } from './plan';
@@ -336,20 +336,22 @@ it('reads the live plain resolver registry on a prepared root entry', async () =
 
 it('checks the current definitions and validation mode before using a cached single-operation plan', () => {
   const schema = buildTestSchema('type Query { value: Int }');
-  const document = { ...parseDocument('query First { value }') };
+  const document = { ...parse('query First { value }') } as {
+    kind: typeof Kind.Document; definitions: readonly (ExecutableDefinition | TypeSystemDefinition)[];
+  };
   const request = { schema, document, root: { value: 1 } };
   expect(execute({ ...request, operationName: 'First' })).toEqual({ data: { value: 1 } });
   expect(execute({ ...request, operationName: 'Second' })).toEqual({ errors: [{ message: 'Unknown operation Second.' }] });
 
-  document.definitions = parseDocument('query Second { alias: value }').definitions;
+  document.definitions = parse('query Second { alias: value }').definitions;
   expect(execute(request)).toEqual({ data: { alias: 1 } });
   expect(execute({ ...request, operationName: 'First' })).toEqual({ errors: [{ message: 'Unknown operation First.' }] });
 
-  document.definitions = parseDocument('query Third { absent }').definitions;
+  document.definitions = parse('query Third { absent }').definitions;
   expect(execute(request)).toEqual({ data: {} });
   expect(execute({ ...request, validate: true })).toMatchObject({ errors: [expect.any(Object)] });
 
-  document.definitions = parseDocument('query Third { value } type Extra { value: Int }').definitions;
+  document.definitions = [...parse('query Third { value }').definitions, ...parseSchema('type Extra { value: Int }').definitions];
   expect(execute({ ...request, operationName: 'First' })).toEqual({
     errors: [{ message: 'A request document may contain only executable definitions.' }],
   });

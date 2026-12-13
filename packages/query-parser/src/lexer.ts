@@ -1,4 +1,5 @@
 // @ref LLP 0006#design-notes
+// @ref LLP 0007#sdl-parsing
 import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
 import { syntaxError, syntaxLocation } from '@gqqql/errors';
 

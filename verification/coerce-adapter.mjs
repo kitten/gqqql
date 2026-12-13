@@ -2,7 +2,7 @@ import { Kind } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { execute, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
 import { outputType, validateSchema } from '@gqqql/schema';
-import { parseDocument, parseDocumentWithFragmentArguments } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments } from './mixed-document.mjs';
 import { validate } from '@gqqql/validation';
 import { executionSchema } from './execution-adapter.mjs';
 import { fieldResolvers, schemaFor } from './schema-adapter.mjs';

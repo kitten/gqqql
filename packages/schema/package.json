@@ -19,6 +19,17 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./internal": {
+      "gqqql-source": "./src/internal.ts",
+      "import": {
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
+      },
+      "require": {
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
+      }
     }
   },
   "files": [
@@ -34,8 +45,9 @@
   "dependencies": {
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
-    "@gqqql/query-parser": "workspace:*",
-    "@gqqql/printer": "workspace:*"
+    "@gqqql/printer": "workspace:*",
+    "@gqqql/schema-parser": "workspace:*",
+    "@gqqql/query-parser": "workspace:*"
   },
   "devDependencies": {
     "@gqqql/schema-parser": "workspace:*",

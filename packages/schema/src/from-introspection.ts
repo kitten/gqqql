@@ -2,7 +2,7 @@ import {
   EMPTY, Kind, type Directive, type DirectiveDefinition, type EnumValueDefinition, type FeatureProfile,
   type FieldDefinition, type InputValueDefinition, type OperationKind, type TypeRef,
 } from '@gqqql/ast';
-import { parseConstValue } from '@gqqql/query-parser';
+import { parseConstValue } from '@gqqql/schema-parser';
 import { profileSchemaFromConfig } from './build';
 import { scalarNames, string } from './builtins';
 import type { Schema, TypeDefinition } from './model';

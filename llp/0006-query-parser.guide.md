@@ -27,7 +27,10 @@ reuse the terminating character when skipping ignored tokens. Cursor
 advance charges significant tokens. Delimiter consumption charges syntax
 nesting before grammar descent (LLP 0018). Coordinates
 use the name scanner without ignored-token skipping. Executable and SDL
-strings share escape decoding and block-string normalization.
+lexers independently implement the same ignored-character, name, numeric,
+Unicode-escape and block-string rules. The SDL specialization and its omitted
+request-only machinery belong to LLP 0007. Neither parser depends on its sibling;
+mixed documents are a shim compatibility concern.
 
 AST nodes use numeric kinds, string names and shared empty lists (LLP 0003).
 Missing optional subtrees use null. Numbers retain their spelling until

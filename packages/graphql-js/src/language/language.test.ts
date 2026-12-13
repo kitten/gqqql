@@ -1,5 +1,5 @@
 import { Kind as NativeKind } from '@gqqql/ast';
-import { parseDocument } from '@gqqql/schema-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { describe, expect, it } from 'vitest';
 import {
   BREAK, fromNativeDocument, fromNativeNode, getOperationAST, isTypeDefinitionNode, Kind, Lexer, parse, parseConstValue,
@@ -75,7 +75,7 @@ describe('AST compatibility', () => {
   });
 
   it('round-trips mixed documents, including SDL definition and extension variants', () => {
-    const native = parseDocument(`
+    const native = toNativeDocument(parse(`
       "description" schema @tag { query: Query }
       extend schema @tag
       scalar S
@@ -95,7 +95,7 @@ describe('AST compatibility', () => {
       type Bodyless
       query { f }
       "fragment" fragment Part on Query { f }
-    `);
+    `));
     const eager = fromNativeDocument(native);
     expect(Object.getOwnPropertyDescriptor(eager, 'definitions')?.get).toBeUndefined();
     expect(toNativeDocument(eager)).toEqual(native);
@@ -189,4 +189,21 @@ describe('visitors', () => {
     expect(names).toEqual([]);
     expect(fields).toEqual(['a', 'child', 'b', 'c']);
   });
+});
+
+it('combined documents preserve source order and brace lookahead', () => {
+  const document = parse('type Query "query" query { field } scalar Date { shorthand } extend scalar Date @tag');
+  expect(document.kind).toBe(Kind.DOCUMENT);
+  expect(document.definitions.map(node => node.kind)).toEqual([
+    Kind.OBJECT_TYPE_DEFINITION, Kind.OPERATION_DEFINITION, Kind.SCALAR_TYPE_DEFINITION, Kind.OPERATION_DEFINITION, Kind.SCALAR_TYPE_EXTENSION,
+  ]);
+  expect(() => parse('type Query @tag { shorthand }')).toThrow();
+  expect(() => parse('extend schema @tag { shorthand }')).toThrow();
+  expect(() => parse('"description" { field }')).toThrow();
+});
+
+it('the mixed grammar uses default executable options after an experimental parse', () => {
+  const source = 'fragment F($x: Int) on Query { field }';
+  expect(() => parseWithFragmentArguments(source)).not.toThrow();
+  expect(() => parse(source)).toThrow();
 });

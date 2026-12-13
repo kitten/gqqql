@@ -1,7 +1,7 @@
 {
   "name": "@gqqql/schema-parser",
   "version": "0.0.0",
-  "description": "Parse GraphQL schema definitions, extensions and combined documents",
+  "description": "Parse GraphQL schema definitions, extensions and constant values",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@gqqql/ast": "workspace:*",
-    "@gqqql/query-parser": "workspace:*"
+    "@gqqql/errors": "workspace:*"
   },
   "devDependencies": {
     "vitest": "4.1.12"

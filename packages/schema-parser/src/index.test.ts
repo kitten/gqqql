@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
-import { parseWithFragmentArguments } from '@gqqql/query-parser';
-import { parseDocument, parseSchema, parseSchemaExtension } from './index';
+import { parseConstValue, parseSchema, parseSchemaExtension } from './index';
 
 test('Spec §3 definitions retain descriptions, directives and member order', () => {
   const { kind, definitions } = parseSchema(`
@@ -89,27 +88,51 @@ test.each([
   expect(() => parseSchemaExtension(source)).toThrow();
 });
 
-test('combined documents preserve source order and brace lookahead', () => {
-  const document = parseDocument('type Query "query" query { field } scalar Date { shorthand } extend scalar Date @tag');
-  expect(document.kind).toBe(Kind.Document);
-  expect(document.definitions.map(node => node.kind)).toEqual([
-    Kind.ObjectType, Kind.Operation, Kind.ScalarType, Kind.Operation, Kind.ScalarType,
-  ]);
-  expect(() => parseDocument('type Query @tag { shorthand }')).toThrow();
-  expect(() => parseDocument('extend schema @tag { shorthand }')).toThrow();
-  expect(() => parseDocument('"description" { field }')).toThrow();
-});
-
-test('the mixed grammar uses default executable options after an experimental parse', () => {
-  const source = 'fragment F($x: Int) on Query { field }';
-  expect(() => parseWithFragmentArguments(source)).not.toThrow();
-  expect(() => parseDocument(source)).toThrow();
-});
-
 test('syntax errors use offsets in the original source', () => {
   const source = '# heading\r\nenum State { null }';
   expect(() => parseSchema(source)).toThrow(expect.objectContaining({
     offset: source.indexOf('null'),
   }));
   expect(parseSchema('type Query interface Node').definitions).toHaveLength(2);
+});
+
+test('constant readers preserve scalar spelling, Unicode, block normalization and ordered containers', () => {
+  expect(parseConstValue('\ufeff # ignored\r\n { text: "\\u{1F600}\\uD83D\\uDE00", number: -1.20e+3, values: [true, null, READY] }')).toEqual({
+    kind: Kind.Object,
+    fields: [
+      { kind: Kind.ObjectField, name: 'text', value: { kind: Kind.String, value: '😀😀', block: false } },
+      { kind: Kind.ObjectField, name: 'number', value: { kind: Kind.Float, value: '-1.20e+3' } },
+      { kind: Kind.ObjectField, name: 'values', value: { kind: Kind.List, items: [
+        { kind: Kind.Boolean, value: true }, { kind: Kind.Null }, { kind: Kind.Enum, value: 'READY' },
+      ] } },
+    ],
+  });
+  expect(parseConstValue('"""\r\n  first\r\n    second\r\n"""')).toEqual({
+    kind: Kind.String, value: 'first\n  second', block: true,
+  });
+  expect(parseConstValue('"""escaped \\""" delimiter"""')).toMatchObject({ value: 'escaped """ delimiter' });
+});
+
+test.each(['$x', '[$x]', '{x: $x}', '00', '1.', '1e+', '1name', '"\\uD800"', '"\\u{110000}"', '"unterminated', '"""unterminated', '\uD800'])(
+  'rejects invalid standalone constants without executable grammar fallback: %j', source => {
+    expect(() => parseConstValue(source)).toThrow();
+  },
+);
+
+test.each([
+  'type Query { field(arg: Int = $value): Int }',
+  'scalar Value @tag(arg: $value)',
+  'input Input { value: [Int] = [$value] }',
+  '"description" query Read { value }',
+  'type Query { value: Int } query Read { value }',
+  'fragment F($value: Int) on Query { value }',
+])('SDL rejects executable syntax and variable values: %j', source => {
+  expect(() => parseSchema(source)).toThrow();
+  expect(() => parseSchemaExtension(source)).toThrow();
+});
+
+test('constant syntax errors keep offsets and do not poison subsequent SDL parses', () => {
+  const source = '# heading\r\n{ x: [$bad] }';
+  expect(() => parseConstValue(source)).toThrow(expect.objectContaining({ offset: source.indexOf('$') }));
+  expect(parseSchema('scalar Valid').definitions).toMatchObject([{ name: 'Valid' }]);
 });

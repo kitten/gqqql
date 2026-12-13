@@ -20,7 +20,7 @@ The synchronous recursive-descent parser shares a module-local lexical cursor an
 
 ## API Reference
 
-Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](src/index.ts); integration helpers are imported from `@gqqql/query-parser/internal`, separately from public phase functions.
 
 ### `class ParserLimitError extends Error`
 
@@ -101,42 +101,6 @@ Returns a native `Value`; invalid or trailing input throws a syntax-error record
 - `source`: Executable source that may use fragment arguments.
 
 Internal entry returning a native document. It first tries ordinary syntax and retries the proposal grammar for the relevant opening-parenthesis syntax failure.
-
-### `schemaGrammar`
-
-```ts
-declare const schemaGrammar: { parse<T>(source: string, read: () => T): T;
-  parseWithFragmentArguments: <T>(source: string, read: () => T, readExperimental: () => T, limits?: ParserLimits, trackBounds?: boolean) => T;
-  proposalGrammar: { readDocument: () => Document;
-  readExecutableDefinition: (keyword: string, description: StringValue | null, startKeyword: number) => ExecutableDefinition;
-  readShorthandOperation: () => Operation;
-  };
-  atEnd: () => boolean;
-  consumePunctuator: () => void;
-  eat: (code: number) => boolean;
-  expect: (code: number) => void;
-  fail: (expected: string, at?: number) => never;
-  name: () => string;
-  peek: () => number;
-  position: () => number;
-  readDescription: () => StringValue | null;
-  readConstValue: () => ConstValue;
-  readDirectives: { (constant: true): readonly Directive<ConstValue>[];
-  (constant: boolean): readonly Directive[];
-  };
-  readType: () => TypeRef;
-  readExecutableDefinition: (keyword: string, description: StringValue | null, startKeyword: number) => ExecutableDefinition;
-  readShorthandOperation: () => Operation;
-  };
-```
-
-- `parse`, `parseWithFragmentArguments`: Execute read callbacks in a shared parse session; the proposal form accepts a fallback reader and optional limits/bounds tracking.
-- `proposalGrammar`: Proposal document/definition readers.
-- `atEnd`, `peek`, `position`: Inspect the active lexical cursor.
-- `eat`, `expect`, `consumePunctuator`, `name`, `fail`: Consume tokens or report syntax failures.
-- `readDescription`, `readConstValue`, `readDirectives`, `readType`, `readExecutableDefinition`, `readShorthandOperation`: Shared grammar productions.
-
-This internal object supplies the SDL parser; cursor operations refer to the active synchronous parse session.
 
 ### `interface ParserLimits`
 

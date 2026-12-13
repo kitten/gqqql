@@ -1,7 +1,8 @@
 import { expect } from 'vitest';
 import { Kind } from '@gqqql/ast';
 import { extendSchema, validateSchema } from '@gqqql/schema';
-import { parseDocument, parseSchemaExtension } from '@gqqql/schema-parser';
+import { parseSchemaExtension } from '@gqqql/schema-parser';
+import { parseDocument } from '../mixed-document.mjs';
 import { specifiedRules, validate } from '@gqqql/validation';
 import { buildSchema } from './runtime.mjs';
 

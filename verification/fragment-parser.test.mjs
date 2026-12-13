@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { isSyntaxError } from '@gqqql/errors';
-import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
-import { parseDocument, parseDocumentWithFragmentArguments, parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { parse } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments } from './mixed-document.mjs';
 import { kitRoot } from './kit-metadata.mjs';
 
 const oracle = readFileSync(new URL('specs/Parser.tla', kitRoot), 'utf8');

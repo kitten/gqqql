@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stringifyLine } from '@0no-co/graphql-tla/ndjson';
 import { formatError } from '@gqqql/errors';
-import { parseDocument, parseDocumentWithFragmentArguments } from '@gqqql/schema-parser';
+import { parseDocument, parseDocumentWithFragmentArguments } from './mixed-document.mjs';
 import { validate } from '@gqqql/validation';
 import { coerceAnswer, coerceCapabilities } from './coerce-adapter.mjs';
 import { executionActor, executionCapabilities, executionSchema } from './execution-adapter.mjs';

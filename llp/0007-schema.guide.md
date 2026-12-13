@@ -9,7 +9,7 @@
 ## Scope
 
 - Type system and type system extension documents (Spec §3, §3.1, Appendix C.4),
-  reusing the query parser's value, type and directive productions.
+  with independent SDL-only lexical and constant-value productions.
 - Schema, root operation types (Spec §3.3), scalars incl. built-ins and
   `@specifiedBy` (§3.5, §3.13.4), objects, interfaces, unions, enums, input
   objects and OneOf (§3.6–§3.10.1), wrapping types (§3.4.1, §3.11, §3.12),
@@ -65,23 +65,28 @@ the same lookup discipline when compiling concrete selections (LLP 0009).
 
 `parseSchema(source)` reads a nonempty TypeSystemDocument (Spec §3).
 `parseSchemaExtension(source)` reads a nonempty TypeSystemExtensionDocument
-(Spec §3.1), including definitions alongside extensions. Both return the AST's
-`SchemaDocument`. `parseDocument(source)` reads the combined grammar
-(Spec §2.3, Appendix C.4) and returns a `Document` with executable and
-type-system definitions in source order. The kit's `typeSystem`,
-`typeSystemExtension` and `document` requests map to these three functions.
+(Spec §3.1), including definitions alongside extensions. Both return a
+`SchemaDocument`. `parseConstValue` reads a complete constant value, including
+introspection default values. Variables are rejected directly in every SDL
+value position; descriptions, directives and defaults remain const-only.
 
-The SDL parser uses the query parser's internal grammar productions in a
-single parse session. Correctness decided this reuse so descriptions,
-constant values and directives, type references, and syntax errors follow
-the same lexical rules in all three entry points. Schema validation happens
-after parsing.
+The SDL parser depends only on AST records and syntax errors. Its own lexer
+implements the same names, numbers, ignored characters, Unicode escapes and
+block-string normalization as the executable lexer (LLP 0006). Both modules
+cross-reference this boundary. Specialization keeps request admission counters,
+syntax ceilings, spreads, variable values, literal-position replay and fragment
+argument retries out of schema parsing. Schema validation happens afterwards.
+
+Neither core parser accepts mixed documents or depends on its sibling. The
+shim alone combines SDL and executable definitions for its compatibility
+`parse()` entry. The verification adapter delegates mixed `document` requests
+to the shim, retaining native error and AST checks at its own boundary.
 
 The brace lookahead in Spec §3.3.2 and §3.6–§3.10 belongs to productions
-that can have a braced body. A following brace begins that body, even if
-its contents are invalid. Scalars, unions and directives have no braced
-body and can precede query shorthand in a combined document. The printer
-keeps an explicit query keyword where a shorthand would begin an SDL body.
+that can have a braced body. A following brace begins that body even when
+its contents are invalid. The shim preserves this rule for mixed documents;
+scalars, unions and directives may precede executable shorthand. The printer
+keeps an explicit query keyword where shorthand would begin an SDL body.
 
 ## Schema validation
 

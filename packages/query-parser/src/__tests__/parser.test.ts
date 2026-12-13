@@ -1,7 +1,8 @@
+import { parseWithFragmentArguments } from '../internal';
 import { EMPTY, Kind, type Field } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { expect, it } from 'vitest';
-import { parseWithFragmentArguments, parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue } from '../index';
+import { parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue } from '../index';
 
 it('keeps names bare, lists present, and node shapes independent of source offsets', () => {
   const document = parse('query Demo($a: [Int!]! = [1]) { alias: field(a: $a) {} none }');
