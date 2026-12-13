@@ -55,6 +55,8 @@ export interface RuleContext {
   /** @internal */
   readonly mergeComparisonLimit?: number;
   /** @internal */
+  readonly incrementalLabelLimit?: number;
+  /** @internal */
   merging?: true | ReturnType<typeof import('./merge').createMerging>;
   report(message: string, coordinate?: string): void;
 }
@@ -133,7 +135,7 @@ let noFragments: ReadonlyMap<string, Fragment> | undefined;
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
   checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], compareFields?: RuleContext['compareFields'],
-  admissionPolicy?: AdmissionPolicy, exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
+  admissionPolicy?: AdmissionPolicy, exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [], incrementalLabelLimit?: number,
 ) {
   let fragmentIndex = !exposeOwners && admissionPolicy ? undefined : new Map<string, Fragment>();
   let mixed = false;
@@ -177,6 +179,7 @@ export function createContext(
     checkScalarLiteral,
     compareFields,
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
+    incrementalLabelLimit,
     report,
   };
 

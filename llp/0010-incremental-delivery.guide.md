@@ -76,6 +76,11 @@ replacing its originating error. Event source order and per-event deadlines
 remain those of LLP 0009 and LLP 0018. Loader scopes stay within the event
 Engine and are not retained on the controller or context (LLP 0019).
 
+A label is a string literal and unique within its document. Validation
+rejects a variable label. Each `pending` entry repeats the label of its
+directive, so the runner bounds label length for client-authored source
+(LLP 0018). Standalone validation and execution leave it unbounded.
+
 Root mutation and subscription selections disallow both directives. Nested subscription
 directives must be disableable, including via `if: false` or a variable. See the
 [delivery checks](references.md#incremental-delivery).
