@@ -10,7 +10,7 @@ const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
 const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
 const cases = [
   {
-    rule: 'no-unlisted-document-cache', file: 'packages/runner/src/index.ts',
+    rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/runner.ts',
     allowed: 'function createRunner() { return createParseFIFO(parse); }\n'
       + 'const records = new Map(seed);\n'
       + 'function execute(doc: Document) { const records = new WeakMap<Document, number>(); records.set(doc, 1); }\n'
@@ -32,13 +32,13 @@ const cases = [
     count: 12,
   },
   {
-    rule: 'no-unlisted-document-cache', file: 'packages/runner/src/document.ts',
+    rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/document.ts',
     allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; #source: string; #policy: object; }\n'
       + 'function createParseFIFO() { const documents = new Map<string, Document | null>(); return () => documents.size; }',
     forbidden: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #plan?: object; }',
   },
   {
-    rule: 'no-unlisted-document-cache', file: 'packages/runner/src/websocket.ts',
+    rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/websocket.ts',
     allowed: 'function createWebSocketRunner() { return createParseFIFO(parse); }',
     forbidden: 'function createWebSocketRunner() { const documents = Object.create(null); return () => documents[key]; }',
   },

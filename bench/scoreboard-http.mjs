@@ -68,7 +68,7 @@ async function prepare(mode, fixture, stats, audit) {
   if (native(mode)) {
     const { createGraphQL } = await import('@gqqql/runtime');
     const requireRuntime = createRequire(directoryRequire.resolve('@gqqql/runtime'));
-    const { createNodeHandler } = await import(requireRuntime.resolve('@gqqql/runner/node').replace(/\.cjs$/, '.js'));
+    const { createNodeHandler } = await import(requireRuntime.resolve('@gqqql/runtime/node').replace(/\.cjs$/, '.js'));
     const runtime = createGraphQL({ features: { incrementalDelivery: fixture.staged === true } });
     const schema = runtime.schemaFromSDL(fixture.sdl);
     const listener = createNodeHandler(runtime.createRunner({

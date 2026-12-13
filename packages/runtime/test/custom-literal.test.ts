@@ -4,7 +4,7 @@ import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { validate } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { createRunner } from '../src';
+import { createRunner } from '../src/runner';
 
 const schema = buildTestSchema(`
   scalar Token

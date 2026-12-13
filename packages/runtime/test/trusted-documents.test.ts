@@ -2,7 +2,7 @@ import { buildTestSchema } from './schema-helper';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
-import { createRunner, type FetchHandler } from '../src';
+import { createRunner, type FetchHandler } from '../src/runner';
 
 const schema = buildTestSchema(`
   type Query { greeting: String echo(text: String!): String }

@@ -5,20 +5,16 @@ import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../src/security';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
-import { createRunner } from '../src';
+import { createRunner } from '../src/runner';
 import { createParseFIFO, standardValidationHit, validateStandard } from '../src/document';
 
 const attempts = vi.hoisted(() => vi.fn());
-vi.mock('@gqqql/execution', async load => {
-  const actual = await load<typeof import('@gqqql/execution')>();
-  const symbol = Symbol.for('gqqql.execution.withOperationRecipe');
-  const underlying = (actual.execute as typeof actual.execute & { [symbol]: Function })[symbol];
-  const execute = (...args: Parameters<typeof actual.execute>) => actual.execute(...args);
-  Object.defineProperty(execute, symbol, { value(request: unknown, reuse: boolean, operation: unknown) {
-    attempts(reuse);
-    return underlying(request, reuse, operation);
-  } });
-  return { ...actual, execute };
+vi.mock('@gqqql/execution/internal', async load => {
+  const actual = await load<typeof import('@gqqql/execution/internal')>();
+  return { ...actual, executeValidated(...args: Parameters<typeof actual.executeValidated>) {
+    attempts(args[1]);
+    return actual.executeValidated(...args);
+  } };
 });
 
 const sdl = 'type Query { row: Row echo(value: Int): Int } type Row { id: Int label: String }';

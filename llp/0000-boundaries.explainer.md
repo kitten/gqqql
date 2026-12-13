@@ -89,7 +89,7 @@ consumers need them (LLP 0003, LLP 0011).
 Small utility packages form a pnpm monorepo (LLP 0003). There is no engine
 package or hook orchestration.
 
-gqqql's own runner, `@gqqql/runner` (LLP 0016), serves GraphQL over
+gqqql's own runner, `@gqqql/runtime/runner` (LLP 0016), serves GraphQL over
 HTTP with gqqql's packages directly. Use it for native integration.
 
 ## Non-goals

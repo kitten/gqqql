@@ -2,7 +2,7 @@ import { buildTestSchema } from './schema-helper';
 // @ref LLP 0016#verification-and-completion
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
-import { createRunner } from '../src';
+import { createRunner } from '../src/runner';
 
 const endpoint = 'https://example.test/graphql';
 const modern = 'application/graphql-response+json';

@@ -1,7 +1,7 @@
 {
   "name": "@gqqql/runtime",
   "version": "0.0.0",
-  "description": "A feature-bound facade over gqqql parsing, schemas, validation and execution",
+  "description": "GraphQL runtime with feature-bound execution, HTTP and WebSocket transports",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -18,6 +18,50 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./runner": {
+      "gqqql-source": "./src/runner.ts",
+      "import": {
+        "types": "./dist/runner.d.ts",
+        "default": "./dist/runner.js"
+      },
+      "require": {
+        "types": "./dist/runner.d.cts",
+        "default": "./dist/runner.cjs"
+      }
+    },
+    "./node": {
+      "gqqql-source": "./src/node.ts",
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/node.d.cts",
+        "default": "./dist/node.cjs"
+      }
+    },
+    "./response": {
+      "gqqql-source": "./src/response.ts",
+      "import": {
+        "types": "./dist/response.d.ts",
+        "default": "./dist/response.js"
+      },
+      "require": {
+        "types": "./dist/response.d.cts",
+        "default": "./dist/response.cjs"
+      }
+    },
+    "./websocket": {
+      "gqqql-source": "./src/websocket.ts",
+      "import": {
+        "types": "./dist/websocket.d.ts",
+        "default": "./dist/websocket.js"
+      },
+      "require": {
+        "types": "./dist/websocket.d.cts",
+        "default": "./dist/websocket.cjs"
       }
     }
   },
@@ -36,13 +80,18 @@
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
-    "@gqqql/runner": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
-    "@gqqql/validation": "workspace:*"
+    "@gqqql/validation": "workspace:*",
+    "@gqqql/values": "workspace:*"
   },
   "devDependencies": {
-    "@gqqql/graphql-js": "workspace:*"
+    "@gqqql/graphql-js": "workspace:*",
+    "@types/ws": "8.18.2",
+    "@urql/core": "6.0.3",
+    "vitest": "4.1.12",
+    "wonka": "6.3.6",
+    "ws": "8.23.0"
   },
   "repository": {
     "type": "git",

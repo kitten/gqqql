@@ -22,15 +22,14 @@ verification workspaces remain private.
 | `@gqqql/validation` | Executable-document rules and a shared traversal. | §5 |
 | `@gqqql/values` | Input coercion, variable and argument coercion, leaf result coercion, AST value conversion. | §3.5, §3.9–§3.12, §6.1.2, §6.4.1, §6.4.3 |
 | `@gqqql/execution` | Request execution: operation selection, plans, breadth-first executor, mutations, subscriptions, error handling, result types and incremental payload types. | §6, §7, RFC #1110 |
-| `@gqqql/runner` | Fetch and Node HTTP adapters, WebSocket and SSE transports, decoded operations, response encoders, parse and validation caches, and phase timings (LLP 0016). | HTTP §3–§5 |
-| `@gqqql/runtime` | Host facade for binding one feature profile across the phases and transports (LLP 0017). | — |
+| `@gqqql/runtime` | Primary host facade for a feature profile, Fetch and Node HTTP adapters, WebSocket and SSE transports, decoded operations, response encoders, admission caches and phase timings (LLP 0016, LLP 0017). | HTTP §3–§5 |
 | `@gqqql/graphql-js` | Compatibility layer for libraries that expect graphql-js, of lower priority than the runner. The only package with graphql-js shapes, exposed only where consumers need them (LLP 0011). | — |
 
 Native result types live in execution. The runner owns the transport
 encoders and exposes them through its response subpath for custom hosts.
 Import `GraphQLResult`, `ExecutionResult`, `RequestError`, and
 `IncrementalPayload` from `@gqqql/execution`. Import serialization, status,
-media negotiation and streaming helpers from `@gqqql/runner/response`.
+media negotiation and streaming helpers from `@gqqql/runtime/response`.
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
 runner, LLP 0012) and `bench` (LLP 0013). There is no engine package: caches
@@ -47,9 +46,21 @@ Internal packages use plain records and a schema pointer (LLP 0000). No package 
 ## Dependency graph
 
 Direct production dependencies are declared in package manifests. Layers,
-lowest first: `ast`; `errors`; `query-parser`, `printer`, `visitor`;
-`schema-parser`; `schema`; `values`; `validation`; `execution`; `runner`,
-`graphql-js`; `runtime`.
+lowest first: `ast`; `errors`; `query-parser`, `schema-parser`, `printer`,
+`visitor`; `schema`; `values`; `validation`; `execution`; `graphql-js`;
+`runtime`. The executable and SDL parsers depend only on AST records and
+syntax errors, never on one another. Schema's public `typeRef` helper uses
+executable type parsing; introspection default values use SDL constant parsing.
+
+Typed `/internal` subpaths own parser admission/replay, variable argument
+recipes, execution integration and deadline contracts. Consumers import those
+contracts rather than restating registry-symbol types or attaching hidden
+methods to public functions. The AST internal entry owns executable-root
+observation. Validation owns its standard-grammar switch. Shared entrypoints
+are emitted from one package graph so private state is not duplicated.
+Schema's internal phase entry omits the SDL-dependent introspection builder;
+the runtime runner and its execution dependencies use it to avoid loading SDL
+parsing. The public schema entry keeps all builders.
 
 [The graph check](../scripts/check-graph.mjs) enforces library layer order
 across manifest dependency sections and declared workspace imports in library
@@ -88,10 +99,15 @@ typed internal paths, express the invariant in the types and remove
 checks that duplicate it. Preserve observable checks for absent array
 entries, external data and state that can change across calls.
 
-The package manifests define supported imports. The
+The twelve package manifests define supported imports. The
 [runtime facade](../packages/runtime/src/index.ts) binds a feature profile
 to parsing, schema construction, validation, execution and the runner.
+Its root exports `createGraphQL`, `markSafeError`, `FeatureSettings` and
+`RunnerSecurityPolicy`, without repeating low-level phase functions.
 Applications embedding individual phases can use their package exports.
+`@gqqql/runtime/runner` exposes `createRunner` through its own implementation
+entry, without importing the SDL facade; `/node`, `/response` and `/websocket`
+are transport entries in that same package.
 Hosts can call the runner as a Fetch handler, pass it to the Node adapter,
 or call its `runOperation` method. The runner also exports a WebSocket
 adapter and response encoders (LLP 0016).

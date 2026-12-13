@@ -33,7 +33,7 @@ draft as `HTTP §N.N`.
   (`id`, `subPath`, `data` or `items`, `errors`), `completed` (`id`,
   `errors`), `hasNext`, `extensions`.
 - Import single-result serialization and the `multipart/mixed` and
-  `text/event-stream` encoders from `@gqqql/runner/response`. The stream
+  `text/event-stream` encoders from `@gqqql/runtime/response`. The stream
   encoders emit boundary framing and SSE `data:` events matching what
   urql's `fetchSource.ts` parses. The GraphQL over HTTP draft does not define
   either streaming format and warns that undescribed formats may conflict with
@@ -165,4 +165,4 @@ remain separate states even when the wrapper always has a close method.
   pinned graphql-tla defer and stream properties directly. The pinned kit
   has no incremental operation protocol.
 - `pnpm run test` checks runtime demand, payloads, errors and cancellation,
-  and that [urql parses both encoders](../packages/runner/test/response-encoding.test.ts).
+  and that [urql parses both encoders](../packages/runtime/test/response-encoding.test.ts).

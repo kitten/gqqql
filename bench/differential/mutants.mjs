@@ -221,7 +221,7 @@ export const deliveryProtocolMutants = [
   {
     id: 'http-wrong-get-mutation-status',
     suite: 'http.test.ts',
-    file: 'packages/runner/src/index.ts',
+    file: 'packages/runtime/src/runner.ts',
     find: `        return formatResult
           ? formatHTTP(request, fetchRequest, reply, { phase, operation, result }, formatted => single(formatted, 405, 'POST'))
           : single(result, 405, 'POST');`,
@@ -232,28 +232,28 @@ export const deliveryProtocolMutants = [
   {
     id: 'http-send-legacy-type-for-modern',
     suite: 'http.test.ts',
-    file: 'packages/runner/src/index.ts',
+    file: 'packages/runtime/src/runner.ts',
     find: "(legacyFailure ? modern : media) + '; charset=utf-8'",
     replace: "(legacyFailure ? modern : legacy) + '; charset=utf-8'",
   },
   {
     id: 'http-execute-without-variables',
     suite: 'http.test.ts',
-    file: 'packages/runner/src/index.ts',
+    file: 'packages/runtime/src/runner.ts',
     find: 'variables: parameters.variables, context,',
     replace: 'variables: undefined, context,',
   },
   {
     id: 'http-partial-as-ok',
     suite: 'http.test.ts',
-    file: 'packages/runner/src/response.ts',
+    file: 'packages/runtime/src/response.ts',
     find: '  return result.errors?.length ? 294 : 200;',
     replace: '  return 200;',
   },
   {
     id: 'http-accept-non-json-body',
     suite: 'http.test.ts',
-    file: 'packages/runner/src/request.ts',
+    file: 'packages/runtime/src/request.ts',
     find: `  if (!acceptsJSON(request.headers.get('Content-Type') ?? '') ||
       (encoding !== null && encoding.toLowerCase() !== 'identity')) {`,
     replace: "  if (encoding !== null && encoding.toLowerCase() !== 'identity') {",
@@ -261,28 +261,28 @@ export const deliveryProtocolMutants = [
   {
     id: 'ws-send-pong-instead-of-ack',
     suite: 'websocket.test.ts',
-    file: 'packages/runner/src/websocket.ts',
+    file: 'packages/runtime/src/websocket.ts',
     find: "send({ type: 'connection_ack' })",
     replace: "send({ type: 'pong' })",
   },
   {
     id: 'ws-complete-before-result',
     suite: 'websocket.test.ts',
-    file: 'packages/runner/src/websocket.ts',
+    file: 'packages/runtime/src/websocket.ts',
     find: "          const sent = send({ type: 'next', id, payload: security.maskErrors ? maskResult(result) : result });",
     replace: "          await terminal('complete');\n          const sent = send({ type: 'next', id, payload: security.maskErrors ? maskResult(result) : result });",
   },
   {
     id: 'ws-wrong-duplicate-operation-close',
     suite: 'websocket.test.ts',
-    file: 'packages/runner/src/websocket.ts',
+    file: 'packages/runtime/src/websocket.ts',
     find: "if (active.has(id)) return close(4409, 'Operation ID already subscribed');",
     replace: "if (active.has(id)) return close(4400, 'Operation ID already subscribed');",
   },
   {
     id: 'ws-client-complete-leaks-source',
     suite: 'websocket.test.ts',
-    file: 'packages/runner/src/websocket.ts',
+    file: 'packages/runtime/src/websocket.ts',
     find: '            active.delete(id);\n            cancel(operation);',
     replace: '            active.delete(id);',
   },

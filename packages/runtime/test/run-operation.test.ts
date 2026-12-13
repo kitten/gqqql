@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { createRunner, markSafeError, type RunnerOptions } from '../src';
+import { createRunner, markSafeError, type RunnerOptions } from '../src/runner';
 import { createNodeHandler } from '../src/node';
 
 type Formatter<Context> = NonNullable<RunnerOptions<Context>['formatResult']>;

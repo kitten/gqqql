@@ -1,13 +1,15 @@
 // @ref LLP 0016#shape
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
-import { deadlineError, deadlineExceeded, execute, executeIncrementally, ExecutionDeadline, getOperation, inputDeadlineExceeded, isRequestProblem, operationDeadline, plan, subscribe } from '@gqqql/execution';
+import { execute, executeIncrementally, getOperation, isRequestProblem, plan, subscribe } from '@gqqql/execution';
+import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, operationDeadline } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
-import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
-import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema';
+import { parse, ParserLimitError } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { validateAdditional, validateAdmission } from './admission';
-import { operationCost, subscriptionEventDeadline } from './deadline';
+import { executeValidated, operationCost, subscriptionEventDeadline, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
 import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, standardValidationHit, validateStandard } from './document';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
@@ -127,10 +129,6 @@ function callHost<T>(call: () => T): T {
   }
 }
 
-const recipeExecutor = Symbol.for('gqqql.execution.withOperationRecipe');
-const executeValidated = (execute as typeof execute & {
-  [recipeExecutor]<Context>(request: ExecutionRequest<Context>, reuse: boolean, operation: Operation): ReturnType<typeof execute>;
-})[recipeExecutor];
 
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
   readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
@@ -250,8 +248,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   function executionRequest(
     schema: Schema, document: Document, parameters: RequestParameters, context: Context | undefined, signal?: AbortSignal,
     scalars = options.scalars, deadline?: number | ExecutionDeadline,
-  ): ExecutionRequest<Context> & { [operationDeadline]?: number | ExecutionDeadline } {
-    const request: ExecutionRequest<Context> & { [operationDeadline]?: number | ExecutionDeadline; [operationCost]?: number } = {
+  ): ExecutionIntegrationOptions<Context> {
+    const request: ExecutionIntegrationOptions<Context> = {
       schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
       root: options.root,
       resolvers: options.resolvers,

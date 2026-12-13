@@ -8,6 +8,9 @@
 
 ## Shape
 
+- The runner lives at `@gqqql/runtime/runner`; the primary package root
+  supplies the feature-bound `createGraphQL` facade. The runner entry imports
+  its implementation directly, without loading the SDL parser.
 - The runner shares request processing and response encoding across
   transports. `createRunner` returns a Fetch handler, and the Node adapter
   can invoke its shared processing directly. Node-only APIs stay in the
@@ -30,7 +33,7 @@
   constructing the Request (LLP 0018).
 - For custom transports, import `serialize`, `httpStatus`, `mediaType`,
   `negotiateMediaType`, `encodeMultipart` and `encodeEventStream` from
-  `@gqqql/runner/response`. `httpStatus` returns 422 for a request error
+  `@gqqql/runtime/response`. `httpStatus` returns 422 for a request error
   by default (or 400 if selected), 294 when data and errors are present,
   and 200 otherwise.
 - Decoded, Fetch and Node calls share the runner’s bounded parse cache.
@@ -141,7 +144,7 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   recover source locations for rejecting literals. WebSocket uses the same
   policy on its bounded parse FIFO. Trusted sources check scalar hooks at
   admission. See LLP 0008 and the retention boundary in LLP 0005.
-- `createNodeHandler(handle)` in `@gqqql/runner/node` takes the same Fetch
+- `createNodeHandler(handle)` in `@gqqql/runtime/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its
   context factory runs, it receives a real Fetch Request with the URL,
@@ -169,7 +172,7 @@ urql's Fetch stream.
 ## WebSocket adapter
 
 `createWebSocketRunner(options)` takes its own options and returns a socket attach function. The
-`@gqqql/runner/websocket` subpath keeps WebSocket code outside the Fetch,
+`@gqqql/runtime/websocket` subpath keeps WebSocket code outside the Fetch,
 Node HTTP and SSE paths. The feature-profile runtime exposes the same
 factory name.
 
@@ -217,17 +220,17 @@ status, framing and cleanup. Correctness decides those guards.
 
 - The [HTTP checklist](references.md#endpoint-conformance-checklist)
   routes the ordinary HTTP contract to end-to-end tests.
-- [WebSocket contract tests](../packages/runner/test/websocket.test.ts)
+- [WebSocket contract tests](../packages/runtime/test/websocket.test.ts)
   cover handshake, operations, streaming, close codes and cancellation over
   loopback.
-- Test `packages/runner/test/urql-fetch-source.test.ts` (vitest) sends
+- Test `packages/runtime/test/urql-fetch-source.test.ts` (vitest) sends
   operations through urql's `makeFetchSource` (exported from
   `@urql/core/internal`) against the runner's Fetch API handler. It checks
   that urql reads every `multipart/mixed` incremental payload and every
   `text/event-stream` subscription event (distinct connections mode) the
   runner sends, and that the results urql assembles equal the runner's
   results.
-- [Node contract tests](../packages/runner/test/node.test.ts) check
+- [Node contract tests](../packages/runtime/test/node.test.ts) check
   Fetch interoperability, exact response bytes, backpressure and disconnect
   cleanup for custom and native handlers.
 - Use [LLP 0013](0013-benchmark-harness.guide.md#workloads) for native

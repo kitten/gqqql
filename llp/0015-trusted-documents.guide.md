@@ -40,6 +40,6 @@ when there are digest IDs. Correctness determines admission and schema binding.
 
 ## Verification and completion
 
-The [trusted-document tests](../packages/runner/test/trusted-documents.test.ts)
+The [trusted-document tests](../packages/runtime/test/trusted-documents.test.ts)
 cover registration validity, SHA-256 verification, profile isolation and
 HTTP admission. Run the trusted verification profile for registry changes.

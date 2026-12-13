@@ -1,4 +1,4 @@
-import { createRunner } from '@gqqql/runner';
+import { createRunner } from '@gqqql/runtime/runner';
 import { runAdapter } from './adapter.mjs';
 import { schemaFor } from './schema-adapter.mjs';
 

@@ -1,9 +1,10 @@
 // @ref LLP 0017#control-surface
 import { fragmentArgumentsOption, requiresIncrementalDelivery, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
 import { execute, executeIncrementally, plan, subscribe, type ExecutionRequest } from '@gqqql/execution';
-import { parse, parseWithFragmentArguments } from '@gqqql/query-parser';
-import { createRunner, type RunnerOptions } from '@gqqql/runner';
-import { createWebSocketRunner, type WebSocketOptions } from '@gqqql/runner/websocket';
+import { parse } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { createRunner, type RunnerOptions } from './runner';
+import { createWebSocketRunner, type WebSocketOptions } from './websocket';
 import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
@@ -12,7 +13,7 @@ import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
 export type { FeatureSettings } from '@gqqql/ast';
-export { markSafeError, type RunnerSecurityPolicy } from '@gqqql/runner';
+export { markSafeError, type RunnerSecurityPolicy } from './runner';
 
 export function createGraphQL(options?: { readonly features?: FeatureSettings }) {
   const features = resolveFeatures(options?.features);

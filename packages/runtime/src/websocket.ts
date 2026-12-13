@@ -1,12 +1,13 @@
 // @ref LLP 0016#websocket-adapter
 import { formatError, isSyntaxError } from '@gqqql/errors';
-import { deadlineError, execute, executeIncrementally, ExecutionDeadline, getOperation, inputDeadlineExceeded, isRequestProblem, operationDeadline, subscribe } from '@gqqql/execution';
+import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
+import { deadlineError, ExecutionDeadline, inputDeadlineExceeded, operationDeadline, operationCost, subscriptionEventDeadline } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
-import { parse, ParserLimitError, parseWithFragmentArguments } from '@gqqql/query-parser';
-import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema';
+import { parse, ParserLimitError } from '@gqqql/query-parser';
+import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { validateAdditional, validateAdmission } from './admission';
-import { operationCost, subscriptionEventDeadline } from './deadline';
 import { checkScalarDocument, createParseFIFO, openParser, validateStandard } from './document';
 import { maskDelivery, maskResult } from './masking';
 import { assertParameters, HTTPRequestError, type RequestParameters } from './request';

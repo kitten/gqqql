@@ -15,16 +15,15 @@ intentional differences.
 ### Native Fetch handler
 
 ```sh
-pnpm add @gqqql/runner @gqqql/schema @gqqql/schema-parser
+pnpm add @gqqql/runtime
 ```
 
 ```ts
-import { createRunner } from '@gqqql/runner';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { createGraphQL } from '@gqqql/runtime';
 
-const schema = schemaFromSDL(parseSchema('type Query { greeting: String! }'));
-const handle = createRunner({ schema, root: { greeting: 'Hello, GraphQL!' } });
+const graphql = createGraphQL();
+const schema = graphql.schemaFromSDL('type Query { greeting: String! }');
+const handle = graphql.createRunner({ schema, root: { greeting: 'Hello, GraphQL!' } });
 
 const response = await handle(new Request('https://example.test/graphql', {
   method: 'POST',
@@ -36,7 +35,7 @@ console.log(await response.json());
 ```
 
 Mount `handle` in a Fetch-compatible host. The
-[runner reference](packages/runner/README.md) also covers its Node adapter,
+[runner reference](packages/runtime/README.md) also covers its Node adapter,
 decoded operations, WebSocket subscriptions, trusted documents and response
 encoders. GET and HEAD requests require `GraphQL-Require-Preflight: 1` by default.
 
@@ -77,8 +76,7 @@ Each package README contains usage examples and its complete exported API.
 
 | Package | Role |
 |---|---|
-| [@gqqql/runtime](packages/runtime/README.md) | Bind a feature profile across parsing, schemas, execution and transports |
-| [@gqqql/runner](packages/runner/README.md) | Fetch, Node HTTP and WebSocket adapters, security policy and response encoders |
+| [@gqqql/runtime](packages/runtime/README.md) | Feature-bound GraphQL runtime with Fetch, Node HTTP, WebSocket, security policy and response subpaths |
 | [@gqqql/graphql-js](packages/graphql-js/README.md) | GraphQL.js-compatible AST, schema, error and execution adapters |
 | [@gqqql/ast](packages/ast/README.md) | Native AST types and numeric kind tags |
 | [@gqqql/errors](packages/errors/README.md) | Native error records and response formatting |

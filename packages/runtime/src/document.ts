@@ -1,9 +1,12 @@
+import { admissionBoundsOf, parserAdmissionBounds } from '@gqqql/query-parser/internal';
 // @ref LLP 0016#decisions
 import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { literalLocations, parse, parseBounded, parseWithFragmentArguments } from '@gqqql/query-parser';
-import { schemaProfile, type Schema } from '@gqqql/schema';
-import { prepareLiteralCoercion, type ScalarHooks } from '@gqqql/values';
+import { parse } from '@gqqql/query-parser';
+import { literalLocations, parseBounded, parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { schemaProfile, type Schema } from '@gqqql/schema/internal';
+import { type ScalarHooks } from '@gqqql/values';
+import { prepareLiteralCoercion } from '@gqqql/values/internal';
 import { validateAdmission } from './admission';
 import type { ResolvedSecurity } from './security';
 
@@ -37,7 +40,6 @@ function freezeTree(value: unknown): void {
 }
 
 const parsedByRunner = {};
-const parserAdmissionBounds = Symbol.for('gqqql.parser.admissionBounds');
 export const standardValidationHit: readonly ErrorRecord[] = Object.freeze([]);
 export let validateStandard: (schema: Schema, document: Document, policy: ResolvedSecurity, recipes?: boolean) => readonly ErrorRecord[];
 export let provenDocument: (document: Document, source: string, policy: ResolvedSecurity) => boolean;
@@ -55,7 +57,7 @@ class CachedDocument implements Document {
     freezeTree(document.definitions);
     this.kind = document.kind;
     this.definitions = document.definitions;
-    this[parserAdmissionBounds] = (document as Document & { readonly [parserAdmissionBounds]?: number })[parserAdmissionBounds];
+    this[parserAdmissionBounds] = admissionBoundsOf(document);
     this.#source = source;
     this.#policy = policy;
     Object.freeze(this);

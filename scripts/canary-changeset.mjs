@@ -8,7 +8,7 @@ const names = readdirSync(packages, { withFileTypes: true })
   .filter(manifest => !manifest.private && manifest.name.startsWith('@gqqql/'))
   .map(manifest => manifest.name)
   .sort();
-if (names.length !== 13) throw new Error('Expected all 13 publishable @gqqql packages.');
+if (names.length !== 12) throw new Error('Expected all 12 publishable @gqqql packages.');
 writeFileSync(new URL('../.changeset/canary-snapshot.md', import.meta.url),
   ['---', ...names.map(name => `"${name}": patch`), '---', '', 'Canary snapshot.', ''].join('\n'),
   { flag: 'wx' });

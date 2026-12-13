@@ -1,7 +1,8 @@
+import { standardGrammar } from '@gqqql/validation/internal';
 // @ref LLP 0018#construction-and-scope
 import { Kind } from '@gqqql/ast';
 import type { ParserLimits } from '@gqqql/query-parser';
-import { getField, isCompositeType, isOutputType, outputType, schemaProfile, type Field, type OutputType, type Schema } from '@gqqql/schema';
+import { getField, isCompositeType, isOutputType, outputType, schemaProfile, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
 interface DepthLimits {
@@ -57,7 +58,6 @@ export interface ResolvedSecurity {
   readonly validation: ValidationOptions;
 }
 
-const standardGrammar = Symbol.for('gqqql.validation.standardGrammar');
 
 const defaultDepth: DepthLimits = { maxDepth: 12, maxListDepth: 4, maxSelfReferences: 1 };
 const defaultIntrospection: DepthLimits = { maxDepth: 15, maxListDepth: 3, maxSelfReferences: 2 };
@@ -264,7 +264,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     maskErrors,
     validation: Object.freeze({
       maxErrors: limitPolicy.maxValidationErrors,
-      [standardGrammar]: schemaProfile(schema)?.fragmentArguments !== true ? true : undefined,
+      [standardGrammar]: schemaProfile(schema)?.fragmentArguments !== true ? true as const : undefined,
       admission: inspectAdmission ? Object.freeze({
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',

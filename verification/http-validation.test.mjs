@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { getOperation } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { createRunner } from '@gqqql/runner';
+import { createRunner } from '@gqqql/runtime/runner';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';

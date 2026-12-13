@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "conformance": "node ../scripts/build.mjs @gqqql/execution @gqqql/schema-parser && node kit.mjs",
+    "conformance": "node ../scripts/build.mjs @gqqql/graphql-js && node kit.mjs",
     "conformance:built": "node kit.mjs",
-    "conformance:trusted": "node ../scripts/build.mjs @gqqql/runner @gqqql/schema-parser && node kit.mjs --trusted",
+    "conformance:trusted": "node ../scripts/build.mjs @gqqql/runtime @gqqql/graphql-js && node kit.mjs --trusted",
     "models": "node specs.mjs",
     "spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --root .. --project spec-examples"
   },
@@ -14,9 +14,10 @@
     "@gqqql/ast": "workspace:*",
     "@gqqql/errors": "workspace:*",
     "@gqqql/execution": "workspace:*",
+    "@gqqql/graphql-js": "workspace:*",
     "@gqqql/printer": "workspace:*",
     "@gqqql/query-parser": "workspace:*",
-    "@gqqql/runner": "workspace:*",
+    "@gqqql/runtime": "workspace:*",
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",

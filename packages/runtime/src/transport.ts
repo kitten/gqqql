@@ -10,7 +10,7 @@ export interface RunnerRequest {
   checkBody(maxBytes: number): void | Promise<void>;
 }
 
-const bodyLimitTag = Symbol.for('@gqqql/runner/bodyLimit');
+const bodyLimitTag = Symbol.for('@gqqql/runtime/bodyLimit');
 
 export class PayloadTooLarge extends Error {
   readonly [bodyLimitTag] = true;
@@ -32,7 +32,7 @@ type FetchHandler = (request: Request) => Response | Promise<Response>;
 
 type Run = <Output>(request: RunnerRequest, reply: Reply<Output>, fetchRequest: () => Promise<Request>) => Promise<Output>;
 
-const transport = Symbol.for('@gqqql/runner/transport');
+const transport = Symbol.for('@gqqql/runtime/transport');
 
 export function attachTransport<Handler extends FetchHandler>(handler: Handler, run: Run, maxBodyBytes: number): Handler {
   Object.defineProperty(handler, transport, { value: { handler, run, maxBodyBytes } });

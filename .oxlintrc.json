@@ -32,11 +32,11 @@
             "paths": [
               "vm",
               "node:vm",
-              "@gqqql/runner/operation",
+              "@gqqql/runtime/runner/operation",
               "@gqqql/response"
             ],
             "patterns": [
-              "@gqqql/runner/operation/**",
+              "@gqqql/runtime/runner/operation/**",
               "@gqqql/response/**"
             ]
           }
@@ -47,7 +47,7 @@
     },
     {
       "files": [
-        "packages/{ast,execution,graphql-js,runner,validation,values}/src/**/*.ts"
+        "packages/{ast,execution,graphql-js,runtime,validation,values}/src/**/*.ts"
       ],
       "rules": {
         "gqqql/no-unlisted-document-cache": [
@@ -66,7 +66,7 @@
               "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
               "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status"
             },
-            "packages/execution/src/index.ts": {
+            "packages/execution/src/execute.ts": {
               "defaultScalars": "@ref LLP 0009#field-plans"
             },
             "packages/execution/src/request-field.ts": {
@@ -122,7 +122,7 @@
             "packages/values/src/input.ts": {
               "defaultCompilers": "@ref LLP 0007#schema-model"
             },
-            "packages/runner/src/document.ts": {
+            "packages/runtime/src/document.ts": {
               "CachedDocument.source": "@ref LLP 0018#reuse-proof",
               "CachedDocument.policy": "@ref LLP 0018#reuse-proof",
               "CachedDocument.parserAdmissionBounds": "@ref LLP 0018#reuse-proof",
@@ -202,7 +202,7 @@
               "Engine.completeObjectArray/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObject/data/leading-spread": "@ref LLP 0009#result-representation"
             },
-            "packages/execution/src/index.ts": {
+            "packages/execution/src/execute.ts": {
               "bindPlainRoot/data/leading-spread": "@ref LLP 0009#result-representation"
             },
             "packages/execution/src/plan.ts": {
@@ -268,7 +268,7 @@
     },
     {
       "files": [
-        "packages/{execution,graphql-js,runner,validation,values}/src/**/*.ts"
+        "packages/{execution,graphql-js,runtime,validation,values}/src/**/*.ts"
       ],
       "rules": {
         "typescript/no-unnecessary-type-assertion": "error"

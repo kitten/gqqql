@@ -4,12 +4,12 @@ import { once } from 'node:events';
 import { Agent, createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import { createRunner } from '@gqqql/runner';
+import { createRunner } from '@gqqql/runtime/runner';
 import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { afterAll, beforeAll, test } from 'vitest';
 
-import { createNodeHandler } from '../../packages/runner/src/node';
+import { createNodeHandler } from '../../packages/runtime/src/node';
 import { differentialSeeds } from './seeds';
 
 const require = createRequire(import.meta.url);

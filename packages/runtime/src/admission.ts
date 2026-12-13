@@ -1,7 +1,7 @@
 // @ref LLP 0018#admission-pipeline
 import { EMPTY, Kind, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import type { Schema } from '@gqqql/schema';
+import type { Schema } from '@gqqql/schema/internal';
 import { validate, type ValidationOptions } from '@gqqql/validation';
 import type { ResolvedSecurity } from './security';
 

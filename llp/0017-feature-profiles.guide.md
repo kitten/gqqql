@@ -8,8 +8,9 @@
 
 ## Control surface
 
-Use `createGraphQL({ features })` from `@gqqql/runtime`, a thin
-facade over the existing packages. It resolves settings into an immutable,
+Use `createGraphQL({ features })` from the primary `@gqqql/runtime`
+package. Its root exposes the facade and safe-error marker, not a second set
+of low-level phase functions. It resolves settings into an immutable,
 canonical profile once and returns bound parser, schema builder,
 validation, execution and runner entry points. A host can instantiate
 multiple profiles in the same process. No mutable global switches or
@@ -49,8 +50,9 @@ separate feature options. The schema carries the selected profile.
 Use the runtime for profile selection. Internal cross-package helpers include
 `profileSchemaFromSDL`, `profileSchemaFromConfig`,
 `profileSchemaFromIntrospection`, `schemaProfile` and
-`withoutIncrementalDirectives`. Package entry points export these helpers
-for workspace use.
+`withoutIncrementalDirectives`. Workspace integrations import these helpers
+from `@gqqql/schema/internal`; parser and execution integration helpers use
+their owning `/internal` subpaths.
 `createGraphQL` accepts schemas built by that profile and imports unbound
 schemas once per runtime from their source. It rejects schemas built by a
 different profile. Both module formats share the profile metadata key.

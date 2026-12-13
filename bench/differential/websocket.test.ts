@@ -1,6 +1,6 @@
 // @ref LLP 0004#seeded-differential-corpus
 import assert from 'node:assert/strict';
-import { createWebSocketRunner } from '@gqqql/runner/websocket';
+import { createWebSocketRunner } from '@gqqql/runtime/websocket';
 import { createGraphQL } from '@gqqql/runtime';
 import * as stock from 'graphql';
 import { makeServer } from 'graphql-ws';

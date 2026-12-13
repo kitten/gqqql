@@ -2,7 +2,7 @@
 
 Execute GraphQL queries, mutations and subscriptions against a native gqqql
 schema and parsed document. Use this package when your host owns transport,
-validation policy and response serialization; use `@gqqql/runner` for HTTP.
+validation policy and response serialization; use `@gqqql/runtime/runner` for HTTP.
 
 ## Installation and usage
 
@@ -38,13 +38,18 @@ iterable lists. Opt-in incremental execution also accepts asynchronous iterables
 `execute` validates only when `request.validate` is enabled. Incremental execution
 validates by default and requires a schema with incremental delivery enabled.
 `subscribe` returns a stream of ordinary execution results. Native runner security
-limits and error masking belong to `@gqqql/runner`.
+limits and error masking belong to `@gqqql/runtime/runner`.
 
 The contracts are recorded in [LLP 0009](../../llp/0009-execution.guide.md),
 [LLP 0010](../../llp/0010-incremental-delivery.guide.md) and
 [LLP 0018](../../llp/0018-runner-security.guide.md).
 
 ## API Reference
+
+Phase functions and request/result types come from `@gqqql/execution`.
+Deadline helpers below, `executeValidated`, and `ExecutionIntegrationOptions`
+come from `@gqqql/execution/internal`; integration symbol keys and option types
+have one owner there.
 
 Declarations and supporting aliases are available through the
 [source entrypoint](src/index.ts).

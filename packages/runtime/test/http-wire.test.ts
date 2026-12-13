@@ -3,7 +3,7 @@ import { buildTestSchema } from './schema-helper';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { createRunner } from '../src';
+import { createRunner } from '../src/runner';
 import { createNodeHandler } from '../src/node';
 
 const modern = 'application/graphql-response+json';

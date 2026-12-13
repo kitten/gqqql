@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
-import { createRunner } from '../src';
+import { createRunner } from '../src/runner';
 import { createNodeHandler } from '../src/node';
 
 let server: Server | undefined;

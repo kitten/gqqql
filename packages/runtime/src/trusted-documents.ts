@@ -1,7 +1,7 @@
 // @ref LLP 0015#decisions-2026-11-27
 import { Kind, type Document } from '@gqqql/ast';
 import { plan } from '@gqqql/execution';
-import type { Schema } from '@gqqql/schema';
+import type { Schema } from '@gqqql/schema/internal';
 import { validate, type ValidationOptions } from '@gqqql/validation';
 import type { ScalarHooks } from '@gqqql/values';
 import { denyIntrospection } from './admission';

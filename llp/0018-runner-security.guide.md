@@ -40,8 +40,8 @@ open runner and `bounded` on a trusted-only runner at construction.
 Keep standalone native parsing and validation unlimited by default. Use
 rule factories for host-specific additions and preserve `validationRules`
 ordering, context and hit behavior. This policy is shared internally across
-entry points in [the runner](../packages/runner/src/index.ts) and
-[WebSocket adapter](../packages/runner/src/websocket.ts).
+entry points in [the runner](../packages/runtime/src/runner.ts) and
+[WebSocket adapter](../packages/runtime/src/websocket.ts).
 
 ## Admission pipeline
 
@@ -523,12 +523,12 @@ native AST provenance.
 
 ## Model coverage
 
-- [Admission proof](../packages/runner/tla/admission-proof.ts) isolates
+- [Admission proof](../packages/runtime/tla/admission-proof.ts) isolates
   ownership and the exact-source, profile, policy, schema and selected
   operation requirements. It checks that a skipped counter has an owned,
   conservative bound within the ceiling, without fragment expansion.
   Configured rules prevent a stamp hit.
-  [Registration](../packages/runner/tla/registration.ts) still requires a
+  [Registration](../packages/runtime/tla/registration.ts) still requires a
   matching digest, a planned operation and the current schema.
 - [Budget cutoff](../packages/validation/tla/budget-cutoff.ts) checks shared
   fragment expansion, spending before a comparison and the final validation

@@ -8,7 +8,7 @@ import { validate } from '@gqqql/validation';
 import { once } from 'node:events';
 import { createServer, request as nodeRequest } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../src';
+import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../src/runner';
 import { createNodeHandler } from '../src/node';
 import { createWebSocketRunner, graphqlTransportWs } from '../src/websocket';
 
@@ -628,7 +628,7 @@ test('uses the absolute deadline for a pending input rejection even before its t
 test.each([
   { kind: 'execution-request', message: 'private context details' },
   { kind: 'syntax', source: 'secret', offset: 0, message: 'private context details' },
-  { [Symbol.for('@gqqql/runner/bodyLimit')]: true, message: 'private context details' },
+  { [Symbol.for('@gqqql/runtime/bodyLimit')]: true, message: 'private context details' },
 ])('does not expose context exceptions shaped like engine or adapter diagnostics', async cause => {
   const run = createRunner({ schema, context: () => { throw cause; } });
   const response = await run(post('{ one }'));
