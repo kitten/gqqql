@@ -192,6 +192,15 @@ unattributed default. Derive coordinates on demand and use the ordinary
 printer for visible literals. Preserve supplied locations. Never replay
 source to locate an input.
 
+Quote at most 1024 UTF-16 code units of a rejected literal's rendering in
+its diagnostic and end a longer rendering with `... (truncated)`. A
+rendering within the bound is complete and unchanged. Render lazily and stop
+at the bound: the quoted text has a fixed maximum size and the rendering
+work does not multiply with nesting depth. The bound belongs to the
+diagnostic, so standalone validation, execution, the runner and the shim
+share it (LLP 0011, LLP 0018). A hook's own error text is host-authored and
+is embedded whole.
+
 ## Verification and completion
 
 The strict kit checks rule verdicts. The

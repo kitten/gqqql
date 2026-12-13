@@ -70,6 +70,33 @@ export interface ValidationOptions {
   readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
 }
 
+// @ref LLP 0008#custom-scalar-literals
+function printScalarLiteral(literal: Value): string {
+  const limit = 1024;
+  let text = '';
+  function write(node: Value): void {
+    if (node.kind === Kind.List || node.kind === Kind.Object) {
+      const object = node.kind === Kind.Object;
+      text += object ? '{' : '[';
+      const length = object ? node.fields.length : node.items.length;
+      for (let i = 0; i < length && text.length <= limit; i++) {
+        if (i) text += ', ';
+        if (object) text += node.fields[i].name.slice(0, limit) + ': ';
+        if (text.length <= limit) write(object ? node.fields[i].value : node.items[i]);
+      }
+      if (text.length <= limit) text += object ? '}' : ']';
+    } else {
+      const leaf = node.kind === Kind.String && !node.block && node.value.length > limit
+        ? { ...node, value: node.value.slice(0, limit) } : node;
+      text += print(leaf).slice(0, limit + 1 - text.length);
+    }
+  }
+  write(literal);
+  if (text.length <= limit) return text;
+  const last = text.charCodeAt(limit - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit) + '... (truncated)';
+}
+
 function causeMessage(cause: unknown): string {
   if (cause !== null && typeof cause === 'object' && 'message' in cause &&
       typeof cause.message === 'string' && cause.message) return cause.message;
@@ -167,7 +194,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     const coordinate = context.frame.input?.coordinate ?? name;
     const message = 'Expected value of type "' + name + '"' +
       (cause == null ? ', found' : ', but encountered error "' + causeMessage(cause) + '"; found') +
-      ': ' + print(literal) + '.';
+      ': ' + printScalarLiteral(literal) + '.';
     const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
     report(options?.literalError?.(issue, literal) ?? issue, true);
   } : undefined;

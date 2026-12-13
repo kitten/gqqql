@@ -190,7 +190,8 @@ Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 Keep errors deterministic within the configured budget.
 Use configured constant scalar coercion for ValuesOfCorrectType. Preserve
-a supplied located literal node so hosts can rebuild the error. Keep an explicitly thrown
+a supplied located literal node so hosts can rebuild the error. Keep the quoted literal
+within the validation budget (LLP 0008). Keep an explicitly thrown
 `GraphQLError`. The combined `graphql` and `graphqlSync` entries hand
 successful coercions to execution. Convert a proven constant once and pass
 it directly to `coerceInputLiteral` or legacy `parseLiteral(node, undefined)`.

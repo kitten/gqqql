@@ -185,3 +185,20 @@ test('keeps scalar constants separate at distinct sites sharing a boolean node',
       .toEqual({ data: { echo: 'left:right' } });
   }
 });
+
+test('bounds the diagnostic for an oversized rejected literal within the default source ceilings', async () => {
+  const literal = '['.repeat(120) + '"""' + 'a\n'.repeat(60_000) + '"""' + ']'.repeat(120);
+  const body = JSON.stringify({ query: 'query Q($value: Token = ' + literal + ') { single(value: $value) }' });
+  const rendering = literal.slice(0, 1024);
+  for (const [coerceLiteral, message] of [
+    [() => undefined, 'Expected value of type "Token", found: ' + rendering + '... (truncated).'],
+    [() => { throw new Error('Token rejected'); }, 'Invalid GraphQL input.'],
+  ] as const) {
+    const runner = createRunner({ schema, scalars: new Map([['Token', { coerceLiteral }]]) });
+    const response = await runner(new Request('http://localhost/graphql', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+    }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ errors: [{ message }] });
+  }
+});

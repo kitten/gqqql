@@ -418,6 +418,8 @@ do not rewrite their status. For policy rejections use stable
 messages bounded and avoid echoing untrusted source or downstream text.
 A limit rejection names its ceiling and never the offending token. The
 name ceiling bounds the names that validation diagnostics quote.
+Validation bounds the rejected custom scalar literal that a diagnostic
+quotes (LLP 0008).
 A truncation at the validation error budget needs no extra error entry.
 
 ## Shim boundary
