@@ -4,7 +4,7 @@ import {
   type Operation, type SelectionSet, type Value,
 } from '@gqqql/ast';
 import {
-  getField, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
+  getField, hasPossibleType, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
 import type { InputPlan } from '@gqqql/values/internal';
@@ -152,7 +152,7 @@ function fieldPlan(
 }
 
 export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
-  return condition === null || condition === type.name || schema.possibleTypes.get(condition)?.includes(type) === true;
+  return condition === null || condition === type.name || hasPossibleType(schema.possibleTypes.get(condition), type);
 }
 
 export function literal(value: Value | undefined, variables: Readonly<Record<string, unknown>>): unknown {

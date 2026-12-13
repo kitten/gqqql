@@ -12,6 +12,20 @@ import { findOperationRecipe } from '../operation-recipe';
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
 const query = 'query Read($show: Boolean!) { row { one ... @include(if: $show) { one two } row { one } } }';
 
+test('checks membership of large interfaces and unions for every abstract result', async () => {
+  const names = Array.from({ length: 64 }, (_, i) => 'T' + i);
+  const schema = buildTestSchema([
+    'type Query { nodes: [Node] } interface Node { id: Int } type Other { id: Int }',
+    ...names.map(name => 'type ' + name + ' implements Node { id: Int }'),
+    'union Selected = ' + names.filter((_, i) => i % 2).join(' | '),
+  ].join('\n'));
+  const document = parse('{ nodes { id ... on Selected { tag: __typename } } }');
+  const nodes = ['T0', 'T32', 'T63', 'Other'].map((__typename, id) => ({ __typename, id }));
+  const result = await execute({ schema, document, root: { nodes } });
+  expect(result.data).toEqual({ nodes: [{ id: 0 }, { id: 1 }, { id: 2, tag: 'T63' }, null] });
+  expect(result.errors?.map(error => error.path)).toEqual([['nodes', 3]]);
+});
+
 test('admits a frozen parser-owned direct document on its second execution', async () => {
   const document = parse('{ row { one } }');
   expect(Object.getPrototypeOf(document)).toBe(Object.prototype);

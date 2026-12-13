@@ -2,7 +2,7 @@ export type {
   CompositeType, Directive, Enum, Field, InputObject, InputType, NamedType,
   Object, OutputType, Schema,
 } from './model';
-export { inputType, isCompositeType, isOutputType, outputType, possibleTypes, rootType, typesOverlap, unwrapType } from './model';
+export { hasPossibleType, inputType, isCompositeType, isOutputType, outputType, possibleTypes, rootType, typesOverlap, unwrapType } from './model';
 export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from './build';
 /** @internal */
 export { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';

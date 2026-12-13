@@ -39,6 +39,9 @@ Create a plain children scope with its concrete map only when resolver
 metadata exposes it, and retain that view's identity within the request.
 Keep the public `plan()` scope layout unchanged.
 
+Use schema membership checks for abstract completion and fragment conditions
+so both can use the existing possible-type index (LLP 0007).
+
 Reuse schema-owned return type, coordinate and nullability facts for each
 concrete field. Keep the cache weakly tied to schema identity and do not
 store AST nodes or request state in it. Materialise those facts as direct
