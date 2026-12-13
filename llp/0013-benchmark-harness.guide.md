@@ -39,6 +39,13 @@ exercise projection; callbacks exercise breadth completion. Check prototypes
 and descriptors separately from response hashes. Use `deep-narrow` for a
 concrete callback chain and the tree-in-list row for broad/deep completion.
 
+For argument binding and shim adaptation changes, run the direct
+`mixed-192` and `flat50000-callbacks` fixtures in both `hot` and `cold`
+modes. The first uses 192 aliases with shared input objects, per-alias
+variables, mixed lists and defaults. The second calls two argumentless
+scalar resolvers on each of 50,000 rows. Keep callback metadata and
+writable argument records available even if these resolvers ignore them.
+
 ## Shim performance parity gate
 
 Run the short matrix and shim scoreboard before a milestone push (LLP 0001).

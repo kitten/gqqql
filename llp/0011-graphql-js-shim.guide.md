@@ -271,7 +271,8 @@ Use null-prototype records for runtime-name dictionaries at the shim
 boundary, including resolver coordinates, fragments, variable and argument
 keys and input object fields. Retain the immutable empty coerced values
 record and the schema-owned coordinate index. Use ordinary objects for
-fixed-shape adapter state. Centralise thenable classification in the shim's
+fixed-shape adapter state. Allocate fresh writable callback arguments with
+the same null-prototype record factory as native input coercion. Centralise thenable classification in the shim's
 `pending` helper.
 
 ### Resolver routing by coordinate
@@ -311,6 +312,9 @@ interface implementations with the schema that owns them.
 
 Each applicable callback receives a `GraphQLResolveInfo` view. Shared
 prototype getters lazily build field nodes, paths, variables and helpers.
+Bind scalar callbacks directly when no composite or enum adaptation is
+needed. Still pass fresh arguments, context and a retainable info view,
+including for callbacks that declare fewer parameters.
 The adapter may record an abstract or composite ancestor path during
 dispatch so later descendants can recover its concrete type. A resolver
 can retain its view after execution or a later subscription event.
