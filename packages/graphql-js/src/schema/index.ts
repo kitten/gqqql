@@ -135,28 +135,34 @@ const introspectionFields: Record<string, readonly string[]> = {
   __Directive: ['name', 'description', 'locations', 'args', 'isRepeatable', 'isDeprecated', 'deprecationReason'],
 };
 
+const rootSelection = ['name'];
+const refSelection = ['kind', 'name', 'ofType'];
+const refFields = ['type', 'ofType', 'interfaces', 'possibleTypes'];
+
 export function introspectionFromSchema(schema: GraphQLSchema, options: IntrospectionOptions = {}): IntrospectionQuery {
   function read(value: IntrospectionValue | undefined, selection?: readonly string[]): unknown {
     if (Array.isArray(value)) return value.map(item => read(item, selection));
     if (value === undefined || value === null || typeof value !== 'object') return value;
     const node = value as IntrospectionObject;
     const fields = selection ?? introspectionFields[node.typeName];
-    return Object.fromEntries(fields.flatMap(field => {
-      if (field === 'description' && (node.typeName === '__Schema' ? options.schemaDescription === false : options.descriptions === false)) return [];
-      if (field === 'specifiedByURL' && options.specifiedByUrl === false) return [];
-      if (field === 'isRepeatable' && options.directiveIsRepeatable === false) return [];
-      if (field === 'isOneOf' && options.oneOf === false) return [];
+    const result: Record<string, unknown> = {};
+    for (const field of fields) {
+      if (field === 'description' && (node.typeName === '__Schema' ? options.schemaDescription === false : options.descriptions === false)) continue;
+      if (field === 'specifiedByURL' && options.specifiedByUrl === false) continue;
+      if (field === 'isRepeatable' && options.directiveIsRepeatable === false) continue;
+      if (field === 'isOneOf' && options.oneOf === false) continue;
       const deprecated = field === 'isDeprecated' || field === 'deprecationReason';
-      if (deprecated && node.typeName === '__InputValue' && options.inputValueDeprecation === false) return [];
-      if (deprecated && node.typeName === '__Directive' && options.directiveDeprecation === false) return [];
+      if (deprecated && node.typeName === '__InputValue' && options.inputValueDeprecation === false) continue;
+      if (deprecated && node.typeName === '__Directive' && options.directiveDeprecation === false) continue;
       const includeDeprecated = field === 'directives' ? options.directiveDeprecation !== false
         : field === 'args' || field === 'inputFields' ? options.inputValueDeprecation !== false : true;
       const value = node.read(field, includeDeprecated);
       const entry = value === undefined && selection && field === 'name' ? null : value;
-      const childSelection = node.typeName === '__Schema' && field.endsWith('Type') ? ['name']
-        : ['type', 'ofType', 'interfaces', 'possibleTypes'].includes(field) ? ['kind', 'name', 'ofType'] : undefined;
-      return entry === undefined ? [] : [[field, read(entry, childSelection)]];
-    }));
+      const childSelection = node.typeName === '__Schema' && field.endsWith('Type') ? rootSelection
+        : refFields.includes(field) ? refSelection : undefined;
+      if (entry !== undefined) result[field] = read(entry, childSelection);
+    }
+    return result;
   }
   return { __schema: read(introspectSchema(toNativeSchema(schema))) as IntrospectionQuery['__schema'] };
 }

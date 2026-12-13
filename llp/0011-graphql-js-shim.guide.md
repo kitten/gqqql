@@ -58,7 +58,9 @@ need to preserve their identities.
   gqqql schema. Public field objects remain writable for Apollo's
   pre-execution instrumentation and Mercurius's `defineResolvers`.
   GraphQL Tools uses the constructor and config round trip to assemble
-  schemas. The shim copies existing hooks through `extendSchema` for
+  schemas. `introspectionFromSchema` writes selected fields in order into fresh
+  ordinary objects, omitting unavailable fields and preserving explicit nulls.
+  The shim copies existing hooks through `extendSchema` for
   Mercurius and shares public introspection type identities for Yoga's
   Tools executor.
 - Errors: `GraphQLError` views over error records. Recover locations for
