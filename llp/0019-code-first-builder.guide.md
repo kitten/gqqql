@@ -20,8 +20,8 @@ This active LLP governs the design and subsequent implementation, not a claim of
 implemented features. This document adds no package or production
 code. Preserve the twelve existing packages at version 0.0.0. The new package
 also starts at 0.0.0. Update the active owning LLPs alongside implementation,
-not in this design-only change. Public names introduced here are proposed API
-names for maintainer review; existing names and guarantees remain intact.
+not in this design-only change. Use the refined public surface below; preserve
+existing names and guarantees outside the explicitly described additions.
 Correctness decides cache lifetime and error behavior; performance decides
 scheduler integration; explicit derived types decide inference ergonomics.
 
@@ -70,7 +70,8 @@ explicit types array while also including roots. Omit its plugin, directive,
 mapped-enum and gql.tada-contract surfaces. Pothos demonstrates object-or-key
 loadable results, but its context-owned cache can last a subscription lifetime;
 use Engine epochs here. Its primitive-key classification does not solve
-arbitrary key/model overlap. Require an explicit classifier instead.
+arbitrary key/model overlap. Use object-backed primitive classification and
+require a custom classifier for composite keys.
 
 ## Core loader contract
 
@@ -86,16 +87,27 @@ export type Loader<K, C = unknown, V = unknown> = (
 
 export interface LazyValue<K, C = unknown, V = unknown> {
   // Existing private tag, loader and key; V is an opaque covariant witness.
-  readonly loader: Loader<K, C, unknown>;
+  readonly loader: LoaderSource<K, C, unknown>;
   readonly key: K;
 }
 export function lazy<K, C, V>(
-  loader: Loader<K, C, V>, key: K,
+  loader: LoaderSource<K, C, V>, key: K,
 ): LazyValue<K, C, Awaited<V>>;
 export function lazy<K, C, V, S>(
-  loader: Loader<K, C, V>, key: K, select: (value: Awaited<V>) => S,
-): LazyValue<K, C, S>;
+  loader: LoaderSource<K, C, V>, key: K, select: (value: Awaited<V>) => S,
+): LazyValue<K, C, Awaited<S>>;
 
+export interface LoaderHandle<K, C = unknown, V = unknown> {
+  readonly batch: Loader<K, C, V>;
+  load(key: K): LazyValue<K, C, Awaited<V>>;
+  load<S>(key: K, select: (value: Awaited<V>) => S): LazyValue<K, C, Awaited<S>>;
+}
+export type LoaderSource<K, C = unknown, V = unknown> =
+  Loader<K, C, V> | LoaderHandle<K, C, V>;
+export interface ObjectLoader<C = unknown> {
+  readonly loader: LoaderSource<unknown, C, unknown>;
+  readonly isKey: (value: unknown) => boolean;
+}
 export interface LoaderOptions<K, C, V, Q = K> {
   readonly batch: Loader<K, C, V>;
   readonly cacheKey?: (key: K) => Q;
@@ -103,7 +115,7 @@ export interface LoaderOptions<K, C, V, Q = K> {
 }
 export function createLoader<K, C, V, Q = K>(
   options: LoaderOptions<K, C, V, Q>,
-): Loader<K, C, V>;
+): LoaderHandle<K, C, V>;
 
 export function orderResults<K, V, Q = K>(
   keys: readonly K[], values: Iterable<V>, keyOf: (value: V) => K,
@@ -116,10 +128,15 @@ export function orderResults<K, V, Q = K>(
 
 These are declaration contracts, not replacement structural implementations:
 retain private runtime tags and put result/select witnesses behind private
-symbols. A projection must not change the loader function identity. Attach
-immutable configuration privately to the callable returned by `createLoader`;
-never attach it to a host callback. Legacy bare loaders continue to batch as
-before and do not opt into persistent caching. All loaders deduplicate within
+symbols. A projection must not change the loader source identity. Return a stable,
+noncallable handle from createLoader and attach immutable cache configuration
+privately to it; never mutate the host batch function. Engine groups by the
+handle or legacy function itself. For a handle invoke its stored batch directly,
+with no callable forwarding wrapper. load creates exactly the same token as lazy,
+using the shared token constructor: one record allocation, no cache lookup,
+promise, callback invocation or scheduling until the existing Engine boundary.
+Expose no then method, loadMany, clear or prime; cache ownership stays on Engine.
+Legacy bare loaders continue to batch as before and do not opt into persistent caching. All loaders deduplicate within
 a flush. `cache:false` disables cross-wave reuse, not flush deduplication.
 
 Use Map SameValueZero key equality by default: object keys use identity, NaN
@@ -131,8 +148,8 @@ the same normalization, rejects duplicate returned canonical keys, ignores
 unrequested rows, and emits a `fieldFailure` for missing keys unless `missing`
 is supplied. Output ordering always follows requested keys, including duplicates.
 It performs no I/O and does not introduce a promise. For example, two destinations
-can use `lazy(users, id, user => user.name)` and
-`lazy(users, id, user => user.email)` without creating another loader identity or
+can use `users.load(id, user => user.name)` and
+`users.load(id, user => user.email)` without creating another loader identity or
 serializing either projected result in the shared cache. In low-level batch
 registries the same calls remain legal as individual parent results; builder
 f.batch narrows their result witnesses without changing this representation.
@@ -201,6 +218,9 @@ input. A lazy result goes through the same output coercion as an immediate resul
 Never pre-serialize loader cache values or skip leaf hooks on cache hits. No new
 coercion callback argument or separate loader scalar registry is needed.
 
+Add objectLoaders?: Readonly<Record<string,ObjectLoader<C>>> to ResolverOptions<C>
+and forward it through ExecutionRequest and runtime runner options.
+
 Add trailing parent/result generics to the existing resolver aliases, preserving
 existing Context and Args positions, and export `Arguments` at the execution root:
 
@@ -235,6 +255,7 @@ Runtime forwards the same native options without rebuilding callbacks.
 | Property read and plain resolver | No builder wrapper | Same property path and exact original callback identity; no cache allocation/lookup or resolver-view construction added |
 | Bare lazy | Queue + per-loader arrays + ordinary completion | Unique-key index and fan-out arrays only inside lazy drain; no persistent memo map |
 | Configured loader | Same as bare lazy today | Lazy scope allocation, canonical-key lookup per destination, one raw slot per unique successful key, projection only when requested |
+| Handle.load | Separate lazy call today | Same token constructor/allocation; no extra completion wrapper or scheduler |
 | Sync cache hit | Not available | Complete inline at its dispatch boundary; zero promise or mandatory microtask |
 | Serial mutation transition | Advance existing root cursor | One optional scope reset per root boundary, no field-loop checks |
 | Prepared execution | Existing lazy bailout to ordinary queues | Same bailout and shared completion; retain no loader state in recipes |
@@ -243,74 +264,151 @@ Runtime forwards the same native options without rebuilding callbacks.
 These are operation counts, not measured speed claims. The later implementation
 must measure allocations and throughput and reject a regression under LLP 0005.
 Do not add a timer, idle callback, microtask scheduler or general hook orchestration.
-Promise-form `load()` is deferred: awaiting it before returning a resolver value
-can block the wave that must flush it. Microtask-flushing it would forfeit wave
-alignment. Plain lazy plus loadable objects solves the intended data path.
+Handle.load is deliberately token-form, not Promise-form: a promise that waits
+for a wave flush can block the wave needing it. Microtask-flushing would forfeit
+wave alignment. Keep lazy(source,key,select) for existing functions and explicit
+low-level uses; the handle method removes repeated imports without changing work.
 Per-field batch remains supported for work naturally grouped by parent; it is not
 a replacement for shared keyed loading. Reject context caches and per-projection
 loader functions because their lifetime and batching identity are wrong.
 
-## Builder declaration model
+## Public surface and declaration conventions
 
-The declaration vocabulary below fixes generic roles and inference boundaries.
-Helper names describe exported types where used by consumers; implementation-only
-conditional types stay private. All builders are ordinary factory functions;
-there is no declaration merging, `wrapResolve`, plugin registration or mutable
-ambient type registry.
+Export `createBuilder`, `Builder`, `BuilderBundle`, the specialized ref aliases,
+`NamedRef`, `NonNullRef`, `Definition`, `TypeUse`, `Output`, `ResolveOutput`,
+`Input`, `FieldPolicy`, `FieldBuilder`, `InterfaceFieldBuilder`, `InputBuilder`
+and `SubscriptionFieldBuilder` from builder root. Export `saveSDL` only from
+builder/dev. Other helper names in this document describe private conditional
+checks and derived witnesses, not additional public extension points. Import core
+loader types/functions from execution, native literal types from ast, and scalar
+hooks/deep-readonly types from values. Runtime adds no top-level export; forward
+the native bundle options through its existing entrypoints.
+
+Declarations below use C for context and P for the incremental boolean. Private
+symbols are unexported unique-symbol witnesses with a versioned runtime protocol
+where cross-format recognition is needed. Do not expose a plugin interface,
+declaration-merged options, hidden mutable definition registry or wrapResolve.
+
+### Factory and feature profile
 
 ```ts
-type FeatureProfile = { readonly incrementalDelivery: boolean };
+export function createBuilder<C = unknown>(options: {
+  readonly features: FeatureSettings & { readonly incrementalDelivery: true };
+}): Builder<C, true>;
+export function createBuilder<C = unknown>(options?: {
+  readonly features?: FeatureSettings & { readonly incrementalDelivery?: false };
+}): Builder<C, false>;
+export function createBuilder<C = unknown>(options: {
+  readonly features: FeatureSettings;
+}): Builder<C, boolean>;
+```
+
+Keep these overloads in this order. `createBuilder<Context>()` is the default
+single call. `createBuilder<Context>({features:{incrementalDelivery:true}})`
+retains true without supplying another type argument. A widened setting returns
+Builder<C,boolean>; permit AsyncIterable output only when `[P] extends [true]`.
+Other feature settings still bind runtime behavior. Resolve settings through
+ast.resolveFeatures and assemble with schema/internal.profileSchemaFromConfig;
+reject mismatched runtime profiles. No runtime import belongs in builder.
+
+### Ref domains, wrappers and output shapes
+
+```ts
 type RefKind = 'object' | 'interface' | 'union' | 'enum' | 'input' | 'scalar';
-interface NamedRef<K extends RefKind, N extends string, O, I = never> {
+export interface NamedRef<K extends RefKind, N extends string, M, I, R, O> {
   readonly kind: K;
   readonly name: N;
-  // Private invariant witnesses for domain/ref identity, never fields.
-  nonNull(): NonNullRef<this>;
-  list(): ListRef<this>;
+  readonly [refDomains]: { readonly model: M; readonly input: I;
+    readonly result: R; readonly serialized: O };
 }
-interface ListRef<R> {
-  readonly type: R;
-  nonNull(): NonNullRef<this>;
-  list(): ListRef<this>;
+export type ObjectRef<N extends string, M> = NamedRef<'object', N, M, never, M, never>;
+export type InterfaceRef<N extends string, M> = NamedRef<'interface', N, M, never, M, never>;
+export type UnionRef<N extends string, M> = NamedRef<'union', N, M, never, M, never>;
+export type EnumRef<N extends string, V extends string> = NamedRef<'enum', N, never, V, V, V>;
+export type InputRef<N extends string, I> = NamedRef<'input', N, never, I, never, never>;
+export type ScalarRef<N extends string, I, R = I, O = R> =
+  NamedRef<'scalar', N, never, I, R, O>;
+export type LoadableObjectRef<N extends string, M extends object, K, C, V> =
+  NamedRef<'object', N, M, never, M | K, never> & {
+    readonly loader: LoaderHandle<K, C, V>;
+  };
+export interface NonNullRef<T extends NullableTypeUse = NullableTypeUse> {
+  readonly type: T;
+  readonly [nonNullTag]: true;
 }
-interface NonNullRef<R> {
-  readonly type: R;
-  list(): ListRef<this>;
-}
-// NonNullRef deliberately has no nonNull(); reject NonNullRef<NonNullRef<...>>.
-interface Definition<R, Dependencies extends string, Signatures, Metadata = {}> {
-  readonly ref: R;
-  // Private derived witnesses only, not the entire inferred config/callbacks.
+type AnyRef = NamedRef<RefKind, string, any, any, any, any>;
+type NullableTypeUse = AnyRef | readonly [TypeUse];
+export type TypeUse = NullableTypeUse | NonNullRef;
+type OutputNamed = NamedRef<Exclude<RefKind, 'input'>, string, any, any, any, any>;
+type InputNamed = NamedRef<'scalar' | 'enum' | 'input', string, any, any, any, any>;
+type NullableOutput = OutputNamed | readonly [OutputTypeUse];
+type OutputTypeUse = NullableOutput | NonNullRef<NullableOutput>;
+type NullableInput = InputNamed | readonly [InputTypeUse];
+type InputTypeUse = NullableInput | NonNullRef<NullableInput>;
+type Maybe<T> = T | null | undefined;
+type ResultOf<R extends AnyRef> = R[typeof refDomains]['result'];
+type InputOf<R extends AnyRef> = R[typeof refDomains]['input'];
+type ListOutput<T, P extends boolean, C> =
+  (Iterable<ResolveOutput<T, P, C>> & object) |
+  ([P] extends [true] ? AsyncIterable<ResolveOutput<T, P, C>> : never);
+type OutputBase<T, P extends boolean, C> =
+  T extends readonly [infer Item] ? ListOutput<Item, P, C> :
+  T extends AnyRef ? ResultOf<T> : never;
+export type Output<T, P extends boolean = false, C = unknown> =
+  T extends NonNullRef<infer Inner> ? NonNullable<OutputBase<Inner, P, C>> :
+  Maybe<OutputBase<T, P, C>>;
+type Completion<V, C> = V | FieldFailure | PromiseLike<Completion<V, C>> |
+  LazyValue<any, C, Completion<V, C>>;
+export type ResolveOutput<T, P extends boolean = false, C = unknown> =
+  Completion<Output<T, P, C>, C>;
+type InputBase<T> = T extends readonly [infer Item] ? readonly Input<Item>[] :
+  T extends AnyRef ? InputOf<T> : never;
+export type Input<T> = T extends NonNullRef<infer Inner>
+  ? NonNullable<InputBase<Inner>> : Maybe<InputBase<T>>;
+```
+
+AnyRef's any parameters and Completion's existential key are private erasure
+mechanics, not permission for application values to escape checks. Output field
+signatures constrain T to output-only TypeUse (no input objects), and input/arg
+signatures constrain T to input-only TypeUse (scalar, enum or input object).
+Define these filtered grammars recursively through tuples and NonNullRef.
+InputRefs never become output types merely because the generic Output alias can
+be instantiated manually. Completion recursively accepts pending and lazy values;
+result witnesses are covariant. Models and scalar accepted results, not serialized
+scalar output, determine resolver typing. A loadable object's own fields always
+receive M, while callers may return M or K. Lists reject primitive strings.
+
+Use singleton tuples as the only list spelling and nonNull as the wrapper helper:
+
+```ts
+interface TypeHelpers {
+  nonNull<const T extends NullableTypeUse>(type: T): NonNullRef<T>;
+  readonly string: ScalarRef<'String', string>;
+  readonly id: ScalarRef<'ID', string>;
+  readonly int: ScalarRef<'Int', number>;
+  readonly float: ScalarRef<'Float', number>;
+  readonly boolean: ScalarRef<'Boolean', boolean>;
 }
 ```
 
-Named refs carry a name and backing domains, never fields. Ref wrappers remain
-plain objects with shared chain methods, not schema classes. Literal names use
-`const` type parameters. Reject widened `string` names at definition boundaries.
-Use the same wrappers for fields, args, list items and inputs. Built-ins are
-`t.string`, `t.id`, `t.int`, `t.float`, `t.boolean`; IDs are coerced strings in
-arguments. Accept canonical string IDs in typed resolver outputs; broader native
-ID coercion remains available through low-level execution.
+These are members of Builder. Normalize `[User]` into a native ListType directly;
+never parse type text. Reject tuples with zero or multiple entries, widened arrays
+and nested NonNullRef. Named refs have no fluent methods. For `[User!]!`, write
+`t.nonNull([t.nonNull(User)])`; this is 28 characters versus 31 for the equivalent
+three-method expression. `t.list` duplicates tuple notation and is not exported.
+Per-item flags become ambiguous on nested lists and are not supported. A literal
+`nonNull:true` field/arg option is a thin outer-wrapper substitution, particularly
+for `f.id({nonNull:true})`; it has no separate runtime semantics. Reject a duplicate
+outer non-null wrapper and widened nonNull booleans. All other uses default nullable.
 
-`Output<R,P>` is nullable (`null | undefined`) unless wrapped in NonNullRef.
-Lists accept non-string `Iterable<PromiseOrValue<Output<Item,P>>>`; incremental
-profiles additionally accept `AsyncIterable<PromiseOrValue<Output<Item,P>>>`.
-Elements can also be typed lazy values of the corresponding output. Remove only
-the outer null/undefined for NonNullRef; retain item nullability. Input lists are
-readonly arrays of their input domains. Resolver returns add PromiseOrValue and
-LazyValue around the full output recursively without admitting strings as lists.
-An ordinary string-valued scalar is still legal.
+### Ref factories and recursion
 
 ```ts
-function createBuilder<C>(): {
-  (): Builder<C, { readonly incrementalDelivery: false }>;
-  <const P extends FeatureSettings>(options: { readonly features: P }): Builder<C, Effective<P>>;
-};
-// Effective<P> retains literal true only when P.incrementalDelivery is true,
-// otherwise exposes false for async-list acceptance; normalize other defaults too.
-
-interface Builder<C, P extends FeatureProfile> {
+interface RefFactories<C> {
   objectRef<M>(): <const N extends string>(name: N) => ObjectRef<N, M>;
+  objectRef<const N extends string, K, V>(
+    name: N, loader: LoaderHandle<K, C, V> & LoadedObject<V>,
+  ): LoadableObjectRef<N, LoadedModel<V>, K, C, V>;
   interfaceRef<M>(): <const N extends string>(name: N) => InterfaceRef<N, M>;
   unionRef<M>(): <const N extends string>(name: N) => UnionRef<N, M>;
   inputRef<I>(): <const N extends string>(name: N) => InputRef<N, I>;
@@ -318,393 +416,519 @@ interface Builder<C, P extends FeatureProfile> {
   scalarRef<I, R = I, O = R>():
     <const N extends string>(name: N) => ScalarRef<N, I, R, O>;
 }
+type LoadedModel<V> = NonNullable<Awaited<V>> & object;
 ```
 
-Here ObjectRef/InterfaceRef/UnionRef are the corresponding NamedRef specializations;
-EnumRef has the same V for input/output, InputRef has I only as input, ScalarRef
-carries separate I/R/O witnesses. Feature selection enables type-level async-list
-acceptance, not transport opt-in. Construct with the runtime's effective feature
-settings and retain existing runtime profile validation. Resolve settings through
-ast.resolveFeatures and assemble through schema/internal.profileSchemaFromConfig
-with that profile, rather than leaving an incremental bundle unbound. A widened boolean enables
-async-list typing only after narrowing to literal true; mismatched profiles fail
-at runtime. Do not import runtime into builder to obtain settings.
+LoadedObject<V> is a diagnostic check requiring a non-never
+NonNullable<Awaited<V>> that extends object and is not FieldFailure or a lazy token.
+Preserve V on the loader property: nullable and promise-valued rows are valid,
+while the model domain excludes null/undefined. The loader-backed objectRef
+inferred overload keeps its literal name, model and key without explicit generics.
+Ref-before-definition remains necessary
+for recursive schemas; defining fields inside a self-referencing initializer
+creates circular inference. Ordinary refs carry names and domain witnesses only;
+loadable refs additionally carry their immutable loader handle, never fields.
 
-### Definitions, recall and completeness
+Retain currying only for explicit-domain ref factories. TypeScript 5.9 does not
+partially infer later type arguments after an explicit model argument: a defaulted
+name parameter becomes string. Repeating the name as a type argument or supplying
+a separate phantom model token adds more ceremony. Apply the same rule to explicit
+interface/union/input/enum/scalar domains. Reject widened string names. Reuse exact
+ref identity for recall; a new same-name factory call is not an alias.
 
-The following signatures use `RefOf<D>` to unwrap a definition and `Deps<D>` and
-`Signatures<D>` to read its derived witnesses; refs yield empty witnesses.
-`Model<R>` reads an object/interface backing model. `Fields<M,C,P>` is a map of
-field definitions, with key-specific default checks applied after inference.
+### Definitions and root roles
 
 ```ts
-object<const R extends ObjectRefLike, const F extends Fields<Model<RefOf<R>>, C, P>,
-  const I extends readonly InterfaceRefLike[] = readonly []>(
-  ref: R, config: {
+export interface Definition<R, Uses, Signatures, Metadata = {}> {
+  readonly ref: R;
+  readonly [definitionData]: { readonly uses: Uses; readonly signatures: Signatures;
+    readonly metadata: Metadata };
+}
+```
+
+Private aliases in the signatures have these precise meanings. RefOf unwraps a
+Definition or returns its ref argument. Model<R> reads the model witness. Prior<F>
+and Deps<F> read prior signatures and full referenced-ref uses, empty for bare
+refs. FieldUses<F> collects the full type/arg refs including tuple/wrapper children;
+Names only projects their diagnostic names. ObjectLike accepts ordinary object
+refs or accumulated ordinary object definitions; InterfaceLike does the equivalent
+for interfaces. LoadableLike accepts loader-backed refs or accumulated loadable
+definitions. Ref parameter identity never changes. FieldMap, InterfaceFieldMap and
+SubscriptionFieldMap admit only finished fields with the corresponding dispatch
+modes. Merge rejects duplicate coordinates. Metadata retains interface edges,
+abstract resolve names, root role, input/default signatures and loadable capability.
+
+The following private method group supplies Builder<C,P>:
+
+```ts
+interface DefinitionMethods<C, P extends boolean> {
+object<const R extends ObjectLike, const F extends FieldMap,
+  const I extends readonly InterfaceLike[] = readonly []>(ref: R, config: {
     readonly fields: (f: FieldBuilder<Model<RefOf<R>>, C, P>) => F;
     readonly interfaces?: I;
     readonly description?: string;
-  } & CheckDefaultFields<Model<RefOf<R>>, F>,
-): Definition<RefOf<R>, Deps<R> | FieldRefs<F> | Names<I>, Merge<Signatures<R>, F>>;
+  } & CheckObjectFields<R, F>
+): Definition<RefOf<R>, Deps<R> | FieldUses<F> | RefsOf<I>,
+  Merge<Prior<R>, F>, { readonly interfaces: I; readonly role: 'object' }>;
 
-interface<const R extends InterfaceRefLike, const F extends InterfaceFields<Model<RefOf<R>>, P>,
-  const I extends readonly InterfaceRefLike[] = readonly [],
-  const RT extends AbstractTypeResolver<Model<RefOf<R>>, C> | undefined = undefined>(
+interface<const R extends InterfaceLike, const F extends InterfaceFieldMap,
+  const I extends readonly InterfaceLike[] = readonly [], const RN extends string = never>(
   ref: R, config: {
-    readonly fields: (f: InterfaceFieldBuilder<Model<RefOf<R>>, P>) => F;
+    readonly fields: (f: InterfaceFieldBuilder<P>) => F;
     readonly interfaces?: I;
-    readonly resolveType?: RT;
+    readonly resolveType?: (value: Model<RefOf<R>>, ctx: C, field: ResolverField) =>
+      PromiseOrValue<RN | null | undefined>;
     readonly description?: string;
-  } & CheckDefaultFields<Model<RefOf<R>>, F>,
-): Definition<RefOf<R>, Deps<R> | FieldRefs<F> | Names<I>, Merge<Signatures<R>, F>,
-  { readonly interfaces: I; readonly resolveNames: ResolvedNames<RT> }>;
+  }
+): Definition<RefOf<R>, Deps<R> | FieldUses<F> | RefsOf<I>, Merge<Prior<R>, F>,
+  { readonly interfaces: I; readonly resolveNames: RN; readonly role: 'interface' }>;
 
-union<const R extends UnionRefLike, const M extends readonly ObjectRefLike[]>(
+union<const R extends UnionRefLike, const Members extends readonly ObjectRefLike[]>(
   ref: R, config: {
-    readonly types: M;
-    readonly resolveType: (value: Model<RefOf<R>>, context: C, field: ResolverField) =>
-      PromiseOrValue<Names<M> | null | undefined>;
+    readonly types: Members;
+    readonly resolveType: (value: Model<RefOf<R>>, ctx: C, field: ResolverField) =>
+      PromiseOrValue<Names<Members> | null | undefined>;
     readonly description?: string;
-  },
-): Definition<RefOf<R>, Names<M>, M>;
+  } & CheckUnionModels<R, Members>
+): Definition<RefOf<R>, Members[number], Members, { readonly role: 'union' }>;
 
 enum<const R extends EnumRefLike, const V extends readonly EnumNames<R>[]>(ref: R, config: {
   readonly values: V; readonly description?: string;
-} & CheckExactEnumNames<R, V>): Definition<RefOf<R>, never, EnumNames<R>>;
+} & CheckExactEnumNames<R, V>): Definition<RefOf<R>, never, V, { readonly role: 'enum' }>;
 
-input<const R extends InputRefLike, const F extends InputFields>(ref: R, config: {
+input<const R extends InputRefLike, const F extends InputFieldMap>(ref: R, config: {
   readonly fields: (a: InputBuilder) => F;
   readonly oneOf?: false; readonly description?: string;
-} & CheckInputShape<R, F>): Definition<RefOf<R>, InputRefs<F>, F>;
-input<const R extends InputRefLike, const F extends InputFields>(ref: R, config: {
+} & CheckInputShape<R, F>): Definition<RefOf<R>, InputUses<F>, F, { readonly oneOf: false }>;
+input<const R extends InputRefLike, const F extends InputFieldMap>(ref: R, config: {
   readonly fields: (a: InputBuilder) => F;
   readonly oneOf: true; readonly description?: string;
-} & CheckOneOf<R, F>): Definition<RefOf<R>, InputRefs<F>, F>;
+} & CheckOneOf<R, F>): Definition<RefOf<R>, InputUses<F>, F, { readonly oneOf: true }>;
 
 scalar<const R extends ScalarRefLike>(ref: R, config: {
   readonly coerceInput: (raw: unknown) => ScalarInput<R>;
   readonly coerceLiteral: (literal: Value, variables: ValueMap) => ScalarInput<R>;
   readonly coerceResult: (value: ScalarResult<R>) => ScalarOutput<R>;
   readonly description?: string;
-}): Definition<RefOf<R>, never, never>;
-```
+}): Definition<RefOf<R>, never, never, { readonly role: 'scalar' }>;
 
-InterfaceFieldBuilder has only declaration/scalar helpers, args, policies and
-metadata; reject field resolve/batch/subscribe callbacks on interfaces. Native
-execution dispatches concrete coordinates and does not inherit interface
-callbacks. Concrete implementing objects own their implementations. Capture the
-inferred resolveType function's literal return-name union in an additional derived
-definition witness, alongside interface membership edges; require literal results
-rather than widened string. Apply the same witness check to union resolvers.
+subscription<const R extends ObjectLike, const F extends SubscriptionFieldMap>(ref: R, config: {
+  readonly fields: (f: SubscriptionFieldBuilder<Model<RefOf<R>>, C, P>) => F;
+  readonly description?: string;
+}): Definition<RefOf<R>, Deps<R> | FieldUses<F>, Merge<Prior<R>, F>,
+  { readonly role: 'subscription' }>;
 
-AbstractTypeResolver returns only the schema's possible object names; defer its
-name check until `schema` when interface implementations are known. If no custom
-interface resolver is supplied, require a structurally valid literal `__typename`
-discriminant for its concrete model union and retain native abstract resolution.
-Enforce union model/member compatibility. Enum values must cover exactly the
-ref's name union without duplicates; no runtime-value mapping.
-
-Recall `t.object(User, ...)` to produce another extension fragment or recall a
-previous definition to return an accumulated definition. No field lives in User's
-ref type. Merge distinct fields; reject duplicate/conflicting definitions rather
-than silently overwriting. All independent fragments must appear in `types`;
-an accumulated definition includes its predecessors. Omitting an independent
-fragment deliberately omits its fields; completeness cannot prove intent to
-include that fragment. Runtime construction uses
-only supplied definitions, never an invisible builder-wide mutation registry.
-This is essential: TypeScript cannot prove dependencies added by unseen mutable
-calls. Definition objects retain derived field signatures, reference-domain witnesses
-and dependency names for completeness, not a recursively inferred callback/config type.
-
-```ts
 schema<const Q extends ObjectDefinition, const T extends readonly AnyDefinition[],
   const M extends ObjectDefinition | undefined = undefined,
-  const S extends SubscriptionDefinition | undefined = undefined>(
-  options: {
+  const S extends SubscriptionDefinition | undefined = undefined>(options: {
     readonly query: Q;
     readonly mutation?: M;
     readonly subscription?: S;
     readonly types: T;
     readonly description?: string;
-  } & RootOption<RootModels<Q, M, S>> & CompleteSchema<Q | M | S | T[number]>,
+  } & RootOption<RootModels<Q, M, S>> & CompleteSchema<Q | M | S | T[number]>
 ): BuilderBundle<C>;
+}
 ```
 
-RootOption<M> requires `{root:M}` unless an empty object is assignable to every
-root model. In that empty-root case permit omission and emit a fresh empty root
-object once at assembly. RootModels intersects query, mutation and subscription
-source-parent models. Include the validated root in BuilderBundle<C> so spreading
-it supplies a safe value; explicit native callers overriding root accept the
-low-level unknown boundary. Do not claim the native API checks arbitrary overrides.
+Query and mutation use ordinary object definitions; add no t.query/t.mutation
+methods. Only t.subscription introduces the subscription role. Reject that role
+at query/mutation roots and reject ordinary objects in the subscription slot.
+Recall t.object or t.interface with the same ref to produce independent fragments,
+or recall a prior definition to accumulate its fields and dependencies. Reject
+callbacks on interfaces: their fields are declarations, args, descriptions,
+deprecations and policies only. Concrete coordinates own implementations; do not
+copy callbacks or invent override rules. Interface model/property agreement is
+checked on implementing concrete objects, not on the interface declaration itself.
 
-`CompleteSchema<D>` is `{}` if
-`Exclude<DependencyNames<D>, DefinedNames<D> | BuiltinScalarNames>` is never;
-otherwise intersect `{ readonly '~error':
-`Types referenced but missing from schema({ types }): ${Missing}` }`.
-DependencyNames is only the diagnostic projection. Dependency witnesses must
-also retain each expected ref's kind, backing/input/scalar domains and loadable
-key capability. Match every supplied definition to all uses, not just its name:
-a User<A> reference cannot be satisfied by a sole User<B> definition, nor may a
-loadable reference be satisfied by an ordinary object definition. Check domains
-bidirectionally and distinguish loadable capability; validate actual ref identity
-at runtime to catch casts and structurally indistinguishable unrelated instances.
-Reuse the same original ref for extensions; a same-name factory call does not
-register an alias. Capture interface membership and resolveType result witnesses
-before erasure for schema-level possible-name checks.
+The private checks are normative, not arbitrary extension points:
 
-Include output/input wrappers, arg refs, interfaces, union members and loader
-model references in dependency extraction. Roots themselves are implicitly
-included definitions. Require literal `types: []` even if empty to make membership
-explicit. Reject duplicate same-name incompatible refs/kinds, roots of the wrong
-kind, and widened definition arrays that would erase completeness. JavaScript,
-casts and arbitrary runtime arrays still require runtime schema validation.
+- CheckObjectFields checks only default-mode fields against matching model keys,
+  including compatible native methods `(args,ctx,field)` with the model as this;
+  explicit/batch callbacks already have contextual parent/output checks. A missing
+  property or nullability/type mismatch produces a field-naming branded diagnostic.
+- CheckUnionModels requires each member model to be included in the union model
+  and the union model to be covered by its members. Abstract resolve names must
+  be possible object names. Capture interface RN and membership edges until schema;
+  if resolveType is omitted, require a valid literal __typename discriminant on
+  the model union. Keep native runtime schema validation authoritative.
+- CheckExactEnumNames requires a literal tuple covering the declared name union
+  exactly once. Enums have no value mapping.
+- CheckInputShape requires exact bidirectional agreement between the declared input
+  domain and inferred field shape (including optionality/default presence). OneOf
+  instead requires an exclusive union: one required non-null member and all others
+  optional never; all declared fields nullable and defaultless.
+- RootOption requires root assignable to the intersection of root parent models,
+  unless an empty object satisfies all of them. In that case omission emits a
+  fresh empty root object at assembly. A native caller overriding bundle.root
+  opts into the low-level unknown boundary.
+- CompleteSchema starts from supplied roots and types fragments only, recursively
+  checks every referenced type/arg/interface/union member and its kind, domain,
+  exact identity and loadable capability, then reports missing names as
+  `Types referenced but missing from schema({ types }): ${Missing}`. Ordinary
+  references may target the same identity's enriched loadable definition; a
+  loadable reference cannot target an ordinary definition or a different key
+  domain. Reject incompatible same-name refs, widened definition/name arrays and
+  duplicate coordinates. Roots join implicitly; require literal types:[] even
+  when empty. Omitted independent fragments intentionally omit their fields.
 
-### Field, argument and policy contracts
+Definitions retain only derived signatures, ref uses and metadata, not complete
+inferred callback/config types. All JavaScript/cast/runtime-array boundaries still
+need runtime checks. Do not claim completeness proves every GraphQL schema rule.
+
+### Fields, scalar shorthand overloads and policies
 
 ```ts
-type Resolve<M, A extends object, C, R> = (
-  parent: M, args: Arguments<A>, ctx: C, field: ResolverField<A>,
-) => R;
-type FieldPolicy<A> = {
-  readonly pagination?: {
-    readonly sizeArgument: IntArgNames<A>;
-    readonly defaultSize?: number; readonly maxSize?: number;
-  };
+export type FieldPolicy<A> = {
+  readonly pagination?: { readonly sizeArgument: IntArgNames<A>;
+    readonly defaultSize?: number; readonly maxSize?: number };
   readonly bulkIds?: { readonly argument: IDListArgNames<A>; readonly maxIds?: number };
   readonly costWeight?: number;
 };
-type BaseFieldOptions<R, A> = {
-  readonly type: R; readonly args?: A; readonly fieldPolicies?: FieldPolicy<A>;
+type ApplyNonNull<T, N extends boolean> = [N] extends [true]
+  ? T extends NullableTypeUse ? NonNullRef<T> : never : T;
+type Args<A extends ArgMap> = ArgumentShape<A>;
+type Base<T, A extends ArgMap, N extends boolean> = {
+  readonly type: T; readonly args?: A; readonly nonNull?: N;
+  readonly fieldPolicies?: FieldPolicy<A>;
   readonly description?: string; readonly deprecationReason?: string;
 };
-// A here is the declaration map, not its coerced TS value shape.
-interface FieldBuilder<M, C, P> {
-  field<const R extends OutputRef, const A extends ArgMap = {}>(options:
-    BaseFieldOptions<R, A> & { readonly resolve?: never; readonly plainResolver?: never }
-  ): FieldDefinition<R, A, 'default'>;
-  field<const R extends OutputRef, const A extends ArgMap = {}>(options:
-    BaseFieldOptions<R, A> & {
-      readonly resolve: (parent: M, args: Arguments<Args<A>>, ctx: C) => ResolveOutput<R, P>;
+type PlainResolve<M, A, C, T, P extends boolean> =
+  (parent: M, args: Arguments<A & object>, ctx: C) => ResolveOutput<T, P, C>;
+type RichResolve<M, A, C, T, P extends boolean> =
+  (parent: M, args: Arguments<A & object>, ctx: C, field: ResolverField<A & object>) =>
+    ResolveOutput<T, P, C>;
+interface FieldDefinition<T, A, Mode, E = never> {
+  readonly [fieldData]: { readonly type: T; readonly args: A; readonly mode: Mode;
+    readonly event: E };
+}
+export interface FieldBuilder<M, C, P extends boolean> {
+  field<const T extends OutputTypeUse, const A extends ArgMap = {}, const N extends boolean = false>(
+    options: Base<T, A, N> & DefaultOnly & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'default'>;
+  field<const T extends OutputTypeUse, const A extends ArgMap = {}, const N extends boolean = false>(
+    options: Base<T, A, N> & {
+      readonly resolve: PlainResolve<M, Args<A>, C, ApplyNonNull<T, N>, P>;
       readonly plainResolver: true;
-    }
-  ): FieldDefinition<R, A, 'resolve'>;
-  field<const R extends OutputRef, const A extends ArgMap = {}>(options:
-    BaseFieldOptions<R, A> & {
-      readonly resolve: Resolve<M, Args<A>, C, ResolveOutput<R, P>>;
+    } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'resolve'>;
+  field<const T extends OutputTypeUse, const A extends ArgMap = {}, const N extends boolean = false>(
+    options: Base<T, A, N> & {
+      readonly resolve: RichResolve<M, Args<A>, C, ApplyNonNull<T, N>, P>;
       readonly plainResolver?: false;
-    }
-  ): FieldDefinition<R, A, 'resolve'>;
-  batch<const R extends OutputRef, const A extends ArgMap = {}>(options: {
-    readonly type: R; readonly args?: A;
-    readonly resolve: (field: ResolverField<Args<A>>, parents: readonly M[], ctx: C) =>
-      PromiseOrValue<readonly (ResolveOutput<R, P> | FieldFailure)[]>;
-    readonly fieldPolicies?: FieldPolicy<A>;
-    readonly description?: string;
-  }): FieldDefinition<R, A, 'batch'>;
-  // f.string / f.id / f.int / f.float / f.boolean have the same options
-  // with type omitted; each selects exactly the corresponding scalar ref.
+    } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'resolve'>;
+  field<const T extends OutputTypeUse, const A extends ArgMap = {}, const N extends boolean = false>(
+    options: Base<T, A, N> & {
+      readonly resolve: PlainResolve<M, Args<A>, C, ApplyNonNull<T, N>, P>;
+      readonly plainResolver: boolean;
+    } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'resolve'>;
+  batch<const T extends OutputTypeUse, const A extends ArgMap = {}, const N extends boolean = false>(options:
+    Base<T, A, N> & { readonly resolve: (
+      field: ResolverField<Args<A>>, parents: readonly M[], ctx: C,
+    ) => PromiseOrValue<readonly ResolveOutput<ApplyNonNull<T, N>, P, C>[]> } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'batch'>;
+  readonly string: ScalarField<M, C, P, StringRef>;
+  readonly id: ScalarField<M, C, P, IDRef>;
+  readonly int: ScalarField<M, C, P, IntRef>;
+  readonly float: ScalarField<M, C, P, FloatRef>;
+  readonly boolean: ScalarField<M, C, P, BooleanRef>;
 }
-interface InputBuilder {
-  field<const R extends InputRefType>(options: {
-    readonly type: R; readonly description?: string;
-  }): InputDefinition<R, false>;
-  field<const R extends InputRefType>(options: {
-    readonly type: R; readonly default: ExternalConstant<R>; readonly defaultLiteral?: never;
-    readonly description?: string;
-  }): InputDefinition<R, true>;
-  field<const R extends InputRefType>(options: {
-    readonly type: R; readonly defaultLiteral: ConstValue; readonly default?: never;
-    readonly description?: string;
-  }): InputDefinition<R, true>;
-  // Scalar shorthands are the same substitution as on FieldBuilder.
+interface ScalarField<M, C, P extends boolean, R> {
+  <const A extends ArgMap = {}, const N extends boolean = false>(options?:
+    Omit<Base<R, A, N>, 'type'> & DefaultOnly & CheckOuter<R, N>
+  ): FieldDefinition<ApplyNonNull<R, N>, A, 'default'>;
+  <const A extends ArgMap = {}, const N extends boolean = false>(options:
+    Omit<Base<R, A, N>, 'type'> & {
+      readonly resolve: PlainResolve<M, Args<A>, C, ApplyNonNull<R, N>, P>;
+      readonly plainResolver: true;
+    } & CheckOuter<R, N>
+  ): FieldDefinition<ApplyNonNull<R, N>, A, 'resolve'>;
+  <const A extends ArgMap = {}, const N extends boolean = false>(options:
+    Omit<Base<R, A, N>, 'type'> & {
+      readonly resolve: RichResolve<M, Args<A>, C, ApplyNonNull<R, N>, P>;
+      readonly plainResolver?: false;
+    } & CheckOuter<R, N>
+  ): FieldDefinition<ApplyNonNull<R, N>, A, 'resolve'>;
+  <const A extends ArgMap = {}, const N extends boolean = false>(options:
+    Omit<Base<R, A, N>, 'type'> & {
+      readonly resolve: PlainResolve<M, Args<A>, C, ApplyNonNull<R, N>, P>;
+      readonly plainResolver: boolean;
+    } & CheckOuter<R, N>
+  ): FieldDefinition<ApplyNonNull<R, N>, A, 'resolve'>;
+}
+type DefaultOnly = { readonly resolve?: never; readonly plainResolver?: never };
+type CheckOuter<T, N extends boolean> = boolean extends N
+  ? { readonly '~error': 'nonNull must be a literal boolean' }
+  : N extends true ? T extends NonNullRef
+    ? { readonly '~error': 'Type is already non-null' } : {} : {};
+```
+
+The private built-in aliases are:
+
+```ts
+type StringRef = ScalarRef<'String', string>;
+type IDRef = ScalarRef<'ID', string>;
+type IntRef = ScalarRef<'Int', number>;
+type FloatRef = ScalarRef<'Float', number>;
+type BooleanRef = ScalarRef<'Boolean', boolean>;
+```
+
+These are the exact scalar properties on TypeHelpers. ApplyNonNull is evaluated only after CheckOuter has proved T is
+nullable when N is true and N is literal. Its conditional rejects invalid types
+rather than intersecting with a broad ref domain, which could erase a scalar
+result witness. For omitted nonNull, N is false. Never infer flag literals from
+resolver return values; resolver output follows the declared type and flags.
+
+The declaration-only interface field overloads are:
+
+```ts
+export interface InterfaceFieldBuilder<P extends boolean> {
+  field<const T extends OutputTypeUse, const A extends ArgMap = {}, const N extends boolean = false>(
+    options: Base<T, A, N> & InterfaceOnly & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'declaration'>;
+  readonly string: ScalarDeclaration<StringRef>;
+  readonly id: ScalarDeclaration<IDRef>;
+  readonly int: ScalarDeclaration<IntRef>;
+  readonly float: ScalarDeclaration<FloatRef>;
+  readonly boolean: ScalarDeclaration<BooleanRef>;
+}
+interface ScalarDeclaration<R> {
+  <const A extends ArgMap = {}, const N extends boolean = false>(options?:
+    Omit<Base<R, A, N>, 'type'> & InterfaceOnly & CheckOuter<R, N>
+  ): FieldDefinition<ApplyNonNull<R, N>, A, 'declaration'>;
+}
+type InterfaceOnly = { readonly resolve?: never; readonly plainResolver?: never;
+  readonly batch?: never; readonly subscribe?: never };
+```
+
+Expose no batch or subscription member on InterfaceFieldBuilder. Model agreement
+is checked on implementing objects; declarations are not property-read dispatch.
+
+For explicit callbacks route fn.length<4 to plainResolvers and fn.length>=4 to
+resolvers once at assembly. plainResolver overrides: true calls three arguments,
+false supplies metadata even when rest/default parameters lower length to zero.
+Reject a required fourth parameter with true. A dynamic boolean override is
+also accepted, but its callback must be safe with three arguments; use literal
+false for a callback requiring metadata. Keep original function identity and
+emit no wrapper or resolver view on plain paths. f.batch maps directly to native
+batchResolvers; it has no plainResolver option or per-object resolve alternative.
+
+Policy filters inspect refs after outer normalization: pagination accepts Int or
+Int!, not Float/TS number; bulkIds accepts exactly one ID list layer with either
+nullability at list/item. Apply schema's existing positive-integer/Infinity checks
+and defaults 20/100/50; costWeight must be finite. Store policy metadata on schema.
+
+### Inputs and defaults
+
+```ts
+interface InputDefinition<T, HasDefault extends boolean> {
+  readonly [inputData]: { readonly type: T; readonly hasDefault: HasDefault };
+}
+type InputBaseOptions<T, N extends boolean> = {
+  readonly type: T; readonly nonNull?: N; readonly description?: string;
+};
+interface InputField {
+  <const T extends InputTypeUse, const N extends boolean = false>(options:
+    InputBaseOptions<T, N> & NoDefault & CheckOuter<T, N>
+  ): InputDefinition<ApplyNonNull<T, N>, false>;
+  <const T extends InputTypeUse, const N extends boolean = false>(options:
+    InputBaseOptions<T, N> & { readonly default: NoInfer<ExternalConstant<ApplyNonNull<T, N>>>;
+      readonly defaultLiteral?: never } & CheckOuter<T, N>
+  ): InputDefinition<ApplyNonNull<T, N>, true>;
+  <const T extends InputTypeUse, const N extends boolean = false>(options:
+    InputBaseOptions<T, N> & { readonly defaultLiteral: ConstValue;
+      readonly default?: never } & CheckOuter<T, N>
+  ): InputDefinition<ApplyNonNull<T, N>, true>;
+}
+interface ScalarInput<R> {
+  <const N extends boolean = false>(options?:
+    Omit<InputBaseOptions<R, N>, 'type'> & NoDefault & CheckOuter<R, N>
+  ): InputDefinition<ApplyNonNull<R, N>, false>;
+  <const N extends boolean = false>(options:
+    Omit<InputBaseOptions<R, N>, 'type'> & { readonly default: NoInfer<ExternalConstant<ApplyNonNull<R, N>>>;
+      readonly defaultLiteral?: never } & CheckOuter<R, N>
+  ): InputDefinition<ApplyNonNull<R, N>, true>;
+  <const N extends boolean = false>(options:
+    Omit<InputBaseOptions<R, N>, 'type'> & { readonly defaultLiteral: ConstValue;
+      readonly default?: never } & CheckOuter<R, N>
+  ): InputDefinition<ApplyNonNull<R, N>, true>;
+}
+type NoDefault = { readonly default?: never; readonly defaultLiteral?: never };
+export interface InputBuilder {
+  readonly field: InputField;
+  readonly string: ScalarInput<StringRef>;
+  readonly id: ScalarInput<IDRef>;
+  readonly int: ScalarInput<IntRef>;
+  readonly float: ScalarInput<FloatRef>;
+  readonly boolean: ScalarInput<BooleanRef>;
 }
 ```
 
-Expose `t.arg` with the same overloads as InputBuilder.field so field args need no
-nested callback. Store default presence separately from its value. `ExternalConstant<R>` is the
-GraphQL external constant shape for built-in scalars/enums and their lists,
-not a custom scalar's coerced domain. For custom scalars and named input objects,
-including recursive inputs containing custom scalars, require defaultLiteral:
-field-free refs cannot recover their external shape. ConstValue is the native AST
-constant-value type; runtime rejects variable nodes from untyped callers. Convert defaults
-to native constant AST nodes without parsing text. A custom-scalar default uses
-an explicit native constant `defaultLiteral: Value` alternative to `default`, since
-coerced domain values need not have a reversible serialization. Reject variables
-in constants. Apply the scalar input hook at native coercion time, not during every
-schema construction. Keep numeric policy validation in schema as well as typed
-argument-name filtering. IntArgNames strips only outer NonNull and accepts Int,
-not Float; IDListArgNames accepts exactly one list layer with ID items, stripping
-outer/item NonNull. Do not infer these sets from TS number/string types.
-
-`Args<A>` makes nullable/defaultless args optional; non-null/defaultless args
-required; defaulted args present in resolver args even though optional to clients.
-An explicit nullable default can still yield null: present does not mean non-null.
-Deep readonly is supplied by Arguments. Defaults do not widen literal refs.
-OneOf has exactly one required non-null supplied member and all other keys optional
-never; all schema fields must be nullable and defaultless. Verify inputRef<I>'s
-shape against this exclusive union. Normal input refs support recursion through
-the named ref without recursively embedding field definitions.
-
-FieldDefinition also carries a private resolution-mode witness (`default`,
-`resolve`, `batch` or `subscription`) and argument/default metadata. Preserve it
-through inference so CheckDefaultFields tests only omitted-resolver definitions;
-it cannot infer resolver presence from a runtime optional property after erasure.
-Use overloads for field options with resolve absent versus required, retaining
-the same public options and contextual callback types. Scalar shorthands preserve
-these overloads and witnesses; their type is the corresponding `field` overload
-with the `type` property removed, with an optional empty options object.
-
-A resolverless field must be structurally readable from its backing model at that
-exact key with assignable result shape. Missing keys, nullable-to-non-null mismatches
-and incompatible callable defaults produce a branded diagnostic naming the field.
-Validate native callable properties against `(args,ctx,field)` with `this` bound to
-the backing model; do not invoke them at construction. Generate no resolver for
-these fields. For explicit callbacks route `fn.length < 4` to plainResolvers and
-`fn.length >= 4` to resolvers once at construction, unless `plainResolver` overrides.
-Thus zero-arity/rest callbacks are plain by default; default parameters can also
-lower `.length`. Set `plainResolver:false` if such a function needs field metadata.
-`plainResolver:true` deliberately supplies only three arguments even if four were
-declared; reject a statically required fourth parameter for this explicit option.
-Use overloads with a three-argument callback for true and four-argument contextual
-signature for false/omitted. Store original callback identity, never a forwarding
-closure. `batch` is mutually exclusive with `resolve`/`plainResolver` options.
-
-### Subscriptions
-
-Add `t.subscription(ref, {fields,...})`, using the ordinary object definition
-contract but a SubscriptionFieldBuilder and a derived subscription-root role.
-Expose `f.subscription` only in that builder; ordinary t.object fields cannot
-contain it. Require schema.subscription to be a definition with that role, and
-reject that role at query/mutation roots. SubscriptionFieldBuilder requires each
-root field to use f.subscription; reusable ordinary objects remain ordinary.
-The method declaration is:
+The normalized constant and argument helper types are:
 
 ```ts
-subscription<const R extends OutputRef, const A extends ArgMap, E>(options: {
-  readonly type: R; readonly args?: A;
-  readonly subscribe: Resolve<Root, Args<A>, C, PromiseOrValue<AsyncIterable<E>>>;
-  readonly fieldPolicies?: FieldPolicy<A>;
-}): SubscriptionStart<R, A, E, C, P>;
+type ExternalConstantBase<T> = T extends readonly [infer Item]
+  ? readonly ExternalConstant<Item>[] :
+  T extends StringRef | IDRef | IntRef | FloatRef | BooleanRef ? InputOf<T> :
+  T extends EnumRef<string, infer V> ? V : never;
+type ExternalConstant<T> = T extends NonNullRef<infer Inner>
+  ? NonNullable<ExternalConstantBase<Inner>> :
+  [ExternalConstantBase<T>] extends [never] ? never : ExternalConstantBase<T> | null;
+type ArgMap = Readonly<Record<string, InputDefinition<InputTypeUse, boolean>>>;
+type RequiredArgKeys<A extends ArgMap> = {
+  [K in keyof A]: A[K] extends InputDefinition<infer T, infer D>
+    ? T extends NonNullRef ? K : D extends true ? K : never : never;
+}[keyof A];
+type ArgValue<D> = D extends InputDefinition<infer T, infer HasDefault>
+  ? HasDefault extends true ? Exclude<Input<T>, undefined> : Input<T> : never;
+type ArgumentShape<A extends ArgMap> = {
+  readonly [K in RequiredArgKeys<A>]: ArgValue<A[K]>;
+} & { readonly [K in Exclude<keyof A, RequiredArgKeys<A>>]?: ArgValue<A[K]> };
 ```
 
-SubscriptionStart.resolve has the plain-true and rich/automatic overloads of
-FieldBuilder.field, replacing parent M with E and returning
-FieldDefinition<R,A,'subscription'>. Do not permit unfinished SubscriptionStart
-values in a definition map.
+Builder.arg has exactly type InputField. Use it for argument maps. ExternalConstant
+is nullable built-in scalar input, enum name or a readonly list of these, following
+wrapper nullability; it is never for custom scalar or named input-object refs.
+Use `defaultLiteral: ConstValue` for those refs, including nested input objects.
+For a nonNull:true option validate default against the normalized non-null type,
+not the nullable input ref; a null default is invalid. Native schema validation
+checks literal compatibility and rejects variables at untyped boundaries. Build
+constant AST records directly. Scalar hooks run at input coercion time; serialized
+results are not assumed to invert coerced scalar domains.
 
-Expose `f.subscription` only in subscription root definitions. Infer payload E
-from `subscribe` before contextually typing resolve; do not default its parent to
-the subscription root model. The following two-stage helper guarantees that inference:
+ExternalConstant never contains undefined, including nested lists. Under the
+workspace's optional-property semantics, explicit default:undefined or
+defaultLiteral:undefined selects the no-default overload and means omission;
+assembly must use that same rule. It does not create a present default witness.
+
+ArgumentShape maps non-null/defaultless entries to required properties, nullable/
+defaultless entries to optional properties, and defaulted entries to present
+properties retaining nullable values when allowed. A required property whose
+value can be undefined from an explicit undefined default is forbidden: defaults
+must be real GraphQL constants. Input object default-presence rules mirror native
+coercion. Arguments applies deep readonly once. OneOf schema fields have no defaults
+and no non-null wrapper, while the selected caller member is non-null.
+
+### Subscription fields without continuation calls
 
 ```ts
-f.subscription({
-  type: User,
-  args: { id: t.arg({ type: t.id.nonNull() }) },
-  subscribe: (_root, { id }, ctx) => ctx.userEvents(id), // AsyncIterable<UserEvent>
-}).resolve((event, args, ctx, field) => event.user);
+type SubscriptionBase<Root, C, T, A extends ArgMap, E, N extends boolean> = Base<T, A, N> & {
+  readonly subscribe: (
+    root: Root, args: Arguments<Args<A>>, ctx: C, field: ResolverField<Args<A>>,
+  ) => PromiseOrValue<AsyncIterable<E>>;
+};
+export interface SubscriptionFieldBuilder<Root, C, P extends boolean> {
+  subscription<const T extends OutputTypeUse, const A extends ArgMap = {}, E = unknown,
+    const N extends boolean = false>(options: SubscriptionBase<Root, C, T, A, E, N> & {
+      readonly resolve: PlainResolve<NoInfer<E>, Args<A>, C, ApplyNonNull<T, N>, P>;
+      readonly plainResolver: true;
+    } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'subscription', E>;
+  subscription<const T extends OutputTypeUse, const A extends ArgMap = {}, E = unknown,
+    const N extends boolean = false>(options: SubscriptionBase<Root, C, T, A, E, N> & {
+      readonly resolve: RichResolve<NoInfer<E>, Args<A>, C, ApplyNonNull<T, N>, P>;
+      readonly plainResolver?: false;
+    } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'subscription', E>;
+  subscription<const T extends OutputTypeUse, const A extends ArgMap = {}, E = unknown,
+    const N extends boolean = false>(options: SubscriptionBase<Root, C, T, A, E, N> & {
+      readonly resolve: PlainResolve<NoInfer<E>, Args<A>, C, ApplyNonNull<T, N>, P>;
+      readonly plainResolver: boolean;
+    } & CheckOuter<T, N>
+  ): FieldDefinition<ApplyNonNull<T, N>, A, 'subscription', E>;
+}
 ```
 
-Its first call has generics `<R,A,E>` and subscribe type
-`Resolve<Root,Args<A>,C,PromiseOrValue<AsyncIterable<E>>>`; `.resolve` takes
-`Resolve<E,Args<A>,C,ResolveOutput<R,P>>` plus optional `{plainResolver?: boolean}`.
-Require `.resolve` to finish the field, including identity event projections.
-Store subscribe in subscribeResolvers, event resolve in the normal arity-selected
-registry. A source is AsyncIterable of event payloads; this is distinct from an
-AsyncIterable GraphQL list field. Core maintains event ordering, independent
-Engine scopes and source cleanup. Include source-open, pull and cleanup failures
-in SDL-twin tests; preserve request-error versus event-field-error boundaries.
+Put inline subscribe before resolve in the options object: TypeScript's contextual
+inference follows property order for these callbacks. NoInfer keeps E inferred
+from the producer, not from the consumer. A separately typed source function
+permits either property order. Do not assert inference for reversed inline
+callbacks or hide unknown through casts. Resolve is required even for identity
+payload projection. Its parent is E, never the subscription root model. Preserve
+inferred argument shapes for both callbacks. Source callbacks always receive the
+rich source field; event resolve uses the ordinary arity/override routing.
+SubscriptionFieldBuilder has no ordinary field/batch members. Only t.subscription
+supplies it. A subscription field is finished by this one call.
 
-### Typed loaders and loadable objects
+### Context-bound loader handles and loadable objects
 
-Use `createLoader` and typed `lazy` directly inside builder callbacks. `f.batch`
-checks parent, args and output types while mapping to native batchResolvers with
-no wrapper. `orderResults` is optional for backends returning unordered rows.
-
-```ts
-const users = createLoader<string, Context, UserModel>({
-  batch: (ids, ctx, signal) => ctx.usersById(ids, signal),
-});
-const User = t.objectRef<UserModel>()('User');
-const UserType = t.loadableObject(User, {
-  loader: users,
-  isKey: (value): value is string => typeof value === 'string',
-  fields: f => ({ id: f.id(), name: f.string() }),
-});
-// Fields typed UserType.ref accept objects or string keys; bare User stays object-only.
-```
-
-The corresponding exact specialization is:
+Builder.loader binds only C; infer K from the annotated keys parameter and V from
+the batch return. No model/key/context triple of explicit type arguments is needed.
+A separate loader can still use createLoader from execution. Both return the same
+noncallable handle and .load creates a lazy token, not a promise or a flush.
 
 ```ts
-loadableRef<M, K>(): <const N extends string>(name: N) => LoadableObjectRef<N, M, K>;
-loadableObject<const R extends ObjectRefLike, K,
-  const F extends Fields<Model<RefOf<R>>, C, P>>(
-  ref: R, config: {
-    readonly loader: Loader<K, C, Model<RefOf<R>>>;
-    readonly isKey: (value: K | Model<RefOf<R>>) => value is K;
+interface BoundLoaders<C> {
+  loader<K, V, Q = K>(options: LoaderOptions<K, C, V, Q>): LoaderHandle<K, C, V>;
+}
+type KeyConfig<K, M> = [K] extends [string | number]
+  ? { readonly isKey?: (value: K | M) => value is K }
+  : { readonly isKey: (value: K | M) => value is K };
+interface LoadableDefinitions<C, P extends boolean> {
+loadableObject<const R extends LoadableLike, const F extends FieldMap,
+  const I extends readonly InterfaceLike[] = readonly []>(ref: R, config: {
     readonly fields: (f: FieldBuilder<Model<RefOf<R>>, C, P>) => F;
+    readonly interfaces?: I;
     readonly description?: string;
-  } & CheckDefaultFields<Model<RefOf<R>>, F> & CheckDisjointKey<R, K>,
-): Definition<LoadableObjectRef<Name<R>, Model<RefOf<R>>, K>, FieldRefs<F>, F>;
+  } & KeyConfig<KeyOf<RefOf<R>>, Model<RefOf<R>>> & CheckKeyDomain<RefOf<R>>
+    & CheckObjectFields<R, F>
+): Definition<RefOf<R>, Deps<R> | FieldUses<F> | RefsOf<I>, Merge<Prior<R>, F>,
+  { readonly interfaces: I; readonly role: 'loadable' }>;
+}
 ```
 
-Include the ordinary object's optional interfaces and their dependency names in
-this overload as well. For an already loadable ref, require K to equal its key
-witness; no later call can replace its model/key domains. A loadable definition's
-fields always receive the loaded M, even though callers may return M or K.
+LoadableLike must carry the loader from objectRef(name,handle). Do not require a
+second loader option on loadableObject, and reject t.object on a loader-backed ref.
+Its stored handle is immutable; recall cannot replace it or change key domains.
+With object models, a string/number is unambiguously a key. The default classifier
+uses those two typeof cases; generic K is erased, so typed callers enforce which
+primitive domain the loader accepts. Do not claim string-only loaders infer a
+runtime discriminator. A supplied isKey overrides the default, including for
+primitive brands; custom/composite keys require the guard. Bigint keys use a guard.
 
-`loadableObject` has the object definition signature plus
-`loader: Loader<K,C,Model<R>>` and required
-`isKey: (value: K | Model<R>) => value is K`; its returned definition carries K.
-Require the classifier even for primitive keys for one predictable API. Classify
-null/undefined and native failure/promise/lazy values before key detection. For
-object-shaped keys that overlap the backing model, require a genuine disjoint
-brand/discriminant in K; reject structurally assignable K/Model pairs and show an
-error recommending branded keys or explicit `lazy(loader,key)`. Assignability checks alone cannot prove disjointness: {id:string} and
-{name:string} can overlap even though neither extends the other. CheckDisjointKey
-only diagnoses obvious overlap; arbitrary object keys require distinct literal
-brand/discriminant properties and a trusted classifier that never classifies a
-model as a key. A predicate is a host promise, not proof that arbitrary untyped
-data is safe. Crucially, a value produced by this object loader carries a private
-completion continuation marking it already loaded for this named target; bypass
-isKey once when resuming object expansion. Never reclassify a fetched model or a
-raw cache hit from its loader as a key, preventing infinite reload on overlap.
-Do not put this marker on application objects. Return full objects
-without loading them. Do not prime the cache from returned objects implicitly:
-there is no guaranteed inverse key or equivalence with fetched rows.
+For composite keys require disjoint literal brands/discriminants in key and model.
+CheckKeyDomain rejects assignable key/model pairs and requires a common
+incompatible literal discriminator or mutually exclusive nominal brands for
+composite domains. Otherwise use explicit loader.load rather than implicit
+loadable key adaptation. Runtime still trusts the explicit predicate;
+TypeScript cannot prove arbitrary structural disjointness. Normalize key identity
+through cacheKey independently of classification. A fetched model or raw cache hit
+resumes object expansion through a private already-loaded continuation, bypassing
+key detection for that named target. Never mark application objects or repeatedly
+classify the same fetched model as a key. Null/undefined rows enter normal GraphQL
+nullability completion, not the classifier. Returning full models does not prime
+the loader cache: there is no guaranteed inverse key.
 
-Attach the loadable key witness to the ref returned by the definition (`UserType.ref`)
-when a resolver must accept keys. A bare User ref remains object-only for checking
-until enriched; for recursive loadables declare the original ref using
-`t.loadableRef<UserModel, string>()('User')`, with the same name/model identity,
-so key acceptance does not depend on later mutation of ref types. `loadableRef`
-is the objectRef factory with one additional key witness; only loadableObject
-can define it. Completeness still requires its definition in `types`.
+Emit objectLoaders by object name; perform adaptation in shared concrete object
+completion, covering resolverless properties, list entries and batch results with
+no synthesized field wrapper. Abstract results require actual objects or explicit
+loader.load before abstract resolution; a bare key cannot choose an abstract
+member. Exclude loadable targets from projected/direct-object shortcuts unless
+those paths invoke equivalent completion. Keep ordinary property/plain callback
+identity and empty-registry fast paths unchanged and performance-gated.
 
-Emit an opt-in `objectLoaders` registry keyed by object type name, containing the
-stable loader and classifier. Add this option to execution and runner passthrough.
-At concrete object completion, classify and turn a key into typed lazy completion
-before ordinary object expansion. This covers resolverless object properties,
-batch results and list items without synthesizing field resolver wrappers. Resolve
-abstract types using full objects; v1 does not infer an abstract member from a bare
-key. Require lazy loading before returning an abstract value. Guard the adapter
-lookup outside ordinary default-property/plain loops, and exclude loadable targets
-from projected subtree shortcuts unless they invoke equivalent completion. Disable
-prepared direct object completion for such targets. The no-loadable path must pass
-the same zero-or-better performance gate; do not accept a silent wrapper fallback.
+### Builder composition and native bundle
 
-This completion registry is an additive core API proposal requiring maintainer
-name approval. Reject implicit field wrappers: they lose the property fast path
-and duplicate list/abstract completion rules. Reject primitive-only loadables as
-the universal solution: branded composite keys remain useful. Explicit lazy is
-the escape hatch when key/model distinction is inherently ambiguous.
-
-## Native output and development SDL
+Builder<C,P> comprises RefFactories<C>, TypeHelpers, BoundLoaders<C>, the definition
+methods above and readonly arg:InputField. These are closed implementation
+contracts, not plugin interfaces. The private method groups are not exported.
 
 ```ts
-type BuilderBundle<C> = Readonly<{
+export interface Builder<C, P extends boolean = false>
+  extends RefFactories<C>, TypeHelpers, BoundLoaders<C>,
+    DefinitionMethods<C, P>, LoadableDefinitions<C, P> {
+  readonly arg: InputField;
+}
+```
+
+The native output is:
+
+```ts
+export type BuilderBundle<C> = Readonly<{
   schema: Schema;
-  root: unknown; // validated against root models at assembly
+  root: unknown;
   plainResolvers?: NonNullable<ResolverOptions<C>['plainResolvers']>;
   resolvers?: NonNullable<ResolverOptions<C>['resolvers']>;
   batchResolvers?: NonNullable<ResolverOptions<C>['batchResolvers']>;
@@ -715,47 +939,24 @@ type BuilderBundle<C> = Readonly<{
 }>;
 ```
 
-The erased core completion type is:
+Validate root models at assembly and include the safe root. Omit empty registries
+and the empty scalar map; truthy empty objects disable native admissions. Freeze
+nonempty records, reject duplicate own coordinates and retain original callbacks.
+Erase typed scalar/loader domains once inside assembly. Construct complete native
+AST definition records with numeric Kind and explicit empty arrays; never call
+typeRef or import schema's public barrel/either parser. Field policies belong on
+schema metadata, not another bundle registry. Runner validateSchema remains on
+by default: builder completeness does not prove every GraphQL schema rule.
 
-```ts
-export interface ObjectLoader<C = unknown> {
-  readonly loader: Loader<unknown, C, unknown>;
-  readonly isKey: (value: unknown) => boolean;
-}
-// Add objectLoaders?: Readonly<Record<string, ObjectLoader<C>>> to ResolverOptions<C>.
-```
+Incremental-profile ordinary execute and the bound facade must select inline
+incremental completion even without defer/stream directives. The runner already
+selects its inline path from the bound schema profile. Give subscription events a
+private inline delivery adapter so async lists work with ordered ExecutionResult
+events and fresh Engine scopes, without staged subscription payloads. Preserve
+default-profile ordinary fast paths and the directive restrictions in LLP 0010.
+These are core changes to implement and benchmark, not current source behavior.
 
-Keys/results are unknown only at this registry boundary. Keep one checked erasure site
-inside builder assembly, never application casts. Context, request
-documents, transports and security settings remain host inputs. Omit empty registries and the empty scalar map from the bundle; truthy empty
-registries can disable native fast-path admissions even without wrappers. Do not
-substitute frozen empty objects for absent options. Freeze generated nonempty
-registry records, use own coordinate keys and diagnose duplicates at construction.
-Place policies on schema metadata rather than adding a second policy registry.
-Construct NamedType/ListType/NonNullType nodes with numeric Kind, their native
-`name`/`type` properties and complete native definition arrays. Pass schema config
-to `profileSchemaFromConfig` through schema/internal with the resolved profile. Never import the public schema
-barrel or either parser. Build custom scalar hooks once, retaining callback identity
-where the hook signature agrees. Type erasure does not require runtime wrapping.
-
-For an incremental profile, extend core ordinary execute to use inline
-incremental completion even for documents without defer/stream directives, and
-make the bound runtime facade select that path too. The runner already selects
-inline incremental execution from its bound schema profile. Subscription events
-need a private inline delivery adapter around their fresh Engine so async lists
-work without staged subscription payloads; retain subscription directive
-restrictions and ordered ExecutionResult events. This is an authorized core
-change, not behavior present at the snapshot. Test async-only list values through
-low-level execute, executeIncrementally, bound facade execute, runner inline and
-subscription events. Retain the current ordinary fast path unchanged for default
-profiles; no per-element feature branch belongs there.
-
-Use `createRunner({ ...bundle, context, validateSchema: true })` or
-`execute({ ...bundle, document, context })`. The builder does not claim to prove
-interface covariance, all names, directive legality, cycles, policy ranges or
-all GraphQL schema rules statically. Runtime schema validation remains authoritative.
-
-Export the development writer from `@gqqql/builder/dev` only:
+### Development SDL saving
 
 ```ts
 export function saveSDL(
@@ -765,88 +966,120 @@ export function saveSDL(
     readonly write: (path: string, sdl: string) => void | PromiseLike<void>;
   },
 ): void | PromiseLike<void>;
-// Application development script supplies its own fs writer:
-await saveSDL(bundle, { path: 'schema.graphql', write: writeFile });
 ```
 
-Use native schema printing with the printer, and produce only SDL. The host owns
-filesystem access; no Node builtin enters the package, no watcher or production
-side effect runs, and the root entry does not import dev. This preserves the
-existing build's Node-only adapter boundary without adding an exception.
+Export only from builder/dev. Print canonical native schema metadata, save just SDL
+through the host writer, and generate no code. No Node builtin, watcher or write
+side effect belongs in the root package. Later type emission stays outside v1.
 
-## Ergonomic evidence to implement
+## Complete application example
 
-The current handwritten form duplicates schema names and unchecked registries:
-
-```ts
-const schema = schemaFromSDL(parseSchema(`
-  type Query { user(id: ID!): User }
-  type User { id: ID!, name: String, friends: [User!]! }
-`));
-const plainResolvers = {
-  'Query.user': (_parent, args, ctx) => ctx.user(args.id),
-  'User.friends': (parent, _args, ctx) => ctx.friends(parent.id),
-}; // Native arguments/parents are unknown; a coordinate typo is not checked.
-```
-
-The typed equivalent keeps source model, field and argument agreement together:
+This example fixes the intended nullable/default/loader/subscription relationships.
+The model domains are application types. The writer is a separate
+development script invocation, not runner startup work.
 
 ```ts
-const t = createBuilder<Context>()();
-const User = t.objectRef<UserModel>()('User');
-const Query = t.objectRef<{}>()('Query');
-const UserType = t.object(User, { fields: f => ({
-  id: f.field({ type: t.id.nonNull() }),
+import { createBuilder } from '@gqqql/builder';
+import { createRunner } from '@gqqql/runtime/runner';
+
+type UserModel = { id: string; name: string | null; friends: readonly string[] };
+type UserEvent = { user: UserModel };
+type Context = {
+  users(ids: readonly string[], signal: AbortSignal): readonly UserModel[];
+  userEvents(id: string): AsyncIterable<UserEvent>;
+};
+const t = createBuilder<Context>();
+const users = t.loader({
+  batch: (ids: readonly string[], ctx, signal) => ctx.users(ids, signal),
+});
+const User = t.objectRef('User', users);
+const UserType = t.loadableObject(User, { fields: f => ({
+  id: f.id({ nonNull: true }),
   name: f.string(),
-  friends: f.field({
-    type: User.nonNull().list().nonNull(),
-    resolve: (user, _args, ctx) => ctx.friends(user.id),
-  }),
+  friends: f.field({ type: t.nonNull([t.nonNull(User)]) }),
 }) });
+const Query = t.objectRef<{}>()('Query');
 const QueryType = t.object(Query, { fields: f => ({
   user: f.field({
     type: User,
-    args: { id: t.arg({ type: t.id.nonNull() }) },
-    resolve: (_parent, { id }, ctx) => ctx.user(id),
+    args: { id: t.arg({ type: t.id, nonNull: true }) },
+    resolve: (_root, { id }) => users.load(id),
   }),
 }) });
-const bundle = t.schema({ query: QueryType, types: [UserType] });
+const Subscription = t.objectRef<{}>()('Subscription');
+const SubscriptionType = t.subscription(Subscription, { fields: f => ({
+  userChanged: f.subscription({
+    type: User,
+    args: { id: t.arg({ type: t.id, nonNull: true }) },
+    subscribe: (_root, { id }, ctx) => ctx.userEvents(id),
+    resolve: event => event.user,
+  }),
+}) });
+const bundle = t.schema({ query: QueryType, subscription: SubscriptionType, types: [UserType] });
+function makeApp(requestContext: Context) {
+  return createRunner({ ...bundle, context: () => requestContext, validateSchema: true });
+}
 ```
 
-Keep scalar shorthands thin: `f.id({ /* same field options except type */ })`.
-For key-backed relationships the loadable definition removes the entire friends
-resolver when `UserModel.friends` contains keys rather than objects: the property
-is checked against the loadable output shape and native completion batches it.
-For database-derived graphs this beats SDL plus separate model/resolver interfaces:
-renaming a model field or argument produces a local diagnostic, defaults make
-resolver arguments present automatically, and IDs travel directly to a shared
-breadth loader without context boilerplate or one loader per field.
+The host supplies Context to makeApp and installs its returned Fetch handler.
+The Context contract deliberately separates backing services from loader state. For a mutation,
+create another ordinary object definition and supply mutation:MutationType. For
+projection, use `users.load(id, user => user.name)` in a String field. It shares
+raw fetch/cache identity with `users.load(id)` and other projections. For async
+lists use `createBuilder<Context>({features:{incrementalDelivery:true}})` and the
+same field grammar; disable AsyncIterable typing for default/widened profiles.
 
-For example, after declaring refs, an object whose backing model already has
-`id: string`, `name: string | null` and `friends: readonly string[]` needs no
-relationship callback or separate context-loader wiring:
+Development invocation:
 
 ```ts
-const User = t.loadableRef<UserModel, string>()('User');
-const UserType = t.loadableObject(User, {
-  loader: users, isKey: (v): v is string => typeof v === 'string',
-  fields: f => ({ id: f.id(), name: f.string(),
-    friends: f.field({ type: User.nonNull().list().nonNull() }) }),
-});
+import { writeFile } from 'node:fs/promises';
+import { saveSDL } from '@gqqql/builder/dev';
+await saveSDL(bundle, { path: 'schema.graphql', write: writeFile });
 ```
 
-The SDL version still needs a separate `User.friends` resolver to interpret
-string IDs as User objects, plus its loader/cache wiring and typed model bridge.
-Use this complete key-backed relationship in the ergonomic acceptance comparison,
-not just isolated scalar declarations.
+SDL still presents dense pure contracts more compactly. This builder gains
+agreement between backing model, arguments and resolver output, removes coordinate
+strings and context-owned loader boilerplate, and lets key-backed properties load
+themselves. Compare the full schema, implementation and model bridge, not scalar
+syntax alone. The same SDL twin must print `id: ID!`, `friends: [User!]!`, and the
+subscription field/args exactly as declared here. No cast is needed at call sites.
 
-SDL still wins at dense visual presentation of pure schema contracts, especially
-large nested wrappers. Chain sugar expresses `[User!]!` as
-`User.nonNull().list().nonNull()` but remains longer. Use scalar shorthands,
-resolverless fields, named wrapper constants and dev SDL output to reduce noise;
-do not claim fewer characters for every schema. Later ergonomics acceptance
-requires complete examples, including recursive interfaces and paginated inputs,
-without application casts, coordinate strings or duplicated resolver interfaces.
+## TypeScript inference evidence and acceptance
+
+Use TypeScript 5.9.3 under strict, noEmit, ES2022 and NodeNext module/resolution
+settings. The 2026-12-13 scratch fixtures were outside the repository and deleted;
+retain these exact positive/negative cases in the later test-d suite. They test
+inference contracts, not the yet-unimplemented complete builder/runtime.
+
+- Factory overloads inferred false for no options/explicit false, true for literal
+  true and boolean for widened settings; unknown feature names were rejected.
+  An explicit context generic did not suppress literal overload selection.
+- One-object subscription overloads passed six exact type-equality assertions and
+  four expected-error assertions, covering rich/plain/omitted args/explicit false/
+  async sources, exact event payload, arguments and field.args. Wrong event members,
+  incompatible event annotations and a required fourth plain parameter failed.
+  Reversed inline callback order produced unknown; a named typed source worked
+  in either order. Dynamic boolean overrides accepted three-argument callbacks
+  and rejected a required fourth parameter. Do not promise order-independent
+  inline contextual inference.
+- Explicit-model non-curried refs with a defaulted name generic inferred string,
+  not the literal. Curried refs retained exact names. Loader-backed objectRef
+  inferred literal User, model, key and nullable/awaited row domains without curry.
+- Wrapper/output/field/default fixtures passed seven exact type-equality assertions
+  and 21 expected-error checks for item/outer nullability, primitive string lists,
+  async default/widened profiles, tuple arity, repeated non-null, normalized scalar
+  shorthand output, required/defaulted arguments, projection result domains and
+  built-in/custom-scalar defaults. Conditional nonNull normalization must preserve
+  the exact ref domain rather than intersecting it with an any-bearing union.
+- Bound loader/loadable fixtures consumed eight expected errors: wrong key,
+  missing projection member, PromiseLike assignment, .then, missing composite
+  guards, scalar-result loadable and wrong ordinary-ref key capability. Positive
+  assertions retained context, row, projection, literal name and object domains.
+
+TypeScript accepts await on arbitrary values. `await users.load(id)` is therefore
+legal but only returns the token after JavaScript await semantics; it does not
+fetch or flush. No .then/PromiseLike is exposed. Return tokens directly from
+resolvers to keep synchronous completion and breadth alignment.
 
 ## Package integration in the implementation round
 
@@ -878,9 +1111,9 @@ without gqqql-source, and run valid imports. Check private tag/config identity a
 that root does not reach dev. Change execution's module-local Symbol() tags to
 versioned package-private Symbol.for protocol keys for lazy/failure/config
 metadata, shared by ESM/CJS; validate branded shape at the boundary. Config lives
-on the stable callable under that private shared key, not in a format-local
+on the stable handle under that private shared key, not in a format-local
 WeakMap. Preserve nominal declaration identity through export forwarding. Test
-CJS-created configured loaders/projected lazy values in ESM execution and the
+CJS-created loader handles/projected lazy values in ESM execution and the
 reverse, including failure tags. Do not promise interoperation across protocol
 versions or with hostile forged values. Instrument module resolution in fresh ESM and CJS
 processes to fail if loading builder plus runtime/runner loads schema-parser.
@@ -977,20 +1210,3 @@ Round 4 adds dev SDL saving, built-consumer and pack audits, representative
 ergonomic examples, wave-loader comparisons and full milestone verification.
 Obtain the independent cross-model implementation review after measurements.
 There is no push, publication, PR, tag or upstream action authorized by this LLP.
-
-## Maintainer API review points
-
-Before production implementation, agree the new names rather than treating design
-notation as a published rename. The recommendation is `createBuilder<C>()(options)`
-for profile inference, `loadableRef` plus `loadableObject` for explicit key capability,
-`objectLoaders` for native completion, `t.subscription` for root-role typing, and
-`saveSDL` on builder/dev with a host writer. These additions preserve the locked
-refs-first t.object/schema API. The extra zero-argument call on the default builder
-is the cost of independent context selection and sound literal profile inference.
-
-Confirm the proposed interface declaration-only field policy: concrete object
-callbacks own resolution, while interfaces retain resolveType, field signatures
-and field policies. Copying interface callbacks onto concrete coordinates would
-need override/conflict semantics and is not part of this recommendation. Confirm
-constant-AST defaults for named inputs/custom scalars; this keeps native coercion
-authoritative without claiming scalar serialization is invertible.
