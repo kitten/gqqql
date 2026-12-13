@@ -124,6 +124,14 @@ extra policy can set `validationRules` on `createRunner` (LLP 0016).
 The runner passes a comparison budget to field merging, a label ceiling
 to the incremental rule and an error cap to validation for client-authored
 source (LLP 0018).
+Field merging accepts two optional integration hooks. One is called
+before each field-pair comparison. The other receives the number of
+entries about to be flattened, scanned across a scope pair or added to a
+fragment-argument binding chain or reachable set. Either hook stops
+validation by throwing. Without a hook the check makes no call. The
+runner supplies its comparison ceiling in place of the comparison hook
+and supplies no work hook, so runner admission counts comparisons only.
+The shim supplies both hooks (LLP 0011).
 Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).

@@ -198,6 +198,42 @@ it directly to `coerceInputLiteral` or legacy `parseLiteral(node, undefined)`.
 Substitute variables in native syntax before converting the result. Skip
 substitution for standalone constants too. Separate host calls to `validate` and
 `execute` carry no shared coerced values.
+The introspection depth visitor keeps, for one validation, the greatest
+depth at which each fragment was walked under a root field that stayed
+within the limit. Later root fields skip those walks. Each root field
+that exceeds the limit still reports its own error.
+
+### Field merge budget
+
+`OverlappingFieldsCanBeMergedRule` spends one budget of 500,000 work
+units for each `validate` call, shared across the document, and a fresh
+one for each direct rule invocation. A field-pair comparison costs two
+units and is charged before a memo can skip it. One unit is charged for
+each spread scope visited and each field occurrence flattened into a
+response set, and for each response name scanned across a pair of child
+scopes. With fragment arguments, one unit is also charged for each entry
+of a new binding's ancestor chain and of a fragment's reachable set.
+
+When the budget is spent, `validate` returns a single
+`Validation aborted.` error outside `maxErrors`, drops diagnostics
+collected so far and runs no further rules. A rule invoked directly throws
+that error, and `validate` converts the throw of a delegating custom rule
+the same way.
+
+Black-box runs of the pinned GraphQL.js 17.1.0 give the same message and
+the same limit for repeated response names in one selection set: 707
+repeats of a field pass and 708 abort in both. Other shapes are accounted
+differently. GraphQL.js validates a wide fragment spread into many
+selection sets without aborting, while the native check flattens it for
+each set and the shim charges that work. Memoized comparisons are charged
+again for each set that repeats them. GraphQL.js also keeps the errors it
+reported before its abort. The deciding tie-breaker is bounded validation
+time and memory over accepting every document that GraphQL.js accepts
+near the limit.
+
+The budget is fixed. It is separate from the runner's
+`maxFieldMergeComparisons` (LLP 0018), which counts comparisons only
+(LLP 0008).
 
 ### Variable and argument adaptation
 

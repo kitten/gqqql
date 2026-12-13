@@ -266,13 +266,30 @@ export class ValidationContext {
 
 export type ValidationRule = (context: ValidationContext) => ASTVisitor;
 
+const aborted = Symbol('validation aborted');
+
+function isAbort(cause: unknown): cause is GraphQLError {
+  return cause instanceof GraphQLError && aborted in cause;
+}
+
+// @ref LLP 0011#field-merge-budget
+function mergeBudget() {
+  let remaining = 500_000;
+  function spend(work: number): void {
+    if ((remaining -= work) < 0) {
+      throw Object.defineProperty(new GraphQLError('Validation aborted.'), aborted, { value: true });
+    }
+  }
+  return { compareFields: () => spend(2), flattenFields: spend };
+}
+
 const adapters = new Map<ValidationRule, NativeRule>();
 function rule(name: string, implementation: NativeRule): ValidationRule {
   const wrapper: ValidationRule = context => ({
     Document: {
       leave() {
         for (const issue of validateNative(toNativeSchema(context.getSchema()), toNativeDocument(context.getDocument()), {
-          rules: [implementation],
+          rules: [implementation], ...mergeBudget(),
         })) context.reportError(fromErrorRecord(issue));
       },
     },
@@ -329,6 +346,7 @@ function hasSchemaIntrospection(set: SelectionSet): boolean {
 }
 
 export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisitor {
+  const admitted = new Map<string, number>();
   return {
     Field(root) {
       if (root.name.value !== '__schema' && root.name.value !== '__type') return;
@@ -338,7 +356,7 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
         let { node, depth } = pending.pop()!;
         if (node.kind === 'FragmentSpread') {
           const name = node.name.value;
-          if ((reached.get(name) ?? -1) >= depth) continue;
+          if (Math.max(reached.get(name) ?? -1, admitted.get(name) ?? -1) >= depth) continue;
           reached.set(name, depth);
           const target = context.getFragment(name);
           if (!target) continue;
@@ -361,6 +379,9 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
         if ('selectionSet' in node && node.selectionSet) {
           for (const child of node.selectionSet.selections) pending.push({ node: child, depth });
         }
+      }
+      for (const [name, depth] of reached) {
+        if ((admitted.get(name) ?? -1) < depth) admitted.set(name, depth);
       }
     },
   };
@@ -392,6 +413,17 @@ export function validate(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
   options?: ValidationOptions,
 ): readonly GraphQLError[] {
+  try {
+    return validateRules(schema, documentAST, rules, options);
+  } catch (cause) {
+    if (isAbort(cause)) return [cause];
+    throw cause;
+  }
+}
+
+function validateRules(
+  schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[], options?: ValidationOptions,
+): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
   if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) throw new RangeError('maxErrors must be a non-negative integer.');
   const known = rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
@@ -421,6 +453,7 @@ export function validate(
   const records = document ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
+    ...mergeBudget(),
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,

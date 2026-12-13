@@ -119,8 +119,15 @@ interface SpreadIndex {
   checked?: SpreadIndex;
 }
 
+function occurrences(groups: ResponseGroups): number {
+  let count = 1;
+  for (const group of groups.values()) count += Array.isArray(group) ? group.length : 1;
+  return count;
+}
+
 function collectFields(
   scope: Scope, fragments: ReadonlyMap<string, Scope>, root: SpreadIndex, visited: Uint32Array,
+  spend?: (work: number) => void,
 ): ResponseGroups {
   if (scope.spreads.length === 0) return scope.direct;
   if (scope.fields) return scope.fields;
@@ -145,6 +152,7 @@ function collectFields(
   const pending = [scope];
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index];
+    spend?.(occurrences(current.direct));
     for (const [name, fields] of current.direct) {
       addGroup(groups, name, fields);
     }
@@ -259,15 +267,15 @@ export function createMerging(context: RuleContext) {
       if (node.kind === Kind.SelectionSet) active = active?.enclosing;
     },
     finish() {
-      if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge);
-      else compareScopes(context.schema, scopes, fragments, context.report, charge);
+      if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, context.flattenFields);
+      else compareScopes(context.schema, scopes, fragments, context.report, charge, context.flattenFields);
     },
   };
 }
 
 function compareScopes(
   schema: Schema, scopes: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
-  report: RuleContext['report'], charge?: () => void,
+  report: RuleContext['report'], charge?: () => void, spend?: (work: number) => void,
 ) {
   const pairs = new Map<number, Map<number, Comparison>>();
   const spreadIndex: SpreadIndex = {};
@@ -298,7 +306,7 @@ function compareScopes(
 
   const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const scope of scopes) {
-    const groups = collectFields(scope, fragments, spreadIndex, visited);
+    const groups = collectFields(scope, fragments, spreadIndex, visited, spend);
     if (scope.shared) {
       if (scope.shared.checked === spreadIndex) continue;
       scope.shared.checked = spreadIndex;
@@ -307,8 +315,9 @@ function compareScopes(
     let pair: (typeof pending)[number] | undefined;
     while ((pair = pending.pop())) {
       const { left, right, exclusive } = pair;
-      const leftFields = collectFields(left, fragments, spreadIndex, visited);
-      const rightFields = collectFields(right, fragments, spreadIndex, visited);
+      const leftFields = collectFields(left, fragments, spreadIndex, visited, spend);
+      const rightFields = collectFields(right, fragments, spreadIndex, visited, spend);
+      spend?.(leftFields.size);
       compareGroups(leftFields, rightFields, exclusive, compare);
     }
   }
@@ -381,6 +390,7 @@ function spreadArguments(args: readonly Argument[], locals: Locals): { key: stri
 function checkScopedFieldMerging(
   schema: Schema, sites: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
   edges: ReadonlyMap<string, ReadonlySet<string>>, report: (message: string, coordinate?: string) => void, charge?: () => void,
+  spend?: (work: number) => void,
 ): void {
   const roots = new Map<Fragment | undefined, Binding>();
   const bindings = new Map<string, Map<string, Binding>>();
@@ -412,6 +422,7 @@ function checkScopedFieldMerging(
     const pending = [input];
     for (let index = 0; index < pending.length; index++) {
       const { site, binding } = pending[index];
+      spend?.(occurrences(site.direct));
       for (const [name, group] of site.direct) {
         if (Array.isArray(group)) {
           for (const occurrence of group) addGroup(fields, name, { occurrence, binding });
@@ -436,7 +447,10 @@ function checkScopedFieldMerging(
           let variants = bindings.get(node.name);
           if (!variants) bindings.set(node.name, variants = new Map());
           let target = variants.get(key);
-          if (!target) variants.set(key, target = makeBinding(fragment.home, binding, usesLocal ? binding : undefined));
+          if (!target) {
+            spend?.(binding.ancestors.size);
+            variants.set(key, target = makeBinding(fragment.home, binding, usesLocal ? binding : undefined));
+          }
           pending.push(view(fragment, target));
         }
       }
@@ -455,6 +469,7 @@ function checkScopedFieldMerging(
     if (result) return result;
     result = new Set(edges.get(home));
     for (const name of result) for (const target of edges.get(name) ?? []) result.add(target);
+    spend?.(result.size);
     reachable.set(home, result);
     return result;
   }
@@ -474,6 +489,7 @@ function checkScopedFieldMerging(
     result = { children: new Map(), spreads: new Set(), fields: new Set(), arguments: new Set() };
     const pending = new Set([site]);
     for (const current of pending) {
+      spend?.(occurrences(current.direct));
       for (const spread of current.spreads) {
         if ('kind' in spread) {
           result.spreads.add(spread.name);
@@ -607,6 +623,7 @@ function checkScopedFieldMerging(
           }
         }
       }
+      spend?.(leftMembers.fields.size);
       if (!compareGroups(leftMembers.fields, rightMembers.fields, exclusive, compare)) continue site;
     }
   }

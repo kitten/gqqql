@@ -54,6 +54,8 @@ export interface RuleContext {
   /** @internal */
   readonly compareFields?: () => void;
   /** @internal */
+  readonly flattenFields?: (work: number) => void;
+  /** @internal */
   readonly mergeComparisonLimit?: number;
   /** @internal */
   readonly incrementalLabelLimit?: number;
@@ -181,6 +183,7 @@ export function createContext(
     get parent() { return frames[frames.length - 2]; },
     checkScalarLiteral,
     compareFields: options?.compareFields,
+    flattenFields: options?.flattenFields,
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
     incrementalLabelLimit: options?.incrementalLabelLimit,
     report,
