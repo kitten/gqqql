@@ -67,6 +67,7 @@ const defaultLimits = {
   ...defaultDepth,
   maxSourceCodeUnits: 256 * 1024,
   maxTokens: 5_000,
+  maxNameCodeUnits: 256,
   maxSyntaxNesting: 128,
   maxAliasesPerOperation: 30,
   maxDirectivesPerDocument: 50,

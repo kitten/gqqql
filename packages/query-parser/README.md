@@ -60,7 +60,7 @@ Returns a native executable `Document`; consumes the complete input and throws a
 ### `parseBounded(source: string, limits: ParserLimits, fragmentArguments: boolean, trackBounds?: boolean): Document`
 
 - `source`: Executable GraphQL source.
-- `limits`: Source-length, token-count and syntax-nesting ceilings.
+- `limits`: Source-length, token-count, name-length and syntax-nesting ceilings.
 - `fragmentArguments`: Whether the parser accepts fragment variables and spread arguments.
 - `trackBounds`: Whether to attach conservative admission bounds when eligible; defaults to `false`.
 
@@ -104,10 +104,12 @@ Required ceilings for the bounded parser. `Infinity` disables an individual ceil
 interface ParserLimits {
     readonly maxSourceCodeUnits: number;
     readonly maxTokens: number;
+    readonly maxNameCodeUnits: number;
     readonly maxSyntaxNesting: number;
 }
 ```
 
 - `maxSourceCodeUnits`: Maximum source length in UTF-16 code units.
 - `maxTokens`: Maximum significant token count.
+- `maxNameCodeUnits`: Maximum length of one Name token in UTF-16 code units.
 - `maxSyntaxNesting`: Maximum simultaneously active syntax nesting. The bounded parser enforces a ceiling of 256 even for `Infinity`.

@@ -3,12 +3,12 @@ import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/a
 import { ParsedRoot } from '@gqqql/ast/internal';
 import { expect, test } from 'vitest';
 import { parseBounded, parseCounted, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
-import { parse, parseConstValue, parseType, parseValue, ParserLimitError } from '..';
+import { parse, parseConstValue, parseSchemaCoordinate, parseType, parseValue, ParserLimitError } from '..';
 
 test('a token-limit failure at a spread argument list is terminal', () => {
   const query = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
   expect(() => parseBounded(query, {
-    maxSourceCodeUnits: 100, maxTokens: 3, maxSyntaxNesting: 128,
+    maxSourceCodeUnits: 100, maxTokens: 3, maxNameCodeUnits: Infinity, maxSyntaxNesting: 128,
   }, true)).toThrow(expect.objectContaining({ limit: 'maxTokens', offset: query.indexOf('(') }));
   expect(parseWithFragmentArguments(query).definitions).toHaveLength(2);
 });
@@ -22,7 +22,7 @@ test.each([
   ['{ root\n  : [', 100, 1, 'maxSyntaxNesting', 2, 5],
   ['{v}\u0000', 3, 1, 'maxTokens', 1, 4],
 ] as const)('preserves limit precedence and location for %j', (query, maxTokens, maxSyntaxNesting, limit, line, column) => {
-  expect(() => parseBounded(query, { maxSourceCodeUnits: 100, maxTokens, maxSyntaxNesting }, false)).toThrow(
+  expect(() => parseBounded(query, { maxSourceCodeUnits: 100, maxTokens, maxNameCodeUnits: Infinity, maxSyntaxNesting }, false)).toThrow(
     expect.objectContaining({ message: 'GraphQL source exceeds ' + limit + '.', locations: [{ line, column }] }),
   );
 });
@@ -30,7 +30,7 @@ test.each([
 test('retains the UTF-16 offset and computes the native scalar column on demand', () => {
   const source = '{ f(x:"😀") }';
   try {
-    parseBounded(source, { maxSourceCodeUnits: 100, maxTokens: 7, maxSyntaxNesting: 2 }, false);
+    parseBounded(source, { maxSourceCodeUnits: 100, maxTokens: 7, maxNameCodeUnits: Infinity, maxSyntaxNesting: 2 }, false);
     throw new Error('Expected a token limit error.');
   } catch (error) {
     if (!(error instanceof ParserLimitError)) throw error;
@@ -43,26 +43,26 @@ test('retains the UTF-16 offset and computes the native scalar column on demand'
 
 test('ignores delimiters in literals and comments and excludes EOF from the token budget', () => {
   const query = '{ v(s: "([{}])", x: """{()}""") } # ([';
-  expect(parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 11, maxSyntaxNesting: 2 }, false).definitions).toHaveLength(1);
-  expect(parseBounded('{v} #tail', { maxSourceCodeUnits: 100, maxTokens: 3, maxSyntaxNesting: 1 }, false).definitions).toHaveLength(1);
+  expect(parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 11, maxNameCodeUnits: Infinity, maxSyntaxNesting: 2 }, false).definitions).toHaveLength(1);
+  expect(parseBounded('{v} #tail', { maxSourceCodeUnits: 100, maxTokens: 3, maxNameCodeUnits: Infinity, maxSyntaxNesting: 1 }, false).definitions).toHaveLength(1);
 });
 
 test('a nesting limit applies at the spread argument opener', () => {
   const query = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
-  expect(() => parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 64, maxSyntaxNesting: 1 }, true)).toThrow(
+  expect(() => parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 64, maxNameCodeUnits: Infinity, maxSyntaxNesting: 1 }, true)).toThrow(
     expect.objectContaining({ message: 'GraphQL source exceeds maxSyntaxNesting.', locations: [{ line: 1, column: 7 }] }),
   );
 });
 
 
 test.each([
-  { maxSourceCodeUnits: 200, maxTokens: 8, maxSyntaxNesting: 128 },
-  { maxSourceCodeUnits: 200, maxTokens: 100, maxSyntaxNesting: 2 },
+  { maxSourceCodeUnits: 200, maxTokens: 8, maxNameCodeUnits: Infinity, maxSyntaxNesting: 128 },
+  { maxSourceCodeUnits: 200, maxTokens: 100, maxNameCodeUnits: Infinity, maxSyntaxNesting: 2 },
 ])('proposal parses retain parser ceilings and reset their mode', limits => {
   const source = '{ ...F(n: 1) } fragment F($n: [[Int]]) on Query { one }';
   expect(() => parseBounded(source, limits, true, true)).toThrow(ParserLimitError);
   expect(parseWithFragmentArguments(source).definitions).toHaveLength(2);
-  expect(() => parseBounded(source, { maxSourceCodeUnits: 200, maxTokens: 100, maxSyntaxNesting: 128 }, false)).toThrow();
+  expect(() => parseBounded(source, { maxSourceCodeUnits: 200, maxTokens: 100, maxNameCodeUnits: Infinity, maxSyntaxNesting: 128 }, false)).toThrow();
 });
 
 test.each([
@@ -71,7 +71,7 @@ test.each([
   ['{ one } fragment F($n: Int) on Query { one }', true],
   ['{ parent { ... on Query { ...F(n: 1) } } }', true],
 ] as const)('tracks the syntax actually used by %s', (source, required) => {
-  const limits = { maxSourceCodeUnits: 100, maxTokens: 100, maxSyntaxNesting: 128 };
+  const limits = { maxSourceCodeUnits: 100, maxTokens: 100, maxNameCodeUnits: Infinity, maxSyntaxNesting: 128 };
   const bounded = parseBounded(source, limits, true, true);
   expect(Object.hasOwn(bounded, parserAdmissionBounds)).toBe(!required);
   const document = parseWithFragmentArguments(source);
@@ -131,4 +131,63 @@ test('guards standalone and counted recursion independently of request limits', 
       .toThrow(expect.objectContaining({ limit: 'maxSyntaxNesting', offset: 256 }));
   }
   expect(parse('{' + 'f '.repeat(8192) + '}').definitions).toHaveLength(1);
+});
+
+const nameLimits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxNameCodeUnits: 8, maxSyntaxNesting: Infinity };
+
+test.each([
+  ['alias', (name: string) => `{ ${name}: v }`],
+  ['field', (name: string) => `{ a: ${name} }`],
+  ['argument', (name: string) => `{ v(${name}: 1) }`],
+  ['object field', (name: string) => `{ v(a: { ${name}: 1 }) }`],
+  ['enum value', (name: string) => `{ v(a: [${name}]) }`],
+  ['variable definition', (name: string) => `query ($${name}: Int) { v }`],
+  ['variable reference', (name: string) => `{ v(a: $${name}) }`],
+  ['named type', (name: string) => `query ($a: [${name}!]) { v }`],
+  ['directive', (name: string) => `{ v @${name} }`],
+  ['directive argument', (name: string) => `{ v @d(${name}: 1) }`],
+  ['operation name', (name: string) => `query ${name} { v }`],
+  ['definition keyword', (name: string) => `${name} { v }`],
+  ['fragment name', (name: string) => `fragment ${name} on Query { v }`],
+  ['fragment type condition', (name: string) => `fragment F on ${name} { v }`],
+  ['fragment spread', (name: string) => `{ ...${name} }`],
+  ['inline type condition', (name: string) => `{ ... on ${name} { v } }`],
+] as const)('bounds a name used as %s', (_site, write) => {
+  const at = 'n'.repeat(nameLimits.maxNameCodeUnits);
+  const above = write(at + '_');
+  if (_site !== 'definition keyword') expect(parseBounded(write(at), nameLimits, false).definitions).toHaveLength(1);
+  expect(() => parseBounded(above, nameLimits, false)).toThrow(expect.objectContaining({
+    message: 'GraphQL source exceeds maxNameCodeUnits.',
+    locations: [{ line: 1, column: above.indexOf(at) + 1 }],
+    extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+  }));
+  expect(() => parseBounded(above, nameLimits, false)).toThrow(ParserLimitError);
+  expect(() => parseBounded(above, { ...nameLimits, maxNameCodeUnits: Infinity }, false)).not.toThrow(ParserLimitError);
+});
+
+test.each([
+  [2, 'maxTokens'],
+  [3, 'maxNameCodeUnits'],
+] as const)('charges a name as a token before measuring it with %i tokens', (maxTokens, limit) => {
+  expect(() => parseBounded('{ a\n  toolong b }', { ...nameLimits, maxTokens, maxNameCodeUnits: 6 }, false)).toThrow(
+    expect.objectContaining({ message: 'GraphQL source exceeds ' + limit + '.', locations: [{ line: 2, column: 3 }] }),
+  );
+});
+
+test('checks names before and after a spread argument list', () => {
+  const tail = ' fragment F($n: Int) on Query { one }';
+  expect(() => parseBounded('{ toolonger ...F(n: 1) }' + tail, nameLimits, true)).toThrow(
+    expect.objectContaining({ message: 'GraphQL source exceeds maxNameCodeUnits.', locations: [{ line: 1, column: 3 }] }),
+  );
+  expect(() => parseBounded('{ ...F(n: 1) toolonger }' + tail, nameLimits, true)).toThrow(
+    expect.objectContaining({ message: 'GraphQL source exceeds maxNameCodeUnits.', locations: [{ line: 1, column: 14 }] }),
+  );
+});
+
+test('a bounded parse leaves standalone entry points without a name ceiling', () => {
+  const name = 'n'.repeat(100_000);
+  expect(() => parseBounded(`{ ${name} }`, nameLimits, false)).toThrow(ParserLimitError);
+  expect(parse(`{ ${name}: ${name} }`).definitions).toHaveLength(1);
+  expect(parseWithFragmentArguments(`{ ...${name}(${name}: 1) }`).definitions).toHaveLength(1);
+  expect(parseSchemaCoordinate(`${name}.${name}(${name}:)`)).toMatchObject({ type: name, member: name, argument: name });
 });
