@@ -86,6 +86,10 @@ need to preserve their identities.
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
   Native views and their conversions omit `loc`.
+  Public node interfaces support declaration merging. Constant literals
+  exclude variables throughout lists, object fields and directive arguments.
+  `SelectionSetNode` permits assignment to its `kind` and `selections`.
+  Each `Kind` member is also available as a string literal type.
 - Utilities in the consumers' surface (`buildClientSchema`, `getOperationAST`,
   `TypeInfo`, `valueFromAST` and others) are implemented here on top of
   gqqql, not in lower packages. GraphQL Tools' HTTP executor uses the shim's
