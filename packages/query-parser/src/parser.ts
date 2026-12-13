@@ -365,18 +365,31 @@ export function literalLocations(
   source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments = false,
 ): (literal: Value) => SourceLocation | undefined {
   const span = literalSpans(source, document, fragmentArguments);
+  let lines: { starts: number[]; newline: RegExp; nextStart: number } | null | undefined;
   return literal => {
     const range = span(literal);
     if (!range) return;
     const [offset] = range;
-    let line = 1;
-    let lineStart = 0;
-    const newline = /\r\n|\r|\n/g;
-    for (let match = newline.exec(source); match && match.index < offset; match = newline.exec(source)) {
-      line++;
-      lineStart = newline.lastIndex;
+    if (lines === undefined) {
+      const newline = /\r\n|\r|\n/g;
+      lines = newline.test(source) ? { starts: [0], newline, nextStart: newline.lastIndex } : null;
     }
-    return { line, column: offset - lineStart + 1 };
+    if (lines === null) return { line: 1, column: offset + 1 };
+    const { starts, newline } = lines;
+    while (lines.nextStart <= offset) {
+      starts.push(lines.nextStart);
+      lines.nextStart = newline.test(source) ? newline.lastIndex : Infinity;
+    }
+    let line = starts.length;
+    if (offset < starts[line - 1]) {
+      let low = 1;
+      while (low < line) {
+        const middle = Math.floor((low + line) / 2);
+        if (starts[middle] <= offset) low = middle + 1;
+        else line = middle;
+      }
+    }
+    return { line, column: offset - starts[line - 1] + 1 };
   };
 }
 

@@ -37,6 +37,8 @@ Missing optional subtrees use null. Numbers retain their spelling until
 coercion. Syntax errors retain a UTF-16 source offset. Formatting computes
 one-based line and Unicode-scalar column, with CRLF as one terminator.
 The AST carries no source positions.
+Literal diagnostics replay source spans on demand and index line starts as
+needed for repeated lookups. Their columns count UTF-16 code units.
 
 The [visitor](../packages/visitor/src/index.ts) composes enter and leave
 callbacks with independent Next, Skip and Break control. The folder handles
