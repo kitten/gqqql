@@ -280,3 +280,85 @@ it('does not intern caller tuple identities even when their outer container is f
   expect(frozenFirst.type[0][0]).toBe(t.int);
   expect(Object.isFrozen(child)).toBe(false);
 });
+
+it.each(copies)('rejects %s finished builder values reused as constructor options', (_name, copy) => {
+  const t = createBuilder();
+  const unsafe = t as any;
+  const Old = t.objectRef<{ hidden: number }>()('Old');
+  let oldField: any;
+  const old = t.object(Old, {
+    fields: f => ({ value: oldField = f.int({ resolve: parent => parent.hidden }) }),
+  });
+  const input = t.arg({ type: t.int, default: 1 });
+  const products = [oldField, input, old, t.int, t.nonNull(t.int)];
+  for (const product of products) {
+    const options = copy(product);
+    expect(() => unsafe.arg(options)).toThrow('not a finished builder value');
+    expect(() => unsafe.object(t.objectRef<{}>()('Other'), {
+      fields: (f: any) => ({ value: f.field(options) }),
+    })).toThrow('not a finished builder value');
+    const inherited = Object.create(copy(product));
+    expect(() => unsafe.arg(inherited)).toThrow('not a finished builder value');
+    expect(() => unsafe.object(t.objectRef<{}>()('Other'), {
+      fields: (f: any) => ({ value: f.string(inherited) }),
+    })).toThrow('not a finished builder value');
+    let calls = 0;
+    const config = Object.create(options);
+    Object.defineProperty(config, 'fields', { value: (f: any) => { calls++; return { value: f.int() }; } });
+    expect(() => unsafe.object(t.objectRef<{}>()('Other'), config)).toThrow('not a finished builder value');
+    expect(() => unsafe.input(unsafe.inputRef()('OtherInput'), config)).toThrow('not a finished builder value');
+    expect(calls).toBe(0);
+    Object.defineProperties(config, { query: { value: old }, types: { value: [] }, root: { value: { hidden: 1 } } });
+    expect(() => unsafe.schema(config)).toThrow('not a finished builder value');
+  }
+  expect(() => unsafe.object(t.objectRef<{}>()('ChangedParent'), {
+    fields: (f: any) => ({ value: f.field({ ...oldField, type: t.string }) }),
+  })).toThrow('not a finished builder value');
+});
+
+it('snapshots known inherited configuration getters once without copying unrelated properties', () => {
+  const t = createBuilder() as any;
+  const reads: Record<string, number> = {};
+  const read = <T>(name: string, value: T): T => {
+    reads[name] = (reads[name] ?? 0) + 1;
+    return value;
+  };
+  class InputOptions {
+    get type() { return read('input.type', t.int); }
+    get nonNull() { return read('input.nonNull', true); }
+    get description() { return read('input.description', 'Argument'); }
+    get default() { return read('input.default', 3); }
+    get defaultLiteral() { return read('input.defaultLiteral', undefined); }
+  }
+  const inputOptions = new InputOptions();
+  const args = { n: t.arg(inputOptions) };
+  const resolve = (_: unknown, a: { n: number }) => a.n;
+  class FieldOptions {
+    get type() { return read('field.type', t.int); }
+    get nonNull() { return read('field.nonNull', true); }
+    get description() { return read('field.description', 'Value'); }
+    get deprecationReason() { return read('field.deprecationReason', 'Legacy'); }
+    get resolve() { return read('field.resolve', resolve); }
+    get subscribe() { return read('field.subscribe', undefined); }
+    get plainResolver() { return read('field.plainResolver', true); }
+    get fieldPolicies() { return read('field.fieldPolicies', { costWeight: 2 }); }
+    get args() { return read('field.args', args); }
+  }
+  const fieldOptions = new FieldOptions();
+  Object.defineProperty(fieldOptions, 'unrelated', { enumerable: true, get() { throw new Error('Unrelated option'); } });
+  let field: any;
+  const query = t.object(t.objectRef()('Query'), {
+    fields: (f: any) => ({ value: field = f.field(fieldOptions) }),
+  });
+  args.n = t.arg({ type: t.int, default: 9 });
+  const bundle = t.schema({ query, types: [] });
+  expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: 3 } });
+  expect(bundle.plainResolvers['Query.value']).toBe(resolve);
+  expect(bundle.schema.types.get('Query').fields[0].description.value).toBe('Value');
+  expect(Object.values(reads)).toEqual(Array(14).fill(1));
+  expect(Object.hasOwn(field, 'nonNull')).toBe(false);
+  expect(Object.hasOwn(field, 'unrelated')).toBe(false);
+  expect(Object.isFrozen(fieldOptions)).toBe(false);
+  expect(Object.isFrozen(inputOptions)).toBe(false);
+  expect(Object.isFrozen(args)).toBe(false);
+});

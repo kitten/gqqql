@@ -247,53 +247,70 @@ function inputNode(name: string, f: InputField, state: OutputAssembly) {
 }
 function makeInput(typeOverride: Ref | undefined, options: any = {}): InputField {
   if (!options) throw new TypeError('Input field requires a type');
+  if (ownerTag in options) throw new TypeError('Expected input configuration, not a finished builder value');
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Input field requires a type');
   if (type[typeNodeTag] && type[ownerTag] !== type)
     throw new TypeError('Expected an original builder type expression');
-  if (options.nonNull !== undefined && typeof options.nonNull !== 'boolean')
+  const nonNull = options.nonNull;
+  if (nonNull !== undefined && typeof nonNull !== 'boolean')
     throw new TypeError('nonNull must be boolean');
-  return seal({
-    ...options,
+  const result: any = {
     [inputTag]: true,
-    type: options.nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
-  });
+    type: nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
+  };
+  const text = options.description, value = options.default, literal = options.defaultLiteral;
+  if (text !== undefined) result.description = text;
+  if (value !== undefined) result.default = value;
+  if (literal !== undefined) result.defaultLiteral = literal;
+  return seal(result);
 }
 const arg = makeInput.bind(null, undefined);
 
-function validateFieldMode(mode: string, options: any): void {
+function validateFieldMode(mode: string, resolve: unknown, subscribe: unknown, batch: unknown, plainResolver: unknown): void {
   if (
     mode === 'declaration' &&
-    (options.resolve || options.subscribe || options.batch || options.plainResolver !== undefined)
+    (resolve || subscribe || batch || plainResolver !== undefined)
   )
     throw new TypeError('Interface fields are declaration-only');
   if (
     mode === 'subscription' &&
-    (typeof options.subscribe !== 'function' || typeof options.resolve !== 'function')
+    (typeof subscribe !== 'function' || typeof resolve !== 'function')
   )
     throw new TypeError('Subscriptions require subscribe and resolve');
 }
 function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | undefined, options: any = {}): Field {
   if (!options) throw new TypeError('Field requires a type');
+  if (ownerTag in options) throw new TypeError('Expected field configuration, not a finished builder value');
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Field requires a type');
   if (type[typeNodeTag] && type[ownerTag] !== type)
     throw new TypeError('Expected an original builder type expression');
-  if (options.deprecationReason !== undefined && typeof options.deprecationReason !== 'string')
+  const deprecationReason = options.deprecationReason;
+  const resolve = options.resolve, subscribe = options.subscribe, plainResolver = options.plainResolver;
+  if (deprecationReason !== undefined && typeof deprecationReason !== 'string')
     throw new TypeError('Deprecation reason must be a string');
-  if (mode !== 'field') validateFieldMode(mode, options);
-  if ((mode === 'batch' || options.resolve !== undefined) && typeof options.resolve !== 'function')
+  if (mode !== 'field') validateFieldMode(mode, resolve, subscribe, options.batch, plainResolver);
+  if ((mode === 'batch' || resolve !== undefined) && typeof resolve !== 'function')
     throw new TypeError('Resolver must be a function');
-  if (options.nonNull !== undefined && typeof options.nonNull !== 'boolean')
+  const nonNull = options.nonNull;
+  if (nonNull !== undefined && typeof nonNull !== 'boolean')
     throw new TypeError('nonNull must be boolean');
-  return seal({
-    ...options,
+  const result: any = {
     [fieldTag]: true,
     profile,
-    mode: mode === 'field' ? (options.resolve ? 'resolve' : 'default') : mode,
-    type: options.nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
-    ...(options.args ? { args: Object.freeze({ ...options.args }) } : null),
-  });
+    mode: mode === 'field' ? (resolve ? 'resolve' : 'default') : mode,
+    type: nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
+  };
+  const args = options.args, text = options.description, policies = options.fieldPolicies;
+  if (args) result.args = Object.freeze({ ...args });
+  if (text !== undefined) result.description = text;
+  if (deprecationReason !== undefined) result.deprecationReason = deprecationReason;
+  if (policies !== undefined) result.fieldPolicies = policies;
+  if (resolve !== undefined) result.resolve = resolve;
+  if (subscribe !== undefined) result.subscribe = subscribe;
+  if (plainResolver !== undefined) result.plainResolver = plainResolver;
+  return seal(result);
 }
 function fieldBuilder(mode: string, scalars: Record<string, Ref>, profile: FeatureProfile): any {
   const f: any = {
@@ -371,17 +388,13 @@ function addRegistry(state: OutputAssembly, registry: string, key: string, value
   if (Object.hasOwn(target, key)) throw new TypeError('Duplicate coordinate ' + key);
   target[key] = value;
 }
-function outputMetadata(coordinate: string, field: Field, state: OutputAssembly): Pick<FieldDefinition, 'arguments' | 'directives'> {
+function outputMetadata(coordinate: string, field: Field, state: OutputAssembly): void {
   if (field.resolve) {
     const registry = field.mode === 'batch' ? 'batchResolvers' : field.plainResolver === true || field.plainResolver === undefined && field.resolve.length < 4 ? 'plainResolvers' : 'resolvers';
     addRegistry(state, registry, coordinate, field.resolve);
   }
   if (field.subscribe) addRegistry(state, 'subscribeResolvers', coordinate, field.subscribe);
   if (field.fieldPolicies) (state.policies ??= {})[coordinate] = field.fieldPolicies;
-  const directives = field.deprecationReason === undefined ? EMPTY : [{kind: Kind.Directive as typeof Kind.Directive, name: 'deprecated', arguments: [{kind: Kind.Argument as typeof Kind.Argument, name: 'reason', value: {kind: Kind.String as typeof Kind.String,value: field.deprecationReason,block: false}}]}];
-  const args = [];
-  if (field.args) for (const name of Object.keys(field.args)) args.push(inputNode(name, field.args[name], state));
-  return { arguments: args.length ? args : EMPTY, directives };
 }
 function outputFields(r: Ref, role: string, fields: Readonly<Record<string, Field | InputField>>, state: OutputAssembly): FieldDefinition[] {
   const result: FieldDefinition[] = [];
@@ -395,9 +408,14 @@ function outputFields(r: Ref, role: string, fields: Readonly<Record<string, Fiel
     if ((role === 'interface' && field.mode !== 'declaration') ||
         (role === 'subscription' && field.mode !== 'subscription') ||
         ((role === 'object' || role === 'loadable') && field.mode !== 'default' && field.mode !== 'resolve' && field.mode !== 'batch')) throw new TypeError('Invalid field mode');
-    const metadata = field.resolve || field.subscribe || field.fieldPolicies || field.args || field.deprecationReason !== undefined
-      ? outputMetadata(r.name + '.' + name, field, state)
-      : undefined;
+    if (field.resolve || field.subscribe || field.fieldPolicies)
+      outputMetadata(r.name + '.' + name, field, state);
+    let args: ReturnType<typeof inputNode>[] | undefined;
+    if (field.args) {
+      args = [];
+      for (const arg of Object.keys(field.args)) args.push(inputNode(arg, field.args[arg], state));
+    }
+    const directives = field.deprecationReason === undefined ? EMPTY : [{kind: Kind.Directive as typeof Kind.Directive, name: 'deprecated', arguments: [{kind: Kind.Argument as typeof Kind.Argument, name: 'reason', value: {kind: Kind.String as typeof Kind.String,value: field.deprecationReason,block: false}}]}];
     const text = field.description === undefined ? null : description(field.description);
     const leaf = ((field.type as any)[typeLeafTag] ?? field.type) as Ref;
     if (leaf.kind === 'input') throw new TypeError('Invalid output type ' + leaf.name);
@@ -406,7 +424,7 @@ function outputFields(r: Ref, role: string, fields: Readonly<Record<string, Fiel
       if (definition?.ref !== leaf || (definition.fragments ? definition.fragments[0] : definition).role === 'subscription')
         throw new TypeError('Types referenced but missing from schema({ types }): ' + leaf.name);
     }
-    result.push({kind: Kind.FieldDefinition,name,description: text,type: (field.type as any)[typeNodeTag] as TypeRef,arguments: metadata?.arguments ?? EMPTY,directives: metadata?.directives ?? EMPTY});
+    result.push({kind: Kind.FieldDefinition,name,description: text,type: (field.type as any)[typeNodeTag] as TypeRef,arguments: args?.length ? args : EMPTY,directives});
   }
   return result;
 }
@@ -473,6 +491,7 @@ function fragmentParts(typeName: string, fragments: readonly Fragment[]): { text
 }
 
 function compileSchema(profile: FeatureProfile, config: any): any {
+  if (ownerTag in config) throw new TypeError('Expected schema configuration, not a finished builder value');
   if (config.description != null && typeof config.description !== 'string')
     throw new TypeError('Description must be a string');
   if (!config.query || !Array.isArray(config.types))
@@ -574,6 +593,7 @@ function definitionMetadata(fragment: any, config: any): void {
     if (config[name] !== undefined) fragment[name] = config[name];
 }
 function defineObject(tools: BuilderTools, reference: Ref | Definition, config: any): Definition {
+  if (ownerTag in config) throw new TypeError('Expected type configuration, not a finished builder value');
   if (definitionTag in reference) return defineType(tools, 'object', reference, config);
   const r = reference as Ref;
   if (!r || r[refTag] !== true || r[ownerTag] !== r) throw new TypeError('Expected a builder ref');
@@ -588,6 +608,7 @@ function defineObject(tools: BuilderTools, reference: Ref | Definition, config: 
   });
 }
 function defineType(tools: BuilderTools, role: string, reference: Ref | Definition, config: any): Definition {
+  if (ownerTag in config) throw new TypeError('Expected type configuration, not a finished builder value');
   const { profile, scalars } = tools;
   const previous = definitionTag in reference ? reference : undefined;
   if (previous && previous[ownerTag] !== previous) throw new TypeError('Expected an original builder definition');

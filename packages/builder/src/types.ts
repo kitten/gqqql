@@ -190,7 +190,14 @@ type CheckArgMap<A> = string extends keyof A
   : [BadArgs<A>] extends [never]
     ? unknown
     : Error<'Arguments require t.arg declarations'>;
-type Base<T, A extends ArgMap, N extends boolean> = CheckArgMap<A> & {
+type RawOptions = {
+  readonly [refDomains]?: never;
+  readonly [nonNullTag]?: never;
+  readonly [definitionData]?: never;
+  readonly [fieldData]?: never;
+  readonly [inputData]?: never;
+};
+type Base<T, A extends ArgMap, N extends boolean> = CheckArgMap<A> & RawOptions & {
   readonly type: T;
   readonly args?: A;
   readonly nonNull?: N;
@@ -351,7 +358,7 @@ type External<T> = 0 extends 1 & T
     : [ExternalBase<T>] extends [never]
       ? never
       : ExternalBase<T> | null;
-type InputOptions<T, N extends boolean> = {
+type InputOptions<T, N extends boolean> = RawOptions & {
   readonly type: T;
   readonly nonNull?: N;
   readonly description?: string;
@@ -559,7 +566,7 @@ type Duplicate<R, F> = string extends keyof F
   : Extract<keyof Prior<R>, keyof F> extends never
     ? unknown
     : Error<`Duplicate field ${Extract<keyof Prior<R> & keyof F, string>}`>;
-type ObjConfig<R, F, I, C, P extends boolean> = {
+type ObjConfig<R, F, I, C, P extends boolean> = RawOptions & {
   readonly fields: (f: FieldBuilder<Model<RefOf<R>>, C, P>) => F;
   readonly interfaces?: I;
   readonly description?: string;
@@ -910,7 +917,7 @@ export interface Builder<C, P extends boolean = false> {
     const RN extends string = never,
   >(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly fields: (f: InterfaceFieldBuilder<P>) => F;
       readonly interfaces?: I;
       readonly resolveType?: (
@@ -947,7 +954,7 @@ export interface Builder<C, P extends boolean = false> {
   readonly interfaceType: Builder<C, P>['interface'];
   union<const R extends Like<'union'>, const Members extends readonly Like<'object'>[]>(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly types: Members;
       readonly resolveType: (
         value: Model<RefOf<R>>,
@@ -969,7 +976,7 @@ export interface Builder<C, P extends boolean = false> {
   readonly unionType: Builder<C, P>['union'];
   enum<const R extends Like<'enum'>, const V extends readonly EnumNames<R>[]>(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly values: V;
       readonly description?: string;
     } & EnumCheck<R, V>,
@@ -984,7 +991,7 @@ export interface Builder<C, P extends boolean = false> {
   readonly enumType: Builder<C, P>['enum'];
   input<const R extends Like<'input'>, const F extends Record<string, unknown>>(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly fields: (f: InputBuilder) => F;
       readonly oneOf?: false;
       readonly description?: string;
@@ -1000,7 +1007,7 @@ export interface Builder<C, P extends boolean = false> {
   >;
   input<const R extends Like<'input'>, const F extends Record<string, unknown>>(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly fields: (f: InputBuilder) => F;
       readonly oneOf: true;
       readonly description?: string;
@@ -1017,7 +1024,7 @@ export interface Builder<C, P extends boolean = false> {
   readonly inputType: Builder<C, P>['input'];
   scalar<const R extends Like<'scalar'>>(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly coerceInput: (raw: unknown) => InputOf<RefOf<R>>;
       readonly coerceLiteral: (literal: Value, variables: ValueMap) => InputOf<RefOf<R>>;
       readonly coerceResult: (
@@ -1036,7 +1043,7 @@ export interface Builder<C, P extends boolean = false> {
   readonly scalarType: Builder<C, P>['scalar'];
   subscription<const R extends SubscriptionRoot, const F extends SubscriptionMap>(
     ref: R,
-    config: {
+    config: RawOptions & {
       readonly fields: (f: SubscriptionFieldBuilder<Model<RefOf<R>>, C, P>) => F;
       readonly description?: string;
     },
@@ -1092,7 +1099,7 @@ export interface Builder<C, P extends boolean = false> {
         >
       | undefined = undefined,
   >(
-    options: {
+    options: RawOptions & {
       readonly query: Q;
       readonly mutation?: M;
       readonly subscription?: S;

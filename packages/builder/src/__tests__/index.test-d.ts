@@ -13,6 +13,34 @@ const t = createBuilder<Context>();
 const Query = t.objectRef<{}>()('Query');
 const User = t.objectRef<User>()('User');
 
+test('raw configurations cannot borrow opaque finished-product witnesses or hidden callbacks', () => {
+  const make = (f: FieldBuilder<{ hidden: string }, Context>) => f.string({ resolve: parent => parent.hidden });
+  let finished!: ReturnType<typeof make>;
+  const source = t.object(t.objectRef<{ hidden: string }>()('OptionsSource'), { fields: f => ({ value: finished = make(f) }) });
+  const Target = t.objectRef<{ value: number }>()('OptionsTarget');
+  t.object(Target, { fields: f => ({
+    // @ts-expect-error
+    value: f.field({ ...finished, type: t.int }),
+  }) });
+  t.object(Target, { fields: f => ({
+    // @ts-expect-error
+    value: f.int({ ...finished }),
+  }) });
+  const argument = t.arg({ type: t.int, default: 1 });
+  // @ts-expect-error
+  t.arg({ ...argument, type: t.string });
+  // @ts-expect-error
+  t.arg({ ...t.nonNull(t.int) });
+  // @ts-expect-error
+  t.object(Target, { ...source, fields: f => ({ value: f.int() }) });
+  // @ts-expect-error
+  t.schema({ ...source, query: source, types: [], root: { hidden: 'value' } });
+  const raw = { type: t.int, resolve: () => 1 };
+  const rawArgument = { type: t.int, default: 1 };
+  t.object(Target, { fields: f => ({ value: f.field({ ...raw }) }) });
+  t.arg({ ...rawArgument });
+});
+
 test('single-call factory overloads retain feature literals after explicit context selection', () => {
   expectTypeOf(t).toEqualTypeOf<Builder<Context, false>>();
   expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: true } })).toEqualTypeOf<Builder<Context, true>>();

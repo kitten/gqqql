@@ -93,7 +93,9 @@ or renamed ref; reject copied records that lack their own valid factory identity
 Apply the same identity rule to finished fields, arguments and definitions, whose
 private type witnesses cannot describe arbitrary replacement properties. Spread
 configuration objects before passing them to constructors; use recall to extend
-definitions.
+definitions. Field, argument, type-definition and schema constructors reject
+finished products as options, including spreads that retain hidden callbacks or
+old type witnesses; enforce this in declarations and runtime guards.
 
 Output follows the backing model or scalar accepted-result domain, not the
 serialized scalar domain. Nullable results admit null/undefined.
@@ -183,6 +185,13 @@ agree on this/model, arguments, context and result. Check callable property vari
 only as invoked methods, even when the function object itself satisfies an output
 model structurally. Emit no resolver for default fields and preserve each explicit
 callback's original identity.
+
+Snapshot known configuration values once into compact finished records. Drop the
+nonNull option after encoding it in the immutable type expression, omit absent
+optional metadata and copy argument maps without freezing caller maps. Do not
+spread arbitrary option properties into opaque declarations. Lower arguments
+directly; create coordinate strings only for callbacks or field policies, without
+an intermediate metadata-pair object for argument-only fields.
 
 Route callbacks with fn.length below four into plainResolvers and the rest into
 resolvers. plainResolver overrides arity: true uses three arguments; false supplies
