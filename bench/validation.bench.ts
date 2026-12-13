@@ -1,4 +1,5 @@
 // @ref LLP 0008#empty-reference-inputs-at-document-exit
+import * as shim from '@gqqql/graphql-js';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -51,5 +52,33 @@ describe('validate a variable and six interface fields', () => {
   ] as const) {
     expect(validate(catalog, document, options)).toEqual([]);
     bench(label, () => { validate(catalog, document, options); }, matrixOptions);
+  }
+});
+
+describe('validate wide arguments and leaf selections', () => {
+  const names = Array.from({ length: 128 }, (_, i) => 'n' + i);
+  const fields = names.map(name => name + ':value').join(' ');
+  const wide = schemaFromSDL(parseSchema('type Query { row: Row value: Int f(' +
+    names.map(name => name + ':Int!').join(' ') + '): Int } type Row { value: Int }'));
+  for (const [label, source] of [
+    ['required arguments', '{f(' + names.map(name => name + ':1').join(' ') + ')}'],
+    ['distinct leaves beside a spread', '{row{' + fields + '} ...F} fragment F on Query {value}'],
+  ]) {
+    const document = parse(source);
+    expect(validate(wide, document)).toEqual([]);
+    bench(label, () => { validate(wide, document); }, matrixOptions);
+  }
+});
+
+describe('shim rule lists', () => {
+  const schema = shim.buildSchema('type Query { value: Int }');
+  const document = shim.parse('{' + Array.from({ length: 256 }, (_, i) => 'f' + i + ':value').join(' ') + '}');
+  for (const [label, rules] of [
+    ['standard', shim.specifiedRules],
+    ['copied', [...shim.specifiedRules]],
+    ['extended', [...shim.specifiedRules, () => ({})]],
+  ] as const) {
+    expect(shim.validate(schema, document, rules)).toEqual([]);
+    bench(label, () => { shim.validate(schema, document, rules); }, matrixOptions);
   }
 });

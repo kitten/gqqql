@@ -19,9 +19,13 @@ under `bench/compat/` under LLP 0011. Neither is disposable timing scaffolding.
 The schema matrix measures construction from prepared SDL, shim introspection
 and full or filtered validation over interface implementations with argument and
 directive checks. The document validation matrix covers shared fragment tails
-with and without variables, and default, full and partial configured rule lists.
-Prepare schemas and documents outside those clocks. The runtime matrix covers
-decoded, Fetch and WebSocket operations with repeated or rotating sources.
+with and without variables, wide argument and leaf sets, default, full and
+partial configured rule lists, and copied or extended shim rules. Prepare
+schemas and documents outside those clocks. Execution varies abstract type
+distribution and sibling counts for nested deferred groups. The runtime matrix
+covers decoded, Fetch and WebSocket operations with repeated or rotating
+sources, phase observers, output hooks and additional rules. Time registration
+of a multi-operation trusted document separately from serving requests.
 The parser/printer matrix includes multiline block values.
 
 The core replaces overlapping tuning matrices, cold-start/stage attribution,
