@@ -175,3 +175,35 @@ execution/runtime export in both formats, compiles strict NodeNext consumers wit
 cross-format lazy/failure assignments, executes projected and object loaders in
 both producer/consumer directions, and rejects SDL parser resolution in fresh
 runner-only processes. Keep this built gate separate from source Vitest runs.
+
+## Builder comparisons
+
+Run `pnpm --filter ./bench run builder --output <temporary-json-path>` after
+building the workspace. The [builder driver](../bench/builder.mjs) records Node,
+CPU, OS, nine 150 ms windows, median/p75/window-p99, CPU per operation and retained
+heap deltas. Retained deltas are not allocation estimates. Keep transient results
+outside the checkout and report losing rows alongside gains.
+
+Price complete builder invocation against SDL parse plus native schema assembly,
+then price both through createRunner with startup schema validation enabled.
+The natural SDL baseline leaves the schema unbound until runner construction;
+record an additional SDL baseline bound to the same resolved feature profile as
+the builder, for an equal-profile construction comparison. Measure canonical
+printing separately. Run a second process with --reverse to mirror arm order,
+retain both processes and treat small steady-state deltas as measurement noise.
+Both startup arms construct fresh schemas; do not reuse validated schema identity.
+Also collect one first construction in each of nine fresh Node processes per arm,
+including the initial builder factory call and full runner initialization where
+requested. Exclude module loading equally from those clocks, and label these
+cold-first rows separately from warmed repeated construction.
+Keep construction out of steady-state execution clocks. Require identical printed
+SDL and authored results before timing. Check that default fields emit no registry
+and explicit plain/rich callbacks preserve exact identity in both arms.
+
+The projected loader workload has 192 destinations, 16 unique misses in two
+breadth waves and a cached third wave. Assert native calls [1,1,0], synchronous
+non-thenable completion and equivalent authored results before timing. Compare
+synchronous and promise-returning batches separately. GraphQL.js plus DataLoader
+coalesces the known child objects into one batch in this fixture; report that
+traversal difference rather than equating microtask and breadth-wave schedules.
+Unit/SDL-twin suites cover failures, cancellation and serial mutation invalidation.
