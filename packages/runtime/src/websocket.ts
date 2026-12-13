@@ -1,18 +1,14 @@
 // @ref LLP 0016#websocket-adapter
 import { formatError, isSyntaxError } from '@gqqql/errors';
-import { execute, executeIncrementally, getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
+import { getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
 import { deadlineError, ExecutionDeadline, inputDeadlineExceeded, operationDeadline, operationCost, subscriptionEventDeadline } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
-import { parse, ParserLimitError } from '@gqqql/query-parser';
-import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
-import { schemaProfile, validateSchema, withoutIncrementalDirectives } from '@gqqql/schema/internal';
+import { ParserLimitError } from '@gqqql/query-parser';
 import type { ValidationRule } from '@gqqql/validation';
-import { validateAdditional, validateAdmission } from './admission';
-import { checkScalarDocument, createParseFIFO, openParser, validateStandard } from './document';
+import { prepareRunner, preparedScalars, type OperationParameters } from './operation';
 import { maskDelivery, maskResult } from './masking';
-import { assertParameters, HTTPRequestError, type RequestParameters } from './request';
-import { resolveSecurity, type RunnerSecurityPolicy } from './security';
-import { registerTrustedDocuments } from './trusted-documents';
+import { assertParameters, HTTPRequestError } from './request';
+import type { RunnerSecurityPolicy } from './security';
 
 export type { RunnerSecurityPolicy } from './security';
 export { markSafeError } from './masking';
@@ -49,23 +45,12 @@ function record(value: unknown): value is Record<string, unknown> {
 
 export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
   const { schema } = options;
-  const profile = schemaProfile(schema);
-  const incremental = profile?.incrementalDelivery === true;
-  const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
-  const standardSchema = withoutIncrementalDirectives(schema);
-  const issues = validateSchema(schema);
-  if (issues.length) throw new TypeError('Invalid GraphQL schema: ' + issues[0].message);
-  const security = resolveSecurity(standardSchema, options.security, options.trustedDocuments !== undefined);
-  const rules = options.validationRules?.length ? { rules: [...options.validationRules] } : undefined;
-  const trusted = options.trustedDocuments === undefined ? undefined :
-    registerTrustedDocuments(options.trustedDocuments, standardSchema, schema, incremental, parseQuery, rules, options.scalars,
-      security.introspection.mode === 'deny');
+  const { schema: standardSchema, trusted, security, readDocument, checkDocument, deadlineAt, streaming } =
+    prepareRunner(options, schema);
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
     throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
   }
-
-  const readDocument = createParseFIFO(trusted ? parseQuery : openParser(security, profile?.fragmentArguments === true), security);
 
   return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
     const active = new Map<string, Operation>();
@@ -114,7 +99,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
     }
 
-    async function run(id: string, payload: RequestParameters, operation: Operation) {
+    async function run(id: string, payload: OperationParameters, operation: Operation) {
       const current = () => active.get(id) === operation;
       async function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
         if (!current()) return;
@@ -130,28 +115,21 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           if (!current()) return;
         }
         if (trusted?.ready) await trusted.ready;
-        const source = trusted ? trusted.sources.get(payload.documentKey) : payload.documentKey;
-        if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
-        const document = readDocument(source);
+        const document = readDocument(payload.documentKey);
         const selected = getOperation(document, payload.operationName);
         admitting = false;
-        const useIncremental = incremental === true && selected.operation !== 'subscription';
-        const activeSchema = useIncremental ? schema : standardSchema;
-        const checked = !trusted && options.scalars?.size ? checkScalarDocument(activeSchema, document, source, options.scalars, security) : undefined;
-        const standard = trusted ? undefined : checked?.issues ??
-          (rules ? validateAdmission(activeSchema, document, security) : validateStandard(activeSchema, document, security));
-        const issues = trusted || standard?.length ? standard : validateAdditional(activeSchema, document, security, rules);
+        const activeSchema = selected.operation === 'subscription' ? standardSchema : schema;
+        const issues = checkDocument(activeSchema, document, payload);
         if (issues?.length) {
           const result = { errors: issues.map(formatError) };
           await terminal('error', (security.maskErrors ? maskResult(result, 'validation') : result).errors);
           return;
         }
-        const deadlineMs = selected.operation === 'query' ? security.deadlines.queryMs :
-          selected.operation === 'mutation' ? security.deadlines.mutationMs : Infinity;
-        if (deadlineMs !== Infinity) deadline = new ExecutionDeadline(operation.controller.signal, performance.now() + deadlineMs);
+        const expires = deadlineAt(selected);
+        if (expires !== undefined) deadline = new ExecutionDeadline(operation.controller.signal, expires);
         const request = {
           ...options, schema: activeSchema, document, context, operationName: payload.operationName,
-          scalars: checked?.scalars ?? options.scalars,
+          scalars: payload[preparedScalars] ?? options.scalars,
           variables: payload.variables ?? undefined,
           signal: operation.controller.signal,
           validate: false,
@@ -162,7 +140,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         };
         const work = selected.operation === 'subscription'
           ? subscribe(request)
-          : useIncremental ? executeIncrementally(request) : execute(request);
+          : streaming(request, false, selected);
         const result = await work;
         if ('next' in result) {
           const delivery: AsyncIterator<GraphQLResult | IncrementalPayload> = result;
@@ -240,7 +218,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           return;
         }
         if (type !== 'subscribe') return close(4400, 'Invalid message');
-        let parameters: RequestParameters;
+        let parameters: OperationParameters;
         try {
           parameters = assertParameters(payload, trusted !== undefined);
         } catch {

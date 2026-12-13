@@ -91,7 +91,10 @@ transport. If formatting replaces the initial result with a request error,
 close pending work and send that error as a single result. A deferred data
 patch with no formatted data sends an empty object. A formatter failure
 during delivery closes the stream.
-Result adaptation runs only when a formatter is configured.
+Decoded, HTTP and WebSocket runners share synchronous document selection, validation,
+scalar preparation and query dispatch. Select inline or streaming execution at runner
+construction. The transport selects its accepted operation kinds and acquires HTTP
+context after validation. Result adaptation runs only when a formatter is configured.
 Keep added options on `createRunner` and share their semantics across
 decoded, Fetch and Node calls. Measure the default path with options
 omitted, for both fresh and repeated query text, before accepting a new

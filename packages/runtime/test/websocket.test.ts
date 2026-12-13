@@ -105,7 +105,10 @@ test('orders result frames after a delivered acknowledgement with pending backpr
   const frames: string[] = [];
   const close = vi.fn();
   const greeting = vi.fn(() => 'hello');
-  const attach = createWebSocketRunner({ schema, resolvers: { 'Query.greeting': greeting } });
+  const readResolvers = vi.fn(() => ({ 'Query.greeting': greeting }));
+  const options = { schema, get resolvers() { return readResolvers(); } };
+  Object.defineProperty(options, 'parseCache', { get() { throw new Error('HTTP-only option'); } });
+  const attach = createWebSocketRunner(options);
   const connection = attach({
     protocol: graphqlTransportWs,
     send(text) {
@@ -126,11 +129,13 @@ test('orders result frames after a delivered acknowledgement with pending backpr
     await connection.receive(operation('canceled'));
     await connection.receive(JSON.stringify({ type: 'complete', id: 'canceled' }));
     await connection.receive(operation('kept'));
+    expect(readResolvers).not.toHaveBeenCalled();
     expect(greeting).not.toHaveBeenCalled();
     expect(frames).toEqual(['connection_ack']);
     ack.resolve();
     await completed.promise;
     expect(close).not.toHaveBeenCalled();
+    expect(readResolvers).toHaveBeenCalledTimes(1);
     expect(greeting).toHaveBeenCalledTimes(1);
     expect(frames).toEqual(['connection_ack', 'next', 'complete']);
   } finally {

@@ -1,0 +1,63 @@
+import { createRunner, type RunnerOptions } from '@gqqql/runtime/runner';
+import { createWebSocketRunner, graphqlTransportWs } from '@gqqql/runtime/websocket';
+import { schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { afterAll, bench } from 'vitest';
+import { matrixOptions, preflight } from './execution-preflight.js';
+
+const options: RunnerOptions = {
+  schema: schemaFromSDL(parseSchema('type Query { echo(n: Int!): Int! }')),
+  plainResolvers: { 'Query.echo': (_root, args) => args.n },
+};
+const host = { context: null };
+function pending() {
+  let resolve!: (value: unknown) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<unknown>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+for (const size of [1, 512]) {
+  const documents = Array.from({ length: size }, (_, index) => {
+    const payload = { query: 'query Echo($n:Int!){echo(n:$n)} #' + index, variables: { n: 7 } };
+    return { payload, body: JSON.stringify(payload), frame: JSON.stringify({ type: 'subscribe', id: 'q', payload }) };
+  });
+  const decoded = createRunner(options);
+  const fetch = createRunner(options);
+  let completed = pending();
+  let value: unknown;
+  const socket = createWebSocketRunner(options)({
+    protocol: graphqlTransportWs,
+    send(text) {
+      const frame = JSON.parse(text);
+      if (frame.type === 'next') value = frame.payload;
+      else if (frame.type === 'connection_ack' || frame.type === 'complete') completed.resolve(value);
+      else if (frame.type === 'error') completed.reject(new Error(text));
+    },
+    close(code, reason) { completed.reject(new Error(code + ' ' + reason)); },
+  });
+  await socket.receive('{"type":"connection_init"}');
+  await completed.promise;
+  afterAll(() => socket.closed());
+
+  type Source = (typeof documents)[number];
+  const transports = {
+    decoded: async ({ payload }: Source) => (await decoded.runOperation(payload, host)).result,
+    fetch: async ({ body }: Source) => (await fetch(new Request('http://localhost/graphql', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    }))).json(),
+    websocket: ({ frame }: Source) => {
+      completed = pending();
+      value = undefined;
+      void socket.receive(frame).catch(completed.reject);
+      return completed.promise;
+    },
+  };
+  for (const [name, dispatch] of Object.entries(transports)) {
+    const label = 'runner ' + name + (size === 1 ? ', repeated document' : ', rotating 512 documents');
+    let cursor = 0;
+    const run = () => dispatch(documents[cursor++ % size]);
+    await preflight(label, run, { data: { echo: 7 } }, true);
+    bench(label, async () => { await run(); }, matrixOptions);
+  }
+}
