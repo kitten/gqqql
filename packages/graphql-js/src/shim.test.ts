@@ -1157,6 +1157,23 @@ test('keeps field checks in composite scopes and unrelated checks inside invalid
   expect(messages).toContain('Unknown directive @unknown.');
 });
 
+test('keeps argument and field diagnostics ahead of document-exit variable checks', () => {
+  const schema = buildSchema('type Query { value(n: Int): Int }');
+  const document = parse('query Q($unused: Int) { value(extra: $missing) absent }');
+  const messages = [
+    'Unknown argument extra.', 'Field absent is not defined on Query.',
+    'Variable $missing is not defined by this operation.', 'Variable $unused is not used by this operation.',
+  ];
+  for (const rules of [undefined, [...specifiedRules]]) {
+    expect(validate(schema, document, rules).map(issue => issue.message)).toEqual(messages);
+    for (let maxErrors = 0; maxErrors < messages.length; maxErrors++) {
+      expect(validate(schema, document, rules, { maxErrors }).map(issue => issue.message)).toEqual([
+        ...messages.slice(0, maxErrors), 'Too many validation errors, error limit reached. Validation aborted.',
+      ]);
+    }
+  }
+});
+
 test('matches the explicit specified rules at every error cap in authored order', () => {
   const schema = buildSchema('input Filter { required: Int! } type Query { value(filter: Filter): Int }');
   const document = parse(`query ($unused: Int) { value(filter: { extra: 1, extra: 2 }) }

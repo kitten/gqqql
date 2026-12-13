@@ -1,13 +1,12 @@
 // @ref LLP 0010#scope
 import { Kind, type SelectionSet, type Directive, type Value } from '@gqqql/ast';
-import { Next } from '@gqqql/visitor';
-import { frameOwner, type BuiltInValidationRule } from './context';
+import { frameOwner, on } from './context';
 
 function argument(directive: Directive, name: string): Value | undefined {
   return directive.arguments.find(arg => arg.name === name)?.value;
 }
 
-export const incrementalDelivery: BuiltInValidationRule = context => {
+export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context => {
   const labels = new Set<string>();
 
   function checkOperation(root: SelectionSet, subscription: boolean): void {
@@ -52,26 +51,23 @@ export const incrementalDelivery: BuiltInValidationRule = context => {
     }
   }
 
-  return {
-    enter(node) {
-      if (node.kind === Kind.Operation && node.operation !== 'query') {
-        checkOperation(node.selectionSet, node.operation === 'subscription');
+  return node => {
+    if (node.kind === Kind.Operation && node.operation !== 'query') {
+      checkOperation(node.selectionSet, node.operation === 'subscription');
+    }
+    if (node.kind === Kind.Directive && (node.name === 'defer' || node.name === 'stream')) {
+      const label = argument(node, 'label');
+      if (label?.kind === Kind.Variable) {
+        context.report('An incremental directive label must be a string literal.', '@' + node.name + '(label:)');
+      } else if (label?.kind === Kind.String) {
+        if (labels.has(label.value)) context.report('Incremental directive labels must be unique.', '@' + node.name + '(label:)');
+        labels.add(label.value);
       }
-      if (node.kind === Kind.Directive && (node.name === 'defer' || node.name === 'stream')) {
-        const label = argument(node, 'label');
-        if (label?.kind === Kind.Variable) {
-          context.report('An incremental directive label must be a string literal.', '@' + node.name + '(label:)');
-        } else if (label?.kind === Kind.String) {
-          if (labels.has(label.value)) context.report('Incremental directive labels must be unique.', '@' + node.name + '(label:)');
-          labels.add(label.value);
-        }
-        const field = context.parent?.field;
-        if (node.name === 'stream' && field) {
-          const type = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
-          if (type.kind !== Kind.ListType) context.report('Directive @stream requires a list field.', frameOwner(context.parent));
-        }
+      const field = context.parent?.field;
+      if (node.name === 'stream' && field) {
+        const type = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
+        if (type.kind !== Kind.ListType) context.report('Directive @stream requires a list field.', frameOwner(context.parent));
       }
-      return Next;
-    },
+    }
   };
-};
+});

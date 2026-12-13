@@ -14,9 +14,16 @@ with schema coordinates where applicable.
 
 ## Design notes
 
+Keep builtin dispatch descriptors weakly keyed by rule factory. Descriptors
+contain static kinds and preparation functions, never validation contexts or documents.
+
 The [rule context](../packages/validation/src/context.ts) maintains the
 current schema position and indexes definitions and fragment references.
-Default validation uses a kind-indexed schedule for enter and leave hooks.
+Each built-in rule declares its hook and AST kinds beside its check. Default
+validation routes directly to the prepared checks in specification-rule order.
+Configured built-ins adapt the same checks to guarded visitor hooks. For a
+complete configured list, compare its factories and their order on each call.
+A match uses that configured sequence’s kind index with its original context.
 Build field and directive coordinates when a diagnostic or an argument
 position needs one. Configured visitors run through the composed visitor
 with independent traversal control and receive the owner coordinate in

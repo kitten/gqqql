@@ -22,7 +22,7 @@ export const mutants = [
   {
     id: 'validate-subscription-root-count',
     file: 'packages/validation/src/structure.ts',
-    find: "      if (keys.size !== 1) context.report('A subscription must select exactly one root response field.');",
+    find: "    if (keys.size !== 1) context.report('A subscription must select exactly one root response field.');",
     replace: '',
   },
   {

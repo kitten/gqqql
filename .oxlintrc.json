@@ -127,8 +127,10 @@
               "CachedDocument.policy": "@ref LLP 0018#reuse-proof",
               "CachedDocument.parserAdmissionBounds": "@ref LLP 0018#reuse-proof",
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
-              "RecipeStamp.recipe": "@ref LLP 0009#operation-recipes",
               "createParseFIFO/documents": "@ref LLP 0016#decisions"
+            },
+            "packages/validation/src/rules.ts": {
+              "configuredRules": "@ref LLP 0008#design-notes"
             }
           }
         ]

@@ -2,7 +2,7 @@
 import { EMPTY, Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
 import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
-import { nullable, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
+import { configured, nullable, on, onDocumentEnd, type InputPosition, type RuleContext } from './context';
 
 interface References {
   readonly spreads: string[];
@@ -128,155 +128,120 @@ export function recordReferences(
   };
 }
 
-export const fragmentNameUniqueness: BuiltInValidationRule = context => {
+export const fragmentNameUniqueness = on([Kind.Fragment], context => {
   const names = new Set<string>();
-  return {
-    enter(node) {
-      if (node.kind === Kind.Fragment) {
-        if (names.has(node.name)) context.report('Duplicate fragment name ' + node.name + '.');
-        names.add(node.name);
-      }
-      return Next;
-    },
+  return node => {
+    if (names.has(node.name)) context.report('Duplicate fragment name ' + node.name + '.');
+    names.add(node.name);
   };
-};
-
-export const fragmentSpreadTypeExistence: BuiltInValidationRule = context => ({
-  enter(node) {
-    if ((node.kind === Kind.Fragment || node.kind === Kind.InlineFragment) &&
-        node.typeCondition !== null && !introspectType(context.schema, node.typeCondition)) {
-      context.report('Unknown fragment condition type ' + node.typeCondition + '.');
-    }
-    return Next;
-  },
 });
 
-export const fragmentsOnCompositeTypes: BuiltInValidationRule = context => ({
-  enter(node) {
-    if ((node.kind === Kind.Fragment || node.kind === Kind.InlineFragment) && node.typeCondition !== null) {
-      const type = context.schema.types.get(node.typeCondition);
-      if (type && !isCompositeType(type)) context.report('Fragment condition must name a composite type.', type.name);
-    }
-    return Next;
-  },
+export const fragmentSpreadTypeExistence = on([Kind.Fragment, Kind.InlineFragment], context => node => {
+  if (node.typeCondition !== null && !introspectType(context.schema, node.typeCondition)) {
+    context.report('Unknown fragment condition type ' + node.typeCondition + '.');
+  }
 });
 
-export const fragmentSpreadTargetDefined: BuiltInValidationRule = context => ({
-  enter(node) {
-    if (node.kind === Kind.FragmentSpread && !context.fragments.has(node.name)) {
-      context.report('Unknown fragment ' + node.name + '.');
-    }
-    return Next;
-  },
+export const fragmentsOnCompositeTypes = on([Kind.Fragment, Kind.InlineFragment], context => node => {
+  if (node.typeCondition !== null) {
+    const type = context.schema.types.get(node.typeCondition);
+    if (type && !isCompositeType(type)) context.report('Fragment condition must name a composite type.', type.name);
+  }
 });
 
-export const fragmentsMustBeUsed: BuiltInValidationRule = context => {
+export const fragmentSpreadTargetDefined = on([Kind.FragmentSpread], context => node => {
+  if (!context.fragments.has(node.name)) {
+    context.report('Unknown fragment ' + node.name + '.');
+  }
+});
+
+export const fragmentsMustBeUsed = onDocumentEnd(context => {
   const graph = analysis(context);
-  return {
-    leave(node) {
-      if (node.kind !== Kind.Document || context.fragments.size === 0) return Next;
-      const used = new Set<Fragment>();
-      for (const definition of node.definitions) {
-        if (definition.kind === Kind.Operation) graph.addSpreads(definition, used);
-      }
-      for (const fragment of used) graph.addSpreads(fragment, used);
-      for (const fragment of context.fragments.values()) {
-        if (!used.has(fragment)) context.report('Fragment ' + fragment.name + ' is not used by an operation.');
-      }
-      return Next;
-    },
+  return node => {
+    if (context.fragments.size === 0) return;
+    const used = new Set<Fragment>();
+    for (const definition of node.definitions) {
+      if (definition.kind === Kind.Operation) graph.addSpreads(definition, used);
+    }
+    for (const fragment of used) graph.addSpreads(fragment, used);
+    for (const fragment of context.fragments.values()) {
+      if (!used.has(fragment)) context.report('Fragment ' + fragment.name + ' is not used by an operation.');
+    }
   };
-};
+});
 
-export const fragmentSpreadsMustNotFormCycles: BuiltInValidationRule = context => {
+export const fragmentSpreadsMustNotFormCycles = onDocumentEnd(context => {
   const graph = analysis(context);
-  return {
-    leave(node) {
-      if (node.kind !== Kind.Document || context.fragments.size === 0) return Next;
-      const visited = new Set<Fragment>();
-      const active = new Set<Fragment>();
-      const stack: { fragment: Fragment; index: number }[] = [];
-      function push(fragment: Fragment) {
-        stack.push({ fragment, index: 0 });
-        active.add(fragment);
-        visited.add(fragment);
-      }
-      for (const fragment of context.fragments.values()) {
-        if (visited.has(fragment)) continue;
-        push(fragment);
-        while (stack.length) {
-          const top = stack[stack.length - 1];
-          const targets = graph.facts.get(top.fragment)?.spreads;
-          if (!targets || top.index === targets.length) {
-            active.delete(top.fragment);
-            stack.pop();
-          } else {
-            const name = targets[top.index++];
-            const target = context.fragments.get(name);
-            if (!target) continue;
-            if (active.has(target)) context.report('Fragment ' + name + ' is part of a fragment spread cycle.');
-            else if (!visited.has(target)) push(target);
-          }
+  return () => {
+    if (context.fragments.size === 0) return;
+    const visited = new Set<Fragment>();
+    const active = new Set<Fragment>();
+    const stack: { fragment: Fragment; index: number }[] = [];
+    function push(fragment: Fragment) {
+      stack.push({ fragment, index: 0 });
+      active.add(fragment);
+      visited.add(fragment);
+    }
+    for (const fragment of context.fragments.values()) {
+      if (visited.has(fragment)) continue;
+      push(fragment);
+      while (stack.length) {
+        const top = stack[stack.length - 1];
+        const targets = graph.facts.get(top.fragment)?.spreads;
+        if (!targets || top.index === targets.length) {
+          active.delete(top.fragment);
+          stack.pop();
+        } else {
+          const name = targets[top.index++];
+          const target = context.fragments.get(name);
+          if (!target) continue;
+          if (active.has(target)) context.report('Fragment ' + name + ' is part of a fragment spread cycle.');
+          else if (!visited.has(target)) push(target);
         }
       }
-      return Next;
-    },
-  };
-};
-
-export const fragmentSpreadIsPossible: BuiltInValidationRule = context => ({
-  enter(node) {
-    if (node.kind !== Kind.FragmentSpread && node.kind !== Kind.InlineFragment) return Next;
-    const parent = context.frame.parentType;
-    if (!isCompositeType(parent)) return Next;
-    const targetName = node.kind === Kind.FragmentSpread ?
-      context.fragments.get(node.name)?.typeCondition : node.typeCondition ?? parent.name;
-    if (targetName === undefined) return Next;
-    const target = context.schema.types.get(targetName);
-    if (isCompositeType(target)) {
-      const overlaps = parent === target
-        ? possibleTypes(context.schema, targetName).length > 0
-        : typesOverlap(context.schema, parent, target);
-      if (!overlaps) {
-        context.report('Fragment on ' + targetName + ' cannot be spread in ' + parent.name + '.');
-      }
     }
-    return Next;
-  },
+  };
 });
 
-export const variablesAreInputTypes: BuiltInValidationRule = context => ({
-  enter(node) {
-    if (node.kind === Kind.VariableDefinition) {
-      const type = inputType(context.schema, node.type);
-      if (!type || !introspectType(context.schema, type.name)) {
-        context.report('Variable $' + node.name + ' must name an input type defined by the schema.');
-      }
+export const fragmentSpreadIsPossible = on([Kind.FragmentSpread, Kind.InlineFragment], context => node => {
+  const parent = context.frame.parentType;
+  if (!isCompositeType(parent)) return;
+  const targetName = node.kind === Kind.FragmentSpread ?
+    context.fragments.get(node.name)?.typeCondition : node.typeCondition ?? parent.name;
+  if (targetName === undefined) return;
+  const target = context.schema.types.get(targetName);
+  if (isCompositeType(target)) {
+    const overlaps = parent === target
+      ? possibleTypes(context.schema, targetName).length > 0
+      : typesOverlap(context.schema, parent, target);
+    if (!overlaps) {
+      context.report('Fragment on ' + targetName + ' cannot be spread in ' + parent.name + '.');
     }
-    return Next;
-  },
+  }
+});
+
+export const variablesAreInputTypes = on([Kind.VariableDefinition], context => node => {
+  const type = inputType(context.schema, node.type);
+  if (!type || !introspectType(context.schema, type.name)) {
+    context.report('Variable $' + node.name + ' must name an input type defined by the schema.');
+  }
 });
 
 function operations(
   context: RuleContext,
   check: (operation: Operation, graph: ReturnType<typeof references>) => void,
   checkFragment?: (fragment: Fragment, graph: ReturnType<typeof references>) => void,
-): ReturnType<BuiltInValidationRule> {
+) {
   const graph = analysis(context);
-  return {
-    leave(node: import('@gqqql/ast').Node) {
-      if (node.kind === Kind.Document) {
-        for (const definition of node.definitions) {
-          if (definition.kind === Kind.Operation) check(definition, graph);
-          else if (definition.kind === Kind.Fragment && checkFragment) checkFragment(definition, graph);
-        }
-      }
-      return Next;
-    },
+  return (node: RuleContext['document']) => {
+    for (const definition of node.definitions) {
+      if (definition.kind === Kind.Operation) check(definition, graph);
+      else if (definition.kind === Kind.Fragment && checkFragment) checkFragment(definition, graph);
+    }
   };
 }
 
-export const allVariableUsesDefined: BuiltInValidationRule = context => operations(context, (operation, graph) => {
+export const allVariableUsesDefined = onDocumentEnd(context => operations(context, (operation, graph) => {
   if (!graph.hasUsages) return;
   const defined = new Set(operation.variables.map(variable => variable.name));
   const reported = new Set<string>();
@@ -286,9 +251,9 @@ export const allVariableUsesDefined: BuiltInValidationRule = context => operatio
       reported.add(name);
     }
   }
-});
+}));
 
-export const allVariablesUsed: BuiltInValidationRule = context => operations(context, (operation, graph) => {
+export const allVariablesUsed = onDocumentEnd(context => operations(context, (operation, graph) => {
   if (operation.variables.length === 0) return;
   const used = graph.hasUsages ? new Set(Array.from(graph.usages(operation), usage => usage.name)) : undefined;
   for (const { name } of operation.variables) {
@@ -303,7 +268,7 @@ export const allVariablesUsed: BuiltInValidationRule = context => operations(con
   for (const variable of fragment.variables) {
     if (!used.has(variable.name)) context.report('Variable $' + variable.name + ' is not used by fragment ' + fragment.name + '.');
   }
-} : undefined);
+} : undefined));
 
 type Compatibility = 'standard' | 'strict' | 'singleton';
 
@@ -330,8 +295,8 @@ function allowed(variable: VariableDefinition, position: InputPosition, mode: Co
   return compatible(actual, expected, mode);
 }
 
-function usageRule(mode: Compatibility): BuiltInValidationRule {
-  return context => operations(context, (operation, graph) => {
+function usageRule(mode: Compatibility) {
+  return onDocumentEnd(context => operations(context, (operation, graph) => {
     if (!graph.hasUsages || (!context.fragmentArguments && operation.variables.length === 0)) return;
     const definitions = new Map(operation.variables.map(variable => [variable.name, variable]));
     for (const { name, position, local } of graph.usages(operation, context.fragmentArguments)) {
@@ -340,9 +305,9 @@ function usageRule(mode: Compatibility): BuiltInValidationRule {
         context.report('Variable $' + name + ' is not compatible with its input position.', position.coordinate);
       }
     }
-  });
+  }));
 }
 
 export const allVariableUsagesAreAllowed = usageRule('standard');
-export const strictVariableUsages = usageRule('strict');
-export const singletonListVariableUsages = usageRule('singleton');
+export const strictVariableUsages = configured(usageRule('strict'));
+export const singletonListVariableUsages = configured(usageRule('singleton'));

@@ -102,7 +102,9 @@ need to preserve their identities.
 
 ### Dispatch for specified validation rules
 
-The frozen standard array uses the shim's grouped native rule dispatch.
+Index the frozen standard array by AST kind in its own rule order. Each
+validation prepares those checks against its configured native context,
+including the shim’s field check for composite parents.
 Configured rules retain independent visitor ordering and control.
 When a copied rule list leaves only the introspection depth visitor at
 the shim boundary, check a parser-owned native AST for `__schema` or

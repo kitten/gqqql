@@ -1,7 +1,6 @@
 import { Kind, type ObjectValue, type Value } from '@gqqql/ast';
 import { inputType, type InputObject } from '@gqqql/schema/internal';
-import { Next } from '@gqqql/visitor';
-import { nullable, singletonType, type InputPosition, type RuleContext, type BuiltInValidationRule } from './context';
+import { nullable, singletonType, type InputPosition, type RuleContext, on } from './context';
 
 function inputObject(context: RuleContext): InputObject | undefined {
   const expected = context.frame.input;
@@ -47,69 +46,43 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
   }
 }
 
-export const valuesOfCorrectType: BuiltInValidationRule = context => ({
-  enter(node) {
-    switch (node.kind) {
-      case Kind.Int:
-      case Kind.Float:
-      case Kind.String:
-      case Kind.Boolean:
-      case Kind.Null:
-      case Kind.Enum:
-      case Kind.List:
-      case Kind.Object: {
-        const input = context.frame.input;
-        if (input && !acceptsLiteral(context, node, input)) {
-          context.report('Literal cannot be coerced to its input type.', input.coordinate);
-        }
-        break;
-      }
-    }
-    return Next;
-  },
+export const valuesOfCorrectType = on([
+  Kind.Int, Kind.Float, Kind.String, Kind.Boolean, Kind.Null, Kind.Enum, Kind.List, Kind.Object,
+], context => node => {
+  const input = context.frame.input;
+  if (input && !acceptsLiteral(context, node, input)) {
+    context.report('Literal cannot be coerced to its input type.', input.coordinate);
+  }
 });
 
-export const inputObjectFieldNames: BuiltInValidationRule = context => ({
-  enter(node) {
-    if (node.kind === Kind.Object) {
-      const type = inputObject(context);
-      for (const field of node.fields) {
-        if (type && !type.fieldMap.has(field.name)) {
-          context.report('Unknown input field ' + field.name + '.', type.name);
-        }
-      }
+export const inputObjectFieldNames = on([Kind.Object], context => node => {
+  const type = inputObject(context);
+  for (const field of node.fields) {
+    if (type && !type.fieldMap.has(field.name)) {
+      context.report('Unknown input field ' + field.name + '.', type.name);
     }
-    return Next;
-  },
+  }
 });
 
-export const inputObjectFieldUniqueness: BuiltInValidationRule = context => ({
-  enter(node) {
-    if (node.kind === Kind.Object && node.fields.length > 1) {
-      const seen = new Set<string>();
-      const type = inputObject(context);
-      for (const field of node.fields) {
-        if (seen.has(field.name)) {
-          const coordinate = type && (type.fieldMap.has(field.name) ? type.name + '.' + field.name : type.name);
-          context.report('Duplicate input field ' + field.name + '.', coordinate);
-        }
-        seen.add(field.name);
+export const inputObjectFieldUniqueness = on([Kind.Object], context => node => {
+  if (node.fields.length > 1) {
+    const seen = new Set<string>();
+    const type = inputObject(context);
+    for (const field of node.fields) {
+      if (seen.has(field.name)) {
+        const coordinate = type && (type.fieldMap.has(field.name) ? type.name + '.' + field.name : type.name);
+        context.report('Duplicate input field ' + field.name + '.', coordinate);
       }
+      seen.add(field.name);
     }
-    return Next;
-  },
+  }
 });
 
-export const inputObjectRequiredFields: BuiltInValidationRule = context => ({
-  enter(node) {
-    if (node.kind === Kind.Object) {
-      const type = inputObject(context);
-      if (type) {
-        for (const field of missingFields(node, type)) {
-          context.report('Required input field ' + field.name + ' is missing.', type.name + '.' + field.name);
-        }
-      }
+export const inputObjectRequiredFields = on([Kind.Object], context => node => {
+  const type = inputObject(context);
+  if (type) {
+    for (const field of missingFields(node, type)) {
+      context.report('Required input field ' + field.name + ' is missing.', type.name + '.' + field.name);
     }
-    return Next;
-  },
+  }
 });

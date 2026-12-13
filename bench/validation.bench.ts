@@ -5,6 +5,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { specifiedRules, validate } from '@gqqql/validation';
 import { bench, describe, expect } from 'vitest';
 import { matrixOptions } from './execution-preflight.js';
+import { catalogSchema } from './validation-fixture.js';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
 const unusedOnly = { rules: [specifiedRules.fragmentsMustBeUsed] };
@@ -37,3 +38,18 @@ for (const [operations, heads, tail] of [[1, 1, 1], [64, 1, 128], [64, 2, 128]] 
     });
   }
 }
+
+describe('validate a variable and six interface fields', () => {
+  const catalog = catalogSchema();
+  const document = parse('query Q($n: Int!) { items { f0(a: $n) f1 f2 f3 f4 f5 } }');
+  const { argumentNames, fieldSelections, allVariablesUsed } = specifiedRules;
+  for (const [label, options] of [
+    ['default rules', undefined],
+    ['explicit specified rules', { rules: Object.values(specifiedRules) }],
+    ['field selections only', { rules: [fieldSelections] }],
+    ['argument, field and variable rules', { rules: [argumentNames, fieldSelections, allVariablesUsed] }],
+  ] as const) {
+    expect(validate(catalog, document, options)).toEqual([]);
+    bench(label, () => { validate(catalog, document, options); }, matrixOptions);
+  }
+});

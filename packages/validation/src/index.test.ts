@@ -89,6 +89,25 @@ it('checks possible spreads when both abstract types have indexed members', () =
   ]);
 });
 
+it('recognizes the full configured schedule by the current factories in order', () => {
+  const document = parse('{ missing }');
+  const rules = Object.values(specifiedRules);
+  const field = rules.indexOf(specifiedRules.fieldSelections);
+  expect(validate(schema, document, { rules })).toEqual([{ message: 'Field missing is not defined on Query.', coordinate: 'Query' }]);
+  rules[field] = () => ({});
+  expect(validate(schema, document, { rules })).toEqual([]);
+  rules[field] = specifiedRules.fieldSelections;
+  expect(validate(schema, document, { rules: [...rules] })).toEqual(validate(schema, document));
+
+  const args = parse('{ value(extra: 1, extra: 2) }');
+  const capped = { rules, maxErrors: 1 };
+  expect(validate(schema, args, capped)[0].message).toBe('Duplicate argument name extra.');
+  const unique = rules.indexOf(specifiedRules.argumentUniqueness);
+  const required = rules.indexOf(specifiedRules.requiredArguments);
+  [rules[unique], rules[required]] = [rules[required], rules[unique]];
+  expect(validate(schema, args, capped)[0].message).toBe('Required argument arg must have a non-null value.');
+});
+
 it('preserves each rule’s diagnostic multiset under composition', () => {
   const document = parse('query A($v: String) { item { id missing } value(arg: $v) } fragment Unused on Item { name }');
   const rules = Object.values(specifiedRules);
@@ -112,6 +131,14 @@ it('checks configured merge eligibility after earlier document-exit rules', () =
       message: 'Fields with response name "key" conflict because they have incompatible return types.',
       coordinate: 'Item.id',
     },
+  ]);
+});
+
+it('permits a configured rule to forward only the built-in document-exit hook', () => {
+  const mergeOnLeave: ValidationRule = context => ({ leave: specifiedRules.fieldSelectionMerging(context).leave });
+  const document = parse('{ item { key: id key: name } } fragment Unused on Item { name }');
+  expect(validate(schema, document, { rules: [mergeOnLeave, specifiedRules.fragmentsMustBeUsed], maxErrors: 1 })).toEqual([
+    { message: 'Fields with response name "key" conflict because they have incompatible return types.', coordinate: 'Item.id' },
   ]);
 });
 

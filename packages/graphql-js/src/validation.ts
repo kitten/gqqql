@@ -4,7 +4,7 @@ import { literalSpans } from '@gqqql/query-parser/internal';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { prepareLiteralCoercion } from '@gqqql/values/internal';
-import { Next, type Visitor } from '@gqqql/visitor';
+import { configured, groupBuiltInRules, on } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -294,17 +294,12 @@ export const KnownOperationTypesRule = rule('KnownOperationTypesRule', nativeRul
 export const UniqueOperationNamesRule = rule('UniqueOperationNamesRule', nativeRules.operationNameUniqueness);
 export const LoneAnonymousOperationRule = rule('LoneAnonymousOperationRule', nativeRules.loneAnonymousOperation);
 export const SingleFieldSubscriptionsRule = rule('SingleFieldSubscriptionsRule', nativeRules.singleRootField);
-export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', context => ({
-  enter(node) {
-    if (node.kind === NativeKind.Field && !context.frame.field) {
-      const parent = context.frame.parentType;
-      if (isNativeCompositeType(parent)) {
-        context.report('Field ' + node.name + ' is not defined on ' + parent.name + '.', parent.name);
-      }
-    }
-    return Next;
-  },
-}));
+export const FieldsOnCorrectTypeRule = rule('FieldsOnCorrectTypeRule', configured(on([NativeKind.Field], context => node => {
+  const { field, parentType } = context.frame;
+  if (!field && isNativeCompositeType(parentType)) {
+    context.report('Field ' + node.name + ' is not defined on ' + parentType.name + '.', parentType.name);
+  }
+})));
 export const OverlappingFieldsCanBeMergedRule = rule('OverlappingFieldsCanBeMergedRule', nativeRules.fieldSelectionMerging);
 export const ScalarLeafsRule = rule('ScalarLeafsRule', nativeRules.leafFieldSelections);
 export const KnownArgumentNamesRule = rule('KnownArgumentNamesRule', nativeRules.argumentNames);
@@ -415,27 +410,7 @@ export const specifiedRules: readonly ValidationRule[] = Object.freeze([
 ]);
 
 // @ref LLP 0011#dispatch-for-specified-validation-rules
-const specifiedNativeRules = Array.from(adapters.values());
-const visitSpecifiedRules: NativeRule = context => {
-  const entering: Visitor[] = [];
-  const leaving: Visitor[] = [];
-  for (const factory of specifiedNativeRules) {
-    const visitor = factory(context);
-    if (visitor.enter) entering.push(visitor);
-    if (visitor.leave) leaving.push(visitor);
-  }
-  return {
-    enter(node, info) {
-      for (const visitor of entering) visitor.enter!(node, info);
-      return Next;
-    },
-    leave(node, info) {
-      for (const visitor of leaving) visitor.leave!(node, info);
-      return Next;
-    },
-  };
-};
-const groupedSpecifiedRules = [visitSpecifiedRules];
+const groupedSpecifiedRules = [groupBuiltInRules(Array.from(adapters.values()))];
 
 export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   Field(node) {
