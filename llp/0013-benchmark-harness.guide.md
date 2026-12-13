@@ -178,11 +178,49 @@ runner-only processes. Keep this built gate separate from source Vitest runs.
 
 ## Builder comparisons
 
+Run `pnpm --filter ./bench run builder-startup` and repeat with `--reverse`
+after building the workspace. The [startup driver](../bench/builder-startup.mjs)
+gates the medium and large [generated fixtures](../bench/builder-fixtures.mjs):
+75 explicit types with 302 fields and 89 arguments, and 525 explicit types with
+2,152 fields and 639 arguments. Both contain objects, interfaces, unions, enums,
+recursive inputs, arguments, defaults and connection-shaped relationships.
+One declarative model produces both the builder calls and SDL text. Prepare that
+model, text and sample root data outside construction clocks; construct fresh
+builder refs, wrappers, fields, arguments, definitions and schemas inside them.
+Allow normal intrinsic builder API and built-in ref caches. Supply no prepared
+native AST from the fixture. The generator shares callback source across types;
+these rows measure runtime construction of these shapes, not compilation of
+hundreds of separately authored modules or TypeScript inference at scale.
+The SDL arm reuses a static abstract-resolver registry; the builder assembles its
+registry during construction. Keep that application boundary in the comparison.
+
+Require cold and repeated construction gains on both sizes against unbound SDL
+and the matched-profile control, in both process orders. Include schema-only and
+fully validated runner startup. Collect nine fresh-process first constructions
+per arm and nine repeated-construction windows of 150 ms by default. Module
+imports are outside every cold clock; initial factory/parse calls and feature
+resolution are inside it. Cold-child correctness checks follow timing so they
+cannot prewarm its first construction. Retain all wall-clock samples; CPU is
+supplementary. Use `--root` for the same driver against another built snapshot.
+
+Run `pnpm --filter ./bench run builder-startup --verify-only` for canonical SDL,
+schema/document validation, authored execution and decoded/Fetch runner parity,
+fresh schema/definition identities and abstract callback identities. The built
+builder consumer gate includes this check for both sizes. Use `--allocation
+--operations 100` separately for estimated allocation and GC totals on the
+realistic repeated-construction rows. Include collected objects and retain the
+fixed operation count with every observation; collect no wall-time result under
+the profiler.
+
 Run `pnpm --filter ./bench run builder --output <temporary-json-path>` after
 building the workspace. The [builder driver](../bench/builder.mjs) records Node,
 CPU, OS, nine 150 ms windows, median/p75/window-p99, CPU per operation and retained
 heap deltas. Retained deltas are not allocation estimates. Keep transient results
-outside the checkout and report losing rows alongside gains.
+outside the checkout during comparison and report losing rows alongside gains.
+Its tiny startup fixture is a tracked reference, not an acceptance gate. Keep
+point-in-time numbers in the hand-back, remove temporary results and profiling
+documents when finished, and keep this guide and LLP 0019 free of measurement
+snapshots.
 
 Price complete builder invocation against SDL parse plus native schema assembly,
 then price both through createRunner with startup schema validation enabled.

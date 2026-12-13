@@ -421,8 +421,16 @@ Use [LLP 0013](0013-benchmark-harness.guide.md#builder-comparisons) for cold/rep
 schema and validated runner startup, printing, ordinary execution and wave-loader
 comparisons. Charge equivalent construction/profile/validation work; report the
 natural unbound SDL path and the matched-profile path. Retain mirrored orders,
-losing rows, allocation/GC evidence and all samples. Require startup gains without
-trading away SDL performance, validation, ownership or steady-state parity.
+losing rows, allocation/GC evidence and all samples during the comparison.
+Gate cold and repeated schema/validated-runner startup on the shared-model
+75-type and 525-type fixtures, including interfaces, unions, enums, inputs and
+arguments, in both process orders. Keep the tiny schema as a reported reference
+only. The generated callbacks share source; this gate does not measure separately
+authored module compilation or the skipped TypeScript compile-cost budget.
+Require gains without trading away SDL performance, validation, ownership or
+steady-state parity. Keep fixtures, generation and run instructions durable;
+put point-in-time results only in the hand-back and delete temporary measurement
+files, profiling scripts and scratch documents after completing the work.
 
 Run the owning TLA+ models and mutation needles whenever execution/runtime behavior
 changes. [LLP 0012](0012-tla-verification.guide.md) and the

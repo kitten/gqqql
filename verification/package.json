@@ -9,7 +9,7 @@
     "models": "node specs.mjs",
     "loaders:built": "node loader-consumers.mjs",
     "spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --root .. --project spec-examples",
-    "builder:built": "node builder-consumers.mjs",
+    "builder:built": "node builder-consumers.mjs && node ../bench/builder-startup.mjs --verify-only",
     "pack:audit": "node pack-audit.mjs",
     "exports:built": "node export-consumers.mjs"
   },

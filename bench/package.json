@@ -8,7 +8,8 @@
     "core-loaders": "node --expose-gc loader-core.mjs",
     "parity": "node scoreboard-gate.mjs",
     "compat": "node compat/run.mjs",
-    "builder": "node --expose-gc builder.mjs"
+    "builder": "node --expose-gc builder.mjs",
+    "builder-startup": "node --expose-gc builder-startup.mjs"
   },
   "devDependencies": {
     "@0no-co/graphql.web": "1.3.4",
