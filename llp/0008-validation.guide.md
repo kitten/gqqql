@@ -127,6 +127,8 @@ source (LLP 0018).
 Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).
+The runner's admission policy also bounds the list wrappers of each
+variable definition (LLP 0018).
 
 Keep the document and request inputs stable through validation, coercion and
 execution. Reuse a runner-owned document's successful standard-validation

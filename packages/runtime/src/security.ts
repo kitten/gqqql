@@ -1,5 +1,5 @@
 // @ref LLP 0018#construction-and-scope
-import { Kind } from '@gqqql/ast';
+import { Kind, type InputValueDefinition } from '@gqqql/ast';
 import type { ParserLimits } from '@gqqql/query-parser';
 import { getField, isCompositeType, isOutputType, outputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
@@ -22,6 +22,7 @@ interface Limits extends ParserLimits, DepthPolicy {
   readonly maxMutationRootKeys: number;
   readonly maxExpandedSelections: number;
   readonly maxFieldMergeComparisons: number;
+  readonly maxVariableListDepth: number;
   readonly maxValidationErrors: number;
   readonly maxOperationCost: number;
 }
@@ -149,6 +150,27 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
   };
 }
 
+function inputListDepth(schema: Schema): number {
+  let depth = 1;
+  function measure(inputs: readonly InputValueDefinition[]): void {
+    for (const input of inputs) {
+      let lists = 0;
+      for (let ref = input.type; ref.kind !== Kind.NamedType; ref = ref.type) {
+        if (ref.kind === Kind.ListType) lists++;
+      }
+      if (lists > depth) depth = lists;
+    }
+  }
+  for (const type of schema.types.values()) {
+    if (type.kind === Kind.InputObjectType) measure(type.fields);
+    else if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
+      for (const field of type.fields) measure(field.arguments);
+    }
+  }
+  for (const directive of schema.directives.values()) measure(directive.arguments);
+  return depth;
+}
+
 function depthLimits({ maxDepth, maxListDepth, maxSelfReferences }: DepthLimits): DepthLimits {
   return { maxDepth, maxListDepth, maxSelfReferences };
 }
@@ -216,7 +238,7 @@ function compileFieldAdmission(
 export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | undefined, trusted: boolean): ResolvedSecurity {
   group(options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
   const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
-  group(limits, defaultLimits, ['coordinateOverrides']);
+  group(limits, defaultLimits, ['coordinateOverrides', 'maxVariableListDepth']);
   group(introspection, defaultIntrospection, ['coordinateOverrides', 'mode']);
   group(deadlines, defaultDeadlines);
   group(http, defaultHTTP, ['preflightHeader']);
@@ -232,7 +254,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
   }
 
-  const limitPolicy = numbers(defaultLimits, limits);
+  const limitPolicy = numbers({ ...defaultLimits, maxVariableListDepth: inputListDepth(schema) }, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = depthLimits(numbers(defaultIntrospection, introspection));
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
@@ -241,7 +263,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||
     limitPolicy.maxDirectivesPerLocation !== Infinity || limitPolicy.maxQueryRootKeys !== Infinity ||
     limitPolicy.maxMutationRootKeys !== Infinity || limitPolicy.maxExpandedSelections !== Infinity ||
-    limitPolicy.maxFieldMergeComparisons !== Infinity;
+    limitPolicy.maxFieldMergeComparisons !== Infinity || limitPolicy.maxVariableListDepth !== Infinity;
   return {
     identity: Symbol(),
     limits: limitPolicy,

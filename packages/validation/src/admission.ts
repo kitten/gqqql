@@ -1,6 +1,6 @@
 import { admissionBoundsOf } from '@gqqql/query-parser/internal';
 // @ref LLP 0018#admission-pipeline
-import { Kind, type Document, type ExecutableDefinition, type Field, type Fragment, type OperationKind, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Document, type ExecutableDefinition, type Field, type Fragment, type OperationKind, type SelectionSet, type TypeRef } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { isCompositeType, rootType, type Field as SchemaField, type OutputType, type Schema, type SchemaPointer } from '@gqqql/schema/internal';
 
@@ -37,6 +37,7 @@ export interface AdmissionPolicy {
     readonly maxMutationRootKeys: number;
     readonly maxExpandedSelections: number;
     readonly maxFieldMergeComparisons: number;
+    readonly maxVariableListDepth: number;
   };
   readonly denyIntrospection: boolean;
   readonly proofDepth: DepthBudget;
@@ -189,6 +190,12 @@ export function checkIncrementalLabel(label: string, limit: number): void {
 
 function limitSum(left: number, right: number, ceiling: number): number {
   return right > ceiling - left ? Infinity : left + right;
+}
+
+export function admitVariableType(type: TypeRef, limit: number): void {
+  for (let lists = 0; type.kind !== Kind.NamedType; type = type.type) {
+    if (type.kind === Kind.ListType && ++lists > limit) reject('maxVariableListDepth');
+  }
 }
 
 export class Admission {

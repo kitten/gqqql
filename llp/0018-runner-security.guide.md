@@ -210,6 +210,21 @@ Use the admitted walk result to hold the policy counters. Size nested
 validation frames for their path fields when the frames are created.
 Allocate error storage when validation first reports an issue.
 
+Bound the list wrappers of every variable definition, including fragment
+variables, by the public contract's variable list ceiling. Default it to
+the deepest list nesting of any schema input position across field
+arguments, input object fields and directive arguments, or to one wrapper
+when the schema declares no list input. Derive the default once at runner
+construction. A typed variable usage already requires the nesting of its
+position (Spec §5.8.5), so the default rejects only a variable used solely
+inside literals at custom scalar positions, where no position type
+constrains its declaration. List input coercion wraps a non-list entry
+once per remaining wrapper (Spec §3.11), which multiplies the retained
+size of every supplied entry before the operation deadline is checked.
+Check each definition on the validation walk of every client-authored
+document, whatever the parser bounds prove. Non-null wrappers add no
+depth. A host ceiling replaces the schema-derived default.
+
 For permitted `__schema` and `__type` subtrees on open endpoints, apply
 the public contract's introspection depth, list depth and self-reference
 ceilings, including its `__Type.ofType` override. Count depth from the
@@ -522,6 +537,7 @@ native AST provenance.
 | Mutation root ceiling | `maxMutationRootKeys` · 10 distinct response keys |
 | Expansion ceiling | `maxExpandedSelections` · 100,000 occurrences per operation |
 | Merge ceiling | `maxFieldMergeComparisons` · 100,000 comparisons per document |
+| Variable list ceiling | `maxVariableListDepth` · list wrappers per variable definition, default the deepest schema input list nesting and at least 1 |
 | Validation error ceiling | `maxValidationErrors` · 20 returned errors |
 | Introspection group | `introspection` |
 | Introspection selector | `mode` |

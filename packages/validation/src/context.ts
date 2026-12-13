@@ -8,7 +8,7 @@ import {
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
-import { Admission, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer, type AdmissionPolicy } from './admission';
+import { Admission, admitVariableType, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer, type AdmissionPolicy } from './admission';
 
 export interface InputPosition {
   readonly type: TypeRef;
@@ -265,6 +265,7 @@ export function createContext(
           frame.input = findArgumentInput(node, previous);
           break;
         case Kind.VariableDefinition:
+          if (admissionPolicy) admitVariableType(node.type, admissionPolicy.limits.maxVariableListDepth);
           if (node.directives.length) admission?.countDirectives(node.directives.length);
           frame.input = { type: node.type, defaultValue: null };
           break;

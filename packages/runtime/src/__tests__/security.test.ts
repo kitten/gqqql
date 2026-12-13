@@ -124,6 +124,114 @@ test.each([
   });
 });
 
+describe('maxVariableListDepth', () => {
+  const listSDL = `
+    scalar JSON
+    input Grid { rows: [[Int!]]! }
+    type Query { events(after: JSON): Int grid(input: Grid): Int flat(ids: [ID]): Int }
+    type Subscription { events(after: JSON): Int }
+  `;
+  const lists = buildTestSchema(listSDL);
+  const flat = buildTestSchema('scalar JSON type Query { events(after: JSON): Int }');
+  const wrapped = (depth: number) => '['.repeat(depth) + 'Int' + ']'.repeat(depth);
+  const inList = (depth: number) => 'query($v: ' + wrapped(depth) + ') { events(after: [$v]) }';
+  const rejection = {
+    phase: 'validation',
+    result: { errors: [{ message: 'GraphQL document exceeds maxVariableListDepth.', extensions: { code: limitCode } }] },
+  };
+
+  test.each([
+    ['default policy', {}],
+    ['configured rules', { validationRules: [() => ({})] }],
+    ['scalar hooks', { scalars: new Map([['JSON', { coerceLiteral: () => null }]]) }],
+  ] as const)('rejects variables nested beyond every schema input position with %s', async (_, options) => {
+    const run = createRunner({ schema: lists, ...options });
+    const variables = { v: [0, 0, 0] };
+    for (const query of [
+      inList(3), inList(127), 'query($v: [[[Int!]!]!]!) { events(after: { key: $v }) }',
+      'query($v: [[[Int]]] = [1]) { events(after: [$v]) }',
+    ]) {
+      const outcome = await run.runOperation({ query, variables }, host);
+      expect(outcome).toMatchObject(rejection);
+      expect(outcome.result).not.toHaveProperty('data');
+    }
+    const response = await run(new Request(endpoint, {
+      method: 'POST', headers: { ...bodyHeaders, Accept: 'application/graphql-response+json' },
+      body: JSON.stringify({ query: inList(127), variables }),
+    }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ errors: rejection.result.errors });
+  });
+
+  test('admits variables at the deepest schema input list depth', async () => {
+    const run = createRunner({ schema: lists });
+    for (const [query, variables] of [
+      ['query($v: [[Int!]]!) { grid(input: { rows: $v }) }', { v: [[1, 2], [3]] }],
+      ['query($v: [ID]) { flat(ids: $v) }', { v: ['a'] }],
+    ] as const) {
+      const outcome = await run.runOperation({ query, variables }, host);
+      expect(outcome.phase).toBe('execution');
+      expect(outcome.result.errors).toBeUndefined();
+    }
+    const seen: unknown[] = [];
+    const hooked = createRunner({
+      schema: lists, scalars: new Map([['JSON', { coerceLiteral: (_, variables) => seen.push(variables.v) }]]),
+    });
+    for (const query of ['query($v: [[Int!]!]!) { events(after: [$v]) }', inList(1)]) {
+      const outcome = await hooked.runOperation({ query, variables: { v: [0, 0] } }, host);
+      expect(outcome.phase).toBe('execution');
+      expect(outcome.result.errors).toBeUndefined();
+    }
+    expect(seen).toEqual([[[0], [0]], [0, 0]]);
+  });
+
+  test('admits one list wrapper when the schema has no list input position', async () => {
+    const run = createRunner({ schema: flat });
+    expect((await run.runOperation({ query: inList(1), variables: { v: [0, 0] } }, host)).phase).toBe('execution');
+    expect(await run.runOperation({ query: inList(2), variables: { v: [0, 0] } }, host)).toMatchObject(rejection);
+  });
+
+  test('accepts an explicit ceiling in place of the schema depth', async () => {
+    const limited = (maxVariableListDepth: number) => createRunner({ schema: lists, security: { limits: { maxVariableListDepth } } });
+    for (const [limit, depth, phase] of [
+      [1, 1, 'execution'], [1, 2, 'validation'], [3, 3, 'execution'], [3, 4, 'validation'], [Infinity, 127, 'execution'],
+    ] as const) {
+      expect((await limited(limit).runOperation({ query: inList(depth), variables: { v: [0] } }, host)).phase).toBe(phase);
+    }
+    for (const invalid of [0, -1, 1.5]) expect(() => limited(invalid)).toThrow(RangeError);
+  });
+
+  test('applies to fragment variable definitions', async () => {
+    const schema = createGraphQL({ features: { fragmentArguments: true } }).schemaFromSDL(listSDL);
+    const run = createRunner({ schema });
+    const query = (depth: number) => '{ ...F(a: [0, 0]) } fragment F($a: ' + wrapped(depth) + ') on Query { events(after: [$a]) }';
+    expect((await run.runOperation({ query: query(2) }, host)).phase).toBe('execution');
+    expect(await run.runOperation({ query: query(3) }, host)).toMatchObject(rejection);
+  });
+
+  test('rejects over the WebSocket runner', async () => {
+    const run = createWebSocketRunner({ schema: lists });
+    const terminal = deferredPromise<unknown>();
+    const connection = run({
+      protocol: graphqlTransportWs,
+      close() { terminal.reject(new Error('Unexpected protocol close')); },
+      send(text) {
+        const frame = JSON.parse(text);
+        if (frame.type !== 'connection_ack') terminal.resolve(frame);
+      },
+    });
+    try {
+      await connection.receive('{"type":"connection_init"}');
+      await connection.receive(JSON.stringify({
+        type: 'subscribe', id: '1', payload: { query: 'subscription($v: [[[Int]]]) { events(after: [$v]) }', variables: { v: [0, 0, 0] } },
+      }));
+      expect(await terminal.promise).toEqual({ type: 'error', id: '1', payload: rejection.result.errors });
+    } finally {
+      connection.closed();
+    }
+  });
+});
+
 test('does not use authored bounds for expanded fragments', async () => {
   const run = createRunner({ schema, security: { limits: { maxExpandedSelections: 4 } } });
   const fragment = ' fragment F on Query { one }';

@@ -7,12 +7,12 @@ import { createContext } from '../context';
 import { specifiedRules, validate } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
-function policy(maxExpandedSelections = Infinity): AdmissionPolicy {
+function policy(maxExpandedSelections = Infinity, maxVariableListDepth = Infinity): AdmissionPolicy {
   const depth = { maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity };
   return {
     limits: { maxAliasesPerOperation: Infinity, maxDirectivesPerDocument: Infinity,
       maxDirectivesPerLocation: Infinity, maxQueryRootKeys: Infinity, maxMutationRootKeys: Infinity,
-      maxExpandedSelections, maxFieldMergeComparisons: Infinity },
+      maxExpandedSelections, maxFieldMergeComparisons: Infinity, maxVariableListDepth },
     denyIntrospection: false, proofDepth: depth, maxListWidth: 0,
     safeTokens: 0, safeNesting: 0, safeRootTokens: 0, scopes: new Map(),
   };
@@ -46,4 +46,21 @@ test('fragment-free admission does not allocate shared spread facts', () => {
     undefined, undefined, policy());
   expect(admission).toBeDefined();
   expect(admission?.summaries).toBeUndefined();
+});
+
+test('admission bounds list wrappers in variable definitions', () => {
+  const lists = schemaFromSDL(parseSchema('scalar Any type Query { value(n: [[Int!]!]): Int any(input: Any): Int }'));
+  const rejected = [{
+    message: 'GraphQL document exceeds maxVariableListDepth.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+  }];
+  for (const rules of [undefined, Object.values(specifiedRules)]) {
+    const check = (source: string, limit?: number) =>
+      validate(lists, parse(source), { rules, admission: limit === undefined ? undefined : policy(Infinity, limit) });
+    expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 2)).toEqual([]);
+    expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 1)).toEqual(rejected);
+    expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }', 2)).toEqual(rejected);
+    expect(check('query ($v: [[[Int]]]) { any(input: { key: $v }) }', 2)).toEqual(rejected);
+    expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }', 3)).toEqual([]);
+    expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }')).toEqual([]);
+  }
 });
