@@ -207,3 +207,19 @@ synchronous and promise-returning batches separately. GraphQL.js plus DataLoader
 coalesces the known child objects into one batch in this fixture; report that
 traversal difference rather than equating microtask and breadth-wave schedules.
 Unit/SDL-twin suites cover failures, cancellation and serial mutation invalidation.
+
+Use `--root <built-workspace>` to compare an independently installed/built
+snapshot with the same driver, including its cold subprocesses. External stock
+dependencies remain the pinned benchmark dependencies. Cold subprocesses retain
+wall-clock and process CPU samples separately. CPU deltas include clock overhead
+and background threads; they can exceed elapsed time and do not replace startup
+latency.
+Use `--only <exact-row-name>` for a focused timing or profiling run. Output
+checks and loader edge preflights still run; an unknown row name fails.
+Run the same fixtures separately with `--allocation --operations 10000` to sample
+allocation through Node's built-in inspector. Include objects collected by both
+major and minor GC. Warm each fixture, collect before sampling, then record the
+estimated bytes per operation and GC event count/pause total for its fixed-count
+block. These statistical byte estimates are not exact counts; GC block totals
+are not request-tail latency. No timing row is collected under the profiler.
+Keep allocation and timing reports separate and retain both process orders.

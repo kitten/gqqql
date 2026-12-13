@@ -64,7 +64,8 @@ invokes the short source benchmark matrix. Focus type tests with
 `vitest run .test-d.ts --typecheck.only`, not a typecheck subcommand).
 
 `verify` runs the ordinary CI-equivalent gate: published examples, `check`,
-`test`, explicit `test:types`, `build`, built loader/builder export consumers,
+`test`, explicit `test:types`, `build`, all-package ESM/CJS/NodeNext imports and
+built loader/builder export consumers,
 all thirteen local package pack audits, then already-built conformance. Generate the local published
 fixture explicitly before running it; examples run first to report a missing
 fixture before an expensive build. It does not fetch specification text or
@@ -73,6 +74,7 @@ replace conditional model, trusted-registry or performance gates.
 The [verification workspace](../verification/package.json) owns `conformance`
 (build first), `conformance:built` (dependencies already built),
 `conformance:trusted` (trusted-runner comparison after ordinary reports),
+`exports:built` (all public export paths in ESM/CJS and strict NodeNext),
 `builder:built` (root/dev ESM/CJS, NodeNext and parser boundaries),
 `pack:audit` (local tarball metadata/contents; no installation or publication),
 `models` (optionally filtered TLA+ checks) and `spec-examples` (the generated

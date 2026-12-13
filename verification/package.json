@@ -10,7 +10,8 @@
     "loaders:built": "node loader-consumers.mjs",
     "spec-examples": "GQQQL_SPEC_EXAMPLES=1 vitest run --root .. --project spec-examples",
     "builder:built": "node builder-consumers.mjs",
-    "pack:audit": "node pack-audit.mjs"
+    "pack:audit": "node pack-audit.mjs",
+    "exports:built": "node export-consumers.mjs"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",
