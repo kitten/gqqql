@@ -43,6 +43,12 @@ ordering, context and hit behavior. This policy is shared internally across
 entry points in [the runner](../packages/runtime/src/runner.ts) and
 [WebSocket adapter](../packages/runtime/src/websocket.ts).
 
+`validateSchema: false` skips only the startup full schema validator (LLP 0016).
+It does not disable request-document validation, trusted-source parsing,
+validation and planning, policy resolution or any security check. CI must
+validate schemas deployed with this option; skipping startup validation gives
+no runtime guarantee for invalid schemas.
+
 ## Admission pipeline
 
 ### Adapter

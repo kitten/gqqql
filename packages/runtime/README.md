@@ -300,11 +300,27 @@ const legacyJSON = 'application/json';
 - `parsedBody`: ordinary `{ query, operationName?, variables?, extensions? }` input, or `{ documentId, ... }` for a trusted registry.
 - `host.context`: decoded-call context; `host.signal`: optional cancellation signal.
 - `runOperation` returns the classified phase, selected operation when known and GraphQL result. Incremental results are inlined; decoded subscriptions return an operation error.
-- Invalid schemas/policy/registries throw during construction. Unexpected decoded execution or formatter failures reject the promise. Fetch transport failures are encoded as HTTP responses.
+- Schema validation runs during construction unless `validateSchema` is `false`; invalid policy/registries still throw. Unexpected decoded execution or formatter failures reject the promise. Fetch transport failures are encoded as HTTP responses.
 
 HTTP JSON defaults to `application/graphql-response+json`. Absent `Accept`
 selects modern JSON; unsupported negotiation returns 406. HEAD suppresses the
 body after processing a query. The formatter runs before masking and serialization.
+
+Set `validateSchema: false` only when CI validates the deployed schema and feature
+profile. HTTP skips validation of the ordinary schema variant without incremental
+directives; WebSocket skips validation of the active schema. Native builders
+normally collect schema errors for validation; skipping the pass also skips
+reporting those errors at runner startup. Parsing, building, feature binding,
+policy resolution and trusted registration can still throw. Invalid schemas can
+fail later admission or execution and have no guaranteed runtime behavior.
+Skipping does not mark a schema valid or populate its validation cache; a later
+default or `true` construction still validates that schema.
+
+The `createGraphQL()` facade forwards this option through both runner factories.
+`createRunner` itself returns the Fetch handler; there is no separate
+`createFetchHandler` export. `createNodeHandler(handle)` and `runOperation`
+use the constructed runner and take no schema-validation option. Standalone
+phase and response helpers do not construct runners.
 
 ### `type RunnerPhase`
 
@@ -417,6 +433,7 @@ Re-exported from [`@gqqql/errors`](../errors/README.md).
 
 ```ts
 export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<Context>, 'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
+    readonly validateSchema?: boolean;
     readonly context?: (request: Request) => PromiseOrValue<Context>;
     readonly trustedDocuments?: ReadonlyMap<string, string>;
     readonly parseCache?: Map<string, Document> | false;
@@ -429,6 +446,7 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
 
 Inherits `ExecutionRequest` schema, roots, resolver maps, scalar hooks and other execution bindings, excluding the request-specific fields shown in the declaration.
 
+- `validateSchema`: defaults to `true`. Set `false` for production/serverless schemas validated in CI to skip the startup schema-validation pass. Request validation, security and trusted-document registration remain enabled.
 - `context`: optional async/sync Fetch context factory. Decoded callers provide context directly. It can also run for GraphQL errors that need formatting.
 - `trustedDocuments`: construction-time ID-to-source registry. Registered documents are admitted before serving; requests use `documentId` instead of query text. `sha256:` IDs verify exact UTF-8 source digests.
 - `parseCache`: default bounded FIFO, supplied map, or `false` to disable. Supplied-map keys include the effective feature profile and exact source; the runner checks its source/policy proof before reuse.
@@ -530,6 +548,7 @@ export interface GraphQLWebSocket {
 
 ```ts
 export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>, 'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
+    readonly validateSchema?: boolean;
     readonly connectionInitWaitTimeout?: number;
     readonly security?: RunnerSecurityPolicy;
     readonly trustedDocuments?: ReadonlyMap<string, string>;
@@ -539,6 +558,7 @@ export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionReque
 
 Inherits the same non-request-specific execution bindings as `RunnerOptions`.
 
+- `validateSchema`: defaults to `true`, with the same startup-only scope as `RunnerOptions.validateSchema`.
 - `connectionInitWaitTimeout`: milliseconds to wait for `connection_init`, default 3,000. Zero disables the timer; finite values from 0 to 2,147,483,647 are accepted.
 - `security`: shared operation policy; HTTP-only body/header checks do not apply to WebSocket frames.
 - `trustedDocuments`: optional construction-time ID registry, used by subscribe envelopes instead of query text.

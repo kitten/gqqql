@@ -17,9 +17,32 @@
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `parseCache`, `onPhase`,
-  `trustedDocuments`, `validationRules`, `formatResult`, `security` and
+  `trustedDocuments`, `validationRules`, `validateSchema`, `formatResult`, `security` and
   execution options. Set the immutable admission and output policy at
   construction (LLP 0018). Bind features on the schema through LLP 0017.
+
+## Startup schema validation
+
+`RunnerOptions` and `WebSocketOptions` accept `validateSchema?: boolean`, default
+`true`. Set it to `false` for production/serverless deployment only when CI
+validates the deployed schema and feature profile. Skip only the full startup
+schema-validation call: HTTP normally validates the ordinary variant without
+incremental directives; WebSocket normally validates the active schema.
+Keep request-document validation, policy resolution and trusted-document
+registration unchanged. Invalid trusted sources still fail construction.
+
+Native builders normally collect `buildErrors` for schema validation; do not
+add a separate build-error check when the pass is skipped. Parser, builder,
+feature-profile and policy failures can still throw. Invalid schemas can fail
+later admission or execution; their runtime behavior is not guaranteed.
+Skipping leaves schema validation's identity-keyed weak cache untouched and
+never marks a schema valid. A subsequent default or `true` call still validates.
+
+The feature-bound `createGraphQL()` runner factories forward both option types.
+`createRunner` returns the Fetch handler; there is no `createFetchHandler` export.
+`createNodeHandler(handle)` and decoded `runOperation` use an existing runner,
+so they accept no startup validation option. Standalone phases and response
+helpers do not construct runners.
 
 ## Scope
 
