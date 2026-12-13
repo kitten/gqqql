@@ -116,12 +116,11 @@ ancestor failure prunes sibling work and closes its iterators.
 Each stage owns its projected data and error containers. Resolver-owned
 opaque scalar values and original causes retain their existing identity.
 
-The scheduler scans announcements when a stage registers new work or a
-failure invalidates a published path. Each stage drains and detaches its
-engine before publishing, so another stage invalidates existing work by
-path. An ordinary patch for an announced stream needs neither a ledger
-scan nor a pending array. When a scan is needed it still prunes and
-announces in ledger order. This preserves the publication and cancel
+Each stage drains and detaches its engine before publication. Keep the
+stage’s new work in registration order and check only those entries for
+ordinary announcements. A failure crossing a published path can invalidate
+older work. In that case scan the full ledger once to prune and announce in
+order. Clear the new entries after publication or cancellation. This preserves the publication and cancel
 transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
 
 The [differential profile fixtures](../bench/differential/__tests__/profiles.test.ts)

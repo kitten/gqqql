@@ -86,6 +86,25 @@ it('gates directive definitions and validates labels, positions and operation re
   expect(check('subscription { changes { ... @defer(if: false) { bio } } }')).toEqual([]);
 });
 
+it('announces nested groups once across sibling list positions in stage order', async () => {
+  const friends = Array.from({ length: 64 }, (_, years) => ({ years, name: String(years), bio: 'bio' }));
+  const document = parse('{ viewer { friends { name ... @defer { bio ... @defer { years } } } } }');
+  const [initial, ...rest] = await payloads(await executeIncrementally({ schema, document, root: { viewer: { friends } } }));
+  expect(initial.pending).toEqual(friends.map((_, i) => ({ id: String(i), path: ['viewer', 'friends', i] })));
+  expect(rest).toHaveLength(2 * friends.length);
+  for (let i = 0; i < friends.length; i++) {
+    const id = String(i);
+    const child = String(friends.length + i);
+    expect(rest[i]).toEqual({
+      pending: [{ id: child, path: ['viewer', 'friends', i] }],
+      incremental: [{ id, data: { bio: 'bio' } }], completed: [{ id }], hasNext: true,
+    });
+    expect(rest[friends.length + i]).toEqual({
+      incremental: [{ id: child, data: { years: i } }], completed: [{ id: child }], hasNext: i + 1 < friends.length,
+    });
+  }
+});
+
 it('publishes nested groups and separate stream items on demand with absolute patch paths', async () => {
   const events: string[] = [];
   const friends = function* () {
