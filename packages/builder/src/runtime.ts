@@ -115,8 +115,13 @@ function getRef(value: Ref | Definition): Ref {
   if (!r || r[refTag] !== true || r[ownerTag] !== r) throw new TypeError('Expected a builder ref');
   return r;
 }
+const nonNullTypes = new WeakMap<object, Use>();
 function wrapType(required: boolean, type: Use): Use {
   if (!type || typeof type !== 'object') throw new TypeError('Invalid type use');
+  if (required) {
+    const cached = nonNullTypes.get(type);
+    if (cached) return cached;
+  }
   // NOTE(@kitten): Brent's linked-chain check detects tuple cycles without a visited set.
   let current: any = type, depth = 0, anchor: unknown = type, power = 1, span = 0;
   while (!current[typeNodeTag]) {
@@ -148,7 +153,9 @@ function wrapType(required: boolean, type: Use): Use {
     [typeNodeTag]: Object.freeze({ kind: Kind.NonNullType, type: node }),
     [typeLeafTag]: leaf,
   };
-  return seal(wrapper);
+  const result = seal(wrapper);
+  nonNullTypes.set(snapshot, result);
+  return result;
 }
 const nonNull = wrapType.bind(null, true);
 

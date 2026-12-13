@@ -76,6 +76,11 @@ Compile immutable native TypeRef expressions on refs and wrappers. Cached named
 nodes contain only their name; keep builder tags and terminal-ref witnesses off
 native AST records. Preserve the exact terminal ref for completeness and check
 input/output kind at each use. Share no schema, coercion or scalar-hook state.
+Reuse non-null expressions through a module-local weak cache keyed only by exact
+validated immutable type uses. Keep ordinary named ref calls fresh. Store no
+schema, context, loader scope or coercion facts in that cache. Raw caller tuples
+are never cache keys; snapshot them on every call, including frozen outer tuples
+with mutable children. Reject duplicate outer non-null wrappers before insertion.
 Snapshot tuple chains into owned frozen arrays at expression/field/argument
 construction, including children of frozen caller tuples. Never freeze caller
 arrays. Public nonNull returns `NonNullRef<SnapshotUse<T>>` using a private
