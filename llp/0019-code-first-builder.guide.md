@@ -123,7 +123,8 @@ Descriptions and field deprecation reasons become native schema metadata.
 Require concrete backing models to satisfy every declared interface model, not
 just one member of an interface tuple. Abstract resolveType results must name
 possible concrete objects, never another interface. Preserve those names and
-interface edges through recall. If interface resolveType is omitted, require a
+guaranteed interface edges through recall. An open interface array or conditional
+edge does not prove that an object implements that interface. If interface resolveType is omitted, require a
 valid literal __typename discriminant on its model. Union members must cover
 the declared union model in both directions and resolveType must choose a member.
 
@@ -143,6 +144,8 @@ that role in query/mutation slots and ordinary objects in the subscription slot.
 Subscription definitions cannot satisfy ordinary output or union-member
 dependencies: their event resolvers accept source payloads rather than backing
 object parents. Reject loader-backed refs in subscription construction.
+Keep the loadable capability distinct through public ref annotations; an ordinary
+ObjectRef cannot erase it. Independently supplied fragments cannot change roles.
 Subscription roots do not implement interfaces. Recall definitions through the
 same declaration method, including subscription/subscriptionType; reject role
 changes before invoking the new field factory.
@@ -160,7 +163,8 @@ a narrowed scalar domain cannot borrow built-in input coercion. Reject incompati
 TypeScript cannot create a fresh nominal identity for each ref call: enforce exact
 ref object identity at assembly, including across module formats.
 
-Require the root value to satisfy every root parent model. If an empty object
+Require the root value to satisfy every root parent model, including every branch
+of a conditional root definition. If an empty object
 satisfies them, omission creates a fresh empty root; preserve explicit null or
 undefined roots. A native caller overriding bundle.root uses the low-level unknown
 boundary. Builder types prove schema contracts; construction checks the residual
@@ -225,7 +229,11 @@ core deep-readonly Arguments mapping once.
 The `default` option accepts external GraphQL constants for built-in scalars,
 enum names and lists of these. Validate its entire inferred union against the
 normalized type, without letting the default widen that type. Reject unknown,
-partially compatible unions, nested undefined and null for non-null uses.
+partially compatible unions, nested undefined and null for non-null uses. Require
+compatibility with every possible type alternative, including nested list uses.
+Reject sparse default arrays while converting constants; TypeScript cannot prove
+their item presence. Reject sparse structural literal lists during their existing
+graph compatibility check.
 Definite default:undefined/defaultLiteral:undefined means omission, not a present
 undefined default.
 
@@ -238,7 +246,8 @@ do not invoke scalar hooks merely to establish schema provenance. Borrow the
 readonly AST without copying or freezing it, and assume callers do not mutate it.
 
 Require exact input-model/field agreement, including keys, optionality and default
-presence. OneOf fields must all be nullable/defaultless, and its input model must
+presence. Require finite declared field keys; an open string index cannot prove
+agreement with the named input model. OneOf fields must all be nullable/defaultless, and its input model must
 be an exclusive union with exactly one required non-null member and other members
 explicitly optional never in every variant; assignability alone does not prove
 exclusivity. Native coercion remains authoritative for external values.

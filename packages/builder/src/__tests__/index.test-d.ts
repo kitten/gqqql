@@ -1217,3 +1217,127 @@ test('definition proofs cannot be erased by ordinary generic annotations', () =>
   // @ts-expect-error
   bundle.root = { service: 'changed' };
 });
+
+test('loadable refs cannot be erased into ordinary object refs', () => {
+  const rows = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id })) });
+  const Loaded = t.objectRef('DistinctLoaded', rows);
+  // @ts-expect-error
+  const changedKey: import('../index').LoadableObjectRef<'DistinctLoaded', { id: string }, string | number, Context, { id: string }> = Loaded;
+  void changedKey;
+  // @ts-expect-error
+  const erased: ObjectRef<'DistinctLoaded', {}> = Loaded;
+  void erased;
+  // @ts-expect-error
+  t.object(Loaded, { fields: f => ({ id: f.id() }) });
+  const loaded = t.loadableObject(Loaded, { fields: f => ({ id: f.id() }) });
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: Loaded, resolve: () => '1' }) }) });
+  t.schema({ query, types: [loaded] });
+  const broad: import('../index').NamedRef<'object', 'DistinctLoaded', {}, never, {}, never> = Loaded;
+  // @ts-expect-error
+  t.object(broad, { fields: f => ({ id: f.id({ resolve: () => '1' }) }) });
+});
+
+test('conditional roots require the model of every selected definition', () => {
+  const service = t.object(t.objectRef<{ service: string }>()('ConditionalServiceQuery'), { fields: f => ({ value: f.string({ resolve: parent => parent.service }) }) });
+  const empty = t.object(t.objectRef<{}>()('ConditionalEmptyQuery'), { fields: f => ({ value: f.string({ resolve: () => 'ok' }) }) });
+  const query = Math.random() > 0.5 ? service : empty;
+  // @ts-expect-error
+  t.schema({ query, types: [] });
+  // @ts-expect-error
+  t.schema({ query, types: [], root: {} });
+  t.schema({ query, types: [], root: { service: 'ok' } });
+  // @ts-expect-error
+  t.schema({ query: empty, mutation: query, types: [] });
+  const mutation = t.object(t.objectRef<{ service: string }>()('ConditionalMutation'), { fields: f => ({ value: f.string({ resolve: parent => parent.service }) }) });
+  const emptyMutation = t.object(t.objectRef<{}>()('ConditionalEmptyMutation'), { fields: f => ({ value: f.string({ resolve: () => 'ok' }) }) });
+  // @ts-expect-error
+  t.schema({ query: empty, mutation: Math.random() > 0.5 ? mutation : emptyMutation, types: [] });
+  t.schema({ query: empty, mutation: Math.random() > 0.5 ? mutation : emptyMutation, types: [], root: { service: 'ok' } });
+  const sub = t.subscription(t.objectRef<{ service: string }>()('ConditionalSubscription'), { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* (parent) { yield parent.service; }, resolve: event => event }) }) });
+  const emptySub = t.subscription(t.objectRef<{}>()('ConditionalEmptySubscription'), { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'ok'; }, resolve: event => event }) }) });
+  const subscription = Math.random() > 0.5 ? sub : emptySub;
+  // @ts-expect-error
+  t.schema({ query: empty, subscription, types: [] });
+  t.schema({ query: empty, subscription, types: [], root: { service: 'ok' } });
+});
+
+test('input field declarations require finite proven keys', () => {
+  const Filter = t.inputRef<{ id?: string | null }>()('FiniteFilter');
+  t.input(Filter, { fields: f => ({ id: f.id() }) });
+  const key: string = 'count';
+  // @ts-expect-error
+  t.input(Filter, { fields: f => ({ [key]: f.int() }) });
+  // @ts-expect-error
+  t.input(Filter, { fields: f => Math.random() > 0.5 ? { id: f.id() } : { [key]: f.int() } });
+  // @ts-expect-error
+  t.input(t.inputRef<{ value?: never }>()('FakeFields'), { fields: () => ({ value: 1 }) });
+  // @ts-expect-error
+  t.input(Filter, { fields: () => 1 });
+  type Choice = { id: string; name?: never } | { id?: never; name: string };
+  const Choice = t.inputRef<Choice>()('FiniteChoice');
+  t.input(Choice, { oneOf: true, fields: f => ({ id: f.id(), name: f.string() }) });
+  // @ts-expect-error
+  t.input(Choice, { oneOf: true, fields: f => ({ [key]: f.string() }) });
+  // @ts-expect-error
+  t.input(Choice, { oneOf: true, fields: () => ({ id: 'not a declaration', name: 'not a declaration' }) });
+});
+
+test('interface edges must be guaranteed by finite tuple declarations', () => {
+  const Node = t.interfaceRef<{ id: string }>()('GuaranteedNode');
+  const User = t.objectRef<{ id: string }>()('GuaranteedUser');
+  const open: (typeof Node)[] = [];
+  // @ts-expect-error
+  t.object(User, { interfaces: open, fields: f => ({ id: f.id() }) });
+  // @ts-expect-error
+  t.interface(Node, { interfaces: open, fields: f => ({ id: f.id() }), resolveType: () => 'GuaranteedUser' });
+  const rows = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id })) });
+  const Loaded = t.objectRef('GuaranteedLoaded', rows);
+  // @ts-expect-error
+  t.loadableObject(Loaded, { interfaces: open, fields: f => ({ id: f.id() }) });
+  const present: readonly [typeof Node] = [Node];
+  const absent: readonly [] = [];
+  const node = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: () => 'GuaranteedUser' });
+  const conditional = t.object(User, { interfaces: Math.random() > 0.5 ? present : absent, fields: f => ({ id: f.id() }) });
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1' }) }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, conditional] });
+  const guaranteed = t.object(User, { interfaces: Math.random() > 0.5 ? present : present, fields: f => ({ id: f.id() }) });
+  t.schema({ query, types: [node, guaranteed] });
+});
+
+test('defaults satisfy every alternative rather than one compatible branch', () => {
+  const Color = t.enumRef<'RED' | 'COMMON'>()('DefaultColor');
+  const Size = t.enumRef<'SMALL' | 'COMMON'>()('DefaultSize');
+  const alternative = Math.random() > 0.5 ? Color : Size;
+  t.arg({ type: Color, default: 'RED' });
+  t.arg({ type: alternative, default: 'COMMON' });
+  t.arg({ type: alternative, default: null });
+  // @ts-expect-error
+  t.arg({ type: alternative, default: 'RED' });
+  // @ts-expect-error
+  t.arg({ type: [alternative], default: ['SMALL'] });
+  t.arg({ type: [alternative], default: ['COMMON', null] });
+  const item = Math.random() > 0.5 ? t.nonNull(t.int) : t.int;
+  // @ts-expect-error
+  t.arg({ type: [item], default: [null] });
+  t.arg({ type: [item], default: [1, 2] });
+  t.arg({ type: [item], default: null });
+  // @ts-expect-error
+  t.arg({ type: item, default: null });
+  // @ts-expect-error
+  t.arg({ type: item, defaultLiteral: { kind: Kind.Null } });
+});
+
+test('independent fragments cannot assign one ref conflicting execution roles', () => {
+  const Shared = t.objectRef<{}>()('ConflictingRole');
+  const query = t.object(Shared, { fields: f => ({ value: f.string({ resolve: () => 'ok' }) }) });
+  const subscription = t.subscription(Shared, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'event'; }, resolve: event => event }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [subscription] });
+  const objectAlias: ObjectRef<'ConflictingRole' | 'OtherObject', {}> = Shared;
+  const subAlias: ObjectRef<'ConflictingRole' | 'OtherSubscription', {}> = Shared;
+  const aliasedQuery = t.object(objectAlias, { fields: f => ({ value: f.string({ resolve: () => 'ok' }) }) });
+  const aliasedSubscription = t.subscription(subAlias, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'event'; }, resolve: event => event }) }) });
+  // @ts-expect-error
+  t.schema({ query: aliasedQuery, types: [aliasedSubscription] });
+});
