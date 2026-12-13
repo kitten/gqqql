@@ -44,6 +44,7 @@ entry points in [the runner](../packages/runtime/src/runner.ts) and
 [WebSocket adapter](../packages/runtime/src/websocket.ts).
 
 `validateSchema: false` skips only the startup full schema validator (LLP 0016).
+Typed builder provenance also skips that pass; structural native schemas do not.
 It does not disable request-document validation, trusted-source parsing,
 validation and planning, policy resolution or any security check. CI must
 validate schemas deployed with this option; skipping startup validation gives
@@ -530,7 +531,8 @@ native AST provenance.
 
 ## Model coverage
 
-- [Admission proof](../packages/runtime/tla/admission-proof.ts) isolates
+- [Admission proof](../packages/runtime/tla/admission-proof.ts) also separates typed
+  builder provenance from structural native origin for schema validation, and isolates
   ownership and the exact-source, profile, policy, schema and selected
   operation requirements. It checks that a skipped counter has an owned,
   conservative bound within the ceiling, without fragment expansion.

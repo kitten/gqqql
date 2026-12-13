@@ -18,6 +18,23 @@ let boundSkipped = false;
 let boundOwned = false;
 let boundUsesSpreads = false;
 let expanded = 0;
+let schemaAttempt = false;
+let nativeDefinitions = false;
+let typeChecked = false;
+let sameSchemaProof = false;
+let schemaValidationEnabled = false;
+let schemaValidationRun = false;
+
+export const admitSchema = (native: boolean, typed: boolean, same: boolean, enabled: boolean) => {
+  if (attempted) return;
+  attempted = true;
+  schemaAttempt = true;
+  nativeDefinitions = native;
+  typeChecked = typed;
+  sameSchemaProof = same;
+  schemaValidationEnabled = enabled;
+  schemaValidationRun = enabled && !(nativeDefinitions && typeChecked && sameSchemaProof);
+};
 
 export const useBound = (authored: 1 | 2 | 3, padding: 0 | 1, spreads: boolean, runnerOwned: boolean) => {
   if (attempted) return;
@@ -55,3 +72,5 @@ export const exactValidationStamp = () => !stampHit || parserHit && schema && !c
 export const exactRecipe = () => !recipeHit || stampHit && operation;
 
 export const safeBoundSkip = () => !boundSkipped || boundOwned && !boundUsesSpreads && expanded <= 2;
+export const exactSchemaValidation = () => !schemaAttempt ||
+  schemaValidationRun === (schemaValidationEnabled && !(nativeDefinitions && typeChecked && sameSchemaProof));
