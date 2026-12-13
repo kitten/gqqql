@@ -47,9 +47,7 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
   readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
   readonly validationRules?: readonly ValidationRule[];
   readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context>) => GraphQLResult;
-  /** @ref LLP 0016#startup-schema-validation
-   * Validate the schema at startup (default true). Set false only for schemas validated in CI.
-   * Request validation, trusted registration and security checks still apply. */
+  /** @ref LLP 0016#startup-schema-validation */
   readonly validateSchema?: boolean;
   readonly security?: RunnerSecurityPolicy;
 }
