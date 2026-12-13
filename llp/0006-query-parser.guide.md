@@ -13,8 +13,10 @@ documents (`parse`), values (`parseValue`, `parseConstValue`), types
 (`parseType`) and coordinates (`parseSchemaCoordinate`) under Spec §2 and
 Appendix C.
 SDL uses the schema parser (LLP 0007). The fragment-argument entry shares the
-ordinary grammar and retries with the proposal walker when the ordinary
-parser reports a syntax error at an opening parenthesis (LLP 0017).
+ordinary readers and retries them with fragment definitions and spreads
+accepting arguments when the ordinary parser reports a syntax error at an
+opening parenthesis (LLP 0017). Reset the retry mode on every exit; proposal
+retries carry no standard-grammar admission bounds.
 Standalone parser entry points are unbounded. The runner uses the same
 grammar with source-length, token and syntax-nesting ceilings. A limit
 error is terminal and cannot trigger the proposal retry (LLP 0018).

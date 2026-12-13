@@ -218,3 +218,12 @@ it.each([' Query', 'Query.field ', 'Query.#x\nfield', 'Query .field', 'Query.fie
   'does not skip ignored tokens in coordinate %j',
   source => expect(() => parseSchemaCoordinate(source)).toThrow(),
 );
+
+
+it('proposal grammar mode is reset after both successful and failed retries', () => {
+  const source = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
+  expect(parseWithFragmentArguments(source).definitions).toHaveLength(2);
+  expect(() => parse(source)).toThrow();
+  expect(() => parseWithFragmentArguments('{ ...F(n: ) }')).toThrow();
+  expect(() => parse(source)).toThrow();
+});

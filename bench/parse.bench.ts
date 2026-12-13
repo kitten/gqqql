@@ -1,5 +1,5 @@
 import { parse } from '@gqqql/query-parser';
-import { literalLocations } from '@gqqql/query-parser/internal';
+import { literalLocations, parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { bench, describe, expect } from 'vitest';
 import { benchmarkCases } from './workloads.js';
 import { matrixOptions } from './execution-preflight.js';
@@ -22,5 +22,19 @@ describe('source-backed literal locations', () => {
     expect(values.map(literalLocations(source, document))).toEqual(lines.map((line, index) =>
       ({ line: index + 2, column: line.indexOf('"') + 1 })));
     bench(count + ' literals', () => { values.map(literalLocations(source, document)); }, matrixOptions);
+  }
+});
+
+
+describe('fragment argument grammar selection', () => {
+  const ordinary = 'query Q($n:Int){...F} fragment F on Query {value(n:$n)}';
+  const proposed = 'query Q($n:Int){...F(n:$n)} fragment F($n:Int) on Query {value(n:$n)}';
+  for (const [label, read, source] of [
+    ['ordinary fragments', parse, ordinary],
+    ['proposal enabled, ordinary fragments', parseWithFragmentArguments, ordinary],
+    ['proposal retry', parseWithFragmentArguments, proposed],
+  ] as const) {
+    expect(read(source).definitions).toHaveLength(2);
+    bench(label, () => { read(source); }, matrixOptions);
   }
 });

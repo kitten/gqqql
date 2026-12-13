@@ -7,7 +7,6 @@ import {
   type Selection, type SelectionSet, type StringValue, type TypeRef, type TypeSystemDefinition, type Value, type VariableDefinition,
 } from '@gqqql/ast';
 import { isSyntaxError, type SourceLocation } from '@gqqql/errors';
-import { fragmentGrammar } from './fragment-grammar';
 import {
   admissionBounds, atEnd, consumeDelimiter, consumePunctuator, eat, eatDelimiter, eatKeyword, expect, expectDelimiter, expectRaw, fail, finish, isNameStart, name, noteDirectiveGroup, numericValue, omitAdmissionBounds, peek, position,
   rawName, skipIgnored, spread, start, stringValue, take,
@@ -40,6 +39,7 @@ function readDescription(): StringValue | null {
 }
 
 let readValue = readValueUntracked;
+let proposalArguments = false;
 
 function readValueUntracked(constant: true): ConstValue;
 function readValueUntracked(constant: boolean): Value;
@@ -158,7 +158,7 @@ function readFragment(description: StringValue | null): Fragment {
   const startName = position();
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
-  const variables = EMPTY;
+  const variables = proposalArguments ? readVariables() : EMPTY;
   if (!eatKeyword('on')) {
     const condition = position();
     name();
@@ -218,7 +218,7 @@ function readSpread(): Selection {
     return {
       kind: Kind.FragmentSpread,
       name: name(),
-      arguments: EMPTY,
+      arguments: proposalArguments ? readArguments(false) : EMPTY,
       directives: readDirectives(false),
     };
   }
@@ -341,7 +341,7 @@ export function parse(source: string): Document {
 
 /** @internal */
 export function parseWithFragmentArguments(source: string): Document {
-  return parseProposed(source, readDocument, proposalGrammar.readDocument);
+  return parseProposed(source, readDocument);
 }
 
 
@@ -356,7 +356,7 @@ export function parseBounded(source: string, limits: ParserLimits, fragmentArgum
   const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
   const read = bounds ? readDocumentWithBounds : readDocument;
   return fragmentArguments
-    ? parseProposed(source, read, proposalGrammar.readDocument, limits, bounds)
+    ? parseProposed(source, read, limits, bounds)
     : parseOne(source, read, true, limits, bounds);
 }
 
@@ -441,14 +441,17 @@ function replayOffsets(source: string, document: object, fragmentArguments: bool
   return pair(document, replay) ? offsets : new WeakMap();
 }
 
-const proposalGrammar = fragmentGrammar({ readArguments, readDescription, readDirectives, readVariables });
-
-function parseProposed<T>(source: string, read: () => T, readExperimental: () => T, limits?: ParserLimits, trackBounds = false): T {
+function parseProposed(source: string, read: () => Document, limits?: ParserLimits, trackBounds = false): Document {
   try {
     return parseOne(source, read, true, limits, trackBounds);
   } catch (cause) {
     if (!isSyntaxError(cause) || source.charCodeAt(cause.offset) !== Punctuator.LeftParen) throw cause;
-    return parseOne(source, readExperimental, true, limits);
+    proposalArguments = true;
+    try {
+      return parseOne(source, readDocument, true, limits);
+    } finally {
+      proposalArguments = false;
+    }
   }
 }
 

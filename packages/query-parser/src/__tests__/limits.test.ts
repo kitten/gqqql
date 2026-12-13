@@ -1,22 +1,16 @@
-import { parseBounded, parseWithFragmentArguments } from '../internal';
+import { parseBounded, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
 // @ref LLP 0018#parser
 import { expect, test, vi } from 'vitest';
 import { ParserLimitError } from '..';
 
-const retry = vi.hoisted(() => vi.fn());
+const starts = vi.hoisted(() => vi.fn());
 
-vi.mock('../fragment-grammar', async importOriginal => {
-  const original = await importOriginal<typeof import('../fragment-grammar')>();
-  return {
-    ...original,
-    fragmentGrammar(options: Parameters<typeof original.fragmentGrammar>[0]) {
-      const grammar = original.fragmentGrammar(options);
-      return { ...grammar, readDocument() {
-        retry();
-        return grammar.readDocument();
-      } };
-    },
-  };
+vi.mock('../lexer', async importOriginal => {
+  const lexer = await importOriginal<typeof import('../lexer')>();
+  return { ...lexer, start(...args: Parameters<typeof lexer.start>) {
+    starts();
+    return lexer.start(...args);
+  } };
 });
 
 test('a token-limit failure at a grammar retry point is terminal', () => {
@@ -24,9 +18,9 @@ test('a token-limit failure at a grammar retry point is terminal', () => {
   expect(() => parseBounded(query, {
     maxSourceCodeUnits: 100, maxTokens: 3, maxSyntaxNesting: 128,
   }, true)).toThrow(ParserLimitError);
-  expect(retry).not.toHaveBeenCalled();
+  expect(starts).toHaveBeenCalledTimes(1);
   expect(parseWithFragmentArguments(query).definitions).toHaveLength(2);
-  expect(retry).toHaveBeenCalledOnce();
+  expect(starts).toHaveBeenCalledTimes(3);
 });
 
 test.each([
@@ -50,10 +44,29 @@ test('ignores delimiters in literals and comments and excludes EOF from the toke
 });
 
 test('a nesting limit takes precedence over a fragment-arguments grammar retry', () => {
-  retry.mockClear();
+  starts.mockClear();
   const query = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
   expect(() => parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 64, maxSyntaxNesting: 1 }, true)).toThrow(
     expect.objectContaining({ message: 'GraphQL source exceeds maxSyntaxNesting.', locations: [{ line: 1, column: 7 }] }),
   );
-  expect(retry).not.toHaveBeenCalled();
+  expect(starts).toHaveBeenCalledTimes(1);
+});
+
+
+test.each([
+  { maxSourceCodeUnits: 200, maxTokens: 8, maxSyntaxNesting: 128 },
+  { maxSourceCodeUnits: 200, maxTokens: 100, maxSyntaxNesting: 2 },
+])('proposal retries retain parser ceilings and reset their mode', limits => {
+  starts.mockClear();
+  const source = '{ ...F(n: 1) } fragment F($n: [[Int]]) on Query { one }';
+  expect(() => parseBounded(source, limits, true, true)).toThrow(ParserLimitError);
+  expect(starts).toHaveBeenCalledTimes(2);
+  expect(parseWithFragmentArguments(source).definitions).toHaveLength(2);
+  expect(() => parseBounded(source, { maxSourceCodeUnits: 200, maxTokens: 100, maxSyntaxNesting: 128 }, false)).toThrow();
+});
+
+test('proposal retry documents carry no standard grammar admission proof', () => {
+  const source = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
+  const document = parseBounded(source, { maxSourceCodeUnits: 100, maxTokens: 100, maxSyntaxNesting: 128 }, true, true);
+  expect(Object.hasOwn(document, parserAdmissionBounds)).toBe(false);
 });
