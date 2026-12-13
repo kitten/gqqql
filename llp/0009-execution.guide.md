@@ -114,7 +114,10 @@ distinct response keys. Reuse the complete group on breadth fallback.
 Coerce request variables directly for built-in scalars and fall back to the
 input compiler for enums, lists, input objects, custom scalars and unknown
 types. Keep generic argument and leaf coercion programs within that execution
-or delivery.
+or delivery. When binding a variable reference, read its own value once.
+An omitted value takes the slot default or the list item’s null coercion.
+Keep constant children shared in mixed literals and evaluate hook-dependent
+defaults when the binding needs them.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the frozen empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`

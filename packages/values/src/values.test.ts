@@ -74,6 +74,17 @@ describe('coercion plans', () => {
     });
   });
 
+  it('reuses the frozen constant child when a sibling variable takes its location default', () => {
+    const plan = plans('query($y: Int) { sample(points: [{x: 1, next: {x: 2}, y: $y}]) }').arguments;
+    const point = (variables: Record<string, unknown>) =>
+      (value(plan.coerce(variables)).points as readonly { y: unknown; next: object }[])[0];
+    const first = point({ y: 0 });
+    const omitted = point({ y: undefined });
+    expect([first.y, omitted.y, point({ y: null }).y]).toEqual([0, 2, null]);
+    expect(omitted.next).toBe(first.next);
+    expect(Object.isFrozen(first.next)).toBe(true);
+  });
+
   it('preserves list positions for absent variables and checks required elements', () => {
     const plan = plans('query($n: Int) { sample(list: [1, $n]) }');
     expect(value(plan.arguments.coerce(value(plan.variables.coerce()))).list).toEqual([1, null]);
