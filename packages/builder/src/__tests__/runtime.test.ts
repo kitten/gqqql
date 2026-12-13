@@ -302,3 +302,41 @@ it('validates nonNull options in direct field and argument constructors', () => 
     expect(() => unsafe.arg({ type: t.int, nonNull })).toThrow('nonNull must be boolean');
   }
 });
+
+
+it('merges recalled own-name fields before routing duplicate resolver coordinates', () => {
+  const unsafe = t as any;
+  const Query = unsafe.objectRef()('Query');
+  const firstResolve = () => 'first', secondResolve = () => 'second';
+  const first = unsafe.object(Query, { fields: (f: any) => ({ constructor: f.string({ resolve: firstResolve }) }) });
+  const second = unsafe.object(Query, { fields: (f: any) => ({ toString: f.string({ resolve: secondResolve }) }) });
+  const bundle = unsafe.schema({ query: first, types: [second] });
+  expect(bundle.plainResolvers['Query.constructor']).toBe(firstResolve);
+  expect(bundle.plainResolvers['Query.toString']).toBe(secondResolve);
+  expect(execute({ ...bundle, document: parse('{constructor toString}') })).toEqual({ data: { constructor: 'first', toString: 'second' } });
+  const duplicate = unsafe.object(Query, { fields: (f: any) => ({ constructor: f.string({ resolve: secondResolve }) }) });
+  expect(() => unsafe.schema({ query: first, types: [duplicate] })).toThrow('Duplicate field Query.constructor');
+});
+
+it.each(['input', 'interface', 'union'])('checks exact missing %s dependencies while lowering', kind => {
+  const unsafe = t as any;
+  const Query = unsafe.objectRef()('Query');
+  const Missing = kind === 'input' ? unsafe.inputRef()('MissingInput')
+    : kind === 'interface' ? unsafe.interfaceRef()('MissingInterface')
+    : unsafe.objectRef()('MissingMember');
+  let query: any, types: any[];
+  if (kind === 'input') {
+    const Filter = unsafe.inputRef()('Filter');
+    types = [unsafe.input(Filter, { fields: (f: any) => ({ child: f.field({ type: Missing }) }) })];
+    query = unsafe.object(Query, { fields: (f: any) => ({ value: f.int({ args: { filter: unsafe.arg({ type: Filter }) } }) }) });
+  } else if (kind === 'interface') {
+    const User = unsafe.objectRef()('User');
+    types = [unsafe.object(User, { interfaces: [Missing], fields: (f: any) => ({ id: f.id() }) })];
+    query = unsafe.object(Query, { fields: (f: any) => ({ value: f.field({ type: User }) }) });
+  } else {
+    const Result = unsafe.unionRef()('Result');
+    types = [unsafe.union(Result, { types: [Missing], resolveType: () => 'MissingMember' })];
+    query = unsafe.object(Query, { fields: (f: any) => ({ value: f.field({ type: Result }) }) });
+  }
+  expect(() => unsafe.schema({ query, types })).toThrow('Types referenced but missing from schema({ types }): ' + Missing.name);
+});

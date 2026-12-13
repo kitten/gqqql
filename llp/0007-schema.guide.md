@@ -57,15 +57,18 @@ schema definitions. It cannot retain a query's variable type nodes
 
 ## Builder-owned configuration
 
-`schema/internal.profileSchemaFromOwnedConfig` accepts normalized, non-extension
-configuration whose native AST records belong exclusively to the caller. Freeze
-those records deeply in place and pass prepared type/directive indexes to the
-same native finalizer used by SDL. Keep root assembly, uniqueness diagnostics,
-profile enforcement, source definitions and schema validation equivalent to the
-ordinary construction paths. Enforce nested profile directives during native
-finalization, including duplicate definitions before discarding them. Do not infer
-ownership from frozen containers or
-augment source AST records with native indexes.
+`schema/internal.profileSchemaFromOwnedTypes` accepts explicit root slots and
+owned non-extension type definitions. Build native roots and their source
+RootOperation nodes together. Reject schema definitions, directive definitions
+and extensions on this narrow entry; general SDL/config construction retains
+those grammar forms and their validation rules.
+
+Freeze owned AST records deeply in place and pass prepared type indexes to the
+same native finalizer used by SDL. Preserve source definitions, uniqueness and
+reserved-name diagnostics, profile enforcement and full schema validation.
+Enforce nested profile directives before discarding duplicate definitions.
+Never infer ownership from frozen containers or put native indexes on source
+AST records.
 
 The code-first builder constructs its nodes directly and copies foreign default
 literals before this transfer (LLP 0019). Public SDL/config construction continues

@@ -195,12 +195,7 @@ function finalizeType(type: TypeDefinition, profile?: FeatureProfile): NamedType
   }
 }
 
-function finalizeDirective(node: DirectiveDefinition, builtin: boolean, profile?: FeatureProfile): Directive {
-  if (profile) {
-    assertProfileDirective(profile, node.name);
-    for (const argument of node.arguments)
-      if (argument.directives.length) assertAppliedProfile(argument.directives, profile);
-  }
+function finalizeDirective(node: DirectiveDefinition, builtin: boolean): Directive {
   return Object.freeze({ ...node, builtin, argumentMap: nameIndex(node.arguments) });
 }
 
@@ -251,14 +246,13 @@ export function profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureP
 }
 
 function normalizeOwnedDocument(source: SchemaDocument): SchemaDocument {
-  let schema: SchemaDefinition | undefined;
-  const types = new Map<string, TypeDefinition>(), directives = new Map<string, DirectiveDefinition>();
-  for (const node of source.definitions) {
-    if (node.kind === Kind.Schema) schema ??= node;
-    else if (node.kind === Kind.DirectiveDefinition) { if (!directives.has(node.name)) directives.set(node.name, node); }
-    else if (!types.has(node.name)) types.set(node.name, node);
+  const types = new Map<string, TypeDefinition>();
+  for (let i = 1; i < source.definitions.length; i++) {
+    const node = source.definitions[i] as TypeDefinition;
+    if (!types.has(node.name)) types.set(node.name, node);
   }
-  return immutableCopy<SchemaDocument>({ kind: Kind.SchemaDocument, definitions: [...(schema ? [schema] : EMPTY), ...types.values(), ...directives.values()] }, 'transfer');
+  return immutableCopy<SchemaDocument>({ kind: Kind.SchemaDocument,
+    definitions: [source.definitions[0], ...types.values()] }, 'transfer');
 }
 
 function ownedError(code: string, message: string, coordinate?: string): SchemaError {
@@ -266,66 +260,46 @@ function ownedError(code: string, message: string, coordinate?: string): SchemaE
 }
 
 // @ref LLP 0007#schema-model
-export function profileSchemaFromOwnedConfig(
-  config: SchemaConfig,
+export function profileSchemaFromOwnedTypes(
+  config: {
+    readonly types: readonly TypeDefinition[];
+    readonly roots: Readonly<Partial<Record<OperationKind, string>>>;
+    readonly description?: string | null;
+    readonly fieldPolicies?: Schema['fieldPolicies'];
+  },
   profile: FeatureProfile,
 ): Schema {
-  const nodes: TypeSystemDefinition[] = [];
-  if (config.roots !== undefined || config.description != null) {
-    const rootOperations: SchemaDefinition['operations'][number][] = [];
-    for (const operation of operations) {
-      const name = config.roots === undefined
-        ? config.types.some(type => type.name === defaultRoots[operation]) ? defaultRoots[operation] : undefined
-        : config.roots[operation];
-      if (name !== undefined) rootOperations.push({ kind: Kind.RootOperation, operation, type: name });
+  if (config.roots === undefined || Object.hasOwn(config, 'directives'))
+    throw new TypeError('Owned schema types require explicit roots and no directive definitions.');
+  const roots: Partial<Record<OperationKind, string>> = {};
+  const rootOperations: SchemaDefinition['operations'][number][] = [];
+  for (const operation of operations) {
+    const name = config.roots[operation];
+    if (name !== undefined) {
+      roots[operation] = name;
+      rootOperations.push({ kind: Kind.RootOperation, operation, type: name });
     }
-    nodes.push({ kind: Kind.Schema, extension: false,
-      description: config.description == null ? null : string(config.description),
-      directives: EMPTY, operations: rootOperations });
   }
-  nodes.push(...config.types);
-  if (config.directives) nodes.push(...config.directives);
-  const input: SchemaDocument = { kind: Kind.SchemaDocument, definitions: nodes };
+  const schemaDefinition: SchemaDefinition = { kind: Kind.Schema, extension: false,
+    description: config.description == null ? null : string(config.description),
+    directives: EMPTY, operations: rootOperations };
+  const input: SchemaDocument = { kind: Kind.SchemaDocument, definitions: [schemaDefinition, ...config.types] };
   const checkedProfile = profile.oneOf && profile.incrementalDelivery ? undefined : profile;
   const source = immutableCopy(input, 'transfer');
   const definitions = new Map<string, NamedType>();
-  const directiveDefinitions = new Map<string, Directive>();
   const errors: SchemaError[] = [];
-  let schemaDefinition: SchemaDefinition | undefined;
-  for (const node of source.definitions) {
-    if (node.extension)
-      throw new TypeError('Owned schema configuration requires definitions without extensions.');
-    if (node.kind === Kind.Schema) {
-      if (schemaDefinition)
-        errors.push(ownedError('schemaDefinitionUnique', 'A schema can have only one definition.'));
-      else schemaDefinition = node;
-    } else if (node.kind === Kind.DirectiveDefinition) {
-      const directive = finalizeDirective(node, node.name === 'oneOf' ? profile.oneOf : node.name === 'defer' || node.name === 'stream' ? profile.incrementalDelivery : builtinDirectiveNames.has(node.name), checkedProfile);
-      if (directiveDefinitions.has(node.name))
-        errors.push(ownedError('directiveNamesUnique', 'Duplicate directive ' + node.name + '.', '@' + node.name));
-      else directiveDefinitions.set(node.name, directive);
-    } else {
-      const type = finalizeType(node, checkedProfile);
-      if (definitions.has(node.name))
-        errors.push(ownedError('typeNamesUnique', 'Duplicate type ' + node.name + '.', node.name));
-      else definitions.set(node.name, type);
-      if (builtinNames.has(node.name))
-        errors.push(ownedError('typeNameNotBuiltin', 'A built-in scalar name is reserved.', node.name));
-    }
+  for (let i = 1; i < source.definitions.length; i++) {
+    const node = source.definitions[i];
+    if (node.extension || node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition)
+      throw new TypeError('Owned schema types require type definitions without extensions.');
+    const type = finalizeType(node, checkedProfile);
     if (checkedProfile && node.directives.length) assertAppliedProfile(node.directives, checkedProfile);
+    if (definitions.has(node.name))
+      errors.push(ownedError('typeNamesUnique', 'Duplicate type ' + node.name + '.', node.name));
+    else definitions.set(node.name, type);
+    if (builtinNames.has(node.name))
+      errors.push(ownedError('typeNameNotBuiltin', 'A built-in scalar name is reserved.', node.name));
   }
-  const roots: Partial<Record<OperationKind, string>> = {};
-  if (schemaDefinition) {
-    const seen = new Set<OperationKind>();
-    for (const { operation, type } of schemaDefinition.operations) {
-      if (seen.has(operation))
-        errors.push(ownedError('rootOperationUnique', 'Duplicate ' + operation + ' root.'));
-      else roots[operation] = type;
-      seen.add(operation);
-    }
-  } else
-    for (const operation of operations)
-      if (definitions.has(defaultRoots[operation])) roots[operation] = defaultRoots[operation];
   const document = errors.length ? normalizeOwnedDocument(source) : source;
   const baseDirectives = profile.oneOf ? builtinDirectives : ordinaryDirectives;
   const implicitDirectives = profile.incrementalDelivery ? [...baseDirectives, ...incrementalDirectiveDefinitions] : baseDirectives;
@@ -334,13 +308,12 @@ export function profileSchemaFromOwnedConfig(
     document,
     profile,
     roots,
-    schemaDefinition?.description?.value ?? null,
+    schemaDefinition.description?.value ?? null,
     errors,
     builtinScalars,
     implicitDirectives,
     config.fieldPolicies,
     definitions,
-    directiveDefinitions,
   );
 }
 
@@ -496,10 +469,9 @@ function finishSchema(
   implicitDirectives: Iterable<DirectiveDefinition>,
   fieldPolicies: Schema['fieldPolicies'],
   preparedTypes?: Map<string, NamedType>,
-  preparedDirectives?: Map<string, Directive>,
 ): Schema {
   const types = preparedTypes ?? new Map<string, NamedType>();
-  const directives = preparedDirectives ?? new Map<string, Directive>();
+  const directives = new Map<string, Directive>();
   if (!preparedTypes) for (const node of document.definitions) {
     if (node.kind === Kind.DirectiveDefinition) directives.set(node.name, finalizeDirective(node, node.name === 'oneOf' ? profile?.oneOf !== false : node.name === 'defer' || node.name === 'stream' ? profile?.incrementalDelivery === true : builtinDirectiveNames.has(node.name)));
     else if (node.kind !== Kind.Schema) types.set(node.name, finalizeType(node));

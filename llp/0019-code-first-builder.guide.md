@@ -280,8 +280,11 @@ Empty truthy registries disable native fast admissions. Freeze emitted records,
 retain callbacks, and erase typed scalar/loader domains once at assembly.
 
 Construct NamedType/ListType/NonNullType nodes directly; never parse type text.
-Use schema/internal.profileSchemaFromOwnedConfig to finalize builder-owned
-non-extension definitions without copying their AST records again. Transfer
+Use schema/internal.profileSchemaFromOwnedTypes with explicit roots to finalize
+builder-owned type definitions without copying their AST records again. Lower
+ordinary fields with indexed own-key traversal and validate terminal refs against
+the complete definition map. Keep recall merging, non-object lowering and resolver
+registries behind their actual use. Transfer
 ownership only for newly constructed native nodes;
 never treat a shallow caller freeze as proof of ownership. Preserve source AST,
 canonical printSchema/saveSDL, extension behavior, full validation and feature
