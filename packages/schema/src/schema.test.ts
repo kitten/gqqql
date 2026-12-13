@@ -1,4 +1,4 @@
-import { Kind } from '@gqqql/ast';
+import { EMPTY, Kind } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
@@ -39,6 +39,44 @@ it('§3.1 resolves forward references and extends types in document order', () =
   expect(other?.kind === Kind.ObjectType && other.fields.map(field => field.name)).toEqual(['back', 'id']);
   expect(printSchema(schema)).not.toContain('id: ID!');
   expect(printSchema(extended)).toContain('id: ID!');
+});
+
+it('copies children of shallow-frozen caller definitions before sharing owned SDL', () => {
+  const input = parseSchema('scalar Other type Query { scaled(n: Int = 2): Int }');
+  const caller = Object.freeze(input.definitions[1]);
+  if (caller.kind !== Kind.ObjectType) throw new Error('Expected Query.');
+  const schema = schemaFromSDL(input);
+  Object.assign(caller.fields[0].arguments[0].defaultValue!, { value: '9' });
+  Object.assign(caller.fields[0], { name: 'changed' });
+  const copied = schema.source.definitions[1];
+  expect(copied).not.toBe(caller);
+  expect(schema.document.definitions[1]).toBe(copied);
+  expect(rootType(schema, 'query')!.fields[0]).toMatchObject({
+    name: 'scaled', arguments: [{ defaultValue: { value: '2' } }],
+  });
+});
+
+it('freezes merged schema definitions, implicit roots and extended built-ins', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(
+    'directive @tag on SCHEMA | SCALAR | DIRECTIVE_DEFINITION ' +
+    'type Query { a: Int } interface I { a: Int } scalar S enum E { A } ' +
+    'input Input { a: Int } union U = Query type Other { x: Int } ' +
+    'extend schema @tag extend type Query { b: Int } extend interface I { b: Int } ' +
+    'extend scalar S @tag extend enum E { B } extend input Input { b: Int } ' +
+    'extend union U = Other extend scalar Int @tag extend directive @skip @tag',
+  ));
+  expect(schema.buildErrors).toEqual([]);
+  function checkFrozen(value: unknown): void {
+    if (value === null || typeof value !== 'object') return;
+    expect(Object.isFrozen(value)).toBe(true);
+    if (Array.isArray(value) && !value.length) expect(value).toBe(EMPTY);
+    for (const child of Object.values(value)) checkFrozen(child);
+  }
+  checkFrozen(schema.document);
+  expect(schema.roots.query).toBe('Query');
+  checkFrozen(schema.types.get('Int')!.directives);
+  checkFrozen(schema.directives.get('skip')!.arguments);
+  checkFrozen(schema.directives.get('skip')!.directives);
 });
 
 it('shares empty argument indexes and keeps the first entry for duplicate names', () => {

@@ -65,11 +65,12 @@ function assertProfileDirectives(node: Node, profile: FeatureProfile): void {
   }
 }
 
-function immutableCopy<T>(value: T): T {
-  if (Array.isArray(value)) return (value.length ? Object.freeze(value.map(immutableCopy)) : EMPTY) as T;
+function immutableCopy<T>(value: T, owned = false): T {
   if (value === null || typeof value !== 'object') return value;
+  if (owned && Object.isFrozen(value)) return value;
+  if (Array.isArray(value)) return (value.length ? Object.freeze(value.map(child => immutableCopy(child, owned))) : EMPTY) as T;
   return Object.freeze(Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [key, immutableCopy(child)]),
+    Object.entries(value).map(([key, child]) => [key, immutableCopy(child, owned)]),
   )) as T;
 }
 
@@ -301,7 +302,7 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
       ...typeDefinitions.values(),
       ...directiveDefinitions.values(),
     ],
-  });
+  }, true);
 
   const types = new Map<string, NamedType>();
   const directives = new Map<string, Directive>();
