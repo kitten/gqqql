@@ -16,6 +16,11 @@ sets the measurement requirements. Keep correctness corpora and negative
 controls in `bench/differential/` under LLP 0004; workspace-built consumer probes remain
 under `bench/compat/` under LLP 0011. Neither is disposable timing scaffolding.
 
+The schema matrix measures construction from prepared SDL and shim
+introspection; the validation matrix covers shared fragment tails with and
+without variables. Prepare schemas and documents outside those clocks.
+The parser/printer matrix includes multiline block values.
+
 The core replaces overlapping tuning matrices, cold-start/stage attribution,
 recording wrappers and bespoke profiler drivers. Use the maintained fixtures
 for a new investigation rather than restoring a general matrix dispatcher.

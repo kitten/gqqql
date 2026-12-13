@@ -1,0 +1,53 @@
+import { buildClientSchema, buildSchema, introspectionFromSchema } from '@gqqql/graphql-js';
+import { rootType, schemaFromSDL } from '@gqqql/schema';
+import { parseSchema } from '@gqqql/schema-parser';
+import { bench, describe, expect } from 'vitest';
+import { matrixOptions } from './execution-preflight.js';
+
+function typeGraph(count: number): string {
+  const definitions = ['"Root" type Query { start: T0 }'];
+  for (let i = 0; i < count - 1; i++) {
+    const next = 'T' + ((i + 1) % (count - 1));
+    definitions.push('type T' + i + ' { next: [' + next + '!]!, name: String, id: ID!, ' +
+      'rank: Int, active: Boolean!, score: Float, labels: [String!], value(scale: Int = 1): Int }');
+  }
+  return definitions.join('\n');
+}
+
+describe('schema construction from prepared SDL', () => {
+  function measure(label: string, sdl: string, typeCount: number, rootFields: number): void {
+    const document = parseSchema(sdl);
+    const schema = schemaFromSDL(document);
+    expect(schema.buildErrors).toEqual([]);
+    expect(schema.document.definitions).toHaveLength(typeCount);
+    expect(rootType(schema, 'query')?.fieldMap.size).toBe(rootFields);
+    bench(label, () => { schemaFromSDL(document); }, matrixOptions);
+  }
+
+  for (const percentage of [0, 20, 100]) {
+    const fields = Array.from({ length: 500 }, (_, i) => {
+      const argumentsText = percentage === 100 || (percentage === 20 && i % 5 === 0) ? '(a: Int)' : '';
+      return 'f' + i + argumentsText + ': Int';
+    });
+    measure('500 fields, ' + percentage + '% with arguments', 'type Query { ' + fields.join(' ') + ' }', 1, 500);
+  }
+  measure('135 linked types', typeGraph(135), 135, 1);
+});
+
+describe('shim introspection from a prepared schema', () => {
+  for (const count of [18, 180]) {
+    const schema = buildSchema(typeGraph(count));
+    for (const descriptions of [true, false]) {
+      const options = descriptions ? undefined : { descriptions: false, inputValueDeprecation: false };
+      const result = introspectionFromSchema(schema, options);
+      const types = result.__schema.types;
+      expect(types.filter(type => /^T\d+$/.test(type.name!))).toHaveLength(count - 1);
+      const query = types.find(type => type.name === 'Query')!;
+      expect(Object.hasOwn(query, 'description')).toBe(descriptions);
+      if (descriptions) expect(query.description).toBe('Root');
+      expect(String(buildClientSchema(result).getQueryType()?.getFields().start.type)).toBe('T0');
+      const label = count + ' linked types, ' + (descriptions ? 'default options' : 'omit descriptions and input deprecation');
+      bench(label, () => { introspectionFromSchema(schema, options); }, matrixOptions);
+    }
+  }
+});
