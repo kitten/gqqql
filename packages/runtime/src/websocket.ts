@@ -24,6 +24,10 @@ export interface GraphQLWebSocket {
 export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
   'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
   readonly connectionInitWaitTimeout?: number;
+  /** @ref LLP 0016#startup-schema-validation
+   * Validate the schema at startup (default true). Set false only for schemas validated in CI.
+   * Request validation, trusted registration and security checks still apply. */
+  readonly validateSchema?: boolean;
   readonly security?: RunnerSecurityPolicy;
   readonly trustedDocuments?: ReadonlyMap<string, string>;
   readonly validationRules?: readonly ValidationRule[];
