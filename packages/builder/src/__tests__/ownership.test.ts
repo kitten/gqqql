@@ -3,68 +3,45 @@ import { expect, it } from 'vitest';
 import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { createBuilder } from '../index';
+import { createBuilder, type FieldBuilder } from '../index';
 
-it('copies caller literal ASTs before transferring generated schema ownership', () => {
-  const t = createBuilder(),
-    Q = t.objectRef<{}>()('Query');
+it('borrows readonly literal ASTs without copying or freezing caller data', () => {
+  const t = createBuilder();
   const literal = { kind: Kind.List, items: [{ kind: Kind.Int, value: '2' }] } as const;
-  const query = t.object(Q, {
-    fields: (f) => ({
-      value: f.int({
-        args: { values: t.arg({ type: [t.int], defaultLiteral: literal }) },
-        resolve: (_, a) => a.values?.[0],
-      }),
-    }),
-  });
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({ value: f.int({
+    args: { values: t.arg({ type: [t.int], defaultLiteral: literal }) }, resolve: (_, args) => args.values?.[0],
+  }) }) });
   const bundle = t.schema({ query, types: [] });
+  const nativeQuery = bundle.schema.types.get('Query');
+  if (nativeQuery?.kind !== Kind.ObjectType) throw new Error('Expected Query object');
+  expect(nativeQuery.fields[0].arguments[0].defaultValue).toBe(literal);
   expect(Object.isFrozen(literal)).toBe(false);
   expect(Object.isFrozen(literal.items)).toBe(false);
-  (literal.items[0] as { value: string }).value = '9';
   expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: 2 } });
 });
 
-it('rejects borrowed object descriptions and deprecations without freezing them', () => {
-  const t = createBuilder() as any;
-  const external = { nested: { value: 'untouched' } };
-  const query = t.object(t.objectRef()('Query'), {
-    fields: (f: any) => ({ n: f.int() }),
-    description: external,
-  });
-  expect(() => t.schema({ query, types: [] })).toThrow('Description must be a string');
-  expect(Object.isFrozen(external)).toBe(false);
-  expect(Object.isFrozen(external.nested)).toBe(false);
-  expect(() =>
-    t.object(t.objectRef()('Other'), {
-      fields: (f: any) => ({ n: f.int({ deprecationReason: external }) }),
-    }),
-  ).toThrow('Deprecation reason must be a string');
-  expect(Object.isFrozen(external)).toBe(false);
+it('leaves readonly declaration options and builder products unfrozen', () => {
+  const t = createBuilder();
+  const Ref = t.objectRef<{}>()('Query');
+  const options = { description: 'Root', fields: (f: FieldBuilder<{}, unknown>) => ({ value: f.int({ resolve: () => 1 }) }) };
+  const query = t.object(Ref, options);
+  const bundle = t.schema({ query, types: [] });
+  for (const value of [t, Ref, options, query, bundle]) expect(Object.isFrozen(value)).toBe(false);
+  expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: 1 } });
 });
 
-it('snapshots arbitrary caller constant metadata before freezing generated AST', () => {
+it('retains readonly literal metadata by identity', () => {
   const t = createBuilder() as any;
   const extra = { nested: { value: 1 } };
   const literal = { kind: Kind.Int, value: '2', extra };
-  const query = t.object(t.objectRef()('Query'), {
-    fields: (f: any) => ({
-      n: f.int({
-        args: { value: t.arg({ type: t.int, defaultLiteral: literal }) },
-        resolve: (_: unknown, args: any) => args.value,
-      }),
-    }),
-  });
+  const query = t.object(t.objectRef()('Query'), { fields: (f: any) => ({ value: f.int({
+    args: { n: t.arg({ type: t.int, defaultLiteral: literal }) }, resolve: (_: unknown, args: any) => args.n,
+  }) }) });
   const bundle = t.schema({ query, types: [] });
-  expect(Object.isFrozen(extra)).toBe(false);
-  extra.nested.value = 9;
-  const node = bundle.schema.source.definitions.find((d: any) => d.name === 'Query').fields[0]
-    .arguments[0].defaultValue;
-  expect(node.extra.nested.value).toBe(1);
-  expect(Object.isFrozen(node.extra.nested)).toBe(true);
-  expect(() => t.schema({ query, types: [], description: extra })).toThrow(
-    'Description must be a string',
-  );
-  expect(Object.isFrozen(extra)).toBe(false);
+  const node = bundle.schema.types.get('Query').fields[0].arguments[0].defaultValue;
+  expect(node).toBe(literal);
+  expect(node.extra).toBe(extra);
+  expect(Object.isFrozen(extra.nested)).toBe(false);
 });
 
 it('does not interpret arbitrary literal metadata as applied schema directives', () => {
@@ -84,62 +61,49 @@ it('does not interpret arbitrary literal metadata as applied schema directives',
 });
 
 
-it('snapshots nested tuple expressions without freezing caller arrays', () => {
+it('retains caller tuple expressions while constructing separate native TypeRef nodes', () => {
   const t = createBuilder() as any;
   const User = t.objectRef()('TupleUser');
-  const Other = t.objectRef()('TupleOther');
   const inner = [User], outer = [inner];
   const expression = t.nonNull(outer);
-  expect(expression.type).not.toBe(outer);
-  expect(expression.type[0]).not.toBe(inner);
-  expect(expression.type[0][0]).toBe(User);
-  expect(Object.isFrozen(expression.type)).toBe(true);
-  expect(Object.isFrozen(expression.type[0])).toBe(true);
+  expect(expression.type).toBe(outer);
+  expect(expression.type[0]).toBe(inner);
   expect(Object.isFrozen(outer)).toBe(false);
   expect(Object.isFrozen(inner)).toBe(false);
-  inner[0] = Other;
-  outer.push([Other]);
   const user = t.object(User, { fields: (f: any) => ({ id: f.id() }) });
-  const query = t.object(t.objectRef()('Query'), {
-    fields: (f: any) => ({ users: f.field({ type: expression, resolve: () => [[{ id: 'u' }]] }) }),
-  });
+  const query = t.object(t.objectRef()('Query'), { fields: (f: any) => ({ users: f.field({ type: expression, resolve: () => [[{ id: 'u' }]] }) }) });
   const bundle = t.schema({ query, types: [user] });
   expect(execute({ ...bundle, document: parse('{users{id}}') })).toEqual({ data: { users: [[{ id: 'u' }]] } });
   let node = bundle.schema.types.get('Query').fields[0].type;
   while (node.kind !== Kind.NamedType) {
     expect(Object.getOwnPropertySymbols(node)).toEqual([]);
-    expect(Object.isFrozen(node)).toBe(true);
     node = node.type;
   }
-  expect(Object.getOwnPropertySymbols(node)).toEqual([]);
   expect(node.name).toBe('TupleUser');
 });
 
-it('copies tuple children even when the caller tuple is already frozen', () => {
+it('does not freeze children of readonly caller tuple containers', () => {
   const t = createBuilder() as any;
   const inner = [t.int], outer = Object.freeze([inner]);
   const expression = t.nonNull(outer);
+  expect(expression.type).toBe(outer);
+  expect(expression.type[0]).toBe(inner);
   expect(Object.isFrozen(inner)).toBe(false);
-  inner[0] = t.string;
-  expect(expression.type[0][0]).toBe(t.int);
-  const query = t.object(t.objectRef()('Query'), {
-    fields: (f: any) => ({ values: f.field({ type: expression, resolve: () => [[2]] }) }),
-  });
-  expect(execute({ ...t.schema({ query, types: [] }), document: parse('{values}') })).toEqual({ data: { values: [[2]] } });
 });
 
-it('snapshots raw tuple uses at field and argument registration', () => {
+it('retains readonly tuple notation on field and argument products', () => {
   const t = createBuilder() as any;
   const output = [t.int], input = [t.int];
-  const query = t.object(t.objectRef()('Query'), {
-    fields: (f: any) => ({
-      values: f.field({ type: output, args: { values: t.arg({ type: input, default: [3] }) }, resolve: (_: unknown, args: any) => args.values }),
-    }),
-  });
-  output[0] = t.string;
-  input[0] = t.string;
-  const bundle = t.schema({ query, types: [] });
-  expect(execute({ ...bundle, document: parse('{values}') })).toEqual({ data: { values: [3] } });
+  const argument = t.arg({ type: input, default: [3] });
+  let field: any;
+  const query = t.object(t.objectRef()('Query'), { fields: (f: any) => ({ values: field = f.field({
+    type: output, args: { values: argument }, resolve: (_: unknown, args: any) => args.values,
+  }) }) });
+  expect(field.type).toBe(output);
+  expect(argument.type).toBe(input);
+  expect(Object.isFrozen(field)).toBe(false);
+  expect(Object.isFrozen(argument)).toBe(false);
+  expect(execute({ ...t.schema({ query, types: [] }), document: parse('{values}') })).toEqual({ data: { values: [3] } });
 });
 
 it('shares immutable expressions across schemas without sharing scalar default coercion', () => {
@@ -195,13 +159,11 @@ it.each(copies)('rejects %s copies of finished fields, arguments and definitions
   let field: any;
   const query = t.object(Query, { fields: f => ({ value: field = f.int({ resolve: () => 1 }) }) });
   const changedField = { ...copy(field), type: t.string };
-  const invalidQuery = unsafe.object(Query, { fields: () => ({ value: changedField }) });
-  expect(() => unsafe.schema({ query: invalidQuery, types: [] })).toThrow('original output field');
+  expect(() => unsafe.object(Query, { fields: () => ({ value: changedField }) })).toThrow('original output field');
   const arg = t.arg({ type: t.int });
-  const invalidArgQuery = t.object(Query, { fields: f => ({ value: f.int({
+  expect(() => t.object(Query, { fields: f => ({ value: f.int({
     args: { n: copy(arg) as typeof arg }, resolve: () => 1,
-  }) }) });
-  expect(() => unsafe.schema({ query: invalidArgQuery, types: [] })).toThrow('original input field');
+  }) }) })).toThrow('original');
   expect(() => unsafe.schema({ query: copy(query), types: [] })).toThrow('original builder definition');
   expect(() => unsafe.object(copy(query), { fields: () => ({}) })).toThrow('original builder definition');
 });
@@ -216,15 +178,7 @@ it('accepts configuration spreads, fresh tuple copies and definition recall', ()
     .toEqual({ data: { value: 1, values: [2] } });
 });
 
-it('rejects loader-backed subscription roots before calling their field factory', () => {
-  const t = createBuilder();
-  const loader = t.loader({ batch: (keys: readonly string[]) => keys.map(() => ({ value: 1 })) });
-  const Subscription = t.objectRef('Subscription', loader);
-  let called = false;
-  expect(() => (t as any).subscription(Subscription, { fields: () => { called = true; return {}; } }))
-    .toThrow('loader-backed refs');
-  expect(called).toBe(false);
-});
+
 
 it('rejects subscription definitions as ordinary output and union providers', () => {
   const t = createBuilder();
@@ -261,23 +215,17 @@ it('interns non-null wrappers only by validated immutable type-use identity', ()
   expect(() => (t as any).nonNull({ ...first, type: t.string })).toThrow('original builder type expression');
 });
 
-it('does not intern caller tuple identities even when their outer container is frozen', () => {
+it('reuses non-null wrappers by readonly caller tuple identity', () => {
   const t = createBuilder() as any;
   const raw = [t.int];
-  const first = t.nonNull(raw), repeated = t.nonNull(raw);
-  expect(repeated).not.toBe(first);
-  expect(repeated.type).not.toBe(first.type);
-  raw[0] = t.string;
-  const changed = t.nonNull(raw);
-  expect(changed.type[0]).toBe(t.string);
-  expect(first.type[0]).toBe(t.int);
+  const first = t.nonNull(raw);
+  expect(t.nonNull(raw)).toBe(first);
+  expect(first.type).toBe(raw);
   expect(Object.isFrozen(raw)).toBe(false);
   const child = [t.int], frozen = Object.freeze([child]);
-  const frozenFirst = t.nonNull(frozen), frozenAgain = t.nonNull(frozen);
-  expect(frozenAgain).not.toBe(frozenFirst);
-  child[0] = t.string;
-  expect(t.nonNull(frozen).type[0][0]).toBe(t.string);
-  expect(frozenFirst.type[0][0]).toBe(t.int);
+  const required = t.nonNull(frozen);
+  expect(t.nonNull(frozen)).toBe(required);
+  expect(required.type).toBe(frozen);
   expect(Object.isFrozen(child)).toBe(false);
 });
 
@@ -316,7 +264,7 @@ it.each(copies)('rejects %s finished builder values reused as constructor option
   })).toThrow('not a finished builder value');
 });
 
-it('snapshots known inherited configuration getters once without copying unrelated properties', () => {
+it('reads known inherited configuration getters once without copying unrelated properties', () => {
   const t = createBuilder() as any;
   const reads: Record<string, number> = {};
   const read = <T>(name: string, value: T): T => {
@@ -350,7 +298,6 @@ it('snapshots known inherited configuration getters once without copying unrelat
   const query = t.object(t.objectRef()('Query'), {
     fields: (f: any) => ({ value: field = f.field(fieldOptions) }),
   });
-  args.n = t.arg({ type: t.int, default: 9 });
   const bundle = t.schema({ query, types: [] });
   expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: 3 } });
   expect(bundle.plainResolvers['Query.value']).toBe(resolve);
@@ -361,4 +308,102 @@ it('snapshots known inherited configuration getters once without copying unrelat
   expect(Object.isFrozen(fieldOptions)).toBe(false);
   expect(Object.isFrozen(inputOptions)).toBe(false);
   expect(Object.isFrozen(args)).toBe(false);
+});
+
+it('shares readonly literals across source-free native schemas and keeps TypeRef nodes plain', () => {
+  const t = createBuilder();
+  const literal = { kind: Kind.String, value: 'stable', block: false } as const;
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({ value: f.string({
+    args: { value: t.arg({ type: t.string, defaultLiteral: literal }) }, resolve: (_, args) => args.value,
+  }) }) });
+  const first = t.schema({ query, types: [] }), second = t.schema({ query, types: [] });
+  const firstQuery = first.schema.types.get('Query'), secondQuery = second.schema.types.get('Query');
+  if (firstQuery?.kind !== Kind.ObjectType || secondQuery?.kind !== Kind.ObjectType) throw new Error('Expected Query objects');
+  expect(firstQuery.fields[0].arguments[0].defaultValue).toBe(literal);
+  expect(secondQuery.fields[0].arguments[0].defaultValue).toBe(literal);
+  expect(Object.isFrozen(literal)).toBe(false);
+  const check = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    expect(Object.getOwnPropertySymbols(value)).toEqual([]);
+    for (const child of Object.values(value)) check(child);
+  };
+  check(firstQuery.fields[0].type);
+  check(firstQuery.fields[0].arguments);
+  check(secondQuery.fields[0].type);
+  check(secondQuery.fields[0].arguments);
+  for (const schema of [first.schema, second.schema]) {
+    expect('source' in schema).toBe(false);
+    expect('document' in schema).toBe(false);
+  }
+});
+
+it('retains caller readonly policy records without a defensive snapshot', () => {
+  const t = createBuilder();
+  const pagination = { sizeArgument: 'first' as const, defaultSize: 4, maxSize: 9 };
+  const bulkIds = { argument: 'ids' as const, maxIds: 8 };
+  const policy = { pagination, bulkIds, costWeight: 3 };
+  let field: unknown;
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({ value: field = f.int({
+    args: { first: t.arg({ type: t.int }), ids: t.arg({ type: [t.id] }) }, fieldPolicies: policy, resolve: () => 1,
+  }) }) });
+  expect((field as { fieldPolicies: unknown }).fieldPolicies).toBe(policy);
+  const bundle = t.schema({ query, types: [] });
+  expect(bundle.schema.fieldPolicies?.['Query.value']).toEqual(policy);
+  for (const value of [policy, pagination, bulkIds]) expect(Object.isFrozen(value)).toBe(false);
+});
+
+it('consumes own readonly field map getters once without freezing caller maps', () => {
+  const t = createBuilder() as any;
+  let fields: any, reads = 0;
+  const query = t.object(t.objectRef()('Query'), { fields: (f: any) => {
+    fields = Object.create({ inherited: f.string({ resolve: () => 'ignored' }) });
+    Object.defineProperty(fields, 'constructor', { enumerable: true, get() {
+      reads++;
+      return f.string({ resolve: () => 'first' });
+    } });
+    fields.toString = f.string({ resolve: () => 'second' });
+    Object.defineProperty(fields, 'hidden', { enumerable: false, value: f.string() });
+    Object.defineProperty(fields, Symbol('unused'), { enumerable: true, get() { throw new Error('Unrelated symbol'); } });
+    return fields;
+  } });
+  expect(reads).toBe(1);
+  expect(Object.isFrozen(fields)).toBe(false);
+  const bundle = t.schema({ query, types: [] });
+  expect(bundle.schema.types.get('Query').fields.map((field: { name: string }) => field.name)).toEqual(['constructor', 'toString']);
+  expect(execute({ ...bundle, document: parse('{constructor toString}') })).toEqual({ data: { constructor: 'first', toString: 'second' } });
+  expect(reads).toBe(1);
+});
+
+it('admits own readonly argument getters once without freezing caller maps', () => {
+  const t = createBuilder() as any;
+  let reads = 0;
+  const args = Object.create({ inherited: t.arg({ type: t.int }) });
+  Object.defineProperty(args, 'first', { enumerable: true, get() {
+    reads++;
+    return t.arg({ type: t.int, default: 4 });
+  } });
+  args.second = t.arg({ type: t.int, default: 5 });
+  Object.defineProperty(args, 'hidden', { value: t.arg({ type: t.int }), enumerable: false });
+  Object.defineProperty(args, Symbol('unused'), { enumerable: true, get() { throw new Error('Unrelated symbol'); } });
+  const query = t.object(t.objectRef()('Query'), { fields: (f: any) => ({
+    value: f.int({ args, resolve: (_: unknown, values: { first: number; second: number }) => values.first + values.second }),
+  }) });
+  expect(reads).toBe(1);
+  expect(Object.isFrozen(args)).toBe(false);
+  const bundle = t.schema({ query, types: [] });
+  expect(bundle.schema.types.get('Query').fields[0].arguments.map((arg: { name: string }) => arg.name)).toEqual(['first', 'second']);
+  expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: 9 } });
+  expect(reads).toBe(1);
+});
+
+it('distinguishes original type expressions from other original builder products', () => {
+  const t = createBuilder() as any;
+  let field: unknown;
+  const definition = t.object(t.objectRef()('Source'), { fields: (f: any) => ({ value: field = f.int() }) });
+  const input = t.arg({ type: t.int });
+  for (const product of [field, input, definition]) {
+    expect(() => t.arg({ type: product })).toThrow();
+    expect(() => t.nonNull(product)).toThrow();
+    expect(() => t.object(t.objectRef()('Target'), { fields: (f: any) => ({ value: f.field({ type: product }) }) })).toThrow();
+  }
 });

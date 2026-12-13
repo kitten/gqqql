@@ -194,9 +194,13 @@ hundreds of separately authored modules or TypeScript inference at scale.
 The SDL arm reuses a static abstract-resolver registry; the builder assembles its
 registry during construction. Keep that application boundary in the comparison.
 
-Require cold and repeated construction gains on both sizes against unbound SDL
-and the matched-profile control, in both process orders. Include schema-only and
-fully validated runner startup. Collect nine fresh-process first constructions
+Gate cold and repeated startup on runnable schemas: builder construction versus
+SDL parse, build and full schema validation, for both sizes and both process
+orders. Retain unvalidated SDL parse/build rows as reported references. Include
+runner startup with schema validation enabled; typed provenance bypasses that
+full pass only for builder schemas. Keep the matched-profile SDL control. Built
+revisions predating typed provenance pay full validation in their runnable
+builder-schema row. Collect nine fresh-process first constructions
 per arm and nine repeated-construction windows of 150 ms by default. Module
 imports are outside every cold clock; initial factory/parse calls and feature
 resolution are inside it. Cold-child correctness checks follow timing so they

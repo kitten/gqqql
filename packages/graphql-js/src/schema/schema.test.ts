@@ -1,6 +1,11 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { Kind as NativeKind, resolveFeatures } from '@gqqql/ast';
+import { parseSchema } from '@gqqql/schema-parser';
+import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
+import { profileSchemaFromNativeTypes, sourceDefinitions } from '@gqqql/schema/internal';
+import * as language from '../language';
 import { parse } from '../language';
-import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema } from './index';
+import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, isEnumType, isInputObjectType, printSchema, wrapSchema } from './index';
 
 test('schema views retain source metadata and directive defaults after extension', () => {
   const base = buildSchema(`
@@ -85,4 +90,85 @@ test('introspection options preserve selected properties and deprecated input vi
     expect(Object.hasOwn(directive, 'deprecationReason')).toBe(!enabled);
     expect(String(buildClientSchema({ __schema: result }).getQueryType()?.getFields().links.type)).toBe('[Link!]!');
   }
+});
+
+function nativeMetadataSchema(source: string) {
+  const original = schemaFromSDL(parseSchema(source));
+  const definitions = sourceDefinitions(original);
+  const types = definitions.flatMap(node => node.kind === NativeKind.Schema || node.kind === NativeKind.DirectiveDefinition ? [] : [original.types.get(node.name)!]);
+  const native = profileSchemaFromNativeTypes({ roots: original.roots, description: original.description, types }, resolveFeatures());
+  const directives = definitions.filter(node => node.kind === NativeKind.DirectiveDefinition);
+  return directives.length ? extendNativeSchema(native, { kind: NativeKind.SchemaDocument, definitions: directives }) : native;
+}
+
+test('reads native cache-control directive literal kinds lazily without structural AST members', () => {
+  const native = nativeMetadataSchema(`
+    directive @cacheControl(maxAge: Int, scope: CacheControlScope, inheritMaxAge: Boolean) on OBJECT | FIELD_DEFINITION
+    enum CacheControlScope { PUBLIC PRIVATE }
+    input Filter { id: ID }
+    type Query @cacheControl(maxAge: 60, scope: PUBLIC, inheritMaxAge: true) {
+      value(filter: Filter): String @cacheControl(maxAge: 5, scope: PRIVATE, inheritMaxAge: false)
+    }
+  `);
+  expect(validateNativeSchema(native)).toEqual([]);
+  expect(Object.hasOwn(native, 'source')).toBe(false);
+  expect(Object.hasOwn(native, 'document')).toBe(false);
+  const conversion = vi.spyOn(language, 'fromNativeNode');
+  try {
+    const schema = wrapSchema(native);
+    const query = schema.getQueryType()!, field = query.getFields().value;
+    const scope = schema.getType('CacheControlScope'), filter = schema.getType('Filter');
+    if (!isEnumType(scope) || !isInputObjectType(filter)) throw new Error('Expected directive input views');
+    scope.getValues();
+    filter.getFields();
+    schema.getTypeMap();
+    schema.getDirectives();
+    schema.getDirective('cacheControl')!.args;
+    expect(conversion).not.toHaveBeenCalled();
+    const typeNode = query.astNode!, fieldNode = field.astNode!;
+    const values = (node: { readonly directives?: readonly language.DirectiveNode[] }) =>
+      node.directives?.[0]?.arguments?.map(arg => [arg.name.value, arg.value.kind, 'value' in arg.value ? arg.value.value : undefined]);
+    expect(values(typeNode)).toEqual([
+      ['maxAge', language.Kind.INT, '60'], ['scope', language.Kind.ENUM, 'PUBLIC'], ['inheritMaxAge', language.Kind.BOOLEAN, true],
+    ]);
+    expect(values(fieldNode)).toEqual([
+      ['maxAge', language.Kind.INT, '5'], ['scope', language.Kind.ENUM, 'PRIVATE'], ['inheritMaxAge', language.Kind.BOOLEAN, false],
+    ]);
+    expect(conversion).toHaveBeenCalledTimes(2);
+    expect(query.astNode).toBe(typeNode);
+    expect(field.astNode).toBe(fieldNode);
+    expect(Object.hasOwn(typeNode, 'fields')).toBe(false);
+    expect(Object.hasOwn(typeNode, 'interfaces')).toBe(false);
+    expect(Object.hasOwn(fieldNode, 'type')).toBe(false);
+    expect(Object.hasOwn(fieldNode, 'arguments')).toBe(false);
+    expect(scope.astNode).toBeUndefined();
+    expect(filter.astNode).toBeUndefined();
+    expect(field.args[0].astNode).toBeUndefined();
+    expect(schema.getDirective('cacheControl')!.astNode).toBeUndefined();
+    expect(schema.astNode).toBeUndefined();
+    expect(conversion).toHaveBeenCalledTimes(2);
+    expect(Object.hasOwn(native, 'source')).toBe(false);
+    expect(Object.hasOwn(native, 'document')).toBe(false);
+    expect(printSchema(schema)).toContain('@cacheControl(maxAge: 60, scope: PUBLIC, inheritMaxAge: true)');
+  } finally {
+    conversion.mockRestore();
+  }
+});
+
+test('keeps authored SDL AST behavior and caller-provided metadata aliases', () => {
+  const schema = buildSchema('type Query { value(n: Int): String }');
+  const original = schema.getQueryType()!.astNode!;
+  expect(original.fields?.[0].arguments?.[0].type.kind).toBe(language.Kind.NAMED_TYPE);
+  expect(schema.astNode).toBeUndefined();
+  const start = new language.Token(language.TokenKind.NAME, 0, 5, 1, 1, 'Query');
+  const end = new language.Token(language.TokenKind.EOF, 20, 20, 1, 21);
+  const location = new language.Location(start, end, new language.Source('type Query { value: String }'));
+  const privateData = Symbol('metadata'), payload = { cacheControl: { maxAge: 60 } };
+  const provided = { ...original, loc: location, [privateData]: payload };
+  const query = new GraphQLObjectType({ name: 'Query', fields: { value: { type: GraphQLString } }, astNode: provided });
+  expect(query.astNode).toBe(provided);
+  expect(query.astNode?.loc).toBe(location);
+  expect(Object.getOwnPropertyDescriptor(query.astNode!, privateData)?.value).toBe(payload);
+  expect(query.toConfig().astNode).toBe(provided);
+  expect(Object.isFrozen(provided)).toBe(false);
 });

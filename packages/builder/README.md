@@ -56,7 +56,16 @@ results with `createBuilder<Context>({ features: { incrementalDelivery: true } }
 For development, import `saveSDL` from `@gqqql/builder/dev` and supply
 `{ path, write }`; the writer receives canonical SDL. Construction performs no
 filesystem writes and loads no SDL parser. The bundle also spreads directly into
-native `execute` options. Runner schema validation remains enabled by default.
+native `execute` options. Builder types and construction establish schema validity;
+runners bypass the full schema validator for these bundles, even with
+`validateSchema: true`. Request-document validation and security still run.
+
+Declarations construct runnable native records directly. Literals, options and
+config are readonly caller contracts: the builder borrows them without copying or
+freezing, and callers must not mutate them. Authentication rejects copied opaque
+products. Printing reads native declarations; native schemas expose no source/document
+references. Extensions recheck affected facts or fall back to full validation.
+Shim directive metadata views are lazy; structural AST rewriting is unsupported.
 
 The governing API and guarantees are in [LLP 0019](../../llp/0019-code-first-builder.guide.md);
 package boundaries follow [LLP 0003](../../llp/0003-package-architecture.explainer.md).

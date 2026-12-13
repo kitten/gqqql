@@ -40,7 +40,7 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   }
   switch (named.name) {
     case 'Int':
-      return value.kind === Kind.Int && +value.value >= -2147483648 && +value.value <= 2147483647;
+      return value.kind === Kind.Int && Number.isInteger(+value.value) && +value.value >= -2147483648 && +value.value <= 2147483647;
     case 'Float':
       return (value.kind === Kind.Int || value.kind === Kind.Float) && Number.isFinite(+value.value);
     case 'String':

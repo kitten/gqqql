@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execute } from '@gqqql/execution';
 import * as shim from '@gqqql/graphql-js';
 import { parse } from '@gqqql/query-parser';
-import { extendSchema, printSchema, schemaFromSDL, validateSchema, type Schema } from '@gqqql/schema';
+import { extendSchema, printSchema, schemaFromSDL, validateSchema, type SourceSchema } from '@gqqql/schema';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import * as stock from 'graphql';
 import { test } from 'vitest';
@@ -166,7 +166,7 @@ function stockSignature(schema: stock.GraphQLSchema, tag: string) {
   return signature(stock.executeSync({ schema, document: stockQuery }), tag);
 }
 
-function appliedTags(schema: Schema, { tag, name, query }: ReturnType<typeof fixture>) {
+function appliedTags(schema: SourceSchema, { tag, name, query }: ReturnType<typeof fixture>) {
   return schema.document.definitions.flatMap(definition => {
     if ('operations' in definition) return labels('schema', definition.directives);
     if ('name' in definition && 'interfaces' in definition) {
@@ -178,7 +178,7 @@ function appliedTags(schema: Schema, { tag, name, query }: ReturnType<typeof fix
     return [];
   }).sort();
 
-  function labels(site: string, directives: Schema['document']['definitions'][number]['directives']) {
+  function labels(site: string, directives: SourceSchema['document']['definitions'][number]['directives']) {
     return directives.filter(directive => directive.name === tag).map(directive => {
       const label = directive.arguments.find(argument => argument.name === 'label')?.value;
       assert.ok(label && 'value' in label && typeof label.value === 'string');

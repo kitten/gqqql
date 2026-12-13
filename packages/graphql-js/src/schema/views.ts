@@ -1,6 +1,7 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { schemaFromConfig, type Directive, type Field, type IntrospectionObject, type Schema } from '@gqqql/schema';
-import { fromNativeNode, type ConstValueNode, type DirectiveDefinitionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
+import { sourceDefinitions } from '@gqqql/schema/internal';
+import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode, type DirectiveDefinitionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
 import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema } from './schema';
 import {
@@ -22,6 +23,29 @@ function nodeView<T>(node: Parameters<typeof fromNativeNode>[0]): T {
   return fromNativeNode(node) as T;
 }
 
+const definitionKinds: Partial<Record<Kind, ViewKind>> = {
+  [Kind.Schema]: ViewKind.SCHEMA_DEFINITION,
+  [Kind.ScalarType]: ViewKind.SCALAR_TYPE_DEFINITION,
+  [Kind.ObjectType]: ViewKind.OBJECT_TYPE_DEFINITION,
+  [Kind.InterfaceType]: ViewKind.INTERFACE_TYPE_DEFINITION,
+  [Kind.UnionType]: ViewKind.UNION_TYPE_DEFINITION,
+  [Kind.EnumType]: ViewKind.ENUM_TYPE_DEFINITION,
+  [Kind.InputObjectType]: ViewKind.INPUT_OBJECT_TYPE_DEFINITION,
+  [Kind.FieldDefinition]: ViewKind.FIELD_DEFINITION,
+  [Kind.InputValueDefinition]: ViewKind.INPUT_VALUE_DEFINITION,
+  [Kind.EnumValueDefinition]: ViewKind.ENUM_VALUE_DEFINITION,
+  [Kind.DirectiveDefinition]: ViewKind.DIRECTIVE_DEFINITION,
+};
+const extensionKinds: Partial<Record<Kind, ViewKind>> = {
+  [Kind.Schema]: ViewKind.SCHEMA_EXTENSION,
+  [Kind.ScalarType]: ViewKind.SCALAR_TYPE_EXTENSION,
+  [Kind.ObjectType]: ViewKind.OBJECT_TYPE_EXTENSION,
+  [Kind.InterfaceType]: ViewKind.INTERFACE_TYPE_EXTENSION,
+  [Kind.UnionType]: ViewKind.UNION_TYPE_EXTENSION,
+  [Kind.EnumType]: ViewKind.ENUM_TYPE_EXTENSION,
+  [Kind.InputObjectType]: ViewKind.INPUT_OBJECT_TYPE_EXTENSION,
+};
+
 let sharedIntrospectionType: ((name: string) => GraphQLNamedType | undefined) | undefined;
 
 export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntrospection = true) {
@@ -29,11 +53,24 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
   const directives = new Map<string, GraphQLDirective>();
   let directiveList: readonly GraphQLDirective[] | undefined;
   let originals: Map<string, TypeSystemDefinition[]> | undefined;
+  const nativeMetadata = !('source' in schema);
+
+  function metadataNode<T>(node: Exclude<Parameters<typeof fromNativeNode>[0], string>): T | undefined {
+    if (!nativeMetadata) return nodeView<T>(node);
+    if (!('directives' in node) || !node.directives.length) return undefined;
+    const kind = ('extension' in node && node.extension ? extensionKinds[node.kind] : undefined) ?? definitionKinds[node.kind];
+    if (kind === undefined) throw new TypeError('Unsupported native schema metadata kind');
+    return {
+      kind,
+      ...('name' in node && typeof node.name === 'string' ? { name: { kind: ViewKind.NAME, value: node.name } } : null),
+      directives: 'directives' in node ? node.directives.map(directive => nodeView<DirectiveNode>(directive)) : [],
+    } as T;
+  }
 
   function source(key: string) {
     if (!originals) {
       originals = new Map();
-      for (const definition of schema.source.definitions) {
+      for (const definition of sourceDefinitions(schema)) {
         const name = definition.kind === Kind.Schema ? ''
           : definition.kind === Kind.DirectiveDefinition ? '@' + definition.name : definition.name;
         const index = originals.get(name);
@@ -49,11 +86,15 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     let extensions: readonly Extension[] | undefined;
     return {
       astNode() {
+        if (astNode !== undefined) return astNode;
         const definition = source(name).find(definition => !definition.extension);
-        return definition === undefined ? undefined : astNode ??= nodeView<Node>(definition);
+        return definition === undefined ? undefined : astNode ??= metadataNode<Node>(definition);
       },
       extensionASTNodes() {
-        return extensions ??= source(name).filter(definition => definition.extension).map(node => nodeView<Extension>(node));
+        return extensions ??= source(name).filter(definition => definition.extension).flatMap(node => {
+          const view = metadataNode<Extension>(node);
+          return view === undefined ? [] : [view];
+        });
       },
     };
   }
@@ -94,7 +135,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
         }
         return value;
       },
-      get astNode() { return old?.astNode ?? (hasSource ? astNode ??= nodeView(node) : undefined); },
+      get astNode() { return old?.astNode ?? (hasSource ? astNode ??= metadataNode(node) : undefined); },
     };
   }
 
@@ -109,7 +150,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
         resolve: oldField?.resolve ?? (hasSource ? undefined : (source: IntrospectionObject, args) =>
           source.read(node.name, args.includeDeprecated === true)),
         subscribe: oldField?.subscribe,
-        get astNode() { return oldField?.astNode ?? (hasSource ? astNode ??= nodeView(node) : undefined); },
+        get astNode() { return oldField?.astNode ?? (hasSource ? astNode ??= metadataNode(node) : undefined); },
       }];
     }));
   }
@@ -145,9 +186,12 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
       case Kind.ScalarType: {
         const standard = specifiedScalars.get(name);
         if (standard) return standard;
-        const oldConfig = isScalarType(old) ? old.toConfig() : undefined;
+        const scalar = isScalarType(old) ? old : undefined;
         view = new GraphQLScalarType(config({
-          ...oldConfig, ...common, specifiedByURL: stringArgument(node, 'specifiedBy', 'url'),
+          ...common, specifiedByURL: stringArgument(node, 'specifiedBy', 'url'),
+          coerceOutputValue: scalar?.coerceOutputValue, coerceInputValue: scalar?.coerceInputValue,
+          coerceInputLiteral: scalar?.coerceInputLiteral, parseLiteral: scalar?.parseLiteral,
+          valueToLiteral: scalar?.valueToLiteral,
         }, name));
         break;
       }
@@ -175,10 +219,11 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
         view = new GraphQLEnumType(config({
           ...common, values: () => Object.fromEntries(node.values.map(value => {
             const entry = isEnumType(old) ? old.getValue(value.name) : undefined;
+            let astNode: import('./types').GraphQLEnumValueConfig['astNode'];
             return [value.name, {
               value: entry?.value, extensions: entry?.extensions,
               description: value.description?.value, deprecationReason: deprecation(value),
-              get astNode() { return entry?.astNode ?? (hasSource ? nodeView(value) : undefined); },
+              get astNode() { return entry?.astNode ?? (hasSource ? astNode ??= metadataNode(value) : undefined); },
             }];
           })),
         }, name));

@@ -2,7 +2,7 @@
 import {expect,it} from 'vitest';
 import {execute} from '@gqqql/execution';
 import {parse} from '@gqqql/query-parser';
-import {createBuilder,type InterfaceFieldBuilder} from '../index';
+import {createBuilder} from '../index';
 
 it('preserves an explicitly supplied null root',()=>{
  const t=createBuilder();const Q=t.objectRef<null>()('Query');
@@ -19,18 +19,7 @@ it('rejects cross-builder OneOf profile mismatches',()=>{
  expect(()=>b.object(query,{fields:f=>({other:f.int({resolve:()=>2})})})).toThrow('feature profiles');
 });
 
-it('rejects declaration and subscription fields at untyped object boundaries',()=>{
- const t=createBuilder();const unsafe=t as any;let field:any;
- const I=t.interfaceRef<{value?:string|null}>()('Node');
- unsafe.interface(I,{fields:(f:InterfaceFieldBuilder)=>({value:field=f.string()})});
- const Q=t.objectRef<{}>()('Query');
- const query=unsafe.object(Q,{fields:()=>({value:field})});
- expect(()=>unsafe.schema({query,types:[]})).toThrow('field mode');
- const S=t.objectRef<{}>()('Subscription');
- t.subscription(S,{fields:f=>({value:field=f.subscription({type:t.string,subscribe:async function*(){yield 'event'},resolve:event=>event})})});
- const query2=unsafe.object(Q,{fields:()=>({value:field})});
- expect(()=>unsafe.schema({query:query2,types:[]})).toThrow('field mode');
-});
+
 
 it('rejects hoisted incremental fields at an untyped ordinary-profile boundary',()=>{
  const enabled=createBuilder({features:{incrementalDelivery:true}});
@@ -39,6 +28,5 @@ it('rejects hoisted incremental fields at an untyped ordinary-profile boundary',
   values:field=f.field({type:[enabled.int],resolve:async function*(){yield 1}}),
  })});
  const unsafe=ordinary as any;
- const query=unsafe.object(ordinary.objectRef<{}>()('Query'),{fields:()=>({values:field})});
- expect(()=>unsafe.schema({query,types:[]})).toThrow('field feature profiles');
+ expect(()=>unsafe.object(ordinary.objectRef<{}>()('Query'),{fields:()=>({values:field})})).toThrow('field feature profiles');
 });

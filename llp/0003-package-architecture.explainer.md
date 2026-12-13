@@ -66,10 +66,13 @@ including renamed imports. Namespace/dynamic schema/internal access is disallowe
 so it cannot conceal that helper. Runtime and shim do not depend on
 builder. The graph check enforces this source boundary separately from layering.
 
-Schema owns both public defensive-copy construction and the internal ownership-
-transfer entry for builder-created config. Both use the same native finalizer;
-transferred AST nodes become immutable, and builder copies foreign literal ASTs
-before transfer. A shallow caller freeze is not ownership proof.
+Schema owns public untyped construction and plain native record constructors.
+Builder uses runnable records directly, readonly caller data and one boundary
+identity check. It adds no copying, snapshotting or freezing protocol. Both paths
+share graph finalization. Type-checked builder schemas bypass full schema
+validation; untyped inputs retain it. Print native metadata directly. Native builder schemas omit source/document
+references and retain only facts needed for checks and extensions. Shim metadata
+views are lazy applied-directive headers, with no structural rewriting support.
 
 Schema's internal phase entry omits the SDL-dependent introspection builder;
 the runtime runner and its execution dependencies use it to avoid loading SDL

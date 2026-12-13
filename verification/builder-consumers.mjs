@@ -17,9 +17,9 @@ try {
   for (const mode of ['mts', 'cts']) {
     const other = mode === 'mts' ? 'require' : 'import';
     writeFileSync(join(directory, 'consumer.' + mode), `
-import { createBuilder, type BuilderBundle } from '@gqqql/builder';
+import { createBuilder, type BuilderBundle, type Definition } from '@gqqql/builder';
 import { saveSDL } from '@gqqql/builder/dev';
-import type { ObjectRef as OtherObjectRef, BuilderBundle as OtherBundle, Builder as OtherBuilder } from '@gqqql/builder' with { 'resolution-mode': '${other}' };
+import type { ObjectRef as OtherObjectRef, BuilderBundle as OtherBundle, Builder as OtherBuilder, Definition as OtherDefinition } from '@gqqql/builder' with { 'resolution-mode': '${other}' };
 import { createRunner } from '@gqqql/runtime/runner';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
@@ -28,6 +28,9 @@ const t = createBuilder<Context>();
 const otherBuilder: OtherBuilder<Context> = t; void otherBuilder;
 const Query = t.objectRef<{ hello: string }>()('Query');
 const query = t.queryType(Query, { fields: f => ({ hello: f.string({ nonNull: true }) }) });
+type OppositeDefinition<D> = D extends Definition<infer R, infer U, infer F, infer M> ? OtherDefinition<R, U, F, M> : never;
+const oppositeDefinition: OppositeDefinition<typeof query> = query;
+const roundTripDefinition: typeof query = oppositeDefinition; void roundTripDefinition;
 const oppositeRef: OtherObjectRef<'Query', { hello: string }> = Query; void oppositeRef;
 const bundle: BuilderBundle<Context> = t.schema({ query, types: [], root: { hello: 'ok' } });
 const oppositeBundle: OtherBundle<Context> = bundle; saveSDL(oppositeBundle,{path:'x',write:()=>{}});
@@ -117,11 +120,9 @@ for(const [a,b] of [[esm,cjs],[cjs,esm]]) {
  let finished;
  second.objectType(second.objectRef()('FieldProbe'),{fields:f=>({value:finished=f.int({resolve:()=>1})})});
  const copiedField={...finished,type:first.string};
- const badField=first.queryType(ref,{fields:()=>({value:copiedField})});
- assert.throws(()=>second.schema({query:badField,types:[]}),/original output field/);
+ assert.throws(()=>first.queryType(ref,{fields:()=>({value:copiedField})}),/original output field/);
  const copiedArg={...first.arg({type:first.int}),type:second.string};
- const badArg=second.queryType(ref,{fields:f=>({value:f.int({args:{n:copiedArg}})})});
- assert.throws(()=>first.schema({query:badArg,types:[]}),/original input field/);
+ assert.throws(()=>second.queryType(ref,{fields:f=>({value:f.int({args:{n:copiedArg}})})}),/original input field/);
 
 }
 const t=createBuilder(), Query=t.objectRef()('Query');

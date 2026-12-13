@@ -1,9 +1,10 @@
 import { Kind, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
 import {
-  extendSchema as extendNativeSchema, introspectSchema, printSchema as printNativeSchema,
+  extendSchema as extendNativeSchema, introspectSchema,
   schemaFromIntrospection, schemaFromSDL, validateSchema as validateNativeSchema,
   type IntrospectionObject, type IntrospectionResult, type IntrospectionValue,
 } from '@gqqql/schema';
+import { printSchemaFiltered } from '@gqqql/schema/internal';
 import { Source, toNativeDocument, type DocumentNode } from '../language/index';
 import { rethrowSyntaxError } from '../language/syntax';
 import { fromErrorRecord, GraphQLError } from '../error';
@@ -99,11 +100,7 @@ export function printSchema(schema: GraphQLSchema): string {
   const native = toNativeSchema(schema);
   const isPrintable = (node: TypeSystemDefinition): boolean => node.kind !== Kind.DirectiveDefinition ||
     !specifiedDirectives.some(directive => directive.name === node.name);
-  return printNativeSchema({
-    ...native,
-    document: { ...native.document, definitions: native.document.definitions.filter(isPrintable) },
-    source: { ...native.source, definitions: native.source.definitions.filter(isPrintable) },
-  });
+  return printSchemaFiltered(native, isPrintable);
 }
 
 export type IntrospectionQuery = IntrospectionResult;

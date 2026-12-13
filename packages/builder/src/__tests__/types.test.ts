@@ -9,6 +9,33 @@ import { createBuilder } from '../index';
 
 async function collect<T>(source: AsyncIterable<T>): Promise<T[]> { const values: T[] = []; for await (const value of source) values.push(value); return values; }
 
+it('rejects duplicate union member names from widened declarations', () => {
+  const t = createBuilder();
+  const User = t.objectRef<{ id: string }>()('User');
+  const Other = t.objectRef<{ id: string }>()('User');
+  const Search = t.unionRef<{ id: string }>()('Search');
+  const same: readonly typeof User[] = [User, User], distinct: readonly typeof User[] = [User, Other];
+  for (const members of [same, distinct])
+    expect(() => t.union(Search, { types: members, resolveType: () => 'User' })).toThrow('Duplicate union member User');
+});
+
+it('keeps the first abstract resolver when recalling interface definitions', () => {
+  const t = createBuilder();
+  type Model = { id: string; name: string };
+  const Node = t.interfaceRef<Model>()('Node');
+  const User = t.objectRef<Model>()('User');
+  const first = () => 'User' as const, second = () => 'User' as const;
+  const node = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: first });
+  const recalled = t.interface(node, { fields: f => ({ name: f.string() }), resolveType: second });
+  const user = t.object(User, { interfaces: [Node], fields: f => ({ id: f.id(), name: f.string() }) });
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({
+    node: f.field({ type: Node, resolve: () => ({ id: '1', name: 'Ada' }) }),
+  }) });
+  const bundle = t.schema({ query, types: [recalled, user] });
+  expect(bundle.abstractResolvers?.Node).toBe(first);
+  expect(execute({ ...bundle, document: parse('{node{id name}}') })).toEqual({ data: { node: { id: '1', name: 'Ada' } } });
+});
+
 it('matches SDL enum and nested input coercion, defaults and explicit nulls', async () => {
   type Filter = { term?: string | null; color?: 'RED' | 'BLUE' | null; limit: number };
   const t = createBuilder();

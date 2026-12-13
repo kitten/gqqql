@@ -41,20 +41,32 @@ const { execute } = await load('execution');
 const { parse } = await load('query-parser');
 const { parseSchema } = await load('schema-parser');
 const { resolveFeatures } = await load('ast');
-const { schemaFromSDL, profileSchemaFromSDL, printSchema, validateSchema } = await load('schema', 'internal');
+const schemaAPI = await load('schema', 'internal');
+const { schemaFromSDL, profileSchemaFromSDL, printSchema, validateSchema } = schemaAPI;
+const builderNeedsValidation = typeof schemaAPI.schemaValidationRequired !== 'function';
 const { validate } = await load('validation');
 const { createRunner } = await load('runtime', 'runner');
-const arms = ['builder-schema', 'sdl-schema', 'sdl-bound-schema', 'builder-runner', 'sdl-runner', 'sdl-bound-runner'];
+const arms = ['builder-schema', 'sdl-runnable-schema', 'sdl-bound-runnable-schema', 'sdl-schema', 'sdl-bound-schema',
+  'builder-runner', 'sdl-runner', 'sdl-bound-runner'];
 const ordered = values => args.includes('--reverse') ? [...values].reverse() : values;
 const normalize = value => JSON.parse(JSON.stringify(value));
 const quantile = (values, fraction) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * fraction))];
 const hash = value => createHash('sha256').update(value).digest('hex');
 
 function construct(fixture, arm) {
-  if (arm.startsWith('builder-')) return fixture.build(createBuilder);
+  if (arm.startsWith('builder-')) {
+    const bundle = fixture.build(createBuilder);
+    if (arm === 'builder-schema' && builderNeedsValidation) checkSchema(bundle.schema);
+    return bundle;
+  }
   const document = parseSchema(fixture.sdl);
   const schema = arm.startsWith('sdl-bound-') ? profileSchemaFromSDL(document, resolveFeatures()) : schemaFromSDL(document);
+  if (arm.includes('-runnable-')) checkSchema(schema);
   return { schema, root: fixture.root, abstractResolvers: fixture.abstractResolvers };
+}
+function checkSchema(schema) {
+  const errors = validateSchema(schema);
+  if (errors.length) throw Error('Invalid benchmark schema: ' + errors[0].message);
 }
 function runConstruction(fixture, arm) {
   const bundle = construct(fixture, arm);
@@ -84,17 +96,20 @@ async function checkBundle(bundle, fixture, printed) {
 }
 function checkFresh(first, second) {
   assert.notEqual(first.schema, second.schema);
-  assert.notEqual(first.schema.source, second.schema.source);
-  assert.notEqual(first.schema.document, second.schema.document);
-  assert.equal(first.schema.source.definitions.length, second.schema.source.definitions.length);
-  for (let i = 0; i < first.schema.source.definitions.length; i++) {
-    assert.notEqual(first.schema.source.definitions[i], second.schema.source.definitions[i]);
+  if (first.schema.source !== undefined) assert.notEqual(first.schema.source, second.schema.source);
+  if (first.schema.document !== undefined) assert.notEqual(first.schema.document, second.schema.document);
+  const firstDefinitions = schemaAPI.sourceDefinitions?.(first.schema) ?? first.schema.source.definitions;
+  const secondDefinitions = schemaAPI.sourceDefinitions?.(second.schema) ?? second.schema.source.definitions;
+  assert.equal(firstDefinitions.length, secondDefinitions.length);
+  for (let i = 0; i < firstDefinitions.length; i++) {
+    assert.notEqual(firstDefinitions[i], secondDefinitions[i]);
   }
 }
 async function preflight(fixture) {
   const printed = printSchema(construct(fixture, 'sdl-schema').schema);
-  for (const arm of ordered(['builder-schema', 'sdl-schema', 'sdl-bound-schema'])) {
+  for (const arm of ordered(['builder-schema', 'sdl-runnable-schema', 'sdl-bound-runnable-schema', 'sdl-schema', 'sdl-bound-schema'])) {
     const first = construct(fixture, arm), second = construct(fixture, arm);
+    if (arm === 'builder-schema' && !builderNeedsValidation) assert.equal(schemaAPI.schemaValidationRequired(first.schema), false);
     checkFresh(first, second);
     await checkBundle(first, fixture, printed);
     await checkBundle(second, fixture, printed);
@@ -111,6 +126,7 @@ if (coldArm !== undefined) {
   const value = coldArm.endsWith('-runner') ? createRunner({ ...bundle, validateSchema: true }) : bundle;
   const ns = (performance.now() - start) * 1e6;
   const usedCPU = process.cpuUsage(startCPU);
+  if (coldArm.startsWith('builder-') && !builderNeedsValidation) assert.equal(schemaAPI.schemaValidationRequired(bundle.schema), false);
   // NOTE(@kitten): Child correctness runs after its first timed construction.
   await checkBundle(bundle, fixture, printSchema(construct(fixture, 'sdl-schema').schema));
   if (coldArm.endsWith('-runner')) await checkRunner(value, fixture);
@@ -128,7 +144,7 @@ for (const [name, fixture] of Object.entries(fixtures)) checks[name] = await pre
 if (args.includes('--verify-only')) {
   if (only !== undefined) throw Error('--verify-only checks every fixture; omit --only');
   const verification = { root, verified: true, fixtureCount: Object.keys(fixtures).length,
-    constructionArmsPerFixture: 3, freshSchemasPerArm: 2,
+    constructionArmsPerFixture: 5, freshSchemasPerArm: 2,
     checks: ['identical printed SDL', 'empty schema and document validation errors', 'authored execution results',
       'authored decoded and Fetch runner results', 'fresh schema and definition identities', 'abstract callback identities'],
     fixtures: Object.fromEntries(Object.entries(fixtures).map(([name, fixture]) => [name, { descriptor: fixture.descriptor, ...checks[name] }])),
@@ -182,7 +198,7 @@ async function profileAllocations(name, spec, run) {
 function summary(name, spec, sampleNs, sampleCpuUs, operations, extra = {}) {
   return {
     name, fixture: spec.fixtureName, arm: spec.arm,
-    assessedForAcceptance: true,
+    assessedForAcceptance: spec.arm !== 'sdl-schema' && spec.arm !== 'sdl-bound-schema',
     primaryComparison: !spec.arm.startsWith('sdl-bound-'),
     medianNs: quantile(sampleNs, .5), p75Ns: quantile(sampleNs, .75), p99SampleNs: quantile(sampleNs, .99),
     sampleCount: sampleNs.length, sampleNs, sampleCpuUs, sampleOperations: operations,
@@ -243,10 +259,11 @@ allocationSession?.disconnect();
 const comparisons = [];
 if (!allocation) for (const fixture of Object.keys(fixtures)) for (const phase of ['cold-first', 'startup']) for (const target of ['schema', 'runner']) {
   const builder = rows.find(row => row.name === `${phase}/${fixture}/builder-${target}`);
-  for (const baseline of ['sdl', 'sdl-bound']) {
+  for (const baseline of target === 'schema' ? ['sdl-runnable', 'sdl-bound-runnable', 'sdl', 'sdl-bound'] : ['sdl', 'sdl-bound']) {
     const sdl = rows.find(row => row.name === `${phase}/${fixture}/${baseline}-${target}`);
     if (builder && sdl) comparisons.push({ fixture, phase, target, baseline,
-      primaryComparison: baseline === 'sdl', assessedForAcceptance: true,
+      primaryComparison: baseline === (target === 'schema' ? 'sdl-runnable' : 'sdl'),
+      assessedForAcceptance: target !== 'schema' || baseline.includes('runnable'),
       builderMedianNs: builder.medianNs, sdlMedianNs: sdl.medianNs,
       builderOverSDLWallRatio: builder.medianNs / sdl.medianNs });
   }
@@ -267,11 +284,13 @@ const output = {
   interpretation: allocation
     ? 'V8 statistical allocation estimates include collected objects. GC counts and pauses cover the fixed-count operation block, not request tails. No construction wall or CPU timing is collected under the profiler.'
     : 'Window p99 is amortized construction cost, not a request tail. Post-GC retained deltas are not allocation counts. Every sample is retained.',
-  boundaries: { cold: 'First factory/parse call, fresh definitions, schema assembly, and optional validated runner; module imports and static descriptor/SDL setup excluded',
-    repeated: 'Complete fresh factory/parse construction per operation, with optional createRunner(validateSchema:true); fresh schemas and definitions; no fixture-supplied native AST',
+  boundaries: { cold: 'First factory/parse call through runnable schema or validated runner; module imports and static descriptor/SDL setup excluded. Unvalidated SDL metadata rows are references only.',
+    repeated: 'Complete fresh construction through runnable schema or createRunner(validateSchema:true); fresh schemas and definitions; no fixture-supplied native AST',
+    schemaGate: 'Builder construction versus SDL parse + build + full schema validation. Unvalidated SDL parse + build rows stay reported as references.',
+    builderValidation: builderNeedsValidation ? 'This built revision predates typed provenance; full validation is charged in builder-schema.' : 'Builder construction proves its schema; no full schema validation is charged.',
     fixtureSource: 'Generated model shared by builder and static SDL. Builder field-definition callbacks reuse the generator function source across types; this does not simulate hundreds of separately handwritten modules.',
     abstractResolvers: 'SDL arms reuse the static fixture abstract-resolver map; the builder assembles its map on every construction, slightly favoring SDL.',
-    profileBoundSDL: 'Additional matched-profile control; the primary baseline is unbound SDL' },
+    profileBoundSDL: 'Additional matched-profile control; the primary schema baseline is validated unbound SDL' },
   sources: Object.fromEntries(sourceFiles.map(path => [path, hash(readFileSync(path))])),
   imports: Object.fromEntries(Object.entries(entries).map(([name, path]) => [name, { path: realpathSync(path), sha256: hash(readFileSync(path)) }])),
   fixtures: Object.fromEntries(Object.entries(fixtures).map(([name, fixture]) => [name, { descriptor: fixture.descriptor, ...checks[name] }])),

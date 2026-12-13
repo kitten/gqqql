@@ -36,7 +36,7 @@ settings through ast.resolveFeatures and bind the resulting native schema profil
 Only literal true admits AsyncIterable list results. Other feature flags still
 control runtime behavior, including OneOf and fragment arguments.
 
-Reuse an immutable API object per normalized profile. This bounded factory reuse
+Reuse a readonly API object per normalized profile. This bounded factory reuse
 holds no schema, definitions, host context or loader state. Every ordinary ref call
 creates a fresh identity; builder API identity is not an execution scope.
 
@@ -72,21 +72,15 @@ list helper. Scalar refs are `t.string`, `t.id`, `t.int`, `t.float`, `t.boolean`
 matching field/input shorthands bind their type into the same constructors.
 Do not insert a JavaScript forwarding adapter or temporary options object.
 
-Compile immutable native TypeRef expressions on refs and wrappers. Cached named
-nodes contain only their name; keep builder tags and terminal-ref witnesses off
-native AST records. Preserve the exact terminal ref for completeness and check
-input/output kind at each use. Share no schema, coercion or scalar-hook state.
-Reuse non-null expressions through a module-local weak cache keyed only by exact
-validated immutable type uses. Keep ordinary named ref calls fresh. Store no
-schema, context, loader scope or coercion facts in that cache. Raw caller tuples
-are never cache keys; snapshot them on every call, including frozen outer tuples
-with mutable children. Reject duplicate outer non-null wrappers before insertion.
-Snapshot tuple chains into owned frozen arrays at expression/field/argument
-construction, including children of frozen caller tuples. Never freeze caller
-arrays. Public nonNull returns `NonNullRef<SnapshotUse<T>>` using a private
-declaration helper: tuple layers are readonly even when the supplied tuple was
-mutable; named refs retain their
-identity and domains. Reject malformed/cyclic expressions during construction.
+Construct readonly native TypeRef expressions directly. Keep builder tags and
+terminal-ref witnesses off AST nodes. Types enforce input/output direction.
+Preserve terminal-ref identity for loader binding. Share no schema, coercion or
+scalar-hook state. Cache non-null expressions weakly by the original readonly
+TypeUse, including caller tuples, and retain that exact TypeUse as nonNull.type.
+Do not clone tuple chains, freeze caller arrays or attach metadata to them.
+Named refs keep fresh identities. Reject malformed/cyclic expressions and duplicate
+outer non-null wrappers during construction. Public nonNull returns
+`NonNullRef<ReadonlyUse<T>>`; readonly typing is a caller contract, not a copy.
 Keep trusted expression metadata bound to its factory-created instance. Object
 spread must not transfer cached AST or terminal-ref authority to a changed wrapper
 or renamed ref; reject copied records that lack their own valid factory identity.
@@ -169,7 +163,8 @@ ref object identity at assembly, including across module formats.
 Require the root value to satisfy every root parent model. If an empty object
 satisfies them, omission creates a fresh empty root; preserve explicit null or
 undefined roots. A native caller overriding bundle.root uses the low-level unknown
-boundary. Builder completeness does not replace full GraphQL schema validation.
+boundary. Builder types prove schema contracts; construction checks the residual
+invariants that types cannot express. Full schema validation is for untyped inputs.
 
 ## Fields, scalar shorthand overloads and policies
 
@@ -186,12 +181,12 @@ only as invoked methods, even when the function object itself satisfies an outpu
 model structurally. Emit no resolver for default fields and preserve each explicit
 callback's original identity.
 
-Snapshot known configuration values once into compact finished records. Drop the
-nonNull option after encoding it in the immutable type expression, omit absent
-optional metadata and copy argument maps without freezing caller maps. Do not
-spread arbitrary option properties into opaque declarations. Lower arguments
-directly; create coordinate strings only for callbacks or field policies, without
-an intermediate metadata-pair object for argument-only fields.
+Read declared options to construct only the native metadata execution needs.
+Borrow readonly caller data; do not snapshot config, arguments, policies or literal
+ASTs. Drop nonNull after encoding the type expression and omit absent metadata.
+Authenticate arguments in one pass while binding native names and indexes.
+Create coordinates only for callbacks or policies. No intermediate metadata-pair
+object or copied DSL field map belongs on this path.
 
 Route callbacks with fn.length below four into plainResolvers and the rest into
 resolvers. plainResolver overrides arity: true uses three arguments; false supplies
@@ -237,10 +232,10 @@ undefined default.
 Use `defaultLiteral: ConstValue` for custom scalars and named input objects,
 including nested objects with custom-scalar fields. default and defaultLiteral
 are mutually exclusive. Reject variables recursively and statically exclude a
-top-level Kind.Null for known non-null uses. Native schema validation owns full
-literal compatibility; do not infer custom-scalar domains from AST tags or assume
-result serialization inverts input coercion. Copy caller-owned literal ASTs before
-transferring ownership of builder-created nodes.
+top-level Kind.Null for known non-null uses. Check structural default-literal
+compatibility once the native graph exists. Custom-scalar literals remain opaque;
+do not invoke scalar hooks merely to establish schema provenance. Borrow the
+readonly AST without copying or freezing it, and assume callers do not mutate it.
 
 Require exact input-model/field agreement, including keys, optionality and default
 presence. OneOf fields must all be nullable/defaultless, and its input model must
@@ -314,24 +309,40 @@ from builder root. Internal checks are not plugin extension points.
 
 Emit schema and a validated root, plus only nonempty plainResolvers, resolvers,
 batchResolvers, abstractResolvers, subscribeResolvers, scalars and objectLoaders.
-Empty truthy registries disable native fast admissions. Freeze emitted records,
-retain callbacks, and erase typed scalar/loader domains once at assembly.
+Empty truthy registries disable native fast admissions. Use readonly records,
+retain callback and caller-data identities, and erase typed scalar/loader domains once at assembly.
 
 Construct NamedType/ListType/NonNullType nodes directly; never parse type text.
-Use schema/internal.profileSchemaFromOwnedTypes with explicit roots to finalize
-builder-owned type definitions without copying their AST records again. Lower
-ordinary fields with indexed own-key traversal and validate terminal refs against
-the complete definition map. Keep recall merging, non-object lowering and resolver
-registries behind their actual use. Transfer
-ownership only for newly constructed native nodes;
-never treat a shallow caller freeze as proof of ownership. Preserve source AST,
-canonical printSchema/saveSDL, extension behavior, full validation and feature
-binding. Do not duplicate the native schema finalizer in the builder.
+Produce runnable native fields and named types with plain schema/internal
+constructors. Consume caller field maps once, authenticate opaque products at the
+builder boundary, and retain only exact-ref dependencies and rare default-literal
+facts needed for residual checks. Do not duplicate these checks in internal
+constructors, copy accepted data, or add capability envelopes, producer classes,
+AST staging or defensive freezing.
 
-Keep validateSchema enabled by default on runner startup. Ordinary execute and
-subscription events use inline incremental completion for enabled profiles,
-including async lists without delivery directives. No-SDL runner imports remain
-independent of builder presence (LLP 0016).
+Use readonly types and assume caller non-mutation. Runtime authentication rejects
+copied products, not mutation of originals. Check dynamic constraints that types
+cannot prove, including loader binding, names, numeric bounds, incomplete interface
+proofs, recursive inputs and structural AST defaults. Preserve declaration recall,
+original callbacks and property-read/plain-resolver fast paths.
+
+Mark the schema with a private, unexported self-authenticating Symbol through an
+internal utility only after this construction. Do not expose a proof flag in
+config or public exports. Runtime
+and validateSchema bypass the full schema validator for builder schemas, including
+when validateSchema:true is supplied. Untyped SDL, JSON and structural ASTs retain full validation. Recheck only
+affected invariants for supported extensions of proven schemas; use borrowed
+extension ASTs and full validation as the fallback. Preserve proof only after
+success. Preserve provenance through known profile variants. Request-document validation and security remain active.
+
+Print native records directly. Builder-native schemas have no source or document
+references. Retain minimal facts for checks and extension; borrow extension ASTs
+and private data without copying. Shim astNode/extensionASTNodes metadata stays
+lazy and limited to applied directives with correct argument value kinds, not
+structural member trees or graphql-tools rewriting. Do not retain a full source
+document for those views. Ordinary
+execute and subscription events keep inline incremental completion for enabled
+profiles. No-SDL runner imports stay independent of builder presence (LLP 0016).
 
 ## Development SDL saving
 
@@ -436,9 +447,10 @@ schema and validated runner startup, printing, ordinary execution and wave-loade
 comparisons. Charge equivalent construction/profile/validation work; report the
 natural unbound SDL path and the matched-profile path. Retain mirrored orders,
 losing rows, allocation/GC evidence and all samples during the comparison.
-Gate cold and repeated schema/validated-runner startup on the shared-model
+Gate cold and repeated runnable-schema/runner startup on the shared-model
 75-type and 525-type fixtures, including interfaces, unions, enums, inputs and
-arguments, in both process orders. Keep the tiny schema as a reported reference
+arguments, in both process orders. Charge SDL parse + build + validation in the
+runnable-schema gate; retain unvalidated SDL parse/build references. Keep the tiny schema as a reported reference
 only. The generated callbacks share source; this gate does not measure separately
 authored module compilation or the skipped TypeScript compile-cost budget.
 Require gains without trading away SDL performance, validation, ownership or
@@ -446,12 +458,17 @@ steady-state parity. Keep fixtures, generation and run instructions durable;
 put point-in-time results only in the hand-back and delete temporary measurement
 files, profiling scripts and scratch documents after completing the work.
 
+Builder errors name schema coordinates. Preserve explicitly supplied error
+locations and paths. Do not add scalar or literal value caches, copy scalar
+results or freeze them; immutable value results are a caller contract. Value
+reuse belongs only inside an already cached parent such as a plan.
+
 Run the owning TLA+ models and mutation needles whenever execution/runtime behavior
 changes. [LLP 0012](0012-tla-verification.guide.md) and the
 [execution model guide](../packages/execution/tla/README.md) own model registration
 and properties: breadth frontier, complete ordered fan-out, liveness/cancellation,
 no failure caching, projection isolation, fresh delivery/event scopes and serial
-mutation epochs. Builder/schema-only ownership changes require schema immutability,
+mutation epochs. Builder/schema-only ownership changes require readonly alias contracts,
 extension, profile and twin regressions rather than unrelated scheduler redesign.
 Obtain a fresh-context independent cross-model review of the final full diff and
 measurements; address every genuine finding before acceptance.

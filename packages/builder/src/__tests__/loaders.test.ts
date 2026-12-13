@@ -1,6 +1,6 @@
 // @ref LLP 0019#context-bound-loader-handles-and-loadable-objects
 import { expect, it, vi } from 'vitest';
-import { createLoader, execute, fieldFailure } from '@gqqql/execution';
+import { createLoader, execute, fieldFailure, type LoaderHandle } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { parseSchema } from '@gqqql/schema-parser';
 import { printSchema, schemaFromSDL } from '@gqqql/schema/internal';
@@ -8,6 +8,43 @@ import { createBuilder } from '../index';
 
 type User = { id: string; name: string; friend: string | null };
 const rows: Readonly<Record<string, User>> = { a: { id: 'a', name: 'Ada', friend: 'b' }, b: { id: 'b', name: 'Bea', friend: 'a' } };
+
+it('checks exact loadable ref identity even when both loader handles have identical TypeScript domains', () => {
+  type C = { prefix: string };
+  const t = createBuilder<C>();
+  let firstCalls = 0, secondCalls = 0;
+  const first: LoaderHandle<string, C, User> = t.loader({ batch: (keys: readonly string[]) => {
+    firstCalls++;
+    return keys.map(id => ({ id, name: 'First', friend: null }));
+  } });
+  const second: LoaderHandle<string, C, User> = t.loader({ batch: (keys: readonly string[]) => {
+    secondCalls++;
+    return keys.map(id => ({ id, name: 'Second', friend: null }));
+  } });
+  const RefA = t.objectRef('User', first), RefB = t.objectRef('User', second);
+  const wrongDefinition = t.loadableObject(RefB, { fields: f => ({ id: f.id(), name: f.string() }) });
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({
+    user: f.field({ type: RefA, resolve: () => 'id' }),
+  }) });
+  expect(() => t.schema({ query, types: [wrongDefinition] })).toThrow('Types referenced but missing from schema({ types }): User');
+  expect(firstCalls).toBe(0);
+  expect(secondCalls).toBe(0);
+});
+
+it('preserves the first explicit loadable classifier across recalled fragments', () => {
+  const t = createBuilder();
+  const loader = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id, name: 'Ada' })) });
+  const User = t.objectRef('User', loader);
+  const first = (value: string | { id: string; name: string }): value is string => typeof value === 'string';
+  const second = (value: string | { id: string; name: string }): value is string => typeof value === 'string';
+  const base = t.loadableObject(User, { fields: f => ({ id: f.id() }) });
+  const explicit = t.loadableObject(base, { isKey: first, fields: f => ({ name: f.string() }) });
+  const recalled = t.loadableObject(explicit, { isKey: second, fields: () => ({}) });
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({ user: f.field({ type: User, resolve: () => '1' }) }) });
+  const bundle = t.schema({ query, types: [recalled] });
+  expect(bundle.objectLoaders?.User.isKey).toBe(first);
+  expect(execute({ ...bundle, document: parse('{user{id name}}') })).toEqual({ data: { user: { id: '1', name: 'Ada' } } });
+});
 
 it('deduplicates key-backed properties and projections by breadth wave with a cross-wave cache hit', async () => {
   type C = { calls: (readonly string[])[] };

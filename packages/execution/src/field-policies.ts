@@ -46,12 +46,12 @@ export function prepareFieldPolicies(
     if (!policy) return { result };
     if (policy.bulkIds) {
       const ids = result.value[policy.bulkIds.argument];
-      if (Array.isArray(ids) && ids.length > policy.bulkIds.maxIds!) {
+      if (Array.isArray(ids) && ids.length > (policy.bulkIds.maxIds ?? 50)) {
         return { result: { ok: false, error: inputIssue('The GraphQL bulk ID input is too large.') } };
       }
     }
     if (policy.pagination) {
-      const { sizeArgument, defaultSize, maxSize } = policy.pagination;
+      const { sizeArgument, defaultSize = 20, maxSize = 100 } = policy.pagination;
       const requested = result.value[sizeArgument] as number | null | undefined;
       if (requested != null && requested < 0) {
         return { result: { ok: false, error: inputIssue('The GraphQL page size must be non-negative.') } };
@@ -60,7 +60,7 @@ export function prepareFieldPolicies(
       if (value === undefined) {
         if (maxSize !== Infinity) return { result: { ok: false, error: inputIssue('The GraphQL page size must be specified.') } };
       } else {
-        const pageSize = Math.min(value, maxSize!);
+        const pageSize = Math.min(value, maxSize);
         return {
           result: requested === pageSize ? result : { ok: true, value: { __proto__: null, ...result.value, [sizeArgument]: pageSize } },
           pageSize,

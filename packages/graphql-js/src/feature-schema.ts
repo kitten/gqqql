@@ -1,6 +1,6 @@
 // @ref LLP 0017#profile-boundaries
 import { fragmentArgumentsOption, requiresFragmentArguments, resolveFeatures } from '@gqqql/ast';
-import { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, withSchemaProfile, type Schema } from '@gqqql/schema/internal';
+import { schemaProfile, withIncrementalDirectives, withSchemaProfile, type Schema } from '@gqqql/schema/internal';
 import type { NativeDocument } from './language/index';
 
 const fragmentSchemas = new WeakMap<Schema, Schema>();
@@ -14,7 +14,7 @@ export function compatibilitySchema(schema: Schema, document: NativeDocument, in
   let variant = profiles.get(schema);
   if (!variant) {
     variant = incremental
-      ? profileSchemaFromSDL(schema.source, resolveFeatures({
+      ? withSchemaProfile(withIncrementalDirectives(schema), resolveFeatures({
         [fragmentArgumentsOption]: true, incrementalDelivery: true,
       }))
       : withSchemaProfile(schema, resolveFeatures({ [fragmentArgumentsOption]: true }));

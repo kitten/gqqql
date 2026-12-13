@@ -42,16 +42,27 @@ test('raw configurations cannot borrow opaque finished-product witnesses or hidd
 });
 
 test('single-call factory overloads retain feature literals after explicit context selection', () => {
-  expectTypeOf(t).toEqualTypeOf<Builder<Context, false>>();
-  expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: true } })).toEqualTypeOf<Builder<Context, true>>();
-  expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: false } })).toEqualTypeOf<Builder<Context, false>>();
+  expectTypeOf(t).toEqualTypeOf<Readonly<Builder<Context, false>>>();
+  expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: true } })).toEqualTypeOf<Readonly<Builder<Context, true>>>();
+  expectTypeOf(createBuilder<Context>({ features: { incrementalDelivery: false } })).toEqualTypeOf<Readonly<Builder<Context, false>>>();
   const features: FeatureSettings = { incrementalDelivery: Math.random() > 0.5 };
-  expectTypeOf(createBuilder<Context>({ features })).toEqualTypeOf<Builder<Context, boolean>>();
-  expectTypeOf(createBuilder()).toEqualTypeOf<Builder<unknown, false>>();
+  expectTypeOf(createBuilder<Context>({ features })).toEqualTypeOf<Readonly<Builder<Context, boolean>>>();
+  expectTypeOf(createBuilder()).toEqualTypeOf<Readonly<Builder<unknown, false>>>();
   // @ts-expect-error
   createBuilder<Context>({ features: { incremental: true } });
   // @ts-expect-error
   createBuilder<Context>()();
+  // @ts-expect-error
+  t.object = t.object;
+  // @ts-expect-error
+  t.arg = t.arg;
+  t.object(Query, { fields: f => {
+    // @ts-expect-error
+    f.field = f.field;
+    // @ts-expect-error
+    f.string = f.string;
+    return { value: f.int({ resolve: () => 1 }) };
+  } });
 });
 
 test('literal refs retain backing domains and use unchained wrappers and singleton lists', () => {
@@ -222,6 +233,9 @@ test('constant defaults reject undefined contents, non-null nulls and variable A
   t.arg({ type: t.int, nonNull: flag });
   // @ts-expect-error
   t.arg({ type: t.nonNull(t.int), nonNull: true });
+  const conditionalType = Math.random() > 0.5 ? t.nonNull(t.int) : t.int;
+  // @ts-expect-error
+  t.arg({ type: conditionalType, nonNull: true });
   // @ts-expect-error
   t.object(Query, { fields: f => ({ x: f.int({ nonNull: flag, resolve: () => 1 }) }) });
   // @ts-expect-error
@@ -846,7 +860,7 @@ test('builtin completeness requires exact scalar domains', () => {
   t.schema({ query: exactQuery, types: [] });
 });
 
-test('non-null expressions expose readonly snapshots of mutable tuple inputs', () => {
+test('non-null expressions expose readonly views of tuple inputs', () => {
   const inner: [typeof User] = [User];
   const outer: [typeof inner] = [inner];
   const expression = t.nonNull(outer);
@@ -1002,4 +1016,204 @@ test('subscription definitions are root-only providers and cannot be loader-back
   t.schema({ query: safeQuery, subscription: serviceRecall, types: [], root: { service: 'prefix' } });
   // @ts-expect-error
   t.schema({ query: safeQuery, subscription: serviceRecall, types: [] });
+});
+
+test('schema assembly proves GraphQL interface fields independently of backing model agreement', () => {
+  type Row = { id: string; name: string };
+  const Node = t.interfaceRef<{ id: string }>()('ContractNode');
+  const User = t.objectRef<Row>()('ContractUser');
+  const node = t.interface(Node, { fields: f => ({ id: f.id({ nonNull: true }) }), resolveType: () => 'ContractUser' });
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1', name: 'Ada' }) }) }) });
+  const missing = t.object(User, { interfaces: [Node], fields: f => ({ name: f.string() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, missing] });
+  const nullable = t.object(User, { interfaces: [Node], fields: f => ({ id: f.id() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, nullable] });
+  const wrongName = t.object(User, { interfaces: [Node], fields: f => ({ id: f.string({ nonNull: true }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, wrongName] });
+  const conditional = t.object(User, { interfaces: [Node], fields: f => ({ id: Math.random() > 0.5 ? f.id({ nonNull: true }) : f.id() }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, conditional] });
+  const conditionalMap = t.object(User, { interfaces: [Node], fields: f => {
+    const first = { id: f.id({ nonNull: true }) }, second = { name: f.string() };
+    return Math.random() > 0.5 ? first : second;
+  } });
+  // @ts-expect-error
+  t.schema({ query, types: [node, conditionalMap] });
+  const good = t.object(User, { interfaces: [Node], fields: f => ({ id: f.id({ nonNull: true }) }) });
+  t.schema({ query, types: [node, good] });
+  const conditionalExpected = t.interface(Node, { fields: f => ({ id: Math.random() > 0.5 ? f.id({ nonNull: true }) : f.string({ nonNull: true }) }), resolveType: () => 'ContractUser' });
+  // @ts-expect-error
+  t.schema({ query, types: [conditionalExpected, good] });
+  const widened = t.object(User, { interfaces: [Node], fields: f => Object.fromEntries(new Map([['id', f.id({ nonNull: true, resolve: parent => parent.id })]])) });
+  t.schema({ query, types: [node, widened] });
+  const splitNode = t.interface(node, { fields: f => ({ name: f.string() }) });
+  const independent = t.object(User, { fields: f => ({ name: f.string() }) });
+  t.schema({ query, types: [splitNode, good, independent] });
+  const recall = t.object(good, { fields: f => ({ name: f.string() }) });
+  t.schema({ query, types: [splitNode, recall] });
+});
+
+test('interface arguments are invariant and new required arguments need defaults', () => {
+  const Node = t.interfaceRef<{}>()('ArgumentNode');
+  const User = t.objectRef<{}>()('ArgumentUser');
+  const node = t.interface(Node, { fields: f => ({ lookup: f.string({ args: { id: t.arg({ type: t.id }) } }) }), resolveType: () => 'ArgumentUser' });
+  const query = t.object(Query, { fields: f => ({ user: f.field({ type: User, resolve: () => ({}) }) }) });
+  const missing = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ resolve: () => 'value' }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, missing] });
+  const wrongType = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ args: { id: t.arg({ type: t.string }) }, resolve: () => 'value' }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, wrongType] });
+  const wrongNullability = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ args: { id: t.arg({ type: t.id, nonNull: true }) }, resolve: () => 'value' }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, wrongNullability] });
+  const requiredExtra = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ args: { id: t.arg({ type: t.id }), extra: t.arg({ type: t.int, nonNull: true }) }, resolve: () => 'value' }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, requiredExtra] });
+  const conditionalArgs = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ args: Math.random() > 0.5 ? { id: t.arg({ type: t.id }) } : { id: t.arg({ type: t.string }) }, resolve: () => 'value' }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, conditionalArgs] });
+  const defaultedExtra = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ args: { id: t.arg({ type: t.id }), extra: t.arg({ type: t.int, nonNull: true, default: 2 }) }, resolve: () => 'value' }) }) });
+  t.schema({ query, types: [node, defaultedExtra] });
+  const optionalExtra = t.object(User, { interfaces: [Node], fields: f => ({ lookup: f.string({ args: { id: t.arg({ type: t.id }), extra: t.arg({ type: t.int }) }, resolve: () => 'value' }) }) });
+  t.schema({ query, types: [node, optionalExtra] });
+});
+
+test('GraphQL output covariance follows nested nullability and named interface or union memberships', () => {
+  type Row = { id: string };
+  const Node = t.interfaceRef<Row>()('CovariantNode');
+  const Member = t.objectRef<Row>()('CovariantMember');
+  const node = t.interface(Node, { fields: f => ({ id: f.id() }), resolveType: () => 'CovariantMember' });
+  const member = t.object(Member, { interfaces: [Node], fields: f => ({ id: f.id({ nonNull: true }) }) });
+  const Choice = t.unionRef<Row>()('CovariantChoice');
+  const choice = t.union(Choice, { types: [Member], resolveType: () => 'CovariantMember' });
+  t.union<typeof Choice, readonly [typeof Member]>(Choice, { types: [Member], resolveType: () => 'CovariantMember' });
+  const asyncMember = async (): Promise<'CovariantMember'> => 'CovariantMember';
+  t.union(Choice, { types: [Member], resolveType: asyncMember });
+  const widenedName = (): string => 'CovariantMember';
+  // @ts-expect-error
+  t.union(Choice, { types: [Member], resolveType: widenedName });
+  // @ts-expect-error
+  t.union(Choice, { types: [Member, Member], resolveType: () => 'CovariantMember' });
+  const Factory = t.interfaceRef<{}>()('CovariantFactory');
+  const Provider = t.objectRef<{}>()('CovariantProvider');
+  const factory = t.interface(Factory, { fields: f => ({
+    node: f.field({ type: Node }),
+    choice: f.field({ type: Choice }),
+    nodes: f.field({ type: [Node] }),
+  }), resolveType: () => 'CovariantProvider' });
+  const provider = t.object(Provider, { interfaces: [Factory], fields: f => ({
+    node: f.field({ type: t.nonNull(Member), resolve: () => ({ id: '1' }) }),
+    choice: f.field({ type: Member, resolve: () => ({ id: '1' }) }),
+    nodes: f.field({ type: t.nonNull([t.nonNull(Member)]), resolve: () => [{ id: '1' }] }),
+  }) });
+  const query = t.object(Query, { fields: f => ({ factory: f.field({ type: Provider, resolve: () => ({}) }) }) });
+  t.schema({ query, types: [node, member, choice, factory, provider] });
+  const ChildNode = t.interfaceRef<Row>()('CovariantChildNode');
+  const childNode = t.interface(ChildNode, { interfaces: [Node], fields: f => ({ id: f.id({ nonNull: true }) }), resolveType: () => 'CovariantMember' });
+  const childMember = t.object(Member, { interfaces: [Node, ChildNode], fields: f => ({ id: f.id({ nonNull: true }) }) });
+  const nodeFactory = t.interface(Factory, { fields: f => ({ node: f.field({ type: Node }) }), resolveType: () => 'CovariantProvider' });
+  const childProvider = t.object(Provider, { interfaces: [Factory], fields: f => ({ node: f.field({ type: ChildNode, resolve: () => ({ id: '1' }) }) }) });
+  t.schema({ query, types: [node, childNode, childMember, nodeFactory, childProvider] });
+  const Unrelated = t.interfaceRef<Row>()('UnrelatedNode');
+  const unrelated = t.interface(Unrelated, { fields: f => ({ id: f.id() }), resolveType: () => 'CovariantMember' });
+  const unrelatedMember = t.object(Member, { interfaces: [Node, Unrelated], fields: f => ({ id: f.id() }) });
+  const unrelatedProvider = t.object(Provider, { interfaces: [Factory], fields: f => ({ node: f.field({ type: Unrelated, resolve: () => ({ id: '1' }) }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, unrelated, unrelatedMember, nodeFactory, unrelatedProvider] });
+  const requiredItems = t.interface(Factory, { fields: f => ({ nodes: f.field({ type: [t.nonNull(Node)] }) }), resolveType: () => 'CovariantProvider' });
+  const nullableItems = t.object(Provider, { interfaces: [Factory], fields: f => ({ nodes: f.field({ type: [Member], resolve: () => [{ id: '1' }] }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, member, requiredItems, nullableItems] });
+  const listMismatch = t.object(Provider, { interfaces: [Factory], fields: f => ({ nodes: f.field({ type: Member, resolve: () => ({ id: '1' }) }) }) });
+  // @ts-expect-error
+  t.schema({ query, types: [node, member, requiredItems, listMismatch] });
+});
+
+test('known empty finished types and duplicate root names are statically rejected', () => {
+  const Empty = t.objectRef<{}>()('KnownEmpty');
+  const empty = t.object(Empty, { fields: () => ({}) });
+  // @ts-expect-error
+  t.schema({ query: empty, types: [] });
+  const nonempty = t.object(empty, { fields: f => ({ value: f.int({ resolve: () => 1 }) }) });
+  t.schema({ query: nonempty, types: [] });
+  const input = t.input(t.inputRef<{}>()('EmptyInput'), { fields: () => ({}) });
+  // @ts-expect-error
+  t.schema({ query: nonempty, types: [input] });
+  const EmptyInterface = t.interfaceRef<{}>()('EmptyInterface');
+  const emptyInterface = t.interface(EmptyInterface, { fields: () => ({}), resolveType: () => 'EmptyInterfaceMember' });
+  const emptyInterfaceMember = t.object(t.objectRef<{}>()('EmptyInterfaceMember'), { interfaces: [EmptyInterface], fields: f => ({ value: f.int({ resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.schema({ query: nonempty, types: [emptyInterface, emptyInterfaceMember] });
+  // @ts-expect-error
+  t.enum(t.enumRef<never>()('EmptyEnum'), { values: [] });
+  // @ts-expect-error
+  t.union(t.unionRef<never>()('EmptyUnion'), { types: [], resolveType: () => null });
+  // @ts-expect-error
+  t.schema({ query: nonempty, mutation: nonempty, types: [] });
+  const SameName = t.objectRef<{}>()('KnownEmpty');
+  const sameName = t.object(SameName, { fields: f => ({ mutation: f.int({ resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.schema({ query: nonempty, mutation: sameName, types: [] });
+  const mutation = t.object(t.objectRef<{}>()('DistinctMutation'), { fields: f => ({ value: f.int({ resolve: () => 2 }) }) });
+  t.schema({ query: nonempty, mutation, types: [] });
+  const conditional = t.object(Empty, { fields: f => {
+    const first = { a: f.int({ resolve: () => 1 }) }, second = { b: f.int({ resolve: () => 2 }) };
+    return Math.random() > 0.5 ? first : second;
+  } });
+  t.schema({ query: conditional, types: [] });
+});
+
+test('definition proofs cannot be erased by ordinary generic annotations', () => {
+  type Parts<D> = D extends import('../index').Definition<infer R, infer U, infer F, infer M> ? readonly [R, U, F, M] : never;
+  const Root = t.objectRef<{ service: string }>()('InvariantQuery');
+  const Node = t.interfaceRef<{ service: string }>()('InvariantNode');
+  const node = t.interface(Node, { fields: f => ({ service: f.string() }), resolveType: () => 'InvariantQuery' });
+  const original = t.object(Root, { interfaces: [Node], fields: f => ({
+    service: f.string({ resolve: parent => parent.service }),
+    user: f.field({ type: User, resolve: () => ({ id: '1', name: null, friend: null }) }),
+  }) });
+  type State = Parts<typeof original>;
+  expectTypeOf<State[0]>().toEqualTypeOf<typeof Root>();
+  const exact: import('../index').Definition<State[0], State[1], State[2], State[3]> = original;
+  const user = t.object(User, { fields: f => ({ id: f.id() }) });
+  t.schema({ query: exact, types: [node, user], root: { service: 'ok' } });
+  // @ts-expect-error
+  t.schema({ query: exact, types: [node] , root: { service: 'ok' } });
+  // @ts-expect-error
+  t.schema({ query: exact, types: [node, user] });
+  // @ts-expect-error
+  const erasedUses: import('../index').Definition<State[0], unknown, State[2], State[3]> = original;
+  // @ts-expect-error
+  const erasedFields: import('../index').Definition<State[0], State[1], Readonly<Record<string, unknown>>, State[3]> = original;
+  // @ts-expect-error
+  const erasedAll: import('../index').Definition<State[0], unknown, Readonly<Record<string, unknown>>, { readonly role: 'object'; readonly interfaces: readonly unknown[] }> = original;
+  // @ts-expect-error
+  const erasedRoot: import('../index').Definition<ObjectRef<'InvariantQuery', {}>, State[1], State[2], State[3]> = original;
+  // @ts-expect-error
+  const erasedContext: import('../index').Definition<State[0], State[1], State[2], Omit<State[3], 'context'>> = original;
+  // @ts-expect-error
+  const erasedInterfaces: import('../index').Definition<State[0], State[1], State[2], Omit<State[3], 'interfaces'> & { readonly interfaces: readonly unknown[] }> = original;
+  // @ts-expect-error
+  const erasedRole: import('../index').Definition<State[0], State[1], State[2], Omit<State[3], 'role'> & { readonly role: string }> = original;
+  void [erasedUses, erasedFields, erasedAll, erasedRoot, erasedContext, erasedInterfaces, erasedRole];
+  const broadRef: ObjectRef<'InvariantQuery', {}> = Root;
+  const broadenedPublicRef = { ...original, ref: broadRef };
+  // @ts-expect-error
+  t.schema({ query: broadenedPublicRef, types: [node, user] });
+  const input = t.input(t.inputRef<{ value?: number | null }>()('InvariantInput'), { fields: f => ({ value: f.int() }) });
+  type InputState = Parts<typeof input>;
+  // @ts-expect-error
+  const erasedOneOf: import('../index').Definition<InputState[0], InputState[1], InputState[2], { readonly oneOf: boolean }> = input;
+  void erasedOneOf;
+  // @ts-expect-error
+  exact.ref = Root;
+  // @ts-expect-error
+  Root.name = 'Other';
+  const bundle = t.schema({ query: exact, types: [node, user], root: { service: 'ok' } });
+  // @ts-expect-error
+  bundle.root = { service: 'changed' };
 });

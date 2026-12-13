@@ -86,6 +86,13 @@ need to preserve their identities.
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
   Native views and their conversions omit `loc`.
+  For source-less native schemas, astNode/extensionASTNodes expose only lazy
+  applied-directive headers with correct argument value kinds. Untagged nodes
+  have no synthetic AST metadata. Do not synthesize fields, arguments, values,
+  type/interface members or root operations for these views. Retain supplied AST
+  metadata by identity. Structural AST rewriting, graphql-tools mapSchema and
+  stitching are outside this surface. Authored SDL views keep their existing
+  behavior. Preserve any explicitly supplied error locations and paths.
   Public node interfaces support declaration merging. Constant literals
   exclude variables throughout lists, object fields and directive arguments.
   `SelectionSetNode` permits assignment to its `kind` and `selections`.

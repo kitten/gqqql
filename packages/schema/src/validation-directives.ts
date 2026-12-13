@@ -1,6 +1,6 @@
 import { Kind, type ConstValue, type Directive as DirectiveUse, type DirectiveDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import { builtinDirectives } from './builtins';
-import { unwrapType, type Directive, type NamedType, type Schema } from './model';
+import { sourceDefinitions, unwrapType, type Directive, type NamedType, type Schema } from './model';
 import { acceptsConstant, isRequired } from './validation-values';
 
 const locations = {
@@ -57,7 +57,7 @@ function* directiveSites(node: TypeSystemDefinition, childrenFirst = false): Ite
 }
 
 export function* schemaDirectiveSites(schema: Schema) {
-  for (const node of schema.source.definitions) yield* directiveSites(node);
+  for (const node of sourceDefinitions(schema)) yield* directiveSites(node);
 }
 
 export function directiveArgumentsFit(schema: Schema, definition: Directive, use: DirectiveUse<ConstValue>): boolean {
@@ -105,7 +105,7 @@ export function directiveReachability(schema: Schema, includeExtensions: boolean
   if (includeExtensions) {
     for (const [name, node] of schema.directives) definitions.set(name, node);
   } else {
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind === Kind.DirectiveDefinition && !node.extension && !definitions.has(node.name)) {
         definitions.set(node.name, node);
       }

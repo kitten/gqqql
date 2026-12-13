@@ -163,25 +163,39 @@ export interface Schema {
   readonly directives: ReadonlyMap<string, Directive>;
   readonly possibleTypes: ReadonlyMap<string, readonly Object[]>;
   readonly interfaceImplementations: ReadonlyMap<string, readonly (Object | Interface)[]>;
-  readonly source: SchemaDocument;
-  readonly document: SchemaDocument;
+  readonly source?: SchemaDocument;
+  readonly document?: SchemaDocument;
   readonly buildErrors: readonly SchemaError[];
   readonly fieldPolicies?: Readonly<Record<string, FieldPolicy>>;
 }
 ```
 
-Immutable schema metadata and indexes returned by the builders.
+Readonly schema metadata and indexes. Native code-first schemas omit source and
+document; untyped SDL/config/introspection builders return SourceSchema, whose
+source and document are required. Typed builder data relies on caller non-mutation.
 
 - `types`: named type metadata indexed by name.
 - `directives`: directive metadata indexed by name.
 - `possibleTypes`: concrete objects indexed by composite type name.
 - `interfaceImplementations`: direct implementing object/interface metadata indexed by interface name.
-- `source`: source SDL document retained by the builder.
-- `document`: merged schema document.
+- `source`: source SDL document on untyped SourceSchema results.
+- `document`: merged document on untyped SourceSchema results.
 - `buildErrors`: schema-construction diagnostics.
   `pagination` names a size argument and optional default/maximum size; `bulkIds`
   names an ID-list argument and optional count ceiling; `costWeight` supplies
   a field weight for opt-in cost policy.
+
+### `SourceSchema`
+
+```ts
+export interface SourceSchema extends Schema {
+  readonly source: SchemaDocument;
+  readonly document: SchemaDocument;
+}
+```
+
+SDL/config/introspection results retain their authored and merged documents.
+Code-first native schemas use `Schema` without either reference.
 
 ### `SchemaConfig`
 
@@ -275,15 +289,15 @@ Parses a GraphQL type-reference string such as `[Int!]!`; malformed input throws
 
 ### `extendSchema(schema: Schema, extension: SchemaDocument): Schema`
 
-Applies a parsed schema-extension document, preserving the original schema and its feature profile/field policies. Returns new metadata with build errors retained for validation.
+Applies a parsed schema extension, preserving the original schema and its feature profile/policies. Proven native schemas check affected invariants or full-validate the borrowed extension as fallback; invalid extensions throw coordinate-based errors. Untyped inputs retain build errors for validation.
 
 - `extension`: parsed schema-extension document.
 
-### `schemaFromConfig(config: SchemaConfig): Schema`
+### `schemaFromConfig(config: SchemaConfig): SourceSchema`
 
 Builds immutable schema metadata from programmatic AST definitions, roots, directives and optional field policies.
 
-### `schemaFromSDL(input: SchemaDocument, options?: { readonly fieldPolicies?: Schema["fieldPolicies"]; }): Schema`
+### `schemaFromSDL(input: SchemaDocument, options?: { readonly fieldPolicies?: Schema["fieldPolicies"]; }): SourceSchema`
 
 Builds immutable schema metadata from a parsed SDL document. It accepts an AST, not an SDL string; semantic issues are returned by `validateSchema`.
 
@@ -406,7 +420,7 @@ export type IntrospectionValue = string | boolean | null | IntrospectionObject |
 
 Recursive value returned by an introspection view.
 
-### `schemaFromIntrospection(result: IntrospectionResult): Schema`
+### `schemaFromIntrospection(result: IntrospectionResult): SourceSchema`
 
 Reconstructs a native schema from an introspection response payload. Incomplete wrapped references or missing named-type names throw `TypeError`.
 

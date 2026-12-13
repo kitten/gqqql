@@ -4,7 +4,7 @@ import { execute, executeIncrementally, type ExecutionRequest } from '@gqqql/exe
 import { executeValidated } from '@gqqql/execution/internal';
 import { parse, ParserLimitError } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
-import { schemaProfile, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
+import { schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
 import { validateAdditional, validateAdmission } from './admission';
 import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, validateStandard } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
@@ -36,7 +36,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>, active: 
   const incremental = profile?.incrementalDelivery === true;
   const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
   const schema = withoutIncrementalDirectives(active);
-  if (options.validateSchema !== false) {
+  if (options.validateSchema !== false && schemaValidationRequired(http ? schema : active)) {
     const errors = validateSchema(http ? schema : active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
   }

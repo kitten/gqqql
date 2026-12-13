@@ -5,7 +5,7 @@ import {
 import { parseConstValue } from '@gqqql/schema-parser';
 import { profileSchemaFromConfig } from './build';
 import { scalarNames, string } from './builtins';
-import type { Schema, TypeDefinition } from './model';
+import type { SourceSchema, TypeDefinition } from './model';
 
 interface Name {
   readonly name: string;
@@ -146,12 +146,12 @@ function directive(node: IntrospectionDirective): DirectiveDefinition {
   };
 }
 
-export function schemaFromIntrospection(result: IntrospectionResult): Schema {
+export function schemaFromIntrospection(result: IntrospectionResult): SourceSchema {
   return profileSchemaFromIntrospection(result);
 }
 
 /** @internal */
-export function profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): Schema {
+export function profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): SourceSchema {
   const data = result.__schema;
   const roots: Partial<Record<OperationKind, string>> = { query: data.queryType.name };
   if (data.mutationType) roots.mutation = data.mutationType.name;

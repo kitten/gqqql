@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type ConstValue, type Directive as DirectiveUse, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
-import { inputType, outputType, type InputObject, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { inputType, outputType, schemaValidationRequired, sourceDefinitions, schemaDocumentDefinitions, type InputObject, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -16,7 +16,7 @@ const builtinScalars = new Set<string>(scalarNames);
 const knownLocations = new Set<string>(directiveLocations);
 
 function* implementers(schema: Schema): Iterable<Implementer> {
-  for (const node of schema.document.definitions) {
+  for (const node of schemaDocumentDefinitions(schema)) {
     if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
       const type = schema.types.get(node.name);
       if (type?.kind === Kind.ObjectType || type?.kind === Kind.InterfaceType) yield type;
@@ -59,7 +59,7 @@ function uniqueMembers(
   subject: string, members: (node: TypeSystemDefinition) => readonly { readonly name: string }[] | undefined,
 ): Check {
   return (schema, report) => {
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.extension || node.kind === Kind.Schema) continue;
       const values = members(node);
       if (values && values.length > 1) duplicateNames(values, name => report('Duplicate ' + subject + '.', node.name + '.' + name));
@@ -77,12 +77,14 @@ function argumentSite(owner: string, field: string | null, name: string): string
   return (field === null ? '@' + owner : owner + '.' + field) + '(' + name + ':)';
 }
 
-function sameType(left: TypeRef, right: TypeRef): boolean {
+export function sameType(left: TypeRef, right: TypeRef): boolean {
+  if (left === right) return true;
   if (left.kind === Kind.NamedType) return right.kind === Kind.NamedType && left.name === right.name;
   return right.kind === left.kind && sameType(left.type, right.type);
 }
 
-function isSubtype(schema: Schema, actual: TypeRef, expected: TypeRef): boolean {
+export function isSubtype(schema: Schema, actual: TypeRef, expected: TypeRef): boolean {
+  if (actual === expected) return true;
   if (actual.kind === Kind.NonNullType) {
     return isSubtype(schema, actual.type, expected.kind === Kind.NonNullType ? expected.type : expected);
   }
@@ -132,7 +134,7 @@ function family<const Codes extends readonly string[]>(
 
 const checks = {
   ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition || node.extension) continue;
       if (report.typeNameNotBuiltin && builtinTypes.has(node.name) && !builtinScalars.has(node.name)) {
         report.typeNameNotBuiltin('A built-in type name is reserved.', node.name);
@@ -157,7 +159,7 @@ const checks = {
     duplicateNames(Object.values(schema.roots), name => report('Root operation types must be different.', name));
   },
   schemaExtensionDefined(schema, report) {
-    const definitions = schema.source.definitions;
+    const definitions = sourceDefinitions(schema);
     if (definitions.some(node => node.kind === Kind.Schema && node.extension) &&
         !definitions.some(node => !node.extension && (node.kind === Kind.Schema || (node.kind === Kind.ObjectType && node.name === 'Query')))) {
       report('A schema extension requires a previous schema.');
@@ -222,7 +224,7 @@ const checks = {
         report.implementsItself('An interface cannot implement itself.', type.name);
       }
     }
-    if (unique) for (const node of schema.source.definitions) {
+    if (unique) for (const node of sourceDefinitions(schema)) {
       if (node.kind === Kind.ObjectType) duplicateNames(node.interfaces, name => unique('Duplicate implemented interface ' + name + '.', node.name));
     }
   }),
@@ -270,7 +272,7 @@ const checks = {
   unionMembersDefined: requireMembers('A union must define at least one member.',
     type => type.kind === Kind.UnionType ? type.members.length : undefined),
   ...family(['unionMembersUnique', 'unionMembersObjects'], (schema, report) => {
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind !== Kind.UnionType) continue;
       const unique = report.unionMembersUnique;
       if (unique && !node.extension) duplicateNames(node.members, name => unique('Duplicate union member ' + name + '.', node.name));
@@ -322,7 +324,7 @@ const checks = {
     }
   }),
   directiveUsesItself(schema, report) {
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind !== Kind.DirectiveDefinition || node.extension) continue;
       for (const name of appliedNames(node)) {
         if (name === node.name) {
@@ -334,14 +336,14 @@ const checks = {
   },
   directiveReferencesItselfIndirectly(schema, report) {
     const reaches = directiveReachability(schema, false);
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind !== Kind.DirectiveDefinition || node.extension) continue;
       if (reaches(node.name, node.name, true)) report('The directive definition references itself indirectly.', '@' + node.name);
     }
   },
   directiveExtensionReferencesPrevious(schema, report) {
     const reaches = directiveReachability(schema, true);
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind !== Kind.DirectiveDefinition || !node.extension) continue;
       for (const use of node.directives) {
         if (use.name !== node.name && reaches(use.name, node.name, false)) {
@@ -370,7 +372,7 @@ const checks = {
     }
   }),
   specifiedByNotBuiltin(schema, report) {
-    for (const node of schema.source.definitions) {
+    for (const node of sourceDefinitions(schema)) {
       if (node.kind === Kind.ScalarType && !node.extension && builtinScalars.has(node.name) && hasDirective(node, 'specifiedBy')) {
         report('A built-in scalar cannot use @specifiedBy.', node.name);
       }
@@ -390,6 +392,7 @@ export const schemaValidationRules: readonly SchemaValidationRule[] = Object.fre
 const results = new WeakMap<Schema, readonly SchemaError[]>();
 
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
+  if (!schemaValidationRequired(schema)) return EMPTY;
   if (rules === undefined) {
     const cached = results.get(schema);
     if (cached) return cached;

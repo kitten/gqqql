@@ -13,14 +13,14 @@ function limit(value: number | undefined, fallback: number, name: string): numbe
   return value;
 }
 
-export function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Policies): Policies {
-  const policies: Record<string, FieldPolicy> = Object.create(null);
+export function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Policies, typed = false): Policies {
+  const policies: Record<string, FieldPolicy> = typed ? input as Record<string, FieldPolicy> : Object.create(null);
   for (const [coordinate, value] of Object.entries(input)) {
     const [parent, name, extra] = coordinate.split('.');
     const type = types.get(parent);
     const field = type && (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && type.fieldMap.get(name);
     if (!field || extra !== undefined) throw new TypeError('Unknown field-policy coordinate: ' + coordinate + '.');
-    const policy: { -readonly [Key in keyof FieldPolicy]: FieldPolicy[Key] } = {};
+    const policy: { -readonly [Key in keyof FieldPolicy]: FieldPolicy[Key] } | undefined = typed ? undefined : {};
     if (value.pagination !== undefined) {
       const { sizeArgument } = value.pagination;
       const definition = field.argumentMap.get(sizeArgument);
@@ -28,11 +28,9 @@ export function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input:
       if (arg?.kind !== Kind.NamedType || arg.name !== 'Int') {
         throw new TypeError(coordinate + ' pagination requires an Int size argument.');
       }
-      policy.pagination = Object.freeze({
-        sizeArgument,
-        defaultSize: limit(value.pagination.defaultSize, 20, 'defaultSize'),
-        maxSize: limit(value.pagination.maxSize, 100, 'maxSize'),
-      });
+      const defaultSize = limit(value.pagination.defaultSize, 20, coordinate + ' defaultSize');
+      const maxSize = limit(value.pagination.maxSize, 100, coordinate + ' maxSize');
+      if (policy) policy.pagination = Object.freeze({ sizeArgument, defaultSize, maxSize });
     }
     if (value.bulkIds !== undefined) {
       const { argument } = value.bulkIds;
@@ -43,14 +41,21 @@ export function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input:
           unwrapType(item) !== 'ID') {
         throw new TypeError(coordinate + ' bulkIds requires an ID list argument.');
       }
-      policy.bulkIds = Object.freeze({ argument, maxIds: limit(value.bulkIds.maxIds, 50, 'maxIds') });
+      const maxIds = limit(value.bulkIds.maxIds, 50, coordinate + ' maxIds');
+      if (policy) policy.bulkIds = Object.freeze({ argument, maxIds });
     }
     if (value.costWeight !== undefined) {
-      policy.costWeight = limit(value.costWeight, 1, 'costWeight');
-      if (policy.costWeight === Infinity) throw new RangeError('costWeight must be finite.');
+      const weight = limit(value.costWeight, 1, coordinate + ' costWeight');
+      if (policy) policy.costWeight = weight;
+      if (weight === Infinity) throw new RangeError(coordinate + ' costWeight must be finite.');
     }
-    policies[coordinate] = Object.freeze(policy);
+    if (policy) policies[coordinate] = Object.freeze(policy);
   }
+  inheritPolicies(types, policies);
+  return typed ? policies : Object.freeze(policies);
+}
+
+function inheritPolicies(types: ReadonlyMap<string, NamedType>, policies: Record<string, FieldPolicy>): void {
   for (const type of types.values()) {
     if (type.kind !== Kind.ObjectType) continue;
     for (const field of type.fields) {
@@ -66,5 +71,4 @@ export function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input:
       if (selected) policies[coordinate] = selected;
     }
   }
-  return Object.freeze(policies);
 }

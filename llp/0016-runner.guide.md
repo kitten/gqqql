@@ -31,10 +31,14 @@
 validates the deployed schema and feature profile. Skip only the full startup
 schema-validation call: HTTP normally validates the ordinary variant without
 incremental directives; WebSocket normally validates the active schema.
-Keep request-document validation, policy resolution and trusted-document
+Typed builder schemas carry explicit construction provenance and skip this full
+pass regardless of the option. Structural native origin alone never supplies that
+proof. Known profile variants preserve it. Extensions of proven schemas recheck affected
+facts or fall back to full validation before preserving proof. Keep
+request-document validation, policy resolution and trusted-document
 registration unchanged. Invalid trusted sources still fail construction.
 
-Native builders normally collect `buildErrors` for schema validation; do not
+Untyped schema builders normally collect `buildErrors` for schema validation; do not
 add a separate build-error check when the pass is skipped. Parser, builder,
 feature-profile and policy failures can still throw. Invalid schemas can fail
 later admission or execution; their runtime behavior is not guaranteed.

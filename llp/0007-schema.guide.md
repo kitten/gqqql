@@ -23,8 +23,8 @@
 ## Schema model
 
 Set `fieldPolicies` at schema construction for native runner pagination,
-bulk-ID inputs and opt-in operation cost. Validate and freeze these
-coordinate declarations with the schema (LLP 0018).
+bulk-ID inputs and opt-in operation cost. Check coordinate declarations and numeric limits at schema construction; retain
+readonly builder policies by reference and normalize untyped policies (LLP 0018).
 
 Reuse schema-owned type and coercion metadata by schema identity. The
 schema input compiler can retain named input object slots compiled from
@@ -37,7 +37,8 @@ schema definitions. It cannot retain a query's variable type nodes
 - `TypeRef` chains (`named | list | nonNull`) resolved through the schema;
   input and output positions typed separately.
 - Possible-type sets and interface implementation sets computed once at build.
-- Schema objects are immutable after build; `extendSchema` returns a new one.
+- Schema objects are readonly after build; `extendSchema` returns a new one.
+  Typed builder schemas rely on caller non-mutation; SDL/config schemas are frozen.
   Copy caller-owned SDL deeply, including children of frozen containers. The
   normalized document reuses frozen source subtrees when applying extensions.
   Finalized built-in metadata shares deeply frozen copies keyed only by private
@@ -57,26 +58,47 @@ schema definitions. It cannot retain a query's variable type nodes
 
 ## Builder-owned configuration
 
-`schema/internal.profileSchemaFromOwnedTypes` accepts explicit root slots and
-owned non-extension type definitions. Build native roots and their source
-RootOperation nodes together. Reject schema definitions, directive definitions
-and extensions on this narrow entry; general SDL/config construction retains
-those grammar forms and their validation rules.
+Construct runnable native fields and named types through plain internal record
+constructors. Builder authenticates opaque products at its public boundary,
+consumes each caller field map once, and assembles graph indexes directly.
+Share field/object construction and graph finalization with SDL; do not lower
+builder declarations into source AST and finalize them back into native records.
 
-Freeze owned AST records deeply in place and pass prepared type indexes to the
-same native finalizer used by SDL. Preserve source definitions, uniqueness and
-reserved-name diagnostics, profile enforcement and full schema validation.
-Enforce nested profile directives before discarding duplicate definitions.
-Never infer ownership from frozen containers or put native indexes on source
-AST records.
+Use readonly types for builder declarations, literal ASTs, options and config.
+Assume callers do not mutate them. Borrow their data without defensive copies,
+snapshots, freezing or readonly Map wrappers. Internal constructors complete fresh
+native records directly. Runtime authentication rejects copied opaque products;
+it does not promise protection against mutation of originals.
 
-The code-first builder constructs its nodes directly and copies foreign default
-literals before this transfer (LLP 0019). Public SDL/config construction continues
-to copy caller-owned ASTs deeply. Reject extensions on the owned path; extend the
-finished immutable schema through the ordinary extension API instead. Use one
-recursive ownership walker: public copy mode copies all children, private reuse
-mode may retain frozen owned subtrees, and transfer mode traverses even frozen
-containers before freezing them in place.
+Builder construction checks only invariants its types cannot prove: dynamic name
+and value bounds, exact loader/ref binding, feature compatibility, interface and
+recursive-input constraints where static proof is incomplete, structural default
+literal compatibility and policy limits. Preserve only the facts these checks and
+later extension need. Typed-definition witnesses must not be erasable through
+broader TypeScript annotations.
+
+Mark proven builder schemas with a private, unexported self-authenticating
+Symbol through internal utilities, not a config flag. Neither runner startup
+nor validateSchema routes those schemas through the full schema validator. Native
+record origin alone is not a type proof: SDL, introspection JSON, structural AST
+and structural native schema inputs retain full validation. Known profile variants preserve provenance. For extensions of proven schemas,
+recheck affected invariants where supported; use full validation as the fallback
+and mark only success. Borrow extension ASTs and private data without copying.
+
+Print native declarations directly, deriving root syntax only for output.
+Builder-native schemas have no source or document fields. Retain minimal
+native/extension facts for checks and later extension. Shim AST metadata is lazy
+and limited to the applied-directive views remaining consumers read; preserve
+argument value kinds. Do not construct structural member nodes for graphql-tools
+mapSchema or stitching, and do not retain a source document to back metadata.
+Diagnostic or representative output never justifies another construction layer.
+Preserve explicit error locations/paths; new builder errors name coordinates.
+No standalone scalar/literal value caches or defensive scalar-result copies belong
+in construction. Scalar results are assumed immutable.
+
+Public SDL/config construction retains its defensive ownership behavior and
+normalized source reuse. Builder readonly contracts do not add a new defensive
+copying protocol to that path.
 
 ## Schema pointer
 
@@ -118,7 +140,8 @@ keeps an explicit query keyword where shorthand would begin an SDL body.
 
 ## Schema validation
 
-`validateSchema(schema)` returns a frozen array of coordinate-based
+`validateSchema(schema)` returns the shared empty result for type-checked builder
+schemas. For untyped inputs, it returns a frozen array of coordinate-based
 `SchemaError` records. A weak cache keyed by immutable schema identity holds
 the default result, including failures. An optional list of rule names limits
 the checks. `schemaValidationRules` lists the accepted names. Filtered runs

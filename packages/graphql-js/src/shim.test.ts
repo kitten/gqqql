@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
-import { profileSchemaFromSDL } from '@gqqql/schema';
+import { withIncrementalDirectives, withSchemaProfile } from '@gqqql/schema/internal';
 import {
   FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, MaxIntrospectionDepthRule, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
@@ -1267,8 +1267,8 @@ test('reports directive errors before alias conflicts inside invalid leaf select
 });
 
 test('keeps specified validation feature behavior for bound profiles', () => {
-  const schema = wrapSchema(profileSchemaFromSDL(
-    toNativeSchema(buildSchema('type Query { value: Int }')).source,
+  const schema = wrapSchema(withSchemaProfile(
+    withIncrementalDirectives(toNativeSchema(buildSchema('type Query { value: Int }'))),
     resolveFeatures({ incrementalDelivery: true }),
   ));
   const incremental = parse('{ value @stream }');

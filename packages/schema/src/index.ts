@@ -1,6 +1,6 @@
 export type {
   CompositeType, Directive, Enum, Field, InputObject, InputType, Interface, NamedType,
-  Object, OutputType, Schema, SchemaConfig, SchemaError, TypeDefinition,
+  Object, OutputType, Schema, SourceSchema, SchemaConfig, SchemaError, TypeDefinition,
 } from './model';
 export { inputType, isCompositeType, isInputType, isOutputType, outputType, possibleTypes, rootType, typesOverlap, unwrapType } from './model';
 export { typeRef } from './builtins';
