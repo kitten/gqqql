@@ -132,3 +132,43 @@ even when they share a collector.
 Isolate two clock reads, one deadline addition and one comparison when pricing
 clock overhead, preserving the same monotonic millisecond domain as async expiry.
 Do not remove samples merely because synchronous work never yields to timers.
+
+## Core loader comparisons
+
+Run the built core comparison with
+`pnpm --filter ./bench run core-loaders --waves --output <temporary-json-path>`.
+The maintained [driver](../bench/loader-core.mjs) checks default/plain/rich/batch,
+deep, wide, serial mutation and fresh-document outputs before timing, plus
+non-loader promise-returning plain/rich/mutation controls. Expectations are
+authored from fixture data rather than inferred from another implementation. Use --root
+to select an independently installed/built baseline snapshot and use mirrored
+baseline/change/change/baseline process order on the same host and toolchain.
+Default windows are nine samples of 150 ms per row; record the configured window,
+CPU, OS, Node and exact commits with results. Timing excludes construction and
+serialization except in explicitly fresh-document rows. p99SampleNs describes
+per-window amortized cost, not request-level tail latency. Report CPU per operation
+and post-GC retained heap deltas separately; deltas are not allocation counts.
+
+The --waves arm requires the new core API. Its synchronous loader asserts inline
+completion before timing and uses three depths: eight unique misses at each of
+the first two waves, then a cached third wave, over 192 destinations. Expect two
+batch calls, 16 unique misses and no third-wave fetch. Compare the authored result
+against GraphQL.js plus DataLoader using public APIs; no GraphQL.js source or
+expected-output oracle is consulted. The synchronous native arm does not inherit
+DataLoader's mandatory promise scheduling. These independent leaf loads let
+GraphQL.js visit all known child objects before its first microtask, so its
+DataLoader arm intentionally coalesces the 16 misses into one batch; do not claim
+equal depth boundaries or fewer backend calls for the native arm. Record actual
+counts and compare timing/results, not microtask and depth wave identity. Runtime and model suites independently
+cover pending keys, errors, cancellation, serial-root resets and delivery isolation.
+Keep external comparison dependencies in bench only, pinned through pnpm.
+The unique-512/unique-10000 rows expose accidental quadratic per-key cleanup;
+record their scaling separately from cross-wave cache-hit workloads.
+
+The root verify command runs `pnpm --filter ./verification run loaders:built`
+after building the workspace; use it separately for a focused built gate.
+[The loader consumer probe](../verification/loader-consumers.mjs) imports every
+execution/runtime export in both formats, compiles strict NodeNext consumers with
+cross-format lazy/failure assignments, executes projected and object loaders in
+both producer/consumer directions, and rejects SDL parser resolution in fresh
+runner-only processes. Keep this built gate separate from source Vitest runs.

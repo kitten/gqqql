@@ -60,10 +60,11 @@ The root [package manifest](../package.json) defines the everyday commands:
 layer/import graph check; `lint` runs source Oxlint only; `test` runs Vitest
 with its default type tests; `build` builds all library packages; `bench`
 invokes the short source benchmark matrix. Focus type tests with
-`pnpm test .test-d.ts --typecheck.only`.
+`pnpm run test:types` (the pinned Vitest command is
+`vitest run .test-d.ts --typecheck.only`, not a typecheck subcommand).
 
 `verify` runs the ordinary CI-equivalent gate: published examples, `check`,
-`test`, `build`, then already-built conformance. Generate the local published
+`test`, `build`, built loader/export consumers, then already-built conformance. Generate the local published
 fixture explicitly before running it; examples run first to report a missing
 fixture before an expensive build. It does not fetch specification text or
 replace conditional model, trusted-registry or performance gates.
@@ -102,6 +103,9 @@ hashed chunks cannot accumulate in builds or cache entries. The existing clean
 task also precedes cached builds, preventing cache restores from retaining
 chunks from another task hash. The shim uses one CommonJS implementation with relative ESM
 and declaration forwarding entries to preserve cross-format class identity.
+Execution also forwards ESM declarations to its canonical CJS declaration graph
+so opaque lazy/failure symbols retain nominal identity across consumer modes; its
+runtime still emits independent ESM/CJS graphs with shared protocol symbols.
 Only the runtime Node adapter may import Node builtins; the build rejects
 other runtime entrypoints that reach them. The execution projector retains
 its separate checked private chunk (LLP 0009).

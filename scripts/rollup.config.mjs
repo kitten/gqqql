@@ -58,6 +58,7 @@ const reachable = (bundle, chunk, predicate, dynamic = false, seen = new Set()) 
 };
 const execution = manifest.name === '@gqqql/execution';
 const shim = manifest.name === '@gqqql/graphql-js';
+const sharedDeclarations = shim || execution;
 const projectorSources = ['/src/projector.ts', '/src/resolver-values.ts'];
 const projectorModule = id => projectorSources.some(source => id.endsWith(source));
 const checkBoundaries = {
@@ -112,8 +113,8 @@ const shimRuntimeIdentity = {
     }
   },
 };
-const shimDeclarationIdentity = {
-  name: 'shim-declaration-identity',
+const declarationIdentity = {
+  name: 'declaration-module-identity',
   generateBundle() {
     for (const entry of entries) this.emitFile({
       type: 'asset', fileName: entry.esmTypes,
@@ -137,8 +138,8 @@ export default [{
   preserveEntrySignatures: 'strict',
   external, onwarn,
   plugins: [dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true }),
-    ...(shim ? [shimDeclarationIdentity] : [])],
-  output: (shim ? ['cjsTypes'] : ['esmTypes', 'cjsTypes']).map(types => ({
+    ...(sharedDeclarations ? [declarationIdentity] : [])],
+  output: (sharedDeclarations ? ['cjsTypes'] : ['esmTypes', 'cjsTypes']).map(types => ({
     dir: 'dist', format: 'es',
     entryFileNames: chunk => byName.get(chunk.name)[types],
     chunkFileNames: types === 'cjsTypes' ? '_chunks/[name]-[hash].d.cts' : '_chunks/[name]-[hash].d.ts',

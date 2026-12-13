@@ -5,6 +5,7 @@
   "scripts": {
     "bench": "vitest bench --run --root .. --no-file-parallelism",
     "direct": "node scoreboard-direct.mjs",
+    "core-loaders": "node --expose-gc loader-core.mjs",
     "parity": "node scoreboard-gate.mjs",
     "compat": "node compat/run.mjs"
   },
@@ -18,6 +19,7 @@
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",
+    "dataloader": "2.2.3",
     "graphql": "17.1.0",
     "graphql-http": "1.23.1",
     "graphql-jit": "0.10.1",

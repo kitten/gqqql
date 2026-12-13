@@ -235,6 +235,9 @@ importers:
       '@gqqql/validation':
         specifier: workspace:*
         version: link:../packages/validation
+      dataloader:
+        specifier: 2.2.3
+        version: 2.2.3
       graphql:
         specifier: 17.1.0
         version: 17.1.0
@@ -1292,6 +1295,9 @@ packages:
 
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
+
+  dataloader@2.2.3:
+    resolution: {integrity: sha512-y2krtASINtPFS1rSDjacrFgn1dcUuoREVabwlOGOe4SdxenREqwjwjElAdwvbGM7kgZz9a3KVicWR7vcz8rnzA==}
 
   dequal@2.0.3:
     resolution: {integrity: sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA==}
@@ -2412,6 +2418,8 @@ snapshots:
   cjs-module-lexer@1.4.3: {}
 
   convert-source-map@2.0.0: {}
+
+  dataloader@2.2.3: {}
 
   dequal@2.0.3: {}
 
