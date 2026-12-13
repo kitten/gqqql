@@ -112,6 +112,11 @@ test.each([
   ['backslash\\', '"""backslash\\\n  """'],
   ['  first\n  second', '"  first\\n  second"'],
   ['\nvalue', '"\\nvalue"'],
+  ['value\n \t', '"value\\n \\t"'],
+  [' \t\nvalue', '" \\t\\nvalue"'],
+  ['first\n\n  last', '"""\n  first\n  \n    last\n  """'],
+  ['first\n\u2028', '"""first\n  \u2028\n  """'],
+  ['first\n\u2029', '"""first\n  \u2029\n  """'],
   ['a\rb', '"a\\rb"'],
 ])('prints a block string with value %j inside an indented field', (value, expected) => {
   expect(print({ kind: Kind.SelectionSet, selections: [field(string(value, true))] }))

@@ -80,18 +80,9 @@ function printString(node: StringValue, indent: string): string {
     return blockDelimiter + value.replace(/"""/g, '\\"""') + end + blockDelimiter;
   }
 
-  const lines = value.split('\n');
-  const first = lines[0];
-  const last = lines[lines.length - 1];
-  if (!nonblank.test(first) || !nonblank.test(last)) return quoted(value);
-  let laterLineSetsIndent = false;
-  for (let index = 1; index < lines.length; index++) {
-    if (unindented.test(lines[index])) {
-      laterLineSetsIndent = true;
-      break;
-    }
-  }
-  if (!laterLineSetsIndent && !unindented.test(first)) return quoted(value);
+  if (/^[ \t]*\n/.test(value) || !nonblank.test(value.slice(value.lastIndexOf('\n') + 1))) return quoted(value);
+  const laterLineSetsIndent = /\n[^ \t\n]/.test(value);
+  if (!laterLineSetsIndent && !unindented.test(value)) return quoted(value);
   const newline = '\n' + indent;
   const start = laterLineSetsIndent ? '' : newline;
   const escaped = value.replace(/"""/g, '\\"""');
