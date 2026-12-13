@@ -21,7 +21,7 @@ import {
   argumentNames, argumentUniqueness, directivesAreDefined, directivesAreInValidLocations,
   directivesAreUniquePerLocation, executableDefinitions, fieldSelections, leafFieldSelections,
   loneAnonymousOperation, operationNameUniqueness, operationTypeExistence, requiredArguments,
-  scheduledArgumentNames, singleRootField, variableUniqueness,
+  singleRootField, variableUniqueness,
 } from './structure';
 import { inputObjectFieldNames, inputObjectFieldUniqueness, inputObjectRequiredFields, valuesOfCorrectType } from './values';
 
@@ -142,7 +142,7 @@ const registrations = {
     leave: [Kind.Document],
   },
   leafFieldSelections: entering(leafFieldSelections, Kind.Field),
-  argumentNames: { rule: argumentNames, scheduledRule: scheduledArgumentNames, enter: [Kind.Argument] },
+  argumentNames: entering(argumentNames, Kind.Argument),
   argumentUniqueness: entering(argumentUniqueness, Kind.Field, Kind.Directive, Kind.FragmentSpread),
   requiredArguments: entering(requiredArguments, Kind.Field, Kind.Directive, Kind.FragmentSpread),
   fragmentNameUniqueness: entering(fragmentNameUniqueness, Kind.Fragment),

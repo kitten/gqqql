@@ -108,33 +108,24 @@ export function recordReferences(
   if (!graph) return undefined;
   graph.shareFragmentClosures = shareFragmentClosures;
   graph.operationOnly = operationOnly;
-  const enter: NonNullable<Visitor['enter']> = context.fragmentArguments
-    ? node => {
+  return {
+    enter(node) {
       const definition = context.definition;
       if (!definition) return Next;
       if (node.kind === Kind.FragmentSpread) graph.add(definition).spreads.push(node.name);
       if (node.kind === Kind.Variable) {
-        const local = definition.kind === Kind.Fragment
-          ? definition.variables.find(variable => variable.name === node.name) : undefined;
+        const name = node.name;
+        const position = context.frame.input;
         graph.hasUsages = true;
-        graph.add(definition).usages.push({
-          name: node.name, position: context.frame.input, local,
+        graph.add(definition).usages.push(context.fragmentArguments ? {
+          name, position,
+          local: definition.kind === Kind.Fragment ? definition.variables.find(variable => variable.name === name) : undefined,
           onFragmentDefinition: context.definitionChild?.kind === Kind.Directive,
-        });
+        } : { name, position });
       }
       return Next;
-    }
-    : node => {
-      if (context.definition) {
-        if (node.kind === Kind.FragmentSpread) graph.add(context.definition).spreads.push(node.name);
-        if (node.kind === Kind.Variable) {
-          graph.hasUsages = true;
-          graph.add(context.definition).usages.push({ name: node.name, position: context.frame.input });
-        }
-      }
-      return Next;
-    };
-  return { enter };
+    },
+  };
 }
 
 export const fragmentNameUniqueness: BuiltInValidationRule = context => {

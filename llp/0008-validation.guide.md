@@ -20,7 +20,9 @@ Default validation uses a kind-indexed schedule for enter and leave hooks.
 Build field and directive coordinates when a diagnostic or an argument
 position needs one. Configured visitors run through the composed visitor
 with independent traversal control and receive the owner coordinate in
-their frame. Each call has fresh context and rule state.
+their frame. Both schedules check argument names at the resolved input
+position. A spread parameter with an invalid declared type still defines
+its argument name. Each call has fresh context and rule state.
 
 ### Empty reference inputs at document exit
 
@@ -31,6 +33,8 @@ During standard validation with a runner admission policy, allocate a
 fragment index on the first named fragment. For a fragment-free document,
 built-in rules read a lazily initialized private index that stays empty.
 Use a fresh index for standalone validation and configured rules.
+Record spreads and variable positions together. Include lexical binding
+information for variables when fragment arguments are in use.
 In built-in validation under standard grammar, read each operation’s
 recorded variable uses directly when there are no named fragments.
 Find used fragments by following spreads from all operations in one traversal,
