@@ -299,7 +299,7 @@ completion even for cached/projected results. orderResults matches unordered
 rows by canonical key, rejects duplicate requested row keys, ignores unsolicited
 rows and returns failures for missing keys unless a missing callback is supplied.
 The exact public declarations and builder consumer contract are in
-[LLP 0019](0019-code-first-builder.guide.md#core-loader-contract).
+[LLP 0019](0019-code-first-builder.guide.md#context-bound-loader-handles-and-loadable-objects).
 
 ### Per-object resolver info
 
