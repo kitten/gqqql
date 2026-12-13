@@ -72,11 +72,11 @@ type Fragment = {
   readonly coerceLiteral?: any;
   readonly coerceResult?: any;
 };
-type Definition = {
+type Definition = Partial<Fragment> & {
   readonly [definitionTag]: true;
   readonly ref: Ref;
   readonly profile: FeatureProfile;
-  readonly fragments: readonly Fragment[];
+  readonly fragments?: readonly Fragment[];
 };
 const builtins = new Set(['String', 'ID', 'Int', 'Float', 'Boolean']);
 const rootRoles = ['query', 'mutation', 'subscription'] as const;
@@ -380,8 +380,8 @@ function outputFields(r: Ref, role: string, fields: Readonly<Record<string, Fiel
   }
   return result;
 }
-function implementedInterfaces(fragments: readonly Fragment[], state: OutputAssembly): readonly string[] {
-  const values = fragments.length === 1 ? fragments[0].interfaces ?? EMPTY : fragments.flatMap((f) => f.interfaces ?? EMPTY);
+function implementedInterfaces(first: Fragment, fragments: readonly Fragment[] | undefined, state: OutputAssembly): readonly string[] {
+  const values = !fragments || fragments.length === 1 ? first.interfaces ?? EMPTY : fragments.flatMap((f) => f.interfaces ?? EMPTY);
   if (!values.length) return EMPTY;
   const interfaces = [...new Set(values.map(getRef))];
   for (const implementation of interfaces)
@@ -409,7 +409,7 @@ function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], fiel
     });
     return { ...base, kind: Kind.InputObjectType, fields, directives: oneOf ? [{ kind: Kind.Directive, name: 'oneOf', arguments: [] }] : EMPTY };
   }
-  const interfaces = fragments.length === 1 && !first.interfaces?.length ? EMPTY : implementedInterfaces(fragments, state), fields = outputFields(r, role, fieldMap, state);
+  const interfaces = fragments.length === 1 && !first.interfaces?.length ? EMPTY : implementedInterfaces(first, fragments, state), fields = outputFields(r, role, fieldMap, state);
   if (role === 'interface') {
     const resolve = fragments.find((f) => f.resolveType)?.resolveType;
     if (resolve) addRegistry(state, 'abstractResolvers', r.name, resolve);
@@ -422,8 +422,8 @@ function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], fiel
   return { ...base, kind: Kind.ObjectType, interfaces, fields };
 }
 function mergeDefinitions(prior: Definition, added: Definition): Definition {
-  const fragments = [...prior.fragments];
-  for (const fragment of added.fragments) if (!fragments.includes(fragment)) fragments.push(fragment);
+  const fragments = prior.fragments ? [...prior.fragments] : [prior as Fragment];
+  for (const fragment of added.fragments ?? [added as Fragment]) if (!fragments.includes(fragment)) fragments.push(fragment);
   return { ...prior, fragments };
 }
 function fragmentParts(typeName: string, fragments: readonly Fragment[]): { text: string | undefined; fields: Record<string, Field | InputField> } {
@@ -461,7 +461,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   for (const role of rootRoles) {
     const d = config[role] as Definition | undefined;
     if (d) {
-      const actual = (d as Definition).fragments[0].role;
+      const actual = (d.fragments ? d.fragments[0] : d).role;
       if (role === 'subscription' ? actual !== 'subscription' : actual !== 'object')
         throw new TypeError('Invalid ' + role + ' root role');
       rootNames[role] = d.ref.name;
@@ -469,11 +469,11 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   }
   const types: TypeDefinition[] = [];
   const assembly: OutputAssembly = { profile, groups, policies: undefined, scalars: undefined };
-  for (const { ref: r, fragments } of groups.values()) {
-    const first = fragments[0],
-      role = first.role;
+  for (const d of groups.values()) {
+    const { ref: r, fragments } = d;
+    const first = (fragments ? fragments[0] : d) as Fragment, role = first.role;
     let text = first.description, fields = first.fields ?? EMPTY_FIELDS;
-    if (fragments.length !== 1) ({ text, fields } = fragmentParts(r.name, fragments));
+    if (fragments && fragments.length !== 1) ({ text, fields } = fragmentParts(r.name, fragments));
     if (role !== 'object') {
       const base = {
         name: r.name,
@@ -481,10 +481,10 @@ function compileSchema(profile: FeatureProfile, config: any): any {
         extension: false,
         directives: EMPTY as readonly any[],
       };
-      types.push(otherDefinition(base, r, fragments, fields, assembly));
+      types.push(otherDefinition(base, r, fragments!, fields, assembly));
       continue;
     }
-    const interfaces = fragments.length === 1 && !first.interfaces?.length ? EMPTY : implementedInterfaces(fragments, assembly);
+    const interfaces = (!fragments || fragments.length === 1) && !first.interfaces?.length ? EMPTY : implementedInterfaces(first, fragments, assembly);
     types.push({ kind: Kind.ObjectType, name: r.name, description: text === undefined ? null : description(text), extension: false, interfaces, fields: outputFields(r, role, fields, assembly), directives: EMPTY });
   }
   const ast = {
@@ -539,6 +539,20 @@ function definitionMetadata(fragment: any, config: any): void {
   for (const name of ['resolveType', 'isKey', 'oneOf', 'coerceInput', 'coerceLiteral', 'coerceResult'])
     if (config[name] !== undefined) fragment[name] = config[name];
 }
+function defineObject(tools: BuilderTools, reference: Ref | Definition, config: any): Definition {
+  if (definitionTag in reference) return defineType(tools, 'object', reference, config);
+  const r = reference as Ref;
+  if (!r || r[refTag] !== true) throw new TypeError('Expected a builder ref');
+  if (r.loader) throw new TypeError('Use loadableObject with loader-backed refs');
+  if (r.kind !== 'object') throw new TypeError('Definition kind does not match ref');
+  const raw = config.fields ? config.fields(tools.fields ??= fieldBuilder('field', tools.scalars, tools.profile)) : undefined;
+  return Object.freeze({
+    [definitionTag]: true as const, ref: r, profile: tools.profile, role: 'object',
+    fields: raw ? Object.freeze({ ...raw }) : undefined,
+    description: config.description,
+    interfaces: config.interfaces ? Object.freeze([...config.interfaces]) : undefined,
+  });
+}
 function defineType(tools: BuilderTools, role: string, reference: Ref | Definition, config: any): Definition {
   const { profile, scalars } = tools;
   const previous = definitionTag in reference ? reference : undefined;
@@ -568,7 +582,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
   if (config.interfaces) fragment.interfaces = Object.freeze([...config.interfaces]);
   if (role !== 'object') definitionMetadata(fragment, config);
   Object.freeze(fragment);
-  const fragments = previous ? [...previous.fragments, fragment] : [fragment];
+  const fragments = previous ? [...(previous.fragments ?? [previous as Fragment]), fragment] : [fragment];
   if (previous) checkRecalledFields(r.name, fragments);
   return Object.freeze({
     [definitionTag]: true as const,
@@ -604,7 +618,7 @@ export function createBuilder(options: BuilderOptions = {}): Builder<unknown, bo
   };
   const tools: BuilderTools = { profile, scalars, fields: undefined, declarations: undefined, inputs: undefined, source: undefined };
 
-  const object = defineType.bind(null, tools, 'object'),
+  const object = defineObject.bind(null, tools),
     interfaceType = defineType.bind(null, tools, 'interface'),
     union = defineType.bind(null, tools, 'union'),
     enumType = defineType.bind(null, tools, 'enum'),

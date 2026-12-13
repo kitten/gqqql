@@ -95,17 +95,19 @@ for(const [a,b] of [[esm,cjs],[cjs,esm]]) {
  const ref=first.objectRef()('Query'), Node=first.objectRef()('Node');
  const nested=first.nonNull([first.nonNull([first.nonNull(Node)])]);
  const row={id:'1'};
- const node=second.objectType(Node,{fields:f=>({id:f.field({type:first.nonNull(first.id)})})});
+ const base=first.objectType(Node,{description:'Base node',fields:f=>({id:f.field({type:first.nonNull(first.id)})})});
+ const node=second.objectType(base,{description:'Recall node',fields:f=>({label:f.string({resolve:()=> 'mixed'})})});
  const definition=second.queryType(ref,{fields:f=>({
   hello:f.string({resolve:()=> 'cross'}),
   node:f.field({type:Node,resolve:()=>row}),
   nested:f.field({type:nested,resolve:()=>[[row]]}),
  })});
- const mixed=first.schema({query:definition,types:[node]});
- assert.deepEqual(JSON.parse(JSON.stringify(execute({...mixed,document:parse('{hello node{id} nested{id}}')}))),
-  {data:{hello:'cross',node:{id:'1'},nested:[[{id:'1'}]]}});
+ const mixed=first.schema({query:definition,types:[base,base,node]});
+ assert.deepEqual(JSON.parse(JSON.stringify(execute({...mixed,document:parse('{hello node{id label} nested{id label}}')}))),
+  {data:{hello:'cross',node:{id:'1',label:'mixed'},nested:[[{id:'1',label:'mixed'}]]}});
  let text; cdev.saveSDL(mixed,{path:'mixed.graphql',write:(_path,sdl)=>{text=sdl;}});
  assert(text.includes('hello: String')); assert(text.includes('nested: [[Node!]!]!'));
+ assert(text.includes('Base node')); assert(!text.includes('Recall node'));
 }
 const t=createBuilder(), Query=t.objectRef()('Query');
 const bundle=t.schema({query:t.objectType(Query,{fields:f=>({hello:f.string({resolve:()=> 'ok'})})}),types:[]});

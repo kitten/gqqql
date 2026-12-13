@@ -314,6 +314,9 @@ it('merges recalled own-name fields before routing duplicate resolver coordinate
   expect(bundle.plainResolvers['Query.constructor']).toBe(firstResolve);
   expect(bundle.plainResolvers['Query.toString']).toBe(secondResolve);
   expect(execute({ ...bundle, document: parse('{constructor toString}') })).toEqual({ data: { constructor: 'first', toString: 'second' } });
+  const recalled = unsafe.object(first, { fields: (f: any) => ({ toString: f.string({ resolve: secondResolve }) }) });
+  const repeated = unsafe.schema({ query: recalled, types: [first, recalled, first] });
+  expect(execute({ ...repeated, document: parse('{constructor toString}') })).toEqual({ data: { constructor: 'first', toString: 'second' } });
   const duplicate = unsafe.object(Query, { fields: (f: any) => ({ constructor: f.string({ resolve: secondResolve }) }) });
   expect(() => unsafe.schema({ query: first, types: [duplicate] })).toThrow('Duplicate field Query.constructor');
 });
@@ -339,4 +342,25 @@ it.each(['input', 'interface', 'union'])('checks exact missing %s dependencies w
     query = unsafe.object(Query, { fields: (f: any) => ({ value: f.field({ type: Result }) }) });
   }
   expect(() => unsafe.schema({ query, types })).toThrow('Types referenced but missing from schema({ types }): ' + Missing.name);
+});
+
+
+it('deduplicates singleton bases through recall while preserving description and interface order', () => {
+  type Model = { id: string; name: string; label: string };
+  const User = t.objectRef<Model>()('RecallUser');
+  const Node = t.interfaceRef<{ id: string }>()('RecallNode');
+  const Named = t.interfaceRef<{ name: string }>()('RecallNamed');
+  const node = t.interface(Node, { fields: f => ({ id: f.id({ nonNull: true }) }), resolveType: () => 'RecallUser' });
+  const named = t.interface(Named, { fields: f => ({ name: f.string() }), resolveType: () => 'RecallUser' });
+  const base = t.object(User, { description: 'first description', interfaces: [Node], fields: f => ({ id: f.id({ nonNull: true }) }) });
+  const recalled = t.object(base, { description: 'later description', interfaces: [Named], fields: f => ({ name: f.string() }) });
+  const independent = t.object(User, { description: 'independent description', interfaces: [Node], fields: f => ({ label: f.string() }) });
+  const query = t.object(t.objectRef<{}>()('Query'), { fields: f => ({ user: f.field({ type: User, resolve: () => ({ id: '1', name: 'Ada', label: 'author' }) }) }) });
+  const bundle = t.schema({ query, types: [base, base, recalled, independent, base, recalled, node, named] });
+  const user = bundle.schema.types.get('RecallUser')!;
+  expect(user.description?.value).toBe('first description');
+  expect('interfaces' in user && user.interfaces).toEqual(['RecallNode', 'RecallNamed']);
+  expect('fields' in user && user.fields.map(field => field.name)).toEqual(['id', 'name', 'label']);
+  expect(validateSchema(bundle.schema)).toEqual([]);
+  expect(execute({ ...bundle, document: parse('{user{id name label}}') })).toEqual({ data: { user: { id: '1', name: 'Ada', label: 'author' } } });
 });

@@ -115,6 +115,10 @@ interface edges through recall. If interface resolveType is omitted, require a
 valid literal __typename discriminant on its model. Union members must cover
 the declared union model in both directions and resolveType must choose a member.
 
+Represent an ordinary standalone definition as its singleton fragment. Allocate
+fragment arrays only for recall or merging independently supplied fragments.
+Keep ordinary object construction separate from other-role dispatch.
+
 Recall the same ref to make independent fragments, or recall a prior definition
 to accumulate its fields. Only fragments supplied to schema participate. Preserve
 prior interface edges, dependencies and abstract resolver-name witnesses. Reject
