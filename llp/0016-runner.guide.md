@@ -18,7 +18,10 @@
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `parseCache`, `onPhase`,
   `trustedDocuments`, `validationRules`, `validateSchema`, `formatResult`, `security` and
-  execution options. Set the immutable admission and output policy at
+  execution options, including native objectLoaders. Forward the same loader
+  sources/classifiers through Fetch, decoded execution and WebSocket requests;
+  introduce no field wrappers or runner-owned loader caches (LLP 0019).
+  Set the immutable admission and output policy at
   construction (LLP 0018). Bind features on the schema through LLP 0017.
 
 ## Startup schema validation
@@ -39,6 +42,9 @@ Skipping leaves schema validation's identity-keyed weak cache untouched and
 never marks a schema valid. A subsequent default or `true` call still validates.
 
 The feature-bound `createGraphQL()` runner factories forward both option types.
+Subscription admission uses the standard schema view, while the internal
+subscribeWithEventSchema boundary retains the active profile for event list
+completion (LLP 0017). This does not enable subscription delivery directives.
 `createRunner` returns the Fetch handler; there is no `createFetchHandler` export.
 `createNodeHandler(handle)` and decoded `runOperation` use an existing runner,
 so they accept no startup validation option. Standalone phases and response

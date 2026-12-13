@@ -63,7 +63,18 @@ The ordinary transport schema view omits them. The incremental entry
 point validates by default and accepts explicit `validate: false` for a
 prevalidated request. Hosts pass `{ inline: true }` as the second argument
 when serving clients that accept a single JSON result. Inline execution
-retains async list support.
+retains async list support. Ordinary execute against an incremental-profile
+schema also selects inline completion, including documents with no incremental
+directives, while preserving ordinary execute's validation default. An explicit
+executeIncrementally call still validates by default.
+
+Each subscription event under the enabled profile owns an inline delivery
+controller and fresh Engine, completing asynchronous lists into its one
+ExecutionResult. It publishes no staged subscription payloads. Finishing,
+failure, deadline or unsubscribe closes that event's list cursors without
+replacing its originating error. Event source order and per-event deadlines
+remain those of LLP 0009 and LLP 0018. Loader scopes stay within the event
+Engine and are not retained on the controller or context (LLP 0019).
 
 Root mutation and subscription selections disallow both directives. Nested subscription
 directives must be disableable, including via `if: false` or a variable. See the

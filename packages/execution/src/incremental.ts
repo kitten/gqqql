@@ -3,7 +3,7 @@ import type { Directive, TypeRef } from '@gqqql/ast';
 import { formatError, type ResponseError } from '@gqqql/errors';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
-import { Engine, type Coercion } from './engine';
+import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
   message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
@@ -128,6 +128,23 @@ export class IncrementalDelivery<Context> {
         value => this.finishInitial(value),
         cause => { this.close(); throw cause; },
       ) : this.finishInitial(result);
+    } catch (cause) {
+      this.close();
+      throw cause;
+    }
+  }
+
+  runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
+    const finish = (result: ExecutionResult) => {
+      this.close();
+      return result;
+    };
+    try {
+      const result = this.engine().runSubscriptionEvent(source, fields);
+      return pending(result) ? Promise.resolve(result).then(finish, cause => {
+        this.close();
+        throw cause;
+      }) : finish(result);
     } catch (cause) {
       this.close();
       throw cause;

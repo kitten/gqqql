@@ -1,8 +1,8 @@
 // @ref LLP 0016#shape
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
-import { getOperation, isRequestProblem, plan, subscribe } from '@gqqql/execution';
-import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, operationCost, operationDeadline, subscriptionEventDeadline, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
+import { getOperation, isRequestProblem, plan } from '@gqqql/execution';
+import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, operationCost, operationDeadline, subscriptionEventDeadline, subscribeWithEventSchema, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { Schema } from '@gqqql/schema/internal';
@@ -168,6 +168,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       plainResolvers: options.plainResolvers,
       batchResolvers: options.batchResolvers,
       abstractResolvers: options.abstractResolvers,
+      objectLoaders: options.objectLoaders,
       subscribeResolvers: options.subscribeResolvers,
       fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
@@ -326,7 +327,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {
-        const result = await subscribe({ ...execution, [subscriptionEventDeadline]: deadlines.subscriptionEventMs } as ExecutionRequest<Context>);
+        const result = await subscribeWithEventSchema({ ...execution, [subscriptionEventDeadline]: deadlines.subscriptionEventMs } as ExecutionRequest<Context>, active);
         onPhase?.('execute', performance.now() - executeStart);
         if (!formatResult) return events('next' in result ? result : prepend(result));
         if ('next' in result) return events(result, executionFormatter(operation, value, signal));

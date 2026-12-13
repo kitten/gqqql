@@ -1,6 +1,7 @@
 // @ref LLP 0017#control-surface
-import { fragmentArgumentsOption, requiresIncrementalDelivery, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
-import { execute, executeIncrementally, plan, subscribe, type ExecutionRequest } from '@gqqql/execution';
+import { fragmentArgumentsOption, resolveFeatures, type FeatureSettings, type SchemaDocument } from '@gqqql/ast';
+import { execute, executeIncrementally, plan, type ExecutionRequest } from '@gqqql/execution';
+import { subscribeWithEventSchema } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { createRunner, type RunnerOptions } from './runner';
@@ -40,11 +41,6 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
   function executeOrdinary<Context>(request: ExecutionRequest<Context>) {
     return execute(boundRequest(request));
   }
-  function executeWithIncremental<Context>(request: ExecutionRequest<Context>) {
-    return requiresIncrementalDelivery(request.document)
-      ? executeIncrementally(boundRequest(request), { inline: true })
-      : executeOrdinary(request);
-  }
 
   return Object.freeze({
     features: Object.freeze({
@@ -75,14 +71,14 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     plan(schema: Schema, document: ValidationDocument, operationName?: string | null) {
       return plan(bind(schema), document, operationName);
     },
-    execute: features.incrementalDelivery ? executeWithIncremental : executeOrdinary,
+    execute: executeOrdinary,
     executeIncrementally<Context>(request: ExecutionRequest<Context>) {
       return executeIncrementally(boundRequest(request));
     },
     subscribe<Context>(request: ExecutionRequest<Context>) {
       const bound = boundRequest(request);
       const schema = withoutIncrementalDirectives(bound.schema);
-      return subscribe(schema === bound.schema ? bound : { ...bound, schema });
+      return subscribeWithEventSchema(schema === bound.schema ? bound : { ...bound, schema }, bound.schema);
     },
     createRunner<Context>(options: RunnerOptions<Context>): ReturnType<typeof createRunner<Context>> {
       return createRunner({ ...options, schema: bind(options.schema) });

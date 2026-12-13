@@ -67,10 +67,20 @@ definitions without enabling staged execution. Explicit staged execution uses
 a separate profile. The shim does not overlay a profile already bound by the
 host. Correctness decides this boundary.
 
-The bound `execute` entry selects the ordinary engine for documents with
-no incremental directives. It inlines annotated documents under an
-enabled profile. Explicit staging and enabled runner inline delivery
-retain the async-list behaviour in LLP 0010.
+The native and bound `execute` entries select inline incremental completion
+for every enabled-profile request, including documents without incremental
+directives. Default-profile requests retain the ordinary engine. Explicit
+staging, ordinary enabled-profile execution and runner inline delivery share
+the async-list behaviour in LLP 0010. Ordinary execute retains its validation
+default; explicit executeIncrementally validates by default.
+
+Subscriptions retain their standard schema view for document admission. Runtime
+calls execution/internal's subscribeWithEventSchema with that request and the
+original active schema. The request schema still owns planning and coercion;
+the active schema selects the inline event adapter, so stripping directive
+support does not strip asynchronous list completion. Those schema views must
+share native type/coercion metadata. Native subscribe uses its own schema for
+both boundaries. This internal integration is not a public feature override.
 
 Runtime schema binding distinguishes an unbound schema from an already
 bound schema and checks profile equality across ESM and CommonJS copies.

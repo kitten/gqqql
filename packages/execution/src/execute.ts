@@ -21,8 +21,8 @@ import { IndexedResolverView } from './indexed-resolver-view';
 import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
 
 export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
-export { fieldFailure, lazy, type AbstractResolver, type BatchResolver, type FieldResolver, type LazyValue,
-  type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
+export { createLoader, fieldFailure, lazy, orderResults, type AbstractResolver, type Arguments, type BatchResolver, type FieldFailure, type FieldResolver, type LazyValue,
+  type Loader, type LoaderHandle, type LoaderOptions, type LoaderSource, type ObjectLoader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
 export type {
   CompletedResult, DeferredResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPath,
   IncrementalPayload, InitialIncrementalPayload, PendingResult, RequestError, ResponseData, StreamedResult,
@@ -191,7 +191,7 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
       value = resolver(request.root, EMPTY_VALUES, request.context!);
       if (value != null && typeof value !== 'object' && typeof value !== 'function') {
         const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
-        data[responseKey] = coercion.leaf(leaf, value);
+        data[responseKey] = !prepared && builtin ? builtin(value) : coercion.leaf(leaf, value);
         if (deadlinePassed((request as DeadlineOptions)[operationDeadline])) {
           data[responseKey] = null;
           return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
@@ -256,15 +256,21 @@ function executePreparedTemplate<Context>(
       return leaf(type, value);
     };
   }
-  const Scheduler = cursor ? PreparedEngine : PreparedColumnEngine;
+  const Scheduler = cursor && !request.objectLoaders ? PreparedEngine : PreparedColumnEngine;
   return (!direct ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion).run(request.root);
+}
+
+function executeInline<Context>(request: ExecutionRequest<Context>, selected?: Operation): PromiseOrValue<GraphQLResult> {
+  const bound = selected ? { ...request, operationName: selected.name } : request;
+  return executeIncrementally(bound.validate === undefined ? { ...bound, validate: false } : bound, { inline: true });
 }
 
 function executeOperation<Context>(
   request: ExecutionRequest<Context>, selected?: Operation,
 ): PromiseOrValue<GraphQLResult> {
   try {
+    if (schemaProfile(request.schema)?.incrementalDelivery) return executeInline(request, selected);
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
     const template = selected
       ? planOperation(request.schema, request.document, selected, true, true)
@@ -287,6 +293,7 @@ function executeShared<Context>(
     const literals = request.validate && request.scalars?.size ? prepareLiteralCoercion(request.scalars) : undefined;
     const hooks = literals?.scalars ?? request.scalars;
     if (prior && !request.validate) return executePreparedTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.cursor, prior.fieldInputs);
+    if (!prior && schemaProfile(schema)?.incrementalDelivery) return executeInline(request, selected);
     const template = selected ? planOperation(schema, document, selected, true) : checkedPlan(request, literals?.check);
     if ('errors' in template) return template;
     if (prior) return executePreparedTemplate(request, useOperationRecipe(schema, document, prior), hooks, prior.cursor, prior.fieldInputs);
@@ -344,7 +351,7 @@ export function executeIncrementally<Context>(
 
 export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | RequestError;
 
-function prepareSubscription<Context>(request: ExecutionRequest<Context>): PromiseOrValue<RequestError | {
+function prepareSubscription<Context>(request: ExecutionRequest<Context>, inlineEvents: boolean): PromiseOrValue<RequestError | {
   source: AsyncIterable<unknown>;
   execute: (source: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>;
 }> {
@@ -381,9 +388,13 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;
       return {
         source,
-        execute: (event: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) =>
-          new Engine(operation, { ...request, signal, [operationDeadline]: deadline }, variables, coercion)
-            .runSubscriptionEvent(event, collected ??= new Map()),
+        execute: (event: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) => {
+          const options = { ...request, signal, [operationDeadline]: deadline };
+          const fields = collected ??= new Map();
+          return inlineEvents
+            ? new IncrementalDelivery(operation, options, variables, coercion, true).runSubscriptionEvent(event, fields)
+            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(event, fields);
+        },
       };
     } catch (cause) {
       return sourceFailure(cause);
@@ -400,7 +411,13 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>): Promi
 }
 
 export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
-  const result = prepareSubscription(request);
+  return subscribeWithEventSchema(request, request.schema);
+}
+
+export function subscribeWithEventSchema<Context>(
+  request: ExecutionRequest<Context>, eventSchema: Schema,
+): PromiseOrValue<SubscriptionResult> {
+  const result = prepareSubscription(request, schemaProfile(eventSchema)?.incrementalDelivery === true);
   const finish = (outcome: Awaited<typeof result>) => {
     if ('errors' in outcome) return outcome;
     try {

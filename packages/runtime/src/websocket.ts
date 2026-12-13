@@ -1,7 +1,7 @@
 // @ref LLP 0016#websocket-adapter
 import { formatError, isSyntaxError } from '@gqqql/errors';
-import { getOperation, isRequestProblem, subscribe } from '@gqqql/execution';
-import { deadlineError, ExecutionDeadline, inputDeadlineExceeded, operationDeadline, operationCost, subscriptionEventDeadline } from '@gqqql/execution/internal';
+import { getOperation, isRequestProblem } from '@gqqql/execution';
+import { deadlineError, ExecutionDeadline, inputDeadlineExceeded, operationDeadline, operationCost, subscriptionEventDeadline, subscribeWithEventSchema } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { ValidationRule } from '@gqqql/validation';
@@ -141,7 +141,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             { [operationCost]: security.limits.maxOperationCost }),
         };
         const work = selected.operation === 'subscription'
-          ? subscribe(request)
+          ? subscribeWithEventSchema(request, schema)
           : streaming(request, false, selected);
         const result = await work;
         if ('next' in result) {
