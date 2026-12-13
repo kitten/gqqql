@@ -346,6 +346,25 @@ cancellation closes the source. A source-open failure is a request error without
 A rejected pull surfaces the original cause, even if iterator cleanup fails.
 The runner maps that failure to its transport representation (LLP 0016).
 
+### Discarded resolver values
+
+The engine handles a rejection only where it subscribes to a promise.
+When it drops a resolver value instead of completing it, attach a no-op
+rejection handler to the value if it is a thenable and to the thenable
+entries of an array value, one level deep. Treat each entry of a dropped
+batch or loader result as its own value. A value is dropped when it
+arrives after the request finished or was aborted, after the deadline
+passed, or for a dead position. It is also dropped when a list loop
+stops before the remaining entries of its array, and when a batch or
+loader result has the wrong shape. Classify with the shared `pending`
+helper. The handler is the only subscription a dropped thenable
+receives. Completion attaches nothing extra. A completed value reports
+its rejection as a field error through ordinary settlement. Deeper
+nesting and the unvisited entries of other iterables are not inspected.
+The [regression tests](../packages/execution/src/__tests__/engine.discarded-values.test.ts)
+watch the process for unhandled rejections in each case. LLP 0010 covers
+streamed arrays.
+
 ### Result representation
 
 Import `ExecutionResult`, `RequestError`, `GraphQLResult` and incremental

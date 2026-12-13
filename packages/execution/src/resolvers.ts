@@ -1,6 +1,6 @@
 import type { ValueMap } from '@gqqql/values';
 import type { FieldPlan } from './plan';
-import type { FieldFailure, ObjectLoader, PromiseOrValue } from './resolver-values';
+import { pending, type FieldFailure, type ObjectLoader, type PromiseOrValue } from './resolver-values';
 
 export type { PromiseOrValue } from './resolver-values';
 export type Arguments<T extends object = Record<string, unknown>> = ValueMap<T>;
@@ -49,6 +49,31 @@ export function readFieldProperty(parent: unknown, name: string): unknown {
 export function defaultField<Context>(parent: unknown, args: Arguments, context: Context, field: ResolverField): unknown {
   const property = readFieldProperty(parent, field.name);
   return typeof property === 'function' ? property.call(parent, args, context, field) : property;
+}
+
+const ignore = () => {};
+
+// @ref LLP 0009#discarded-resolver-values
+export function quiet(value: unknown, depth = 1, start = 0): void {
+  try {
+    if (pending(value)) {
+      void Promise.resolve(value).then(undefined, ignore);
+    } else if (depth > 0 && Array.isArray(value)) {
+      for (let index = start; index < value.length; index++) quiet(value[index], depth - 1);
+    }
+  } catch {
+  }
+}
+
+// @ref LLP 0010#execution-and-validation-decisions
+export function quietPromises(entries: readonly unknown[]): void {
+  try {
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      if (entry instanceof Promise) void Promise.prototype.then.call(entry, undefined, ignore);
+    }
+  } catch {
+  }
 }
 
 export function message(cause: unknown): string {

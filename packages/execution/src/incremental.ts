@@ -7,7 +7,7 @@ import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
-  message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
+  message, pending, quiet, quietPromises, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult,
@@ -181,6 +181,7 @@ export class IncrementalDelivery<Context> {
       cursor = new ListCursor(asyncIterator.call(iterable), alive);
     } else if (typeof iterator === 'function') {
       const remaining = Array.isArray(value) && iterator === Array.prototype[Symbol.iterator] ? value.length : undefined;
+      if (remaining !== undefined) quietPromises(value as readonly unknown[]);
       cursor = new ListCursor(iterator.call(iterable), alive, remaining);
     } else {
       return undefined;
@@ -233,7 +234,11 @@ export class IncrementalDelivery<Context> {
           errors: [formatError({ message: message(cause), coordinate: field.coordinate, path, cause })],
         };
       }
-      if (item.done || this.closed) return { complete: true };
+      if (item.done) return { complete: true };
+      if (this.closed) {
+        quiet(item.value);
+        return { complete: true };
+      }
       const result = await this.engine(path, boundary).runItem(field, type, args, index, item.value);
       const timedOut = hasTimeout(result);
       if (result.data === null) return { complete: true, errors: result.errors, invalidate: boundary, timedOut };
