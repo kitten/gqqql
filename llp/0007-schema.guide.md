@@ -62,7 +62,9 @@ configuration whose native AST records belong exclusively to the caller. Freeze
 those records deeply in place and pass prepared type/directive indexes to the
 same native finalizer used by SDL. Keep root assembly, uniqueness diagnostics,
 profile enforcement, source definitions and schema validation equivalent to the
-ordinary construction paths. Do not infer ownership from frozen containers or
+ordinary construction paths. Enforce nested profile directives during native
+finalization, including duplicate definitions before discarding them. Do not infer
+ownership from frozen containers or
 augment source AST records with native indexes.
 
 The code-first builder constructs its nodes directly and copies foreign default

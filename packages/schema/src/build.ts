@@ -71,11 +71,10 @@ function assertProfileDirective(profile: FeatureProfile, name: string): void {
 function assertProfileDirectives(input: SchemaDocument, profile: FeatureProfile): void {
   for (const node of input.definitions) {
     if (node.kind === Kind.DirectiveDefinition) assertProfileDirective(profile, node.name);
-    for (const directive of node.directives) assertProfileDirective(profile, directive.name);
     if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
       for (const field of node.fields) {
-        for (const directive of field.directives) assertProfileDirective(profile, directive.name);
         for (const argument of field.arguments) for (const directive of argument.directives) assertProfileDirective(profile, directive.name);
+        for (const directive of field.directives) assertProfileDirective(profile, directive.name);
       }
     } else if (node.kind === Kind.InputObjectType || node.kind === Kind.DirectiveDefinition) {
       for (const field of node.kind === Kind.InputObjectType ? node.fields : node.arguments)
@@ -83,7 +82,12 @@ function assertProfileDirectives(input: SchemaDocument, profile: FeatureProfile)
     } else if (node.kind === Kind.EnumType) {
       for (const value of node.values) for (const directive of value.directives) assertProfileDirective(profile, directive.name);
     }
+    for (const directive of node.directives) assertProfileDirective(profile, directive.name);
   }
+}
+
+function assertAppliedProfile(directives: readonly { readonly name: string }[], profile: FeatureProfile): void {
+  for (const directive of directives) assertProfileDirective(profile, directive.name);
 }
 
 function immutableCopy<T>(value: T, owned = false): T {
@@ -101,7 +105,7 @@ function immutableCopy<T>(value: T, owned = false): T {
 }
 
 function freezeOwned<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value;
+  if (value === EMPTY || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     for (const child of value) freezeOwned(child);
   } else {
@@ -161,27 +165,41 @@ function fieldRecord(field: FieldDefinition): Field {
   return Object.freeze({ ...field, argumentMap: nameIndex(field.arguments) });
 }
 
-function finalizeType(type: TypeDefinition): NamedType {
+function finalizeType(type: TypeDefinition, profile?: FeatureProfile): NamedType {
   switch (type.kind) {
     case Kind.ObjectType:
     case Kind.InterfaceType: {
+      if (profile) for (const field of type.fields) {
+        for (const argument of field.arguments)
+          if (argument.directives.length) assertAppliedProfile(argument.directives, profile);
+        if (field.directives.length) assertAppliedProfile(field.directives, profile);
+      }
       const fields = Object.freeze(type.fields.map(fieldRecord));
       return Object.freeze({ ...type, fields, fieldMap: nameIndex(fields) });
     }
     case Kind.InputObjectType:
+      if (profile) for (const field of type.fields)
+        if (field.directives.length) assertAppliedProfile(field.directives, profile);
       return Object.freeze({
         ...type,
         fieldMap: nameIndex(type.fields),
         isOneOf: type.directives.some((directive) => directive.name === 'oneOf'),
       });
     case Kind.EnumType:
+      if (profile) for (const value of type.values)
+        if (value.directives.length) assertAppliedProfile(value.directives, profile);
       return Object.freeze({ ...type, valueMap: nameIndex(type.values) });
     default:
       return type;
   }
 }
 
-function finalizeDirective(node: DirectiveDefinition, builtin: boolean): Directive {
+function finalizeDirective(node: DirectiveDefinition, builtin: boolean, profile?: FeatureProfile): Directive {
+  if (profile) {
+    assertProfileDirective(profile, node.name);
+    for (const argument of node.arguments)
+      if (argument.directives.length) assertAppliedProfile(argument.directives, profile);
+  }
   return Object.freeze({ ...node, builtin, argumentMap: nameIndex(node.arguments) });
 }
 
@@ -267,7 +285,7 @@ export function profileSchemaFromOwnedConfig(
   nodes.push(...config.types);
   if (config.directives) nodes.push(...config.directives);
   const input: SchemaDocument = { kind: Kind.SchemaDocument, definitions: nodes };
-  if (!profile.oneOf || !profile.incrementalDelivery) assertProfileDirectives(input, profile);
+  const checkedProfile = profile.oneOf && profile.incrementalDelivery ? undefined : profile;
   const source = freezeOwned(input);
   const definitions = new Map<string, NamedType>();
   const directiveDefinitions = new Map<string, Directive>();
@@ -281,16 +299,19 @@ export function profileSchemaFromOwnedConfig(
         errors.push(ownedError('schemaDefinitionUnique', 'A schema can have only one definition.'));
       else schemaDefinition = node;
     } else if (node.kind === Kind.DirectiveDefinition) {
+      const directive = finalizeDirective(node, node.name === 'oneOf' ? profile.oneOf : node.name === 'defer' || node.name === 'stream' ? profile.incrementalDelivery : builtinDirectiveNames.has(node.name), checkedProfile);
       if (directiveDefinitions.has(node.name))
         errors.push(ownedError('directiveNamesUnique', 'Duplicate directive ' + node.name + '.', '@' + node.name));
-      else directiveDefinitions.set(node.name, finalizeDirective(node, node.name === 'oneOf' ? profile.oneOf : node.name === 'defer' || node.name === 'stream' ? profile.incrementalDelivery : builtinDirectiveNames.has(node.name)));
+      else directiveDefinitions.set(node.name, directive);
     } else {
+      const type = finalizeType(node, checkedProfile);
       if (definitions.has(node.name))
         errors.push(ownedError('typeNamesUnique', 'Duplicate type ' + node.name + '.', node.name));
-      else definitions.set(node.name, finalizeType(node));
+      else definitions.set(node.name, type);
       if (builtinNames.has(node.name))
         errors.push(ownedError('typeNameNotBuiltin', 'A built-in scalar name is reserved.', node.name));
     }
+    if (checkedProfile && node.directives.length) assertAppliedProfile(node.directives, checkedProfile);
   }
   const roots: Partial<Record<OperationKind, string>> = {};
   if (schemaDefinition) {

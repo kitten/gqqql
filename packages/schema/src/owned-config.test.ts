@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
-import { extendSchema, profileSchemaFromOwnedConfig, schemaFromSDL } from './build';
+import { extendSchema, profileSchemaFromOwnedConfig, profileSchemaFromSDL, schemaFromSDL } from './build';
 import { printSchema } from './print';
 import { validateSchema } from './validate';
 
@@ -77,4 +77,22 @@ it.each([
   expect(() => profileSchemaFromOwnedConfig(
     { types: document.definitions as any }, resolveFeatures({ oneOf: false }),
   )).toThrow('disabled');
+});
+
+
+it.each([
+  ['type Query @oneOf {n(arg: Int @defer): Int @stream}', 'defer'],
+  ['type Query @oneOf {n: Int @stream}', 'stream'],
+  ['input I @oneOf {n: Int @defer} type Query {n:Int}', 'defer'],
+  ['enum E @oneOf {V @stream} type Query {n:Int}', 'stream'],
+  ['interface I @oneOf {n(a: Int @stream): Int @defer} type Query {n:Int}', 'stream'],
+  ['directive @oneOf(a: Int @defer) on FIELD_DEFINITION type Query {n:Int}', 'oneOf'],
+  ['type Query {n:Int} type Query @oneOf {n(a: Int @defer): Int @stream}', 'defer'],
+  ['directive @x on FIELD_DEFINITION directive @x(a: Int @stream) on FIELD_DEFINITION type Query {n:Int}', 'stream'],
+  ['schema @oneOf {query:Query} type Query {n(a: Int @stream): Int}', 'oneOf'],
+])('retains children-first disabled-feature diagnostics for %s', (sdl, disabled) => {
+  const profile = resolveFeatures({ oneOf: false });
+  const message = 'The @' + disabled + ' directive is disabled.';
+  expect(() => profileSchemaFromSDL(parseSchema(sdl), profile)).toThrow(message);
+  expect(() => profileSchemaFromOwnedConfig({ types: parseSchema(sdl).definitions as any }, profile)).toThrow(message);
 });
