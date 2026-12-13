@@ -1,11 +1,26 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
-import { Kind } from '@gqqql/ast';
+import { Kind, type ConstValue } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { operationCost } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
 import { schemaValidationRequired, validateSchema } from '@gqqql/schema/internal';
 import { expect, it } from 'vitest';
 import { createBuilder } from '../index';
+
+it('rejects sparse list defaults before they can become runnable schema values', () => {
+  const t = createBuilder();
+  expect(() => t.arg({ type: [t.nonNull(t.int)], default: new Array<number>(1) }))
+    .toThrow('List defaults cannot contain missing items');
+});
+
+it('checks sparse structural list defaults at the field coordinate', () => {
+  const t = createBuilder(), Query = t.objectRef<{}>()('Query');
+  const query = t.queryType(Query, { fields: f => ({ value: f.int({
+    args: { values: t.arg({ type: [t.int], defaultLiteral: { kind: Kind.List, items: new Array<ConstValue>(1) } }) },
+    resolve: () => 1,
+  }) }) });
+  expect(() => t.schema({ query, types: [] })).toThrow('Query.value(values:): incompatible defaultLiteral');
+});
 
 it('checks structural defaults at their argument coordinate before marking the schema', () => {
   const t = createBuilder(), Query = t.objectRef<{}>()('Query');
