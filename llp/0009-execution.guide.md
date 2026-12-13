@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Active\
 **Systems:** Values, Execution, Response\
-**Related:** LLP 0003, LLP 0004, LLP 0005, LLP 0010, LLP 0012
+**Related:** LLP 0003, LLP 0004, LLP 0005, LLP 0010, LLP 0012, LLP 0019
 
 
 ## Scope
@@ -54,8 +54,13 @@ Choose bounded reuse for warm performance while preserving fresh throughput.
 Allocate a private sighting slot in
 the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
-Attempt bounded admission on the second eligible direct execution or
+Attempt bounded admission on the second observed parser-owned direct execution or
 the third eligible HTTP validation-stamp hit.
+Inline-profile execution observes the parser-owned sighting slot but never admits
+an ordinary recipe. Select inline completion at cold operation/recipe admission;
+a truthy shared recipe already proves a non-incremental immutable schema identity,
+so its warm entry does not reread the profile. Preserve selected-operation identity
+when an internal prepared entry selects inline completion.
 
 Direct execution can admit a standard parser-owned document. Treat the
 parser's AST as immutable (LLP 0003). Keep caller-created editable ASTs
@@ -204,9 +209,71 @@ String results directly to the canonical built-in coercers. Use the same
 completion and deadline boundaries. Keep the ordinary leaf coercer for
 other types and requests with scalar hooks. Do not retain any additional
 per-field coercion data on the recipe.
+For an admitted direct primitive root with no prepared coercion, call its
+canonical built-in coercer directly rather than through the default leaf adapter.
+Keep prepared/custom coercion, exceptional settlement and deadline checks intact.
+
 An exceptional value is handed to ordinary completion using the value
 already read. Failures, promises and callable defaults retain their
 positions and paths.
+
+### Loader scopes and loadable objects
+
+Use createLoader({batch,cacheKey?,cache?}) from execution to create an immutable,
+noncallable LoaderHandle. Its load(key,select?) returns a typed lazy token using
+the same constructor as lazy(source,key,select?). Neither form fetches, schedules
+nor creates a promise. Keep bare Loader functions compatible. Group handles by
+handle identity, not their batch callback: two handles can deliberately choose
+different canonicalization/cache policies for the same callback. Invoke a handle's
+stored batch directly, without a forwarding resolver. Sync batches and cache hits
+complete with no mandatory microtask.
+
+Dedupe every flush by Map SameValueZero or the configured cacheKey, including
+cache:false and bare functions. Pass first-live representative keys in first-seen
+order and require an array of the unique miss count. Fan raw results to every live
+destination. Cache successful raw domain values only for configured caching handles;
+keep undefined/null distinguishable from absence. Await per-key promises before
+selection, never cache lazy tokens or failures, and project separately per
+requesting destination before ordinary scalar/nullability completion. Batch throws
+and malformed arrays fail their live destinations; fieldFailure is key-local;
+projection/cacheKey failures are destination-local and not cached. Preserve field
+order when synchronous loader groups produce errors. Independent pending values
+retain ordinary settlement semantics.
+
+Keep order and memo state on the existing lazily allocated loader queue,
+preserving the loader-free Engine layout. Allocate the memo privately on first
+configured use in each Engine. Use the existing serial cursor increment as the logical epoch change immediately
+before the next mutation root, after the prior root's descendants settle. An
+out-of-epoch memo is logically empty; check the queue's cacheEpoch before every
+configured cache read and replace the expired physical map on first reuse. This
+keeps reset work off loader-free mutation dispatch without exposing stale data.
+Fresh deferred/stream Engines and subscription event Engines start empty even
+when their context is shared. Store no response positions, field errors, paths or
+signals in settled entries. Pending entries own live subscribers; one dead
+subscriber cannot cancel another. Do not let completed consumers keep batch
+signals live, write to dead positions or reuse an already aborted pending entry.
+Keep loader state out of shared recipes and contexts.
+
+objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
+completion classify a key and resume expansion after its loader finishes; use a
+private continuation to bypass classification of the fetched object exactly once.
+Preserve full objects, promises/lazy/failure values and null propagation. Do not
+create per-field wrappers. Lists, callable defaults and batch entries use this
+same completion. Select the prepared-column scheduler once when objectLoaders
+is supplied, keeping adapter admission out of the per-step cursor loop.
+Disable projected/direct-object shortcuts for loadable targets
+unless they perform equivalent adaptation; retain ordinary no-loader paths.
+Abstract values must first become actual objects; a bare key cannot select a
+concrete abstract member. Native runtime forwards the registry unchanged.
+
+Export nameable FieldFailure and Arguments plus trailing parent/result generics
+on PlainFieldResolver, FieldResolver and BatchResolver. Inputs remain deeply
+readonly, batch args remain already coerced, and result hooks run at each
+completion even for cached/projected results. orderResults matches unordered
+rows by canonical key, rejects duplicate requested row keys, ignores unsolicited
+rows and returns failures for missing keys unless a missing callback is supplied.
+The exact public declarations and builder consumer contract are in
+[LLP 0019](0019-code-first-builder.guide.md#core-loader-contract).
 
 ### Per-object resolver info
 

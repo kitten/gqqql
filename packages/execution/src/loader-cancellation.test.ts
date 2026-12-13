@@ -1,0 +1,280 @@
+import { parse } from '@gqqql/query-parser';
+import { expect, it, vi } from 'vitest';
+import { buildTestSchema } from '../test/schema-helper';
+import { createLoader, execute, fieldFailure } from './index';
+import { operationDeadline } from './deadline';
+
+const schema = buildTestSchema('type Query { left: Node right: Node } type Node { value: Int required: Int! child: Node }');
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+it('keeps a deduplicated batch signal live until all destinations are dead', async () => {
+  const fetch = deferred<readonly number[]>();
+  const failure = deferred<number>();
+  let signal!: AbortSignal;
+  const batch = vi.fn((_keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
+    signal = shared;
+    return fetch.promise;
+  });
+  const loader = createLoader({ batch });
+  const result = execute({ schema, document: parse('{ left { value required } right { value required } }'),
+    root: { left: { fail: true }, right: {} },
+    plainResolvers: {
+      'Node.value': () => loader.load('same'),
+      'Node.required': parent => (parent as { fail?: boolean }).fail ? failure.promise : 1,
+    },
+  });
+  failure.reject(new Error('left failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(signal.aborted).toBe(false);
+  fetch.resolve([5]);
+  expect(await result).toMatchObject({ data: { left: null, right: { value: 5, required: 1 } },
+    errors: [{ path: ['left', 'required'] }] });
+  expect(batch).toHaveBeenCalledTimes(1);
+});
+
+it('evicts abandoned pending keys instead of attaching a later live destination to an aborted batch', async () => {
+  const first = deferred<readonly number[]>();
+  const failure = deferred<number>();
+  const right = deferred<object>();
+  const signals: AbortSignal[] = [];
+  const batch = vi.fn((_keys: readonly string[], _ctx: unknown, signal: AbortSignal) => {
+    signals.push(signal);
+    return signals.length === 1 ? first.promise : [9];
+  });
+  const loader = createLoader({ batch });
+  const result = execute({ schema, document: parse('{ left { value required } right { value } }'),
+    root: { left: {}, right: right.promise },
+    plainResolvers: {
+      'Node.value': () => loader.load('same'),
+      'Node.required': () => failure.promise,
+    },
+  });
+  failure.reject(new Error('left failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(signals[0].aborted).toBe(true);
+  right.resolve({});
+  expect(await result).toMatchObject({ data: { left: null, right: { value: 9 } } });
+  expect(batch).toHaveBeenCalledTimes(2);
+  first.resolve([1]);
+});
+
+it('publishes synchronous deduplicated failures in destination order rather than canonical key order', () => {
+  const failureSchema = buildTestSchema('type Query { nodes: [Node] } type Node { a: Int b: Int }');
+  const batch = vi.fn((keys: readonly string[]) => keys.map(key => fieldFailure(new Error(key))));
+  const loader = createLoader({ batch });
+  const result = execute({ schema: failureSchema, document: parse('{ nodes { a b } }'),
+    root: { nodes: [{ key: 'first' }, { key: 'second' }] },
+    plainResolvers: {
+      'Node.a': parent => loader.load((parent as { key: string }).key),
+      'Node.b': () => loader.load('first'),
+    },
+  });
+  expect(result).toMatchObject({ errors: [
+    { path: ['nodes', 0, 'a'] }, { path: ['nodes', 1, 'a'] },
+    { path: ['nodes', 0, 'b'] }, { path: ['nodes', 1, 'b'] },
+  ] });
+});
+
+it('keeps destination order when an asynchronous batch returns duplicate-key failures', async () => {
+  const failureSchema = buildTestSchema('type Query { nodes: [Node] } type Node { a: Int b: Int }');
+  const loader = createLoader({ batch: async (keys: readonly string[]) => keys.map(key => fieldFailure(new Error(key))) });
+  const result = await execute({ schema: failureSchema, document: parse('{ nodes { a b } }'),
+    root: { nodes: [{ key: 'first' }, { key: 'second' }] },
+    plainResolvers: {
+      'Node.a': parent => loader.load((parent as { key: string }).key),
+      'Node.b': () => loader.load('first'),
+    },
+  });
+  expect(result).toMatchObject({ errors: [
+    { path: ['nodes', 0, 'a'] }, { path: ['nodes', 1, 'a'] },
+    { path: ['nodes', 0, 'b'] }, { path: ['nodes', 1, 'b'] },
+  ] });
+});
+
+it('aborts a shared batch and suppresses its late result when the execution is cancelled', async () => {
+  const fetch = deferred<readonly number[]>();
+  const controller = new AbortController();
+  let signal!: AbortSignal;
+  const loader = createLoader({ batch: (_keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
+    signal = shared;
+    return fetch.promise;
+  } });
+  const result = execute({ schema, document: parse('{ left { value } right { value } }'),
+    root: { left: {}, right: {} }, signal: controller.signal,
+    plainResolvers: { 'Node.value': () => loader.load('same') },
+  });
+  controller.abort();
+  expect(signal.aborted).toBe(true);
+  const cancelled = await result;
+  fetch.resolve([42]);
+  await Promise.resolve();
+  expect(cancelled).toMatchObject({ data: null });
+});
+
+it('does not cache rejected per-key promises for a later live wave', async () => {
+  const right = deferred<object>();
+  let calls = 0;
+  const loader = createLoader({ batch: (keys: readonly string[]) => keys.map(() =>
+    ++calls === 1 ? Promise.reject(new Error('row rejected')) : 7) });
+  const result = execute({ schema, document: parse('{ left { value } right { value } }'),
+    root: { left: {}, right: right.promise },
+    plainResolvers: { 'Node.value': () => loader.load('same') },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  right.resolve({});
+  expect(await result).toMatchObject({ data: { left: { value: null }, right: { value: 7 } },
+    errors: [{ message: 'row rejected', path: ['left', 'value'] }] });
+  expect(calls).toBe(2);
+});
+
+it('reattaches a live destination to an outstanding row while another key keeps its batch signal live', async () => {
+  const rowA = deferred<number>();
+  const rowB = deferred<number>();
+  const leftFailure = deferred<number>();
+  const child = deferred<object>();
+  let calls = 0;
+  const loader = createLoader({ batch: (keys: readonly string[]) => {
+    calls++;
+    return keys.map(key => calls === 1 ? key === 'a' ? rowA.promise : rowB.promise : 9);
+  } });
+  const result = execute({ schema, document: parse('{ left { value required } right { value child { value } } }'),
+    root: { left: { id: 'a' }, right: { id: 'b', child: child.promise } },
+    plainResolvers: {
+      'Node.value': parent => loader.load((parent as { id: string }).id),
+      'Node.required': () => leftFailure.promise,
+    },
+  });
+  leftFailure.reject(new Error('left failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  child.resolve({ id: 'a' });
+  await Promise.resolve();
+  await Promise.resolve();
+  rowB.resolve(8);
+  rowA.resolve(1);
+  expect(await result).toMatchObject({ data: { left: null, right: { value: 8, child: { value: 1 } } } });
+  expect(calls).toBe(1);
+});
+
+it('publishes ready failures across loader identities in global destination order', () => {
+  const failureSchema = buildTestSchema('type Query { node: Node } type Node { a: Int b: Int! c: Int! }');
+  const first = createLoader({ batch: (keys: readonly string[]) => keys.map(key => fieldFailure(new Error(key))) });
+  const second = createLoader({ batch: (keys: readonly string[]) => keys.map(key => fieldFailure(new Error(key))) });
+  const result = execute({ schema: failureSchema, document: parse('{ node { a b c } }'), root: { node: {} },
+    plainResolvers: {
+      'Node.a': () => first.load('a'), 'Node.b': () => second.load('b'), 'Node.c': () => first.load('c'),
+    },
+  });
+  expect(result).toMatchObject({ data: { node: null }, errors: [
+    { message: 'a', path: ['node', 'a'] }, { message: 'b', path: ['node', 'b'] },
+  ] });
+});
+
+it('removes completed destinations from the shared signal while other per-key rows remain pending', async () => {
+  const rowA = deferred<number>();
+  const failure = deferred<number>();
+  let signal!: AbortSignal;
+  const loader = createLoader({ batch: (keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
+    signal = shared;
+    return keys.map(key => key === 'a' ? rowA.promise : 7);
+  } });
+  const result = execute({ schema, document: parse('{ left { value required } right { value } }'),
+    root: { left: { id: 'a' }, right: { id: 'b' } },
+    plainResolvers: {
+      'Node.value': parent => loader.load((parent as { id: string }).id),
+      'Node.required': () => failure.promise,
+    },
+  });
+  failure.reject(new Error('left failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(signal.aborted).toBe(true);
+  expect(await result).toMatchObject({ data: { left: null, right: { value: 7 } } });
+  rowA.resolve(1);
+});
+
+it('observes abandoned rows without keeping their operation active', async () => {
+  const outer = deferred<readonly Promise<number>[]>();
+  const row = deferred<number>();
+  const failure = deferred<number>();
+  const right = deferred<object>();
+  const loader = createLoader({ batch: (_keys: readonly string[]) => outer.promise });
+  const result = execute({ schema, document: parse('{ left { value required } right { __typename } }'),
+    root: { left: {}, right: right.promise },
+    plainResolvers: { 'Node.value': () => loader.load('same'), 'Node.required': () => failure.promise },
+  });
+  failure.reject(new Error('left failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  outer.resolve([row.promise]);
+  await Promise.resolve();
+  await Promise.resolve();
+  right.resolve({});
+  expect(await result).toMatchObject({ data: { left: null, right: { __typename: 'Node' } } });
+  row.resolve(1);
+});
+
+it('observes per-key rejections returned by a late outer batch after execution finishes', async () => {
+  const outer = deferred<readonly Promise<number>[]>();
+  const controller = new AbortController();
+  const loader = createLoader({ batch: (_keys: readonly string[]) => outer.promise });
+  const result = execute({ schema, document: parse('{ left { value } }'), root: { left: {} },
+    signal: controller.signal, plainResolvers: { 'Node.value': () => loader.load('same') },
+  });
+  controller.abort();
+  const cancelled = await result;
+  outer.resolve([Promise.reject(new Error('late discarded row'))]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(cancelled).toMatchObject({ data: null });
+});
+
+it('checks deadline expiry before starting each projection', () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const loader = createLoader({ batch: (keys: readonly string[]) => keys.map(() => 1) });
+  const second = vi.fn((value: number) => value);
+  try {
+    const request = { schema, document: parse('{ left { value } right { value } }'), root: { left: {}, right: {} },
+      [operationDeadline]: 100,
+      plainResolvers: { 'Node.value': (parent: unknown) => loader.load('same',
+        parent === request.root.left ? value => { now = 101; return value; } : second) },
+    };
+    expect(execute(request)).toMatchObject({ errors: [
+      { path: ['left', 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      { path: ['right', 'value'], extensions: { code: 'OPERATION_TIMEOUT' } },
+    ] });
+    expect(second).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('removes synchronous batch positions in linear work', () => {
+  const count = 1_000;
+  const loadSchema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
+  const loader = createLoader({ batch: (keys: readonly number[]) => keys });
+  let checks = 0;
+  const original = Set.prototype.has;
+  const has = vi.spyOn(Set.prototype, 'has').mockImplementation(function(this: Set<unknown>, value: unknown) {
+    checks++;
+    return original.call(this, value);
+  });
+  try {
+    const result = execute({ schema: loadSchema, document: parse('{ nodes { value } }'),
+      root: { nodes: Array.from({ length: count }, (_, id) => ({ id })) },
+      plainResolvers: { 'Node.value': parent => loader.load((parent as { id: number }).id) },
+    });
+    expect(result).toMatchObject({ data: { nodes: [{ value: 0 }, ...Array.from({ length: count - 1 }, (_, id) => ({ value: id + 1 }))] } });
+    expect(checks).toBeLessThan(count * 20);
+  } finally {
+    has.mockRestore();
+  }
+});

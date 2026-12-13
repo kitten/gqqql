@@ -9,9 +9,10 @@ import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
+import { getLazySelect, lazy, loaderConfiguration } from './resolver-values';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
-  type Arguments, type BatchResolver, type LazyValue, type Loader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  type Arguments, type BatchResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
@@ -60,6 +61,7 @@ const smallWaveLimit = 8;
 type Wave = Work | Work[] | Map<SelectionScope, Map<ObjectType, Work>>;
 
 interface Pending {
+  readonly dynamic?: boolean;
   readonly positions: readonly Position[];
 }
 
@@ -80,9 +82,31 @@ interface SignalScope {
 }
 
 interface Deferred<Context> {
+  readonly order: number;
   readonly lazy: LazyValue<unknown, Context>;
   readonly position: Position;
   readonly complete: (value: unknown) => void;
+}
+
+interface LoaderBatch<Context> {
+  readonly requests: Deferred<Context>[];
+  readonly positions: Position[];
+  readonly positionIndices: Map<Position, number>;
+  readonly owned: SignalScope[];
+  signal: AbortSignal;
+  remaining: number;
+}
+interface LoaderPending<Context> {
+  readonly requests: Deferred<Context>[];
+  readonly positions: Position[];
+  batch: LoaderBatch<Context> | undefined;
+  ticket?: Pending;
+}
+type LoaderEntry<Context> = LoaderPending<Context> | { readonly value: unknown };
+interface LoaderQueue<Context> extends Map<LoaderSource<unknown, Context>, Deferred<Context>[]> {
+  order: number;
+  cacheEpoch?: number;
+  cache?: Map<LoaderSource<unknown, Context>, Map<unknown, LoaderEntry<Context>>>;
 }
 
 export interface Coercion {
@@ -228,7 +252,7 @@ export class Engine<Context> {
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
   private readonly signals = new Set<SignalScope>();
-  protected lazyQueue: Map<Loader<unknown, Context>, Deferred<Context>[]> | undefined;
+  protected lazyQueue: LoaderQueue<Context> | undefined;
   private errors: ErrorRecord[] | undefined;
   private readonly context: Context;
   private readonly deliverySignal: AbortSignal | undefined;
@@ -1209,7 +1233,7 @@ export class Engine<Context> {
   }
 
   private complete(
-    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
+    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false, loadedObject = false,
   ): void {
     if (this.errors !== undefined && !isAlive(position)) return;
     if (this.options[operationDeadline] !== undefined && this.fieldExpired(position, value)) return;
@@ -1219,11 +1243,11 @@ export class Engine<Context> {
         return;
       }
       if (isLazy<Context>(value)) {
-        this.completeLazy(type, position, value, field, args, fieldValue);
+        this.completeLazy(type, position, value, field, args, fieldValue, loadedObject);
         return;
       }
       if (!synchronous && pending(value)) {
-        this.completePending(type, position, value, field, args, fieldValue);
+        this.completePending(type, position, value, field, args, fieldValue, loadedObject);
         return;
       }
       if (value == null) {
@@ -1268,6 +1292,11 @@ export class Engine<Context> {
         const output = this.coercion.leaf(schemaType, value);
         if (this.options[operationDeadline] === undefined || !this.fieldExpired(position)) write(position, output);
       } else if (schemaType.kind === Kind.ObjectType) {
+        const loadable = !loadedObject && this.options.objectLoaders && lookup(this.options.objectLoaders, schemaType.name);
+        if (loadable && loadable.isKey(value)) {
+          this.completeLazy(type, position, lazy<unknown, Context, unknown>(loadable.loader, value), field, args, fieldValue, true);
+          return;
+        }
         if (!field.children || !this.projectRoot(position, field, value)) {
           this.completeObject(position, value, schemaType, field.children);
         }
@@ -1317,24 +1346,24 @@ export class Engine<Context> {
   }
 
   protected completeLazy(
-    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
   ): void {
     write(position, null);
-    const lazyQueue = this.lazyQueue ??= new Map<Loader<unknown, Context>, Deferred<Context>[]>();
+    const lazyQueue = this.lazyQueue ??= Object.assign(new Map<LoaderSource<unknown, Context>, Deferred<Context>[]>(), { order: 0 });
     let list = lazyQueue.get(value.loader);
     if (!list) lazyQueue.set(value.loader, list = []);
-    list.push({ lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue) });
+    list.push({ order: lazyQueue.order++, lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue, false, loadedObject) });
   }
 
   private completePending(
-    type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+    type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
   ): void {
-    this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
+    this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue, false, loadedObject),
       cause => this.fail(position, field, cause));
   }
 
   private projectRoot(position: Position, field: FieldPlan, value: unknown): boolean {
-    if (position.parent !== this.rootPosition || this.delivery ||
+    if (position.parent !== this.rootPosition || this.delivery || this.options.objectLoaders ||
         this.plan.operation.operation !== 'query' || !this.coercion.canonicalPropertyLeaves ||
         field !== rootFieldSchedule(this.plan)) return false;
     const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
@@ -1349,6 +1378,17 @@ export class Engine<Context> {
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
     args: Arguments, object: ObjectType,
   ): void {
+    if (this.options.objectLoaders) {
+      const result: unknown[] = [];
+      write(position, result);
+      for (const entry of entries) {
+        if (!isAlive(position)) break;
+        const index = result.length;
+        result.push(null);
+        this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+      }
+      return;
+    }
     const scope = field.children;
     if (scope && this.projectRoot(position, field, entries)) return;
     const isFailedEntry = isFieldFailure;
@@ -1598,7 +1638,7 @@ export class Engine<Context> {
   }
 
   private indexTicket(ticket: Pending, index: PendingIndex): void {
-    if (ticket.positions.length !== 1 || !isAlive(ticket.positions[0])) {
+    if (ticket.dynamic || ticket.positions.length !== 1 || !isAlive(ticket.positions[0])) {
       index.unindexed.add(ticket);
       return;
     }
@@ -1678,47 +1718,185 @@ export class Engine<Context> {
     }
   }
 
+  private settleLoader<T>(
+    value: PromiseOrValue<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
+  ): Pending | undefined {
+    if (!pending(value)) {
+      if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
+      success(value);
+      return;
+    }
+    const ticket: Pending = { positions, dynamic: true };
+    if (!this.finished && !this.deadlineMisses && positions.some(isAlive)) {
+      (this.active ??= new Set()).add(ticket);
+      if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
+    }
+    const finish = (callback: () => void) => {
+      if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
+      if (this.active?.delete(ticket) && this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
+      callback();
+      if (!this.finished) this.requestDrain();
+    };
+    Promise.resolve(value).then(
+      result => finish(() => {
+        try { success(result); } catch (cause) { failure(cause); }
+      }),
+      cause => finish(() => failure(cause)),
+    );
+    return ticket;
+  }
+
+  private deliverLoader(entry: Deferred<Context>, value: unknown): void {
+    if (this.finished || !isAlive(entry.position)) return;
+    if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position)) return;
+    try {
+      const select = getLazySelect(entry.lazy);
+      entry.complete(isFieldFailure(value) || !select ? value : select(value));
+    } catch (cause) {
+      entry.complete(fieldFailure(cause));
+    }
+  }
+
   protected drainLoaders(): void {
     const lazyQueue = this.lazyQueue;
     if (!lazyQueue?.size) return;
     const entries = [...lazyQueue.entries()];
     lazyQueue.clear();
-    for (const [load, requests] of entries) {
+    const ready = new Map<Deferred<Context>, unknown>();
+    const flush = { collecting: true };
+    for (const [source, requests] of entries) {
       const alive = requests.filter(entry => isAlive(entry.position));
       if (!alive.length) continue;
-      const positions = alive.map(entry => entry.position);
       if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
-        this.missDeadline(positions);
+        this.missDeadline(alive.map(entry => entry.position));
         continue;
       }
-      const owned: SignalScope[] = [];
-      const fail = (cause: unknown) => {
-        this.releaseSignals(owned);
-        for (const entry of alive) entry.complete(fieldFailure(cause));
+      const configuration = loaderConfiguration(source);
+      let cache: Map<unknown, LoaderEntry<Context>> | undefined;
+      if (configuration?.cache) {
+        const epoch = this.serial?.index ?? 0;
+        if (lazyQueue.cacheEpoch !== epoch) {
+          lazyQueue.cache = undefined;
+          lazyQueue.cacheEpoch = epoch;
+        }
+        const caches = lazyQueue.cache ??= new Map();
+        cache = caches.get(source);
+        if (!cache) caches.set(source, cache = new Map());
+      }
+      const misses = new Map<unknown, { readonly key: unknown; readonly slot: LoaderPending<Context> }>();
+      let distributing: Map<Deferred<Context>, unknown> | undefined;
+      const deliver = (entry: Deferred<Context>, value: unknown) => {
+        if (flush.collecting) ready.set(entry, value);
+        else if (distributing) distributing.set(entry, value);
+        else this.deliverLoader(entry, value);
       };
-      try {
-        const values = load(alive.map(entry => entry.lazy.key), this.context, this.signalFor(positions, owned));
-        this.settle(values, positions, result => {
-          this.releaseSignals(owned);
-          if (!Array.isArray(result) || result.length !== alive.length) {
-            fail(new TypeError('A loader must return one result per key.'));
-            return;
+      for (const entry of alive) {
+        try {
+          const key = configuration?.cacheKey ? configuration.cacheKey(entry.lazy.key) : entry.lazy.key;
+          let prior = cache?.get(key);
+          if (prior && !('value' in prior) && prior.batch?.signal.aborted) {
+            cache!.delete(key);
+            prior = undefined;
           }
-          for (let i = 0; i < result.length; i++) {
-            const entry = alive[i];
-            if (!isAlive(entry.position)) continue;
-            try {
-              entry.complete(result[i]);
-            } catch (cause) {
-              entry.complete(fieldFailure(cause));
+          if (prior && 'value' in prior) {
+            ready.set(entry, prior.value);
+            continue;
+          }
+          let slot = prior ?? misses.get(key)?.slot;
+          if (!slot) {
+            slot = { requests: [], positions: [], batch: undefined };
+            misses.set(key, { key: entry.lazy.key, slot });
+            cache?.set(key, slot);
+          }
+          slot.requests.push(entry);
+          slot.positions.push(entry.position);
+          if (slot.batch) {
+            slot.batch.positionIndices.set(entry.position, slot.batch.positions.length);
+            slot.batch.positions.push(entry.position);
+          }
+          slot.batch?.requests.push(entry);
+          if (slot.ticket && !this.active?.has(slot.ticket)) {
+            (this.active ??= new Set()).add(slot.ticket);
+            if (this.pendingIndex) this.indexTicket(slot.ticket, this.pendingIndex);
+          }
+        } catch (cause) {
+          ready.set(entry, fieldFailure(cause));
+        }
+      }
+      if (misses.size) {
+        const positions = [...misses.values()].flatMap(({ slot }) => slot.positions);
+        const fresh = new Set([...misses.values()].flatMap(({ slot }) => slot.requests));
+        const owned: SignalScope[] = [];
+        const batch: LoaderBatch<Context> = {
+          requests: alive.filter(entry => fresh.has(entry)), positions,
+          positionIndices: new Map(positions.map((position, index) => [position, index])), owned, signal: this.signalFor(positions, owned), remaining: misses.size,
+        };
+        for (const { slot } of misses.values()) slot.batch = batch;
+        const finish = (key: unknown, slot: LoaderPending<Context>, value: unknown) => {
+          if (cache?.get(key) === slot) {
+            if (!this.finished && !this.deadlineMisses && !isFieldFailure(value) && !isLazy(value) && !batch.signal.aborted && slot.positions.some(isAlive)) {
+              cache.set(key, { value });
+            } else cache.delete(key);
+          }
+          for (const position of slot.positions) {
+            const index = batch.positionIndices.get(position);
+            if (index === undefined) continue;
+            const last = batch.positions.pop()!;
+            batch.positionIndices.delete(position);
+            if (index < batch.positions.length) {
+              batch.positions[index] = last;
+              batch.positionIndices.set(last, index);
             }
           }
-        }, fail);
-      } catch (cause) {
-        fail(cause);
+          slot.ticket = undefined;
+          if (--batch.remaining === 0) this.releaseSignals(owned);
+          for (const entry of slot.requests) deliver(entry, value);
+          slot.requests.length = 0;
+        };
+        const fail = (cause: unknown) => {
+          const settled = distributing = new Map();
+          for (const [key, { slot }] of misses) finish(key, slot, fieldFailure(cause));
+          distributing = undefined;
+          for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
+        };
+        try {
+          const load = typeof source === 'function' ? source : source.batch;
+          const values = load([...misses.values()].map(entry => entry.key), this.context, batch.signal);
+          const ticket = this.settleLoader(values, positions, result => {
+            if (!Array.isArray(result) || result.length !== misses.size) {
+              if (Array.isArray(result)) {
+                for (const value of result) {
+                  try { if (pending(value)) Promise.resolve(value).then(() => {}, () => {}); } catch {}
+                }
+              }
+              fail(new TypeError('A loader must return one result per key.'));
+              return;
+            }
+            const settled = distributing = new Map();
+            let index = 0;
+            for (const [key, { slot }] of misses) {
+              try {
+                slot.ticket = this.settleLoader(result[index++], slot.positions,
+                  value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)));
+              } catch (cause) {
+                finish(key, slot, fieldFailure(cause));
+              }
+            }
+            distributing = undefined;
+            for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
+          }, fail);
+          if (ticket) for (const { slot } of misses.values()) slot.ticket = ticket;
+        } catch (cause) {
+          fail(cause);
+        }
       }
     }
+    flush.collecting = false;
+    for (const [entry, value] of [...ready].sort(([left], [right]) => left.order - right.order)) {
+      this.deliverLoader(entry, value);
+    }
   }
+
 }
 
 interface PreparedWave extends Work {
@@ -1789,10 +1967,10 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
   }
 
   protected override completeLazy(
-    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
+    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
   ): void {
     this.useQueue();
-    super.completeLazy(type, position, value, field, args, fieldValue);
+    super.completeLazy(type, position, value, field, args, fieldValue, loadedObject);
   }
 
   protected override settlePending<T>(

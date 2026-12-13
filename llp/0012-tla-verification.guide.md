@@ -3,7 +3,7 @@
 **Type:** Guide\
 **Status:** Active\
 **Systems:** Verification, TLA\
-**Related:** LLP 0001, LLP 0004, LLP 0007, LLP 0008, LLP 0009, LLP 0010
+**Related:** LLP 0001, LLP 0004, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0019
 
 ## Intent and status
 
@@ -72,6 +72,12 @@ The spec runner discovers package models and checks committed generated
 artifacts against tla-ts output before model checking. Each mutant runs with
 only its named property enabled in a temporary copy of its model directory.
 A second run with the remaining properties enabled confirms they pass.
+The [loader-scope model](../packages/execution/tla/LoaderScope.tla) is discovered
+through the same package scan. Its local scenario definitions in execution's
+`oracle.checks.mjs` require no installed oracle imports. Run the LoaderScope filter
+for the cache/fan-out/epoch gate; the full gate includes all eight scenarios and
+isolates every configured property with its mutation driver. Bounds and exclusions
+remain in the execution model guide, with the runtime contract in LLP 0019.
 
 LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The
 adapter claims `parse` in strict runs. The coordinate syntax stage reuses the

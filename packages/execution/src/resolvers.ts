@@ -1,6 +1,6 @@
 import type { ValueMap } from '@gqqql/values';
 import type { FieldPlan } from './plan';
-import type { PromiseOrValue } from './resolver-values';
+import type { FieldFailure, ObjectLoader, PromiseOrValue } from './resolver-values';
 
 export type { PromiseOrValue } from './resolver-values';
 export type Arguments<T extends object = Record<string, unknown>> = ValueMap<T>;
@@ -14,12 +14,12 @@ export interface ResolverField<TArgs extends object = Record<string, unknown>> e
   signalAt(index: number): AbortSignal;
 }
 
-export type FieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
-  (parent: unknown, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => unknown;
-export type PlainFieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
-  (parent: unknown, args: Arguments<TArgs>, context: Context) => unknown;
-export type BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
-  (field: ResolverField<TArgs>, parents: readonly unknown[], context: Context) => PromiseOrValue<readonly unknown[]>;
+export type FieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
+  (parent: Parent, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => Result;
+export type PlainFieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
+  (parent: Parent, args: Arguments<TArgs>, context: Context) => Result;
+export type BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>, Parent = unknown, Result = unknown> =
+  (field: ResolverField<TArgs>, parents: readonly Parent[], context: Context) => PromiseOrValue<readonly (Result | FieldFailure)[]>;
 export type ResolverRegistry<T> = Readonly<Record<string, T | undefined>>;
 export type AbstractResolver<Context = unknown, TArgs extends object = Record<string, unknown>> =
   (value: unknown, context: Context, field: ResolverField<TArgs>) => PromiseOrValue<string | null | undefined>;
@@ -30,11 +30,12 @@ export interface ResolverOptions<Context = unknown> {
   readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<Context>>;
   readonly fallbackResolver?: FieldResolver<Context>;
   readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
+  readonly objectLoaders?: Readonly<Record<string, ObjectLoader<Context>>>;
   readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
   readonly signal?: AbortSignal;
 }
 
-export { fieldFailure, isFieldFailure, isLazy, lazy, pending, type LazyValue, type Loader } from './resolver-values';
+export { createLoader, fieldFailure, isFieldFailure, isLazy, lazy, orderResults, pending, type FieldFailure, type LazyValue, type Loader, type LoaderHandle, type LoaderOptions, type LoaderSource, type ObjectLoader } from './resolver-values';
 
 export function lookup<T>(registry: ResolverRegistry<T> | undefined, key: string): T | undefined {
   return registry && Object.hasOwn(registry, key) ? registry[key] : undefined;

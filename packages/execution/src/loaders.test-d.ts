@@ -1,0 +1,78 @@
+import { expectTypeOf, test } from 'vitest';
+import {
+  createLoader, fieldFailure, lazy, orderResults,
+  type Arguments, type BatchResolver, type FieldFailure, type FieldResolver,
+  type LazyValue, type Loader, type LoaderHandle, type ObjectLoader, type PlainFieldResolver, type PromiseOrValue,
+} from './index';
+
+type Context = { prefix: string };
+type Row = { id: string; name: string };
+type Args = { filter: { ids: string[] } };
+
+test('retains key, context, row and awaited projection domains', () => {
+  const loader = createLoader({
+    batch: (keys: readonly string[], context: Context, signal) => {
+      expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+      return keys.map(id => ({ id, name: context.prefix + id }));
+    },
+  });
+  expectTypeOf(loader).toEqualTypeOf<LoaderHandle<string, Context, Row>>();
+  expectTypeOf(loader.load('one')).toEqualTypeOf<LazyValue<string, Context, Row>>();
+  expectTypeOf(loader.load('one', row => row.name)).toEqualTypeOf<LazyValue<string, Context, string>>();
+  expectTypeOf(loader.load('one', row => Promise.resolve(row.name))).toEqualTypeOf<LazyValue<string, Context, string>>();
+  expectTypeOf(lazy(loader, 'one', row => row.id)).toEqualTypeOf<LazyValue<string, Context, string>>();
+  // @ts-expect-error
+  loader.load(1);
+  // @ts-expect-error
+  loader.load('one', row => row.missing);
+  // @ts-expect-error
+  loader.then;
+  // @ts-expect-error
+  const promise: PromiseLike<Row> = loader.load('one');
+  void promise;
+  const pending = createLoader({ batch: (keys: readonly number[]) => keys.map(id => Promise.resolve({ id })) });
+  expectTypeOf(pending.load(1, row => row.id)).toEqualTypeOf<LazyValue<number, unknown, number>>();
+});
+
+test('keeps legacy function loaders, canonical keys and ordering types', () => {
+  const legacy: Loader<string, Context, Row> = (keys, context) =>
+    keys.map(id => ({ id, name: context.prefix }));
+  expectTypeOf(lazy(legacy, 'one')).toEqualTypeOf<LazyValue<string, Context, Row>>();
+  const compound = createLoader({
+    batch: (keys: readonly { id: string }[]) => keys.map(key => ({ id: key.id, name: key.id })),
+    cacheKey: key => key.id,
+    cache: false,
+  });
+  expectTypeOf(compound.load({ id: 'one' })).toEqualTypeOf<LazyValue<{ id: string }, unknown, Row>>();
+  const ordered = orderResults(['one'], [{ id: 'one', name: 'One' }], row => row.id, {
+    cacheKey: id => id.toUpperCase(), missing: id => fieldFailure(id),
+  });
+  expectTypeOf(ordered).toEqualTypeOf<readonly (Row | FieldFailure)[]>();
+  // @ts-expect-error
+  orderResults([1], [{ id: 'one' }], row => row.id);
+  expectTypeOf(fieldFailure('failure')).toEqualTypeOf<FieldFailure>();
+  const objectLoader: ObjectLoader<Context> = {
+    loader: createLoader<unknown, Context, unknown>({ batch: keys => keys }),
+    isKey: value => typeof value === 'string',
+  };
+  expectTypeOf(objectLoader.isKey).returns.toEqualTypeOf<boolean>();
+});
+
+test('narrows trailing parent/result generics without changing existing generic order', () => {
+  const plain: PlainFieldResolver<Context, Args, Row, string> = (parent, args, context) => {
+    expectTypeOf(args).toEqualTypeOf<Arguments<Args>>();
+    // @ts-expect-error
+    args.filter.ids.push('mutation');
+    return context.prefix + parent.name;
+  };
+  const rich: FieldResolver<Context, Args, Row, string> = (parent, args, context, field) => {
+    expectTypeOf(field.args).toEqualTypeOf<typeof args>();
+    return plain(parent, args, context);
+  };
+  const batch: BatchResolver<Context, Args, Row, string> = (field, parents, context) =>
+    parents.map(parent => rich(parent, field.args, context, field));
+  expectTypeOf(batch).returns.toMatchTypeOf<PromiseOrValue<readonly (string | FieldFailure)[]>>();
+  // @ts-expect-error
+  const wrong: PlainFieldResolver<Context, Args, Row, number> = () => 'wrong';
+  void wrong;
+});

@@ -35,7 +35,8 @@ instance of `GraphQLResponse` and checks its full `Spec`. This includes an
 eventual response under weak fairness of the scheduler, alongside the
 contract's response safety and serial mutation settlement. Concrete resolver
 values, microtask timing, loader internals, a single-parent fast path, and
-runtime equivalence are outside the model.
+runtime equivalence are outside the breadth refinement. Loader scope safety is
+covered separately below.
 
 The scheduler and both drivers are hand-written TLA+ so the bridge can use
 upstream operators and the shared scheduler directly. Run
@@ -43,6 +44,45 @@ upstream operators and the shared scheduler directly. Run
 The runner stages the installed oracle modules in a temporary directory.
 It checks both scheduler mutants on `lists`, premature mutation dispatch
 on `mutationRoot`, and omitted response errors on `leaves`. [LLP 0012](../../../llp/0012-tla-verification.guide.md) defines mutant isolation.
+
+## Loader scope, key fan-out and cache epochs
+
+`LoaderScope.tla` models one stable loader's two canonical keys, three response
+positions and two breadth flushes in each of two epochs. Position two uses an
+alias of position one's key and a distinct projection. It can join before the
+flush or subscribe to an already pending key, including after the other key
+settles. The next modeled flush waits for the current pending keys; arbitrary
+overlapping-depth flushes remain breadth-model and runtime-test obligations.
+The same symbolic context belongs
+to both epochs; the scope boundary, not context identity, determines freshness.
+
+The eight scenarios separate successful cache-enabled/disabled runs, per-key or
+whole-batch failures, one cancelled destination, deadline expiry, serial mutation
+roots, deferred deliveries, stream deliveries and subscription events. Each fresh
+Engine scenario and serial-root transition starts an empty cache. The mutation
+boundary waits for descendants; the other boundary scenarios check sequential
+Engine isolation, while overlapping events remain covered by SubscriptionOverlap.
+
+The fourteen properties check unique canonical backend keys, result-to-position
+ordering, raw-cache and per-position projection isolation, loadable materialization
+before object expansion, exactly-once per-key and whole-batch failure delivery
+to every live subscriber, success-only caching, no writes to cancelled or expired positions, shared-batch signal liveness,
+cross-wave hits and success retention, epoch freshness, settled serial roots and
+flushes at a ready breadth frontier. Successful completion is one transition;
+there is no invented promise hop. Missing backend rows, scalar coercion,
+projection exceptions, module-format tags, multi-loader separation and real
+scheduler timing remain runtime/type-test obligations under LLP 0019.
+
+The nineteen mutation needles independently remove dedupe, mismatch result indexes,
+store a projected value, expand a raw loadable key, cache a failure or expired
+result, drop a failed-key/batch subscriber, write a dead/expired position, abort a live duplicate, refetch or fail to retain a successful key,
+leak cache entries into a mutation/defer/stream/event epoch, advance a serial root
+early and flush before its wave is ready. Each needle fails only its named property.
+`oracle.checks.mjs` supplies the eight local scenarios to the existing automatic
+model discovery in `verification/specs.mjs`; no model-name list is duplicated there.
+
+Run `pnpm --filter ./verification run models LoaderScope` after a frozen install.
+The module is hand-written TLA+ and has no generated source artifact.
 
 ## Cancellation and iterator return
 

@@ -20,5 +20,6 @@ The LLP corpus is the specification:
 - [0016: gqqql runner](../llp/0016-runner.guide.md)
 - [0017: Feature profiles](../llp/0017-feature-profiles.guide.md)
 - [0018: Runner security defaults](../llp/0018-runner-security.guide.md)
+- [0019: Code-first schemas and breadth-aligned loading](../llp/0019-code-first-builder.guide.md)
 
 Source readings and citation indexes: [references](../llp/references.md).

@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 
 export default oracle => ({
+  'LoaderScope.tla': {
+    scenarios: Object.fromEntries(
+      ['success', 'failure', 'cancel', 'deadline', 'mutation', 'defer', 'stream', 'event']
+        .map(name => [name, `CONSTANT Scenario = "${name}"`]),
+    ),
+  },
   'BreadthConformance.tla': {
     imports: ['Fixtures', 'GraphQLResponse', 'Reference'],
     stack: 'huge',

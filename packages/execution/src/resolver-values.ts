@@ -1,7 +1,7 @@
 export type PromiseOrValue<T> = T | PromiseLike<T>;
 
-const failureTag = Symbol('field failure');
-interface FieldFailure {
+const failureTag = Symbol.for('@gqqql/execution/v1/field-failure');
+export interface FieldFailure {
   readonly [failureTag]: true;
   readonly cause: unknown;
 }
@@ -11,25 +11,88 @@ export function fieldFailure(cause: unknown): FieldFailure {
 }
 
 export function isFieldFailure(value: unknown): value is FieldFailure {
-  return value !== null && typeof value === 'object' && failureTag in value;
+  return value !== null && typeof value === 'object' && value[failureTag as keyof typeof value] === true;
 }
 
-const lazyTag = Symbol('lazy field value');
-export type Loader<Key, Context = unknown> =
-  (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly unknown[]>;
+const lazyTag = Symbol.for('@gqqql/execution/v1/lazy-value');
+const loaderTag = Symbol.for('@gqqql/execution/v1/loader');
+const lazySelect = Symbol.for('@gqqql/execution/v1/lazy-select');
+declare const lazyResult: unique symbol;
+export type Loader<Key, Context = unknown, Result = unknown> =
+  (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly (Result | FieldFailure)[]>;
 
-export interface LazyValue<Key, Context = unknown> {
+export interface LoaderHandle<Key, Context = unknown, Result = unknown> {
+  readonly batch: Loader<Key, Context, Result>;
+  load(key: Key): LazyValue<Key, Context, Awaited<Result>>;
+  load<Selected>(key: Key, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
+}
+export type LoaderSource<Key, Context = unknown, Result = unknown> = Loader<Key, Context, Result> | LoaderHandle<Key, Context, Result>;
+export interface LoaderOptions<Key, Context, Result, CacheKey = Key> {
+  readonly batch: Loader<Key, Context, Result>;
+  readonly cacheKey?: (key: Key) => CacheKey;
+  readonly cache?: boolean;
+}
+export interface ObjectLoader<Context = unknown> {
+  readonly loader: LoaderSource<unknown, Context, unknown>;
+  readonly isKey: (value: unknown) => boolean;
+}
+export interface LazyValue<Key, Context = unknown, Result = unknown> {
   readonly [lazyTag]: true;
-  readonly loader: Loader<Key, Context>;
+  readonly [lazyResult]?: Result;
+  readonly loader: LoaderSource<Key, Context, unknown>;
   readonly key: Key;
+  readonly [lazySelect]?: (value: unknown) => unknown;
 }
 
-export function lazy<Key, Context = unknown>(loader: Loader<Key, Context>, key: Key): LazyValue<Key, Context> {
-  return { [lazyTag]: true, loader, key };
+export function lazy<Key, Context, Result>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>): LazyValue<Key, Context, Awaited<Result>>;
+export function lazy<Key, Context, Result, Selected>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
+export function lazy<Key, Context, Result>(loader: LoaderSource<Key, Context, Result>, key: NoInfer<Key>, select?: (value: Awaited<Result>) => unknown): LazyValue<Key, Context> {
+  return { [lazyTag]: true, loader, key, [lazySelect]: select as ((value: unknown) => unknown) | undefined };
+}
+
+export function getLazySelect<Key, Context>(value: LazyValue<Key, Context>): ((value: unknown) => unknown) | undefined {
+  return value[lazySelect];
+}
+
+export function createLoader<Key, Context, Result, CacheKey = Key>(options: LoaderOptions<Key, Context, Result, CacheKey>): LoaderHandle<Key, Context, Result> {
+  const configuration = Object.freeze({ cache: options.cache !== false, cacheKey: options.cacheKey });
+  function load(key: Key): LazyValue<Key, Context, Awaited<Result>>;
+  function load<Selected>(key: Key, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
+  function load(key: Key, select?: (value: Awaited<Result>) => unknown): LazyValue<Key, Context> {
+    return select ? lazy(handle, key, select) : lazy(handle, key);
+  }
+  const handle = { [loaderTag]: configuration, batch: options.batch, load };
+  return Object.freeze(handle);
+}
+
+export function loaderConfiguration<Key, Context>(source: LoaderSource<Key, Context>): { readonly cache: boolean; readonly cacheKey?: (key: Key) => unknown } | undefined {
+  return typeof source === 'object' && source !== null && loaderTag in source
+    ? source[loaderTag] as { readonly cache: boolean; readonly cacheKey?: (key: Key) => unknown } : undefined;
+}
+
+export function orderResults<Key, Result, CacheKey = Key>(
+  keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
+  options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Result | FieldFailure },
+): readonly (Result | FieldFailure)[] {
+  const normalize: (key: Key) => unknown = options?.cacheKey ?? ((key: Key) => key);
+  const requested = new Set(keys.map(normalize));
+  const rows = new Map<unknown, Result>();
+  for (const value of values) {
+    const key = normalize(keyOf(value));
+    if (!requested.has(key)) continue;
+    if (rows.has(key)) throw new TypeError('Duplicate result key.');
+    rows.set(key, value);
+  }
+  return keys.map(key => {
+    const normalized = normalize(key);
+    return rows.has(normalized) ? rows.get(normalized)! : options?.missing
+      ? options.missing(key) : fieldFailure(new TypeError('No result for loader key.'));
+  });
 }
 
 export function isLazy<Context>(value: unknown): value is LazyValue<unknown, Context> {
-  return value !== null && typeof value === 'object' && lazyTag in value;
+  return value !== null && typeof value === 'object' && lazyTag in value && value[lazyTag] === true &&
+    'loader' in value && 'key' in value;
 }
 
 export function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {

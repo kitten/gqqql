@@ -16,9 +16,10 @@ Keep custom schema directives, mapped enum values, plugins and gql.tada schema
 contracts/type emission out of v1. Leave development serialization separate
 from runtime construction so a later type-file writer has a natural boundary.
 
-This active LLP governs the design and subsequent implementation, not a claim of
-implemented features. This document adds no package or production
-code. Preserve the twelve existing packages at version 0.0.0. The new package
+The core execution/runtime contracts in this LLP are implemented in Round 2;
+[LLP 0009](0009-execution.guide.md#loader-scopes-and-loadable-objects) owns their
+maintained behavior. The builder declarations remain the Round 3 implementation
+contract; no builder package is created by the core change. Preserve the twelve existing packages at version 0.0.0. The new package
 also starts at 0.0.0. Update the active owning LLPs alongside implementation,
 not in this design-only change. Use the refined public surface below; preserve
 existing names and guarantees outside the explicitly described additions.
@@ -91,10 +92,10 @@ export interface LazyValue<K, C = unknown, V = unknown> {
   readonly key: K;
 }
 export function lazy<K, C, V>(
-  loader: LoaderSource<K, C, V>, key: K,
+  loader: LoaderSource<K, C, V>, key: NoInfer<K>,
 ): LazyValue<K, C, Awaited<V>>;
 export function lazy<K, C, V, S>(
-  loader: LoaderSource<K, C, V>, key: K, select: (value: Awaited<V>) => S,
+  loader: LoaderSource<K, C, V>, key: NoInfer<K>, select: (value: Awaited<V>) => S,
 ): LazyValue<K, C, Awaited<S>>;
 
 export interface LoaderHandle<K, C = unknown, V = unknown> {
@@ -202,8 +203,11 @@ ahead of their dispatch turn. Do not retry a failed key during the same flush.
 A scope ends when its Engine ends. Deferred payload engines and stream delivery
 engines start empty, even within the same operation. Subscription source opening
 has no shared event cache; each event Engine starts empty. Serial mutations reset
-the scope immediately before each next root field dispatch, after the prior root
-and its descendant work settle. No outstanding destination from an old root may
+the logical scope immediately before each next root field dispatch, after the prior
+root and its descendant work settle. The existing serial cursor increment defines
+that epoch boundary: out-of-epoch memo slots are inaccessible, and their physical
+map is replaced lazily before the next configured cache lookup. Do not add work to
+the loader-free serial loop or expose a cache read that bypasses the epoch check. No outstanding destination from an old root may
 join a new epoch. This intentionally prevents stale reads after mutation writes;
 sharing a context does not weaken it. Independent executions never share entries.
 Do not promise cache sharing across payloads, chunks, events or mutation roots.
@@ -954,7 +958,8 @@ selects its inline path from the bound schema profile. Give subscription events 
 private inline delivery adapter so async lists work with ordered ExecutionResult
 events and fresh Engine scopes, without staged subscription payloads. Preserve
 default-profile ordinary fast paths and the directive restrictions in LLP 0010.
-These are core changes to implement and benchmark, not current source behavior.
+These core paths are covered by the inline-profile execution/runtime suites;
+benchmark default-profile entry costs separately from the enabled delivery path.
 
 ### Development SDL saving
 
@@ -1112,7 +1117,8 @@ that root does not reach dev. Change execution's module-local Symbol() tags to
 versioned package-private Symbol.for protocol keys for lazy/failure/config
 metadata, shared by ESM/CJS; validate branded shape at the boundary. Config lives
 on the stable handle under that private shared key, not in a format-local
-WeakMap. Preserve nominal declaration identity through export forwarding. Test
+WeakMap. Preserve nominal declaration identity through ESM forwarding to execution's
+canonical CJS declaration graph; merely sharing runtime symbols is insufficient. Test
 CJS-created loader handles/projected lazy values in ESM execution and the
 reverse, including failure tags. Do not promise interoperation across protocol
 versions or with hostile forged values. Instrument module resolution in fresh ESM and CJS
