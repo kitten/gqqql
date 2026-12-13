@@ -364,3 +364,18 @@ it('deduplicates singleton bases through recall while preserving description and
   expect(validateSchema(bundle.schema)).toEqual([]);
   expect(execute({ ...bundle, document: parse('{user{id name label}}') })).toEqual({ data: { user: { id: '1', name: 'Ada', label: 'author' } } });
 });
+
+
+it('preserves same-role subscription recall and rejects role changes before field callbacks', () => {
+  const unsafe = t as any, Ref = unsafe.objectRef()('RecalledSubscription');
+  const ordinary = unsafe.object(Ref, { fields: (f: any) => ({ value: f.int() }) });
+  const field = (f: any) => f.subscription({ type: t.int, subscribe: async function* () { yield 1; }, resolve: (value: number) => value });
+  const base = unsafe.subscription(Ref, { fields: (f: any) => ({ first: field(f) }) });
+  const recalled = unsafe.subscription(base, { fields: (f: any) => ({ second: field(f) }) });
+  const query = unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ value: f.int() }) });
+  expect(() => unsafe.schema({ query, subscription: recalled, types: [base] })).not.toThrow();
+  let calls = 0;
+  expect(() => unsafe.subscription(ordinary, { fields: () => { calls++; return {}; } })).toThrow('definition roles');
+  expect(() => unsafe.object(base, { fields: () => { calls++; return {}; } })).toThrow('definition roles');
+  expect(calls).toBe(0);
+});

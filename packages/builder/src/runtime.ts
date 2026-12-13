@@ -24,11 +24,13 @@ const fieldTag = Symbol.for('@gqqql/builder/v1/field');
 const inputTag = Symbol.for('@gqqql/builder/v1/input');
 const typeNodeTag = Symbol.for('@gqqql/builder/v1/type-node');
 const typeLeafTag = Symbol.for('@gqqql/builder/v1/type-leaf');
+const ownerTag = Symbol.for('@gqqql/builder/v1/owner');
 type Ref = {
   readonly [refTag]: true;
   readonly kind: string;
   readonly name: string;
   readonly [typeNodeTag]: TypeRef;
+  readonly [ownerTag]: unknown;
   readonly loader?: any;
 };
 type Use =
@@ -39,6 +41,7 @@ type Use =
       readonly type: Use;
     };
 type InputField = {
+  readonly [ownerTag]: unknown;
   readonly [inputTag]: true;
   readonly type: Use;
   readonly description?: string;
@@ -46,6 +49,7 @@ type InputField = {
   readonly defaultLiteral?: ConstValue;
 };
 type Field = {
+  readonly [ownerTag]: unknown;
   readonly [fieldTag]: true;
   readonly mode: string;
   readonly profile: FeatureProfile;
@@ -73,6 +77,7 @@ type Fragment = {
   readonly coerceResult?: any;
 };
 type Definition = Partial<Fragment> & {
+  readonly [ownerTag]: unknown;
   readonly [definitionTag]: true;
   readonly ref: Ref;
   readonly profile: FeatureProfile;
@@ -94,13 +99,20 @@ function checkName(name: string): void {
   }
 }
 
+function seal<T extends object>(record: T): T & { readonly [ownerTag]: T } {
+  // NOTE(@kitten): Copies inherit the original anchor and cannot reuse opaque metadata.
+  (record as any)[ownerTag] = record;
+  return Object.freeze(record) as T & { readonly [ownerTag]: T };
+}
 function ref(kind: string, name: string, loader?: any): Ref {
   checkName(name);
-  return Object.freeze({ [refTag]: true as const, kind, name, [typeNodeTag]: Object.freeze({ kind: Kind.NamedType as typeof Kind.NamedType, name }), ...(loader ? { loader } : null) });
+  const value: any = { [refTag]: true as const, kind, name, [typeNodeTag]: Object.freeze({ kind: Kind.NamedType as typeof Kind.NamedType, name }), ...(loader ? { loader } : null) };
+  return seal(value);
 }
 function getRef(value: Ref | Definition): Ref {
+  if (definitionTag in value && value[ownerTag] !== value) throw new TypeError('Expected an original builder definition');
   const r = definitionTag in value ? value.ref : value;
-  if (!r || r[refTag] !== true) throw new TypeError('Expected a builder ref');
+  if (!r || r[refTag] !== true || r[ownerTag] !== r) throw new TypeError('Expected a builder ref');
   return r;
 }
 function wrapType(required: boolean, type: Use): Use {
@@ -116,25 +128,27 @@ function wrapType(required: boolean, type: Use): Use {
     if (current === anchor) throw new TypeError('List types cannot contain a cycle');
     if (++span === power) { anchor = current; power *= 2; span = 0; }
   }
+  if (current[ownerTag] !== current) throw new TypeError('Expected an original builder type expression');
   let node = current[typeNodeTag] as TypeRef;
   const leaf = (current[typeLeafTag] ?? current) as Ref;
-  if (leaf[refTag] !== true) throw new TypeError('Expected a builder ref');
+  if (leaf[refTag] !== true || leaf[ownerTag] !== leaf) throw new TypeError('Expected a builder ref');
   let snapshot = current as Use;
   while (depth--) {
     node = Object.freeze({ kind: Kind.ListType, type: node });
     const list: any = [snapshot];
     list[typeNodeTag] = node;
     list[typeLeafTag] = leaf;
-    snapshot = Object.freeze(list);
+    snapshot = seal(list);
   }
   if (!required) return snapshot;
   if (node.kind === Kind.NonNullType) throw new TypeError('Type is already non-null');
-  return Object.freeze({
+  const wrapper: any = {
     [nonNullTag]: true as const,
     type: snapshot,
     [typeNodeTag]: Object.freeze({ kind: Kind.NonNullType, type: node }),
     [typeLeafTag]: leaf,
-  });
+  };
+  return seal(wrapper);
 }
 const nonNull = wrapType.bind(null, true);
 
@@ -198,7 +212,7 @@ function copyConstant(value: Value): ConstValue {
 }
 function inputNode(name: string, f: InputField, state: OutputAssembly) {
   checkName(name);
-  if (!f || f[inputTag] !== true) throw new TypeError('Expected an input field');
+  if (!f || f[inputTag] !== true || f[ownerTag] !== f) throw new TypeError('Expected an original input field');
   if (f.default !== undefined && f.defaultLiteral !== undefined)
     throw new TypeError('Choose default or defaultLiteral');
   const value =
@@ -228,9 +242,11 @@ function makeInput(typeOverride: Ref | undefined, options: any = {}): InputField
   if (!options) throw new TypeError('Input field requires a type');
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Input field requires a type');
+  if (type[typeNodeTag] && type[ownerTag] !== type)
+    throw new TypeError('Expected an original builder type expression');
   if (options.nonNull !== undefined && typeof options.nonNull !== 'boolean')
     throw new TypeError('nonNull must be boolean');
-  return Object.freeze({
+  return seal({
     ...options,
     [inputTag]: true,
     type: options.nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
@@ -254,6 +270,8 @@ function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | un
   if (!options) throw new TypeError('Field requires a type');
   const type = typeOverride ?? options.type;
   if (!type) throw new TypeError('Field requires a type');
+  if (type[typeNodeTag] && type[ownerTag] !== type)
+    throw new TypeError('Expected an original builder type expression');
   if (options.deprecationReason !== undefined && typeof options.deprecationReason !== 'string')
     throw new TypeError('Deprecation reason must be a string');
   if (mode !== 'field') validateFieldMode(mode, options);
@@ -261,7 +279,7 @@ function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | un
     throw new TypeError('Resolver must be a function');
   if (options.nonNull !== undefined && typeof options.nonNull !== 'boolean')
     throw new TypeError('nonNull must be boolean');
-  return Object.freeze({
+  return seal({
     ...options,
     [fieldTag]: true,
     profile,
@@ -326,9 +344,11 @@ function unionDefinition(
   if (fragments.length !== 1) throw new TypeError('Duplicate union ' + r.name);
   const first = fragments[0];
   const members = (first.types ?? EMPTY).map(getRef);
-  for (const member of members)
-    if ((member.kind !== 'scalar' || !builtins.has(member.name)) && state.groups.get(member.name)?.ref !== member)
+  for (const member of members) if (member.kind !== 'scalar' || !builtins.has(member.name)) {
+    const definition = state.groups.get(member.name);
+    if (definition?.ref !== member || (definition.fragments ? definition.fragments[0] : definition).role === 'subscription')
       throw new TypeError('Types referenced but missing from schema({ types }): ' + member.name);
+  }
   addRegistry(state, 'abstractResolvers', r.name, first.resolveType);
   return { ...base, kind: Kind.UnionType, members: members.map((member) => member.name) };
 }
@@ -363,7 +383,7 @@ function outputFields(r: Ref, role: string, fields: Readonly<Record<string, Fiel
     const name = names[index];
     checkName(name);
     const field = fields[name] as Field;
-    if (field[fieldTag] !== true) throw new TypeError('Expected an output field');
+    if (field[fieldTag] !== true || field[ownerTag] !== field) throw new TypeError('Expected an original output field');
     if (field.profile !== state.profile && !sameProfile(field.profile, state.profile)) throw new TypeError('Cannot combine field feature profiles');
     if ((role === 'interface' && field.mode !== 'declaration') ||
         (role === 'subscription' && field.mode !== 'subscription') ||
@@ -374,8 +394,11 @@ function outputFields(r: Ref, role: string, fields: Readonly<Record<string, Fiel
     const text = field.description === undefined ? null : description(field.description);
     const leaf = ((field.type as any)[typeLeafTag] ?? field.type) as Ref;
     if (leaf.kind === 'input') throw new TypeError('Invalid output type ' + leaf.name);
-    if ((leaf.kind !== 'scalar' || !builtins.has(leaf.name)) && state.groups.get(leaf.name)?.ref !== leaf)
-      throw new TypeError('Types referenced but missing from schema({ types }): ' + leaf.name);
+    if (leaf.kind !== 'scalar' || !builtins.has(leaf.name)) {
+      const definition = state.groups.get(leaf.name);
+      if (definition?.ref !== leaf || (definition.fragments ? definition.fragments[0] : definition).role === 'subscription')
+        throw new TypeError('Types referenced but missing from schema({ types }): ' + leaf.name);
+    }
     result.push({kind: Kind.FieldDefinition,name,description: text,type: (field.type as any)[typeNodeTag] as TypeRef,arguments: metadata?.arguments ?? EMPTY,directives: metadata?.directives ?? EMPTY});
   }
   return result;
@@ -384,9 +407,11 @@ function implementedInterfaces(first: Fragment, fragments: readonly Fragment[] |
   const values = !fragments || fragments.length === 1 ? first.interfaces ?? EMPTY : fragments.flatMap((f) => f.interfaces ?? EMPTY);
   if (!values.length) return EMPTY;
   const interfaces = [...new Set(values.map(getRef))];
-  for (const implementation of interfaces)
-    if ((implementation.kind !== 'scalar' || !builtins.has(implementation.name)) && state.groups.get(implementation.name)?.ref !== implementation)
+  for (const implementation of interfaces) if (implementation.kind !== 'scalar' || !builtins.has(implementation.name)) {
+    const definition = state.groups.get(implementation.name);
+    if (definition?.ref !== implementation || (definition.fragments ? definition.fragments[0] : definition).role === 'subscription')
       throw new TypeError('Types referenced but missing from schema({ types }): ' + implementation.name);
+  }
   return interfaces.map((i) => i.name);
 }
 function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], fieldMap: Readonly<Record<string, Field | InputField>>, state: OutputAssembly): TypeDefinition {
@@ -424,7 +449,7 @@ function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], fiel
 function mergeDefinitions(prior: Definition, added: Definition): Definition {
   const fragments = prior.fragments ? [...prior.fragments] : [prior as Fragment];
   for (const fragment of added.fragments ?? [added as Fragment]) if (!fragments.includes(fragment)) fragments.push(fragment);
-  return { ...prior, fragments };
+  return seal({ ...prior, fragments });
 }
 function fragmentParts(typeName: string, fragments: readonly Fragment[]): { text: string | undefined; fields: Record<string, Field | InputField> } {
   let text: string | undefined;
@@ -451,7 +476,9 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   if (config.subscription) definitions.push(config.subscription);
   definitions.push(...config.types);
   for (const d of definitions) {
-    if (!d || d[definitionTag] !== true) throw new TypeError('Expected a builder definition');
+    if (!d || d[definitionTag] !== true || d[ownerTag] !== d) throw new TypeError('Expected an original builder definition');
+    if (!d.ref || d.ref[refTag] !== true || d.ref[ownerTag] !== d.ref)
+      throw new TypeError('Expected a builder ref');
     if (d.profile !== profile && !sameProfile(d.profile, profile)) throw new TypeError('Cannot combine builder feature profiles');
     const prior = groups.get(d.ref.name);
     if (prior && prior.ref !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
@@ -542,11 +569,11 @@ function definitionMetadata(fragment: any, config: any): void {
 function defineObject(tools: BuilderTools, reference: Ref | Definition, config: any): Definition {
   if (definitionTag in reference) return defineType(tools, 'object', reference, config);
   const r = reference as Ref;
-  if (!r || r[refTag] !== true) throw new TypeError('Expected a builder ref');
+  if (!r || r[refTag] !== true || r[ownerTag] !== r) throw new TypeError('Expected a builder ref');
   if (r.loader) throw new TypeError('Use loadableObject with loader-backed refs');
   if (r.kind !== 'object') throw new TypeError('Definition kind does not match ref');
   const raw = config.fields ? config.fields(tools.fields ??= fieldBuilder('field', tools.scalars, tools.profile)) : undefined;
-  return Object.freeze({
+  return seal({
     [definitionTag]: true as const, ref: r, profile: tools.profile, role: 'object',
     fields: raw ? Object.freeze({ ...raw }) : undefined,
     description: config.description,
@@ -556,14 +583,21 @@ function defineObject(tools: BuilderTools, reference: Ref | Definition, config: 
 function defineType(tools: BuilderTools, role: string, reference: Ref | Definition, config: any): Definition {
   const { profile, scalars } = tools;
   const previous = definitionTag in reference ? reference : undefined;
+  if (previous && previous[ownerTag] !== previous) throw new TypeError('Expected an original builder definition');
   const r = previous ? previous.ref : reference as Ref;
-  if (!r || r[refTag] !== true) throw new TypeError('Expected a builder ref');
+  if (!r || r[refTag] !== true || r[ownerTag] !== r) throw new TypeError('Expected a builder ref');
   if (previous && previous.profile !== profile && !sameProfile(previous.profile, profile))
     throw new TypeError('Cannot combine builder feature profiles');
+  if (previous && (previous.fragments ? previous.fragments[0] : previous).role !== role)
+    throw new TypeError('Cannot change definition roles through recall');
   if (role === 'object' && r.loader)
     throw new TypeError('Use loadableObject with loader-backed refs');
   if (role === 'loadable' && !r.loader)
     throw new TypeError('loadableObject requires a loader-backed ref');
+  if (role === 'subscription' && r.loader)
+    throw new TypeError('Subscription types cannot use loader-backed refs');
+  if (role === 'subscription' && config.interfaces?.length)
+    throw new TypeError('Subscription types cannot implement interfaces');
   const expected = role === 'loadable' || role === 'subscription' ? 'object' : role;
   if (r.kind !== expected) throw new TypeError('Definition kind does not match ref');
   const raw = config.fields
@@ -584,7 +618,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
   Object.freeze(fragment);
   const fragments = previous ? [...(previous.fragments ?? [previous as Fragment]), fragment] : [fragment];
   if (previous) checkRecalledFields(r.name, fragments);
-  return Object.freeze({
+  return seal({
     [definitionTag]: true as const,
     ref: r,
     profile,

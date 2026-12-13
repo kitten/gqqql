@@ -108,6 +108,21 @@ for(const [a,b] of [[esm,cjs],[cjs,esm]]) {
  let text; cdev.saveSDL(mixed,{path:'mixed.graphql',write:(_path,sdl)=>{text=sdl;}});
  assert(text.includes('hello: String')); assert(text.includes('nested: [[Node!]!]!'));
  assert(text.includes('Base node')); assert(!text.includes('Recall node'));
+ const copiedType={...first.nonNull(first.int),type:second.string};
+ assert.throws(()=>second.arg({type:copiedType}),/original builder type expression/);
+ assert.throws(()=>second.nonNull([copiedType]),/original builder type expression/);
+ assert.throws(()=>second.objectType({...Node,name:'RenamedNode'},{fields:f=>({id:f.id()})}),/builder ref/);
+ assert.throws(()=>second.objectType(Object.create(Node),{fields:f=>({id:f.id()})}),/builder ref/);
+ assert.throws(()=>second.schema({query:{...definition},types:[base,node]}),/original builder definition/);
+ let finished;
+ second.objectType(second.objectRef()('FieldProbe'),{fields:f=>({value:finished=f.int({resolve:()=>1})})});
+ const copiedField={...finished,type:first.string};
+ const badField=first.queryType(ref,{fields:()=>({value:copiedField})});
+ assert.throws(()=>second.schema({query:badField,types:[]}),/original output field/);
+ const copiedArg={...first.arg({type:first.int}),type:second.string};
+ const badArg=second.queryType(ref,{fields:f=>({value:f.int({args:{n:copiedArg}})})});
+ assert.throws(()=>first.schema({query:badArg,types:[]}),/original input field/);
+
 }
 const t=createBuilder(), Query=t.objectRef()('Query');
 const bundle=t.schema({query:t.objectType(Query,{fields:f=>({hello:f.string({resolve:()=> 'ok'})})}),types:[]});

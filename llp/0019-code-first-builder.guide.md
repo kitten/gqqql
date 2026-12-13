@@ -82,9 +82,19 @@ arrays. Public nonNull returns `NonNullRef<SnapshotUse<T>>` using a private
 declaration helper: tuple layers are readonly even when the supplied tuple was
 mutable; named refs retain their
 identity and domains. Reject malformed/cyclic expressions during construction.
+Keep trusted expression metadata bound to its factory-created instance. Object
+spread must not transfer cached AST or terminal-ref authority to a changed wrapper
+or renamed ref; reject copied records that lack their own valid factory identity.
+Apply the same identity rule to finished fields, arguments and definitions, whose
+private type witnesses cannot describe arbitrary replacement properties. Spread
+configuration objects before passing them to constructors; use recall to extend
+definitions.
 
 Output follows the backing model or scalar accepted-result domain, not the
-serialized scalar domain. Nullable results admit null/undefined. Lists admit
+serialized scalar domain. Nullable results admit null/undefined.
+Interface and union models must be objects, including callable objects; keep
+ordinary concrete object models unrestricted for explicit field callbacks.
+Nullable uses supply null/undefined outside the abstract model domain. Lists admit
 object-backed Iterable results, excluding primitive strings; their items and
 whole results may be promises, lazy tokens or field failures. AsyncIterable
 lists require the literal incremental profile, including ordinary execute and
@@ -132,6 +142,9 @@ that role in query/mutation slots and ordinary objects in the subscription slot.
 Subscription definitions cannot satisfy ordinary output or union-member
 dependencies: their event resolvers accept source payloads rather than backing
 object parents. Reject loader-backed refs in subscription construction.
+Subscription roots do not implement interfaces. Recall definitions through the
+same declaration method, including subscription/subscriptionType; reject role
+changes before invoking the new field factory.
 The assembly call requires an explicit finite types tuple and includes roots:
 
 ```ts

@@ -257,6 +257,42 @@ test('typed field policies select Int and one-level ID-list argument names', () 
 });
 
 test('interfaces are declaration-only and unions retain exact member domains', () => {
+  // @ts-expect-error
+  t.interfaceRef<string>();
+  // @ts-expect-error
+  t.unionRef<number>();
+  // @ts-expect-error
+  t.interfaceRef<null>();
+  // @ts-expect-error
+  t.unionRef<{ id: string } | string>();
+  // @ts-expect-error
+  type PrimitiveInterface = import('../index').InterfaceRef<'PrimitiveInterface', string>;
+  // @ts-expect-error
+  type PrimitiveUnion = import('../index').UnionRef<'PrimitiveUnion', number>;
+  type Callable = (() => string) & { readonly __typename: 'CallableUser' };
+  const CallableUser = t.objectRef<Callable>()('CallableUser');
+  const CallableNode = t.interfaceRef<Callable>()('CallableNode');
+  const callableNode = t.interface(CallableNode, { fields: f => ({ value: f.string() }) });
+  const callableUser = t.object(CallableUser, { interfaces: [CallableNode], fields: f => ({ value: f.string({ resolve: parent => parent() }) }) });
+  const CallableChoice = t.unionRef<Callable>()('CallableChoice');
+  const callableChoice = t.union(CallableChoice, { types: [CallableUser], resolveType: value => value.__typename });
+  const callable: Callable = Object.assign(() => 'value', { __typename: 'CallableUser' as const });
+  const callableQuery = t.object(Query, { fields: f => ({
+    node: f.field({ type: CallableNode, resolve: () => callable }),
+    choice: f.field({ type: CallableChoice, resolve: () => callable }),
+    nullableNode: f.field({ type: CallableNode, resolve: () => null }),
+    omittedChoice: f.field({ type: CallableChoice, resolve: () => undefined }),
+  }) });
+  t.schema({ query: callableQuery, types: [callableNode, callableUser, callableChoice] });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ node: f.field({ type: t.nonNull(CallableNode), resolve: () => null }) }) });
+  const EmptyNode = t.interfaceRef<{}>()('EmptyNode');
+  const EmptyChoice = t.unionRef<{}>()('EmptyChoice');
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ node: f.field({ type: EmptyNode, resolve: () => 'primitive' }) }) });
+  // @ts-expect-error
+  t.object(Query, { fields: f => ({ choice: f.field({ type: EmptyChoice, resolve: () => 1 }) }) });
+  t.object(Query, { fields: f => ({ node: f.field({ type: EmptyNode, resolve: () => ({}) }), choice: f.field({ type: EmptyChoice, resolve: () => null }) }) });
   type A = { __typename: 'A'; id: string };
   type B = { __typename: 'B'; id: string; count: number };
   const Node = t.interfaceRef<A | B>()('Node');
@@ -903,4 +939,39 @@ test('subscription definitions are root-only providers and cannot be loader-back
   const LoadableRoot = t.objectRef('LoadableSubscription', rows);
   // @ts-expect-error
   t.subscription(LoadableRoot, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'payload'; }, resolve: event => event }) }) });
+  const recalled = t.subscriptionType(subscription, { fields: f => ({ count: f.subscription({
+    type: t.int,
+    subscribe: async function* () { yield { count: 2 }; },
+    resolve: event => {
+      expectTypeOf(event).toEqualTypeOf<{ count: number }>();
+      return event.count;
+    },
+  }) }) });
+  t.schema({ query: safeQuery, subscription: recalled, types: [] });
+  // @ts-expect-error
+  t.subscription(recalled, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'duplicate'; }, resolve: event => event }) }) });
+  const ordinary = t.object(Subscription, { fields: f => ({ value: f.int({ resolve: () => 1 }) }) });
+  // @ts-expect-error
+  t.subscription(ordinary, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'payload'; }, resolve: event => event }) }) });
+  const ServiceSubscription = t.objectRef<{ service: string }>()('ServiceSubscription');
+  const serviceSubscription = t.subscription(ServiceSubscription, { fields: f => ({ first: f.subscription({
+    type: t.string,
+    subscribe: async function* (root) { yield root.service; },
+    resolve: event => event,
+  }) }) });
+  const serviceRecall = t.subscription(serviceSubscription, { fields: f => ({ second: f.subscription({
+    type: t.string,
+    subscribe: async function* (root, _args, ctx) {
+      expectTypeOf(root).toEqualTypeOf<{ service: string }>();
+      expectTypeOf(ctx).toEqualTypeOf<Context>();
+      yield { value: root.service };
+    },
+    resolve: event => {
+      expectTypeOf(event).toEqualTypeOf<{ value: string }>();
+      return event.value;
+    },
+  }) }) });
+  t.schema({ query: safeQuery, subscription: serviceRecall, types: [], root: { service: 'prefix' } });
+  // @ts-expect-error
+  t.schema({ query: safeQuery, subscription: serviceRecall, types: [] });
 });

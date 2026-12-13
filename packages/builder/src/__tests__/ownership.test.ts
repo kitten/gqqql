@@ -162,3 +162,82 @@ it('shares immutable expressions across schemas without sharing scalar default c
   expect(execute({ ...second, document })).toEqual({ data: { value: 22 } });
   expect(execute({ ...first, document })).toEqual({ data: { value: 11 } });
 });
+
+const copies = [
+  ['spread', (value: object) => ({ ...value })],
+  ['inherited', (value: object) => Object.create(value)],
+  ['descriptors', (value: object) => Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(value))],
+] as const;
+
+it.each(copies)('rejects %s copies of opaque type expressions and renamed refs', (_name, copy) => {
+  const t = createBuilder();
+  const unsafe = t as any;
+  const required = t.nonNull(t.int);
+  expect(() => unsafe.arg({ type: copy(required) })).toThrow('original builder type expression');
+  const changed = { ...copy(required), type: t.string };
+  expect(() => unsafe.arg({ type: changed })).toThrow();
+  expect(() => unsafe.nonNull(changed)).toThrow();
+  const Ref = t.objectRef<{ value: number }>()('Original');
+  const renamed = { ...copy(Ref), name: 'Renamed' };
+  expect(() => unsafe.object(renamed, { fields: () => ({}) })).toThrow('builder ref');
+  expect(() => unsafe.arg({ type: copy(t.int) })).toThrow('original builder type expression');
+  expect(() => unsafe.nonNull(copy([required]))).toThrow();
+});
+
+it.each(copies)('rejects %s copies of finished fields, arguments and definitions', (_name, copy) => {
+  const t = createBuilder();
+  const unsafe = t as any;
+  const Query = t.objectRef<{}>()('Query');
+  let field: any;
+  const query = t.object(Query, { fields: f => ({ value: field = f.int({ resolve: () => 1 }) }) });
+  const changedField = { ...copy(field), type: t.string };
+  const invalidQuery = unsafe.object(Query, { fields: () => ({ value: changedField }) });
+  expect(() => unsafe.schema({ query: invalidQuery, types: [] })).toThrow('original output field');
+  const arg = t.arg({ type: t.int });
+  const invalidArgQuery = t.object(Query, { fields: f => ({ value: f.int({
+    args: { n: copy(arg) as typeof arg }, resolve: () => 1,
+  }) }) });
+  expect(() => unsafe.schema({ query: invalidArgQuery, types: [] })).toThrow('original input field');
+  expect(() => unsafe.schema({ query: copy(query), types: [] })).toThrow('original builder definition');
+  expect(() => unsafe.object(copy(query), { fields: () => ({}) })).toThrow('original builder definition');
+});
+
+it('accepts configuration spreads, fresh tuple copies and definition recall', () => {
+  const t = createBuilder();
+  const Query = t.objectRef<{}>()('Query');
+  const options = { type: t.int, nonNull: true as const, resolve: () => 1 };
+  const query = t.object(Query, { fields: f => ({ value: f.field({ ...options }) }) });
+  const extended = t.object(query, { fields: f => ({ values: f.field({ type: [...[t.int] as const], resolve: () => [2] }) }) });
+  expect(execute({ ...t.schema({ query: extended, types: [] }), document: parse('{ value values }') }))
+    .toEqual({ data: { value: 1, values: [2] } });
+});
+
+it('rejects loader-backed subscription roots before calling their field factory', () => {
+  const t = createBuilder();
+  const loader = t.loader({ batch: (keys: readonly string[]) => keys.map(() => ({ value: 1 })) });
+  const Subscription = t.objectRef('Subscription', loader);
+  let called = false;
+  expect(() => (t as any).subscription(Subscription, { fields: () => { called = true; return {}; } }))
+    .toThrow('loader-backed refs');
+  expect(called).toBe(false);
+});
+
+it('rejects subscription definitions as ordinary output and union providers', () => {
+  const t = createBuilder();
+  const unsafe = t as any;
+  const Query = t.objectRef<{}>()('Query');
+  const Subscription = t.objectRef<{}>()('Subscription');
+  const subscription = t.subscription(Subscription, { fields: f => ({ value: f.subscription({
+    type: t.string, subscribe: async function* () { yield 'event'; }, resolve: event => event.toUpperCase(),
+  }) }) });
+  const query = t.object(Query, { fields: f => ({ nested: f.field({ type: Subscription, resolve: () => ({}) }) }) });
+  expect(() => unsafe.schema({ query, subscription, types: [] })).toThrow('missing from schema({ types }): Subscription');
+  const Union = t.unionRef<{}>()('Events');
+  const union = t.union(Union, { types: [Subscription], resolveType: () => 'Subscription' });
+  const unionQuery = t.object(Query, { fields: f => ({ nested: f.field({ type: Union, resolve: () => ({}) }) }) });
+  expect(() => unsafe.schema({ query: unionQuery, types: [union, subscription] }))
+    .toThrow('missing from schema({ types }): Subscription');
+  const implementsSubscription = unsafe.object(Query, { interfaces: [Subscription], fields: () => ({}) });
+  expect(() => unsafe.schema({ query: implementsSubscription, types: [subscription] }))
+    .toThrow('missing from schema({ types }): Subscription');
+});

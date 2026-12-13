@@ -30,8 +30,8 @@ export interface NamedRef<K extends RefKind, N extends string, M, I, R, O> {
   };
 }
 export type ObjectRef<N extends string, M> = NamedRef<'object', N, M, never, M, never>;
-export type InterfaceRef<N extends string, M> = NamedRef<'interface', N, M, never, M, never>;
-export type UnionRef<N extends string, M> = NamedRef<'union', N, M, never, M, never>;
+export type InterfaceRef<N extends string, M extends object> = NamedRef<'interface', N, M, never, M, never>;
+export type UnionRef<N extends string, M extends object> = NamedRef<'union', N, M, never, M, never>;
 export type EnumRef<N extends string, V extends string> = NamedRef<'enum', N, never, V, V, V>;
 export type InputRef<N extends string, I> = NamedRef<'input', N, never, I, never, never>;
 export type ScalarRef<N extends string, I, R = I, O = R> = NamedRef<'scalar', N, never, I, R, O>;
@@ -70,7 +70,9 @@ type OutputBase<T, P extends boolean, C> = T extends readonly [infer I]
       | (Iterable<ResolveOutput<I, P, C>> & object)
       | ([P] extends [true] ? AsyncIterable<ResolveOutput<I, P, C>> : never)
   : T extends AnyRef
-    ? ResultOf<T>
+    ? T['kind'] extends 'interface' | 'union'
+      ? ResultOf<T> & object
+      : ResultOf<T>
     : never;
 export type Output<T, P extends boolean = false, C = unknown> =
   T extends NonNullRef<infer I> ? NonNullable<OutputBase<I, P, C>> : Maybe<OutputBase<T, P, C>>;
@@ -506,6 +508,9 @@ type Ordinary =
         readonly interfaces: readonly any[];
       }
     >;
+type SubscriptionRoot =
+  | ObjectRef<string, any>
+  | Definition<ObjectRef<string, any>, any, any, { readonly role: 'subscription' }>;
 type DefaultPropertyVariantError<V, M, T, A, P extends boolean, C> = V extends Function
   ? V extends (
       this: M,
@@ -836,8 +841,8 @@ export interface Builder<C, P extends boolean = false> {
     name: N & Literal<N>,
     loader: LoaderHandle<K, C, V> & LoadedCheck<V>,
   ): LoadableObjectRef<N, Loaded<V> & object, K, C, V>;
-  interfaceRef<M>(): <const N extends string>(name: N & Literal<N>) => InterfaceRef<N, M>;
-  unionRef<M>(): <const N extends string>(name: N & Literal<N>) => UnionRef<N, M>;
+  interfaceRef<M extends object>(): <const N extends string>(name: N & Literal<N>) => InterfaceRef<N, M>;
+  unionRef<M extends object>(): <const N extends string>(name: N & Literal<N>) => UnionRef<N, M>;
   inputRef<I>(): <const N extends string>(name: N & Literal<N>) => InputRef<N, I>;
   enumRef<V extends string>(): <const N extends string>(name: N & Literal<N>) => EnumRef<N, V>;
   scalarRef<I, R = I, O = R>(): <const N extends string>(
@@ -1029,7 +1034,7 @@ export interface Builder<C, P extends boolean = false> {
     }
   >;
   readonly scalarType: Builder<C, P>['scalar'];
-  subscription<const R extends Ordinary, const F extends SubscriptionMap>(
+  subscription<const R extends SubscriptionRoot, const F extends SubscriptionMap>(
     ref: R,
     config: {
       readonly fields: (f: SubscriptionFieldBuilder<Model<RefOf<R>>, C, P>) => F;
