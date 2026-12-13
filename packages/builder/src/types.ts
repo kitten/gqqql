@@ -506,20 +506,23 @@ type Ordinary =
         readonly interfaces: readonly any[];
       }
     >;
+type DefaultPropertyVariantError<V, M, T, A, P extends boolean, C> = V extends Function
+  ? V extends (
+      this: M,
+      args: Arguments<Args<A>>,
+      ctx: C,
+      field: ResolverField<Args<A>>,
+    ) => ResolveOutput<T, P, C>
+    ? never
+    : true
+  : V extends ResolveOutput<T, P, C>
+    ? never
+    : true;
 type DefaultPropertyError<M, Field, K extends PropertyKey, P extends boolean, C> =
   Field extends FieldDefinition<infer T, infer A, 'default'>
     ? [M] extends [object]
       ? K extends keyof M
-        ? M[K] extends
-            | ResolveOutput<T, P, C>
-            | ((
-                this: M,
-                args: Arguments<Args<A>>,
-                ctx: C,
-                field: ResolverField<Args<A>>,
-              ) => ResolveOutput<T, P, C>)
-          ? never
-          : true
+        ? DefaultPropertyVariantError<M[K], M, T, A, P, C>
         : true
       : true
     : never;
@@ -585,9 +588,11 @@ type AllRefs<D> = D extends {
   : never;
 type Builtin = StringRef | IDRef | IntRef | FloatRef | BooleanRef;
 type Matching<U, D> = D extends AnyDefinition
-  ? Equal<U, RefOf<D>> extends true
-    ? D
-    : never
+  ? PriorMeta<D> extends { readonly role: 'subscription' }
+    ? never
+    : Equal<U, RefOf<D>> extends true
+      ? D
+      : never
   : never;
 type ExactBuiltin<U, B = Builtin> = B extends AnyRef
   ? Equal<U, B> extends true ? B : never
@@ -691,28 +696,66 @@ type BadOneOf<F> = {
         : never
     : K;
 }[keyof F];
+type IsUnion<T, All = T> = T extends All ? ([All] extends [T] ? false : true) : never;
+type RequiredProperties<T> = {
+  [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
+}[keyof T];
+type OneOfVariantError<V, F extends InputMap> = V extends unknown
+  ? Equal<keyof V, keyof F> extends true
+    ? RequiredProperties<V> extends infer K
+      ? [K] extends [never]
+        ? true
+        : IsUnion<K> extends true
+          ? true
+          : K extends keyof V & keyof F
+            ? [Exclude<V[Exclude<keyof V, K>], undefined>] extends [never]
+              ? [V[K]] extends [NonNullable<ArgValue<F[K]>>]
+                ? never
+                : true
+              : true
+            : true
+      : never
+    : true
+  : never;
 type CheckOneOf<R, F extends InputMap> = string extends keyof F
   ? unknown
   : [BadOneOf<F>] extends [never]
-    ? Equal<DeclaredInput<R>, OneOfShape<F>> extends true
-      ? unknown
+    ? [OneOfVariantError<DeclaredInput<R>, F>] extends [never]
+      ? Equal<DeclaredInput<R>, OneOfShape<F>> extends true
+        ? unknown
+        : Error<'OneOf input must be an exclusive union'>
       : Error<'OneOf input must be an exclusive union'>
     : Error<'OneOf fields must be nullable without defaults'>;
 type EnumNames<R> = RefOf<R> extends EnumRef<string, infer V> ? V : never;
-type EnumCheck<R, V extends readonly string[]> =
-  Exclude<EnumNames<R>, V[number]> extends never
+type EnumError<R, V extends readonly string[]> = V extends unknown
+  ? Exclude<EnumNames<R>, V[number]> extends never
     ? number extends V['length']
       ? Error<'Enum values must be a literal tuple'>
       : TupleUnique<V>
-    : Error<'Enum values must cover the declared names'>;
+    : Error<'Enum values must cover the declared names'>
+  : never;
+type EnumCheck<R, V extends readonly string[]> = [EnumError<R, V>] extends [never]
+  ? unknown
+  : EnumError<R, V>;
+// NOTE(@kitten): Infinite template names are index signatures, not required keys.
 type TupleUnique<T extends readonly string[], Seen = never> = T extends readonly [
-  infer H,
+  infer H extends string,
   ...infer Rest extends readonly string[],
 ]
-  ? H extends Seen
-    ? Error<'Duplicate enum value'>
-    : TupleUnique<Rest, Seen | H>
-  : unknown;
+  ? {} extends Record<H, never>
+    ? Error<'Enum values must be single literals'>
+    : [H] extends [never]
+      ? Error<'Enum values must be single literals'>
+      : IsUnion<H> extends true
+        ? Error<'Enum values must be single literals'>
+        : H extends Seen
+          ? Error<'Duplicate enum value'>
+          : TupleUnique<Rest, Seen | H>
+  : never;
+type CheckOutputMembers<M extends readonly unknown[]> =
+  Extract<PriorMeta<M[number]>, { readonly role: 'subscription' }> extends never
+    ? unknown
+    : Error<'Subscription types cannot be ordinary output types'>;
 type InvalidFields<F, Mode> = {
   [K in keyof F]: F[K] extends FieldDefinition<any, any, infer M, any>
     ? M extends Mode
@@ -908,7 +951,7 @@ export interface Builder<C, P extends boolean = false> {
       ) => PromiseOrValue<RefOf<Members[number]>['name'] | null | undefined>;
       readonly description?: string;
     },
-    ...check: CheckArgs<UnionModels<R, Members>>
+    ...check: CheckArgs<UnionModels<R, Members> & CheckOutputMembers<Members>>
   ): Definition<
     RefOf<R>,
     RefOf<Members[number]>,
@@ -996,7 +1039,10 @@ export interface Builder<C, P extends boolean = false> {
       Duplicate<R, F> &
         CheckContexts<R, C> &
         CheckFields<F, 'subscription'> &
-        CheckFieldSources<R, F, C, P>
+        CheckFieldSources<R, F, C, P> &
+        (RefOf<R> extends { readonly loader: unknown }
+          ? Error<'Subscription roots cannot use loader-backed refs'>
+          : unknown)
     >
   ): Definition<
     RefOf<R>,

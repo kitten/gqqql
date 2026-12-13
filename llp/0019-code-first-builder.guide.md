@@ -102,8 +102,9 @@ Define types with `object`, `interface`, `union`, `enum`, `input`, `scalar` and
 Object/interface/input/subscription definitions receive `fields: f => ({...})`.
 Objects and interfaces can declare interfaces. Unions receive `types` and a
 resolveType callback. Enums receive a literal tuple covering each declared name
-exactly once; no value mapping is supported. Inputs receive `oneOf: true` when
-appropriate. Scalars receive native ScalarHooks-compatible coerceInput,
+exactly once; each tuple element must be a single finite literal, not a union or
+open string pattern that only potentially covers several values. No value mapping
+is supported. Inputs receive `oneOf: true` when appropriate. Scalars receive native ScalarHooks-compatible coerceInput,
 coerceLiteral and coerceResult callbacks. coerceLiteral sees native ast.Value and
 values.ValueMap; keep input, accepted result and serialized output domains distinct.
 Descriptions and field deprecation reasons become native schema metadata.
@@ -128,6 +129,9 @@ reject resolve, batch and subscribe there. Concrete coordinates own callbacks.
 
 Only subscription/subscriptionType establishes the subscription root role. Reject
 that role in query/mutation slots and ordinary objects in the subscription slot.
+Subscription definitions cannot satisfy ordinary output or union-member
+dependencies: their event resolvers accept source payloads rather than backing
+object parents. Reject loader-backed refs in subscription construction.
 The assembly call requires an explicit finite types tuple and includes roots:
 
 ```ts
@@ -157,8 +161,10 @@ callbacks receive `(parent, args, ctx, field: ResolverField)`.
 Fields without callbacks must agree structurally with the backing model and the
 native default resolver. Require an object/function parent before property checks;
 primitive/null roots can use explicit callbacks. Native callable properties must
-agree on this/model, arguments, context and result. Emit no resolver for default
-fields and preserve each explicit callback's original identity.
+agree on this/model, arguments, context and result. Check callable property variants
+only as invoked methods, even when the function object itself satisfies an output
+model structurally. Emit no resolver for default fields and preserve each explicit
+callback's original identity.
 
 Route callbacks with fn.length below four into plainResolvers and the rest into
 resolvers. plainResolver overrides arity: true uses three arguments; false supplies
@@ -212,7 +218,8 @@ transferring ownership of builder-created nodes.
 Require exact input-model/field agreement, including keys, optionality and default
 presence. OneOf fields must all be nullable/defaultless, and its input model must
 be an exclusive union with exactly one required non-null member and other members
-optional never. Native coercion remains authoritative for external values.
+explicitly optional never in every variant; assignability alone does not prove
+exclusivity. Native coercion remains authoritative for external values.
 
 ## Subscription fields without continuation calls
 

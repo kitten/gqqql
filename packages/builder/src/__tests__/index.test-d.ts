@@ -799,3 +799,108 @@ test('non-null expressions expose readonly snapshots of mutable tuple inputs', (
   const user = t.object(User, { fields: f => ({ id: f.id() }) });
   t.schema({ query, types: [user] });
 });
+
+test('default callable properties are checked as methods before structural object outputs', () => {
+  const Child = t.objectRef<{ length: number }>()('CallableChild');
+  const WrongMethod = t.objectRef<{ child: () => number }>()('WrongMethod');
+  // @ts-expect-error
+  t.object(WrongMethod, { fields: f => ({ child: f.field({ type: Child }) }) });
+  const Method = t.objectRef<{ child: () => { length: number } }>()('CorrectMethod');
+  t.object(Method, { fields: f => ({ child: f.field({ type: Child }) }) });
+  const Mixed = t.objectRef<{ child: { length: number } | (() => number) }>()('MixedMethod');
+  // @ts-expect-error
+  t.object(Mixed, { fields: f => ({ child: f.field({ type: Child }) }) });
+  const SafeMixed = t.objectRef<{ child: { length: number } | (() => { length: number }) | null }>()('SafeMixedMethod');
+  t.object(SafeMixed, { fields: f => ({ child: f.field({ type: Child }) }) });
+  const UnknownCallable = t.objectRef<{ child: Function }>()('UnknownCallable');
+  // @ts-expect-error
+  t.object(UnknownCallable, { fields: f => ({ child: f.field({ type: Child }) }) });
+  type WrongThis = { child(this: { unavailable: string }): { length: number } };
+  const Bound = t.objectRef<WrongThis>()('WrongThis');
+  // @ts-expect-error
+  t.object(Bound, { fields: f => ({ child: f.field({ type: Child }) }) });
+});
+
+test('OneOf models must explicitly exclude the unselected members in every union variant', () => {
+  type Loose = { id: string } | { name: string };
+  // @ts-expect-error
+  t.input(t.inputRef<Loose>()('LooseChoice'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  type PartialExclusion = { id: string; name?: never } | { name: string };
+  // @ts-expect-error
+  t.input(t.inputRef<PartialExclusion>()('PartialChoice'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  type Extra = { id: string; name?: never; extra?: never } | { name: string; id?: never; extra?: never };
+  // @ts-expect-error
+  t.input(t.inputRef<Extra>()('ExtraChoice'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  type Nullable = { id: string | null; name?: never } | { name: string; id?: never };
+  // @ts-expect-error
+  t.input(t.inputRef<Nullable>()('NullableChoice'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  type EmptyVariant = { id: string; name?: never } | { name: string; id?: never } | { name?: never; id?: never };
+  // @ts-expect-error
+  t.input(t.inputRef<EmptyVariant>()('EmptyChoice'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string() }) });
+  type Choice = { id: string; name?: never; index?: never } | { name: string; id?: never; index?: never } | { index: number; id?: never; name?: never };
+  t.input(t.inputRef<Choice>()('ThreeWayChoice'), { oneOf: true, fields: a => ({ id: a.id(), name: a.string(), index: a.int() }) });
+  type Single = { id: string };
+  t.input(t.inputRef<Single>()('SingleChoice'), { oneOf: true, fields: a => ({ id: a.id() }) });
+});
+
+test('enum coverage requires individual literal witnesses rather than unions', () => {
+  const Color = t.enumRef<'RED' | 'BLUE'>()('LiteralColor');
+  const value = Math.random() > 0.5 ? 'RED' : 'BLUE';
+  // @ts-expect-error
+  t.enum(Color, { values: [value] });
+  // @ts-expect-error
+  t.enum(Color, { values: [value, 'RED', 'BLUE'] });
+  const tupleUnion = Math.random() > 0.5 ? ['RED'] as const : ['BLUE'] as const;
+  // @ts-expect-error
+  t.enum(Color, { values: tupleUnion });
+  const completeTupleUnion = Math.random() > 0.5 ? ['RED', 'BLUE'] as const : ['BLUE', 'RED'] as const;
+  t.enum(Color, { values: completeTupleUnion });
+  const completeOrPartial = Math.random() > 0.5 ? ['RED', 'BLUE'] as const : ['RED'] as const;
+  // @ts-expect-error
+  t.enum(Color, { values: completeOrPartial });
+  t.enum(Color, { values: ['RED', 'BLUE'] });
+  function patternValues(numeric: `RED_${number}`, big: `RED_${bigint}`, arbitrary: `RED_${string}`, upper: Uppercase<string>) {
+    // @ts-expect-error
+    t.enum(t.enumRef<typeof numeric>()('NumericPattern'), { values: [numeric] });
+    // @ts-expect-error
+    t.enum(t.enumRef<typeof big>()('BigPattern'), { values: [big] });
+    // @ts-expect-error
+    t.enum(t.enumRef<typeof arbitrary>()('ArbitraryPattern'), { values: [arbitrary] });
+    // @ts-expect-error
+    t.enum(t.enumRef<typeof upper>()('UppercasePattern'), { values: [upper] });
+  }
+  void patternValues;
+  t.enum(t.enumRef<`RED_${1 | 2}`>()('FiniteNumeric'), { values: ['RED_1', 'RED_2'] });
+  t.enum(t.enumRef<`RED_${1}`>()('SingleNumeric'), { values: ['RED_1'] });
+  t.enum(t.enumRef<Uppercase<'red' | 'blue'>>()('FiniteUppercase'), { values: ['RED', 'BLUE'] });
+});
+
+test('subscription definitions are root-only providers and cannot be loader-backed', () => {
+  const Subscription = t.objectRef<{}>()('RootOnlySubscription');
+  const subscription = t.subscription(Subscription, { fields: f => ({ event: f.subscription({
+    type: t.string,
+    subscribe: async function* () { yield 'payload'; },
+    resolve: event => {
+      expectTypeOf(event).toEqualTypeOf<string>();
+      return event.toUpperCase();
+    },
+  }) }) });
+  const query = t.object(Query, { fields: f => ({ eventSource: f.field({ type: Subscription, resolve: () => ({}) }) }) });
+  // @ts-expect-error
+  t.schema({ query, subscription, types: [] });
+  // @ts-expect-error
+  t.schema({ query, types: [subscription] });
+  const RootUnion = t.unionRef<{}>()('RootUnion');
+  // @ts-expect-error
+  t.union(RootUnion, { types: [subscription], resolveType: () => 'RootOnlySubscription' });
+  const union = t.union(RootUnion, { types: [Subscription], resolveType: () => 'RootOnlySubscription' });
+  const unionQuery = t.object(Query, { fields: f => ({ eventSource: f.field({ type: RootUnion, resolve: () => ({}) }) }) });
+  // @ts-expect-error
+  t.schema({ query: unionQuery, subscription, types: [union] });
+  const safeQuery = t.object(Query, { fields: f => ({ ok: f.boolean({ resolve: () => true }) }) });
+  t.schema({ query: safeQuery, subscription, types: [] });
+  const rows = t.loader({ batch: (keys: readonly string[]) => keys.map(id => ({ id })) });
+  const LoadableRoot = t.objectRef('LoadableSubscription', rows);
+  // @ts-expect-error
+  t.subscription(LoadableRoot, { fields: f => ({ event: f.subscription({ type: t.string, subscribe: async function* () { yield 'payload'; }, resolve: event => event }) }) });
+});
