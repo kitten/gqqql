@@ -352,3 +352,22 @@ test('forwards plain resolvers to the native executor', async () => {
   expect(await response.json()).toEqual({ data: { echo: 'hello' } });
   expect(resolver).toHaveBeenCalledExactlyOnceWith(undefined, { text: 'hello' }, undefined);
 });
+
+test('decodes a bounded single Fetch chunk within its byte view', async () => {
+  const json = new TextEncoder().encode(JSON.stringify({ query: '{ echo(text: "Olá 🚀") }' }));
+  const backing = new Uint8Array(json.length + 4).fill(0xff);
+  backing.set(json, 2);
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(backing.subarray(2, 2 + json.length));
+      controller.close();
+    },
+  });
+  const run = createRunner({ schema, resolvers: { 'Query.echo': (_parent, args) => args.text } });
+  const request = new Request(endpoint, {
+    method: 'POST', headers: { 'Content-Type': legacy }, body, duplex: 'half',
+  } as RequestInit);
+  const response = await run(request);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: { echo: 'Olá 🚀' } });
+});

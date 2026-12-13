@@ -20,7 +20,9 @@ function pending() {
 for (const size of [1, 512]) {
   const documents = Array.from({ length: size }, (_, index) => {
     const payload = { query: 'query Echo($n:Int!){echo(n:$n)} #' + index, variables: { n: 7 } };
-    return { payload, body: JSON.stringify(payload), frame: JSON.stringify({ type: 'subscribe', id: 'q', payload }) };
+    const body = JSON.stringify(payload);
+    const framed = new TextEncoder().encode('!' + JSON.stringify({ ...payload, query: payload.query + ' café' }) + '!');
+    return { payload, body, sliced: framed.subarray(1, -1), frame: JSON.stringify({ type: 'subscribe', id: 'q', payload }) };
   });
   const decoded = createRunner(options);
   const fetch = createRunner(options);
@@ -46,6 +48,13 @@ for (const size of [1, 512]) {
     fetch: async ({ body }: Source) => (await fetch(new Request('http://localhost/graphql', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
     }))).json(),
+    'fetch sliced single chunk': async ({ sliced }: Source) => {
+      const init = {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, duplex: 'half',
+        body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(sliced); controller.close(); } }),
+      };
+      return (await fetch(new Request('http://localhost/graphql', init))).json();
+    },
     websocket: ({ frame }: Source) => {
       completed = pending();
       value = undefined;

@@ -204,6 +204,9 @@ can be cancelled in the meantime. Correctness decides the handshake boundary.
 
 ## Runtime checks at transport boundaries
 
+Decode a single Fetch body chunk through its byte view, preserving its offset and
+length without copying the backing buffer. Join multiple chunks before decoding.
+
 Decode POST JSON into an unknown value and narrow the document key,
 operation name, variables and extensions before forming request parameters.
 On GET and HEAD, the URL search API supplies string or null values and

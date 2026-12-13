@@ -69,7 +69,7 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
-async function readFetchBody(request: Request, maxBytes: number, discard = false): Promise<ArrayBuffer> {
+async function readFetchBody(request: Request, maxBytes: number, discard = false): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike>> {
   if (discard && maxBytes === Infinity) return new ArrayBuffer(0);
   if (maxBytes === Infinity) return request.arrayBuffer();
   const reader = request.body?.getReader();
@@ -90,10 +90,7 @@ async function readFetchBody(request: Request, maxBytes: number, discard = false
     reader.releaseLock();
   }
   if (discard) return new ArrayBuffer(0);
-  if (chunks.length === 1) {
-    const chunk = chunks[0];
-    if (chunk.buffer instanceof ArrayBuffer && chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength) return chunk.buffer;
-  }
+  if (chunks.length === 1) return chunks[0];
   const body = new Uint8Array(bytes);
   let offset = 0;
   for (const chunk of chunks) {
