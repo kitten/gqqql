@@ -113,28 +113,17 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
   if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input))) {
     throw new TypeError('Expected a coordinate override record.');
   }
-  const { maxDepth, maxListDepth, maxSelfReferences } = defaults;
-  const base = { maxDepth, maxListDepth, maxSelfReferences };
-  const fields = new Map<Field, { type: OutputType; limits: DepthLimits; other?: Map<OutputType, DepthLimits> }>();
-  let hasFiniteOverride = false;
-
-  function overrideFor(type: OutputType, field: Field): DepthLimits | undefined {
-    const entry = fields.get(field);
-    return entry?.type === type ? entry.limits : entry?.other?.get(type);
-  }
-
-  function setOverride(type: OutputType, field: Field, override: DepthLimits): void {
-    const limits = Object.freeze(override);
-    const entry = fields.get(field);
-    if (!entry) fields.set(field, { type, limits });
-    else if (entry.type === type) entry.limits = limits;
-    else (entry.other ??= new Map()).set(type, limits);
+  const fields = new Map<OutputType, Map<Field, DepthLimits>>();
+  function overrides(type: OutputType): Map<Field, DepthLimits> {
+    let values = fields.get(type);
+    if (!values) fields.set(type, values = new Map());
+    return values;
   }
 
   if (introspection) {
     const type = schema.types.get('__Type');
     const field = isOutputType(type) && getField(schema, type, 'ofType');
-    if (type && isOutputType(type) && field) setOverride(type, field, { ...base, maxSelfReferences: 9 });
+    if (type && isOutputType(type) && field) overrides(type).set(field, Object.freeze({ ...defaults, maxSelfReferences: 9 }));
   }
   for (const [coordinate, config] of Object.entries(input ?? {})) {
     const [typeName, fieldName, extra] = coordinate.split('.');
@@ -142,24 +131,19 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     const field = extra === undefined && fieldName && isOutputType(type) && getField(schema, type, fieldName);
     if (!type || !isOutputType(type) || !field) throw new TypeError('Unknown security coordinate: ' + coordinate + '.');
     group(config, defaultDepth);
-    const mapped = { ...(overrideFor(type, field) ?? base) };
+    const entries = overrides(type);
+    const mapped = { ...(entries.get(field) ?? defaults) };
     for (const key of Object.keys(config) as (keyof DepthLimits)[]) {
       const limit = config[key];
       if (limit !== undefined) mapped[key] = positiveLimit(limit, key);
     }
-    setOverride(type, field, mapped);
+    entries.set(field, Object.freeze(mapped));
   }
   const finite = (limits: DepthLimits) => limits.maxDepth !== Infinity ||
     limits.maxListDepth !== Infinity || limits.maxSelfReferences !== Infinity;
-  for (const entry of fields.values()) {
-    if (finite(entry.limits) || entry.other && Array.from(entry.other.values()).some(finite)) {
-      hasFiniteOverride = true;
-      break;
-    }
-  }
   return {
-    bounded: maxDepth !== Infinity || maxListDepth !== Infinity || maxSelfReferences !== Infinity || hasFiniteOverride,
-    overrideFor: fields.size ? overrideFor : undefined,
+    bounded: finite(defaults) || Array.from(fields.values()).some(entries => Array.from(entries.values()).some(finite)),
+    overrideFor: fields.size ? (type: OutputType, field: Field) => fields.get(type)?.get(field) : undefined,
   };
 }
 
@@ -192,16 +176,14 @@ function compileFieldAdmission(
     if (isOutputType(type)) scopes.set(type, { type, fields: new Map() });
   }
   function add(scope: Scope, field: Field, introspectionRoot: boolean): void {
-    const service = ordinaryOverrides?.(scope.type, field);
-    const inspection = introspectionOverrides?.(scope.type, field);
     let listDepth = 0;
     for (let ref = field.type; ref.kind !== Kind.NamedType; ref = ref.type) {
       if (ref.kind === Kind.ListType) listDepth++;
     }
     maxListWidth = Math.max(maxListWidth, listDepth);
     const next = outputType(schema, field.type);
-    const serviceDepth = service ? depthLimits(service) : ordinary;
-    const inspectionDepth = inspection ? depthLimits(inspection) : introspection;
+    const serviceDepth = ordinaryOverrides?.(scope.type, field) ?? ordinary;
+    const inspectionDepth = introspectionOverrides?.(scope.type, field) ?? introspection;
     maxDepth = Math.min(maxDepth, serviceDepth.maxDepth, inspectionDepth.maxDepth);
     maxListDepth = Math.min(maxListDepth, serviceDepth.maxListDepth, inspectionDepth.maxListDepth);
     maxSelfReferences = Math.min(maxSelfReferences, serviceDepth.maxSelfReferences, inspectionDepth.maxSelfReferences);
@@ -249,7 +231,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
   const limitPolicy = Object.freeze(numbers(defaultLimits, limits));
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = depthLimits(numbers(defaultIntrospection, introspection));
-  const ordinary = compileDepthPolicy(schema, limitPolicy, limits?.coordinateOverrides, false);
+  const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
   const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides, true);
   const inspectAdmission = mode === 'deny' || ordinary.bounded || inspection.bounded ||
     limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||

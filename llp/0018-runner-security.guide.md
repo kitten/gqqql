@@ -178,7 +178,8 @@ aliases do not increase those counts; defaults are in the public contract.
 Compile list widths, introspection entry points and coordinate overrides
 once per runner against its schema. Resolve the field and its policy in
 one field-name lookup in the current parent type's compiled scope. Use
-separate scope entries when parent types share a field definition.
+separate scope entries when parent types share a field definition. Index overrides
+by parent and field during construction and reuse their frozen limits in those entries.
 Carry inherited list depth and introspection state on the walk frame.
 Evaluate applicable branches for abstract types conservatively without
 executing a runtime type resolver or reading request variables.
