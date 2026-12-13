@@ -9,7 +9,7 @@ import { buildSchema, execute as executeStock, parse as parseStock } from 'graph
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-  console.log('Usage: node --expose-gc bench/loader-core.mjs [--root directory] [--output file] [--samples 9] [--duration 150] [--waves]');
+  console.log('Usage: node --expose-gc bench/loader-core.mjs [--root directory] [--output file] [--samples 9] [--duration 150] [--only row-name] [--waves]');
   process.exit(0);
 }
 function option(name, fallback) {
@@ -19,6 +19,8 @@ function option(name, fallback) {
 const root = resolve(option('--root', fileURLToPath(new URL('../', import.meta.url))));
 const samples = Number(option('--samples', '9'));
 const duration = Number(option('--duration', '150'));
+const only = option('--only', undefined);
+if (only !== undefined && args.includes('--waves')) throw Error('--only selects non-loader rows; run --waves separately');
 if (!Number.isInteger(samples) || samples < 3 || !Number.isFinite(duration) || duration < 1) throw Error('Invalid sampling settings');
 const load = (name, entry = 'index') => import(pathToFileURL(resolve(root, `packages/${name}/dist/${entry}.js`)).href);
 const execution = await load('execution');
@@ -63,6 +65,7 @@ function summary(name, timings, cpu, operations, retainedDeltaBytes, extras = {}
     cpuUsPerOperation: cpu / operations, retainedDeltaBytes, sampleCount: timings.length, sampleNs: timings, operations, ...extras };
 }
 function measure(name, run, expected, warmup = 1500) {
+  if (only !== undefined && name !== only) return;
   for (let i = 0; i < 100; i++) assert.deepEqual(run(), expected);
   for (let i = 0; i < warmup; i++) run();
   global.gc?.();
@@ -89,6 +92,7 @@ function measure(name, run, expected, warmup = 1500) {
   output.rows.push(summary(name, timings, cpu, operations, process.memoryUsage().heapUsed - heap));
 }
 async function measureAsync(name, run, extras, expected) {
+  if (only !== undefined && name !== only) return;
   for (let warm = 0; warm < 100; warm++) await run();
   if (expected !== undefined) assert.deepEqual(await run(), expected);
   const timings = [];
@@ -212,6 +216,7 @@ if (args.includes('--waves')) {
     { batchCalls: first.batches.length, uniqueKeys: 16, sync: false });
 }
 const json = JSON.stringify(output, null, 2) + '\n';
+if (!output.rows.length) throw Error('No benchmark rows selected');
 const destination = option('--output', undefined);
 if (destination) writeFileSync(destination, json);
 else process.stdout.write(json);

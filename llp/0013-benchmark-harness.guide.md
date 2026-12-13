@@ -143,6 +143,9 @@ non-loader promise-returning plain/rich/mutation controls. Expectations are
 authored from fixture data rather than inferred from another implementation. Use --root
 to select an independently installed/built baseline snapshot and use mirrored
 baseline/change/change/baseline process order on the same host and toolchain.
+Use --only with an exact non-loader row name for adjacent mirrored process blocks
+when a whole-matrix run exposes host drift. Keep every block and report both the
+initial matrix and the focused comparison; do not discard slower samples.
 Default windows are nine samples of 150 ms per row; record the configured window,
 CPU, OS, Node and exact commits with results. Timing excludes construction and
 serialization except in explicitly fresh-document rows. p99SampleNs describes
