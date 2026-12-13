@@ -52,9 +52,12 @@ function references(context: RuleContext) {
     const spreads = facts.get(operation)?.spreads;
     return spreads?.length === 1 ? context.fragments.get(spreads[0]) : undefined;
   }
-  function reachableFragments(operation: Operation): ReadonlySet<ExecutableDefinition> {
-    const fragment = sharedFragment(operation);
-    return closure(fragment ?? operation);
+  function addSpreads(definition: ExecutableDefinition, used: Set<Fragment>): void {
+    const spreads = facts.get(definition)?.spreads;
+    if (spreads) for (const name of spreads) {
+      const fragment = context.fragments.get(name);
+      if (fragment) used.add(fragment);
+    }
   }
   function* usages(operation: Operation) {
     const fragment = sharedFragment(operation);
@@ -85,7 +88,7 @@ function references(context: RuleContext) {
     }
     : operation => graph.operationOnly ? facts.get(operation)?.usages ?? EMPTY
       : graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
-  const graph = { add, reachableFragments, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false, operationOnly: false };
+  const graph = { add, addSpreads, usages: relevantUsages, facts, hasUsages: false, shareFragmentClosures: false, operationOnly: false };
   return graph;
 }
 
@@ -181,11 +184,11 @@ export const fragmentsMustBeUsed: BuiltInValidationRule = context => {
   return {
     leave(node) {
       if (node.kind !== Kind.Document || context.fragments.size === 0) return Next;
-      const used = new Set<ExecutableDefinition>();
+      const used = new Set<Fragment>();
       for (const definition of node.definitions) {
-        if (definition.kind !== Kind.Operation) continue;
-        for (const item of graph.reachableFragments(definition)) used.add(item);
+        if (definition.kind === Kind.Operation) graph.addSpreads(definition, used);
       }
+      for (const fragment of used) graph.addSpreads(fragment, used);
       for (const fragment of context.fragments.values()) {
         if (!used.has(fragment)) context.report('Fragment ' + fragment.name + ' is not used by an operation.');
       }

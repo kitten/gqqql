@@ -33,7 +33,9 @@ built-in rules read a lazily initialized private index that stays empty.
 Use a fresh index for standalone validation and configured rules.
 In built-in validation under standard grammar, read each operation’s
 recorded variable uses directly when there are no named fragments.
-Allocate the fragment reachability index only if a rule requests a closure.
+Find used fragments by following spreads from all operations in one traversal,
+then report unused fragments in definition order. Compute per-operation
+closures only when variable checks need them.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
 out of the standard fragment-free schedule. Keep checks for unknown
 spread targets and inline-fragment conditions in that schedule.

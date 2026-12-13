@@ -200,6 +200,51 @@ it.each([
   expect(validate(schema, document, { maxErrors })).toEqual(expected.slice(0, maxErrors));
 });
 
+it('follows the first definition of each spread from all operation roots', () => {
+  const document = parse(`
+    query A { ...Left ...Shared ...Missing }
+    query B { ...Right ...Shared }
+    fragment Left on Query { ...Tail }
+    fragment Right on Query { ...Tail }
+    fragment Shared on Query { ...Tail }
+    fragment Shared on Query { ...Shadow }
+    fragment Tail on Query { item { id } }
+    fragment Lost on Query { ...Other }
+    fragment Shadow on Query { item { id } }
+    fragment Other on Query { ...Lost }
+  `);
+  const options = { rules: [specifiedRules.fragmentsMustBeUsed] };
+  expect(validate(schema, document, options)).toEqual([
+    { message: 'Fragment Lost is not used by an operation.' },
+    { message: 'Fragment Shadow is not used by an operation.' },
+    { message: 'Fragment Other is not used by an operation.' },
+  ]);
+});
+
+it('preserves rule order for variables in overlapping fragment closures', () => {
+  const document = parse(`
+    query A($unusedA: Int) { ...Left ...Right }
+    query B($unusedB: Int, $v: String) { ...Right ...Left }
+    fragment Left on Query { ...Tail }
+    fragment Right on Query { ...Tail }
+    fragment Tail on Query { value(arg: $v) }
+    fragment Lost on Query { item { id } }
+  `);
+  const expected = [
+    { message: 'Fragment Lost is not used by an operation.' },
+    { message: 'Variable $v is not defined by this operation.' },
+    { message: 'Variable $unusedA is not used by this operation.' },
+    { message: 'Variable $unusedB is not used by this operation.' },
+    { message: 'Variable $v is not compatible with its input position.', coordinate: 'Query.value(arg:)' },
+  ];
+  for (const rules of [undefined, Object.values(specifiedRules)]) {
+    expect(validate(schema, document, { rules })).toEqual(expected);
+    for (let maxErrors = 1; maxErrors < expected.length; maxErrors++) {
+      expect(validate(schema, document, { rules, maxErrors })).toEqual(expected.slice(0, maxErrors));
+    }
+  }
+});
+
 it('reports operation variable uses before uses in its shared fragment', () => {
   const document = parse('query A { first: value(arg: $own) ...Shared } query B { ...Shared } ' +
     'fragment Shared on Query { second: value(arg: $shared) } fragment Unused on Query { item { id } }');
