@@ -106,7 +106,10 @@ Use one field collector for direct selections, directives, fragments and
 scoped bindings. Append plans in first-seen response-key order. Scan the
 ordered plans for matching keys until a ninth distinct key needs an index.
 Track and merge only the keys selected more than once. Reuse field plans
-already compiled for the same concrete type.
+already compiled for the same concrete type. Look up a single unconditional
+root field directly. Use the collector for wide roots and projected child
+groups. Cache direct schedules only for directive-free, known fields with
+distinct response keys. Reuse the complete group on breadth fallback.
 
 Coerce request variables directly for built-in scalars and fall back to the
 input compiler for enums, lists, input objects, custom scalars and unknown

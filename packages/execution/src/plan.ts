@@ -6,7 +6,7 @@ import {
 import {
   getField, rootType, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
-import { compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { EMPTY_VALUES, compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
@@ -154,41 +154,6 @@ export function appliesTo(schema: Schema, type: ObjectType, condition: string | 
   return condition === null || condition === type.name || schema.possibleTypes.get(condition)?.includes(type) === true;
 }
 
-function selections(
-  operation: OperationPlan, concrete: SelectionScope['concrete'], type: ObjectType, set: SelectionSet,
-): readonly CompiledSelection[] {
-  let sets = concrete.get(type);
-  if (!sets) concrete.set(type, sets = new WeakMap());
-  const previous = sets.get(set);
-  if (previous) return previous;
-  const list: CompiledSelection[] = [];
-  for (const node of set.selections) {
-    if (node.kind === Kind.Field) {
-      const definition = getField(operation.schema, type, node.name);
-      if (!definition) {
-        list.push({ unknownField: true, directives: node.directives });
-        continue;
-      }
-      list.push({ field: fieldPlan(operation, type, node, definition), directives: node.directives });
-    } else if (node.kind === Kind.InlineFragment) {
-      if (appliesTo(operation.schema, type, node.typeCondition)) {
-        list.push({ directives: node.directives, branch: {
-          set: node.selectionSet, condition: node.typeCondition, fragment: undefined,
-        } });
-      }
-    } else {
-      const fragment = operation.fragments.get(node.name);
-      if (fragment && appliesTo(operation.schema, type, fragment.typeCondition)) {
-        list.push({ directives: node.directives, branch: {
-          set: fragment.selectionSet, condition: fragment.typeCondition, fragment: node.name,
-        } });
-      }
-    }
-  }
-  sets.set(set, list);
-  return list;
-}
-
 export function literal(value: Value | undefined, variables: Readonly<Record<string, unknown>>): unknown {
   if (!value) return undefined;
   return value.kind === Kind.Variable ? (Object.hasOwn(variables, value.name) ? variables[value.name] : undefined) :
@@ -214,6 +179,16 @@ interface IncrementalSelection {
   readonly deferred: readonly DeferredSelection[];
 }
 
+function cachedDirectFields(compiled: readonly CompiledSelection[] | undefined): FieldPlan[] | undefined {
+  if (!compiled) return;
+  const fields: FieldPlan[] = [];
+  for (const item of compiled) {
+    if (!('field' in item)) return;
+    fields.push(item.field);
+  }
+  return fields;
+}
+
 function collect(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: ValueMap,
   requireKnownFields = false,
@@ -228,23 +203,25 @@ function collect(
     scope = { sets: scope.sets, concrete: recipeCompiledScope(operation, scope) };
   }
   const bindings = operation.bindings;
+  const local = scope instanceof RequestScope ? scope : undefined;
+  if (!bindings && scope.sets.length === 1) {
+    const concrete = local ? local.compiled : scope.concrete;
+    const cached = cachedDirectFields(concrete?.get(type)?.get(scope.sets[0]));
+    if (cached) return cached;
+  }
   const entries = bindings && entriesFor(bindings, scope);
   const fields: FieldPlan[] = [];
   let indexes: Map<string, number> | undefined;
   let duplicates: Map<number, FieldPlan[]> | undefined;
   let visited: Set<string> | undefined;
   let visitedDefers: Set<Directive> | undefined;
-  let pending: { set: SelectionSet; variables: ValueMap; index: number; compiledIndex: number }[] | undefined;
-  const local = scope instanceof RequestScope ? scope : undefined;
-  const concrete = bindings ? undefined : (local ? local.compiled : scope.concrete)?.get(type);
+  let pending: { set: SelectionSet; variables: ValueMap; index: number }[] | undefined;
   const shapes = local ? fieldShapes(operation.schema, type) : undefined;
   for (let entry = 0; entry < scope.sets.length; entry++) {
     let set = scope.sets[entry];
     let currentVariables = entries?.[entry].variables ?? variables;
     let nodes = set.selections;
-    let compiled = concrete?.get(set);
     let index = 0;
-    let compiledIndex = 0;
     if (bindings) {
       visited = undefined;
       visitedDefers = undefined;
@@ -253,30 +230,19 @@ function collect(
       if (index === nodes.length) {
         const parent = pending?.pop();
         if (!parent) break;
-        ({ set, variables: currentVariables, index, compiledIndex } = parent);
+        ({ set, variables: currentVariables, index } = parent);
         nodes = set.selections;
-        compiled = concrete?.get(set);
         continue;
       }
       const node = nodes[index++];
       if (node.kind === Kind.Field) {
-        let cached: CompiledSelection | undefined;
-        if (compiled) {
-          // NOTE(@kitten): The compiled cursor advances once for each raw field, including skipped fields.
-          do { cached = compiled[compiledIndex++]; } while (cached && 'branch' in cached);
-        }
         if (node.directives.length && !allows(node.directives, currentVariables)) continue;
-        let field: FieldPlan | undefined;
-        if (cached) {
-          if ('field' in cached) field = cached.field;
-        } else {
-          const definition = getField(operation.schema, type, node.name);
-          if (definition) field = fieldPlan(operation, type, node, definition, shapes);
-        }
-        if (!field) {
+        const definition = getField(operation.schema, type, node.name);
+        if (!definition) {
           if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
           continue;
         }
+        let field = fieldPlan(operation, type, node, definition, shapes);
         if (bindings) {
           if (node.selectionSet) field = { ...field, children: boundScope(bindings, [
             { set: node.selectionSet, variables: currentVariables },
@@ -324,13 +290,11 @@ function collect(
         });
       } else {
         if (node.kind === Kind.FragmentSpread) (visited ??= new Set()).add(node.name);
-        (pending ??= []).push({ set, variables: currentVariables, index, compiledIndex });
+        (pending ??= []).push({ set, variables: currentVariables, index });
         set = target.selectionSet;
         nodes = set.selections;
-        compiled = concrete?.get(set);
         currentVariables = nextVariables;
         index = 0;
-        compiledIndex = 0;
       }
     }
   }
@@ -356,63 +320,58 @@ function mergeFields(operation: OperationPlan, fields: readonly FieldPlan[], inc
   return merged;
 }
 
-export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
-  const set = operation.operation.selectionSet;
-  if (set.selections.length < 16 || operation.bindings) return undefined;
-  const scope = operation.root;
-  const concrete = scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
-  const keys = new Set<string>();
-  const fields: FieldPlan[] = [];
-  for (const item of selections(operation, concrete, operation.rootType, set)) {
-    if (!('field' in item) || item.directives.length !== 0 || keys.has(item.field.responseKey)) return undefined;
-    keys.add(item.field.responseKey);
-    fields.push(item.field);
-  }
-  if (fields.length !== set.selections.length) return undefined;
-  return fields;
-}
-
-export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
-  if (operation.bindings) return undefined;
-  const set = operation.operation.selectionSet;
-  const node = set.selections[0];
-  if (set.selections.length === 1 && node?.kind === Kind.Field && node.directives.length === 0) {
-    const scope = operation.root;
-    let concrete: SelectionScope['concrete'];
-    if (scope instanceof RecipeScope) {
-      const prepared = scope.fields(operation.rootType);
-      if (prepared) return prepared[0];
-      concrete = recipeCompiledScope(operation, scope);
-    } else {
-      concrete = scope.concrete;
-    }
-    const selected = selections(operation, concrete, operation.rootType, set)[0];
-    if ('field' in selected) return selected.field;
-  }
-}
-
 export function directScopeFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType,
 ): readonly FieldPlan[] | undefined {
   if (operation.bindings || scope.sets.length !== 1) return;
   const set = scope.sets[0];
-  if (set.selections.some(item => item.kind !== Kind.Field || item.directives.length !== 0)) return;
-  let concrete: SelectionScope['concrete'];
+  for (const node of set.selections) {
+    if (node.kind !== Kind.Field || node.directives.length) return;
+  }
   if (scope instanceof RecipeScope) {
     const prepared = scope.fields(type);
     if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
+  }
+  const concrete = scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
+  let sets = concrete.get(type);
+  const cached = cachedDirectFields(sets?.get(set));
+  if (cached) return cached;
+  const fields = collect(operation, scope, type, EMPTY_VALUES);
+  if (fields.length !== set.selections.length) return;
+  if (!sets) concrete.set(type, sets = new WeakMap());
+  sets.set(set, fields.map(field => ({ field, directives: field.node.directives })));
+  return fields;
+}
+
+export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
+  if (operation.operation.selectionSet.selections.length >= 16) {
+    return directScopeFields(operation, operation.root, operation.rootType);
+  }
+}
+
+export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
+  if (operation.bindings) return;
+  const set = operation.operation.selectionSet;
+  const nodes = set.selections;
+  const node = nodes[0];
+  if (nodes.length !== 1 || node?.kind !== Kind.Field || node.directives.length) return;
+  const scope = operation.root;
+  let concrete: SelectionScope['concrete'];
+  if (scope instanceof RecipeScope) {
+    const prepared = scope.fields(operation.rootType);
+    if (prepared) return prepared[0];
     concrete = recipeCompiledScope(operation, scope);
-  } else {
-    concrete = scope.concrete;
-  }
-  const keys = new Set<string>();
-  const fields: FieldPlan[] = [];
-  for (const item of selections(operation, concrete, type, set)) {
-    if (!('field' in item) || keys.has(item.field.responseKey)) return;
-    keys.add(item.field.responseKey);
-    fields.push(item.field);
-  }
-  if (fields.length === set.selections.length) return fields;
+  } else concrete = scope.concrete;
+  const type = operation.rootType;
+  let sets = concrete.get(type);
+  const cached = sets?.get(set)?.[0];
+  if (cached && 'field' in cached) return cached.field;
+  const definition = getField(operation.schema, type, node.name);
+  if (!definition) return;
+  const field = fieldPlan(operation, type, node, definition);
+  if (!sets) concrete.set(type, sets = new WeakMap());
+  sets.set(set, [{ field, directives: node.directives }]);
+  return field;
 }
 
 export function collectFields(
