@@ -9,7 +9,7 @@ import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
-import { getLazySelect, lazy, loaderConfiguration } from './resolver-values';
+import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, readFieldProperty,
   type Arguments, type BatchResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
@@ -1239,7 +1239,7 @@ export class Engine<Context> {
     if (this.options[operationDeadline] !== undefined && this.fieldExpired(position, value)) return;
     try {
       if (isFieldFailure(value)) {
-        this.fail(position, field, value.cause);
+        this.fail(position, field, failureCause(value));
         return;
       }
       if (isLazy<Context>(value)) {
@@ -1348,6 +1348,7 @@ export class Engine<Context> {
   protected completeLazy(
     type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
   ): void {
+    validateLazy(value);
     write(position, null);
     const lazyQueue = this.lazyQueue ??= Object.assign(new Map<LoaderSource<unknown, Context>, Deferred<Context>[]>(), { order: 0 });
     let list = lazyQueue.get(value.loader);
@@ -1408,7 +1409,7 @@ export class Engine<Context> {
           if (required) this.failNull(child, field);
         } else if (isFailedEntry(entry)) {
           result.push(null);
-          this.fail(child, field, entry.cause);
+          this.fail(child, field, failureCause(entry));
         } else if (isLazyEntry(entry)) {
           result.push(null);
           this.completeLazy(type, child, entry, field, args, false);

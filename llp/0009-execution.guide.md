@@ -228,6 +228,11 @@ different canonicalization/cache policies for the same callback. Invoke a handle
 stored batch directly, without a forwarding resolver. Sync batches and cache hits
 complete with no mandatory microtask.
 
+Keep the ordinary failure/lazy classifiers as small presence-brand predicates.
+Validate the reserved record's true tag, payload and loader/projection shape only
+when consuming it, reporting malformed records at their own response positions.
+Do not add protocol-shape probes to every ordinary result classification.
+
 Dedupe every flush by Map SameValueZero or the configured cacheKey, including
 cache:false and bare functions. Pass first-live representative keys in first-seen
 order and require an array of the unique miss count. Fan raw results to every live

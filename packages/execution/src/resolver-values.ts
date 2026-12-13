@@ -11,7 +11,11 @@ export function fieldFailure(cause: unknown): FieldFailure {
 }
 
 export function isFieldFailure(value: unknown): value is FieldFailure {
-  return value !== null && typeof value === 'object' && value[failureTag as keyof typeof value] === true;
+  return value !== null && typeof value === 'object' && failureTag in value;
+}
+
+export function failureCause(value: FieldFailure): unknown {
+  return value[failureTag] === true && 'cause' in value ? value.cause : new TypeError('Invalid field failure.');
 }
 
 const lazyTag = Symbol.for('@gqqql/execution/v1/lazy-value');
@@ -91,8 +95,24 @@ export function orderResults<Key, Result, CacheKey = Key>(
 }
 
 export function isLazy<Context>(value: unknown): value is LazyValue<unknown, Context> {
-  return value !== null && typeof value === 'object' && lazyTag in value && value[lazyTag] === true &&
-    'loader' in value && 'key' in value;
+  return value !== null && typeof value === 'object' && lazyTag in value;
+}
+
+export function validateLazy<Key, Context>(value: LazyValue<Key, Context>): void {
+  if (value[lazyTag] !== true || !('loader' in value) || !('key' in value)) throw new TypeError('Invalid lazy value.');
+  const source = value.loader;
+  if (typeof source !== 'function') {
+    if (source === null || typeof source !== 'object' || typeof source.batch !== 'function' || typeof source.load !== 'function') {
+      throw new TypeError('Invalid lazy loader.');
+    }
+    if (loaderTag in source) {
+      const configuration = loaderConfiguration(source);
+      if (!configuration || typeof configuration.cache !== 'boolean' ||
+          configuration.cacheKey !== undefined && typeof configuration.cacheKey !== 'function') throw new TypeError('Invalid loader configuration.');
+    }
+  }
+  const select = value[lazySelect];
+  if (select !== undefined && typeof select !== 'function') throw new TypeError('Invalid lazy projection.');
 }
 
 export function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {

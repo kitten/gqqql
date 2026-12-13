@@ -1,6 +1,10 @@
+import { parse } from '@gqqql/query-parser';
+import { buildTestSchema } from '../test/schema-helper';
 import { expect, it, vi } from 'vitest';
-import { createLoader, fieldFailure, lazy, orderResults } from './index';
+import { createLoader, execute, fieldFailure, lazy, orderResults } from './index';
 import { getLazySelect, isFieldFailure, isLazy, loaderConfiguration } from './resolver-values';
+
+const invalidSchema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
 
 it('creates stable frozen non-thenable handles and tokens without dispatching', () => {
   const batch = vi.fn((keys: readonly string[]) => keys.map(key => ({ key })));
@@ -59,4 +63,25 @@ it('preserves SameValueZero semantics and propagates helper callback errors', ()
   expect(() => orderResults(['x'], [{ id: 'x' }], () => { throw new Error('key'); })).toThrow('key');
   expect(() => orderResults(['x'], [], (row: { id: string }) => row.id,
     { missing: () => { throw new Error('missing'); } })).toThrow('missing');
+});
+
+it.each([
+  { [Symbol.for('@gqqql/execution/v1/lazy-value')]: false, loader: () => [], key: 'x' },
+  { [Symbol.for('@gqqql/execution/v1/lazy-value')]: true, loader: () => [] },
+  { [Symbol.for('@gqqql/execution/v1/lazy-value')]: true, loader: { batch: () => [] }, key: 'x' },
+  { [Symbol.for('@gqqql/execution/v1/lazy-value')]: true, loader: () => [], key: 'x',
+    [Symbol.for('@gqqql/execution/v1/lazy-select')]: 1 },
+])('rejects malformed reserved lazy records at their field position', value => {
+  const result = execute({ schema: invalidSchema, document: parse('{ nodes { value } }'), root: { nodes: [{ value }] } });
+  expect(result).toMatchObject({ data: { nodes: [{ value: null }] }, errors: [{ path: ['nodes', 0, 'value'] }] });
+});
+
+it.each([
+  { [Symbol.for('@gqqql/execution/v1/field-failure')]: false, cause: 'wrong tag' },
+  { [Symbol.for('@gqqql/execution/v1/field-failure')]: true },
+])('rejects malformed field failures at their field position', value => {
+  const result = execute({ schema: invalidSchema, document: parse('{ nodes { value } }'), root: { nodes: [{ value }] } });
+  expect(result).toMatchObject({ data: { nodes: [{ value: null }] }, errors: [{
+    message: 'Invalid field failure.', path: ['nodes', 0, 'value'],
+  }] });
 });
