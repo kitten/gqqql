@@ -33,7 +33,7 @@ schema definitions. It cannot retain a query's variable type nodes
 
 - Name-keyed type map; each type a discriminated union by `kind`.
 - Field and argument maps per type, plus arrays in definition order (order
-  preserved for declared entries).
+  preserved for declared entries). Empty name indexes share one frozen map view.
 - `TypeRef` chains (`named | list | nonNull`) resolved through the schema;
   input and output positions typed separately.
 - Possible-type sets and interface implementation sets computed once at build.

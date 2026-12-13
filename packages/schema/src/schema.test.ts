@@ -41,6 +41,22 @@ it('§3.1 resolves forward references and extends types in document order', () =
   expect(printSchema(extended)).toContain('id: ID!');
 });
 
+it('shares empty argument indexes and keeps the first entry for duplicate names', () => {
+  const schema = schemaFromSDL(parseSchema(
+    'type Query { a: Int b: Int c(x: Int y: Int x: String): Int }',
+  ));
+  const [a, b, c] = rootType(schema, 'query')!.fields;
+  const empty = a.argumentMap;
+  expect(b.argumentMap).toBe(empty);
+  expect(Object.isFrozen(empty)).toBe(true);
+  expect(empty).not.toHaveProperty('set');
+  const { get, entries } = empty;
+  expect(get('x')).toBeUndefined();
+  expect([...entries()]).toEqual([]);
+  expect([...c.argumentMap.values()]).toEqual(c.arguments.slice(0, 2));
+  expect(c.argumentMap.get('x')).toBe(c.arguments[0]);
+});
+
 it('§3.3.1 preserves an intentional omission when a default-named root is an ordinary object', () => {
   const schema = schemaFromSDL(parseSchema('schema { query: Query } type Query { old: Mutation } type Mutation { x: Int }'));
   expect(rootType(schema, 'query')?.name).toBe('Query');

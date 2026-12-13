@@ -149,7 +149,10 @@ export function readonlyIndex<K, V>(map: Map<K, V>): ReadonlyMap<K, V> {
   return Object.freeze(index);
 }
 
+const emptyNameIndex = readonlyIndex(new Map<string, never>());
+
 export function nameIndex<T extends { readonly name: string }>(items: readonly T[]): ReadonlyMap<string, T> {
+  if (!items.length) return emptyNameIndex;
   const index = new Map<string, T>();
   for (const item of items) if (!index.has(item.name)) index.set(item.name, item);
   return readonlyIndex(index);
