@@ -55,6 +55,21 @@ schema definitions. It cannot retain a query's variable type nodes
   `buildASTSchema`, `typeFromAST`); the shim maps those names onto the
   builders.
 
+## Builder-owned configuration
+
+`schema/internal.profileSchemaFromOwnedConfig` accepts normalized, non-extension
+configuration whose native AST records belong exclusively to the caller. Freeze
+those records deeply in place and pass prepared type/directive indexes to the
+same native finalizer used by SDL. Keep root assembly, uniqueness diagnostics,
+profile enforcement, source definitions and schema validation equivalent to the
+ordinary construction paths. Do not infer ownership from frozen containers or
+augment source AST records with native indexes.
+
+The code-first builder constructs its nodes directly and copies foreign default
+literals before this transfer (LLP 0019). Public SDL/config construction continues
+to copy caller-owned ASTs deeply. Reject extensions on the owned path; extend the
+finished immutable schema through the ordinary extension API instead.
+
 ## Schema pointer
 
 A stateful pointer created from a root operation type or fragment type

@@ -33,9 +33,9 @@ Import `GraphQLResult`, `ExecutionResult`, `RequestError`, and
 media negotiation and streaming helpers from `@gqqql/runtime/response`.
 
 Private workspace packages: `verification` (graphql-tla adapter and TLA+
-runner, LLP 0012) and `bench` (LLP 0013). There is no engine package: caches
-belong to the runner or the host (decided; tie-breaker performance, with no
-orchestration layer on the hot path).
+runner, LLP 0012) and `bench` (LLP 0013). There is no separate engine package.
+Execution owns Engine-scoped loader state; the runner/host owns document caches.
+Keep their lifetimes separate and add no orchestration layer to the hot path.
 
 Internal packages use plain records and a schema pointer (LLP 0000). No package except
 `@gqqql/graphql-js` defines or accepts graphql-js shapes or utilities
@@ -65,6 +65,11 @@ builder sources must not import either parser or the parsing typeRef helper,
 including renamed imports. Namespace/dynamic schema/internal access is disallowed
 so it cannot conceal that helper. Runtime and shim do not depend on
 builder. The graph check enforces this source boundary separately from layering.
+
+Schema owns both public defensive-copy construction and the internal ownership-
+transfer entry for builder-created config. Both use the same native finalizer;
+transferred AST nodes become immutable, and builder copies foreign literal ASTs
+before transfer. A shallow caller freeze is not ownership proof.
 
 Schema's internal phase entry omits the SDL-dependent introspection builder;
 the runtime runner and its execution dependencies use it to avoid loading SDL

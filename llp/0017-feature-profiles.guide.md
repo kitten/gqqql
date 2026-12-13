@@ -3,19 +3,20 @@
 **Type:** Guide\
 **Status:** Active\
 **Systems:** Parser, Schema, Validation, Values, Execution, Shim, Runner\
-**Related:** LLP 0000, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0013, LLP 0015, LLP 0016
+**Related:** LLP 0000, LLP 0006, LLP 0007, LLP 0008, LLP 0009, LLP 0010, LLP 0011, LLP 0013, LLP 0015, LLP 0016, LLP 0019
 
 
 ## Control surface
 
-Use `createGraphQL({ features })` from the primary `@gqqql/runtime`
-package. Its root exposes the facade and safe-error marker, not a second set
-of low-level phase functions. It resolves settings into an immutable,
-canonical profile once and returns bound parser, schema builder,
-validation, execution and runner entry points. A host can instantiate
-multiple profiles in the same process. No mutable global switches or
-per-request overrides. Lower layers receive internal profile information
-only at a construction boundary. They do not expose separate feature knobs.
+Select features through `createGraphQL({ features })` from `@gqqql/runtime`
+or `createBuilder({ features })` from `@gqqql/builder` (LLP 0019). Both resolve
+settings into an immutable, canonical profile at construction. The runtime
+root exposes the facade and safe-error marker, with bound parser, schema,
+validation, execution and runner entry points. The builder emits a native
+schema bundle carrying its selected profile. A host can instantiate multiple
+profiles in the same process. No mutable global switches or per-request
+overrides. Lower layers receive profile information at construction boundaries
+and expose no separate feature knobs.
 Use the single spelling `fragmentArguments` at native and shim entry points.
 Keep profile helpers internal to the workspace. For hot code with a flag
 branch, measure the disabled profile against an equivalent build with the
@@ -47,7 +48,8 @@ and the built-in directive from the disabled introspection schema.
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
-Use the runtime for profile selection. Internal cross-package helpers include
+Select the profile once through the runtime or builder factory. Internal
+cross-package helpers include
 `profileSchemaFromSDL`, `profileSchemaFromConfig`,
 `profileSchemaFromIntrospection`, `schemaProfile` and
 `withoutIncrementalDirectives`. Workspace integrations import these helpers

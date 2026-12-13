@@ -1,19 +1,22 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
 import {
+  EMPTY,
   Kind,
   resolveFeatures,
   type ConstValue,
   type FeatureProfile,
+  type FeatureSettings,
+  type FieldDefinition,
   type TypeRef,
   type Value,
 } from '@gqqql/ast';
 import { createLoader } from '@gqqql/execution';
 import {
-  profileSchemaFromConfig,
+  profileSchemaFromOwnedConfig,
   type SchemaConfig,
   type TypeDefinition,
 } from '@gqqql/schema/internal';
-import type { BuilderOptions } from './types';
+import type { Builder, BuilderOptions } from './types';
 const refTag = Symbol.for('@gqqql/builder/v1/ref');
 const nonNullTag = Symbol.for('@gqqql/builder/v1/non-null');
 const definitionTag = Symbol.for('@gqqql/builder/v1/definition');
@@ -74,6 +77,7 @@ type Definition = {
   readonly fragments: readonly Fragment[];
 };
 const builtins = new Set(['String', 'ID', 'Int', 'Float', 'Boolean']);
+const rootRoles = ['query', 'mutation', 'subscription'] as const;
 function checkName(name: string): void {
   if (typeof name !== 'string' || !namePattern.test(name) || name.startsWith('__'))
     throw new TypeError('Invalid schema name: ' + name);
@@ -114,10 +118,12 @@ function typeNode(use: Use, direction: 'input' | 'output', referenced: Ref[]): T
     (direction === 'output' && r.kind === 'input')
   )
     throw new TypeError('Invalid ' + direction + ' type ' + r.name);
-  referenced.push(r);
+  if (r.kind !== 'scalar' || !builtins.has(r.name)) referenced.push(r);
   return { kind: Kind.NamedType, name: r.name };
 }
 function description(value: string | undefined) {
+  if (value !== undefined && typeof value !== 'string')
+    throw new TypeError('Description must be a string');
   return value === undefined
     ? null
     : { kind: Kind.String as typeof Kind.String, value, block: true };
@@ -152,35 +158,54 @@ function constant(value: unknown, type: Use): ConstValue {
   if (typeof value !== 'string') throw new TypeError('Expected string constant');
   return { kind: Kind.String, value, block: false };
 }
-function checkConstant(value: Value): void {
-  if (value.kind === Kind.Variable) throw new TypeError('defaultLiteral must be a constant');
-  if (value.kind === Kind.List) for (const v of value.items) checkConstant(v);
-  if (value.kind === Kind.Object) for (const f of value.fields) checkConstant(f.value);
+function copyConstant(value: Value): ConstValue {
+  function copy(value: any): any {
+    if (value === null || typeof value !== 'object') return value;
+    if (value.kind === Kind.Variable) throw new TypeError('defaultLiteral must be a constant');
+    if (Array.isArray(value)) return value.map(copy);
+    const result: Record<string, any> = {};
+    for (const key of Object.keys(value)) {
+      const child = copy(value[key]);
+      if (key === '__proto__')
+        Object.defineProperty(result, key, {
+          value: child,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      else result[key] = child;
+    }
+    return result;
+  }
+  return copy(value);
 }
 function inputNode(name: string, f: InputField, refs: Ref[]) {
   checkName(name);
   if (!f || f[inputTag] !== true) throw new TypeError('Expected an input field');
   if (f.default !== undefined && f.defaultLiteral !== undefined)
     throw new TypeError('Choose default or defaultLiteral');
-  const value = f.defaultLiteral ?? (f.default !== undefined ? constant(f.default, f.type) : null);
-  if (value) checkConstant(value);
+  const value =
+    f.defaultLiteral !== undefined
+      ? copyConstant(f.defaultLiteral)
+      : f.default !== undefined
+        ? constant(f.default, f.type)
+        : null;
   if (nonNullTag in f.type && value?.kind === Kind.Null)
     throw new TypeError('Non-null default cannot be null');
   return {
     kind: Kind.InputValueDefinition as typeof Kind.InputValueDefinition,
     name,
     type: typeNode(f.type, 'input', refs),
-    description: description(f.description),
+    description: f.description === undefined ? null : description(f.description),
     defaultValue: value,
-    directives: [],
+    directives: EMPTY,
   };
 }
 function makeInput(options: any): InputField {
   if (!options || !options.type) throw new TypeError('Input field requires a type');
-  return Object.freeze({ ...options, [inputTag]: true, type: normalize(options) });
+  return Object.freeze({ ...options, [inputTag]: true, type: options.nonNull === undefined ? options.type : normalize(options) });
 }
-function makeField(mode: string, options: any, profile: FeatureProfile): Field {
-  if (!options || !options.type) throw new TypeError('Field requires a type');
+function validateFieldMode(mode: string, options: any): void {
   if (
     mode === 'declaration' &&
     (options.resolve || options.subscribe || options.batch || options.plainResolver !== undefined)
@@ -191,6 +216,12 @@ function makeField(mode: string, options: any, profile: FeatureProfile): Field {
     (typeof options.subscribe !== 'function' || typeof options.resolve !== 'function')
   )
     throw new TypeError('Subscriptions require subscribe and resolve');
+}
+function makeField(mode: string, profile: FeatureProfile, options: any): Field {
+  if (!options || !options.type) throw new TypeError('Field requires a type');
+  if (options.deprecationReason !== undefined && typeof options.deprecationReason !== 'string')
+    throw new TypeError('Deprecation reason must be a string');
+  if (mode !== 'field') validateFieldMode(mode, options);
   if ((mode === 'batch' || options.resolve !== undefined) && typeof options.resolve !== 'function')
     throw new TypeError('Resolver must be a function');
   return Object.freeze({
@@ -198,22 +229,31 @@ function makeField(mode: string, options: any, profile: FeatureProfile): Field {
     [fieldTag]: true,
     profile,
     mode: mode === 'field' ? (options.resolve ? 'resolve' : 'default') : mode,
-    type: normalize(options),
+    type: options.nonNull === undefined ? options.type : normalize(options),
     ...(options.args ? { args: Object.freeze({ ...options.args }) } : null),
   });
 }
+function scalarField(field: (options: any) => unknown, type: Ref, options: any = {}): unknown {
+  return field({ ...options, type });
+}
 function fieldBuilder(mode: string, scalars: Record<string, Ref>, profile: FeatureProfile): any {
-  const field = (options: any) => makeField(mode, options, profile);
+  const field = makeField.bind(null, mode, profile);
   const f: any = { field };
-  for (const [key, type] of Object.entries(scalars))
-    f[key] = (options: any = {}) => field({ ...options, type });
-  if (mode === 'field') f.batch = (options: any) => makeField('batch', options, profile);
+  f.string = scalarField.bind(null, field, scalars.string);
+  f.id = scalarField.bind(null, field, scalars.id);
+  f.int = scalarField.bind(null, field, scalars.int);
+  f.float = scalarField.bind(null, field, scalars.float);
+  f.boolean = scalarField.bind(null, field, scalars.boolean);
+  if (mode === 'field') f.batch = makeField.bind(null, 'batch', profile);
   return Object.freeze(f);
 }
 function inputBuilder(scalars: Record<string, Ref>): any {
   const f: any = { field: makeInput };
-  for (const [key, type] of Object.entries(scalars))
-    f[key] = (options: any = {}) => makeInput({ ...options, type });
+  f.string = scalarField.bind(null, makeInput, scalars.string);
+  f.id = scalarField.bind(null, makeInput, scalars.id);
+  f.int = scalarField.bind(null, makeInput, scalars.int);
+  f.float = scalarField.bind(null, makeInput, scalars.float);
+  f.boolean = scalarField.bind(null, makeInput, scalars.boolean);
   return Object.freeze(f);
 }
 function sameProfile(a: FeatureProfile, b: FeatureProfile) {
@@ -223,8 +263,295 @@ function sameProfile(a: FeatureProfile, b: FeatureProfile) {
     a.oneOf === b.oneOf
   );
 }
+function enumDefinition(base: any, r: Ref, fragments: readonly Fragment[]): TypeDefinition {
+  const first = fragments[0];
+  if (fragments.length !== 1 || !first.values?.length)
+    throw new TypeError('Invalid enum ' + r.name);
+  const seen = new Set<string>();
+  return {
+    ...base,
+    kind: Kind.EnumType,
+    values: first.values.map((name) => {
+      checkName(name);
+      if (name === 'true' || name === 'false' || name === 'null' || seen.has(name))
+        throw new TypeError('Invalid enum value ' + name);
+      seen.add(name);
+      return { kind: Kind.EnumValueDefinition, name, description: null, directives: EMPTY };
+    }),
+  };
+}
+function unionDefinition(
+  base: any,
+  r: Ref,
+  fragments: readonly Fragment[],
+  refs: Ref[],
+  registries: Record<string, Record<string, unknown>>,
+): TypeDefinition {
+  if (fragments.length !== 1) throw new TypeError('Duplicate union ' + r.name);
+  const first = fragments[0];
+  const members = (first.types ?? EMPTY).map(getRef);
+  refs.push(...members);
+  addRegistry(registries, 'abstractResolvers', r.name, first.resolveType);
+  return { ...base, kind: Kind.UnionType, members: members.map((member) => member.name) };
+}
+type OutputAssembly = {
+  profile: FeatureProfile;
+  refs: Ref[];
+  registries: Record<string, Record<string, unknown>>;
+  policies: Record<string, any> | undefined;
+};
+function addRegistry(registries: OutputAssembly['registries'], registry: string, key: string, value: unknown): void {
+  const target = registries[registry] ??= {};
+  if (Object.hasOwn(target, key)) throw new TypeError('Duplicate coordinate ' + key);
+  target[key] = value;
+}
+function outputMetadata(coordinate: string, field: Field, state: OutputAssembly): Pick<FieldDefinition, 'arguments' | 'directives'> {
+  if (field.resolve) {
+    const registry = field.mode === 'batch' ? 'batchResolvers' : field.plainResolver === true || field.plainResolver === undefined && field.resolve.length < 4 ? 'plainResolvers' : 'resolvers';
+    addRegistry(state.registries, registry, coordinate, field.resolve);
+  }
+  if (field.subscribe) addRegistry(state.registries, 'subscribeResolvers', coordinate, field.subscribe);
+  if (field.fieldPolicies) (state.policies ??= {})[coordinate] = field.fieldPolicies;
+  const directives = field.deprecationReason === undefined ? EMPTY : [{kind: Kind.Directive as typeof Kind.Directive, name: 'deprecated', arguments: [{kind: Kind.Argument as typeof Kind.Argument, name: 'reason', value: {kind: Kind.String as typeof Kind.String,value: field.deprecationReason,block: false}}]}];
+  const args = [];
+  if (field.args) for (const name of Object.keys(field.args)) args.push(inputNode(name, field.args[name], state.refs));
+  return { arguments: args.length ? args : EMPTY, directives };
+}
+function outputFields(r: Ref, role: string, entries: readonly [string, Field | InputField][], state: OutputAssembly): FieldDefinition[] {
+  const result: FieldDefinition[] = [];
+  for (const [name, value] of entries) {
+    checkName(name);
+    const field = value as Field;
+    if (field[fieldTag] !== true) throw new TypeError('Expected an output field');
+    if (field.profile !== state.profile && !sameProfile(field.profile, state.profile)) throw new TypeError('Cannot combine field feature profiles');
+    if ((role === 'interface' && field.mode !== 'declaration') ||
+        (role === 'subscription' && field.mode !== 'subscription') ||
+        ((role === 'object' || role === 'loadable') && field.mode !== 'default' && field.mode !== 'resolve' && field.mode !== 'batch')) throw new TypeError('Invalid field mode');
+    const metadata = field.resolve || field.subscribe || field.fieldPolicies || field.args || field.deprecationReason !== undefined
+      ? outputMetadata(r.name + '.' + name, field, state)
+      : undefined;
+    result.push({kind: Kind.FieldDefinition,name,description: field.description === undefined ? null : description(field.description),type: typeNode(field.type, 'output', state.refs),arguments: metadata?.arguments ?? EMPTY,directives: metadata?.directives ?? EMPTY});
+  }
+  return result;
+}
+function implementedInterfaces(fragments: readonly Fragment[], refs: Ref[]): readonly string[] {
+  const values = fragments.length === 1 ? fragments[0].interfaces ?? EMPTY : fragments.flatMap((f) => f.interfaces ?? EMPTY);
+  if (!values.length) return EMPTY;
+  const interfaces = [...new Set(values.map(getRef))];
+  refs.push(...interfaces);
+  return interfaces.map((i) => i.name);
+}
+function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], entries: readonly [string, Field | InputField][], state: OutputAssembly, hooks: Map<string, any>): TypeDefinition {
+  const first = fragments[0], role = first.role;
+  if (role === 'scalar') {
+    if (fragments.length !== 1) throw new TypeError('Duplicate scalar ' + r.name);
+    hooks.set(r.name, { coerceInput: first.coerceInput, coerceLiteral: first.coerceLiteral, coerceResult: first.coerceResult });
+    return { ...base, kind: Kind.ScalarType };
+  }
+  if (role === 'enum') return enumDefinition(base, r, fragments);
+  if (role === 'union') return unionDefinition(base, r, fragments, state.refs, state.registries);
+  if (role === 'input') {
+    const oneOf = first.oneOf === true;
+    if (fragments.some((f) => !!f.oneOf !== oneOf)) throw new TypeError('Conflicting OneOf definitions');
+    const fields = entries.map(([name, field]) => {
+      const node = inputNode(name, field as InputField, state.refs);
+      if (oneOf && (node.type.kind === Kind.NonNullType || node.defaultValue !== null))
+        throw new TypeError('OneOf fields must be nullable without defaults');
+      return node;
+    });
+    return { ...base, kind: Kind.InputObjectType, fields, directives: oneOf ? [{ kind: Kind.Directive, name: 'oneOf', arguments: [] }] : EMPTY };
+  }
+  const interfaces = fragments.length === 1 && !first.interfaces?.length ? EMPTY : implementedInterfaces(fragments, state.refs), fields = outputFields(r, role, entries, state);
+  if (role === 'interface') {
+    const resolve = fragments.find((f) => f.resolveType)?.resolveType;
+    if (resolve) addRegistry(state.registries, 'abstractResolvers', r.name, resolve);
+    return { ...base, kind: Kind.InterfaceType, interfaces, fields };
+  }
+  if (role === 'loadable') {
+    const isKey = fragments.find((f) => f.isKey)?.isKey ?? ((value: unknown) => typeof value === 'string' || typeof value === 'number');
+    addRegistry(state.registries, 'objectLoaders', r.name, { loader: r.loader, isKey });
+  }
+  return { ...base, kind: Kind.ObjectType, interfaces, fields };
+}
+function mergeDefinitions(prior: Definition, added: Definition): Definition {
+  const fragments = [...prior.fragments];
+  for (const fragment of added.fragments) if (!fragments.includes(fragment)) fragments.push(fragment);
+  return { ...prior, fragments };
+}
+function fragmentParts(typeName: string, fragments: readonly Fragment[]): { text: string | undefined; entries: [string, Field | InputField][] } {
+  let text: string | undefined;
+  const role = fragments[0].role, fields = new Map<string, Field | InputField>();
+  for (const fragment of fragments) {
+    if (fragment.role !== role) throw new TypeError('Conflicting definition roles for ' + typeName);
+    if (text === undefined && fragment.description !== undefined) text = fragment.description;
+    for (const [name, field] of Object.entries(fragment.fields ?? {})) {
+      if (fields.has(name)) throw new TypeError('Duplicate field ' + typeName + '.' + name);
+      fields.set(name, field);
+    }
+  }
+  return { text, entries: [...fields] };
+}
+function compileSchema(profile: FeatureProfile, config: any): any {
+  if (config.description != null && typeof config.description !== 'string')
+    throw new TypeError('Description must be a string');
+  if (!config.query || !Array.isArray(config.types))
+    throw new TypeError('schema requires query and types');
+  const groups = new Map<string, Definition>();
+  const definitions: Definition[] = [config.query];
+  if (config.mutation) definitions.push(config.mutation);
+  if (config.subscription) definitions.push(config.subscription);
+  definitions.push(...config.types);
+  for (const d of definitions) {
+    if (!d || d[definitionTag] !== true) throw new TypeError('Expected a builder definition');
+    if (d.profile !== profile && !sameProfile(d.profile, profile)) throw new TypeError('Cannot combine builder feature profiles');
+    const prior = groups.get(d.ref.name);
+    if (prior && prior.ref !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
+    groups.set(d.ref.name, prior && prior !== d ? mergeDefinitions(prior, d) : d);
+  }
+  const rootNames: Record<string, string> = {};
+  for (const role of rootRoles) {
+    const d = config[role] as Definition | undefined;
+    if (d) {
+      const actual = (d as Definition).fragments[0].role;
+      if (role === 'subscription' ? actual !== 'subscription' : actual !== 'object')
+        throw new TypeError('Invalid ' + role + ' root role');
+      rootNames[role] = d.ref.name;
+    }
+  }
+  const refs: Ref[] = [],
+    types: TypeDefinition[] = [],
+    registries: Record<string, Record<string, unknown>> = {};
+  let hooks: Map<string, any> | undefined;
+  const assembly: OutputAssembly = { profile, refs, registries, policies: undefined };
+  for (const { ref: r, fragments } of groups.values()) {
+    const first = fragments[0],
+      role = first.role;
+    let text = first.description, entries: [string, Field | InputField][];
+    if (fragments.length === 1) entries = Object.entries(first.fields ?? {});
+    else ({ text, entries } = fragmentParts(r.name, fragments));
+    const base = {
+      name: r.name,
+      description: text === undefined ? null : description(text),
+      extension: false,
+      directives: EMPTY as readonly any[],
+    };
+    if (role !== 'object') {
+      types.push(otherDefinition(base, r, fragments, entries, assembly, hooks ??= new Map()));
+      continue;
+    }
+    const interfaces = fragments.length === 1 && !first.interfaces?.length ? EMPTY : implementedInterfaces(fragments, refs);
+    types.push({ ...base, kind: Kind.ObjectType, interfaces, fields: outputFields(r, role, entries, assembly) });
+  }
+  for (const r of refs) {
+    if (r.kind === 'scalar' && builtins.has(r.name)) continue;
+    if (groups.get(r.name)?.ref !== r)
+      throw new TypeError('Types referenced but missing from schema({ types }): ' + r.name);
+  }
+  const ast: SchemaConfig = {
+    types,
+    roots: rootNames,
+    description: config.description ?? null,
+    ...(assembly.policies ? { fieldPolicies: Object.freeze(assembly.policies) } : null),
+  };
+  const result: any = {
+    schema: profileSchemaFromOwnedConfig(ast, profile),
+    root: Object.hasOwn(config, 'root') ? config.root : {},
+  };
+  for (const [key, registry] of Object.entries(registries))
+    if (Object.keys(registry as object).length) result[key] = Object.freeze(registry);
+  if (hooks?.size) result.scalars = hooks;
+  return Object.freeze(result);
+}
+function objectRef(): (name: string) => Ref;
+function objectRef(name: string, loader?: any): Ref;
+function objectRef(name?: string, loader?: any): Ref | ((name: string) => Ref) {
+  return name === undefined ? objectRef : ref('object', name, loader);
+}
+function interfaceName(name: string): Ref { return ref('interface', name); }
+function unionName(name: string): Ref { return ref('union', name); }
+function enumName(name: string): Ref { return ref('enum', name); }
+function inputName(name: string): Ref { return ref('input', name); }
+function scalarName(name: string): Ref { return ref('scalar', name); }
+function interfaceRef() { return interfaceName; }
+function unionRef() { return unionName; }
+function enumRef() { return enumName; }
+function inputRef() { return inputName; }
+function scalarRef() { return scalarName; }
+type BuilderTools = {
+  profile: FeatureProfile;
+  scalars: Record<string, Ref>;
+  fields: any;
+  declarations: any;
+  inputs: any;
+  source: any;
+};
+function checkRecalledFields(name: string, fragments: readonly Fragment[]): void {
+    const keys = new Set<string>();
+    for (const p of fragments)
+      for (const key of Object.keys(p.fields ?? {})) {
+        if (keys.has(key)) throw new TypeError('Duplicate field ' + name + '.' + key);
+        keys.add(key);
+      }
+}
+function definitionMetadata(fragment: any, config: any): void {
+  if (config.types) fragment.types = Object.freeze([...config.types]);
+  if (config.values) fragment.values = Object.freeze([...config.values]);
+  for (const name of ['resolveType', 'isKey', 'oneOf', 'coerceInput', 'coerceLiteral', 'coerceResult'])
+    if (config[name] !== undefined) fragment[name] = config[name];
+}
+function defineType(tools: BuilderTools, role: string, reference: Ref | Definition, config: any): Definition {
+  const { profile, scalars } = tools;
+  const previous = definitionTag in reference ? reference : undefined;
+  const r = previous ? previous.ref : reference as Ref;
+  if (!r || r[refTag] !== true) throw new TypeError('Expected a builder ref');
+  if (previous && previous.profile !== profile && !sameProfile(previous.profile, profile))
+    throw new TypeError('Cannot combine builder feature profiles');
+  if (role === 'object' && r.loader)
+    throw new TypeError('Use loadableObject with loader-backed refs');
+  if (role === 'loadable' && !r.loader)
+    throw new TypeError('loadableObject requires a loader-backed ref');
+  const expected = role === 'loadable' || role === 'subscription' ? 'object' : role;
+  if (r.kind !== expected) throw new TypeError('Definition kind does not match ref');
+  const raw = config.fields
+    ? config.fields(
+        role === 'input'
+          ? (tools.inputs ??= inputBuilder(scalars))
+          : role === 'interface'
+            ? (tools.declarations ??= fieldBuilder('declaration', scalars, profile))
+            : role === 'subscription'
+              ? (tools.source ??= Object.freeze({subscription: makeField.bind(null, 'subscription', profile)}))
+              : (tools.fields ??= fieldBuilder('field', scalars, profile)),
+      )
+    : undefined;
+  const fragment: any = { role, fields: raw ? Object.freeze({ ...raw }) : undefined };
+  if (config.description !== undefined) fragment.description = config.description;
+  if (config.interfaces) fragment.interfaces = Object.freeze([...config.interfaces]);
+  if (role !== 'object') definitionMetadata(fragment, config);
+  Object.freeze(fragment);
+  const fragments = previous ? [...previous.fragments, fragment] : [fragment];
+  if (previous) checkRecalledFields(r.name, fragments);
+  return Object.freeze({
+    [definitionTag]: true as const,
+    ref: r,
+    profile,
+    fragments: Object.freeze(fragments),
+  });
+}
 const builders = new WeakMap<FeatureProfile, any>();
-export function makeBuilder(options: BuilderOptions = {}): any {
+export function createBuilder<C = unknown>(options: {
+  readonly features: FeatureSettings & {
+    readonly incrementalDelivery: true;
+  };
+}): Builder<C, true>;
+export function createBuilder<C = unknown>(options?: {
+  readonly features?: FeatureSettings & {
+    readonly incrementalDelivery?: false;
+  };
+}): Builder<C, false>;
+export function createBuilder<C = unknown>(options: {
+  readonly features: FeatureSettings;
+}): Builder<C, boolean>;
+export function createBuilder(options: BuilderOptions = {}): Builder<unknown, boolean> {
   const profile = resolveFeatures(options.features);
   const existing = builders.get(profile);
   if (existing) return existing;
@@ -235,292 +562,25 @@ export function makeBuilder(options: BuilderOptions = {}): any {
     float: ref('scalar', 'Float'),
     boolean: ref('scalar', 'Boolean'),
   };
-  const fields = fieldBuilder('field', scalars, profile),
-    declarations = fieldBuilder('declaration', scalars, profile),
-    inputs = inputBuilder(scalars);
-  const source = Object.freeze({
-    subscription: (options: any) => makeField('subscription', options, profile),
-  });
-  function define(role: string, reference: Ref | Definition, config: any): Definition {
-    const r = getRef(reference),
-      previous = definitionTag in reference ? reference : undefined;
-    if (previous && !sameProfile(previous.profile, profile))
-      throw new TypeError('Cannot combine builder feature profiles');
-    if (role === 'object' && r.loader)
-      throw new TypeError('Use loadableObject with loader-backed refs');
-    if (role === 'loadable' && !r.loader)
-      throw new TypeError('loadableObject requires a loader-backed ref');
-    const expected = role === 'loadable' || role === 'subscription' ? 'object' : role;
-    if (r.kind !== expected) throw new TypeError('Definition kind does not match ref');
-    const raw = config.fields
-      ? config.fields(
-          role === 'input'
-            ? inputs
-            : role === 'interface'
-              ? declarations
-              : role === 'subscription'
-                ? source
-                : fields,
-        )
-      : undefined;
-    const fragment = Object.freeze({
-      ...config,
-      role,
-      ...(raw ? { fields: Object.freeze({ ...raw }) } : null),
-      ...(config.interfaces ? { interfaces: Object.freeze([...config.interfaces]) } : null),
-      ...(config.types ? { types: Object.freeze([...config.types]) } : null),
-      ...(config.values ? { values: Object.freeze([...config.values]) } : null),
-    });
-    const fragments = previous ? [...previous.fragments, fragment] : [fragment];
-    const keys = new Set<string>();
-    for (const p of fragments)
-      for (const key of Object.keys(p.fields ?? {})) {
-        if (keys.has(key)) throw new TypeError('Duplicate field ' + r.name + '.' + key);
-        keys.add(key);
-      }
-    return Object.freeze({
-      [definitionTag]: true as const,
-      ref: r,
-      profile,
-      fragments: Object.freeze(fragments),
-    });
-  }
-  function schema(config: any): any {
-    if (!config.query || !Array.isArray(config.types))
-      throw new TypeError('schema requires query and types');
-    const roots = {
-      query: config.query,
-      mutation: config.mutation,
-      subscription: config.subscription,
-    };
-    const groups = new Map<Ref, Fragment[]>(),
-      byName = new Map<string, Ref>();
-    for (const d of [...Object.values(roots).filter(Boolean), ...config.types] as Definition[]) {
-      if (!d || d[definitionTag] !== true) throw new TypeError('Expected a builder definition');
-      if (!sameProfile(d.profile, profile))
-        throw new TypeError('Cannot combine builder feature profiles');
-      const prior = byName.get(d.ref.name);
-      if (prior && prior !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
-      byName.set(d.ref.name, d.ref);
-      let list = groups.get(d.ref);
-      if (!list) groups.set(d.ref, (list = []));
-      for (const fragment of d.fragments) if (!list.includes(fragment)) list.push(fragment);
-    }
-    for (const [role, d] of Object.entries(roots))
-      if (d) {
-        const actual = (d as Definition).fragments[0].role;
-        if (role === 'subscription' ? actual !== 'subscription' : actual !== 'object')
-          throw new TypeError('Invalid ' + role + ' root role');
-      }
-    const refs: Ref[] = [],
-      types: TypeDefinition[] = [],
-      registries: any = {
-        plainResolvers: {},
-        resolvers: {},
-        batchResolvers: {},
-        abstractResolvers: {},
-        subscribeResolvers: {},
-        objectLoaders: {},
-      },
-      hooks = new Map(),
-      policies: any = {};
-    const add = (registry: string, key: string, value: any) => {
-      if (Object.hasOwn(registries[registry], key))
-        throw new TypeError('Duplicate coordinate ' + key);
-      registries[registry][key] = value;
-    };
-    for (const [r, fragments] of groups) {
-      const first = fragments[0],
-        role = first.role;
-      if (fragments.some((f) => f.role !== role))
-        throw new TypeError('Conflicting definition roles for ' + r.name);
-      const base = {
-        name: r.name,
-        description: description(fragments.find((f) => f.description !== undefined)?.description),
-        extension: false,
-        directives: [] as any[],
-      };
-      if (role === 'scalar') {
-        if (fragments.length !== 1) throw new TypeError('Duplicate scalar ' + r.name);
-        hooks.set(r.name, {
-          coerceInput: first.coerceInput,
-          coerceLiteral: first.coerceLiteral,
-          coerceResult: first.coerceResult,
-        });
-        types.push({ ...base, kind: Kind.ScalarType });
-        continue;
-      }
-      if (role === 'enum') {
-        if (fragments.length !== 1 || !first.values?.length)
-          throw new TypeError('Invalid enum ' + r.name);
-        const seen = new Set();
-        types.push({
-          ...base,
-          kind: Kind.EnumType,
-          values: first.values.map((name) => {
-            checkName(name);
-            if (['true', 'false', 'null'].includes(name) || seen.has(name))
-              throw new TypeError('Invalid enum value ' + name);
-            seen.add(name);
-            return { kind: Kind.EnumValueDefinition, name, description: null, directives: [] };
-          }),
-        });
-        continue;
-      }
-      if (role === 'union') {
-        if (fragments.length !== 1) throw new TypeError('Duplicate union ' + r.name);
-        const members = (first.types ?? []).map(getRef);
-        refs.push(...members);
-        add('abstractResolvers', r.name, first.resolveType);
-        types.push({ ...base, kind: Kind.UnionType, members: members.map((m) => m.name) });
-        continue;
-      }
-      const entries = new Map<string, Field | InputField>();
-      for (const f of fragments)
-        for (const [name, field] of Object.entries(f.fields ?? {})) {
-          if (entries.has(name)) throw new TypeError('Duplicate field ' + r.name + '.' + name);
-          entries.set(name, field);
-        }
-      if (role === 'input') {
-        const oneOf = first.oneOf === true;
-        if (fragments.some((f) => !!f.oneOf !== oneOf))
-          throw new TypeError('Conflicting OneOf definitions');
-        const fields = [...entries].map(([name, field]) => {
-          const node = inputNode(name, field as InputField, refs);
-          if (oneOf && (node.type.kind === Kind.NonNullType || node.defaultValue !== null))
-            throw new TypeError('OneOf fields must be nullable without defaults');
-          return node;
-        });
-        types.push({
-          ...base,
-          kind: Kind.InputObjectType,
-          fields,
-          directives: oneOf ? [{ kind: Kind.Directive, name: 'oneOf', arguments: [] }] : [],
-        });
-        continue;
-      }
-      const interfaces = [...new Set(fragments.flatMap((f) => (f.interfaces ?? []).map(getRef)))];
-      refs.push(...interfaces);
-      const fields = [...entries].map(([name, value]) => {
-        checkName(name);
-        const field = value as Field;
-        if (field[fieldTag] !== true) throw new TypeError('Expected an output field');
-        if (!sameProfile(field.profile, profile))
-          throw new TypeError('Cannot combine field feature profiles');
-        const coordinate = r.name + '.' + name;
-        if (
-          (role === 'interface' && field.mode !== 'declaration') ||
-          (role === 'subscription' && field.mode !== 'subscription') ||
-          ((role === 'object' || role === 'loadable') &&
-            !['default', 'resolve', 'batch'].includes(field.mode))
-        )
-          throw new TypeError('Invalid field mode');
-        if (field.resolve) {
-          const registry =
-            field.mode === 'batch'
-              ? 'batchResolvers'
-              : field.plainResolver === true ||
-                  (field.plainResolver === undefined && field.resolve.length < 4)
-                ? 'plainResolvers'
-                : 'resolvers';
-          add(registry, coordinate, field.resolve);
-        }
-        if (field.subscribe) add('subscribeResolvers', coordinate, field.subscribe);
-        if (field.fieldPolicies) policies[coordinate] = field.fieldPolicies;
-        const directives =
-          field.deprecationReason === undefined
-            ? []
-            : [
-                {
-                  kind: Kind.Directive as typeof Kind.Directive,
-                  name: 'deprecated',
-                  arguments: [
-                    {
-                      kind: Kind.Argument as typeof Kind.Argument,
-                      name: 'reason',
-                      value: {
-                        kind: Kind.String as typeof Kind.String,
-                        value: field.deprecationReason,
-                        block: false,
-                      },
-                    },
-                  ],
-                },
-              ];
-        return {
-          kind: Kind.FieldDefinition as typeof Kind.FieldDefinition,
-          name,
-          description: description(field.description),
-          type: typeNode(field.type, 'output', refs),
-          arguments: Object.entries(field.args ?? {}).map(([arg, entry]) =>
-            inputNode(arg, entry, refs),
-          ),
-          directives,
-        };
-      });
-      if (role === 'interface') {
-        const resolve = fragments.find((f) => f.resolveType)?.resolveType;
-        if (resolve) add('abstractResolvers', r.name, resolve);
-        types.push({
-          ...base,
-          kind: Kind.InterfaceType,
-          interfaces: interfaces.map((i) => i.name),
-          fields,
-        });
-      } else {
-        if (role === 'loadable') {
-          const classifier =
-            fragments.find((f) => f.isKey)?.isKey ??
-            ((value: unknown) => typeof value === 'string' || typeof value === 'number');
-          add('objectLoaders', r.name, { loader: r.loader, isKey: classifier });
-        }
-        types.push({
-          ...base,
-          kind: Kind.ObjectType,
-          interfaces: interfaces.map((i) => i.name),
-          fields,
-        });
-      }
-    }
-    for (const r of refs) {
-      if (r.kind === 'scalar' && builtins.has(r.name)) continue;
-      if (byName.get(r.name) !== r)
-        throw new TypeError('Types referenced but missing from schema({ types }): ' + r.name);
-    }
-    const ast: SchemaConfig = {
-      types,
-      roots: Object.fromEntries(
-        Object.entries(roots)
-          .filter(([, d]) => !!d)
-          .map(([role, d]) => [role, (d as Definition).ref.name]),
-      ),
-      description: config.description ?? null,
-      ...(Object.keys(policies).length ? { fieldPolicies: Object.freeze(policies) } : null),
-    };
-    const result: any = {
-      schema: profileSchemaFromConfig(ast, profile),
-      root: Object.hasOwn(config, 'root') ? config.root : {},
-    };
-    for (const [key, registry] of Object.entries(registries))
-      if (Object.keys(registry as object).length) result[key] = Object.freeze(registry);
-    if (hooks.size) result.scalars = hooks;
-    return Object.freeze(result);
-  }
-  const t: any = { ...scalars, nonNull, loader: createLoader, arg: makeInput, schema };
-  for (const kind of ['object', 'interface', 'union', 'enum', 'input', 'scalar']) {
-    t[kind + 'Ref'] =
-      kind === 'object'
-        ? (name?: string, loader?: any) =>
-            name === undefined ? (n: string) => ref(kind, n) : ref(kind, name, loader)
-        : () => (name: string) => ref(kind, name);
-    t[kind] = (reference: Ref | Definition, config: any) => define(kind, reference, config);
-    t[kind + 'Type'] = t[kind];
-  }
+  const tools: BuilderTools = { profile, scalars, fields: undefined, declarations: undefined, inputs: undefined, source: undefined };
+
+  const t: any = {
+    ...scalars, nonNull, loader: createLoader, arg: makeInput, schema: compileSchema.bind(null, profile),
+    objectRef, interfaceRef, unionRef, enumRef, inputRef, scalarRef,
+    object: defineType.bind(null, tools, 'object'),
+    interface: defineType.bind(null, tools, 'interface'),
+    union: defineType.bind(null, tools, 'union'),
+    enum: defineType.bind(null, tools, 'enum'),
+    input: defineType.bind(null, tools, 'input'),
+    scalar: defineType.bind(null, tools, 'scalar'),
+  };
+  t.objectType=t.object;t.interfaceType=t.interface;t.unionType=t.union;
+  t.enumType=t.enum;t.inputType=t.input;t.scalarType=t.scalar;
   t.queryType = t.object;
   t.mutationType = t.object;
-  t.subscription = (r: Ref | Definition, c: any) => define('subscription', r, c);
+  t.subscription = defineType.bind(null, tools, 'subscription');
   t.subscriptionType = t.subscription;
-  t.loadableObject = (r: Ref | Definition, c: any) => define('loadable', r, c);
+  t.loadableObject = defineType.bind(null, tools, 'loadable');
   Object.freeze(t);
   builders.set(profile, t);
   return t;
