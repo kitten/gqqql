@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -55,7 +55,9 @@ for (const name of ['@gqqql/build-fixture', '@gqqql/graphql-js']) {
       index: 'export { Token, create } from "./state";\n',
       'deep/read': 'export { Token, read } from "../state";\n',
     }, async ({ directory, build, write }) => {
+      write('dist/_chunks/obsolete.js', 'throw new Error("obsolete build");');
       build();
+      assert.equal(existsSync(join(directory, 'dist/_chunks/obsolete.js')), false);
       write('consumer.mjs', `import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import * as root from './dist/index.js';

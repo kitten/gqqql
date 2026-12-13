@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import typescript from '@rollup/plugin-typescript';
 import cjsCheck from 'rollup-plugin-cjs-check';
@@ -126,7 +126,7 @@ export default [{
   input: inputs,
   preserveEntrySignatures: 'strict',
   external, onwarn,
-  plugins: [typescript({
+  plugins: [{ name: 'clean-output', buildStart() { rmSync('dist', { recursive: true, force: true }); } }, typescript({
     tsconfig, customConditions: [], rootDir: './src',
     noEmit: false, declaration: false, sourceMap: true,
     ...(execution && { isolatedModules: false, verbatimModuleSyntax: false, preserveConstEnums: false }),
