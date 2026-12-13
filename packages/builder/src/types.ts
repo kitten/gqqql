@@ -586,12 +586,13 @@ type Matching<U, D> = D extends AnyDefinition
     ? D
     : never
   : never;
+type ExactBuiltin<U, B = Builtin> = B extends AnyRef
+  ? Equal<U, B> extends true ? B : never
+  : never;
 type Missing<D, U = Uses<D>> = U extends AnyRef
-  ? U extends Builtin
-    ? never
-    : [Matching<U, D>] extends [never]
-      ? U['name']
-      : never
+  ? [ExactBuiltin<U>] extends [never]
+    ? [Matching<U, D>] extends [never] ? U['name'] : never
+    : never
   : never;
 type Implementers<D, N> =
   D extends Definition<infer R, any, any, infer Meta>

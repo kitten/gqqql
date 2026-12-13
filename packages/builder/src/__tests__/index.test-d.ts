@@ -753,3 +753,31 @@ test('public factory defaults cannot widen the declared type or outer nullabilit
   }) }) });
   publicT.schema({ query, types: [] });
 });
+
+test('builtin completeness requires exact scalar domains', () => {
+  const NarrowString = t.scalarRef<'only'>()('String');
+  const stringQuery = t.object(Query, { fields: f => ({ echo: f.string({
+    args: { value: t.arg({ type: NarrowString, nonNull: true }) },
+    resolve: (_, args) => {
+      expectTypeOf(args.value).toEqualTypeOf<'only'>();
+      return args.value;
+    },
+  }) }) });
+  // @ts-expect-error
+  t.schema({ query: stringQuery, types: [] });
+  const NarrowInt = t.scalarRef<1>()('Int');
+  const intQuery = t.object(Query, { fields: f => ({ echo: f.int({
+    args: { value: t.arg({ type: NarrowInt, nonNull: true }) },
+    resolve: (_, args) => {
+      expectTypeOf(args.value).toEqualTypeOf<1>();
+      return args.value;
+    },
+  }) }) });
+  // @ts-expect-error
+  t.schema({ query: intQuery, types: [] });
+  const ExactString = t.scalarRef<string>()('String');
+  const exactQuery = t.object(Query, { fields: f => ({ echo: f.field({
+    type: ExactString, resolve: () => 'valid',
+  }) }) });
+  t.schema({ query: exactQuery, types: [] });
+});

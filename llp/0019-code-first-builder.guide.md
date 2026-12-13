@@ -121,7 +121,8 @@ const bundle = t.schema({ query, mutation, subscription, types: [user, filter] }
 Check all referenced field, argument, interface and union types. Missing types
 must produce `Types referenced but missing from schema({ types }): Name`.
 Compare kind, exact bidirectional model/input/result domains and loadable
-capability. Reject incompatible same-name domains even if both are supplied.
+capability. Exempt built-in scalar refs only when every domain matches exactly;
+a narrowed scalar domain cannot borrow built-in input coercion. Reject incompatible same-name domains even if both are supplied.
 TypeScript cannot create a fresh nominal identity for each ref call: enforce exact
 ref object identity at assembly, including across module formats.
 
