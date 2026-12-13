@@ -1,0 +1,160 @@
+import { parse } from '@gqqql/query-parser';
+import { withIncrementalDirectives } from '@gqqql/schema/internal';
+import { expect, it, vi } from 'vitest';
+import { buildTestSchema } from '../test/schema-helper';
+import { createLoader, execute } from './index';
+import { operationDeadline } from './deadline';
+
+const wrappers = ['[T]', '[T!]', '[T]!', '[T!]!'] as const;
+const forms = [
+  ['object', 'array'], ['interface', 'array'], ['union', 'array'],
+  ['object', 'iterable'], ['interface', 'iterable'], ['union', 'iterable'],
+] as const;
+const row = { __typename: 'Node', value: 1 };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+for (const [kind, source] of forms) {
+  it.each(wrappers)(`cuts off ${kind} ${source} children at expiring list %s`, wrapper => {
+    const name = kind === 'object' ? 'Node' : kind === 'interface' ? 'Named' : 'Search';
+    const listType = wrapper.replace('T', name);
+    const schema = buildTestSchema(`type Query { nodes: ${listType} }
+      interface Named { value: Int } type Node implements Named { value: Int }
+      union Search = Node`);
+    const document = parse('{ nodes { ... on Node { value } } }');
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
+    const input = source === 'array' ? [row, row] : {
+      *[Symbol.iterator]() { yield row; now = 101; yield row; },
+    };
+    if (Array.isArray(input)) Object.defineProperty(input, 1, { get: () => { now = 101; return row; } });
+    try {
+      const result = execute({ schema, document, root: { nodes: input },
+        ...{ [operationDeadline]: 100 }, plainResolvers: { 'Node.value': value } });
+      expect(result).not.toHaveProperty('then');
+      expect(result).toMatchObject({ data: wrapper.endsWith('!') ? null : { nodes: null },
+        errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }] });
+      expect(value).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); }
+  });
+}
+
+for (const configured of [false, true]) {
+  for (const entryMode of ['pending', 'lazy'] as const) {
+    it.each(wrappers)(`excludes new ${entryMode} item timeouts with objectLoaders=${configured} for %s`, wrapper => {
+      const schema = buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Node')} } type Node { value: Int }`);
+      const document = parse('{ outside nodes { value } }');
+      const first = deferred<typeof row>();
+      const second = deferred<typeof row>();
+      const outside = deferred<number>();
+      const batch = vi.fn((keys: readonly unknown[]) => keys.map(() => row));
+      const loader = createLoader({ batch });
+      const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
+      let now = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+      const input = [entryMode === 'pending' ? first.promise : loader.load('first'), row];
+      Object.defineProperty(input, 1, { get: () => {
+        now = 101;
+        return entryMode === 'pending' ? second.promise : loader.load('second');
+      } });
+      try {
+        const result = execute({ schema, document, root: { outside: outside.promise, nodes: input },
+          ...{ [operationDeadline]: 100 }, plainResolvers: { 'Node.value': value },
+          ...(configured ? { objectLoaders: { Node: { loader, isKey: () => false } } } : {}),
+        });
+        expect(result).not.toHaveProperty('then');
+        expect(result).toMatchObject({ data: wrapper.endsWith('!') ? null : { outside: null, nodes: null },
+          errors: [
+            { path: ['outside'], extensions: { code: 'OPERATION_TIMEOUT' } },
+            { path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } },
+          ] });
+        expect(batch).not.toHaveBeenCalled();
+        expect(value).not.toHaveBeenCalled();
+        first.resolve(row);
+        second.resolve(row);
+        outside.resolve(1);
+      } finally { clock.mockRestore(); }
+    });
+  }
+}
+
+it.each(wrappers)('retains captured descendant and outside timeouts before null propagation for %s', wrapper => {
+  const schema = buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Named')} }
+    interface Named { value: Int } type Node implements Named { value: Int }`);
+  const document = parse('{ outside nodes { value } }');
+  const first = deferred<typeof row>();
+  const outside = deferred<number>();
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const value = vi.fn(() => 1);
+  try {
+    const result = execute({ schema, document, root: { outside: outside.promise, nodes: [first.promise, row, row] },
+      ...{ [operationDeadline]: 100 }, plainResolvers: { 'Node.value': value },
+      abstractResolvers: { Named: () => { now = 101; return 'Node'; } },
+    });
+    expect(result).not.toHaveProperty('then');
+    expect(result).toMatchObject({ data: wrapper.endsWith('!') ? null : { outside: null, nodes: null },
+      errors: [
+        { path: ['outside'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['nodes', 0], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['nodes', 1], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      ] });
+    expect(value).not.toHaveBeenCalled();
+    first.resolve(row);
+    outside.resolve(1);
+  } finally { clock.mockRestore(); }
+});
+
+it.each([false, true])('observes admitted and cutoff entry rejections with objectLoaders=%s', async configured => {
+  const schema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
+  const first = deferred<typeof row>();
+  const second = deferred<typeof row>();
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const input = [first.promise, second.promise];
+  Object.defineProperty(input, 1, { get: () => { now = 101; return second.promise; } });
+  const loader = createLoader({ batch: (keys: readonly unknown[]) => keys.map(() => row) });
+  try {
+    const result = execute({ schema, document: parse('{ nodes { value } }'), root: { nodes: input },
+      ...{ [operationDeadline]: 100 }, plainResolvers: { 'Node.value': () => 1 },
+      ...(configured ? { objectLoaders: { Node: { loader, isKey: () => false } } } : {}),
+    });
+    expect(result).toMatchObject({ data: { nodes: null }, errors: [{ path: ['nodes'] }] });
+    first.reject(new Error('late admitted row'));
+    second.reject(new Error('late cutoff row'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  } finally { clock.mockRestore(); }
+});
+
+it.each(wrappers)('cuts off incremental async-list admission before capturing descendants for %s', async wrapper => {
+  const schema = withIncrementalDirectives(buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Node')} } type Node { value: Int }`));
+  const outside = deferred<number>();
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const closed = vi.fn();
+  const value = vi.fn(() => 1);
+  const input = {
+    async *[Symbol.asyncIterator]() {
+      try { yield row; now = 101; yield row; }
+      finally { closed(); }
+    },
+  };
+  try {
+    const result = await execute({ schema, document: parse('{ outside nodes { value } }'), root: { outside: outside.promise, nodes: input },
+      ...{ [operationDeadline]: 100 }, plainResolvers: { 'Node.value': value },
+    });
+    expect(result).toMatchObject({ data: wrapper.endsWith('!') ? null : { outside: null, nodes: null }, errors: [
+      { path: ['outside'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      { path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } },
+    ] });
+    expect(value).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledTimes(1);
+    outside.resolve(1);
+  } finally { clock.mockRestore(); }
+});

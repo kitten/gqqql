@@ -263,11 +263,17 @@ dispatch. If preparation expires, evict fresh misses without starting a batch;
 continue observing promises from work that already started. Order this flush's
 timeouts by destination while retaining older pending timeouts first.
 
-When object-array admission crosses a deadline, record the list-position timeout
-and immediately invalidate its nullable boundary before draining queued children.
-Apply the same guard with and without objectLoaders, independent of item
-nullability. Preserve already captured pending timeouts, but do not create new
-descendant timeouts below that dead list.
+When list admission crosses a deadline, invalidate the list itself before the
+first global timeout capture, excluding new pending/lazy descendants below it.
+Keep ancestor and unrelated sibling positions live during that capture, then
+force the list's own timeout into the captured set and propagate its nullable
+boundary. This order preserves unrelated pending timeouts even when a required
+list nulls the root. Retain every timeout already captured before the cutoff;
+never remove an earlier descendant timeout retroactively. Apply this timed-only
+cutoff to concrete/abstract arrays, generic iterables and incremental lists,
+with and without objectLoaders and independent of list/item nullability. Observe
+promises already read at the cutoff and previously admitted pending work while
+suppressing late publication. Leave untimed list loops on their existing path.
 
 objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
 completion classify a key and resume expansion after its loader finishes; use a

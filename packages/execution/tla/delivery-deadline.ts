@@ -1,11 +1,12 @@
 /*
  * LLP 0018. One initial payload and a deferred or streamed patch, or one
  * subscription event. Expiration races with delivery and disconnect.
- * engine.ts completeObjectArray checks the list position after retrieving each
- * entry and before admitting its child (Spec §6.4, LLP 0019).
+ * engine.ts checks fast and generic list positions after retrieving each entry
+ * and before admitting its child (Spec §6.4, LLP 0019).
  */
 type Delivery = 'incremental' | 'subscription';
 type State = 'new' | 'active' | 'closed';
+type ChildPending = 'none' | 'lazy' | 'promise';
 
 let mode: Delivery = 'incremental';
 let state: State = 'new';
@@ -29,6 +30,9 @@ let listStarted = false;
 let listRequired = false;
 let itemRequired = false;
 let loadableList = false;
+let genericList = false;
+let childPending: ChildPending = 'none';
+let childTimeoutsAtExpiry = 0;
 let listRead = false;
 let listStopped = false;
 let admitted = 0;
@@ -68,12 +72,13 @@ export const finishField = () => {
   firstFieldDone = true;
 };
 
-export const beginList = (requiredList: boolean, requiredItem: boolean, loadable: boolean, pendingSibling: boolean) => {
+export const beginList = (requiredList: boolean, requiredItem: boolean, loadable: boolean, generic: boolean, pendingSibling: boolean) => {
   if (state !== 'active' || !executing || listStarted || ticks - startedAt >= 2) return;
   listStarted = true;
   listRequired = requiredList;
   itemRequired = requiredItem;
   loadableList = loadable;
+  genericList = generic;
   pendingStarted = pendingSibling;
 };
 
@@ -84,24 +89,27 @@ export const readListEntry = (crossesDeadline: boolean) => {
   if (admitted === 1 && crossesDeadline && expiresAt <= 3 && ticks < expiresAt) ticks = expiresAt;
 };
 
-export const admitListEntry = () => {
+export const admitListEntry = (pending: ChildPending) => {
   if (state !== 'active' || !listRead || listStopped) return;
   const late = ticks - startedAt >= 2;
   if (late) {
     admissionExpired = true;
     admittedAtExpiry = admitted;
+    childTimeoutsAtExpiry = childTimeouts;
     pendingAtExpiry = pendingStarted ? 1 : 0;
   }
   if (late) {
+    listAlive = false;
     listTimeouts += 1;
+    if (listAlive && admitted > 0 && childPending !== 'none' && childTimeouts === 0) childTimeouts += 1;
+    capturedPendingTimeouts = pendingAtExpiry;
     listNulled = true;
     rootNulled = listRequired;
-    capturedPendingTimeouts = pendingAtExpiry;
-    listAlive = false;
     listStopped = true;
     return;
   }
   listRead = false;
+  if (admitted === 0) childPending = pending;
   admitted += 1;
   if (late) {
     childTimeouts += 1;
@@ -111,6 +119,12 @@ export const admitListEntry = () => {
     }
     listStopped = true;
   }
+};
+
+export const recordChildTimeout = () => {
+  if (state !== 'active' || !listAlive || admitted !== 1 || childPending === 'none' || childTimeouts !== 0) return;
+  if (ticks - startedAt < 2) return;
+  childTimeouts = 1;
 };
 
 export const dispatchQueuedDescendant = () => {
@@ -172,8 +186,11 @@ export const executionTimeoutHasUnfinishedPath = () => !expired || !executing ||
 
 export const listAdmissionOwnsExpiry = () => !admissionExpired ||
   listStopped && listNulled && rootNulled === listRequired &&
-  listTimeouts === 1 && childTimeouts === 0 && admitted === admittedAtExpiry;
+  listTimeouts === 1 && admitted === admittedAtExpiry;
 
-export const listExpiryCutsOffQueuedDescendants = () => listTimeouts === 0 || descendantTimeouts === 0;
+export const listExpiryCutsOffQueuedDescendants = () => listTimeouts === 0 ||
+  descendantTimeouts === 0 && childTimeouts <= childTimeoutsAtExpiry;
+
+export const listExpiryKeepsRecordedChildTimeout = () => listTimeouts === 0 || childTimeouts >= childTimeoutsAtExpiry;
 
 export const listExpiryKeepsCapturedPending = () => listTimeouts === 0 || capturedPendingTimeouts === pendingAtExpiry;

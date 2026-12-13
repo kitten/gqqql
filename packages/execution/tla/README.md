@@ -99,28 +99,40 @@ separately.
 
 `delivery-deadline.ts` covers one incremental delivery or subscription event,
 including expiry before execution, after a completed field and before publication.
-Its two-entry object-array bound selects list and item nullability independently,
-and covers both ordinary and loadable completion. Retrieving the second entry
-can advance the clock to the deadline before child admission; an ordinary clock
-tick can also win between retrieval and admission. An admitted first object can
-leave a descendant queued, and an independent pending sibling can have a timeout captured
-before the list is invalidated.
+Its two-entry list bound selects list and item nullability independently,
+and covers both ordinary and loadable completion. A generic-path boolean
+abstracts interface/union arrays and object iterables that share the generic
+admission loop; it does not multiply those equivalent source shapes into
+separate scenarios. Retrieving the second entry can advance the clock to the
+deadline before child admission; an ordinary clock tick can also win between
+retrieval and admission. An admitted first object can leave a descendant queued
+and a lazy or promise-valued child pending. A child timeout can already have
+been recorded before list admission notices expiry. An independent pending
+sibling remains outside the list even when its required boundary bubbles to
+the root. The clock remains bounded to three ticks.
 
 `listAdmissionOwnsExpiry` requires exactly one timeout at the list position,
 no admitted expired child, a null list and bubbling determined solely by list
 nullability. `listExpiryCutsOffQueuedDescendants` requires immediate list
-invalidation to prevent a queued descendant from acquiring a new timeout;
-`listExpiryKeepsCapturedPending` retains pending errors captured before that
-invalidation. The five admission needles skip the list guard on loadable arrays,
-attribute the timeout to an item, let item nullability control bubbling, leave
-queued descendants live and erase an already captured pending timeout.
+invalidation before collecting pending timeouts: neither queued descendants nor
+admitted lazy/promise children acquire new timeout errors below that list.
+`listExpiryKeepsRecordedChildTimeout` preserves a child timeout recorded before
+the cutoff, and `listExpiryKeepsCapturedPending` retains unrelated pending errors
+across list invalidation and required-root bubbling. The ten admission needles
+skip the list guard on loadable arrays, attribute the timeout to an item, let
+item nullability control bubbling, leave queued descendants live, erase an
+already captured sibling timeout, capture admitted lazy/promise children before
+the cutoff, skip invalidation only on the generic path, drop a previously
+recorded child timeout and discard unrelated pending work on required-root
+bubbling.
 Existing delivery, cancellation, completed-field and source/event deadline
 properties and their isolated needles remain enabled. Runtime tests own actual
-array getters, error paths and the full nullability matrix; this model checks
-symbolic admission and ownership across those same nullable choices.
+array getters, iterator methods, abstract resolution, error paths and the full
+nullability matrix; this model checks symbolic admission and capture ordering
+across those same nullable choices.
 
-Run `pnpm --filter ./verification run models DeliveryDeadline` for the twelve
-properties and fourteen isolated needles, or use the full model gate.
+Run `pnpm --filter ./verification run models DeliveryDeadline` for the thirteen
+properties and nineteen isolated needles, or use the full model gate.
 
 ## Subscription overlap and unsubscribe
 

@@ -429,6 +429,18 @@ export class Engine<Context> {
     return true;
   }
 
+  private listExpired(position: Position, value?: unknown): boolean {
+    if (!this.deadlineMisses && !deadlinePassed(this.options[operationDeadline])) return false;
+    if (isAlive(position)) {
+      position.dead = true;
+      this.missDeadline();
+      this.deadlineMisses!.add(position);
+      this.nullPosition(position);
+    }
+    if (pending(value)) void Promise.resolve(value).catch(() => {});
+    return true;
+  }
+
   private requestDrain(): void {
     if (this.scheduled || this.finished) return;
     this.scheduled = true;
@@ -1278,7 +1290,7 @@ export class Engine<Context> {
         write(position, result);
         const timed = this.options[operationDeadline] !== undefined;
         for (const entry of value) {
-          if (timed && this.fieldExpired(position)) break;
+          if (timed && this.listExpired(position, entry)) break;
           if (this.errors !== undefined && !isAlive(position)) break;
           const index = result.length;
           result.push(null);
@@ -1386,10 +1398,7 @@ export class Engine<Context> {
       write(position, result);
       const timed = this.options[operationDeadline] !== undefined;
       for (const entry of entries) {
-        if (timed && this.fieldExpired(position)) {
-          this.nullPosition(position);
-          break;
-        }
+        if (timed && this.listExpired(position, entry)) break;
         if (!isAlive(position)) break;
         const index = result.length;
         result.push(null);
@@ -1406,10 +1415,7 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
-      if (timed && this.fieldExpired(position)) {
-        this.nullPosition(position);
-        break;
-      }
+      if (timed && this.listExpired(position, entry)) break;
       if (this.errors !== undefined && !isAlive(position)) break;
       const index = result.length;
       const child = createPosition(position, index, required, result);
@@ -1446,14 +1452,14 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
-      if (timed && this.fieldExpired(position)) break;
+      if (timed && this.listExpired(position, entry)) break;
       if (this.errors !== undefined && !isAlive(position)) break;
       const index = result.length;
       result.push(null);
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
           const output = this.coercion.leaf(leaf, entry);
-          if (timed && this.fieldExpired(position)) break;
+          if (timed && this.listExpired(position)) break;
           result[index] = output;
         } catch (cause) {
           this.fail(createPosition(position, index, required, result), field, cause);
@@ -1477,8 +1483,12 @@ export class Engine<Context> {
     const required = type.kind === Kind.NonNullType;
 
     const add = (item: IteratorResult<unknown>) => {
-      if (item.done || !isAlive(position)) return;
-      if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) {
+      if (item.done) return;
+      if (!isAlive(position)) {
+        if (pending(item.value)) void Promise.resolve(item.value).catch(() => {});
+        return;
+      }
+      if (this.options[operationDeadline] !== undefined && this.listExpired(position, item.value)) {
         delivery.release(cursor);
         return;
       }
