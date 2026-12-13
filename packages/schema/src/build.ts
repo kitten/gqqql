@@ -90,28 +90,29 @@ function assertAppliedProfile(directives: readonly { readonly name: string }[], 
   for (const directive of directives) assertProfileDirective(profile, directive.name);
 }
 
-function immutableCopy<T>(value: T, owned = false): T {
+function immutableCopy<T>(value: T, mode?: 'reuse' | 'transfer'): T {
   if (value === null || typeof value !== 'object') return value;
-  if (owned && Object.isFrozen(value)) return value;
+  if (mode) {
+    if (mode === 'transfer') {
+      if (value === EMPTY) return value;
+      if (Array.isArray(value)) {
+        for (const child of value) immutableCopy(child, mode);
+      } else {
+        for (const key in value) if (Object.hasOwn(value, key)) immutableCopy((value as Record<string, unknown>)[key], mode);
+      }
+      return Object.freeze(value);
+    }
+    if (Object.isFrozen(value)) return value;
+  }
   if (Array.isArray(value))
     return (
-      value.length ? Object.freeze(value.map((child) => immutableCopy(child, owned))) : EMPTY
+      value.length ? Object.freeze(value.map((child) => immutableCopy(child, mode))) : EMPTY
     ) as T;
   return Object.freeze(
     Object.fromEntries(
-      Object.entries(value).map(([key, child]) => [key, immutableCopy(child, owned)]),
+      Object.entries(value).map(([key, child]) => [key, immutableCopy(child, mode)]),
     ),
   ) as T;
-}
-
-function freezeOwned<T>(value: T): T {
-  if (value === EMPTY || value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) {
-    for (const child of value) freezeOwned(child);
-  } else {
-    for (const key in value) if (Object.hasOwn(value, key)) freezeOwned((value as Record<string, unknown>)[key]);
-  }
-  return Object.freeze(value);
 }
 
 function itemNames(type: TypeDefinition): readonly string[] {
@@ -257,7 +258,7 @@ function normalizeOwnedDocument(source: SchemaDocument): SchemaDocument {
     else if (node.kind === Kind.DirectiveDefinition) { if (!directives.has(node.name)) directives.set(node.name, node); }
     else if (!types.has(node.name)) types.set(node.name, node);
   }
-  return freezeOwned<SchemaDocument>({ kind: Kind.SchemaDocument, definitions: [...(schema ? [schema] : EMPTY), ...types.values(), ...directives.values()] });
+  return immutableCopy<SchemaDocument>({ kind: Kind.SchemaDocument, definitions: [...(schema ? [schema] : EMPTY), ...types.values(), ...directives.values()] }, 'transfer');
 }
 
 function ownedError(code: string, message: string, coordinate?: string): SchemaError {
@@ -286,7 +287,7 @@ export function profileSchemaFromOwnedConfig(
   if (config.directives) nodes.push(...config.directives);
   const input: SchemaDocument = { kind: Kind.SchemaDocument, definitions: nodes };
   const checkedProfile = profile.oneOf && profile.incrementalDelivery ? undefined : profile;
-  const source = freezeOwned(input);
+  const source = immutableCopy(input, 'transfer');
   const definitions = new Map<string, NamedType>();
   const directiveDefinitions = new Map<string, Directive>();
   const errors: SchemaError[] = [];
@@ -469,7 +470,7 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
       ...typeDefinitions.values(),
       ...directiveDefinitions.values(),
     ],
-  }, true);
+  }, 'reuse');
 
   return finishSchema(
     source,

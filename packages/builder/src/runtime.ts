@@ -307,6 +307,7 @@ type OutputAssembly = {
   refs: Ref[];
   registries: Record<string, Record<string, unknown>>;
   policies: Record<string, any> | undefined;
+  scalars: Map<string, any> | undefined;
 };
 function addRegistry(registries: OutputAssembly['registries'], registry: string, key: string, value: unknown): void {
   const target = registries[registry] ??= {};
@@ -349,11 +350,11 @@ function implementedInterfaces(fragments: readonly Fragment[], refs: Ref[]): rea
   refs.push(...interfaces);
   return interfaces.map((i) => i.name);
 }
-function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], entries: readonly [string, Field | InputField][], state: OutputAssembly, hooks: Map<string, any>): TypeDefinition {
+function otherDefinition(base: any, r: Ref, fragments: readonly Fragment[], entries: readonly [string, Field | InputField][], state: OutputAssembly): TypeDefinition {
   const first = fragments[0], role = first.role;
   if (role === 'scalar') {
     if (fragments.length !== 1) throw new TypeError('Duplicate scalar ' + r.name);
-    hooks.set(r.name, { coerceInput: first.coerceInput, coerceLiteral: first.coerceLiteral, coerceResult: first.coerceResult });
+    (state.scalars ??= new Map()).set(r.name, { coerceInput: first.coerceInput, coerceLiteral: first.coerceLiteral, coerceResult: first.coerceResult });
     return { ...base, kind: Kind.ScalarType };
   }
   if (role === 'enum') return enumDefinition(base, r, fragments);
@@ -429,26 +430,25 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   const refs: Ref[] = [],
     types: TypeDefinition[] = [],
     registries: Record<string, Record<string, unknown>> = {};
-  let hooks: Map<string, any> | undefined;
-  const assembly: OutputAssembly = { profile, refs, registries, policies: undefined };
+  const assembly: OutputAssembly = { profile, refs, registries, policies: undefined, scalars: undefined };
   for (const { ref: r, fragments } of groups.values()) {
     const first = fragments[0],
       role = first.role;
     let text = first.description, entries: [string, Field | InputField][];
     if (fragments.length === 1) entries = Object.entries(first.fields ?? {});
     else ({ text, entries } = fragmentParts(r.name, fragments));
-    const base = {
-      name: r.name,
-      description: text === undefined ? null : description(text),
-      extension: false,
-      directives: EMPTY as readonly any[],
-    };
     if (role !== 'object') {
-      types.push(otherDefinition(base, r, fragments, entries, assembly, hooks ??= new Map()));
+      const base = {
+        name: r.name,
+        description: text === undefined ? null : description(text),
+        extension: false,
+        directives: EMPTY as readonly any[],
+      };
+      types.push(otherDefinition(base, r, fragments, entries, assembly));
       continue;
     }
     const interfaces = fragments.length === 1 && !first.interfaces?.length ? EMPTY : implementedInterfaces(fragments, refs);
-    types.push({ ...base, kind: Kind.ObjectType, interfaces, fields: outputFields(r, role, entries, assembly) });
+    types.push({ kind: Kind.ObjectType, name: r.name, description: text === undefined ? null : description(text), extension: false, interfaces, fields: outputFields(r, role, entries, assembly), directives: EMPTY });
   }
   for (const r of refs) {
     if (r.kind === 'scalar' && builtins.has(r.name)) continue;
@@ -467,7 +467,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   };
   for (const [key, registry] of Object.entries(registries))
     if (Object.keys(registry as object).length) result[key] = Object.freeze(registry);
-  if (hooks?.size) result.scalars = hooks;
+  if (assembly.scalars) result.scalars = assembly.scalars;
   return Object.freeze(result);
 }
 const objectName = ref.bind(null, 'object');
@@ -572,23 +572,27 @@ export function createBuilder(options: BuilderOptions = {}): Builder<unknown, bo
   };
   const tools: BuilderTools = { profile, scalars, fields: undefined, declarations: undefined, inputs: undefined, source: undefined };
 
+  const object = defineType.bind(null, tools, 'object'),
+    interfaceType = defineType.bind(null, tools, 'interface'),
+    union = defineType.bind(null, tools, 'union'),
+    enumType = defineType.bind(null, tools, 'enum'),
+    input = defineType.bind(null, tools, 'input'),
+    scalar = defineType.bind(null, tools, 'scalar'),
+    subscription = defineType.bind(null, tools, 'subscription'),
+    loadableObject = defineType.bind(null, tools, 'loadable');
   const t: any = {
-    ...scalars, nonNull, loader: createLoader, arg: makeInput, schema: compileSchema.bind(null, profile),
+    string: scalars.string, id: scalars.id, int: scalars.int, float: scalars.float, boolean: scalars.boolean,
+    nonNull, loader: createLoader, arg: makeInput, schema: compileSchema.bind(null, profile),
     objectRef, interfaceRef, unionRef, enumRef, inputRef, scalarRef,
-    object: defineType.bind(null, tools, 'object'),
-    interface: defineType.bind(null, tools, 'interface'),
-    union: defineType.bind(null, tools, 'union'),
-    enum: defineType.bind(null, tools, 'enum'),
-    input: defineType.bind(null, tools, 'input'),
-    scalar: defineType.bind(null, tools, 'scalar'),
+    object, objectType: object, queryType: object, mutationType: object,
+    interface: interfaceType, interfaceType,
+    union, unionType: union,
+    enum: enumType, enumType,
+    input, inputType: input,
+    scalar, scalarType: scalar,
+    subscription, subscriptionType: subscription,
+    loadableObject,
   };
-  t.objectType=t.object;t.interfaceType=t.interface;t.unionType=t.union;
-  t.enumType=t.enum;t.inputType=t.input;t.scalarType=t.scalar;
-  t.queryType = t.object;
-  t.mutationType = t.object;
-  t.subscription = defineType.bind(null, tools, 'subscription');
-  t.subscriptionType = t.subscription;
-  t.loadableObject = defineType.bind(null, tools, 'loadable');
   Object.freeze(t);
   builders.set(profile, t);
   return t;

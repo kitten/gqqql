@@ -70,7 +70,10 @@ augment source AST records with native indexes.
 The code-first builder constructs its nodes directly and copies foreign default
 literals before this transfer (LLP 0019). Public SDL/config construction continues
 to copy caller-owned ASTs deeply. Reject extensions on the owned path; extend the
-finished immutable schema through the ordinary extension API instead.
+finished immutable schema through the ordinary extension API instead. Use one
+recursive ownership walker: public copy mode copies all children, private reuse
+mode may retain frozen owned subtrees, and transfer mode traverses even frozen
+containers before freezing them in place.
 
 ## Schema pointer
 
