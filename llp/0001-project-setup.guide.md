@@ -64,7 +64,8 @@ invokes the short source benchmark matrix. Focus type tests with
 `vitest run .test-d.ts --typecheck.only`, not a typecheck subcommand).
 
 `verify` runs the ordinary CI-equivalent gate: published examples, `check`,
-`test`, `build`, built loader/export consumers, then already-built conformance. Generate the local published
+`test`, explicit `test:types`, `build`, built loader/builder export consumers,
+all thirteen local package pack audits, then already-built conformance. Generate the local published
 fixture explicitly before running it; examples run first to report a missing
 fixture before an expensive build. It does not fetch specification text or
 replace conditional model, trusted-registry or performance gates.
@@ -72,6 +73,8 @@ replace conditional model, trusted-registry or performance gates.
 The [verification workspace](../verification/package.json) owns `conformance`
 (build first), `conformance:built` (dependencies already built),
 `conformance:trusted` (trusted-runner comparison after ordinary reports),
+`builder:built` (root/dev ESM/CJS, NodeNext and parser boundaries),
+`pack:audit` (local tarball metadata/contents; no installation or publication),
 `models` (optionally filtered TLA+ checks) and `spec-examples` (the generated
 published fixture). [LLP 0012](0012-tla-verification.guide.md) defines their
 verification contracts.
@@ -103,9 +106,9 @@ hashed chunks cannot accumulate in builds or cache entries. The existing clean
 task also precedes cached builds, preventing cache restores from retaining
 chunks from another task hash. The shim uses one CommonJS implementation with relative ESM
 and declaration forwarding entries to preserve cross-format class identity.
-Execution also forwards ESM declarations to its canonical CJS declaration graph
-so opaque lazy/failure symbols retain nominal identity across consumer modes; its
-runtime still emits independent ESM/CJS graphs with shared protocol symbols.
+Execution and builder also forward ESM declarations to their canonical CJS declaration graphs
+so opaque loader/ref/definition witnesses retain nominal identity across consumer modes;
+their runtimes still emit independent ESM/CJS graphs with shared protocol symbols.
 Only the runtime Node adapter may import Node builtins; the build rejects
 other runtime entrypoints that reach them. The execution projector retains
 its separate checked private chunk (LLP 0009).
@@ -149,6 +152,15 @@ installing temporary tarballs. Check ESM, CommonJS and declaration entrypoints
 against `dist/`; package metadata still limits shipped files and declares
 runtime dependencies. Release packaging must retain licenses and READMEs and
 resolve workspace dependency ranges without shipping tests or scratch artifacts.
+The [pack audit](../verification/pack-audit.mjs) creates temporary tarballs with
+pnpm pack, reads their metadata and file lists, verifies export/chunk targets and
+workspace-range rewriting, and removes them without installing or publishing.
+Declaration imports require the corresponding declaration format; a runtime file
+does not substitute for a missing declaration. Check relative side-effect imports
+as well as imports, re-exports and require calls.
+The [builder consumers](../verification/builder-consumers.mjs) exercise both
+builder entries against built declarations and fresh ESM/CJS processes, including
+runner imports with and without the builder under an SDL-parser rejection hook.
 
 ## Release workflows
 

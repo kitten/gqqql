@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:types": "vitest run .test-d.ts --typecheck.only",
     "build": "node scripts/build.mjs",
-    "verify": "pnpm --filter ./verification run spec-examples && pnpm run check && pnpm test && pnpm run build && pnpm --filter ./verification run loaders:built && pnpm --filter ./verification run conformance:built",
+    "verify": "pnpm --filter ./verification run spec-examples && pnpm run check && pnpm test && pnpm run test:types && pnpm run build && pnpm --filter ./verification run loaders:built && pnpm --filter ./verification run builder:built && pnpm --filter ./verification run pack:audit && pnpm --filter ./verification run conformance:built",
     "bench": "pnpm --filter ./bench run bench",
     "changeset": "changeset",
     "release:version": "pnpm exec changeset version && pnpm install --lockfile-only",

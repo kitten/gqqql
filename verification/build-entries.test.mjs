@@ -41,7 +41,7 @@ async function fixture(name, exports, sources, check) {
   }
 }
 
-for (const name of ['@gqqql/build-fixture', '@gqqql/graphql-js']) {
+for (const name of ['@gqqql/build-fixture', '@gqqql/graphql-js', '@gqqql/builder']) {
   test(name + ' shares runtime state and nominal types across root and nested entries', async () => {
     await fixture(name, {
       '.': conditions('index', 'index'),
@@ -76,7 +76,8 @@ ${name === '@gqqql/graphql-js' ? "assert.equal(root.Token, cjs.Token); assert.eq
         const consumer = 'consumer.' + extension;
         write(consumer, `import { Token, create } from './dist/index.${target}';\n` +
           `import { Token as Other, read } from './dist/${target === 'cjs' ? 'other' : 'deep'}/read.${target}';\n` +
-          'const token: Other = create(); const same: Token = token; read(same);\n');
+          'const token: Other = create(); const same: Token = token; read(same);\n' +
+          (name === '@gqqql/builder' ? `import type { Token as Cross } from './dist/index.${target === 'cjs' ? 'js' : 'cjs'}' with { 'resolution-mode': '${target === 'cjs' ? 'import' : 'require'}' }; const cross: Cross = same; void cross;\n` : ''));
 
       }
       write('tsconfig.consumer.json', JSON.stringify({ compilerOptions: {
