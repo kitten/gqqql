@@ -55,6 +55,7 @@ to the installed tla-ts CLI. Java TLC's parser rejects the pinned
 TypeSystem operator precedence at a site accepted by tla-ts.
 
 The adapter uses NDJSON over stdio and `hello` capabilities for claimed areas.
+Load checker drivers in the report gate; vector-only readers load only kit metadata.
 Execution installs one resolver on every field that reports `call` and settles
 on `settle`, as graphql-tla's protocol requires. Escape U+2028 and U+2029 in output.
 

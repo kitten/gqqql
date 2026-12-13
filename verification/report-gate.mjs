@@ -3,7 +3,19 @@ import { fileURLToPath } from 'node:url';
 import { capabilities } from './adapter.mjs';
 import { coerceCapabilities } from './coerce-adapter.mjs';
 import { executionCapabilities } from './execution-adapter.mjs';
-import { AREAS, kitModules, kitRoot, kitVersion, readVectors } from './kit-metadata.mjs';
+import { AREAS, kitRoot, kitVersion, readVectors } from './kit-metadata.mjs';
+
+const kitModules = Object.fromEntries(await Promise.all(Object.entries({
+  parse: 'parse/run.mjs',
+  coordinate: 'coordinate/run.mjs',
+  schema: 'schema/rules.mjs',
+  introspect: 'introspect/run.mjs',
+  validate: 'validate/check.mjs',
+  coerce: 'coerce/checks.mjs',
+  execution: 'execution/checks.mjs',
+  drive: 'execution/drive.mjs',
+  fixtures: 'fixtures.mjs',
+}).map(async ([area, path]) => [area, await import(new URL('kit/' + path, kitRoot))])));
 
 const requiredCapabilities = [
   ...AREAS, 'parse-sdl', 'schema-extensions', 'custom-directives', 'custom-scalar-literals',
