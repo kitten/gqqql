@@ -85,3 +85,20 @@ it.each([
     message: 'Invalid field failure.', path: ['nodes', 0, 'value'],
   }] });
 });
+
+it('retains a loadable position marker through nested lazy and promise completion without marking children', async () => {
+  const schema = buildTestSchema('type Query { node: Node } type Node { id: ID! child: Node }');
+  const row = { id: 'same', child: 'same' };
+  const innerBatch = vi.fn((keys: readonly unknown[]) => keys.map(() => Promise.resolve(row)));
+  const inner = createLoader({ batch: innerBatch });
+  const outerBatch = vi.fn((keys: readonly unknown[]) => Promise.resolve(keys.map(key => inner.load(key))));
+  const outer = createLoader({ batch: outerBatch });
+  const classify = vi.fn(() => true);
+  const result = await execute({ schema, document: parse('{ node { id child { id } } }'), root: { node: 'same' },
+    objectLoaders: { Node: { loader: outer, isKey: classify } } });
+  expect(result).toEqual({ data: { node: { id: 'same', child: { id: 'same' } } } });
+  expect(classify).toHaveBeenCalledTimes(2);
+  expect(outerBatch).toHaveBeenCalledTimes(2);
+  expect(innerBatch).toHaveBeenCalledTimes(1);
+  expect(row).toEqual({ id: 'same', child: 'same' });
+});

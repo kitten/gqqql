@@ -265,7 +265,12 @@ timeouts by destination while retaining older pending timeouts first.
 
 objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
 completion classify a key and resume expansion after its loader finishes; use a
-private continuation to bypass classification of the fetched object exactly once.
+private response-position marker to bypass classification of the fetched object
+at that named target through nested lazy/promise settlement. Assign the optional
+marker only after a configured classifier matches a key; leave ordinary position
+construction and completion method arities unchanged. This keeps the loadable
+continuation state off ordinary calls and preserves the loader-free allocation
+shape. Never mark application objects; child/list positions start unmarked.
 Preserve full objects, promises/lazy/failure values and null propagation. Do not
 create per-field wrappers. Lists, callable defaults and batch entries use this
 same completion. Select the prepared-column scheduler once when objectLoaders

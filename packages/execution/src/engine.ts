@@ -41,6 +41,7 @@ interface Position {
   readonly slot: Key;
   dead: boolean;
   ownedSignals?: SignalScope[];
+  loadedObject?: string;
 }
 
 interface Target {
@@ -1233,7 +1234,7 @@ export class Engine<Context> {
   }
 
   private complete(
-    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false, loadedObject = false,
+    type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
   ): void {
     if (this.errors !== undefined && !isAlive(position)) return;
     if (this.options[operationDeadline] !== undefined && this.fieldExpired(position, value)) return;
@@ -1243,11 +1244,11 @@ export class Engine<Context> {
         return;
       }
       if (isLazy<Context>(value)) {
-        this.completeLazy(type, position, value, field, args, fieldValue, loadedObject);
+        this.completeLazy(type, position, value, field, args, fieldValue);
         return;
       }
       if (!synchronous && pending(value)) {
-        this.completePending(type, position, value, field, args, fieldValue, loadedObject);
+        this.completePending(type, position, value, field, args, fieldValue);
         return;
       }
       if (value == null) {
@@ -1292,9 +1293,10 @@ export class Engine<Context> {
         const output = this.coercion.leaf(schemaType, value);
         if (this.options[operationDeadline] === undefined || !this.fieldExpired(position)) write(position, output);
       } else if (schemaType.kind === Kind.ObjectType) {
-        const loadable = !loadedObject && this.options.objectLoaders && lookup(this.options.objectLoaders, schemaType.name);
+        const loadable = this.options.objectLoaders && position.loadedObject !== schemaType.name && lookup(this.options.objectLoaders, schemaType.name);
         if (loadable && loadable.isKey(value)) {
-          this.completeLazy(type, position, lazy<unknown, Context, unknown>(loadable.loader, value), field, args, fieldValue, true);
+          position.loadedObject = schemaType.name;
+          this.completeLazy(type, position, lazy<unknown, Context, unknown>(loadable.loader, value), field, args, fieldValue);
           return;
         }
         if (!field.children || !this.projectRoot(position, field, value)) {
@@ -1346,20 +1348,20 @@ export class Engine<Context> {
   }
 
   protected completeLazy(
-    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
+    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
     validateLazy(value);
     write(position, null);
     const lazyQueue = this.lazyQueue ??= Object.assign(new Map<LoaderSource<unknown, Context>, Deferred<Context>[]>(), { order: 0 });
     let list = lazyQueue.get(value.loader);
     if (!list) lazyQueue.set(value.loader, list = []);
-    list.push({ order: lazyQueue.order++, lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue, false, loadedObject) });
+    list.push({ order: lazyQueue.order++, lazy: value, position, complete: result => this.complete(type, position, result, field, args, fieldValue) });
   }
 
   private completePending(
-    type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
+    type: TypeRef, position: Position, value: PromiseLike<unknown>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
-    this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue, false, loadedObject),
+    this.settlePending(value, [position], value => this.complete(type, position, value, field, args, fieldValue),
       cause => this.fail(position, field, cause));
   }
 
@@ -1988,10 +1990,10 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
   }
 
   protected override completeLazy(
-    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean, loadedObject = false,
+    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
     this.useQueue();
-    super.completeLazy(type, position, value, field, args, fieldValue, loadedObject);
+    super.completeLazy(type, position, value, field, args, fieldValue);
   }
 
   protected override settlePending<T>(
