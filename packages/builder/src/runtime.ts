@@ -22,10 +22,13 @@ const nonNullTag = Symbol.for('@gqqql/builder/v1/non-null');
 const definitionTag = Symbol.for('@gqqql/builder/v1/definition');
 const fieldTag = Symbol.for('@gqqql/builder/v1/field');
 const inputTag = Symbol.for('@gqqql/builder/v1/input');
+const typeNodeTag = Symbol.for('@gqqql/builder/v1/type-node');
+const typeLeafTag = Symbol.for('@gqqql/builder/v1/type-leaf');
 type Ref = {
   readonly [refTag]: true;
   readonly kind: string;
   readonly name: string;
+  readonly [typeNodeTag]: TypeRef;
   readonly loader?: any;
 };
 type Use =
@@ -92,43 +95,48 @@ function checkName(name: string): void {
 
 function ref(kind: string, name: string, loader?: any): Ref {
   checkName(name);
-  return Object.freeze({ [refTag]: true as const, kind, name, ...(loader ? { loader } : null) });
+  return Object.freeze({ [refTag]: true as const, kind, name, [typeNodeTag]: Object.freeze({ kind: Kind.NamedType as typeof Kind.NamedType, name }), ...(loader ? { loader } : null) });
 }
 function getRef(value: Ref | Definition): Ref {
   const r = definitionTag in value ? value.ref : value;
   if (!r || r[refTag] !== true) throw new TypeError('Expected a builder ref');
   return r;
 }
-function nonNull(type: Use): Use {
-  if (nonNullTag in type) throw new TypeError('Type is already non-null');
-  return Object.freeze({ [nonNullTag]: true as const, type });
-}
-function normalize(options: any): Use {
-  if (typeof options.nonNull !== 'undefined' && typeof options.nonNull !== 'boolean')
-    throw new TypeError('nonNull must be boolean');
-  return options.nonNull ? nonNull(options.type) : options.type;
-}
-function typeNode(use: Use, direction: 'input' | 'output', referenced: Ref[]): TypeRef {
-  if (!use || typeof use !== 'object') throw new TypeError('Invalid type use');
-  if (Array.isArray(use)) {
-    if (use.length !== 1) throw new TypeError('List types require exactly one item');
-    return { kind: Kind.ListType, type: typeNode(use[0], direction, referenced) };
+function wrapType(required: boolean, type: Use): Use {
+  if (!type || typeof type !== 'object') throw new TypeError('Invalid type use');
+  // NOTE(@kitten): Brent's linked-chain check detects tuple cycles without a visited set.
+  let current: any = type, depth = 0, anchor: unknown = type, power = 1, span = 0;
+  while (!current[typeNodeTag]) {
+    if (!Array.isArray(current)) throw new TypeError('Expected a builder ref');
+    if (current.length !== 1) throw new TypeError('List types require exactly one item');
+    depth++;
+    current = current[0];
+    if (!current || typeof current !== 'object') throw new TypeError('Invalid type use');
+    if (current === anchor) throw new TypeError('List types cannot contain a cycle');
+    if (++span === power) { anchor = current; power *= 2; span = 0; }
   }
-  if (nonNullTag in use) {
-    const type = typeNode(use.type, direction, referenced);
-    if (type.kind === Kind.NonNullType) throw new TypeError('Type is already non-null');
-    return { kind: Kind.NonNullType, type };
+  let node = current[typeNodeTag] as TypeRef;
+  const leaf = (current[typeLeafTag] ?? current) as Ref;
+  if (leaf[refTag] !== true) throw new TypeError('Expected a builder ref');
+  let snapshot = current as Use;
+  while (depth--) {
+    node = Object.freeze({ kind: Kind.ListType, type: node });
+    const list: any = [snapshot];
+    list[typeNodeTag] = node;
+    list[typeLeafTag] = leaf;
+    snapshot = Object.freeze(list);
   }
-  const r = use as Ref;
-  if (r[refTag] !== true) throw new TypeError('Expected a builder ref');
-  if (
-    (direction === 'input' && !['scalar', 'enum', 'input'].includes(r.kind)) ||
-    (direction === 'output' && r.kind === 'input')
-  )
-    throw new TypeError('Invalid ' + direction + ' type ' + r.name);
-  if (r.kind !== 'scalar' || !builtins.has(r.name)) referenced.push(r);
-  return { kind: Kind.NamedType, name: r.name };
+  if (!required) return snapshot;
+  if (node.kind === Kind.NonNullType) throw new TypeError('Type is already non-null');
+  return Object.freeze({
+    [nonNullTag]: true as const,
+    type: snapshot,
+    [typeNodeTag]: Object.freeze({ kind: Kind.NonNullType, type: node }),
+    [typeLeafTag]: leaf,
+  });
 }
+const nonNull = wrapType.bind(null, true);
+
 function description(value: string | undefined) {
   if (value !== undefined && typeof value !== 'string')
     throw new TypeError('Description must be a string');
@@ -198,21 +206,36 @@ function inputNode(name: string, f: InputField, refs: Ref[]) {
       : f.default !== undefined
         ? constant(f.default, f.type)
         : null;
-  if (nonNullTag in f.type && value?.kind === Kind.Null)
+  const type = (f.type as any)[typeNodeTag] as TypeRef;
+  const leaf = ((f.type as any)[typeLeafTag] ?? f.type) as Ref;
+  if (type.kind === Kind.NonNullType && value?.kind === Kind.Null)
     throw new TypeError('Non-null default cannot be null');
+  if (leaf.kind !== 'scalar' && leaf.kind !== 'enum' && leaf.kind !== 'input')
+    throw new TypeError('Invalid input type ' + leaf.name);
+  if (leaf.kind !== 'scalar' || !builtins.has(leaf.name)) refs.push(leaf);
   return {
     kind: Kind.InputValueDefinition as typeof Kind.InputValueDefinition,
     name,
-    type: typeNode(f.type, 'input', refs),
+    type,
     description: f.description === undefined ? null : description(f.description),
     defaultValue: value,
     directives: EMPTY,
   };
 }
-function makeInput(options: any): InputField {
-  if (!options || !options.type) throw new TypeError('Input field requires a type');
-  return Object.freeze({ ...options, [inputTag]: true, type: options.nonNull === undefined ? options.type : normalize(options) });
+function makeInput(typeOverride: Ref | undefined, options: any = {}): InputField {
+  if (!options) throw new TypeError('Input field requires a type');
+  const type = typeOverride ?? options.type;
+  if (!type) throw new TypeError('Input field requires a type');
+  if (options.nonNull !== undefined && typeof options.nonNull !== 'boolean')
+    throw new TypeError('nonNull must be boolean');
+  return Object.freeze({
+    ...options,
+    [inputTag]: true,
+    type: options.nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
+  });
 }
+const arg = makeInput.bind(null, undefined);
+
 function validateFieldMode(mode: string, options: any): void {
   if (
     mode === 'declaration' &&
@@ -225,45 +248,49 @@ function validateFieldMode(mode: string, options: any): void {
   )
     throw new TypeError('Subscriptions require subscribe and resolve');
 }
-function makeField(mode: string, profile: FeatureProfile, options: any): Field {
-  if (!options || !options.type) throw new TypeError('Field requires a type');
+function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | undefined, options: any = {}): Field {
+  if (!options) throw new TypeError('Field requires a type');
+  const type = typeOverride ?? options.type;
+  if (!type) throw new TypeError('Field requires a type');
   if (options.deprecationReason !== undefined && typeof options.deprecationReason !== 'string')
     throw new TypeError('Deprecation reason must be a string');
   if (mode !== 'field') validateFieldMode(mode, options);
   if ((mode === 'batch' || options.resolve !== undefined) && typeof options.resolve !== 'function')
     throw new TypeError('Resolver must be a function');
+  if (options.nonNull !== undefined && typeof options.nonNull !== 'boolean')
+    throw new TypeError('nonNull must be boolean');
   return Object.freeze({
     ...options,
     [fieldTag]: true,
     profile,
     mode: mode === 'field' ? (options.resolve ? 'resolve' : 'default') : mode,
-    type: options.nonNull === undefined ? options.type : normalize(options),
+    type: options.nonNull === true ? wrapType(true, type) : type[typeNodeTag] ? type : wrapType(false, type),
     ...(options.args ? { args: Object.freeze({ ...options.args }) } : null),
   });
 }
-function scalarField(field: (options: any) => unknown, type: Ref, options: any = {}): unknown {
-  return field({ ...options, type });
-}
 function fieldBuilder(mode: string, scalars: Record<string, Ref>, profile: FeatureProfile): any {
-  const field = makeField.bind(null, mode, profile);
-  const f: any = { field };
-  f.string = scalarField.bind(null, field, scalars.string);
-  f.id = scalarField.bind(null, field, scalars.id);
-  f.int = scalarField.bind(null, field, scalars.int);
-  f.float = scalarField.bind(null, field, scalars.float);
-  f.boolean = scalarField.bind(null, field, scalars.boolean);
-  if (mode === 'field') f.batch = makeField.bind(null, 'batch', profile);
+  const f: any = {
+    field: makeField.bind(null, mode, profile, undefined),
+    string: makeField.bind(null, mode, profile, scalars.string),
+    id: makeField.bind(null, mode, profile, scalars.id),
+    int: makeField.bind(null, mode, profile, scalars.int),
+    float: makeField.bind(null, mode, profile, scalars.float),
+    boolean: makeField.bind(null, mode, profile, scalars.boolean),
+  };
+  if (mode === 'field') f.batch = makeField.bind(null, 'batch', profile, undefined);
   return Object.freeze(f);
 }
 function inputBuilder(scalars: Record<string, Ref>): any {
-  const f: any = { field: makeInput };
-  f.string = scalarField.bind(null, makeInput, scalars.string);
-  f.id = scalarField.bind(null, makeInput, scalars.id);
-  f.int = scalarField.bind(null, makeInput, scalars.int);
-  f.float = scalarField.bind(null, makeInput, scalars.float);
-  f.boolean = scalarField.bind(null, makeInput, scalars.boolean);
-  return Object.freeze(f);
+  return Object.freeze({
+    field: arg,
+    string: makeInput.bind(null, scalars.string),
+    id: makeInput.bind(null, scalars.id),
+    int: makeInput.bind(null, scalars.int),
+    float: makeInput.bind(null, scalars.float),
+    boolean: makeInput.bind(null, scalars.boolean),
+  });
 }
+
 function sameProfile(a: FeatureProfile, b: FeatureProfile) {
   return (
     a.incrementalDelivery === b.incrementalDelivery &&
@@ -339,7 +366,11 @@ function outputFields(r: Ref, role: string, entries: readonly [string, Field | I
     const metadata = field.resolve || field.subscribe || field.fieldPolicies || field.args || field.deprecationReason !== undefined
       ? outputMetadata(r.name + '.' + name, field, state)
       : undefined;
-    result.push({kind: Kind.FieldDefinition,name,description: field.description === undefined ? null : description(field.description),type: typeNode(field.type, 'output', state.refs),arguments: metadata?.arguments ?? EMPTY,directives: metadata?.directives ?? EMPTY});
+    const text = field.description === undefined ? null : description(field.description);
+    const leaf = ((field.type as any)[typeLeafTag] ?? field.type) as Ref;
+    if (leaf.kind === 'input') throw new TypeError('Invalid output type ' + leaf.name);
+    if (leaf.kind !== 'scalar' || !builtins.has(leaf.name)) state.refs.push(leaf);
+    result.push({kind: Kind.FieldDefinition,name,description: text,type: (field.type as any)[typeNodeTag] as TypeRef,arguments: metadata?.arguments ?? EMPTY,directives: metadata?.directives ?? EMPTY});
   }
   return result;
 }
@@ -527,7 +558,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
           : role === 'interface'
             ? (tools.declarations ??= fieldBuilder('declaration', scalars, profile))
             : role === 'subscription'
-              ? (tools.source ??= Object.freeze({subscription: makeField.bind(null, 'subscription', profile)}))
+              ? (tools.source ??= Object.freeze({subscription: makeField.bind(null, 'subscription', profile, undefined)}))
               : (tools.fields ??= fieldBuilder('field', scalars, profile)),
       )
     : undefined;
@@ -582,7 +613,7 @@ export function createBuilder(options: BuilderOptions = {}): Builder<unknown, bo
     loadableObject = defineType.bind(null, tools, 'loadable');
   const t: any = {
     string: scalars.string, id: scalars.id, int: scalars.int, float: scalars.float, boolean: scalars.boolean,
-    nonNull, loader: createLoader, arg: makeInput, schema: compileSchema.bind(null, profile),
+    nonNull, loader: createLoader, arg, schema: compileSchema.bind(null, profile),
     objectRef, interfaceRef, unionRef, enumRef, inputRef, scalarRef,
     object, objectType: object, queryType: object, mutationType: object,
     interface: interfaceType, interfaceType,

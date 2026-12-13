@@ -235,3 +235,70 @@ it('checks the exact ASCII name grammar at public ref and field boundaries', () 
     expect(() => t.schema({ query, types: [] })).toThrow(TypeError);
   }
 });
+
+
+it('checks cached expression directions and exact terminal ref identity at use', () => {
+  const unsafe = t as any;
+  const Output = unsafe.objectRef()('WrappedOutput');
+  const Input = unsafe.inputRef()('WrappedInput');
+  const output = unsafe.nonNull([unsafe.nonNull(Output)]);
+  const input = unsafe.nonNull([[unsafe.nonNull(Input)]]);
+  expect(() => {
+    const query = unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ value: f.int({ args: { wrong: unsafe.arg({ type: output }) } }) }) });
+    return unsafe.schema({ query, types: [] });
+  }).toThrow('Invalid input type WrappedOutput');
+  expect(() => {
+    const query = unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ value: f.field({ type: input, resolve: () => [] }) }) });
+    return unsafe.schema({ query, types: [] });
+  }).toThrow('Invalid output type WrappedInput');
+  const Substitute = unsafe.objectRef()('WrappedOutput');
+  const substitute = unsafe.object(Substitute, { fields: (f: any) => ({ id: f.id() }) });
+  const query = unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ values: f.field({ type: output, resolve: () => [] }) }) });
+  expect(() => unsafe.schema({ query, types: [substitute] })).toThrow('Types referenced but missing');
+});
+
+it('rejects cyclic and malformed tuple expressions without recursive traversal', () => {
+  const unsafe = t as any;
+  const self: any[] = []; self[0] = self;
+  const a: any[] = [], b: any[] = []; a[0] = b; b[0] = a;
+  for (const type of [self, a, [a], [], [t.int, t.string], [null], [{}], [1]])
+    expect(() => unsafe.nonNull(type)).toThrow(TypeError);
+  expect(() => unsafe.nonNull(unsafe.nonNull(t.int))).toThrow('already non-null');
+  expect(() => unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ value: f.field({ type: self }) }) })).toThrow('cycle');
+  let nested: any = t.int;
+  for (let depth = 0; depth < 2000; depth++) nested = [nested];
+  let snapshot = unsafe.nonNull(nested).type;
+  for (let depth = 0; depth < 2000; depth++) {
+    expect(Array.isArray(snapshot)).toBe(true);
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    snapshot = snapshot[0];
+  }
+  expect(snapshot).toBe(t.int);
+});
+
+
+it('binds scalar shorthands directly while preserving override and resolver identity', () => {
+  const unsafe = t as any;
+  const Input = unsafe.inputRef()('ShorthandInput');
+  const input = unsafe.input(Input, { fields: (f: any) => ({ value: f.string({ type: t.int, default: 'fallback' }) }) });
+  const args = { n: unsafe.arg({ type: t.int, default: 2 }) };
+  const resolve = (_: unknown, values: { n: number }) => String(values.n);
+  const query = unsafe.object(unsafe.objectRef()('Query'), {
+    fields: (f: any) => ({ value: f.string({ type: t.int, nonNull: true, args, resolve }) }),
+  });
+  args.n = unsafe.arg({ type: t.int, default: 9 });
+  expect(Object.isFrozen(args)).toBe(false);
+  const bundle = unsafe.schema({ query, types: [input] });
+  expect(bundle.plainResolvers['Query.value']).toBe(resolve);
+  expect(validateSchema(bundle.schema)).toEqual([]);
+  expect(bundle.schema.types.get('ShorthandInput').fieldMap.get('value').type.name).toBe('String');
+  expect(execute({ ...bundle, document: parse('{value}') })).toEqual({ data: { value: '2' } });
+});
+
+it('validates nonNull options in direct field and argument constructors', () => {
+  const unsafe = t as any;
+  for (const nonNull of [null, 0, 1, 'true', {}]) {
+    expect(() => unsafe.object(unsafe.objectRef()('Query'), { fields: (f: any) => ({ n: f.int({ nonNull }) }) })).toThrow('nonNull must be boolean');
+    expect(() => unsafe.arg({ type: t.int, nonNull })).toThrow('nonNull must be boolean');
+  }
+});

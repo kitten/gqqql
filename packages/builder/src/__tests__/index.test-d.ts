@@ -781,3 +781,21 @@ test('builtin completeness requires exact scalar domains', () => {
   }) }) });
   t.schema({ query: exactQuery, types: [] });
 });
+
+test('non-null expressions expose readonly snapshots of mutable tuple inputs', () => {
+  const inner: [typeof User] = [User];
+  const outer: [typeof inner] = [inner];
+  const expression = t.nonNull(outer);
+  expectTypeOf(expression.type).toEqualTypeOf<readonly [readonly [typeof User]]>();
+  // @ts-expect-error
+  expression.type[0] = inner;
+  // @ts-expect-error
+  expression.type[0][0] = User;
+  inner[0] = User;
+  outer[0] = inner;
+  const query = t.object(Query, { fields: f => ({ users: f.field({
+    type: expression, resolve: () => [[{ id: '1', name: null, friend: null }]],
+  }) }) });
+  const user = t.object(User, { fields: f => ({ id: f.id() }) });
+  t.schema({ query, types: [user] });
+});

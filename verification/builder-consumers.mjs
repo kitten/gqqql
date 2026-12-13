@@ -87,12 +87,25 @@ import * as esm from '@gqqql/builder';
 import { createRequire } from 'node:module';
 import { createBuilder } from '@gqqql/builder';
 import { saveSDL } from '@gqqql/builder/dev';
+import { execute } from '@gqqql/execution';
+import { parse } from '@gqqql/query-parser';
 const require=createRequire(import.meta.url), cjs=require('@gqqql/builder'), cdev=require('@gqqql/builder/dev');
 for(const [a,b] of [[esm,cjs],[cjs,esm]]) {
- const first=a.createBuilder(), second=b.createBuilder(), ref=first.objectRef()('Query');
- const definition=second.queryType(ref,{fields:f=>({hello:f.string({resolve:()=> 'cross'})})});
- const mixed=first.schema({query:definition,types:[]});
- let text; cdev.saveSDL(mixed,{path:'mixed.graphql',write:(_path,sdl)=>{text=sdl;}}); assert(text.includes('hello: String'));
+ const first=a.createBuilder(), second=b.createBuilder();
+ const ref=first.objectRef()('Query'), Node=first.objectRef()('Node');
+ const nested=first.nonNull([first.nonNull([first.nonNull(Node)])]);
+ const row={id:'1'};
+ const node=second.objectType(Node,{fields:f=>({id:f.field({type:first.nonNull(first.id)})})});
+ const definition=second.queryType(ref,{fields:f=>({
+  hello:f.string({resolve:()=> 'cross'}),
+  node:f.field({type:Node,resolve:()=>row}),
+  nested:f.field({type:nested,resolve:()=>[[row]]}),
+ })});
+ const mixed=first.schema({query:definition,types:[node]});
+ assert.deepEqual(JSON.parse(JSON.stringify(execute({...mixed,document:parse('{hello node{id} nested{id}}')}))),
+  {data:{hello:'cross',node:{id:'1'},nested:[[{id:'1'}]]}});
+ let text; cdev.saveSDL(mixed,{path:'mixed.graphql',write:(_path,sdl)=>{text=sdl;}});
+ assert(text.includes('hello: String')); assert(text.includes('nested: [[Node!]!]!'));
 }
 const t=createBuilder(), Query=t.objectRef()('Query');
 const bundle=t.schema({query:t.objectType(Query,{fields:f=>({hello:f.string({resolve:()=> 'ok'})})}),types:[]});

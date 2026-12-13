@@ -47,6 +47,9 @@ export type LoadableObjectRef<N extends string, M extends object, K, C, V> = Nam
 };
 type AnyRef = NamedRef<RefKind, string, any, any, any, any>;
 type NullableTypeUse = AnyRef | readonly [TypeUse];
+type SnapshotUse<T extends TypeUse> = T extends readonly [infer U extends TypeUse]
+  ? readonly [SnapshotUse<U>]
+  : T;
 export interface NonNullRef<T extends NullableTypeUse = NullableTypeUse> {
   readonly type: T;
   readonly [nonNullTag]: true;
@@ -784,7 +787,7 @@ export interface Builder<C, P extends boolean = false> {
   readonly int: IntRef;
   readonly float: FloatRef;
   readonly boolean: BooleanRef;
-  nonNull<const T extends NullableTypeUse>(type: T): NonNullRef<T>;
+  nonNull<const T extends NullableTypeUse>(type: T): NonNullRef<SnapshotUse<T>>;
   objectRef<M>(): <const N extends string>(name: N & Literal<N>) => ObjectRef<N, M>;
   objectRef<const N extends string, K, V>(
     name: N & Literal<N>,

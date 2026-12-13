@@ -69,7 +69,19 @@ t.arg({ type: t.id, nonNull: true })
 Reject empty/multiple-element tuples, widened arrays, duplicate outer non-null
 wrappers and widened nonNull booleans. Add no fluent ref methods or duplicate
 list helper. Scalar refs are `t.string`, `t.id`, `t.int`, `t.float`, `t.boolean`;
-matching field/input shorthands only supply their type option.
+matching field/input shorthands bind their type into the same constructors.
+Do not insert a JavaScript forwarding adapter or temporary options object.
+
+Compile immutable native TypeRef expressions on refs and wrappers. Cached named
+nodes contain only their name; keep builder tags and terminal-ref witnesses off
+native AST records. Preserve the exact terminal ref for completeness and check
+input/output kind at each use. Share no schema, coercion or scalar-hook state.
+Snapshot tuple chains into owned frozen arrays at expression/field/argument
+construction, including children of frozen caller tuples. Never freeze caller
+arrays. Public nonNull returns `NonNullRef<SnapshotUse<T>>` using a private
+declaration helper: tuple layers are readonly even when the supplied tuple was
+mutable; named refs retain their
+identity and domains. Reject malformed/cyclic expressions during construction.
 
 Output follows the backing model or scalar accepted-result domain, not the
 serialized scalar domain. Nullable results admit null/undefined. Lists admit
