@@ -128,8 +128,10 @@ scoped bindings. Append plans in first-seen response-key order. Scan the
 ordered plans for matching keys until a ninth distinct key needs an index.
 Track and merge only the keys selected more than once. Reuse field plans
 already compiled for the same concrete type. Look up a single unconditional
-root field directly. Use the collector for wide roots and projected child
-groups. Cache direct schedules only for directive-free, known fields with
+root field directly. Dispatch multi-field roots through the ordinary
+record path, including roots with repeated keys. Collect them once per
+dispatch without constructing a separate direct schedule. Cache direct
+child schedules for projection only for directive-free, known fields with
 distinct response keys. Reuse the field array on breadth fallback and
 materialise selection wrappers only for public scope inspection.
 When the input-policy walk collects the ordinary query or mutation root,
@@ -143,6 +145,8 @@ input compiler for enums, lists, input objects, custom scalars and unknown
 types. Bind direct references to already coerced variables before compiling
 raw input coercers. Check the input type and read only own properties.
 An omitted value takes the slot default or the list item’s null coercion.
+Compile the list item position into its coercer so a missing variable
+becomes null there without a separate variable lookup by the list loop.
 Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.
 Pass current variables to hook-dependent children of a mixed literal even

@@ -253,6 +253,24 @@ it('keeps wide root schedules ordered and reads argument variables and resolvers
   }
 });
 
+it('dispatches each merged wide root key once before and after recipe admission', async () => {
+  const names = ['__proto__', ...Array.from({ length: 16 }, (_, i) => 'q' + i)];
+  const document = parse('{' + names.map(name => name + ': item { id }').join(' ') + ' q0: item { label } }');
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const seen: string[] = [];
+    const result = await execute({
+      schema, document, resolvers: { 'Query.item': (_, __, ___, field) => {
+        seen.push(field.responseKey);
+        return Promise.resolve({ id: String(attempt), label: 'extra' });
+      } },
+    });
+    expect(seen).toEqual(names);
+    expect(Object.keys(result.data!)).toEqual(names);
+    expect(result.data!.q0).toEqual({ id: String(attempt), label: 'extra' });
+    expect(result.data!.__proto__).toEqual({ id: String(attempt) });
+  }
+});
+
 it('reevaluates directives and merges repeated response keys at a wide root', () => {
   const fields = Array.from({ length: 16 }, (_, index) => 'row' + index + ': item { id }');
   const document = parse('query($show: Boolean!) { ' + fields.join(' ') +

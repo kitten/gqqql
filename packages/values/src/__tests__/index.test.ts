@@ -127,6 +127,21 @@ describe('coercion plans', () => {
     expect(value(list.coerceInput([1, , 3]))).toEqual([1, null, 3]);
   });
 
+  it('reads each list variable once and keeps missing items distinct from an absent list', () => {
+    const list = compileInputCoercion(schema, parseType('[[Int]]'));
+    const read = vi.fn(() => 7);
+    const variables = Object.defineProperty({}, 'n', { get: read });
+    expect(value(list.coerceLiteral(parseValue('[[$n, $missing], $missing]'), variables))).toEqual([[7, null], null]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(value(list.coerceLiteral(parseValue('$missing'), variables))).toBeUndefined();
+    const required = compileInputCoercion(schema, parseType('[[Int!]]'));
+    for (const vars of [{}, { n: null }, { n: undefined }, Object.create({ n: 1 })]) {
+      expect(required.coerceLiteral(parseValue('[[1, $n]]'), vars)).toMatchObject({
+        ok: false, error: { extensions: { inputPath: [0, 1] } },
+      });
+    }
+  });
+
   it('binds already coerced variables through nested lists and fields without compiling raw inputs', () => {
     const scalars = new Map();
     const get = vi.spyOn(scalars, 'get');

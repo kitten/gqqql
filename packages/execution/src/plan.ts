@@ -339,12 +339,6 @@ export function directScopeFields(
   return fields;
 }
 
-export function wideRootSchedule(operation: OperationPlan): readonly FieldPlan[] | undefined {
-  if (operation.operation.selectionSet.selections.length >= 16) {
-    return directScopeFields(operation, operation.root, operation.rootType);
-  }
-}
-
 export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefined {
   if (operation.bindings) return;
   const set = operation.operation.selectionSet;

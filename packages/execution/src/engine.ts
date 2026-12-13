@@ -6,7 +6,7 @@ import type { ExecutionResult } from './response';
 import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
-import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
@@ -432,7 +432,7 @@ export class Engine<Context> {
       if (field) {
         this.resolveField(field, [root]);
       } else {
-        const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : this.coercion.rootFields ?? wideRootSchedule(this.plan);
+        const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : this.coercion.rootFields;
         const records = [root];
         if (fields) {
           for (const planned of fields) this.resolveField(planned, records, true);

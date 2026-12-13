@@ -152,10 +152,7 @@ function compileList(item: Coerce): Coerce {
     const values: unknown[] = [];
     for (let index = 0; index < items.length; index++) {
       const value: unknown = items[index];
-      const literal = value as Value | undefined;
-      const omitted = value === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
-        own(variables, literal.name) === undefined);
-      const result = omitted ? item(null) : item(value, variables, slot?.children?.[index]);
+      const result = value === undefined ? item(null) : item(value, variables, slot?.children?.[index]);
       if (!result.ok) return atInput(result, index);
       values.push(result.value);
     }
@@ -253,7 +250,6 @@ export function compileArgumentCoercion(
   return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
 }
 
-// @ref LLP 0009#field-plans
 export function compileFieldInputs(schema: Schema, definitions: readonly Definition[]) {
   const compiler = createInputCompiler(schema, {});
   const slots = definitions.map(definition => compiler.compileSlot(definition));
@@ -349,12 +345,12 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     return coerce;
   }
 
-  function compileType(type: TypeRef): Coerce {
+  function compileType(type: TypeRef, listItem = false): Coerce {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
     let nonNull: Coerce;
     if (nullable.kind === Kind.ListType) {
-      nonNull = compileList(compileType(nullable.type));
+      nonNull = compileList(compileType(nullable.type, true));
     } else {
       const name = nullable.name;
       const named = inputType(schema, nullable);
@@ -381,7 +377,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (variables !== undefined && literal?.kind === Kind.Variable) {
         const value = own(variables, literal.name);
         if (required && value == null) return nullError();
-        return success(value);
+        return listItem && value === undefined ? nil : success(value);
       }
       if (raw === undefined) return required ? nullError() : absent;
       if (raw === null || (variables !== undefined && (raw as Value).kind === Kind.Null)) {
