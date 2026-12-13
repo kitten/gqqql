@@ -1332,7 +1332,7 @@ export class Engine<Context> {
     write(position, null);
     const resolve = lookup(this.options.abstractResolvers, abstractName);
     if (!resolve) {
-      const name = typeof value === 'object' && '__typename' in value ? value.__typename : undefined;
+      const name = '__typename' in value ? value.__typename : undefined;
       if (typeof name === 'string') {
         this.completeAbstract(position, value, field, abstractName, name);
         return;

@@ -295,8 +295,9 @@ same completion. Select the prepared-column scheduler once when objectLoaders
 is supplied, keeping adapter admission out of the per-step cursor loop.
 Disable projected/direct-object shortcuts for loadable targets
 unless they perform equivalent adaptation; retain ordinary no-loader paths.
-Abstract values must first become actual objects; a bare key cannot select a
-concrete abstract member. Native runtime forwards the registry unchanged.
+Abstract values must first become actual objects, including callable objects;
+read their implicit __typename consistently. A bare key cannot select a concrete
+abstract member. Native runtime forwards the registry unchanged.
 
 Export nameable FieldFailure and Arguments plus trailing parent/result generics
 on PlainFieldResolver, FieldResolver and BatchResolver. Inputs remain deeply

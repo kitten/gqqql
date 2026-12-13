@@ -131,3 +131,12 @@ for (const kind of ['interface', 'union'] as const) {
     });
   }
 }
+
+it.each([false, true])('resolves callable abstract objects by typename with loaders configured: %s', async loaders => {
+  const schema = buildTestSchema('type Query { node: Named } interface Named { value: Int } type Node implements Named { value: Int }');
+  const row = Object.assign(() => undefined, { __typename: 'Node', value: 7 });
+  const loader = createLoader({ batch: (keys: readonly unknown[]) => keys.map(() => row) });
+  expect(await execute({ schema, document: parse('{ node { value } }'), plainResolvers: { 'Query.node': () => row },
+    ...(loaders ? { objectLoaders: { Node: { loader, isKey: (value: unknown) => typeof value === 'string' } } } : {}),
+  })).toEqual({ data: { node: { value: 7 } } });
+});
