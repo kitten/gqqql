@@ -1,7 +1,8 @@
-import { EMPTY, Kind, type ObjectType } from '@gqqql/ast';
+import { EMPTY, Kind, resolveFeatures, type ObjectType } from '@gqqql/ast';
 import { parseType } from '@gqqql/query-parser';
+import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
-import { extendSchema, schemaFromConfig } from './build';
+import { extendSchema, profileSchemaFromSDL, schemaFromConfig, schemaFromSDL } from './build';
 import { schemaValidationRules, validateSchema } from './validate';
 
 const query: ObjectType = {
@@ -45,4 +46,34 @@ test('caches immutable default results independently for each schema', () => {
   });
   expect(validateSchema(extended)).toEqual([]);
   expect(validateSchema(base)).toBe(result);
+});
+
+test('returns argument, interface and directive failures in published rule order', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    directive @marker(n: Int!) on QUERY
+    interface I { value(a: Int): Int missing: Int }
+    type Query implements I { value(a: String, extra: Int!): String @marker @marker }
+    extend type Query { other(__arg: Missing, __arg: Missing): Int @unknown }
+  `));
+  const rules = ['argNameReserved', 'argNamesUnique', 'argInputType', 'implFieldProvided',
+    'implArgInvariant', 'implExtraArgOptional', 'implFieldCovariant', 'directivesDefined',
+    'directiveLocationsValid', 'directiveNotRepeated', 'appliedDirectiveArguments'] as const;
+  const expected = rules.flatMap(rule => validateSchema(schema, [rule]));
+  expect([...new Set(expected.map(issue => issue.code))]).toEqual(rules);
+  expect(validateSchema(schema, [...rules].reverse().concat(rules[0]))).toEqual(expected);
+  expect(validateSchema(schema)).toEqual(expected);
+});
+
+test('applies the selected OneOf field rules only to marked input objects', () => {
+  const source = 'type Query { value: Int } input Ordinary { a: Int! = 1, b: Int = 2 }';
+  const rules = ['oneOfFieldNullable', 'oneOfFieldNoDefault'] as const;
+  const enabled = profileSchemaFromSDL(parseSchemaExtension(source + ' input Choice @oneOf { a: Int! = 1, b: Int = 2 }'),
+    resolveFeatures({ oneOf: true }));
+  const issues = validateSchema(enabled, rules);
+  expect(issues.map(issue => [issue.code, issue.coordinate])).toEqual([
+    ['oneOfFieldNullable', 'Choice.a'], ['oneOfFieldNoDefault', 'Choice.a'], ['oneOfFieldNoDefault', 'Choice.b'],
+  ]);
+  expect(validateSchema(enabled, [rules[1]])).toEqual(issues.slice(1));
+  const disabled = profileSchemaFromSDL(parseSchemaExtension(source), resolveFeatures({ oneOf: false }));
+  expect(validateSchema(disabled, rules)).toEqual([]);
 });

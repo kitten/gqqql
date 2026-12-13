@@ -1,8 +1,9 @@
 import { buildClientSchema, buildSchema, getVariableValues, introspectionFromSchema, Kind, parse } from '@gqqql/graphql-js';
-import { rootType, schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { possibleTypes, rootType, schemaFromSDL, schemaValidationRules, validateSchema } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { bench, describe, expect } from 'vitest';
 import { matrixOptions } from './execution-preflight.js';
+import { catalogSchema } from './validation-fixture.js';
 
 function typeGraph(count: number): string {
   const definitions = ['"Root" type Query { start: T0 }'];
@@ -52,6 +53,17 @@ describe('shim introspection from a prepared schema', () => {
   }
 });
 
+
+describe('validate argument and directive sites on 24 interface implementers', () => {
+  const schema = catalogSchema();
+  expect(schema.buildErrors).toEqual([]);
+  expect(possibleTypes(schema, 'Catalog')).toHaveLength(24);
+  const filtered = ['argInputType', 'argNamesUnique', 'implArgInvariant', 'appliedDirectiveArguments'] as const;
+  for (const rules of [schemaValidationRules, ...filtered.map(rule => [rule])]) {
+    expect(validateSchema(schema, rules)).toEqual([]);
+    bench(rules.length === 1 ? rules[0] : 'full rule list', () => { validateSchema(schema, rules); }, matrixOptions);
+  }
+});
 
 describe('schema input checks and shim variable metadata', () => {
   const fields = Array.from({ length: 1000 }, (_, i) => 'f' + i + ': Int').join(' ');

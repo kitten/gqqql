@@ -1,6 +1,6 @@
 import { Kind, type ConstValue, type Directive as DirectiveUse, type DirectiveDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import { builtinDirectives } from './builtins';
-import { unwrapType, type NamedType, type Schema } from './model';
+import { unwrapType, type Directive, type NamedType, type Schema } from './model';
 import { acceptsConstant, isRequired } from './validation-values';
 
 const locations = {
@@ -60,9 +60,7 @@ export function* schemaDirectiveSites(schema: Schema) {
   for (const node of schema.source.definitions) yield* directiveSites(node);
 }
 
-export function directiveArgumentsFit(schema: Schema, use: DirectiveUse<ConstValue>): boolean {
-  const definition = schema.directives.get(use.name);
-  if (!definition) return true;
+export function directiveArgumentsFit(schema: Schema, definition: Directive, use: DirectiveUse<ConstValue>): boolean {
   const supplied = new Set<string>();
   for (const arg of use.arguments) {
     const expected = definition.argumentMap.get(arg.name);

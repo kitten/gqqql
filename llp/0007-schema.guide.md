@@ -96,9 +96,13 @@ keeps an explicit query keyword where shorthand would begin an SDL body.
 `SchemaError` records. A weak cache keyed by immutable schema identity holds
 the default result, including failures. An optional list of rule names limits
 the checks. `schemaValidationRules` lists the accepted names. Filtered runs
-consume matching build errors, execute the selected checks independently,
-and leave the default cache untouched. Each input-field rule visits fields
-in definition order and constructs coordinates when it reports errors.
+consume matching build errors first. Rules for the same argument, implemented
+field or directive application share the traversal, collect failures by rule,
+and return them in the published rule order. Filtered checks leave the
+default cache untouched. Each input-field rule visits fields
+in definition order and constructs coordinates when it reports errors. The
+OneOf field rules select input objects marked with `@oneOf` before visiting
+their fields.
 
 Correctness decided that extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,

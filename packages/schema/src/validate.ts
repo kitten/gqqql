@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-validation
-import { EMPTY, Kind, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
+import { EMPTY, Kind, type ConstValue, type Directive as DirectiveUse, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
-import { inputType, outputType, type Field, type InputObject, type Interface, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { inputType, outputType, type InputObject, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -24,69 +24,57 @@ function* implementers(schema: Schema): Iterable<Implementer> {
   }
 }
 
-function* inputObjects(schema: Schema) {
-  for (const type of schema.types.values()) if (type.kind === Kind.InputObjectType) yield type;
-}
+const oneOf = (type: InputObject): boolean => hasDirective(type, 'oneOf');
 
-function inputFieldRule(message: string, invalid: (field: InputValueDefinition, type: InputObject, schema: Schema) => boolean): Check {
+function inputFieldRule(
+  message: string, invalid: (field: InputValueDefinition, schema: Schema) => boolean, appliesTo?: (type: InputObject) => boolean,
+): Check {
   return (schema, report) => {
-    for (const type of inputObjects(schema)) {
+    for (const type of schema.types.values()) {
+      if (type.kind !== Kind.InputObjectType || (appliesTo && !appliesTo(type))) continue;
       for (const field of type.fields) {
-        if (invalid(field, type, schema)) report(message, type.name + '.' + field.name);
+        if (invalid(field, schema)) report(message, type.name + '.' + field.name);
       }
     }
   };
 }
 
-function* fields(schema: Schema) {
-  for (const type of implementers(schema)) {
-    for (const field of type.fields) yield { field, coordinate: type.name + '.' + field.name };
-  }
-}
-
-function* argumentLists(schema: Schema): Iterable<readonly [string, readonly InputValueDefinition[]]> {
-  for (const { field, coordinate } of fields(schema)) {
-    if (field.arguments.length) yield [coordinate, field.arguments];
-  }
-  for (const directive of schema.directives.values()) {
-    if (directive.arguments.length) yield ['@' + directive.name, directive.arguments];
-  }
-}
-
-function argumentsRule(check: (schema: Schema, arg: InputValueDefinition, coordinate: string, report: Report) => void): Check {
-  return (schema, report) => {
-    for (const [owner, args] of argumentLists(schema)) {
-      for (const arg of args) check(schema, arg, owner + '(' + arg.name + ':)', report);
-    }
-  };
-}
-
-function duplicateNames(names: Iterable<string>, report: (name: string) => void): void {
+function duplicateNames(names: readonly (string | { readonly name: string })[], report: (name: string) => void): void {
+  if (names.length < 2) return;
   const seen = new Set<string>();
-  for (const name of names) {
+  for (const item of names) {
+    const name = typeof item === 'string' ? item : item.name;
     if (seen.has(name)) report(name);
     else seen.add(name);
   }
 }
 
-function* implementations(schema: Schema) {
-  for (const type of implementers(schema)) {
-    for (const name of new Set(type.interfaces)) {
-      const target = schema.types.get(name);
-      if (target?.kind === Kind.InterfaceType && target !== type) yield { type, target };
-    }
-  }
+function checkRepeatedDirectives(schema: Schema, uses: readonly DirectiveUse<ConstValue>[], coordinate: string | undefined, report: Report): void {
+  duplicateNames(uses, name => {
+    if (schema.directives.get(name)?.repeatable === false) report('@' + name + ' is not repeatable.', coordinate);
+  });
 }
 
-function fieldImplementationRule(check: (schema: Schema, field: Field, expected: Field, site: string, report: Report) => void): Check {
+function uniqueMembers(
+  subject: string, members: (node: TypeSystemDefinition) => readonly { readonly name: string }[] | undefined,
+): Check {
   return (schema, report) => {
-    for (const { type, target } of implementations(schema)) {
-      for (const expected of target.fieldMap.values()) {
-        const field = type.fieldMap.get(expected.name);
-        if (field) check(schema, field, expected, type.name + '.' + field.name, report);
-      }
+    for (const node of schema.source.definitions) {
+      if (node.extension || node.kind === Kind.Schema) continue;
+      const values = members(node);
+      if (values && values.length > 1) duplicateNames(values, name => report('Duplicate ' + subject + '.', node.name + '.' + name));
     }
   };
+}
+
+function requireMembers(message: string, count: (type: NamedType) => number | undefined): Check {
+  return (schema, report) => {
+    for (const type of schema.types.values()) if (count(type) === 0) report(message, type.name);
+  };
+}
+
+function argumentSite(owner: string, field: string | null, name: string): string {
+  return (field === null ? '@' + owner : owner + '.' + field) + '(' + name + ':)';
 }
 
 function sameType(left: TypeRef, right: TypeRef): boolean {
@@ -118,22 +106,40 @@ const buildCodes = [
   'directiveExtensionDefined', 'directiveExtensionNotReapplied', 'directiveExtensionUsesPrevious',
 ] as const;
 
+type Family = { run(schema: Schema, selected: ReadonlySet<string> | null, errors: SchemaError[]): void };
+
+function error(code: string, message: string, coordinate?: string): SchemaError {
+  return Object.freeze(coordinate === undefined ? { code, message } : { code, message, coordinate });
+}
+
+function family<const Codes extends readonly string[]>(
+  codes: Codes, visit: (schema: Schema, reports: Partial<Record<NoInfer<Codes[number]>, Report>>) => void,
+): Record<Codes[number], Family> {
+  const group: Family = { run(schema, selected, errors) {
+    const reports: Partial<Record<Codes[number], Report>> = {};
+    const buckets: SchemaError[][] = [];
+    for (let index = 0; index < codes.length; index++) {
+      const code: Codes[number] = codes[index];
+      if (!selected || selected.has(code)) reports[code] = (message, coordinate) => {
+        (buckets[index] ??= []).push(error(code, message, coordinate));
+      };
+    }
+    visit(schema, reports);
+    for (const bucket of buckets) if (bucket) for (const issue of bucket) errors.push(issue);
+  } };
+  return Object.fromEntries(codes.map(code => [code, group])) as Record<Codes[number], Family>;
+}
+
 const checks = {
-  typeNameNotBuiltin(schema, report) {
+  ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
     for (const node of schema.source.definitions) {
-      if (node.kind !== Kind.Schema && node.kind !== Kind.DirectiveDefinition && !node.extension &&
-          builtinTypes.has(node.name) && !builtinScalars.has(node.name)) {
-        report('A built-in type name is reserved.', node.name);
+      if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition || node.extension) continue;
+      if (report.typeNameNotBuiltin && builtinTypes.has(node.name) && !builtinScalars.has(node.name)) {
+        report.typeNameNotBuiltin('A built-in type name is reserved.', node.name);
       }
+      if (report.typeNameReserved && reserved(node.name)) report.typeNameReserved('Type names cannot begin with "__".', node.name);
     }
-  },
-  typeNameReserved(schema, report) {
-    for (const node of schema.source.definitions) {
-      if (node.kind !== Kind.Schema && node.kind !== Kind.DirectiveDefinition && !node.extension && reserved(node.name)) {
-        report('Type names cannot begin with "__".', node.name);
-      }
-    }
-  },
+  }),
   directiveNameReserved(schema, report) {
     for (const directive of schema.directives.values()) {
       if (reserved(directive.name)) report('Directive names cannot begin with "__".', '@' + directive.name);
@@ -162,138 +168,122 @@ const checks = {
       if (!type.fields.length) report('An object or interface must define at least one field.', type.name);
     }
   },
-  fieldNamesUnique(schema, report) {
-    for (const node of schema.source.definitions) {
-      if (!node.extension && (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType)) {
-        duplicateNames(node.fields.map(field => field.name), name => report('Duplicate field.', node.name + '.' + name));
+  fieldNamesUnique: uniqueMembers('field', node =>
+    node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType ? node.fields : undefined),
+  ...family([
+    'fieldNameReserved', 'fieldOutputType', 'argNameReserved', 'argNamesUnique', 'argInputType',
+    'requiredArgNotDeprecated', 'argDefaultCompatible',
+  ], (schema, report) => {
+    function check(args: readonly InputValueDefinition[], owner: string, field: string | null) {
+      if (report.argNamesUnique && args.length > 1) {
+        duplicateNames(args, name => report.argNamesUnique!('Duplicate argument.', argumentSite(owner, field, name)));
       }
-    }
-  },
-  fieldNameReserved(schema, report) {
-    for (const { field, coordinate } of fields(schema)) {
-      if (reserved(field.name)) report('Field names cannot begin with "__".', coordinate);
-    }
-  },
-  fieldOutputType(schema, report) {
-    for (const { field, coordinate } of fields(schema)) {
-      if (!outputType(schema, field.type)) report('A field must return a defined output type.', coordinate);
-    }
-  },
-  argNameReserved: argumentsRule((_schema, arg, site, report) => {
-    if (reserved(arg.name)) report('Argument names cannot begin with "__".', site);
-  }),
-  argNamesUnique(schema, report) {
-    for (const [owner, args] of argumentLists(schema)) {
-      duplicateNames(args.map(arg => arg.name), name => report('Duplicate argument.', owner + '(' + name + ':)'));
-    }
-  },
-  argInputType: argumentsRule((schema, arg, site, report) => {
-    if (!inputType(schema, arg.type)) report('An argument must accept a defined input type.', site);
-  }),
-  requiredArgNotDeprecated: argumentsRule((_schema, arg, site, report) => {
-    if (isRequired(arg) && deprecated(arg)) report('A required argument cannot be deprecated.', site);
-  }),
-  argDefaultCompatible: argumentsRule((schema, arg, site, report) => {
-    if (arg.defaultValue !== null && inputType(schema, arg.type) && !acceptsConstant(schema, arg.type, arg.defaultValue)) {
-      report('The argument default is incompatible with its type.', site);
-    }
-  }),
-  implementsUnique(schema, report) {
-    for (const type of implementers(schema)) {
-      if (type.kind === Kind.InterfaceType) {
-        duplicateNames(type.interfaces, name => report('Duplicate implemented interface ' + name + '.', type.name));
-      }
-    }
-    for (const node of schema.source.definitions) {
-      if (node.kind === Kind.ObjectType) {
-        duplicateNames(node.interfaces, name => report('Duplicate implemented interface ' + name + '.', node.name));
-      }
-    }
-  },
-  implementsInterfaces(schema, report) {
-    for (const type of implementers(schema)) {
-      for (const name of type.interfaces) {
-        if (schema.types.get(name)?.kind !== Kind.InterfaceType) report('Implemented type ' + name + ' must be a defined interface.', type.name);
-      }
-    }
-  },
-  implementsItself(schema, report) {
-    for (const type of implementers(schema)) {
-      if (type.kind === Kind.InterfaceType && type.interfaces.includes(type.name)) {
-        report('An interface cannot implement itself.', type.name);
-      }
-    }
-  },
-  implTransitive(schema, report) {
-    for (const { type, target } of implementations(schema)) {
-      for (const name of target.interfaces) {
-        if (name !== target.name && (name === type.name || !type.interfaces.includes(name))) {
-          report('Implementing ' + target.name + ' also requires implementing ' + name + '.', type.name);
+      for (const arg of args) {
+        if (report.argNameReserved && reserved(arg.name)) {
+          report.argNameReserved('Argument names cannot begin with "__".', argumentSite(owner, field, arg.name));
+        }
+        if (report.argInputType && !inputType(schema, arg.type)) {
+          report.argInputType('An argument must accept a defined input type.', argumentSite(owner, field, arg.name));
+        }
+        if (report.requiredArgNotDeprecated && isRequired(arg) && deprecated(arg)) {
+          report.requiredArgNotDeprecated('A required argument cannot be deprecated.', argumentSite(owner, field, arg.name));
+        }
+        if (report.argDefaultCompatible && arg.defaultValue !== null && inputType(schema, arg.type) && !acceptsConstant(schema, arg.type, arg.defaultValue)) {
+          report.argDefaultCompatible('The argument default is incompatible with its type.', argumentSite(owner, field, arg.name));
         }
       }
     }
-  },
-  implFieldProvided(schema, report) {
-    for (const { type, target } of implementations(schema)) {
-      for (const name of target.fieldMap.keys()) {
-        if (!type.fieldMap.has(name)) report('Missing field required by interface ' + target.name + '.', type.name);
+    const checkArgs = report.argNameReserved || report.argNamesUnique || report.argInputType || report.requiredArgNotDeprecated || report.argDefaultCompatible;
+    for (const type of implementers(schema)) for (const field of type.fields) {
+      if (report.fieldNameReserved && reserved(field.name)) {
+        report.fieldNameReserved('Field names cannot begin with "__".', type.name + '.' + field.name);
+      }
+      if (report.fieldOutputType && !outputType(schema, field.type)) {
+        report.fieldOutputType('A field must return a defined output type.', type.name + '.' + field.name);
+      }
+      if (checkArgs && field.arguments.length) check(field.arguments, type.name, field.name);
+    }
+    if (checkArgs) for (const directive of schema.directives.values()) {
+      if (directive.arguments.length) check(directive.arguments, directive.name, null);
+    }
+  }),
+  ...family(['implementsUnique', 'implementsInterfaces', 'implementsItself'], (schema, report) => {
+    const unique = report.implementsUnique;
+    for (const type of implementers(schema)) {
+      if (unique && type.kind === Kind.InterfaceType) {
+        duplicateNames(type.interfaces, name => unique('Duplicate implemented interface ' + name + '.', type.name));
+      }
+      if (report.implementsInterfaces) for (const name of type.interfaces) {
+        if (schema.types.get(name)?.kind !== Kind.InterfaceType) {
+          report.implementsInterfaces('Implemented type ' + name + ' must be a defined interface.', type.name);
+        }
+      }
+      if (report.implementsItself && type.kind === Kind.InterfaceType && type.interfaces.includes(type.name)) {
+        report.implementsItself('An interface cannot implement itself.', type.name);
       }
     }
-  },
-  implArgProvided: fieldImplementationRule((_schema, field, expected, site, report) => {
-    for (const name of expected.argumentMap.keys()) {
-      if (!field.argumentMap.has(name)) report('Missing interface argument ' + name + '.', site);
+    if (unique) for (const node of schema.source.definitions) {
+      if (node.kind === Kind.ObjectType) duplicateNames(node.interfaces, name => unique('Duplicate implemented interface ' + name + '.', node.name));
     }
   }),
-  implArgInvariant: fieldImplementationRule((_schema, field, expected, site, report) => {
-    for (const arg of expected.argumentMap.values()) {
-      const actual = field.argumentMap.get(arg.name);
-      if (actual && !sameType(actual.type, arg.type)) report('The argument must have the same type as the interface argument.', site + '(' + arg.name + ':)');
-    }
-  }),
-  implExtraArgOptional: fieldImplementationRule((_schema, field, expected, site, report) => {
-    for (const arg of field.argumentMap.values()) {
-      if (!expected.argumentMap.has(arg.name) && isRequired(arg)) report('An extra argument on an implementing field must be optional.', site + '(' + arg.name + ':)');
-    }
-  }),
-  implFieldCovariant: fieldImplementationRule((schema, field, expected, site, report) => {
-    if (!isSubtype(schema, field.type, expected.type)) report('The field must return a subtype of the interface field’s type.', site);
-  }),
-  implDeprecation: fieldImplementationRule((_schema, field, expected, site, report) => {
-    if (deprecated(field) && !deprecated(expected)) report('A deprecated field must implement a deprecated interface field.', site);
-  }),
-  unionMembersDefined(schema, report) {
-    for (const type of schema.types.values()) {
-      if (type.kind === Kind.UnionType && !type.members.length) report('A union must define at least one member.', type.name);
-    }
-  },
-  unionMembersUnique(schema, report) {
-    for (const node of schema.source.definitions) {
-      if (node.kind === Kind.UnionType && !node.extension) {
-        duplicateNames(node.members, name => report('Duplicate union member ' + name + '.', node.name));
+  ...family([
+    'implTransitive', 'implFieldProvided', 'implArgProvided', 'implArgInvariant', 'implExtraArgOptional', 'implFieldCovariant', 'implDeprecation',
+  ], (schema, report) => {
+    const checkFields = report.implFieldProvided || report.implArgProvided || report.implArgInvariant ||
+      report.implExtraArgOptional || report.implFieldCovariant || report.implDeprecation;
+    for (const type of implementers(schema)) for (const implemented of new Set(type.interfaces)) {
+      const target = schema.types.get(implemented);
+      if (target?.kind !== Kind.InterfaceType || target === type) continue;
+      if (report.implTransitive) for (const name of target.interfaces) {
+        if (name !== target.name && (name === type.name || !type.interfaces.includes(name))) {
+          report.implTransitive('Implementing ' + target.name + ' also requires implementing ' + name + '.', type.name);
+        }
+      }
+      if (!checkFields) continue;
+      for (const expected of target.fieldMap.values()) {
+        const field = type.fieldMap.get(expected.name);
+        if (!field) {
+          report.implFieldProvided?.('Missing field required by interface ' + target.name + '.', type.name);
+          continue;
+        }
+        if (report.implArgProvided || report.implArgInvariant) for (const arg of expected.argumentMap.values()) {
+          const actual = field.argumentMap.get(arg.name);
+          if (!actual) report.implArgProvided?.('Missing interface argument ' + arg.name + '.', type.name + '.' + field.name);
+          else if (report.implArgInvariant && !sameType(actual.type, arg.type)) {
+            report.implArgInvariant('The argument must have the same type as the interface argument.', argumentSite(type.name, field.name, arg.name));
+          }
+        }
+        if (report.implExtraArgOptional) for (const arg of field.argumentMap.values()) {
+          if (!expected.argumentMap.has(arg.name) && isRequired(arg)) {
+            report.implExtraArgOptional('An extra argument on an implementing field must be optional.', argumentSite(type.name, field.name, arg.name));
+          }
+        }
+        if (report.implFieldCovariant && !isSubtype(schema, field.type, expected.type)) {
+          report.implFieldCovariant('The field must return a subtype of the interface field’s type.', type.name + '.' + field.name);
+        }
+        if (report.implDeprecation && deprecated(field) && !deprecated(expected)) {
+          report.implDeprecation('A deprecated field must implement a deprecated interface field.', type.name + '.' + field.name);
+        }
       }
     }
-  },
-  unionMembersObjects(schema, report) {
+  }),
+  unionMembersDefined: requireMembers('A union must define at least one member.',
+    type => type.kind === Kind.UnionType ? type.members.length : undefined),
+  ...family(['unionMembersUnique', 'unionMembersObjects'], (schema, report) => {
     for (const node of schema.source.definitions) {
       if (node.kind !== Kind.UnionType) continue;
-      for (const name of node.members) {
-        if (schema.types.get(name)?.kind !== Kind.ObjectType) report('Union member ' + name + ' must be a defined object type.', node.name);
+      const unique = report.unionMembersUnique;
+      if (unique && !node.extension) duplicateNames(node.members, name => unique('Duplicate union member ' + name + '.', node.name));
+      if (report.unionMembersObjects) for (const name of node.members) {
+        if (schema.types.get(name)?.kind !== Kind.ObjectType) {
+          report.unionMembersObjects('Union member ' + name + ' must be a defined object type.', node.name);
+        }
       }
     }
-  },
-  enumValuesDefined(schema, report) {
-    for (const type of schema.types.values()) {
-      if (type.kind === Kind.EnumType && !type.values.length) report('An enum must define at least one value.', type.name);
-    }
-  },
-  enumValuesUnique(schema, report) {
-    for (const node of schema.source.definitions) {
-      if (node.kind === Kind.EnumType && !node.extension) {
-        duplicateNames(node.values.map(value => value.name), name => report('Duplicate enum value.', node.name + '.' + name));
-      }
-    }
-  },
+  }),
+  enumValuesDefined: requireMembers('An enum must define at least one value.',
+    type => type.kind === Kind.EnumType ? type.values.length : undefined),
+  enumValuesUnique: uniqueMembers('enum value', node => node.kind === Kind.EnumType ? node.values : undefined),
   enumValueNameReserved(schema, report) {
     for (const type of schema.types.values()) {
       if (type.kind !== Kind.EnumType) continue;
@@ -302,48 +292,35 @@ const checks = {
       }
     }
   },
-  inputFieldsDefined(schema, report) {
-    for (const type of inputObjects(schema)) {
-      if (!type.fields.length) report('An input object must define at least one field.', type.name);
-    }
-  },
-  inputFieldNamesUnique(schema, report) {
-    for (const node of schema.source.definitions) {
-      if (node.kind === Kind.InputObjectType && !node.extension) {
-        duplicateNames(node.fields.map(field => field.name), name => report('Duplicate input field.', node.name + '.' + name));
-      }
-    }
-  },
+  inputFieldsDefined: requireMembers('An input object must define at least one field.',
+    type => type.kind === Kind.InputObjectType ? type.fields.length : undefined),
+  inputFieldNamesUnique: uniqueMembers('input field', node => node.kind === Kind.InputObjectType ? node.fields : undefined),
   inputFieldNameReserved: inputFieldRule('Input field names cannot begin with "__".', field => reserved(field.name)),
   inputFieldInputType: inputFieldRule('An input field must accept a defined input type.',
-    (field, _type, schema) => !inputType(schema, field.type)),
+    (field, schema) => !inputType(schema, field.type)),
   requiredInputFieldNotDeprecated: inputFieldRule('A required input field cannot be deprecated.',
     field => isRequired(field) && deprecated(field)),
   inputFieldDefaultCompatible: inputFieldRule('The input field default is incompatible with its type.',
-    (field, _type, schema) => field.defaultValue !== null && inputType(schema, field.type) !== undefined &&
+    (field, schema) => field.defaultValue !== null && inputType(schema, field.type) !== undefined &&
       !acceptsConstant(schema, field.type, field.defaultValue)),
   oneOfFieldNullable: inputFieldRule('A OneOf field must be nullable.',
-    (field, type) => field.type.kind === Kind.NonNullType && hasDirective(type, 'oneOf')),
+    field => field.type.kind === Kind.NonNullType, oneOf),
   oneOfFieldNoDefault: inputFieldRule('A OneOf field cannot have a default.',
-    (field, type) => field.defaultValue !== null && hasDirective(type, 'oneOf')),
+    field => field.defaultValue !== null, oneOf),
   inputObjectUnbreakableCycle(schema, report) {
     for (const type of uninhabitableInputs(schema)) report('An input object must admit a finite value.', type.name);
   },
   inputObjectDefaultValueCycle(schema, report) {
     for (const coordinate of cyclicDefaults(schema)) report('The input field default expands recursively.', coordinate);
   },
-  directiveLocationsDefined(schema, report) {
+  ...family(['directiveLocationsDefined', 'directiveLocationKnown'], (schema, report) => {
     for (const directive of schema.directives.values()) {
-      if (!directive.locations.length) report('A directive must declare at least one location.', '@' + directive.name);
-    }
-  },
-  directiveLocationKnown(schema, report) {
-    for (const directive of schema.directives.values()) {
-      for (const location of directive.locations) {
-        if (!knownLocations.has(location)) report('Unknown directive location ' + location + '.', '@' + directive.name);
+      if (!directive.locations.length) report.directiveLocationsDefined?.('A directive must declare at least one location.', '@' + directive.name);
+      if (report.directiveLocationKnown) for (const location of directive.locations) {
+        if (!knownLocations.has(location)) report.directiveLocationKnown('Unknown directive location ' + location + '.', '@' + directive.name);
       }
     }
-  },
+  }),
   directiveUsesItself(schema, report) {
     for (const node of schema.source.definitions) {
       if (node.kind !== Kind.DirectiveDefinition || node.extension) continue;
@@ -373,35 +350,25 @@ const checks = {
       }
     }
   },
-  directivesDefined(schema, report) {
-    for (const { coordinate, directives } of schemaDirectiveSites(schema)) {
-      for (const use of directives) {
-        if (!schema.directives.has(use.name)) report('Undefined directive @' + use.name + '.', coordinate);
-      }
-    }
-  },
-  directiveLocationsValid(schema, report) {
+  ...family(['directivesDefined', 'directiveLocationsValid', 'directiveNotRepeated', 'appliedDirectiveArguments'], (schema, reports) => {
+    const { directivesDefined, directiveLocationsValid, directiveNotRepeated, appliedDirectiveArguments } = reports;
     for (const { coordinate, directives, location } of schemaDirectiveSites(schema)) {
+      if (directiveNotRepeated && directives.length > 1) checkRepeatedDirectives(schema, directives, coordinate, directiveNotRepeated);
       for (const use of directives) {
         const definition = schema.directives.get(use.name);
-        if (definition && !definition.locations.includes(location)) report('@' + use.name + ' cannot be applied at ' + location + '.', coordinate);
+        if (!definition) {
+          directivesDefined?.('Undefined directive @' + use.name + '.', coordinate);
+          continue;
+        }
+        if (directiveLocationsValid && !definition.locations.includes(location)) {
+          directiveLocationsValid('@' + use.name + ' cannot be applied at ' + location + '.', coordinate);
+        }
+        if (appliedDirectiveArguments && !directiveArgumentsFit(schema, definition, use)) {
+          appliedDirectiveArguments('Invalid arguments for @' + use.name + '.', coordinate);
+        }
       }
     }
-  },
-  directiveNotRepeated(schema, report) {
-    for (const { coordinate, directives } of schemaDirectiveSites(schema)) {
-      duplicateNames(directives.map(use => use.name), name => {
-        if (schema.directives.get(name)?.repeatable === false) report('@' + name + ' is not repeatable.', coordinate);
-      });
-    }
-  },
-  appliedDirectiveArguments(schema, report) {
-    for (const { coordinate, directives } of schemaDirectiveSites(schema)) {
-      for (const use of directives) {
-        if (!directiveArgumentsFit(schema, use)) report('Invalid arguments for @' + use.name + '.', coordinate);
-      }
-    }
-  },
+  }),
   specifiedByNotBuiltin(schema, report) {
     for (const node of schema.source.definitions) {
       if (node.kind === Kind.ScalarType && !node.extension && builtinScalars.has(node.name) && hasDirective(node, 'specifiedBy')) {
@@ -409,7 +376,7 @@ const checks = {
       }
     }
   },
-} satisfies Record<string, Check>;
+} satisfies Record<string, Check | Family>;
 
 type CheckName = keyof typeof checks;
 const checkNames = Object.keys(checks) as CheckName[];
@@ -429,11 +396,15 @@ export function validateSchema(schema: Schema, rules?: readonly SchemaValidation
   }
   const selected = rules === undefined ? null : new Set(rules);
   const errors = schema.buildErrors.filter(error => selected === null || selected.has(error.code as SchemaValidationRule));
+  let previous: Family | undefined;
   for (const code of checkNames) {
     if (selected !== null && !selected.has(code)) continue;
-    checks[code](schema, (message, coordinate) => {
-      errors.push(Object.freeze({ code, message, ...(coordinate === undefined ? {} : { coordinate }) }));
-    });
+    const check = checks[code];
+    if (typeof check === 'function') check(schema, (message, coordinate) => errors.push(error(code, message, coordinate)));
+    else if (check !== previous) {
+      check.run(schema, selected, errors);
+      previous = check;
+    }
   }
   const result = errors.length ? Object.freeze(errors) : EMPTY;
   if (rules === undefined) results.set(schema, result);
