@@ -1384,7 +1384,12 @@ export class Engine<Context> {
     if (this.options.objectLoaders) {
       const result: unknown[] = [];
       write(position, result);
+      const timed = this.options[operationDeadline] !== undefined;
       for (const entry of entries) {
+        if (timed && this.fieldExpired(position)) {
+          this.nullPosition(position);
+          break;
+        }
         if (!isAlive(position)) break;
         const index = result.length;
         result.push(null);
@@ -1401,7 +1406,10 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
-      if (timed && this.fieldExpired(position)) break;
+      if (timed && this.fieldExpired(position)) {
+        this.nullPosition(position);
+        break;
+      }
       if (this.errors !== undefined && !isAlive(position)) break;
       const index = result.length;
       const child = createPosition(position, index, required, result);

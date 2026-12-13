@@ -95,6 +95,33 @@ Pull failure, return rejection, and repeated iteration are outside the
 model. The mutants test abort scope, return invocation, and late delivery
 separately.
 
+## Delivery deadlines and list admission
+
+`delivery-deadline.ts` covers one incremental delivery or subscription event,
+including expiry before execution, after a completed field and before publication.
+Its two-entry object-array bound selects list and item nullability independently,
+and covers both ordinary and loadable completion. Retrieving the second entry
+can advance the clock to the deadline before child admission; an ordinary clock
+tick can also win between retrieval and admission. An admitted first object can
+leave a descendant queued, and an independent pending sibling can have a timeout captured
+before the list is invalidated.
+
+`listAdmissionOwnsExpiry` requires exactly one timeout at the list position,
+no admitted expired child, a null list and bubbling determined solely by list
+nullability. `listExpiryCutsOffQueuedDescendants` requires immediate list
+invalidation to prevent a queued descendant from acquiring a new timeout;
+`listExpiryKeepsCapturedPending` retains pending errors captured before that
+invalidation. The five admission needles skip the list guard on loadable arrays,
+attribute the timeout to an item, let item nullability control bubbling, leave
+queued descendants live and erase an already captured pending timeout.
+Existing delivery, cancellation, completed-field and source/event deadline
+properties and their isolated needles remain enabled. Runtime tests own actual
+array getters, error paths and the full nullability matrix; this model checks
+symbolic admission and ownership across those same nullable choices.
+
+Run `pnpm --filter ./verification run models DeliveryDeadline` for the twelve
+properties and fourteen isolated needles, or use the full model gate.
+
 ## Subscription overlap and unsubscribe
 
 `subscription-overlap.ts` admits at most two source events through one

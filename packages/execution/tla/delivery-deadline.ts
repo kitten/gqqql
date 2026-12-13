@@ -1,6 +1,8 @@
 /*
  * LLP 0018. One initial payload and a deferred or streamed patch, or one
  * subscription event. Expiration races with delivery and disconnect.
+ * engine.ts completeObjectArray checks the list position after retrieving each
+ * entry and before admitting its child (Spec §6.4, LLP 0019).
  */
 type Delivery = 'incremental' | 'subscription';
 type State = 'new' | 'active' | 'closed';
@@ -23,6 +25,25 @@ let firstFieldDone = false;
 let timeoutData = false;
 let keptFirstField = false;
 let timeoutPath = false;
+let listStarted = false;
+let listRequired = false;
+let itemRequired = false;
+let loadableList = false;
+let listRead = false;
+let listStopped = false;
+let admitted = 0;
+let admittedAtExpiry = 0;
+let admissionExpired = false;
+let listTimeouts = 0;
+let childTimeouts = 0;
+let listNulled = false;
+let rootNulled = false;
+let listAlive = true;
+let descendantDone = false;
+let descendantTimeouts = 0;
+let pendingStarted = false;
+let pendingAtExpiry = 0;
+let capturedPendingTimeouts = 0;
 
 export const start = (delivery: Delivery) => {
   if (state !== 'new') return;
@@ -45,6 +66,58 @@ export const beginExecution = () => {
 export const finishField = () => {
   if (state !== 'active' || !executing || firstFieldDone || ticks - startedAt >= 2) return;
   firstFieldDone = true;
+};
+
+export const beginList = (requiredList: boolean, requiredItem: boolean, loadable: boolean, pendingSibling: boolean) => {
+  if (state !== 'active' || !executing || listStarted || ticks - startedAt >= 2) return;
+  listStarted = true;
+  listRequired = requiredList;
+  itemRequired = requiredItem;
+  loadableList = loadable;
+  pendingStarted = pendingSibling;
+};
+
+export const readListEntry = (crossesDeadline: boolean) => {
+  if (state !== 'active' || !listStarted || listRead || listStopped || admitted === 2) return;
+  listRead = true;
+  const expiresAt = startedAt + 2;
+  if (admitted === 1 && crossesDeadline && expiresAt <= 3 && ticks < expiresAt) ticks = expiresAt;
+};
+
+export const admitListEntry = () => {
+  if (state !== 'active' || !listRead || listStopped) return;
+  const late = ticks - startedAt >= 2;
+  if (late) {
+    admissionExpired = true;
+    admittedAtExpiry = admitted;
+    pendingAtExpiry = pendingStarted ? 1 : 0;
+  }
+  if (late) {
+    listTimeouts += 1;
+    listNulled = true;
+    rootNulled = listRequired;
+    capturedPendingTimeouts = pendingAtExpiry;
+    listAlive = false;
+    listStopped = true;
+    return;
+  }
+  listRead = false;
+  admitted += 1;
+  if (late) {
+    childTimeouts += 1;
+    if (itemRequired) {
+      listNulled = true;
+      rootNulled = listRequired;
+    }
+    listStopped = true;
+  }
+};
+
+export const dispatchQueuedDescendant = () => {
+  if (state !== 'active' || !listStarted || admitted === 0 || descendantDone || !listAlive) return;
+  if (!listStopped && admitted < 2) return;
+  descendantDone = true;
+  if (ticks - startedAt >= 2) descendantTimeouts += 1;
 };
 
 export const firstPayload = () => {
@@ -96,3 +169,11 @@ export const closesOnce = () => state !== 'closed' || closes === 1;
 export const inputTimeoutOmitsData = () => !expired || executing || !timeoutData;
 export const executionTimeoutKeepsCompleted = () => !expired || !executing || timeoutData && keptFirstField === firstFieldDone;
 export const executionTimeoutHasUnfinishedPath = () => !expired || !executing || timeoutPath;
+
+export const listAdmissionOwnsExpiry = () => !admissionExpired ||
+  listStopped && listNulled && rootNulled === listRequired &&
+  listTimeouts === 1 && childTimeouts === 0 && admitted === admittedAtExpiry;
+
+export const listExpiryCutsOffQueuedDescendants = () => listTimeouts === 0 || descendantTimeouts === 0;
+
+export const listExpiryKeepsCapturedPending = () => listTimeouts === 0 || capturedPendingTimeouts === pendingAtExpiry;

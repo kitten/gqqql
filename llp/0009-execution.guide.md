@@ -263,6 +263,12 @@ dispatch. If preparation expires, evict fresh misses without starting a batch;
 continue observing promises from work that already started. Order this flush's
 timeouts by destination while retaining older pending timeouts first.
 
+When object-array admission crosses a deadline, record the list-position timeout
+and immediately invalidate its nullable boundary before draining queued children.
+Apply the same guard with and without objectLoaders, independent of item
+nullability. Preserve already captured pending timeouts, but do not create new
+descendant timeouts below that dead list.
+
 objectLoaders maps concrete object names to {loader,isKey}. At ordinary concrete
 completion classify a key and resume expansion after its loader finishes; use a
 private response-position marker to bypass classification of the fetched object

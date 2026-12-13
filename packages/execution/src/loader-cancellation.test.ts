@@ -331,3 +331,34 @@ it('orders detached flush timeouts by destination across interleaved loader sour
     clock.mockRestore();
   }
 });
+
+it.each(['[Node]', '[Node!]', '[Node]!', '[Node!]!'])('keeps list admission timeout ownership with unrelated object loaders for %s', listType => {
+  const local = buildTestSchema(`type Query { nodes: ${listType} } type Node { value: Int } type User { id: ID }`);
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const batch = vi.fn((_keys: readonly unknown[]) => []);
+  const loader = createLoader({ batch });
+  const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
+  const run = (configured: boolean, explicit: boolean) => {
+    now = 0;
+    const nodes = [{ value: 1 }, { value: 2 }, { value: 3 }];
+    Object.defineProperty(nodes, 1, { get: () => { now = 101; return { value: 2 }; } });
+    const request = { schema: local, document: parse('{ nodes { value } }'), root: { nodes },
+      [operationDeadline]: 100,
+      ...(explicit ? { plainResolvers: { 'Node.value': value } } : {}),
+      ...(configured ? { objectLoaders: { User: { loader, isKey: () => false } } } : {}),
+    };
+    return execute(request);
+  };
+  try {
+    for (const explicit of [false, true]) {
+      const ordinary = run(false, explicit);
+      expect(run(true, explicit)).toEqual(ordinary);
+      expect(ordinary).toMatchObject({ data: listType.endsWith('!') ? null : { nodes: null },
+        errors: [{ path: ['nodes'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
+    }
+    expect(batch).not.toHaveBeenCalled();
+    expect(value).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});

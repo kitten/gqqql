@@ -78,6 +78,11 @@ through the same package scan. Its local scenario definitions in execution's
 for the cache/fan-out/epoch gate; the full gate includes all eight scenarios and
 isolates every configured property with its mutation driver. Bounds and exclusions
 remain in the execution model guide, with the runtime contract in LLP 0019.
+The DeliveryDeadline filter also checks the array-admission expiry owner in
+[delivery-deadline.ts](../packages/execution/tla/delivery-deadline.ts), including
+separate ordinary/loadable and list/item-nullability choices, immediate descendant
+cutoff and preservation of already captured pending errors. Its generated
+artifacts and isolated mutation needles participate in the same full gate.
 
 LLP 0006 reuses graphql-tla's executable parse and coordinate vectors. The
 adapter claims `parse` in strict runs. The coordinate syntax stage reuses the
