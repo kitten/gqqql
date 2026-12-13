@@ -94,7 +94,17 @@ compatibility subpaths under LLP 0011.
 The shared `scripts/rollup.config.mjs` derives inputs from each export's
 `gqqql-source` condition and externals from `dependencies` and
 `peerDependencies`, emits ESM and CJS with sourcemaps, bundles declarations,
-and checks CJS output.
+and checks CJS output. Each package has one multi-entry runtime graph and
+one declaration graph, including root and subpath entries. Shared modules
+are emitted once per module format so their private state is shared across
+entrypoints. The shim uses one CommonJS implementation with relative ESM
+and declaration forwarding entries to preserve cross-format class identity.
+Only the runtime Node adapter may import Node builtins; the build rejects
+other runtime entrypoints that reach them. The execution projector retains
+its separate checked private chunk (LLP 0009).
+The [entrypoint tests](../verification/build-entries.test.mjs) check shared
+runtime state, nominal declaration identity, Node isolation and fatal type
+diagnostics with standalone built consumers.
 The shared `tsconfig.base.json` owns compiler defaults. Root and thin package
 projects enable `gqqql-source`; package projects omit `rootDir` so editors
 resolve live upstream source before a build. Build plugins clear that condition

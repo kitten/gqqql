@@ -1,26 +1,43 @@
 import { readFileSync } from 'node:fs';
-import { posix } from 'node:path';
+import { posix, resolve } from 'node:path';
 import typescript from '@rollup/plugin-typescript';
 import cjsCheck from 'rollup-plugin-cjs-check';
 import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const tsconfig = './tsconfig.json';
-const declarationOptions = { customConditions: [], rootDir: "./src", preserveSymlinks: false };
-const entries = [...new Map(Object.values(manifest.exports).map(conditions => [conditions['gqqql-source'], conditions])).values()].map(conditions => ({
-  input: conditions['gqqql-source'],
-  esm: conditions.import.default,
-  cjs: conditions.require.default,
-  esmTypes: conditions.import.types,
-  cjsTypes: conditions.require.types,
-}));
+const declarationOptions = { customConditions: [], rootDir: './src', preserveSymlinks: false };
+const outputPath = path => {
+  const file = posix.relative('dist', path);
+  if (!file || file.startsWith('../')) throw new Error('Export targets must be files under dist/: ' + path);
+  return file;
+};
+const byName = new Map();
+for (const conditions of Object.values(manifest.exports)) {
+  if (typeof conditions['gqqql-source'] !== 'string') continue;
+  const entry = {
+    input: conditions['gqqql-source'],
+    esm: outputPath(conditions.import.default),
+    cjs: outputPath(conditions.require.default),
+    esmTypes: outputPath(conditions.import.types),
+    cjsTypes: outputPath(conditions.require.types),
+  };
+  const name = entry.cjs.replace(/\.cjs$/, '');
+  if (byName.has(name) && JSON.stringify(byName.get(name)) !== JSON.stringify(entry)) {
+    throw new Error('Conflicting export targets: ' + name);
+  }
+  byName.set(name, entry);
+}
+const entries = [...byName.values()];
+const inputs = Object.fromEntries([...byName].map(([name, entry]) => [name, entry.input]));
 const dependencies = Object.keys({
   ...manifest.dependencies,
   ...manifest.optionalDependencies,
   ...manifest.peerDependencies,
 });
-const externalFor = input => id =>
-  (manifest.name === '@gqqql/runner' && input === './src/node.ts' && id.startsWith('node:')) ||
+const nodeAdapter = manifest.name === '@gqqql/runtime' ? resolve('src/node.ts') : undefined;
+const external = (id, importer) =>
+  (id.startsWith('node:') && nodeAdapter !== undefined && importer === nodeAdapter) ||
   dependencies.some(name => id === name || id.startsWith(name + '/'));
 const onwarn = (warning, warn) => {
   if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
@@ -29,119 +46,101 @@ const onwarn = (warning, warn) => {
   }
   warn(warning);
 };
-
-function declarations({ input, esmTypes, cjsTypes }) {
-  return {
-    input,
-    external: externalFor(input),
-    onwarn,
-    plugins: [dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true })],
-    output: [
-      { file: esmTypes, format: 'es' },
-      { file: cjsTypes, format: 'es' },
-    ],
-  };
-}
-
-const shim = manifest.name === '@gqqql/graphql-js';
+const relativeImport = (from, to) => {
+  const path = posix.relative(posix.dirname(from), to);
+  return path.startsWith('.') ? path : './' + path;
+};
+const reachable = (bundle, chunk, predicate, dynamic = false, seen = new Set()) => {
+  if (seen.has(chunk.fileName)) return false;
+  seen.add(chunk.fileName);
+  return predicate(chunk) || (dynamic ? [...chunk.imports, ...chunk.dynamicImports] : chunk.imports).some(name =>
+    bundle[name]?.type === 'chunk' && reachable(bundle, bundle[name], predicate, dynamic, seen));
+};
 const execution = manifest.name === '@gqqql/execution';
+const shim = manifest.name === '@gqqql/graphql-js';
 const projectorSources = ['/src/projector.ts', '/src/resolver-values.ts'];
 const projectorModule = id => projectorSources.some(source => id.endsWith(source));
-const checkProjectorChunk = {
-  name: 'execution-projector-chunk',
+const checkBoundaries = {
+  name: 'package-chunk-boundaries',
   generateBundle(_options, bundle) {
     const chunks = Object.values(bundle).filter(item => item.type === 'chunk');
-    const projector = chunks.find(chunk => chunk.name === 'projector');
-    const modules = Object.keys(projector?.modules ?? {});
-    if (!projector || modules.length !== projectorSources.length || !modules.every(projectorModule) ||
-      !chunks.some(chunk => chunk.isEntry && chunk.imports.includes(projector.fileName)) ||
-      projector.dynamicImports.length || projector.imports.some(file => bundle[file]?.type === 'chunk')) {
-      this.error('The execution projector and resolver value checks must share a private chunk with no local runtime imports.');
+    if (execution) {
+      const projector = chunks.find(chunk => chunk.name === 'projector');
+      const modules = Object.keys(projector?.modules ?? {});
+      if (!projector || modules.length !== projectorSources.length || !modules.every(projectorModule) ||
+        !chunks.some(chunk => chunk.isEntry && reachable(bundle, chunk, item => item === projector)) ||
+        projector.dynamicImports.length || projector.imports.some(file => bundle[file]?.type === 'chunk')) {
+        this.error('The execution projector and resolver value checks must share a private chunk with no local runtime imports.');
+      }
+    }
+    if (nodeAdapter) for (const chunk of chunks) {
+      if (chunk.isEntry && chunk.facadeModuleId !== nodeAdapter && reachable(bundle, chunk,
+        item => [...item.imports, ...item.dynamicImports].some(id => id.startsWith('node:')), true)) {
+        this.error('Only the runtime/node entrypoint may load Node builtins.');
+      }
     }
   },
 };
-
-function runtimeOutput(file, format) {
-  const output = format === 'cjs'
-    ? { format, exports: 'named', sourcemap: true, plugins: [cjsCheck()] }
-    : { format, sourcemap: true };
-  if (!execution) return { ...output, file };
+function runtimeOutput(format) {
   return {
-    ...output,
-    plugins: [...(output.plugins ?? []), checkProjectorChunk],
-    dir: posix.dirname(file),
-    entryFileNames: posix.basename(file),
+    dir: 'dist', format, sourcemap: true,
+    ...(format === 'cjs' && { exports: 'named' }),
+    entryFileNames: chunk => byName.get(chunk.name)[format === 'cjs' ? 'cjs' : 'esm'],
     chunkFileNames: format === 'cjs' ? '_chunks/[name]-[hash].cjs' : '_chunks/[name]-[hash].js',
-    onlyExplicitManualChunks: true,
-    manualChunks(id) {
-      if (projectorModule(id)) return 'projector';
-      if (id.endsWith('/src/operation-recipe.ts')) return 'operation-recipe';
-    },
+    plugins: [...(format === 'cjs' ? [cjsCheck()] : []), checkBoundaries],
+    ...(execution && {
+      onlyExplicitManualChunks: true,
+      manualChunks(id) {
+        if (projectorModule(id)) return 'projector';
+        if (id.endsWith('/src/operation-recipe.ts')) return 'operation-recipe';
+      },
+    }),
   };
 }
+const shimRuntimeIdentity = {
+  name: 'shim-module-identity',
+  generateBundle(_options, bundle) {
+    for (const chunk of Object.values(bundle)) {
+      if (chunk.type !== 'chunk' || !chunk.isEntry) continue;
+      const entry = byName.get(chunk.name);
+      this.emitFile({
+        type: 'asset', fileName: entry.esm,
+        source: 'import implementation from ' + JSON.stringify(relativeImport(entry.esm, entry.cjs)) + ';\n' +
+          chunk.exports.map(name => name === 'default' ? 'export default implementation.default;' :
+            'export const ' + name + ' = implementation.' + name + ';').join('\n') + '\n',
+      });
+    }
+  },
+};
+const shimDeclarationIdentity = {
+  name: 'shim-declaration-identity',
+  generateBundle() {
+    for (const entry of entries) this.emitFile({
+      type: 'asset', fileName: entry.esmTypes,
+      source: 'export * from ' + JSON.stringify(relativeImport(entry.esmTypes, entry.cjs)) + ';\n',
+    });
+  },
+};
 
-const shimEntries = Object.fromEntries(entries.map(entry =>
-  [entry.cjs.slice('./dist/'.length, -'.cjs'.length), entry.input]));
-const builds = shim ? [{
-  input: shimEntries,
-  external: externalFor(),
-  onwarn,
-  plugins: [
-    typescript({ tsconfig, customConditions: [], rootDir: "./src", noEmit: false, declaration: false, sourceMap: true }),
-    {
-      name: 'shim-module-identity',
-      generateBundle(_options, bundle) {
-        for (const chunk of Object.values(bundle)) {
-          if (chunk.type !== 'chunk' || !chunk.isEntry) continue;
-          const module = JSON.stringify('./' + posix.basename(chunk.fileName));
-          this.emitFile({
-            type: 'asset',
-            fileName: chunk.fileName.replace(/\.cjs$/, '.js'),
-            source: 'import implementation from ' + module + ';\n' +
-              chunk.exports.map(name => 'export const ' + name + ' = implementation.' + name + ';').join('\n') + '\n',
-          });
-        }
-      },
-    },
-  ],
-  output: { dir: 'dist', entryFileNames: '[name].cjs', chunkFileNames: '_chunks/[name]-[hash].cjs',
-    format: 'cjs', exports: 'named', sourcemap: true, plugins: [cjsCheck()] },
-}] : entries.map(({ input, esm, cjs }) => ({
-    input,
-    external: externalFor(input),
-    onwarn,
-    plugins: [typescript({
-      tsconfig,
-      customConditions: [],
-      rootDir: "./src",
-      noEmit: false,
-      declaration: false,
-      sourceMap: true,
-      ...(execution && { isolatedModules: false, verbatimModuleSyntax: false, preserveConstEnums: false }),
-    })],
-    output: [runtimeOutput(esm, 'es'), runtimeOutput(cjs, 'cjs')],
-}));
-
-const typeBuilds = shim ? [{
-  input: shimEntries,
-  external: externalFor(),
-  onwarn,
-  plugins: [
-    dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true }),
-    {
-      name: 'shim-declaration-identity',
-      generateBundle() {
-        for (const entry of entries) {
-          this.emitFile({
-            type: 'asset',
-            fileName: entry.esmTypes.slice('./dist/'.length),
-            source: 'export * from ' + JSON.stringify('./' + posix.basename(entry.cjs)) + ';\n',
-          });
-        }
-      },
-    },
-  ],
-  output: { dir: 'dist', entryFileNames: '[name].d.cts', chunkFileNames: '_chunks/[name]-[hash].d.cts', format: 'es' },
-}] : entries.map(declarations);
-
-export default [...builds, ...typeBuilds];
+export default [{
+  input: inputs,
+  preserveEntrySignatures: 'strict',
+  external, onwarn,
+  plugins: [typescript({
+    tsconfig, customConditions: [], rootDir: './src',
+    noEmit: false, declaration: false, sourceMap: true,
+    ...(execution && { isolatedModules: false, verbatimModuleSyntax: false, preserveConstEnums: false }),
+  }), ...(shim ? [shimRuntimeIdentity] : [])],
+  output: shim ? runtimeOutput('cjs') : [runtimeOutput('es'), runtimeOutput('cjs')],
+}, {
+  input: inputs,
+  preserveEntrySignatures: 'strict',
+  external, onwarn,
+  plugins: [dts({ tsconfig, compilerOptions: declarationOptions, respectExternal: true }),
+    ...(shim ? [shimDeclarationIdentity] : [])],
+  output: (shim ? ['cjsTypes'] : ['esmTypes', 'cjsTypes']).map(types => ({
+    dir: 'dist', format: 'es',
+    entryFileNames: chunk => byName.get(chunk.name)[types],
+    chunkFileNames: types === 'cjsTypes' ? '_chunks/[name]-[hash].d.cts' : '_chunks/[name]-[hash].d.ts',
+  })),
+}];
