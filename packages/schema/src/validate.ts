@@ -419,7 +419,12 @@ export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRul
   const errors = schema.buildErrors.filter(error => selected === null || selected.has(error.code as SchemaValidationRule));
   const types = changes?.types ?? schema.types;
   const nodes = changes?.sites ?? declarations(schema);
-  const sites = !changes && definitionFacts(schema)?.groups ? nodes.concat([...extensions(schema)]) : nodes;
+  let sites = nodes;
+  if (!changes && definitionFacts(schema)?.groups) {
+    const all = nodes.slice();
+    for (const node of extensions(schema)) all.push(node);
+    sites = all;
+  }
   const implementers: Implementer[] = [];
   for (const type of types.values()) {
     if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(schema, type)) implementers.push(type);
