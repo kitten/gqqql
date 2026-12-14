@@ -26,11 +26,6 @@ export function mayMergeFields({ selections }: SelectionSet): boolean {
   return false;
 }
 
-function leafFields(selections: readonly Selection[]): selections is readonly Field[] {
-  for (const item of selections) if (item.kind !== Kind.Field || item.selectionSet) return false;
-  return true;
-}
-
 function addGroup<T extends object>(groups: ResponseGroups<T>, name: string, incoming: Group<T>): void {
   const current = groups.get(name);
   if (current === undefined) {
@@ -289,7 +284,7 @@ export function createMerging(context: RuleContext) {
         }
       }
       if (!edges && node.kind === Kind.SelectionSet && active && node.selections.length >= 4 &&
-          leafFields(node.selections) && !mayMergeFields(node)) {
+          node.selections.every((item): item is Field => item.kind === Kind.Field && !item.selectionSet) && !mayMergeFields(node)) {
         active.leaves = { start: nextId, fields: node.selections, types: [] };
         nextId += node.selections.length;
       }
