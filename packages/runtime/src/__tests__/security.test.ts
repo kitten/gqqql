@@ -133,6 +133,22 @@ test('rechecks failed admission on each use of a cached parse', async () => {
   }
 });
 
+test('rejects repeated expansion and merge overflows before publishing passes for fused visitors', async () => {
+  const rule = vi.fn(() => ({}));
+  const run = createRunner({
+    schema, validationRules: [rule], security: { limits: { maxExpandedSelections: 4, maxFieldMergeComparisons: 1 } },
+  });
+  for (const [query, name] of [
+    ['{ ...F ...F ...F } fragment F on Query { one }', 'maxExpandedSelections'],
+    ['{ one one one }', 'maxFieldMergeComparisons'],
+  ]) {
+    for (let i = 0; i < 2; i++) {
+      expect((await run.runOperation({ query }, host)).result.errors?.[0].message).toContain(name);
+    }
+  }
+  expect(rule).toHaveBeenCalledTimes(4);
+});
+
 test('the validation error cap still applies to a document proved below other budgets', async () => {
   const run = createRunner({ schema, security: { limits: { maxValidationErrors: 2 } } });
   for (const [query, count] of [['{ missing }', 1], ['{ missing absent }', 2], ['{ missing absent nope }', 2]] as const) {

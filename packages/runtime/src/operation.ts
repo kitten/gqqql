@@ -5,8 +5,7 @@ import { executeValidated } from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
 import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
-import { validateAdditional, validateAdmission } from './admission';
-import { CachedDocument, checkScalarDocument } from './document';
+import { CachedDocument, scalarValidation } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
 import type { RunnerOptions, RunnerPhase } from './runner';
 import { resolveSecurity } from './security';
@@ -48,7 +47,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const trackBounds = security.validation.admission !== undefined;
   const parseQuery = (source: string) => parseBounded(source, limits, profile?.fragmentArguments === true, trackBounds);
   const configured = http ?? options;
-  const extraRules = configured.validationRules?.length ? { rules: [...configured.validationRules] } : undefined;
+  const extraRules = configured.validationRules?.length ? configured.validationRules : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
       security.introspection.mode === 'deny');
@@ -89,19 +88,16 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
 
   const readDocument = onPhase ? (source: string) => measured('parse', () => read(source)) : read;
 
-  function validate(schema: Schema, document: Document, parameters: OperationParameters, hasScalars: boolean) {
-    const checked = hasScalars ? checkScalarDocument(schema, document, parameters.documentKey, options.scalars!, security) : undefined;
-    if (checked) parameters[preparedScalars] = checked.scalars;
-    const issues = checked?.issues ?? (extraRules ? validateAdmission(schema, document, security)
-      : CachedDocument.validateStandard(schema, document, security, allowRecipe));
-    return issues.length || !extraRules ? issues : validateAdditional(schema, document, security, extraRules);
+  function validate(schema: Schema, document: Document, parameters: OperationParameters) {
+    const literals = options.scalars?.size ? scalarValidation(schema, document, parameters.documentKey, options.scalars) : undefined;
+    const issues = CachedDocument.validateStandard(schema, document, security, allowRecipe, extraRules, literals);
+    if (literals) parameters[preparedScalars] = literals.scalars;
+    return issues;
   }
 
   function checkDocument(schema: Schema, document: Document, parameters: OperationParameters) {
     if (trusted) return;
-    const hasScalars = Boolean(options.scalars?.size);
-    return onPhase ? measured('validate', () => validate(schema, document, parameters, hasScalars))
-      : validate(schema, document, parameters, hasScalars);
+    return onPhase ? measured('validate', () => validate(schema, document, parameters)) : validate(schema, document, parameters);
   }
 
   function registeredDocument(id: string): Document {

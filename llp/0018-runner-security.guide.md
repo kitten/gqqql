@@ -38,8 +38,7 @@ Resolve the introspection mode to `bounded` for open source and `manifest`
 for trusted admission. Accept `deny` for either. Reject `manifest` on an
 open runner and `bounded` on a trusted-only runner at construction.
 Keep standalone native parsing and validation unlimited by default. Use
-rule factories for host-specific additions and preserve `validationRules`
-ordering, context and hit behavior. This policy is shared internally across
+rule factories for static host additions under LLP 0016. This policy is shared internally across
 entry points in [the runner](../packages/runtime/src/runner.ts) and
 [WebSocket adapter](../packages/runtime/src/websocket.ts).
 
@@ -207,11 +206,10 @@ Charge each actual field-merge comparison before it runs, including
 comparisons skipped later by type overlap or cache checks in the comparison
 path. Share the comparison budget across the entire validation of
 a client document. Keep one error budget across native policy, standard
-and configured validation passes. Stop at the cap. Return the limit
-diagnostic for a work-limit rejection, within the same cap. Configure
-callbacks to run after native policy and standard validation succeed and
-on every otherwise eligible ordinary request. Preserve their standalone
-and trusted-admission semantics. See Spec §5.3.2 and LLP 0008.
+and configured checks. Stop at the cap. Return the limit diagnostic
+for a work-limit rejection, within the same cap. Run missing callbacks
+alongside the standard checks, even on invalid documents. Keep their
+control flow independent of admission and preserve trusted registration. See Spec §5.3.2 and LLP 0008.
 
 ### Before execution
 
@@ -331,11 +329,12 @@ recovered from a host-provided AST.
 Attach a positive static validation stamp only after successful standard
 validation and all static policy checks. Bind it to the parser proof and
 the exact schema identity, held weakly. Treat a different policy identity,
-source, profile or schema as a miss for the corresponding proof. Keep
-configured callbacks and custom-scalar hooks on their existing per-request
-path for client-authored source, with no validation stamp. Keep
-registration's existing treatment of those hooks. Do not stamp failed or
-partial validation. Store no request values, mutable counters, deadline,
+source, profile or schema as a miss for the corresponding proof. Record
+completed static callbacks independently by function identity. Require
+all requested checks to pass before execution. Run request-specific
+coercions and mutable literal hooks separately from reusable evidence.
+Preserve registration's treatment of those hooks. Do not stamp failed
+or partial checks. Store no request values, mutable counters, deadline,
 input-policy outcome or masking outcome in either proof.
 
 Enter shared planning from HTTP only through the existing
@@ -543,7 +542,8 @@ native AST provenance.
   ownership and the exact-source, profile, policy, schema and selected
   operation requirements. It checks that a skipped counter has an owned,
   conservative bound within the ceiling, without fragment expansion.
-  Configured rules prevent a stamp hit.
+  Check that each required identity has completed in this environment,
+  missing rules run once and failures cannot revoke independent passes.
   [Registration](../packages/runtime/tla/registration.ts) still requires a
   matching digest, a planned operation and the current schema.
 - [Budget cutoff](../packages/validation/tla/budget-cutoff.ts) checks shared

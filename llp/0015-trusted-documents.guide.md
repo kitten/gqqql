@@ -22,9 +22,10 @@ The registry admits schema introspection under `manifest` mode. Use
 
 The runner snapshots registrations at construction. Register
 nonempty string IDs mapped to documents with at least one operation. It
-validates each document against the profiles and policy its operations
-require, including configured constant scalar coercion, and checks that each
-operation can be planned before admitting its source text. Registered ASTs,
+runs standard checks, configured visitors and constant scalar checks together
+once for each schema profile its operations require. Check plannability for
+every operation before admitting its source. Never replay registration
+callbacks when serving an ID, including after a FIFO eviction. Registered ASTs,
 plans and literal coercions are released after admission. The
 runner can parse admitted source through its own bounded FIFO. A caller
 parse cache cannot supply the AST for an admitted source. Create a fresh

@@ -31,9 +31,12 @@ consumer boundary (LLP 0003, LLP 0011).
 
 Keep request values, executable state and dynamic schedules local to one
 request or delivery. Retained state is limited to schema-owned facts, the
-runner's bounded parse FIFO or host cache and successful validation stamp
-(LLP 0016), the bounded document-keyed structural plan (LLP 0009), and the shim’s weak
-schema/document-owned authored-coordinate inventory (LLP 0011).
+runner's bounded parse FIFO or host cache (LLP 0016), successful checks on
+admitted documents, the bounded document-keyed structural plan (LLP 0009)
+and the shim’s schema/document-owned authored-coordinate inventory (LLP 0011).
+Keep rule completion on the existing parser root or shim parse view. Hold
+schemas and rule functions weakly. Never retain a rule array, input values
+or validation context as proof.
 Schema ownership is weak where the plan requires it; document-keyed plans
 expire with their keys. Shared bindings/defaults remain within that budget.
 
@@ -71,7 +74,7 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
   for the concrete type, constructing them on first use unless a recipe
   supplies them (LLP 0009).
 - Cache default schema validation by identity (LLP 0007). Owned ASTs may retain
-  successful standard validation; eligible repeated documents share fixed
+  completed static checks; eligible repeated documents share fixed
   plans/bindings. Request values and dynamic planning remain local
   (LLP 0008, LLP 0009, LLP 0016).
 - Shim views are lazy; full conversion is opt-in. Omit deprecated positional

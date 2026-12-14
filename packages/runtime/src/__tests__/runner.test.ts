@@ -59,7 +59,7 @@ test('labels decoded outcomes and passes the original resolver error to formatti
   expect(format).toHaveBeenCalledTimes(8);
 });
 
-test('snapshots validation rules and runs them after standard checks on each request', async () => {
+test('runs additional checks on invalid documents and retries rejections', async () => {
   const policy = vi.fn<ValidationRule>(context => {
     context.report('Request rejected by this policy.');
     return {};
@@ -69,10 +69,9 @@ test('snapshots validation rules and runs them after standard checks on each req
   const resolvers = { 'Query.echo': () => 'ok' };
   const { runOperation: restricted } = createRunner({ schema, resolvers, validationRules: rules });
   const { runOperation: ordinary } = createRunner({ schema, resolvers });
-  rules.length = 0;
   const query = { query: '{ echo(text: "x") }' };
   expect(await restricted({ query: '{ absent }' }, { context })).toMatchObject({ phase: 'validation' });
-  expect(policy).not.toHaveBeenCalled();
+  expect(policy).toHaveBeenCalledOnce();
   for (let i = 0; i < 2; i++) {
     expect(await restricted(query, { context })).toMatchObject({
       phase: 'validation', result: { errors: [{ message: 'Request rejected by this policy.' }] },
@@ -81,7 +80,34 @@ test('snapshots validation rules and runs them after standard checks on each req
       phase: 'execution', result: { data: { echo: 'ok' } },
     });
   }
-  expect(policy).toHaveBeenCalledTimes(2);
+  expect(policy).toHaveBeenCalledTimes(3);
+});
+
+test('visits invalid fields with their paths and owners and keeps successful checks across selection changes', async () => {
+  const visits: unknown[] = [];
+  const inspect = vi.fn<ValidationRule>(context => ({
+    enter(node, info) {
+      if ('name' in node && (node.name === 'failure' || node.name === 'absent')) {
+        visits.push([context.frame.owner, ...info.path]);
+      }
+      return 0;
+    },
+  }));
+  const { runOperation } = createRunner({ schema, validationRules: [inspect] });
+  const host = { context: undefined };
+  for (let n = 0; n < 2; n++) {
+    expect((await runOperation({ query: '{ absent }' }, host)).phase).toBe('validation');
+  }
+  const query = 'query A { failure } query B { failure }';
+  for (const operationName of ['A', 'B', 'A']) {
+    expect((await runOperation({ query, operationName }, host)).phase).toBe('execution');
+  }
+  expect(inspect).toHaveBeenCalledTimes(2);
+  expect(visits).toEqual([
+    [undefined, 'definitions', 0, 'selectionSet', 'selections', 0],
+    ['Query.failure', 'definitions', 0, 'selectionSet', 'selections', 0],
+    ['Query.failure', 'definitions', 1, 'selectionSet', 'selections', 0],
+  ]);
 });
 
 test('reuses the first parse of exact source in the shared FIFO without refreshing its insertion position', async () => {
@@ -98,7 +124,7 @@ test('reuses the first parse of exact source in the shared FIFO without refreshi
   }
   expect((await run.runOperation({ query: '{' }, host)).phase).toBe('parse');
   expect((await run(request())).status).toBe(200);
-  expect(rule.mock.lastCall?.[0].document).toBe(firstDocument);
+  expect(rule).toHaveBeenCalledTimes(256);
   expect(Object.isFrozen(firstDocument.definitions[0])).toBe(process.env.NODE_ENV === 'development');
 
   const differentText = { query: '  { failure }' };
@@ -206,7 +232,7 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
       expect(await remote.json()).toEqual(expected);
       expect(expected.errors[0].message).toBe('masked');
     }
-    expect(rule).toHaveBeenCalledTimes(9);
+    expect(rule).toHaveBeenCalledTimes(6);
     expect(createContext).toHaveBeenCalledTimes(14);
     expect(formatResult).toHaveBeenCalledTimes(21);
   } finally {

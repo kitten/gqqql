@@ -33,7 +33,7 @@ const cases = [
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/document.ts',
-    allowed: 'class CachedDocument { #validatedSchema?: WeakRef<Schema>; #source: string; #policy: object; #bytes: number;\n'
+    allowed: 'class CachedDocument { #validatedSchema?: WeakMap<Schema, true | Completion>; #source: string; #policy: object; #bytes: number;\n'
       + 'static createParseFIFO() { const documents = new Map<string, CachedDocument>(); return () => documents.size; } }',
     forbidden: 'class CachedDocument { #plan?: object; static createOther() { const documents = new Map(); return () => documents.size; } }',
     count: 2,

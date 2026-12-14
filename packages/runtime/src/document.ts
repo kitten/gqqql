@@ -5,22 +5,25 @@ import { literalLocations } from '@gqqql/query-parser/internal';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { prepareLiteralCoercion } from '@gqqql/values/internal';
-import { validateAdmission } from './admission';
+import { specifiedRules, validate, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
+import { ruleCompletion } from '@gqqql/validation/internal';
 import type { ResolvedSecurity } from './security';
 
-export function checkScalarDocument(
-  schema: Schema, document: Document, source: string, hooks: ReadonlyMap<string, ScalarHooks>, policy: ResolvedSecurity,
+const scalarRules = [specifiedRules.valuesOfCorrectType];
+
+export function scalarValidation(
+  schema: Schema, document: Document, source: string, hooks: ReadonlyMap<string, ScalarHooks>,
 ) {
   const literals = prepareLiteralCoercion(hooks);
   const locationOf = literalLocations(source, document, schemaProfile(schema)?.fragmentArguments);
-  const issues = validateAdmission(schema, document, policy, {
+  return {
+    get scalars() { return literals.scalars; },
     literalCoercion: literals.check,
     literalError(issue, literal) {
       const location = locationOf(literal);
       return location ? { ...issue, locations: [location] } : issue;
     },
-  });
-  return { issues, scalars: literals.scalars };
+  } satisfies ValidationOptions;
 }
 
 const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
@@ -58,7 +61,7 @@ class Parsed implements Document {
 }
 
 export class CachedDocument extends Parsed {
-  #validatedSchema?: WeakRef<Schema>;
+  #validatedSchema?: WeakMap<Schema, true | NonNullable<ValidationOptions[typeof ruleCompletion]>>;
   #source: string;
   #policy: ResolvedSecurity;
   #bytes: number;
@@ -98,11 +101,27 @@ export class CachedDocument extends Parsed {
       #policy in document && document.#policy === policy && document.#source === source;
   }
 
-  static validateStandard(schema: Schema, document: Document, policy: ResolvedSecurity, recipes = false): readonly ErrorRecord[] {
-    if (!(#policy in document) || document.#policy !== policy) return validateAdmission(schema, document, policy);
-    if (document.#validatedSchema?.deref() === schema) return recipes ? standardValidationHit : EMPTY;
-    const issues = validateAdmission(schema, document, policy);
-    if (!issues.length) document.#validatedSchema = new WeakRef(schema);
+  static validateStandard(
+    schema: Schema, document: Document, policy: ResolvedSecurity, recipes = false,
+    additionalRules?: readonly ValidationRule[], literals?: ValidationOptions,
+  ): readonly ErrorRecord[] {
+    const owned = #policy in document && document.#policy === policy ? document : undefined;
+    const prior = owned && owned.#validatedSchema?.get(schema);
+    const standard = prior === true || prior?.standard === true;
+    if (standard && !literals && (!additionalRules || prior !== true && additionalRules.every(rule => prior.rules.has(rule)))) {
+      return recipes ? standardValidationHit : EMPTY;
+    }
+    if (!additionalRules && !literals) {
+      const issues = validate(schema, document, policy.validation);
+      if (owned && !issues.length && policy.validation.maxErrors !== 0) (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
+      return issues;
+    }
+    const completion = owned && (prior && prior !== true ? prior : { standard, rules: new WeakSet<ValidationRule>() });
+    const issues = validate(schema, document, {
+      ...policy.validation, ...literals, additionalRules, [ruleCompletion]: completion,
+      rules: standard && literals ? scalarRules : undefined,
+    });
+    if (owned && completion) (owned.#validatedSchema ??= new WeakMap()).set(schema, completion);
     return issues;
   }
 }

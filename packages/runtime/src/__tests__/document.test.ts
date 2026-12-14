@@ -7,7 +7,7 @@ import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
 import { CachedDocument } from '../document';
 import { prepareRunner } from '../operation';
 import { resolveSecurity } from '../security';
-import { validate } from '@gqqql/validation';
+import { validate, type ValidationRule } from '@gqqql/validation';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 
@@ -55,7 +55,7 @@ test('the default FIFO stamps the first AST', async () => {
   expect(validate).toHaveBeenCalledTimes(1);
 });
 
-test('a stamp cannot satisfy different or stateful validation rules', async () => {
+test('a completed stateful rule persists only on its admitted parent', async () => {
   const parseCache = new Map<string, Document>();
   await createRunner({ schema, parseCache }).runOperation(input, host);
   let deny = false;
@@ -68,8 +68,9 @@ test('a stamp cannot satisfy different or stateful validation rules', async () =
   });
   expect((await configured.runOperation(input, host)).phase).toBe('execution');
   deny = true;
-  expect((await configured.runOperation(input, host)).result).toEqual({ errors: [{ message: 'Denied' }] });
-  expect(validate).toHaveBeenCalledTimes(5);
+  expect((await configured.runOperation(input, host)).phase).toBe('execution');
+  expect(validate).toHaveBeenCalledTimes(2);
+  expect((await configured.runOperation({ query: query + ' ' }, host)).result).toEqual({ errors: [{ message: 'Denied' }] });
 });
 
 test('an unproved host AST is replaced by a bounded parse of the supplied source', async () => {
@@ -107,6 +108,47 @@ test('stamps the parser root in place, preserving bounds and rejecting borrowed 
   expect(CachedDocument.provenDocument(Object.create(document), query, policy)).toBe(false);
   expect(CachedDocument.provenDocument(document, query + ' ', policy)).toBe(false);
   expect(CachedDocument.provenDocument(document, query, resolveSecurity(schema, undefined, false))).toBe(false);
+});
+
+test('remembers individual passes by function across subsets, schema changes and failures', () => {
+  const document = CachedDocument.createParseFIFO(parse, policy)(query);
+  const a = vi.fn(() => ({}));
+  const b = vi.fn(() => ({}));
+  const reject = vi.fn<ValidationRule>(context => { context.report('no'); return {}; });
+  const check = (...rules: ValidationRule[]) => CachedDocument.validateStandard(schema, document, policy, false, rules);
+  expect(check(a)).toEqual([]);
+  expect(check(a, b, reject)).toEqual([{ message: 'no' }]);
+  expect(check(b, a)).toEqual([]);
+  expect(check(b, reject)).toEqual([{ message: 'no' }]);
+  expect(check(b)).toEqual([]);
+  const other = buildTestSchema('type Query { hello: Int }');
+  expect(CachedDocument.validateStandard(other, document, policy, false, [a])).toEqual([]);
+  expect(check(a)).toEqual([]);
+  expect(a).toHaveBeenCalledTimes(2);
+  expect(b).toHaveBeenCalledOnce();
+  expect(reject).toHaveBeenCalledTimes(2);
+  const fresh = vi.fn(() => ({}));
+  expect(check(fresh)).toEqual([]);
+  expect(fresh).toHaveBeenCalledOnce();
+  for (let i = 0; i < 2; i++) {
+    CachedDocument.validateStandard(schema, { ...document }, policy, false, [a]);
+    CachedDocument.validateStandard(schema, document, resolveSecurity(schema, undefined, false), false, [a]);
+  }
+  expect(a).toHaveBeenCalledTimes(6);
+});
+
+test('never stamps partial traversal, a thrown rule or a cutoff', () => {
+  const bounded = resolveSecurity(schema, { limits: { maxValidationErrors: 1 } }, false);
+  const document = CachedDocument.createParseFIFO(parse, bounded)(query);
+  const check = (...rules: ValidationRule[]) => CachedDocument.validateStandard(schema, document, bounded, false, rules);
+  const a = vi.fn(() => ({}));
+  const stop = vi.fn<ValidationRule>(() => ({ enter: () => 2 }));
+  expect(() => check(a, () => { throw new Error('failed'); })).toThrow('failed');
+  expect(check(a, context => { context.report('limit'); return {}; })).toHaveLength(1);
+  expect(check(a, stop)).toEqual([]);
+  expect(check(a, stop)).toEqual([]);
+  expect(a).toHaveBeenCalledTimes(3);
+  expect(stop).toHaveBeenCalledTimes(2);
 });
 
 test('accepts exactly 8 MiB, bypasses larger parses and releases the full charge on eviction', () => {

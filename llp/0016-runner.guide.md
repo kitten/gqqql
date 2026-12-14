@@ -97,11 +97,12 @@ incremental operation completes inline. A subscription returns an
 operation-phase error. A trusted runner requires `documentId` in both
 the decoded and HTTP entries (LLP 0015).
 
-Set `validationRules` at construction. The runner snapshots the list and
-applies it after standard validation succeeds. Decoded, Fetch and Node calls
-use the same policy. The runner evaluates policy on every query-text request,
-and validates using the standard and configured rules on those requests.
-Trusted registration applies policy before the runner serves requests.
+Supply a readonly `validationRules` list at construction. Rules share the
+standard walk and may see invalid documents or unresolved fields. Treat
+each rule as a static document check. A successful pass is permanent for
+that admitted input, even if the function carries state. Put authorization
+and other request-specific checks in request handling. Decoded, Fetch and
+Node calls share this policy. Trusted registration runs checks before serving.
 
 Read `OperationResult.phase` as `request`, `parse`, `operation`,
 `validation`, `input`, or `execution`. An execute result without data is
@@ -174,18 +175,19 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   delivery. Require an exact source and runner-policy parser proof before
   accepting a result from the host cache. Reparse when the proof is absent
   or mismatched (LLP 0018).
-- A runner-owned cached AST is immutable and can hold one successful
-  standard-validation stamp with a weak reference to the exact schema.
-  Check the private parser proof and policy identity before reading the stamp.
-  Validate documents without a matching stamp. Run the standard and configured rule passes
-  without a stamp when extra rules are configured.
+- Check the private parser proof and policy identity before reusing validation.
+  On the retained root, track standard admission per exact schema and completed
+  additional rules by function identity. Hold both kinds of keys weakly.
+  Run only missing checks. Preserve independent successes across failures,
+  subsets and alternating schema profiles. Never publish incomplete work on
+  error cutoff, budget rejection or exception.
   Enter the executor's shared structural plan route only on matching
   standard-validation stamp hits in the default HTTP FIFO. The first hit
   can occur on the second request after a successful first validation. Admit the plan
-  on the third eligible hit (LLP 0009). Keep host-cache, scalar-hook, WebSocket,
+  on the third eligible hit (LLP 0009). Keep configured-rule, host-cache, scalar-hook, WebSocket,
   incremental, and trusted-ID execution on ordinary planning.
   For ordinary operations with scalar hooks, validate constant literals per
-  request without a stamp. Carry successful coercions into execution and
+  request independently of static passes. Carry successful coercions into execution and
   recover source locations for rejecting literals. WebSocket uses the same
   policy on its bounded parse FIFO. Trusted sources check scalar hooks at
   admission. See LLP 0008 and the retention boundary in LLP 0005.

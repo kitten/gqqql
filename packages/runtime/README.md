@@ -453,7 +453,9 @@ Inherits `ExecutionRequest` schema, roots, resolver maps, scalar hooks and other
 - `trustedDocuments`: construction-time ID-to-source registry. Registered documents are admitted before serving; requests use `documentId` instead of query text. `sha256:` IDs verify exact UTF-8 source digests.
 - `parseCache`: use the default FIFO, supply a map to control eviction, or set `false` to disable. The default FIFO bypasses individual sources larger than 8 MiB without evicting other entries. Parser limits still apply. Supplied-map keys include the effective feature profile and exact source. The runner checks source and policy proof before reuse.
 - `onPhase`: phase name and elapsed milliseconds.
-- `validationRules`: additional rules after standard validation; the configured list is snapshotted.
+- `validationRules`: readonly static checks that share the standard walk and may see invalid fields.
+  Successful checks are reused by function identity on admitted documents.
+  Keep request-dependent authorization outside these rules.
 - `formatResult`: synchronous result replacement using operation phase/result and host context/signal. Formatting applies to decoded, Fetch and Node results, including applicable stream results, before default masking.
 - `security`: optional construction-time policy.
 
@@ -564,7 +566,7 @@ Inherits the same non-request-specific execution bindings as `RunnerOptions`.
 - `connectionInitWaitTimeout`: milliseconds to wait for `connection_init`, default 3,000. Zero disables the timer; finite values from 0 to 2,147,483,647 are accepted.
 - `security`: shared operation policy; HTTP-only body/header checks do not apply to WebSocket frames.
 - `trustedDocuments`: optional construction-time ID registry, used by subscribe envelopes instead of query text.
-- `validationRules`: additional configured rules, copied at construction.
+- `validationRules`: readonly static checks with the same completion rules as the HTTP runner.
 
 Connection context is supplied to the returned attach function. The host owns
 WebSocket frame/connection quotas; this options type has no HTTP context factory

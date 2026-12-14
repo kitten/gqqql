@@ -69,8 +69,9 @@ Direct execution can admit a standard parser-owned document. Treat the
 parser's AST as immutable (LLP 0003). Keep caller-created editable ASTs
 and shim execution on their existing request-local route. Check standard
 validation before admitting a direct plan. When the request already ran the
-same standard validation, use that result. Never suppress per-request rules
-or literal hooks. The HTTP runner uses the
+same standard validation, use that result. Treat completed static checks
+separately from plan eligibility. Keep request-dependent input checks,
+literal coercion and operation selection live. The HTTP runner uses the
 same WeakMap after matching standard-validation stamp hits on its readonly
 default FIFO documents (LLP 0016 and LLP 0018).
 

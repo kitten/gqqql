@@ -114,6 +114,24 @@ test('trusted requests retain method, coercion and incremental execution behavio
   expect(await result(run, { documentId: 'defer' })).toEqual([200, { data: { greeting: 'Hello' } }]);
 });
 
+test('registers additional rules once per required profile and never replays a trusted pass', async () => {
+  const rule = vi.fn(() => ({}));
+  const active = withIncrementalDirectives(schema);
+  const source = 'query A { greeting } subscription S { greeting } query B { greeting }';
+  const run = createRunner({
+    schema: active, validationRules: [rule], trustedDocuments: new Map([['both', source]]),
+  });
+  expect(rule).toHaveBeenCalledTimes(2);
+  for (const operationName of ['A', 'B']) {
+    expect((await result(run, { documentId: 'both', operationName }))[0]).toBe(200);
+  }
+  expect(rule).toHaveBeenCalledTimes(2);
+  expect(() => createRunner({
+    schema, validationRules: [rule], trustedDocuments: new Map([['bad', '{ missing }']]),
+  })).toThrow(/Invalid trusted document/);
+  expect(rule).toHaveBeenCalledTimes(3);
+});
+
 test('trusted subscriptions are registered under the ordinary profile and stream normally', async () => {
   const run = createRunner({
     schema: withIncrementalDirectives(schema), trustedDocuments: new Map([['sub', 'subscription { greeting }']]),
