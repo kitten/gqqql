@@ -43,7 +43,7 @@ export interface RunnerSecurityPolicy {
 export interface ResolvedSecurity {
   readonly identity: symbol;
   readonly limits: Readonly<Omit<Limits, 'coordinateOverrides'>>;
-  readonly introspection: Readonly<Pick<IntrospectionPolicy, 'mode'>>;
+  readonly denyIntrospection: boolean;
   readonly deadlines: Deadlines;
   readonly http: HTTPPolicy;
   readonly maskErrors: boolean;
@@ -117,13 +117,13 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
   if (introspection) {
     const type = schema.types.get('__Type');
     const field = isOutputType(type) && getField(schema, type, 'ofType');
-    if (type && isOutputType(type) && field) overrides(type).set(field, { ...defaults, maxSelfReferences: 9 });
+    if (field) overrides(type).set(field, { ...defaults, maxSelfReferences: 9 });
   }
   for (const [coordinate, config] of Object.entries(input ?? {})) {
     const [typeName, fieldName, extra] = coordinate.split('.');
     const type = schema.types.get(typeName);
     const field = extra === undefined && fieldName && isOutputType(type) && getField(schema, type, fieldName);
-    if (!type || !isOutputType(type) || !field) throw new TypeError('Unknown security coordinate: ' + coordinate + '.');
+    if (!field) throw new TypeError('Unknown security coordinate: ' + coordinate + '.');
     group(config, defaultDepth);
     const entries = overrides(type);
     const mapped = { ...(entries.get(field) ?? defaults) };
@@ -251,10 +251,11 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
 
   const limitPolicy = numbers(defaults, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
-  const introspectionDepth = depthLimits(numbers(defaultIntrospection, introspection));
+  const introspectionDepth = numbers(defaultIntrospection, introspection);
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
   const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides, true);
-  const inspectAdmission = mode === 'deny' || ordinary.bounded || inspection.bounded ||
+  const denyIntrospection = mode === 'deny';
+  const inspectAdmission = denyIntrospection || ordinary.bounded || inspection.bounded ||
     limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||
     limitPolicy.maxDirectivesPerLocation !== Infinity || limitPolicy.maxQueryRootKeys !== Infinity ||
     limitPolicy.maxMutationRootKeys !== Infinity || limitPolicy.maxExpandedSelections !== Infinity ||
@@ -262,7 +263,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
   return {
     identity: Symbol(),
     limits: limitPolicy,
-    introspection: { mode },
+    denyIntrospection,
     deadlines: numbers(defaultDeadlines, deadlines),
     http: { ...numbers(defaultHTTP, http), preflightHeader },
     maskErrors,
@@ -271,7 +272,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
       documentLimits: trusted ? undefined : limitPolicy,
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
-        denyIntrospection: mode === 'deny',
+        denyIntrospection,
         ...compileFieldAdmission(schema, ordinaryDepth, introspectionDepth, ordinary.overrideFor, inspection.overrideFor),
         safeTokens: Math.min(limitPolicy.maxExpandedSelections, 3 * limitPolicy.maxAliasesPerOperation + 2,
           2 * limitPolicy.maxDirectivesPerDocument + 1),

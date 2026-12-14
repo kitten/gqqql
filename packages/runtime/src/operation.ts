@@ -50,7 +50,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const extraRules = configured.validationRules?.length ? configured.validationRules : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
-      security.introspection.mode === 'deny');
+      security.denyIntrospection);
   const configuredParseCache = http ? options.parseCache : undefined;
   const allowRecipe = http !== undefined && configuredParseCache === undefined && !incremental &&
     !trusted && !extraRules && !options.scalars;
