@@ -2,7 +2,7 @@ import { observeDocument } from '@gqqql/ast/internal';
 import { operationCost, preparedVariables, subscriptionEventDeadline, defaultMethod, type ExecutionIntegrationOptions } from './integration';
 import { Kind, type Field, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import { schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
+import { schemaForUse, schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 import { EMPTY_VALUES, compileArgumentCoercion, compileLeafResultCoercion, type ArgumentCoercionPlan, type LeafResultCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import { builtinPropertyResultCoercers, coerceVariables, prepareLiteralCoercion } from '@gqqql/values/internal';
@@ -307,7 +307,13 @@ function executeShared<Context>(
   }
 }
 
+function withGraph<Context>(request: ExecutionRequest<Context>): ExecutionRequest<Context> {
+  const schema = schemaForUse(request.schema);
+  return schema === request.schema ? request : { ...request, schema };
+}
+
 export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
+  request = withGraph(request);
   return !(request as ExecutionIntegrationOptions<Context>)[defaultMethod] && observeDocument(request.document)
     ? executeShared(request) : executeOperation(request);
 }
@@ -331,6 +337,7 @@ export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
   options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
+  request = withGraph(request);
   const validation = typeof request.validate === 'object' ? request.validate : undefined;
   try {
     const profile = schemaProfile(request.schema);
@@ -411,6 +418,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
 }
 
 export function subscribe<Context>(request: ExecutionRequest<Context>): PromiseOrValue<SubscriptionResult> {
+  request = withGraph(request);
   return subscribeWithEventSchema(request, request.schema);
 }
 

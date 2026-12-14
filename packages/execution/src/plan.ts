@@ -4,7 +4,7 @@ import {
   type Operation, type SelectionSet, type Value,
 } from '@gqqql/ast';
 import {
-  getField, rootType, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
+  getField, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import type { ErrorRecord } from '@gqqql/errors';
@@ -111,7 +111,7 @@ function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionSc
 }
 
 export function plan(schema: Schema, document: ValidationDocument, operationName?: string | null): OperationPlan {
-  return planOperation(schema, document, getOperation(document, operationName));
+  return planOperation(schemaForUse(schema), document, getOperation(document, operationName));
 }
 
 export function planOperation(

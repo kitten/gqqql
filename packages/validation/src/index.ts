@@ -3,7 +3,7 @@ import { standardGrammar } from './integration';
 import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type SelectionSet, type StringValue, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { print } from '@gqqql/printer';
-import { schemaProfile, type Schema } from '@gqqql/schema/internal';
+import { schemaForUse, schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { prepareLiteralCoercion } from '@gqqql/values/internal';
 import { compose, visit, visitAll } from '@gqqql/visitor';
@@ -145,6 +145,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const customRules = options?.rules;
   if (!maxErrors || customRules?.length === 0) return EMPTY;
 
+  schema = schemaForUse(schema);
   const profile = schemaProfile(schema);
   const fragmentArguments = profile !== undefined && !options?.[standardGrammar] && requiresFragmentArguments(document);
   if (fragmentArguments && !profile.fragmentArguments) {

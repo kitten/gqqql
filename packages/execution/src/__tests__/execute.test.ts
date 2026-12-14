@@ -1649,3 +1649,16 @@ it('settles implicit and hooked abstract names independently and validates possi
     expect(subscribe).toHaveBeenCalledTimes(1);
   }
 });
+
+it('uses one reindexed graph for a foreign plan, validation and execution', () => {
+  const base = buildTestSchema('type Query { old: Int }');
+  const query = base.types.get('Query');
+  if (query?.kind !== Kind.ObjectType) throw new Error('Expected Query');
+  const field = { ...query.fields[0], name: 'current' };
+  const schema = { ...base, types: new Map(base.types).set('Query', { ...query, fields: [field] }) };
+  const document = parse('{ current }');
+  const graph = plan(schema, document).schema;
+  expect(graph).not.toBe(schema);
+  expect(plan(schema, document).schema).toBe(graph);
+  expect(execute({ schema, document, root: { current: 42 }, validate: true })).toEqual({ data: { current: 42 } });
+});
