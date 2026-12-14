@@ -19,14 +19,13 @@ export function maskResult<Result extends GraphQLResult>(
     const hasCause = hasResponseErrorCause(error);
     const cause = hasCause ? responseErrorCause(error) : undefined;
     const safe = isSafeError(error) ? error : isSafeError(cause) ? cause : undefined;
-    const newError = original && prior !== errors && prior?.[index] !== error &&
-      !(prior && (prior.length < 16 ? prior.includes(error) : (identities ??= new Set(prior)).has(error)));
     if (safe) {
       (replaced ??= errors.slice())[index] = formatError({
         message: safe.message, path: error.path, locations: error.locations, extensions: safe.extensions,
         ...(hasCause && { cause }),
       });
-    } else if (newError || hasCause) {
+    } else if (hasCause || (original && prior !== errors && prior?.[index] !== error &&
+      !(prior && (prior.length < 16 ? prior.includes(error) : (identities ??= new Set(prior)).has(error))))) {
       (replaced ??= errors.slice())[index] = formatError({
         message: phase === 'validation' || phase === 'input' ? 'Invalid GraphQL input.' : 'Internal server error.',
         path: error.path,
