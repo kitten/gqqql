@@ -503,6 +503,30 @@ it('releases active input ancestors after cycles and throwing getters', () => {
   expect(plan.coerceInput(input)).toMatchObject({ ok: true, value: { next: null } });
 });
 
+it('tracks cycles through list wrappers without rejecting shared siblings', () => {
+  const nested = schemaFromSDL(parseSchema('input Node { children: [[Node!]!] } type Query { f: Int }'));
+  const plan = compileInputCoercion(nested, parseType('Node'));
+  const parent: { children: object[][] } = { children: [[]] };
+  parent.children[0].push(parent);
+  expect(plan.coerceInput(parent)).toMatchObject({
+    ok: false, error: { message: 'Input values form a cycle.', extensions: { inputPath: ['children', 0, 0] } },
+  });
+  const child = {};
+  expect(value(plan.coerceInput({ children: [[child, child]] }))).toEqual({ children: [[{}, {}]] });
+});
+
+it('wraps singleton values and reports each list index across suspended coercion', () => {
+  const depth = 64;
+  const plan = compileInputCoercion(schema, parseType('['.repeat(depth) + 'Int' + ']'.repeat(depth)));
+  let item = value(plan.coerceInput(7));
+  for (let i = 0; i < depth; i++) {
+    if (!Array.isArray(item) || item.length !== 1) throw new Error('Missing list at depth ' + i);
+    item = item[0];
+  }
+  expect(item).toBe(7);
+  expect(plan.coerceInput('bad')).toMatchObject({ error: { extensions: { inputPath: Array(depth).fill(0) } } });
+});
+
 it('resumes deep lists and objects in order without replaying earlier fields', () => {
   const nested = schemaFromSDL(parseSchema('input Node { id: Int children: [Node!] tail: Int = 7 } type Query { f: Int }'));
   const plan = compileInputCoercion(nested, parseType('Node'));

@@ -28,8 +28,13 @@ export const mutants = [
   {
     id: 'coerce-singleton-list',
     file: 'packages/values/src/input.ts',
-    find: '        if (index >= (items ? items.length : 1)) return values;',
-    replace: '        if (!items && index) return value; if (items && index >= items.length) return values;',
+    find: '    const values = new Array<unknown>(items ? items.length : 1);',
+    replace: `    if (!items) {
+      const unwrap = (value: unknown) => value === Fail ? state.fail(atInput(state.error!, 0)) : value;
+      return depth >= maxDepth ? state.defer(coerce, raw, variables, slot, unwrap)
+        : unwrap(coerce(state, depth + 1, raw, variables, slot));
+    }
+    const values = new Array<unknown>(items.length);`,
   },
   {
     id: 'coerce-default',

@@ -169,6 +169,23 @@ function record(raw: unknown): raw is ValueMap {
   return prototype === null || prototype === Object.prototype;
 }
 
+function deferList(state: Coercion, coerce: Step, items: readonly unknown[] | undefined, raw: unknown,
+  variables: ValueMap | undefined, slot: InputSlot | undefined, values: unknown[]) {
+  let index = 0;
+  function visit(value?: unknown): unknown {
+    if (index) {
+      if (value === Fail) return state.fail(atInput(state.error!, index - 1));
+      values[index - 1] = value;
+    }
+    if (index === values.length) return values;
+    const entry = items ? items[index] : raw;
+    const child = items ? slot?.children?.[index] : slot;
+    index++;
+    return state.defer(coerce, entry ?? null, variables, child, visit);
+  }
+  return visit();
+}
+
 function compileList(compileItem: () => Step): Step {
   let item: Step | undefined;
   return (state, depth, raw, variables, slot) => {
@@ -177,23 +194,16 @@ function compileList(compileItem: () => Step): Step {
     const items = variables === undefined
       ? (Array.isArray(raw) ? raw : undefined)
       : (literal.kind === Kind.List ? literal.items : undefined);
-    const values: unknown[] = [];
-    let index = 0;
-    function visit(value?: unknown): unknown {
-      for (;;) {
-        if (index) {
-          if (value === Fail) return state.fail(atInput(state.error!, index - 1));
-          values.push(value);
-        }
-        if (index >= (items ? items.length : 1)) return values;
-        const entry: unknown = items ? items[index] : raw;
-        const child = items ? slot?.children?.[index] : slot;
-        index++;
-        if (depth >= maxDepth) return state.defer(coerce, entry ?? null, variables, child, visit);
-        value = coerce(state, depth + 1, entry ?? null, variables, child);
-      }
+    const values = new Array<unknown>(items ? items.length : 1);
+    if (depth >= maxDepth) return deferList(state, coerce, items, raw, variables, slot, values);
+    for (let index = 0; index < values.length; index++) {
+      const entry: unknown = items ? items[index] : raw;
+      const child = items ? slot?.children?.[index] : slot;
+      const value = coerce(state, depth + 1, entry ?? null, variables, child);
+      if (value === Fail) return state.fail(atInput(state.error!, index));
+      values[index] = value;
     }
-    return visit();
+    return values;
   };
 }
 
@@ -327,6 +337,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     if (existing !== undefined) return existing;
 
     let slots: readonly (readonly [string, Step])[] | undefined;
+    let mayNest = false;
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
@@ -335,6 +346,36 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       return variables === undefined ? issue : atInput(issue, key);
     }
     const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
+    function finishObject(state: Coercion, selected: string | undefined, values: ValueMap, count: number) {
+      if (selected !== undefined && (values[selected] == null || count !== 1)) {
+        return state.fail(atInput(oneOfError(), selected));
+      }
+      return values;
+    }
+    function deferObject(state: Coercion, input: ValueMap, variables: ValueMap | undefined, slot: InputSlot | undefined,
+      selected: string | undefined, active: Set<ValueMap> | undefined) {
+      const entries = slots!;
+      const values = map();
+      let count = 0;
+      let index = 0;
+      function visit(value?: unknown): unknown {
+        if (index) {
+          const name = entries[index - 1][0];
+          if (value === Fail) return state.fail(atInput(state.error!, name));
+          if (value !== undefined) {
+            values[name] = value;
+            count++;
+          }
+        }
+        if (index === entries.length) {
+          active?.delete(input);
+          return finishObject(state, selected, values, count);
+        }
+        const [name, field] = entries[index++];
+        return state.defer(field, own(input, name), variables, slot?.children?.[name], visit);
+      }
+      return visit();
+    }
     const coerce: Step = (state, depth, raw, variables, slot) => {
       let input: ValueMap;
       if (variables !== undefined) {
@@ -372,43 +413,32 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           if (!fields.has(key)) return state.fail(unknownField(key, variables));
         }
       }
-      const entries = slots ??= type.fields.map(field => [field.name, slotStep(field)] as const);
+      const entries = slots ??= type.fields.map(field => {
+        mayNest ||= inputType(schema, field.type)?.kind === Kind.InputObjectType;
+        return [field.name, slotStep(field)] as const;
+      });
       let active: Set<ValueMap> | undefined;
-      if (variables === undefined) {
+      if (mayNest && variables === undefined) {
         const ancestors = state.ancestors ??= new Map();
         active = ancestors.get(type);
         if (!active) ancestors.set(type, active = new Set());
         if (active.has(input)) return state.fail(failure('Input values form a cycle.'));
         active.add(input);
       }
+      if (depth >= maxDepth) return deferObject(state, input, variables, slot, selected, active);
       const values = map();
       let count = 0;
-      let index = 0;
-      function visit(value?: unknown): unknown {
-        for (;;) {
-          if (index) {
-            const name = entries[index - 1][0];
-            if (value === Fail) return state.fail(atInput(state.error!, name));
-            if (value !== undefined) {
-              values[name] = value;
-              count++;
-            }
-          }
-          if (index === entries.length) break;
-          const [name, field] = entries[index];
-          const raw = own(input, name);
-          const child = slot?.children?.[name];
-          index++;
-          if (depth >= maxDepth) return state.defer(field, raw, variables, child, visit);
-          value = field(state, depth + 1, raw, variables, child);
+      for (let index = 0; index < entries.length; index++) {
+        const [name, field] = entries[index];
+        const value = field(state, depth + 1, own(input, name), variables, slot?.children?.[name]);
+        if (value === Fail) return state.fail(atInput(state.error!, name));
+        if (value !== undefined) {
+          values[name] = value;
+          count++;
         }
-        active?.delete(input);
-        if (selected !== undefined && (values[selected] == null || count !== 1)) {
-          return state.fail(atInput(oneOfError(), selected));
-        }
-        return values;
       }
-      return visit();
+      active?.delete(input);
+      return finishObject(state, selected, values, count);
     };
     objects.set(type, coerce);
     return coerce;
@@ -469,6 +499,14 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const fallback = definition.defaultValue;
     if (fallback === null) return coerce;
     let cached: unknown;
+    function finish(active: Set<Definition>, value: unknown) {
+      active.delete(definition);
+      if (value !== Fail) cached = value;
+      return value;
+    }
+    function deferDefault(state: Coercion, active: Set<Definition>, program?: InputSlot) {
+      return state.defer(coerce, fallback, EMPTY_VALUES, program, value => finish(active, value));
+    }
     return (state, depth, raw, variables, slot) => {
       const literal = raw as Value | undefined;
       if (raw !== undefined && !(variables !== undefined && literal?.kind === Kind.Variable &&
@@ -479,14 +517,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       active.add(definition);
       const program = options instanceof InputPlan && definition.kind === Kind.VariableDefinition
         ? options.program(definition) : undefined;
-      function finish(value: unknown) {
-        active.delete(definition);
-        if (value !== Fail) cached = value;
-        return value;
-      }
-      return depth >= maxDepth
-        ? state.defer(coerce, fallback, EMPTY_VALUES, program, finish)
-        : finish(coerce(state, depth + 1, fallback, EMPTY_VALUES, program));
+      if (depth >= maxDepth) return deferDefault(state, active, program);
+      return finish(active, coerce(state, depth + 1, fallback, EMPTY_VALUES, program));
     };
   }
 
