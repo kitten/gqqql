@@ -52,6 +52,17 @@ limited in scope:
 
 ## Guard rails
 
+- Check [release inputs](0001-project-setup.guide.md#packed-package-boundary)
+  against their authority. Verify action tags upstream, rebuild without
+  artifact reads and audit against the final manifests.
+- Bound [diagnostic text](0018-runner-security.guide.md#admission-pipeline)
+  even for inputs outside the parser. Reserve work before expanding
+  [field comparisons](0011-graphql-js-shim.guide.md#field-merge-budget).
+- Treat schema depth independently of syntax depth. Test omitted and
+  supplied inputs on repeated aliases. Exercise fast paths and adapters
+  with the same errors, early exits and [discarded values](0009-execution.guide.md#discarded-resolver-values)
+  as general completion. Recheck liveness after callbacks before admitting work.
+
 - Check [ownership](0003-package-architecture.explainer.md#ast-shape),
   [retention](0005-performance-and-benchmarks.explainer.md#reuse-and-retention)
   and [diagnostics](0003-package-architecture.explainer.md#error-records).

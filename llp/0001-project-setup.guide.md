@@ -188,7 +188,17 @@ The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile
 generates the September 2026 fixture, then runs `verify` on main pushes and
 pull requests. It includes the strict oracle gate after the successful build.
 Workflows reference each action by full commit SHA with its release tag as a
-trailing comment.
+trailing comment. Before updating a pin, check the canonical publisher's
+release and resolve its tag in that repository:
+
+```sh
+git ls-remote --exit-code "git@github.com:$repository.git" "refs/tags/$tag" "refs/tags/$tag^{}"
+```
+
+Use the peeled commit for an annotated tag and the direct commit for a
+lightweight tag. Compare with the published release, record the match in
+the review evidence and update all action subpaths together. The offline
+test checks syntax and agreement across workflows, not upstream provenance.
 
 The [release workflow](../.github/workflows/release.yml) is manually dispatched
 from `main`. Canary mode creates an all-package snapshot release plan and

@@ -75,10 +75,17 @@ test('only CI restores build artifacts and only main pushes save them', () => {
 
 test('workflows pin external actions to commits with release tags', () => {
   const workflows = join(root, '.github/workflows');
+  const pins = new Map();
   for (const file of readdirSync(workflows).filter(name => /\.ya?ml$/.test(name))) {
     const source = readFileSync(join(workflows, file), 'utf8');
     for (const [, action] of source.matchAll(/^\s*(?:-\s+)?uses:\s*(.+)$/gm)) {
-      if (!action.startsWith('./')) assert.match(action, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, file + ': ' + action);
+      if (action.startsWith('./')) continue;
+      const pin = /^([\w.-]+\/[\w.-]+)(?:\/[^@ ]+)?@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(action);
+      assert(pin, file + ': ' + action);
+      const [, repository, commit, tag] = pin;
+      const key = repository + '@' + tag;
+      if (pins.has(key)) assert.equal(commit, pins.get(key), key);
+      pins.set(key, commit);
     }
   }
 });
