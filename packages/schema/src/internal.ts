@@ -10,7 +10,7 @@ export { profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withIncre
 export { createSchemaPointer, getField, resolveCoordinate, type ResolvedCoordinate, type SchemaPointer } from './reference';
 export { printSchema } from './print';
 export { printSchemaFiltered } from './print';
-export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';
+export { introspectSchema, introspectType, visibleType, type IntrospectionObject, type IntrospectionValue } from './introspection';
 export { schemaValidationRules, type SchemaValidationRule } from './validate';
 export { bindSchemaProfile, finishBuilderSchema, ownsSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
 /** @internal */

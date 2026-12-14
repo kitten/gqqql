@@ -68,10 +68,13 @@ function mentionedScalars(schema: Schema): ReadonlySet<string> {
   return names;
 }
 
+export function visibleType(schema: Schema, type: NamedType | undefined): type is NamedType {
+  return !!type && (!scalarSet.has(type.name) || mentionedScalars(schema).has(type.name));
+}
+
 export function introspectType(schema: Schema, name: string): IntrospectionObject | null {
   const type = schema.types.get(name);
-  if (!type || (scalarSet.has(name) && !mentionedScalars(schema).has(name))) return null;
-  return context(schema).type(type);
+  return visibleType(schema, type) ? context(schema).type(type) : null;
 }
 
 export function introspectSchema(schema: Schema): IntrospectionObject {

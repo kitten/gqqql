@@ -1,6 +1,6 @@
 // @ref LLP 0008#empty-reference-inputs-at-document-exit
 import { EMPTY, Kind, type ExecutableDefinition, type Fragment, type Operation, type TypeRef, type VariableDefinition } from '@gqqql/ast';
-import { inputType, introspectType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema/internal';
+import { inputType, visibleType, isCompositeType, possibleTypes, typesOverlap } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
 import { configured, nullable, on, onDocumentEnd, type InputPosition, type RuleContext } from './context';
 
@@ -115,7 +115,7 @@ export const fragmentNameUniqueness = on([Kind.Fragment], context => {
 });
 
 export const fragmentSpreadTypeExistence = on([Kind.Fragment, Kind.InlineFragment], context => node => {
-  if (node.typeCondition !== null && !introspectType(context.schema, node.typeCondition)) {
+  if (node.typeCondition !== null && !visibleType(context.schema, context.schema.types.get(node.typeCondition))) {
     context.report('Unknown fragment condition type ' + node.typeCondition + '.');
   }
 });
@@ -200,7 +200,7 @@ export const fragmentSpreadIsPossible = on([Kind.FragmentSpread, Kind.InlineFrag
 
 export const variablesAreInputTypes = on([Kind.VariableDefinition], context => node => {
   const type = inputType(context.schema, node.type);
-  if (!type || !introspectType(context.schema, type.name)) {
+  if (!visibleType(context.schema, type)) {
     context.report('Variable $' + node.name + ' must name an input type defined by the schema.');
   }
 });
@@ -232,7 +232,7 @@ function allowed(variable: VariableDefinition, position: InputPosition, mode: Co
 }
 
 type VariableCheck = 'defined' | 'used' | Compatibility;
-interface Failure { name: string; coordinate?: string; fragment?: string }
+interface Failure { name: string; position?: InputPosition; fragment?: string }
 
 function checkVariables(context: RuleContext, graph: ReturnType<typeof references>, first: VariableCheck) {
   const checks = graph.variables;
@@ -268,7 +268,7 @@ function checkVariables(context: RuleContext, graph: ReturnType<typeof reference
       }
       if (variable && position) for (const mode of modes) {
         const failures = checks[mode]!;
-        if (failures.length < limit && !allowed(variable, position, mode)) failures.push({ name, coordinate: position.coordinate });
+        if (failures.length < limit && !allowed(variable, position, mode)) failures.push(usage);
       }
       if (leading.length >= limit) return;
     }
@@ -287,11 +287,11 @@ function variableRule(check: VariableCheck) {
         graph.checked = true;
         checkVariables(context, graph, check);
       }
-      for (const { name, coordinate, fragment } of failures) {
+      for (const { name, position, fragment } of failures) {
         if (check === 'defined') context.report('Variable $' + name + ' is not defined by this operation.');
         else if (check === 'used') context.report('Variable $' + name + ' is not used by ' +
           (fragment ? 'fragment ' + fragment : 'this operation') + '.');
-        else context.report('Variable $' + name + ' is not compatible with its input position.', coordinate);
+        else context.report('Variable $' + name + ' is not compatible with its input position.', position?.coordinate);
       }
     };
   });
