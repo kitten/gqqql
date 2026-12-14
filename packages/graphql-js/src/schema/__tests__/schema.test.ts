@@ -115,7 +115,8 @@ test('exports the same values as executed introspection for every option combina
       .replace('__schema {', options.schemaDescription && !options.descriptions ? '__schema { description' : '__schema {');
     const result = graphqlSync({ schema, source });
     expect(result.errors).toBeUndefined();
-    expect(introspectionFromSchema(schema, options)).toEqual(result.data);
+    // NOTE(@kitten): Execution returns null-prototype records.
+    expect(introspectionFromSchema(schema, options)).toStrictEqual(structuredClone(result.data));
   }
 });
 
