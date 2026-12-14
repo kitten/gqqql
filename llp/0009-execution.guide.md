@@ -358,8 +358,9 @@ Isolate descriptor failures per entry. Skip accessors, inherited entries,
 arbitrary thenables and deeper nesting. Resolver code owns promises
 hidden behind those boundaries.
 
-On early list exit observe the item already pulled and any remaining
-array entries within that limit. Never pull another item for cleanup.
+On early list exit observe the item already pulled. Scan stored array
+entries from the start because a custom iterator may yield in any order.
+Never pull another item for cleanup.
 Keep the original promise for ordinary completion so a live rejection
 still produces one error at its response path.
 The [regression tests](../packages/execution/src/__tests__/engine.discarded-values.test.ts)

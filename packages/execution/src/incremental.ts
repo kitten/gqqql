@@ -188,11 +188,11 @@ export class IncrementalDelivery<Context> {
       cursor = new ListCursor(asyncIterator.call(iterable), alive);
     } else if (typeof iterator === 'function') {
       const remaining = Array.isArray(value) && iterator === Array.prototype[Symbol.iterator] ? value.length : undefined;
-      if (remaining !== undefined) quiet(value);
       cursor = new ListCursor(iterator.call(iterable), alive, remaining);
     } else {
       return undefined;
     }
+    if (Array.isArray(value)) quiet(value);
     this.sources.add(cursor);
     return cursor;
   }

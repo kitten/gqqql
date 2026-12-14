@@ -414,3 +414,39 @@ it('observes list rejections when an async resolver crosses the deadline before 
     })).toEqual([]);
   } finally { clock.mockRestore(); }
 });
+
+it('observes stored promises even when a custom array iterator yields in reverse order', async () => {
+  const extra = vi.fn();
+  const close = vi.fn();
+  expect(await unhandledRejections(async () => {
+    const entries = [late(), null];
+    const strict = Object.assign(entries, {
+      *[Symbol.iterator]() {
+        try {
+          yield entries[1];
+          extra();
+          yield entries[0];
+        } finally { close(); }
+      },
+    });
+    expect(await execute({ schema, document: parse('{ strict }'), root: { strict } }))
+      .toMatchObject({ data: { strict: null }, errors: [{ path: ['strict', 0] }] });
+  })).toEqual([]);
+  expect(extra).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('observes a custom stream array without pulling its iterator', async () => {
+  const next = vi.fn(() => ({ done: true, value: undefined }));
+  const close = vi.fn(() => ({ done: true, value: undefined }));
+  expect(await unhandledRejections(async () => {
+    const numbers = Object.assign([late()], { [Symbol.iterator]: () => ({ next, return: close }) });
+    const output = stream(await executeIncrementally({
+      schema, document: parse('{ numbers @stream }'), root: { numbers },
+    }));
+    await output.next();
+    await output.return!();
+  })).toEqual([]);
+  expect(next).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+});

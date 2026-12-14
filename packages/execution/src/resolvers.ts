@@ -54,10 +54,10 @@ export function defaultField<Context>(parent: unknown, args: Arguments, context:
 const ignore = () => {};
 
 // @ref LLP 0009#discarded-resolver-values
-export function quiet(value: unknown, depth = 1, start = 0): void {
+export function quiet(value: unknown, depth = 1): void {
   try {
     if (depth > 0 && Array.isArray(value)) {
-      for (let index = start, length = value.length; index < length; index++) {
+      for (let index = 0, length = value.length; index < length; index++) {
         quietEntry(value, index, depth - 1);
       }
     } else if (value instanceof Promise) {

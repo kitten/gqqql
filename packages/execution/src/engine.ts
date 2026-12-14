@@ -1295,7 +1295,7 @@ export class Engine<Context> {
         for (const entry of value) {
           if (timed && this.listExpired(position)) {
             quiet(entry);
-            quiet(value, 1, result.length + 1);
+            quiet(value);
             break;
           }
           const index = result.length;
@@ -1303,7 +1303,7 @@ export class Engine<Context> {
           const child = createPosition(position, index, required, result);
           this.complete(itemType, child, entry, field, args, false);
           if (this.errors !== undefined && !isAlive(position)) {
-            quiet(value, 1, result.length);
+            quiet(value);
             break;
           }
         }
@@ -1420,14 +1420,14 @@ export class Engine<Context> {
       for (const entry of entries) {
         if (timed && this.listExpired(position)) {
           quiet(entry);
-          quiet(entries, 1, result.length + 1);
+          quiet(entries);
           break;
         }
         const index = result.length;
         result.push(null);
         this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
         if (this.errors !== undefined && !isAlive(position)) {
-          quiet(entries, 1, result.length);
+          quiet(entries);
           break;
         }
       }
@@ -1444,7 +1444,7 @@ export class Engine<Context> {
     for (const entry of entries) {
       if (timed && this.listExpired(position)) {
         quiet(entry);
-        quiet(entries, 1, result.length + 1);
+        quiet(entries);
         break;
       }
       const index = result.length;
@@ -1472,7 +1472,7 @@ export class Engine<Context> {
         this.fail(child, field, cause);
       }
       if (this.errors !== undefined && !isAlive(position)) {
-        quiet(entries, 1, result.length);
+        quiet(entries);
         break;
       }
     }
@@ -1488,7 +1488,7 @@ export class Engine<Context> {
     for (const entry of entries) {
       if (timed && this.listExpired(position)) {
         quiet(entry);
-        quiet(entries, 1, result.length + 1);
+        quiet(entries);
         break;
       }
       const index = result.length;
@@ -1497,7 +1497,7 @@ export class Engine<Context> {
         try {
           const output = this.coercion.leaf(leaf, entry);
           if (timed && this.listExpired(position)) {
-            quiet(entries, 1, result.length);
+            quiet(entries);
             break;
           }
           result[index] = output;
@@ -1508,7 +1508,7 @@ export class Engine<Context> {
         this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
       }
       if (this.errors !== undefined && !isAlive(position)) {
-        quiet(entries, 1, result.length);
+        quiet(entries);
         break;
       }
     }

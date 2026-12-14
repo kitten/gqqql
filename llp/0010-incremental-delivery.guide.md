@@ -161,7 +161,7 @@ boundary invalidation also apply after an asynchronous read.
 
 A stream reads array entries on demand, so an entry can reject before
 its read or after the cursor closes. Creating a cursor over an array
-with the native iterator attaches a no-op rejection handler to the
+with any iterator attaches a no-op rejection handler to the
 same-realm native promises stored in own indexed data properties.
 Read accessors only on demand. The read still subscribes through
 ordinary completion and reports the rejection as a field error on its
