@@ -124,8 +124,8 @@ export const surfaceMutants = [
     id: 'sdl-ignore-extension-fields',
     suite: 'sdl.test.ts',
     file: 'packages/schema/src/build.ts',
-    find: '          fields: [...merged.fields, ...extension.fields],',
-    replace: '          fields: merged.fields,',
+    find: 'if (!fields) result.fields.push(field);',
+    replace: 'if (!fields) continue;',
   },
   {
     id: 'sdl-print-without-input-defaults',
