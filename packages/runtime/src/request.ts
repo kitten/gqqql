@@ -17,7 +17,7 @@ const mediaParameter = /\s*;\s*([!#$%&'*+.^_`|~0-9a-z-]+)\s*=\s*(?:"((?:[^"\\]|\
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function acceptsJSON(header: string): boolean {
-  if (header === 'application/json' || header === 'application/json; charset=utf-8') return true;
+  if (header === 'application/json') return true;
   const contentType = header.trim();
   const parameters = contentType.indexOf(';');
   const type = parameters < 0 ? contentType : contentType.slice(0, parameters).trimEnd();
@@ -104,7 +104,7 @@ async function readFetchBody(request: Request, maxBytes: number, discard = false
 
 export function checkRequestBody(request: RunnerRequest | Request, maxBytes: number): void | Promise<unknown> {
   if ('readBody' in request) return request.checkBody(maxBytes);
-  if (Number(request.headers.get('content-length')) > maxBytes) throw new PayloadTooLarge();
+  if (Number(request.headers.get('Content-Length')) > maxBytes) throw new PayloadTooLarge();
   if (request.body !== null) return readFetchBody(request, maxBytes, true);
 }
 
@@ -125,8 +125,8 @@ export async function readParameters(request: RunnerRequest | Request, trusted: 
     return { documentKey, operationName, variables };
   }
 
-  const encoding = request.headers.get('content-encoding');
-  if (!acceptsJSON(request.headers.get('content-type') ?? '') ||
+  const encoding = request.headers.get('Content-Encoding');
+  if (!acceptsJSON(request.headers.get('Content-Type') ?? '') ||
       (encoding !== null && encoding.toLowerCase() !== 'identity')) {
     await checkRequestBody(request, maxBodyBytes);
     throw new HTTPRequestError(415, 'Expected a UTF-8 application/json request body.');
@@ -134,7 +134,7 @@ export async function readParameters(request: RunnerRequest | Request, trusted: 
   let value: unknown;
   const direct = 'readBody' in request;
   const length = direct ? request.bodyBytes : undefined;
-  if ((length ?? Number(request.headers.get('content-length'))) > maxBodyBytes) throw new PayloadTooLarge();
+  if ((length ?? Number(request.headers.get('Content-Length'))) > maxBodyBytes) throw new PayloadTooLarge();
   try {
     value = JSON.parse(utf8.decode(await (direct ? request.readBody(maxBodyBytes) : readFetchBody(request, maxBodyBytes))));
   } catch (cause) {

@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import type { IncomingMessage, OutgoingHttpHeader, RequestListener, ServerResponse } from 'node:http';
 import { legacyContentType, modernContentType, isPayloadTooLarge, PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
 
 const empty = new Uint8Array(0);
@@ -197,11 +197,11 @@ function fetchRequest(
 interface NodeReply {
   readonly status: number;
   readonly statusText: string;
-  readonly fields: string[];
+  readonly fields: readonly string[];
   readonly body: RunnerBody | Response['body'];
 }
 
-function responseFields(contentType: string, allowed?: string) {
+function responseFields(contentType: string, allowed?: string): readonly string[] {
   const fields = allowed === undefined ? [] : ['allow', allowed];
   fields.push('cache-control', 'no-store', 'content-type', contentType, 'vary', 'Accept');
   return fields;
@@ -358,7 +358,7 @@ export function createNodeHandler(
       if (signal.aborted || outgoing.destroyed) return;
 
       outgoing.statusMessage = response.statusText;
-      outgoing.writeHead(response.status, response.fields);
+      outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
 
       if (method === 'HEAD' || body === null) outgoing.end();
       else if (typeof body === 'string') outgoing.end(body);
@@ -372,7 +372,7 @@ export function createNodeHandler(
         if (outgoing.headersSent) outgoing.destroy();
         else if (isPayloadTooLarge(cause)) {
           const response = nodeReply(413, 'text/plain; charset=utf-8', 'The request body is too large.', signal);
-          outgoing.writeHead(response.status, response.fields);
+          outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
           outgoing.end(method === 'HEAD' ? undefined : response.body as string);
         } else {
           outgoing.statusMessage = '';

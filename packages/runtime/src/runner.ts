@@ -253,7 +253,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
       return plain(reply, 400, 'The GraphQL preflight header is required.', signal);
     }
-    const accept = request.headers.get('accept') ?? undefined;
+    const accept = request.headers.get('Accept') ?? undefined;
     const choice = negotiateMediaType(accept, offers);
     if (!choice) {
       const message = 'No acceptable GraphQL response media type.';
