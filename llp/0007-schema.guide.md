@@ -158,6 +158,10 @@ native/extension facts for checks and later extension. Shim AST metadata is lazy
 and limited to the applied-directive views remaining consumers read; preserve
 argument value kinds. Do not construct structural member nodes for graphql-tools
 mapSchema or stitching, and do not retain a source document to back metadata.
+For shim config imports, accept fresh directive application groups from visible
+definition and extension headers. Never infer those groups from foreign
+construction state. Preserve an unchanged directive selection by identity.
+Check a changed selection and drop the groups of removed directives.
 Diagnostic or representative output never justifies another construction layer.
 Preserve explicit error locations/paths; new builder errors name coordinates.
 No standalone scalar/literal value caches or defensive scalar-result copies belong

@@ -98,6 +98,10 @@ need to preserve their identities.
   fields through that same local scalar. Share standard views only while
   their references agree. Rebuild a config round trip from visible types,
   roots and directive applications. Preserve explicit directive omissions.
+  Import only directive children from supplied nodes. Keep each extension’s
+  applications together in owner order, including schema applications.
+  Use the live config for members and add runtime annotations only if absent
+  across that owner’s headers.
   Check duplicate directive names even for standard signatures. Leave
   the shared scalar untouched. Compare introspection definitions by shape.
   Validate replacement records even under reserved names. Preserve argument

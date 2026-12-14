@@ -1,9 +1,11 @@
 import {
-  Kind, type Directive, type DirectiveDefinition, type FieldDefinition, type InputValueDefinition,
-  type ConstValue, type StringValue, type TypeRef,
+  EMPTY, Kind, type Directive, type DirectiveDefinition, type FieldDefinition, type InputValueDefinition,
+  type ConstValue, type StringValue, type TypeRef, type TypeSystemDefinition,
 } from '@gqqql/ast';
-import type { TypeDefinition } from '@gqqql/schema';
-import { toNativeNode } from '../language/index';
+import type { Schema, TypeDefinition } from '@gqqql/schema';
+import { importSchemaConfig } from '@gqqql/schema/internal';
+import { toNativeNode, type ConstDirectiveNode } from '../language/index';
+import type { GraphQLSchema } from './schema';
 import {
   getNamedType, isEnumType, isInputObjectType, isInterfaceType, isListType,
   isNonNullType, isObjectType, isScalarType, isUnionType,
@@ -54,27 +56,29 @@ function description(value?: string | null): StringValue | null {
   return value == null ? null : { kind: Kind.String, value, block: false };
 }
 
-export function applied(
-  nodes: readonly unknown[],
-  name?: string, argument?: string, value?: string | null,
-): readonly Directive<ConstValue>[] {
-  const directives = nodes.flatMap(node => {
-    const uses = (node as { directives?: readonly import('../language/index').DirectiveNode[] } | null)?.directives;
-    return uses?.map(use => toNativeNode(use) as Directive<ConstValue>) ?? [];
-  });
-  if (name && !directives.some(directive => directive.name === name)) {
-    const literal = description(value);
-    directives.push({
-      kind: Kind.Directive, name,
-      arguments: argument && literal ? [{ kind: Kind.Argument, name: argument, value: literal }] : [],
-    });
-  }
-  return directives;
+type Site = { readonly directives?: readonly ConstDirectiveNode[] };
+type Owner = { astNode?: Site | null; extensionASTNodes?: readonly Site[] };
+
+function applied(node?: Site | null) {
+  return node?.directives?.map(use => toNativeNode(use) as Directive<ConstValue>);
 }
 
-function deprecated(node: { astNode?: unknown; deprecationReason?: string | null }) {
+function applications(owner: Owner, name?: string, argument?: string, value?: string | null) {
+  const uses = applied(owner.astNode);
+  if (!name || uses?.some(use => use.name === name) ||
+      owner.extensionASTNodes?.some(node => node.directives?.some(use => use.name.value === name))) return uses ?? EMPTY;
+  const literal = description(value);
+  const result = uses ?? [];
+  result.push({
+    kind: Kind.Directive, name,
+    arguments: argument && literal ? [{ kind: Kind.Argument, name: argument, value: literal }] : EMPTY,
+  });
+  return result;
+}
+
+function deprecated(node: Owner & { deprecationReason?: string | null }) {
   const reason = node.deprecationReason;
-  return applied([node.astNode], reason == null ? undefined : 'deprecated', 'reason', reason);
+  return applications(node, reason == null ? undefined : 'deprecated', 'reason', reason);
 }
 
 function input(value: GraphQLArgument): InputValueDefinition {
@@ -94,47 +98,63 @@ function field(value: GraphQLField): FieldDefinition {
   };
 }
 
-export function definitions(types: readonly GraphQLNamedType[]): TypeDefinition[] {
-  const result: TypeDefinition[] = [];
-  for (const type of types) {
-    const common = { name: type.name, description: description(type.description), extension: false };
-    const nodes = () => [type.astNode, ...type.extensionASTNodes];
-    if (isScalarType(type)) {
-      result.push({
-        ...common, kind: Kind.ScalarType,
-        directives: applied(nodes(), type.specifiedByURL == null ? undefined : 'specifiedBy', 'url', type.specifiedByURL),
-      });
-    } else if (isObjectType(type) || isInterfaceType(type)) {
-      result.push({
-        ...common, kind: isObjectType(type) ? Kind.ObjectType : Kind.InterfaceType, directives: applied(nodes()),
-        interfaces: type.getInterfaces().map(type => type.name), fields: Object.values(type.getFields()).map(field),
-      });
-    } else if (isUnionType(type)) {
-      result.push({ ...common, kind: Kind.UnionType, directives: applied(nodes()), members: type.getTypes().map(type => type.name) });
-    } else if (isInputObjectType(type)) {
-      result.push({
-        ...common, kind: Kind.InputObjectType, directives: applied(nodes(), type.isOneOf ? 'oneOf' : undefined),
-        fields: Object.values(type.getFields()).map(input),
-      });
-    } else if (isEnumType(type)) {
-      result.push({
-        ...common, kind: Kind.EnumType, directives: applied(nodes()),
-        values: type.getValues().map(value => ({
-          name: value.name, description: description(value.description), kind: Kind.EnumValueDefinition, directives: deprecated(value),
-        })),
-      });
-    }
-  }
-  return result;
+function definition(type: GraphQLNamedType, extension?: TypeDefinition['directives']): TypeDefinition {
+  const common = { name: type.name, description: extension ? null : description(type.description), extension: !!extension };
+  if (isScalarType(type)) return {
+    ...common, kind: Kind.ScalarType,
+    directives: extension ?? applications(type, type.specifiedByURL == null ? undefined : 'specifiedBy', 'url', type.specifiedByURL),
+  };
+  if (isInputObjectType(type)) return {
+    ...common, kind: Kind.InputObjectType, directives: extension ?? applications(type, type.isOneOf ? 'oneOf' : undefined),
+    fields: extension ? EMPTY : Object.values(type.getFields()).map(input),
+  };
+  const directives = extension ?? applications(type);
+  if (isUnionType(type)) return {
+    ...common, kind: Kind.UnionType, directives, members: extension ? EMPTY : type.getTypes().map(type => type.name),
+  };
+  if (isEnumType(type)) return {
+    ...common, kind: Kind.EnumType, directives,
+    values: extension ? EMPTY : type.getValues().map(value => ({
+      name: value.name, description: description(value.description), kind: Kind.EnumValueDefinition, directives: deprecated(value),
+    })),
+  };
+  return {
+    ...common, kind: isObjectType(type) ? Kind.ObjectType : Kind.InterfaceType, directives,
+    interfaces: extension ? EMPTY : type.getInterfaces().map(type => type.name),
+    fields: extension ? EMPTY : Object.values(type.getFields()).map(field),
+  };
 }
 
-export function directiveDefinition(directive: GraphQLDirective): DirectiveDefinition {
-  if (specifiedDirectives.includes(directive)) return standardDirectives.get(directive.name)!;
-  return {
-    kind: Kind.DirectiveDefinition, name: directive.name, description: description(directive.description), extension: false,
-    directives: applied([directive.astNode, ...directive.extensionASTNodes],
-      directive.deprecationReason == null ? undefined : 'deprecated', 'reason', directive.deprecationReason),
-    locations: directive.locations, repeatable: directive.isRepeatable,
-    arguments: directive.args.map(input),
-  };
+// @ref LLP 0011#shapes-at-the-boundary-decided
+export function programmaticSchema(schema: GraphQLSchema, roots: Schema['roots']): Schema {
+  const extensions: TypeSystemDefinition[] = [];
+  for (const node of schema.extensionASTNodes) {
+    const directives = applied(node);
+    if (directives?.length) extensions.push({ kind: Kind.Schema, extension: true, description: null, directives, operations: EMPTY });
+  }
+  const types = Object.values(schema.getTypeMap()).map(type => {
+    for (const node of type.extensionASTNodes) {
+      const directives = applied(node);
+      if (directives?.length) extensions.push(definition(type, directives));
+    }
+    return definition(type);
+  });
+  const directives = schema.getDirectives().map((directive, index, list): DirectiveDefinition => {
+    const name = directive.name;
+    if (specifiedDirectives.includes(directive)) return standardDirectives.get(name)!;
+    const nodes = directive.extensionASTNodes;
+    if (nodes.length && list.findIndex(item => item.name === name) === index) for (const node of nodes) {
+      const directives = applied(node);
+      if (directives?.length) extensions.push({
+        kind: Kind.DirectiveDefinition, name, description: null, extension: true, directives,
+        locations: EMPTY, repeatable: false, arguments: EMPTY,
+      });
+    }
+    return {
+      kind: Kind.DirectiveDefinition, name, description: description(directive.description), extension: false,
+      directives: deprecated(directive), locations: directive.locations, repeatable: directive.isRepeatable,
+      arguments: directive.args.map(input),
+    };
+  });
+  return importSchemaConfig({ roots, description: schema.description, types, directives }, applications(schema), extensions);
 }

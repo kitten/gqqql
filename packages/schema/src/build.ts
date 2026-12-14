@@ -230,7 +230,8 @@ const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
 );
 
 // NOTE(@kitten): A graph supplies a complete directive list. SDL and authored config declare additions to the defaults.
-function fromConfig(config: SchemaConfig, profile?: FeatureProfile, surface?: ReturnType<typeof schemaSurface>): Schema {
+function fromConfig(config: SchemaConfig, profile?: FeatureProfile, surface?: ReturnType<typeof schemaSurface>,
+  extensions?: readonly TypeSystemDefinition[]): Schema {
   const { roots, description = null } = config;
   const fixed = surface && roots && !surface.directives.length && description === null;
   function* definitions() {
@@ -244,11 +245,12 @@ function fromConfig(config: SchemaConfig, profile?: FeatureProfile, surface?: Re
     if (config.directives) yield* config.directives;
   }
   return buildSchemaFromDefinitions(definitions(), profile, config.fieldPolicies, surface ? !!surface.project : true,
-    fixed ? { roots, description } : undefined, surface ? 'exact' : undefined);
+    fixed ? { roots, description } : undefined, surface ? 'exact' : undefined, extensions);
 }
 
-export function importSchemaConfig(config: SchemaConfig, directives: TypeSystemDefinition['directives']): Schema {
-  return fromConfig(config, undefined, { project: true, directives });
+export function importSchemaConfig(config: SchemaConfig, directives: TypeSystemDefinition['directives'],
+  extensions: readonly TypeSystemDefinition[]): Schema {
+  return fromConfig(config, undefined, { project: true, directives }, extensions);
 }
 
 export function schemaFromConfig(config: SchemaConfig): SourceSchema {
@@ -289,7 +291,7 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
 
 export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>, profile: FeatureProfile | undefined,
   fieldPolicies: Schema['fieldPolicies'], project: boolean, native?: Pick<Schema, 'description' | 'roots'>,
-  base?: Schema | 'exact'): Schema {
+  base?: Schema | 'exact', extensions?: readonly TypeSystemDefinition[]): Schema {
   const facts: DefinitionFacts = { project, fixedRoots: native !== undefined };
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
@@ -372,6 +374,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       }
     }
   }
+  if (extensions) for (const node of extensions) groupExtension(facts, node);
   let mergedSchema = facts.schema;
   for (const [key, group] of facts.groups ?? EMPTY) {
     if (!key) {
@@ -506,14 +509,31 @@ export function validateSchema(schema: Schema, rules?: readonly SchemaValidation
   return (results.get(schema) ?? admission(schema, schemaForUse(schema, false))).errors;
 }
 
+function directiveSelection(schema: Schema, directives: Schema['directives'], profile?: FeatureProfile): Schema {
+  const facts = definitionFacts(schema)!;
+  let groups: DefinitionFacts['groups'];
+  if (facts.groups && directives.size < schema.directives.size) {
+    for (const name of schema.directives.keys()) {
+      if (!directives.has(name) && facts.groups.has('@' + name)) (groups ??= new Map(facts.groups)).delete('@' + name);
+    }
+  }
+  return schemaVariant(schema, profile, { directives }, groups ? { ...facts, groups } : facts);
+}
+
 export function selectDirectives(schema: Schema, names: readonly string[]): Schema {
   schema = schemaForUse(schema);
+  if (names.length === schema.directives.size) {
+    const keys = schema.directives.keys();
+    if (names.every(name => name === keys.next().value)) return schema;
+  }
   const directives = new Map<string, Directive>();
   for (const name of names) {
     const directive = schema.directives.get(name);
     if (directive) directives.set(name, directive);
   }
-  return schemaVariant(schema, schemaProfile(schema), { directives });
+  const variant = directiveSelection(schema, directives, schemaProfile(schema));
+  validateSchema(variant);
+  return variant;
 }
 
 // @ref LLP 0017#control-surface
@@ -593,16 +613,9 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
     const directives = new Map(schema.directives);
     directives.delete('defer');
     directives.delete('stream');
-    let facts = definitionFacts(schema)!;
-    if (facts.groups?.has('@defer') || facts.groups?.has('@stream')) {
-      const groups = new Map(facts.groups);
-      groups.delete('@defer');
-      groups.delete('@stream');
-      facts = { ...facts, groups };
-    }
-    variant = schemaVariant(schema, resolveFeatures({
+    variant = directiveSelection(schema, directives, resolveFeatures({
       [fragmentArgumentsOption]: profile.fragmentArguments, oneOf: profile.oneOf,
-    }), { directives }, facts);
+    }));
     if (!schemaValidationRequired(schema) && incrementalDirectiveDefinitions.every(({ name }) => {
       const directive = schema.directives.get(name);
       return directive && isImplicit(schema, directive);

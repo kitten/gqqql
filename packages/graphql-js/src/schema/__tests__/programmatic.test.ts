@@ -1,0 +1,82 @@
+import { expect, test } from 'vitest';
+import { validateSchema } from '@gqqql/schema';
+import { ownerExtensions, schemaValidationRequired, selectDirectives } from '@gqqql/schema/internal';
+import { parse, type ConstDirectiveNode } from '../../language';
+import { buildSchema, extendSchema, GraphQLDirective, GraphQLSchema, toNativeSchema } from '../index';
+
+type Site = { readonly directives?: readonly ConstDirectiveNode[] };
+function groups(owner: { astNode?: Site | null; extensionASTNodes: readonly Site[] }) {
+  return [owner.astNode, ...owner.extensionASTNodes].map(node => node?.directives?.map(use => {
+    const arg = use.arguments?.[0].value;
+    return arg && 'value' in arg ? arg.value : use.name.value;
+  }));
+}
+
+test('preserves definition and extension applications when rebuilding and extending a schema twice', () => {
+  const config = buildSchema(`
+    directive @tag(n: Int) repeatable on SCHEMA | OBJECT | DIRECTIVE_DEFINITION | SCALAR
+    schema @tag(n: 1) { query: Query }
+    type Query @tag(n: 1) { field: String }
+    directive @other @tag(n: 1) on FIELD
+    extend schema @tag(n: 2) @tag(n: 3)
+    extend type Query @tag(n: 2) @tag(n: 3) { more: Int }
+    extend directive @other @tag(n: 2) @tag(n: 3)
+    extend directive @skip @tag(n: 2) @tag(n: 3)
+    extend scalar Float @tag(n: 2) @tag(n: 3)
+  `).toConfig();
+  let schema = new GraphQLSchema({ ...config, directives: config.directives.filter(node => node.name !== 'include') });
+  for (const n of [4, 5]) {
+    schema = extendSchema(schema, parse(`
+      extend schema @tag(n: ${n})
+      extend type Query @tag(n: ${n})
+      extend directive @other @tag(n: ${n})
+      extend directive @skip @tag(n: ${n})
+      extend scalar Float @tag(n: ${n})
+    `));
+  }
+  expect(validateSchema(toNativeSchema(schema))).toEqual([]);
+  expect(schema.getDirective('include')).toBeUndefined();
+  expect(Object.keys(schema.getQueryType()!.getFields())).toEqual(['field', 'more']);
+  for (const owner of [schema, schema.getQueryType()!, schema.getDirective('other')!]) {
+    expect(groups(owner)).toEqual([['1'], ['2', '3'], ['4'], ['5']]);
+  }
+  for (const owner of [schema.getDirective('skip')!, schema.getType('Float')!]) {
+    expect(groups(owner)).toEqual([undefined, ['2', '3'], ['4'], ['5']]);
+  }
+});
+
+test('leaves runtime metadata in its original extension and discards applications on duplicate records', () => {
+  const config = buildSchema(`
+    type Query { value: Link }
+    scalar Link
+    extend scalar Link @specifiedBy(url: "link")
+    directive @d on FIELD
+    extend directive @d @deprecated
+  `).toConfig();
+  const duplicate = new GraphQLDirective(config.directives.find(node => node.name === 'd')!.toConfig());
+  const schema = new GraphQLSchema({ ...config, directives: [...config.directives, duplicate] });
+  const graph = toNativeSchema(schema);
+  expect(validateSchema(graph).map(error => error.code)).toEqual(['directiveNamesUnique']);
+  expect(ownerExtensions(graph, '@d')).toHaveLength(1);
+  expect(ownerExtensions(graph, 'Link')).toHaveLength(1);
+});
+
+test('retains the same graph for unchanged selection and checks changed directive membership', () => {
+  const graph = toNativeSchema(buildSchema(`
+    directive @tag repeatable on OBJECT
+    extend directive @tag @deprecated
+    type Query @tag { x: Int }
+    extend type Query @tag
+  `));
+  const names = [...graph.directives.keys()];
+  expect(selectDirectives(graph, names)).toBe(graph);
+  const sorted = selectDirectives(graph, [...names].reverse());
+  expect([...sorted.directives.keys()]).toEqual([...names].reverse());
+  expect(ownerExtensions(sorted, 'Query')).toBe(ownerExtensions(graph, 'Query'));
+  const missing = selectDirectives(sorted, names.filter(name => name !== 'tag'));
+  expect(schemaValidationRequired(missing)).toBe(true);
+  expect(ownerExtensions(missing, '@tag')).toEqual([]);
+  expect(ownerExtensions(graph, '@tag')).toHaveLength(1);
+  expect(validateSchema(missing).map(error => error.code)).toEqual(['directivesDefined', 'directivesDefined']);
+  expect(validateSchema(graph)).toEqual([]);
+});

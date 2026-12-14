@@ -1,6 +1,6 @@
 import { type OperationKind } from '@gqqql/ast';
 import type { Schema } from '@gqqql/schema';
-import { importSchemaConfig, schemaForUse, selectDirectives, validateSchema } from '@gqqql/schema/internal';
+import { schemaForUse, selectDirectives, validateSchema } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { foundation, GraphQLString, specifiedDirectives } from './builtins';
 import { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './meta-fields';
@@ -8,7 +8,7 @@ import {
   getNamedType, GraphQLNonNull, isInterfaceType, isObjectType, isScalarType, type Extensions, type GraphQLAbstractType, type GraphQLCompositeType, type GraphQLDirective, type GraphQLField,
   type GraphQLInterfaceType, type GraphQLNamedType, type GraphQLObjectType,
 } from './types';
-import { applied, collectTypes, definitions, directiveDefinition } from './programmatic';
+import { collectTypes, programmaticSchema } from './programmatic';
 import { createViews } from './views';
 
 export interface GraphQLSchemaConfig {
@@ -146,12 +146,7 @@ export class GraphQLSchema {
       const type = config[operation];
       return type ? [[operation, type.name]] : [];
     }));
-    const directives = schema.getDirectives();
-    current.native = importSchemaConfig({
-      description: config.description, roots,
-      types: definitions(Object.values(schema.getTypeMap())),
-      directives: directives.map(directiveDefinition),
-    }, applied([schema.astNode, ...schema.extensionASTNodes]));
+    current.native = programmaticSchema(schema, roots);
     if (!config.assumeValid) validateSchema(current.native);
     wrappers.set(current.native, schema);
     return current.native;
