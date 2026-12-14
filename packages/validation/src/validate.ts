@@ -1,4 +1,4 @@
-import { ruleCompletion, standardGrammar } from './integration';
+import { ruleCompletion, standardGrammar, standardPass } from './integration';
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
@@ -235,5 +235,5 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     if (error instanceof AdmissionRejection) return [error.issue];
     if (limit === undefined || error !== limit) throw error;
   }
-  return errors ? Object.freeze(errors) : EMPTY;
+  return errors ? Object.freeze(errors) : standard ? standardPass : EMPTY;
 }

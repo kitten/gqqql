@@ -99,9 +99,9 @@ test('rejects structural plan admission when an unselected operation fails valid
   expect(await execute({ ...request, validate: true })).toHaveProperty('errors');
 });
 
-test('uses the requested standard validation for direct recipe admission', async () => {
+test.each([true, {}, { maxErrors: 1 }] as const)('uses requested standard validation %j for recipe admission', async option => {
   const document = parse('{ row { one } }');
-  const request = { schema, document, validate: true, root: { row: { one: 7 } } };
+  const request = { schema, document, validate: option, root: { row: { one: 7 } } };
   const validate = vi.spyOn(validation, 'validate');
   try {
     expect(await execute(request)).toEqual({ data: { row: { one: 7 } } });
@@ -113,6 +113,15 @@ test('uses the requested standard validation for direct recipe admission', async
     validate.mockRestore();
   }
 });
+
+test.each([{ maxErrors: 0 }, { rules: [] }, { rules: [() => ({})] }])(
+  'does not treat partial validation %j as admission for an invalid document', async validate => {
+    const document = parse('query A { row { one } } query B { unknown }');
+    const request = { schema, document, operationName: 'A', validate };
+    for (let call = 0; call < 3; call++) expect(await execute(request)).toEqual({ data: { row: null } });
+    expect(findOperationRecipe(document, schema, 'A')).toBeUndefined();
+  },
+);
 
 test('runs configured validation even when the same operation already has a plan', async () => {
   const document = parse('{ row { one } }');

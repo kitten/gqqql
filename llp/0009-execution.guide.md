@@ -71,7 +71,9 @@ Replace a changed document with a new identity. Require complete standard
 validation and exact operation selection before admitting a direct plan.
 Keep shim execution request-local. Runner execution uses its own selected
 operation entry even when reuse is disabled. When the request already ran the
-same standard validation, use that result. Treat completed static checks
+same standard validation, use its completed success result. A zero error
+budget or replacement rules cannot supply this evidence. Run requested
+checks even on a recipe hit and bind the recipe without rebuilding a plan. Treat completed static checks
 separately from plan eligibility. Keep request-dependent input checks,
 literal coercion and operation selection live. The HTTP runner uses the
 same WeakMap after matching standard-validation stamp hits on its readonly

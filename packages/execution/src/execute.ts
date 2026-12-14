@@ -4,7 +4,7 @@ import { Kind, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaForUse, schemaProfile, type Enum, type Schema } from '@gqqql/schema/internal';
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
-import { validate } from '@gqqql/validation/internal';
+import { standardPass, validate } from '@gqqql/validation/internal';
 import { EMPTY_VALUES, compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import { builtinPropertyResultCoercers, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
@@ -55,27 +55,17 @@ function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
 }
 
-function checkedPlan<Context>(
-  request: ExecutionRequest<Context>, inputs?: InputPlan, indexed = false,
-): OperationPlan | RequestError {
+function checkRequest<Context>(request: ExecutionRequest<Context>, inputs?: InputPlan): boolean | RequestError {
   const { schema, document } = request;
   const { definitions } = document;
-  if (definitions.length === 1) {
-    const definition = definitions[0];
-    if (definition.kind === Kind.Operation && !request.validate) {
-      const { operationName } = request;
-      if (operationName == null || operationName === definition.name) return planOperation(schema, document, definition, false, indexed);
-    }
-  }
-  if (definitions.some(definition => definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment)) {
+  for (const definition of definitions) {
+    if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) continue;
     throw requestProblem('A request document may contain only executable definitions.');
   }
-  if (request.validate) {
-    const options = request.validate === true ? undefined : request.validate;
-    const errors = validate(schema, document, inputs ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options);
-    if (errors.length) return requestError(errors);
-  }
-  return planOperation(schema, document, getOperation(document, request.operationName), false, indexed);
+  if (!request.validate) return false;
+  const options = request.validate === true ? undefined : request.validate;
+  const errors = validate(schema, document, inputs ? { ...options, scalars: inputs.scalars, [inputPlan]: inputs } : options);
+  return errors.length ? requestError(errors) : errors === standardPass;
 }
 
 function prepareOperation<Context>(
@@ -121,8 +111,10 @@ function prepareOperation<Context>(
 
 function prepare<Context>(request: ExecutionRequest<Context>) {
   const inputs = inputsFor(request);
-  const template = checkedPlan(request, inputs);
-  return 'errors' in template ? template : prepareOperation(request, template, inputs);
+  const checked = checkRequest(request, inputs);
+  if (typeof checked !== 'boolean') return checked;
+  const { schema, document, operationName } = request;
+  return prepareOperation(request, planOperation(schema, document, getOperation(document, operationName)), inputs);
 }
 
 type PlainRootEntry = <Context>(
@@ -214,36 +206,20 @@ function executeInline<Context>(request: ExecutionRequest<Context>, selected?: O
 }
 
 function executeOperation<Context>(
-  request: ExecutionRequest<Context>, selected?: Operation,
-): PromiseOrValue<GraphQLResult> {
-  try {
-    if (schemaProfile(request.schema)?.incrementalDelivery) return executeInline(request, selected);
-    const inputs = inputsFor(request);
-    const template = selected
-      ? planOperation(request.schema, request.document, selected, true, true)
-      : checkedPlan(request, inputs, true);
-    return 'errors' in template ? template : executeTemplate(request, template, inputs);
-  } catch (error) {
-    if (!isRequestProblem(error)) throw error;
-    return requestError([error]);
-  }
-}
-
-function executeShared<Context>(
-  request: ExecutionRequest<Context>, selected?: Operation, parserSeen = false,
+  request: ExecutionRequest<Context>, selected?: Operation, reuse = false, parserSeen = false,
 ): PromiseOrValue<GraphQLResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
-  const prior = findOperationRecipe(document, schema, selector, selected, parserSeen);
-  if (prior === undefined) return executeOperation(request, selected);
+  const prior = reuse ? findOperationRecipe(document, schema, selector, selected, parserSeen) : undefined;
   try {
-    const inputs = inputsFor(request);
-    if (prior && !request.validate) return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, prior.fieldInputs, prior.cursor);
     if (!prior && schemaProfile(schema)?.incrementalDelivery) return executeInline(request, selected);
-    const template = selected ? planOperation(schema, document, selected, true) : checkedPlan(request, inputs);
-    if ('errors' in template) return template;
+    const inputs = inputsFor(request);
+    const checked = selected || (prior && !request.validate) ? true : checkRequest(request, inputs);
+    if (typeof checked !== 'boolean') return checked;
     if (prior) return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, prior.fieldInputs, prior.cursor);
-    const valid = selected || request.validate === true || !validate(schema, document).length;
+    const template = planOperation(schema, document, selected ?? getOperation(document, selector), !!selected, prior === undefined);
+    if (prior === undefined) return executeTemplate(request, template, inputs);
+    const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(template, selector,
       valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
     return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, inputs, recipe?.fieldInputs);
@@ -262,13 +238,13 @@ export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrV
   request = withGraph(request);
   if ((request as ExecutionIntegrationOptions<Context>)[defaultMethod]) return executeOperation(request);
   const seen = observeDocument(request.document);
-  return seen === false ? executeOperation(request) : executeShared(request, undefined, seen);
+  return executeOperation(request, undefined, seen !== false, seen);
 }
 
 export function executeValidated<Context>(
   request: ExecutionRequest<Context>, reuse: boolean, selected: Operation,
 ): PromiseOrValue<GraphQLResult> {
-  return reuse ? executeShared(request, selected) : executeOperation(request, selected);
+  return executeOperation(request, selected, reuse);
 }
 
 

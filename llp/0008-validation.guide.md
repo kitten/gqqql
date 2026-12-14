@@ -16,6 +16,10 @@ the internal validator.
 
 ## Design notes
 
+Distinguish completed standard success from skipped or partial validation
+with a shared empty result internally. Only the completed result discharges
+the executor’s standard admission check (LLP 0009).
+
 Keep builtin dispatch descriptors weakly keyed by rule factory. Descriptors
 contain static kinds and preparation functions, never validation contexts or documents.
 
