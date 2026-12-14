@@ -1099,6 +1099,26 @@ test.each(['query', 'mutation'])('keeps completed %s fields when argument coerci
   expect(lookup).not.toHaveBeenCalled();
 });
 
+test('keeps completed deferred fields when argument coercion expires', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const dataSchema = buildTestSchema('scalar Key type Query { one: Int two: Int lookup(id: Key!): Int }');
+  const run = createRunner({
+    schema: withIncrementalDirectives(dataSchema), security: { deadlines: { queryMs: 10 } },
+    root: { one: 1, two: 2 },
+    scalars: new Map([['Key', { coerceLiteral: (_, variables) => {
+      clock.mockReturnValue(10);
+      return variables.key;
+    } }]]),
+  });
+  const query = 'query($key: Int! = 7) { one ... @defer { two late: lookup(id: { key: $key }) } }';
+  const response = await run(post(query, 'text/event-stream'));
+  const events = (await response.text()).trim().split('\n\n').map(event => JSON.parse(event.slice('data: '.length)));
+  expect(events).toMatchObject([
+    { data: { one: 1 }, hasNext: true },
+    { incremental: [{ data: { two: 2, late: null }, errors: [{ ...timeout, path: ['late'] }] }], hasNext: false },
+  ]);
+});
+
 test('classifies shared argument binding at field dispatch as execution', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const dataSchema = buildTestSchema('type Query { lookup(id: Int! = 9): Int }');
