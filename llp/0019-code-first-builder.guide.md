@@ -127,9 +127,8 @@ edge does not prove that an object implements that interface. If interface resol
 valid literal __typename discriminant on its model. Union members must cover
 the declared union model in both directions and resolveType must choose a member.
 
-Represent an ordinary standalone definition as its singleton fragment. Allocate
-fragment arrays only for recall or merging independently supplied fragments.
-Keep ordinary object construction separate from other-role dispatch.
+Treat a standalone definition as one fragment. Apply the same identity
+and role checks to standalone and merged definitions.
 
 Recall the same ref to make independent fragments, or recall a prior definition
 to accumulate its fields. Only fragments supplied to schema participate. Preserve
@@ -336,8 +335,8 @@ cannot prove, including loader binding, names, numeric bounds, incomplete interf
 proofs, recursive inputs and structural AST defaults. Preserve declaration recall,
 original callbacks and property-read/plain-resolver fast paths.
 
-Mark the schema with a private, unexported self-authenticating Symbol through an
-internal utility only after this construction. Do not expose a proof flag in
+Apply the schema identity proof from [LLP 0007](0007-schema.guide.md#extension-validation)
+only after construction. Do not expose a proof flag in
 config or public exports. Runtime
 and validateSchema bypass the full schema validator for builder schemas, including
 when validateSchema:true is supplied. Untyped SDL, JSON and structural ASTs retain full validation. Recheck only

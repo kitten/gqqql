@@ -143,8 +143,8 @@ literal compatibility and policy limits. Preserve only the facts these checks an
 later extension need. Typed-definition witnesses must not be erasable through
 broader TypeScript annotations.
 
-Mark proven builder schemas with a private, unexported self-authenticating
-Symbol through internal utilities, not a config flag. Neither runner startup
+Mark proven builder schemas internally with a non-enumerable,
+registry-backed symbol whose value is the exact schema. Neither runner startup
 nor validateSchema routes those schemas through the full schema validator. Native
 record origin alone is not a type proof: SDL, introspection JSON, structural AST
 and structural native schema inputs retain full validation. Only deliberate

@@ -27,8 +27,9 @@ generated artifacts, scenarios and isolated mutants across `packages/*/tla/`
 and runs the two installed scenario modules configured under `verification/tla/`.
 Because `--strict` makes the kit exit non-zero on any SHOULD failure and
 the kit cannot waive single checks, the conformance runner decides from each
-report, not the exit code. It passes only if the only checks with `status: "fail"`
-are instances of `errorLocationsPresent` in the `execution` area.
+report, not the exit code. In execution, allow only the SHOULD failure
+`errorLocationsPresent` and its verified remapping under the INFO check
+`fragmentArguments` described below.
 This strict-kit waiver covers the omission of ordinary execution-error
 locations (LLP 0000). `errorLocationsAccurate` may be untested when no
 locations are supplied. Accuracy failures block the gate. Any other failing check, crash, adapter
@@ -46,13 +47,9 @@ proposal execution fixtures, and exact coverage of each. Reject every proposal f
 the exact remapping of the `errorLocationsPresent` advisory. An
 informational data, error or resolver trace mismatch fails our gate.
 
-The breadth refinement checks the pinned fixture configurations.
-The original Node checker stack overflows on the abstract configuration
-at this pin. The checker supports a larger Node stack for the breadth
-bridge and a `TLA_CHECKER` command for running that bridge with
-Java TLC. When selecting Java TLC in a full run, delegate other modules
-to the installed tla-ts CLI. Java TLC's parser rejects the pinned
-TypeSystem operator precedence at a site accepted by tla-ts.
+Check breadth refinement against the pinned fixture configurations.
+Use the checker’s `huge` Node worker stack for the breadth bridge or select a
+compatible checker through `TLA_CHECKER`.
 
 The adapter uses NDJSON over stdio and `hello` capabilities for claimed areas.
 Load checker drivers in the report gate; vector-only readers load only kit metadata.
