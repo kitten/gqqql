@@ -21,10 +21,10 @@ test('adapts supplied enum paths without traversing omitted type chains or recur
 });
 
 test('preserves shared default subtrees within each live enum projection', () => {
-  const levels = Array.from({ length: 12 }, (_, i) =>
+  const levels = Array.from({ length: 20 }, (_, i) =>
     'input I' + i + ' { left: I' + (i + 1) + ' = {} right: I' + (i + 1) + ' = {} }');
   const schema = buildSchema(levels.join(' ') +
-    ' input I12 { color: Color = RED } enum Color { RED } type Query { value(x: I0): Int }');
+    ' input I20 { color: Color = RED } enum Color { RED } type Query { value(x: I0): Int }');
   const red = (schema.getType('Color') as GraphQLEnumType).getValue('RED')!;
   red.value = 1;
   schema.getQueryType()!.getFields().value.resolve = (_, { x }) => {
