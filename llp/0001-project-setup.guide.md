@@ -157,6 +157,7 @@ resolve workspace dependency ranges without shipping tests or scratch artifacts.
 The [pack audit](../verification/pack-audit.mjs) creates temporary tarballs with
 pnpm pack, reads their metadata and file lists, verifies export/chunk targets and
 workspace-range rewriting, and removes them without installing or publishing.
+Reject test and benchmark artifacts in both tarball paths and source map inputs.
 Declaration imports require the corresponding declaration format; a runtime file
 does not substitute for a missing declaration. Check relative side-effect imports
 as well as imports, re-exports and require calls.

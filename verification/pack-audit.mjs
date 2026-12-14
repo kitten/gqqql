@@ -9,6 +9,7 @@ import { assertRelativeTargets } from './pack-audit-checks.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'gqqql-pack-audit-'));
+const testArtifact = /(?:^|\/)(?:__tests__|verification\/helpers|bench)\/|\.(?:test(?:-d)?|bench)[.-]/;
 let packageCount = 0;
 let entryCount = 0;
 try {
@@ -22,6 +23,13 @@ try {
     const contents = name => execFileSync('tar', ['-xOf', archive, name], { encoding: 'utf8' });
     const present = new Set(files);
     assert(files.every(name => /^package\/(?:package\.json|README\.md|LICENSE\.md|dist\/.*)$/.test(name)), original.name + ': unexpected packed file');
+    for (const name of files) {
+      assert(!testArtifact.test(name), original.name + ': packed test or benchmark: ' + name);
+      if (name.endsWith('.map')) {
+        const { sources } = JSON.parse(contents(name));
+        assert(!sources.some(source => testArtifact.test(source)), original.name + ': test or benchmark in ' + name);
+      }
+    }
     const packed = JSON.parse(contents('package/package.json'));
     assert.equal(packed.name, original.name);
     assert.equal(packed.version, '0.0.0');
@@ -56,7 +64,7 @@ try {
     packageCount++;
   }
   assert.equal(packageCount, 13);
-  console.log(`Pack audit passed: ${packageCount} packages, ${entryCount} exports; targets, relative chunks, rewritten workspace ranges, MIT notices and file allowlists.`);
+  console.log(`Pack audit passed: ${packageCount} packages, ${entryCount} exports; targets, relative chunks, rewritten workspace ranges, MIT notices, file allowlists and test/benchmark exclusions.`);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
