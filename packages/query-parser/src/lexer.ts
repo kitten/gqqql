@@ -50,8 +50,8 @@ for (let code = 0; code < nameContinue.length; code++) {
   if (isNameStart(code) || isDigit(code)) nameContinue[code] = 1;
 }
 
-function codeAt(cursor: number): number {
-  return cursor < state.length ? state.source.charCodeAt(cursor) : 0;
+function codeAt(cursor: number, source = state.source): number {
+  return cursor < source.length ? source.charCodeAt(cursor) : 0;
 }
 
 export function start(input: string, budget?: ScannerLimits, trackBounds = false): void {
@@ -243,31 +243,27 @@ export function spread(): void {
   skipIgnored();
 }
 
-function numberCode(source: string, cursor: number): number {
-  return cursor < source.length ? source.charCodeAt(cursor) : 0;
-}
-
 export function scanNumber(source: string, start: number) {
   let cursor = start;
-  let code = numberCode(source, cursor);
-  if (code === 45) code = numberCode(source, ++cursor);
+  let code = codeAt(cursor, source);
+  if (code === 45) code = codeAt(++cursor, source);
   if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
-  if (code === 48) code = numberCode(source, ++cursor);
-  else do { code = numberCode(source, ++cursor); } while (isDigit(code));
+  if (code === 48) code = codeAt(++cursor, source);
+  else do { code = codeAt(++cursor, source); } while (isDigit(code));
 
   let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
   if (code === 46) {
     kind = Kind.Float;
-    code = numberCode(source, ++cursor);
+    code = codeAt(++cursor, source);
     if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
-    do { code = numberCode(source, ++cursor); } while (isDigit(code));
+    do { code = codeAt(++cursor, source); } while (isDigit(code));
   }
   if (code === 69 || code === 101) {
     kind = Kind.Float;
-    code = numberCode(source, ++cursor);
-    if (code === 43 || code === 45) code = numberCode(source, ++cursor);
+    code = codeAt(++cursor, source);
+    if (code === 43 || code === 45) code = codeAt(++cursor, source);
     if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
-    do { code = numberCode(source, ++cursor); } while (isDigit(code));
+    do { code = codeAt(++cursor, source); } while (isDigit(code));
   }
   if (code === 46 || isDigit(code) || isNameStart(code)) {
     throw syntaxError(source, cursor, 'Invalid character after a numeric literal.');

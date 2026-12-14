@@ -3,9 +3,9 @@ export const mutants = [
   {
     id: 'parse-leading-zero',
     file: 'packages/query-parser/src/lexer.ts',
-    find: `  if (code === 48) code = source.charCodeAt(++cursor);
-  else do { code = source.charCodeAt(++cursor); } while (isDigit(code));`,
-    replace: '  do { code = source.charCodeAt(++cursor); } while (isDigit(code));',
+    find: `  if (code === 48) code = codeAt(++cursor, source);
+  else do { code = codeAt(++cursor, source); } while (isDigit(code));`,
+    replace: '  do { code = codeAt(++cursor, source); } while (isDigit(code));',
   },
   {
     id: 'parse-newline-escape',
@@ -117,8 +117,8 @@ export const surfaceMutants = [
     id: 'introspection-drop-specified-by',
     suite: 'introspection.test.ts',
     file: 'packages/schema/src/introspection.ts',
-    find: "            stringArgument(record, 'specifiedBy', 'url') : null;",
-    replace: '            null : null;',
+    find: "stringArgument(record, 'specifiedBy', 'url')",
+    replace: 'null',
   },
   {
     id: 'sdl-ignore-extension-fields',
