@@ -79,7 +79,8 @@ export function orderResults<Key, Result, CacheKey = Key>(
   options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Result | FieldFailure },
 ): readonly (Result | FieldFailure)[] {
   const normalize: (key: Key) => unknown = options?.cacheKey ?? ((key: Key) => key);
-  const requested = new Set(keys.map(normalize));
+  const normalizedKeys = options?.cacheKey ? keys.map(key => normalize(key)) : keys;
+  const requested = new Set(normalizedKeys);
   const rows = new Map<unknown, Result>();
   for (const value of values) {
     const key = normalize(keyOf(value));
@@ -87,8 +88,8 @@ export function orderResults<Key, Result, CacheKey = Key>(
     if (rows.has(key)) throw new TypeError('Duplicate result key.');
     rows.set(key, value);
   }
-  return keys.map(key => {
-    const normalized = normalize(key);
+  return keys.map((key, index) => {
+    const normalized = normalizedKeys[index];
     return rows.has(normalized) ? rows.get(normalized)! : options?.missing
       ? options.missing(key) : fieldFailure(new TypeError('No result for loader key.'));
   });

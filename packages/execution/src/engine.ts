@@ -93,7 +93,6 @@ interface LoaderBatch<Context> {
   readonly requests: Deferred<Context>[];
   readonly positions: Position[];
   readonly positionIndices: Map<Position, number>;
-  readonly owned: SignalScope[];
   signal: AbortSignal;
   remaining: number;
 }
@@ -1798,9 +1797,8 @@ export class Engine<Context> {
   }
 
   protected drainLoaders(): void {
-    const lazyQueue = this.lazyQueue;
-    if (!lazyQueue?.pending) return;
-    const entries = lazyQueue.pending;
+    const lazyQueue = this.lazyQueue!;
+    const entries = lazyQueue.pending!;
     lazyQueue.pending = undefined;
     const ready = new Map<Deferred<Context>, unknown>();
     const flush = { collecting: true };
@@ -1884,7 +1882,7 @@ export class Engine<Context> {
         }
         const owned: SignalScope[] = [];
         const batch: LoaderBatch<Context> = {
-          requests: fresh, positions, positionIndices, owned, signal: this.signalFor(positions, owned), remaining: misses.size,
+          requests: fresh, positions, positionIndices, signal: this.signalFor(positions, owned), remaining: misses.size,
         };
         for (const slot of misses.values()) slot.batch = batch;
         const finish = (key: unknown, slot: LoaderPending<Context>, value: unknown) => {
@@ -1909,10 +1907,10 @@ export class Engine<Context> {
           slot.requests.length = 0;
         };
         const fail = (cause: unknown) => {
-          const settled = distributing = new Map();
+          const settled = distributing = flush.collecting ? undefined : new Map();
           for (const [key, slot] of misses) finish(key, slot, fieldFailure(cause));
           distributing = undefined;
-          for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
+          if (settled) for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
         };
         try {
           const load = typeof source === 'function' ? source : source.batch;
@@ -1933,7 +1931,7 @@ export class Engine<Context> {
               fail(new TypeError('A loader must return one result per key.'));
               return;
             }
-            const settled = distributing = new Map();
+            const settled = distributing = flush.collecting ? undefined : new Map();
             let index = 0;
             for (const [key, slot] of misses) {
               try {
@@ -1944,7 +1942,7 @@ export class Engine<Context> {
               }
             }
             distributing = undefined;
-            for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
+            if (settled) for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
           }, fail, owned);
           if (ticket) for (const slot of misses.values()) slot.ticket = ticket;
         } catch (cause) {

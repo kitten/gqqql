@@ -140,3 +140,9 @@ it.each([false, true])('resolves callable abstract objects by typename with load
     ...(loaders ? { objectLoaders: { Node: { loader, isKey: (value: unknown) => typeof value === 'string' } } } : {}),
   })).toEqual({ data: { node: { value: 7 } } });
 });
+
+it('normalizes each requested key and each result key once', () => {
+  const cacheKey = vi.fn((value: string) => value.toLowerCase());
+  expect(orderResults(['B', 'a', 'A'], ['a', 'b'], value => value, { cacheKey })).toEqual(['b', 'a', 'a']);
+  expect(cacheKey.mock.calls.flat()).toEqual(['B', 'a', 'A', 'a', 'b']);
+});
