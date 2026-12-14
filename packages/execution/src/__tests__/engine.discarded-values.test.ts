@@ -450,3 +450,47 @@ it('observes a custom stream array without pulling its iterator', async () => {
   expect(next).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+it('never invokes accessors or custom thenables on loader rows arriving after abort', async () => {
+  const get = vi.fn(() => 'unexpected');
+  const then = vi.fn();
+  const select = vi.fn();
+  expect(await unhandledRejections(async () => {
+    const controller = new AbortController();
+    const loaded = deferred<unknown[]>();
+    const load = () => loaded.promise;
+    const result = execute({
+      schema, document: parse('{ boxes { label } }'), root: { boxes: [0, 1, 2] }, signal: controller.signal,
+      resolvers: { 'Box.label': parent => lazy(load, parent, select) },
+    });
+    controller.abort();
+    expect(await result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+    loaded.resolve(Object.defineProperty([0, { then }, Promise.resolve([late()])], 0, { get }));
+  })).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+  expect(then).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+});
+
+it('reads a shared loader row once for its surviving subscriber and skips a dead key', async () => {
+  const loaded = deferred<unknown[]>();
+  const load = () => loaded.promise;
+  const dead = vi.fn(() => 'dead');
+  const shared = vi.fn(() => 'shared');
+  const select = vi.fn((value: unknown) => value);
+  const result = execute({
+    schema, document: parse('{ boxes { label must } }'), root: { boxes: [0, 1, 2] },
+    resolvers: {
+      'Box.label': parent => lazy(load, parent === 0 ? 0 : 1, select),
+      'Box.must': parent => parent === 2 ? 1 : Promise.reject(new Error('required')),
+    },
+  });
+  loaded.resolve(Object.defineProperties([0, 0], { 0: { get: dead }, 1: { get: shared } }));
+  expect(await result).toMatchObject({
+    data: { boxes: [null, null, { label: 'shared', must: 1 }] },
+    errors: [{ path: ['boxes', 0, 'must'] }, { path: ['boxes', 1, 'must'] }],
+  });
+  expect(dead).not.toHaveBeenCalled();
+  expect(shared).toHaveBeenCalledTimes(1);
+  expect(select).toHaveBeenCalledTimes(1);
+});

@@ -1980,6 +1980,13 @@ export class Engine<Context> {
             const settled = distributing = flush.collecting ? undefined : new Map();
             let index = 0;
             for (const [key, slot] of misses) {
+              if (this.finished || this.deadlineMisses || (this.errors !== undefined && !slot.positions.some(isAlive))) {
+                if (!this.finished && this.deadlineMisses) this.missDeadline(slot.positions);
+                quietEntry(result, index++);
+                slot.requests.length = 0;
+                finish(key, slot, undefined);
+                continue;
+              }
               try {
                 slot.ticket = this.settleLoader(result[index++], slot.positions,
                   value => finish(key, slot, value), cause => finish(key, slot, fieldFailure(cause)), owned);

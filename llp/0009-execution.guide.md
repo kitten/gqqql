@@ -354,6 +354,8 @@ one level of an array's own indexed data properties. Apply the same
 scan to an array delivered by a discarded native promise even when
 the deadline passed before the resolver returned. For a discarded or
 malformed batch or loader array, apply the same rule to each result.
+When a loader returns, read a row only if it still has a live subscriber.
+Retire abandoned slots without caching or projecting their values.
 Isolate descriptor failures per entry. Skip accessors, inherited entries,
 arbitrary thenables and deeper nesting. Resolver code owns promises
 hidden behind those boundaries.
