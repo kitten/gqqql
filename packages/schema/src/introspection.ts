@@ -26,9 +26,11 @@ function hasDirective(node: Deprecatable, name: string): boolean {
   return node.directives.some(directive => directive.name === name);
 }
 
-function stringArgument(node: Deprecatable, directive: string, name: string): string | undefined {
-  const value = node.directives.find(item => item.name === directive)?.arguments.find(arg => arg.name === name)?.value;
-  return value?.kind === Kind.String ? value.value : undefined;
+function stringArgument(node: Deprecatable, directive: string, name: string, fallback: string | null = null): string | null {
+  const application = node.directives.find(item => item.name === directive);
+  if (!application) return null;
+  const value = application.arguments.find(arg => arg.name === name)?.value;
+  return value?.kind === Kind.String ? value.value : fallback;
 }
 
 function view(typeName: string, read: IntrospectionObject['read']): IntrospectionObject {
@@ -105,8 +107,7 @@ function context(schema: Schema) {
         case 'name': return node.name;
         case 'description': return node.description?.value ?? null;
         case 'isDeprecated': return hasDirective(node, 'deprecated');
-        case 'deprecationReason':
-          return hasDirective(node, 'deprecated') ? stringArgument(node, 'deprecated', 'reason') ?? reason : null;
+        case 'deprecationReason': return stringArgument(node, 'deprecated', 'reason', reason);
         default: return extra?.(field, includeDeprecated);
       }
     });
@@ -128,7 +129,7 @@ function context(schema: Schema) {
         case 'description': return record.description?.value ?? null;
         case 'specifiedByURL':
           return record.kind === Kind.ScalarType && !scalarSet.has(record.name) ?
-            stringArgument(record, 'specifiedBy', 'url') ?? null : null;
+            stringArgument(record, 'specifiedBy', 'url') : null;
         case 'isOneOf': return record.kind === Kind.InputObjectType ? record.isOneOf : null;
         case 'ofType': return null;
         case 'interfaces':
