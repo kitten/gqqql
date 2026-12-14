@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-model
-import { EMPTY, Kind, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, type DirectiveDefinition, type FeatureProfile, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, ordinaryIntrospection } from './builtins';
-import type { Directive, NamedType, Schema, SchemaError } from './model';
+import type { Directive, NamedType, Schema, SchemaError, TypeDefinition } from './model';
 
 type Group = {
   readonly base?: TypeSystemDefinition;
@@ -22,13 +22,21 @@ export interface DefinitionFacts {
 const factsKey = Symbol.for('@gqqql/schema/v1/definition-facts');
 const surfaceKey = Symbol.for('@gqqql/schema/v1/schema-surface');
 type WithFacts = Schema & {
-  readonly [factsKey]?: { owner: Schema; facts: DefinitionFacts };
+  readonly [factsKey]?: { owner: Schema; facts: DefinitionFacts; profile?: FeatureProfile };
   readonly [surfaceKey]?: { project?: boolean; directives: SchemaDefinition['directives'] };
 };
 
+function binding(schema: WithFacts) {
+  const entry = schema[factsKey];
+  return entry?.owner === schema ? entry : undefined;
+}
+
 export function definitionFacts(schema: Schema): DefinitionFacts | undefined {
-  const binding = (schema as WithFacts)[factsKey];
-  return binding?.owner === schema ? binding.facts : undefined;
+  return binding(schema)?.facts;
+}
+
+export function schemaProfile(schema: Schema): FeatureProfile | undefined {
+  return binding(schema)?.profile;
 }
 
 export function hasIntrospectionOverride(schema: Schema): boolean {
@@ -45,13 +53,13 @@ export function groupExtension(facts: DefinitionFacts, key: string, base: TypeSy
   group.extensions.push(extension);
 }
 
-export function attachDefinitions(schema: Schema, facts: DefinitionFacts): void {
-  Object.defineProperty(schema, factsKey, { value: { owner: schema, facts } });
+export function attachDefinitions(schema: Schema, facts: DefinitionFacts, profile?: FeatureProfile): void {
+  Object.defineProperty(schema, factsKey, { value: { owner: schema, facts, profile } });
   const directives = facts.merged?.directives ?? EMPTY;
   if (facts.project || directives.length) {
     Object.defineProperty(schema, surfaceKey, { value: { project: facts.project, directives }, enumerable: true });
   }
-  if (facts.project) attachProjections(schema);
+  if (facts.project) Object.defineProperties(schema, projections);
 }
 
 export const ordinaryType = ordinaryIntrospection.find(type => type.name === '__Type')!;
@@ -147,33 +155,34 @@ export function explicitRoot(schema: Pick<Schema, 'description' | 'roots'>): Sch
   };
 }
 
-function projectNode(node: TypeSystemDefinition): TypeSystemDefinition {
-  switch (node.kind) {
+export function projectDefinition(node: TypeDefinition): TypeDefinition;
+export function projectDefinition(node: DirectiveDefinition): DirectiveDefinition;
+export function projectDefinition(node: TypeDefinition | DirectiveDefinition, extension: boolean): TypeSystemDefinition;
+export function projectDefinition(node: TypeDefinition | DirectiveDefinition, extension = false): TypeSystemDefinition {
+  const { kind, name, description, directives } = node;
+  switch (kind) {
     case Kind.ObjectType:
     case Kind.InterfaceType: {
-      const { kind, name, description, extension, directives, interfaces } = node;
       const fields = node.fields.map(({ kind, name, description, type, arguments: args, directives }) =>
         ({ kind, name, description, type, arguments: args, directives }));
-      return { kind, name, description, extension, directives, interfaces, fields };
+      return { kind, name, description, extension, directives, interfaces: node.interfaces, fields };
     }
-    case Kind.InputObjectType: {
-      const { kind, name, description, extension, directives, fields } = node;
-      return { kind, name, description, extension, directives, fields };
-    }
-    case Kind.EnumType: {
-      const { kind, name, description, extension, directives, values } = node;
-      return { kind, name, description, extension, directives, values };
-    }
-    case Kind.DirectiveDefinition: {
-      const { kind, name, description, extension, directives, arguments: args, locations, repeatable } = node;
-      return { kind, name, description, extension, directives, arguments: args, locations, repeatable };
-    }
-    default: return node;
+    case Kind.InputObjectType:
+      return { kind, name, description, extension, directives, fields: node.fields };
+    case Kind.EnumType:
+      return { kind, name, description, extension, directives, values: node.values };
+    case Kind.UnionType:
+      return { kind, name, description, extension, directives, members: node.members };
+    case Kind.ScalarType:
+      return { kind, name, description, extension, directives };
+    case Kind.DirectiveDefinition:
+      return { kind, name, description, extension, directives, arguments: node.arguments,
+        locations: node.locations, repeatable: node.repeatable };
   }
 }
 
-function attachProjections(schema: Schema): void {
-  Object.defineProperties(schema, projections);
+function projectNode(node: TypeSystemDefinition): TypeSystemDefinition {
+  return node.kind === Kind.Schema ? node : projectDefinition(node, node.extension);
 }
 
 function projection(key: 'source' | 'document', read: (schema: Schema) => Iterable<TypeSystemDefinition>) {

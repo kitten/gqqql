@@ -534,7 +534,9 @@ it('derives structural native indexes from visible fields and checks nested prof
   if (query?.kind !== Kind.ObjectType) throw new Error('Expected Query');
   const config = { roots: donor.roots, types: [query] };
   expect(() => profileSchemaFromNativeTypes(config, profile)).toThrow(/@stream.*disabled/);
-  const graph = profileSchemaFromNativeTypes({ ...config, types: [{ ...query, fields: [query.fields[0]] }] }, profile);
+  const graph = profileSchemaFromNativeTypes({ ...config, types: [{
+    ...query, fields: [query.fields[0]], get extension(): never { throw new Error('Read extension'); },
+  }] }, profile);
   const rebuilt = graph.types.get('Query');
   expect(rebuilt?.kind === Kind.ObjectType && [...rebuilt.fieldMap.keys()]).toEqual(['a']);
   expect(schemaValidationRequired(graph)).toBe(true);

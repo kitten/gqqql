@@ -10,7 +10,7 @@ import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
 } from '@gqqql/schema';
-import { bindSchemaProfile, schemaForUse } from '@gqqql/schema/internal';
+import { bindSchemaProfile } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
@@ -28,7 +28,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
         existing.oneOf !== features.oneOf || existing.incrementalDelivery !== features.incrementalDelivery)) {
         throw new TypeError('The schema was built with a different feature profile.');
       }
-      return schemaForUse(schema, check);
+      return schema;
     }
     let bound = imports.get(schema);
     if (!bound) {

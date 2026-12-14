@@ -60,8 +60,9 @@ profile. Import an unbound graph once per runtime with `bindSchemaProfile`.
 Check disabled directive names at declaration and application sites. Reject
 visible `@defer` and `@stream` definitions when incremental delivery is off,
 even when import recognised a standard signature without applications.
-Reuse the user records and policy declarations of an owned graph. Reconstruct a
-foreign graph under the selected profile even if its profile already matches.
+Reuse the user records and policy declarations of an owned graph. Bind the
+profile to the exact owning schema. Reconstruct a foreign graph as unbound
+config (LLP 0007) and apply the receiving profile to its surviving records.
 Treat visible applications on standard incremental directives as extensions
 when binding. Remove their extension sites along with the directives when
 deriving the subscription view. A grammar-only variant shares the
@@ -70,7 +71,7 @@ replace the introspection type and its possible-type entry and remove the
 built-in directive. When enabling incremental delivery, preserve authored
 directive definitions and apply extensions whose target just became available.
 Validate a changed untyped graph under its own identity. Keep representative
-documents out of profile binding. Both module formats share the profile metadata key.
+documents out of profile binding. Both module formats share the schema ownership key.
 The ordinary and staged execution entry points have distinct result
 types. The shim translates `fragmentArguments` and explicit incremental execution
 at compatibility entry points. Trusted documents validate and plan against the

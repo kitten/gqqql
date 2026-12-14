@@ -88,10 +88,14 @@ it. Recover ordinary definitions from effective records. Avoid parallel
 definition arrays, global source logs and document references.
 
 Require exact graph identity to read construction facts. Treat spreads,
-proxies and descriptor copies as structural imports. Take the visible roots,
-schema applications, members and directive signatures as input. Rebuild
-indexes, OneOf status, inheritance and build errors. Do not transfer per-record markers, original extension
-groups or validation proof from another schema. Compare reserved records with
+proxies and descriptor copies as structural imports. Project the three operation
+roots, schema applications, named types and directive signatures into plain
+config before assembly. Read only the definition fields of graph records.
+Import effective records as definitions, ignoring extension flags, derived
+indexes, feature profiles and owner metadata. Borrow readonly type references,
+input definitions and literals. Rebuild indexes, OneOf status, policy inheritance
+and build errors. Keep extension syntax on authored ASTs. Never transfer
+authored groups or validation proof from another schema. Compare reserved records with
 the standard definitions. Reconstitute each visible application on a standard
 scalar or directive as an extension in order. Check it against the receiving
 graph. Treat a nonstandard signature as a declaration. Explicit declarations
@@ -105,7 +109,10 @@ its own name in the type or directive namespace before recognising standard
 signatures. Only the first record contributes members or applications. Carry
 duplicate diagnostics from an imported graph through later extensions without
 replaying the discarded records. Resolve extension targets only from the
-graph and the current batch. Enabling a feature can supply its newly available targets (LLP 0017).
+graph and the current batch. Finish structural admission and duplicate rejection
+before binding the receiving profile. Only retained records participate in
+feature checks. Enabling a feature can supply its newly available targets
+(LLP 0017).
 
 Keep an imported graph with its default validation result. Run full validation
 for a foreign extension result. Only the builder may supply completed indexes

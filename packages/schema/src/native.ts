@@ -5,6 +5,7 @@ import {
 } from '@gqqql/ast';
 import { buildSchemaFromDefinitions } from './build';
 import { scalarNames } from './builtins';
+import { projectDefinition } from './definitions';
 import { nameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type TypeDefinition } from './model';
 
 type NamedKind = 'scalar' | 'enum' | 'input' | 'object' | 'interface' | 'union';
@@ -208,6 +209,6 @@ export function profileSchemaFromNativeTypes(config: {
 }, profile: FeatureProfile): Schema {
   if (config.roots === undefined) throw new TypeError('Produced schemas require explicit roots.');
   if (config.description != null && typeof config.description !== 'string') throw new TypeError('Description must be a string');
-  return buildSchemaFromDefinitions(config.types, profile, config.fieldPolicies, false,
+  return buildSchemaFromDefinitions(config.types.map(node => projectDefinition(node)), profile, config.fieldPolicies, false,
     { roots: config.roots, description: config.description ?? null });
 }

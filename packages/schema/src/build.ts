@@ -21,7 +21,8 @@ import {
 import { fieldPolicyDeclarations, setFieldPolicies } from './field-policies';
 import {
   attachDefinitions, declarationSites, definitionFacts, explicitRoot, groupExtension,
-  hasDefaultRoots, isImplicit, matches, ordinaryType as ordinaryTypeDefinition, schemaSurface, standardDirectives, standardTypes,
+  hasDefaultRoots, isImplicit, matches, ordinaryType as ordinaryTypeDefinition, projectDefinition,
+  schemaProfile, schemaSurface, standardDirectives, standardTypes,
   type DefinitionFacts,
 } from './definitions';
 import { checkSchema, type SchemaValidationRule } from './validate';
@@ -55,32 +56,28 @@ const defaultRoots = {
 } as const;
 const operations = Object.keys(defaultRoots) as OperationKind[];
 const builtinNames = new Set<string>(builtinScalars.map((type) => type.name));
-const profileKey = Symbol.for('gqqql.schema.featureProfile');
-type ProfiledSchema = Schema & { readonly [profileKey]?: FeatureProfile };
+
+export { schemaProfile };
 
 export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Schema {
+  if (!definitionFacts(schema)) return bindSchemaProfile(schema, profile);
   const current = schemaProfile(schema);
   if ((current?.oneOf ?? true) !== profile.oneOf || (current?.incrementalDelivery ?? false) !== profile.incrementalDelivery) {
     throw new TypeError('The schema was built with a different feature profile.');
   }
-  schema = schemaForUse(schema);
-  const variant = schemaVariant(schema, { [profileKey]: profile });
+  const variant = schemaVariant(schema, profile);
   const cached = results.get(schema);
   if (cached) results.set(variant, { graph: variant, errors: cached.errors });
   return schemaValidationRequired(schema) ? variant : markTypedSchema(variant);
 }
 
-function schemaVariant(schema: Schema, changes: Partial<ProfiledSchema>, facts = definitionFacts(schema)): Schema {
+function schemaVariant(schema: Schema, profile: FeatureProfile | undefined, changes?: Partial<Schema>, facts = definitionFacts(schema)): Schema {
   const { description, roots, types, directives, possibleTypes, interfaceImplementations, buildErrors } = schema;
-  const variant = { [profileKey]: schemaProfile(schema), description, roots, types, directives, possibleTypes,
+  const variant = { description, roots, types, directives, possibleTypes,
     interfaceImplementations, buildErrors, ...changes };
   if (schema.fieldPolicies) setFieldPolicies(variant, fieldPolicyDeclarations(schema)!, schema);
-  attachDefinitions(variant, facts!);
+  attachDefinitions(variant, facts!, profile);
   return variant;
-}
-
-export function schemaProfile(schema: Schema): FeatureProfile | undefined {
-  return (schema as ProfiledSchema)[profileKey];
 }
 
 function enabled(name: string, profile?: FeatureProfile): boolean {
@@ -217,21 +214,20 @@ const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
 );
 
 // NOTE(@kitten): A graph supplies a complete directive list. SDL and authored config declare additions to the defaults.
-function fromConfig(config: SchemaConfig | Schema, profile?: FeatureProfile, surface?: ReturnType<typeof schemaSurface>): Schema {
+function fromConfig(config: SchemaConfig, profile?: FeatureProfile, surface?: ReturnType<typeof schemaSurface>): Schema {
   const { roots, description = null } = config;
   const fixed = surface && roots && !surface.directives.length && description === null;
   function* definitions() {
     if (!fixed && (roots || description !== null)) {
       const names = roots ?? Object.fromEntries(operations
-        .filter(key => 'buildErrors' in config ? config.types.has(defaultRoots[key]) : config.types.some(type => type.name === defaultRoots[key]))
+        .filter(key => config.types.some(type => type.name === defaultRoots[key]))
         .map(key => [key, defaultRoots[key]]));
       yield { ...explicitRoot({ roots: names, description }), directives: surface?.directives ?? EMPTY };
     }
-    yield* config.types.values();
-    if (config.directives) yield* config.directives.values();
+    yield* config.types;
+    if (config.directives) yield* config.directives;
   }
-  const policies = 'buildErrors' in config ? fieldPolicyDeclarations(config) : config.fieldPolicies;
-  return buildSchemaFromDefinitions(definitions(), profile, policies, surface ? !!surface.project : true,
+  return buildSchemaFromDefinitions(definitions(), profile, config.fieldPolicies, surface ? !!surface.project : true,
     fixed ? { roots, description } : undefined, surface ? 'exact' : undefined);
 }
 
@@ -297,7 +293,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
   // NOTE(@kitten): Reserve forward extension targets in the same pass.
   for (const node of definitions) {
     if (profile && (!profile.oneOf || !profile.incrementalDelivery)) assertProfileDirectives(node, profile);
-    if (node.extension && base !== 'exact') {
+    if (node.extension) {
       (pending ??= []).push(node);
       continue;
     }
@@ -478,7 +474,6 @@ function finishSchema(
   for (const members of possible.values()) indexPossibleTypes(members);
 
   const schema = {
-    [profileKey]: profile,
     description,
     roots,
     types,
@@ -491,21 +486,14 @@ function finishSchema(
   if (facts.fixedRoots && facts.project && !facts.schema && !hasDefaultRoots(schema)) {
     facts.schema = facts.merged = explicitRoot(schema);
   }
-  attachDefinitions(schema, facts);
+  attachDefinitions(schema, facts, profile);
   return schema;
 }
 
 // @ref LLP 0007#schema-model
 const results = new WeakMap<Schema, { graph: Schema; errors: readonly SchemaError[] }>();
 
-function importGraph(schema: Schema) {
-  return fromConfig(schema, schemaProfile(schema), schemaSurface(schema));
-}
-
-function admission(schema: Schema) {
-  const cached = results.get(schema);
-  if (cached) return cached;
-  const graph = definitionFacts(schema) ? schema : importGraph(schema);
+function admission(schema: Schema, graph: Schema) {
   const result = { graph, errors: checkSchema(graph) };
   results.set(schema, result);
   if (graph !== schema) results.set(graph, result);
@@ -514,13 +502,26 @@ function admission(schema: Schema) {
 
 export function schemaForUse(schema: Schema, check = true): Schema {
   if (definitionFacts(schema)) return schema;
-  if (check) return admission(schema).graph;
-  return results.get(schema)?.graph ?? importGraph(schema);
+  const cached = results.get(schema);
+  if (cached) return cached.graph;
+  const roots: Partial<Record<OperationKind, string>> = {};
+  for (const operation of operations) {
+    const name = schema.roots[operation];
+    if (name !== undefined) roots[operation] = name;
+  }
+  const graph = fromConfig({
+    description: schema.description, roots, fieldPolicies: fieldPolicyDeclarations(schema),
+    types: Array.from(schema.types.values(), node => projectDefinition(node)),
+    directives: Array.from(schema.directives.values(), node => projectDefinition(node)),
+  }, undefined, schemaSurface(schema));
+  if (check) admission(schema, graph);
+  return graph;
 }
 
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
-  return rules ? checkSchema(schemaForUse(schema, false), rules) : admission(schema).errors;
+  if (rules) return checkSchema(schemaForUse(schema, false), rules);
+  return (results.get(schema) ?? admission(schema, schemaForUse(schema, false))).errors;
 }
 
 export function selectDirectives(schema: Schema, names: readonly string[]): Schema {
@@ -530,7 +531,7 @@ export function selectDirectives(schema: Schema, names: readonly string[]): Sche
     const directive = schema.directives.get(name);
     if (directive) directives.set(name, directive);
   }
-  return schemaVariant(schema, { directives });
+  return schemaVariant(schema, schemaProfile(schema), { directives });
 }
 
 // @ref LLP 0017#control-surface
@@ -584,9 +585,7 @@ function bindProfile(schema: Schema, profile: FeatureProfile): Schema {
       directives.set(definition.name, current);
     }
   }
-  return schemaVariant(schema, {
-    [profileKey]: profile, directives, types, possibleTypes, buildErrors: errors ?? schema.buildErrors,
-  });
+  return schemaVariant(schema, profile, { directives, types, possibleTypes, buildErrors: errors ?? schema.buildErrors });
 }
 
 const incrementalSchemas = new WeakMap<Schema, Schema>();
@@ -594,7 +593,7 @@ const incrementalSchemas = new WeakMap<Schema, Schema>();
 // @ref LLP 0010#scope
 export function withIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
-  if (profile?.incrementalDelivery) return schemaForUse(schema);
+  if (profile?.incrementalDelivery) return schema;
   if (profile) throw new TypeError('Incremental delivery is disabled.');
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
@@ -609,8 +608,7 @@ const subscriptionSchemas = new WeakMap<Schema, Schema>();
 /** @internal */
 export function withoutIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
-  schema = schemaForUse(schema);
-  if (!profile?.incrementalDelivery) return schema;
+  if (!profile?.incrementalDelivery) return schemaForUse(schema);
   let variant = subscriptionSchemas.get(schema);
   if (!variant) {
     const directives = new Map(schema.directives);
@@ -623,13 +621,9 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
       groups.delete('@stream');
       facts = { ...facts, groups };
     }
-    variant = schemaVariant(schema, {
-      [profileKey]: resolveFeatures({
-        [fragmentArgumentsOption]: profile.fragmentArguments,
-        oneOf: profile.oneOf,
-      }),
-      directives,
-    }, facts);
+    variant = schemaVariant(schema, resolveFeatures({
+      [fragmentArgumentsOption]: profile.fragmentArguments, oneOf: profile.oneOf,
+    }), { directives }, facts);
     if (!schemaValidationRequired(schema) && incrementalDirectiveDefinitions.every(({ name }) => {
       const directive = schema.directives.get(name);
       return directive && isImplicit(schema, directive);

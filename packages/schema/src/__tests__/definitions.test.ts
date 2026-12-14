@@ -204,3 +204,62 @@ it('keeps the first Int and ignores applications and conflicting kinds on later 
   }
   expect(printSchema(base)).not.toContain('extend scalar Int');
 });
+
+it('imports a foreign Query as a definition even when the record says extension', () => {
+  const base = schemaFromSDL(parseSchemaExtension('type Query { x: Int }'));
+  const query = { ...base.types.get('Query')!, extension: true };
+  const copy = { ...base, types: new Map(base.types).set('Query', query) };
+  const child = extendSchema(copy, parseSchemaExtension('extend type Query { y: Int }'));
+  expect(validateSchema(copy)).toEqual([]);
+  expect(validateSchema(child)).toEqual([]);
+  expect(child.roots.query).toBe('Query');
+  const root = child.types.get('Query');
+  expect(root?.kind === Kind.ObjectType && root.fields.map(field => field.name)).toEqual(['x', 'y']);
+  expect(query.extension).toBe(true);
+});
+
+it('imports a foreign custom directive as a definition through later extensions', () => {
+  const base = schemaFromSDL(parseSchemaExtension('directive @tag on FIELD_DEFINITION type Query { x: Int @tag }'));
+  const tag = { ...base.directives.get('tag')!, extension: true };
+  const copy = { ...base, directives: new Map(base.directives).set('tag', tag) };
+  const child = extendSchema(copy, parseSchemaExtension('extend type Query { y: Int @tag }'));
+  expect(validateSchema(copy)).toEqual([]);
+  expect(validateSchema(child)).toEqual([]);
+  expect(child.directives.get('tag')?.extension).toBe(false);
+  expect(tag.extension).toBe(true);
+});
+
+it('reads only config fields when importing foreign type, field and directive records', () => {
+  const base = schemaFromSDL(parseSchemaExtension(`
+    directive @tag on FIELD_DEFINITION
+    type Query { test(x: In): Result @tag }
+    input In @oneOf { n: Int }
+    enum Result { A B }
+    scalar Extra
+    union Choice = Query
+  `));
+  function guarded<T extends object>(record: T): T {
+    const result = { ...record };
+    for (const key of ['extension', 'isOneOf', 'fieldMap', 'valueMap', 'argumentMap', 'builtin', 'owner', 'profile']) {
+      Object.defineProperty(result, key, { enumerable: true, get() { throw new Error('Read ' + key); } });
+    }
+    return result;
+  }
+  const types = new Map(base.types);
+  for (const [name, type] of types) {
+    types.set(name, guarded(type.kind === Kind.ObjectType ? { ...type, fields: type.fields.map(guarded) } : type));
+  }
+  const directives = new Map(base.directives);
+  for (const [name, directive] of directives) directives.set(name, guarded(directive));
+  const copy = { ...base, types, directives, roots: guarded(base.roots),
+    get buildErrors(): never { throw new Error('Read build errors'); },
+    get possibleTypes(): never { throw new Error('Read possible types'); },
+    get interfaceImplementations(): never { throw new Error('Read implementers'); },
+  };
+  expect(validateSchema(copy)).toEqual([]);
+  const child = extendSchema(copy, parseSchemaExtension('extend type Query { more: Result @tag }'));
+  expect(validateSchema(child)).toEqual([]);
+  expect(child.types.get('In')).toMatchObject({ isOneOf: true });
+  expect(child.types.get('Extra')).not.toHaveProperty('owner');
+  expect(child.types.get('Choice')).not.toHaveProperty('profile');
+});

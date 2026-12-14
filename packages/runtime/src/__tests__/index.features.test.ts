@@ -1,4 +1,4 @@
-import { printSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { printSchema, schemaFromSDL, schemaProfile, validateSchema } from '@gqqql/schema';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { Kind, type Document } from '@gqqql/ast';
 import { describe, expect, test, vi } from 'vitest';
@@ -427,4 +427,33 @@ test('rebuilds stale derived indexes even when a structural import has the reque
   expect(ordinary.validate(copy, document)).toEqual([]);
   expect(bound.possibleTypes.get('Query')?.[0]).toBe(bound.types.get('Query'));
   expect(ordinary.validate(copy, ordinary.parse('{ old }'))).toHaveLength(1);
+});
+
+test('rejects duplicate foreign names before checking directives on discarded records', () => {
+  const source = ordinary.parseSchema('type Query { q: Int }');
+  const duplicate = schemaFromSDL(ordinary.parseSchema('type Query @defer { z: Int }')).types.get('Query')!;
+  for (const base of [ordinary.schemaFromSDL(source), schemaFromSDL(source)]) {
+    const copy = { ...base, types: new Map(base.types).set('extra', duplicate) };
+    const extended = ordinary.extendSchema(copy, 'extend type Query { y: Int }');
+    for (const graph of [copy, extended]) {
+      expect(validateSchema(graph).map(issue => issue.code)).toEqual(['typeNamesUnique']);
+      expect(ordinary.validateSchema(graph).map(issue => issue.code)).toEqual(['typeNamesUnique']);
+    }
+    expect(() => ordinary.createRunner({ schema: copy })).toThrow('Duplicate type Query.');
+  }
+});
+
+test('takes the receiving profile on structural imports and keeps owned profiles bound', () => {
+  const bound = fragmentRuntime.schemaFromSDL('type Query { q: Int }');
+  const copy = { ...bound };
+  expect(schemaProfile(copy)).toBeUndefined();
+  const descriptors = Object.create(Object.getPrototypeOf(bound), Object.getOwnPropertyDescriptors(bound));
+  expect(schemaProfile(descriptors)).toBeUndefined();
+  expect(ordinary.validateSchema(descriptors)).toEqual([]);
+  expect(() => ordinary.validateSchema(bound)).toThrow('different feature profile');
+  expect(ordinary.validateSchema(copy)).toEqual([]);
+  const source = 'query { ...F(n: 1) } fragment F($n: Int) on Query { q }';
+  const document = fragmentRuntime.parse(source);
+  expect(ordinary.validate(copy, document)[0]?.message).toContain('Fragment arguments are disabled');
+  expect(() => ordinary.plan(copy, document)).toThrow();
 });
