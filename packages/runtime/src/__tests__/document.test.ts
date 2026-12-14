@@ -1,7 +1,12 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decisions
 import type { Document } from '@gqqql/ast';
+import { observeDocument } from '@gqqql/ast/internal';
 import { parse } from '@gqqql/query-parser';
+import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
+import { CachedDocument } from '../document';
+import { prepareRunner } from '../operation';
+import { resolveSecurity } from '../security';
 import { validate } from '@gqqql/validation';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
@@ -37,18 +42,18 @@ test('a successful standard stamp is reused only for the exact schema', async ()
   expect(vi.mocked(validate).mock.lastCall?.[1]).not.toBe(document);
 });
 
-test('the default FIFO stamps on promotion and never reuses the first AST', async () => {
+test('the default FIFO freezes and stamps the first AST', async () => {
   const run = createRunner({ schema });
   const first = await run.runOperation(input, host);
   expect(first.phase).toBe('execution');
-  Reflect.set(first.operation!.selectionSet.selections[0], 'name', 'unrecognised');
+  expect(Reflect.set(first.operation!.selectionSet.selections[0], 'name', 'unrecognised')).toBe(false);
   const second = await run.runOperation(input, host);
   const third = await run.runOperation(input, host);
   expect(second.phase).toBe('execution');
   expect(third.operation).toBe(second.operation);
-  expect(second.operation).not.toBe(first.operation);
+  expect(second.operation).toBe(first.operation);
   expect(Object.isFrozen(second.operation!.selectionSet.selections[0])).toBe(true);
-  expect(validate).toHaveBeenCalledTimes(2);
+  expect(validate).toHaveBeenCalledTimes(1);
 });
 
 test('a stamp cannot satisfy different or stateful validation rules', async () => {
@@ -78,4 +83,135 @@ test('an unproved host AST is replaced by a bounded parse of the supplied source
   parseCache.set('2:' + query, parse('{ missing }'));
   expect((await run.runOperation(input, host)).phase).toBe('execution');
   expect(validate).toHaveBeenCalledTimes(2);
+});
+
+const policy = resolveSecurity(schema, undefined, false);
+const MiB = 1024 * 1024;
+const limit = 8 * MiB;
+function padded(text: string, bytes: number) {
+  const head = query + ' #' + text;
+  return head + 'a'.repeat(bytes - new TextEncoder().encode(head).length);
+}
+
+test('stamps the parser root in place, preserving bounds and rejecting borrowed proofs', () => {
+  const parser = vi.fn((source: string) => parseBounded(source, policy.limits, false, true));
+  const read = CachedDocument.createParseFIFO(parser, policy);
+  const document = read(query);
+  expect(document).toBe(parser.mock.results[0].value);
+  expect(read(query)).toBe(document);
+  expect(parser).toHaveBeenCalledOnce();
+  expect(admissionBoundsOf(document)).toBeDefined();
+  expect(Object.isFrozen(document)).toBe(true);
+  expect(Object.isFrozen(document.definitions)).toBe(true);
+  expect(CachedDocument.provenDocument(document, query, policy)).toBe(true);
+  expect(CachedDocument.provenDocument({ ...document }, query, policy)).toBe(false);
+  expect(CachedDocument.provenDocument(Object.create(document), query, policy)).toBe(false);
+  expect(CachedDocument.provenDocument(document, query + ' ', policy)).toBe(false);
+  expect(CachedDocument.provenDocument(document, query, resolveSecurity(schema, undefined, false))).toBe(false);
+});
+
+test('accepts exactly 8 MiB, bypasses larger parses and releases the full charge on eviction', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const exact = padded('full', limit);
+  const over = exact + 'a';
+  const cached = read(exact);
+  const oversized = read(over);
+  expect(oversized.definitions).toHaveLength(1);
+  expect(CachedDocument.provenDocument(oversized, over, policy)).toBe(false);
+  expect(read(over)).not.toBe(oversized);
+  expect(read(exact)).toBe(cached);
+  const small = read(query);
+  expect(read(query)).toBe(small);
+  expect(read(exact)).not.toBe(cached);
+});
+
+test('charges UTF-8 once per resident, including two-, three- and four-byte characters', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const padding = padded('é漢😀', limit - query.length);
+  const first = read(query);
+  const second = read(padding);
+  expect(read(query)).toBe(first);
+  expect(read(padding)).toBe(second);
+  const plusOne = query + ' ';
+  read(plusOne);
+  expect(read(padding)).not.toBe(second);
+});
+
+test('evicts as many oldest entries as needed without refreshing hits or leaving stale charges', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const [a, b, c, d, e] = [2, 2, 4, 3, 1].map((size, i) => padded(String(i), size * MiB));
+  const first = read(a);
+  const second = read(b);
+  const third = read(c);
+  expect(read(a)).toBe(first);
+  const fourth = read(d);
+  read(e);
+  expect(read(c)).toBe(third);
+  expect(read(d)).toBe(fourth);
+  expect(read(a)).not.toBe(first);
+  expect(read(b)).not.toBe(second);
+});
+
+test('leaves a full cache untouched after syntax, Unicode or parser-limit rejection', () => {
+  const limits = { maxSourceCodeUnits: limit, maxTokens: 3, maxSyntaxNesting: 1 };
+  const read = CachedDocument.createParseFIFO(source => parseBounded(source, limits, false), policy);
+  const full = padded('ok', limit);
+  const first = read(full);
+  for (const source of ['{', query + '#\ud800', '{hello hello}', '{hello{hello}}', full + 'x']) {
+    expect(() => read(source)).toThrow();
+    expect(read(full)).toBe(first);
+  }
+});
+
+test('unlimited and trusted runner parses never enter standalone recipe admission', () => {
+  const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
+  const open = prepareRunner({ schema, security: { limits } });
+  const trusted = prepareRunner({ schema, trustedDocuments: new Map([['safe', query]]) });
+  for (const [read, key] of [[open.readDocument, query], [trusted.readDocument, 'safe']] as const) {
+    const document = read(key);
+    expect(read(key)).toBe(document);
+    expect(observeDocument(document)).toBe(false);
+    expect(observeDocument(document)).toBe(false);
+  }
+});
+
+test('evicts at a one-byte aggregate overflow and leaves the next oldest resident intact', () => {
+  const read = CachedDocument.createParseFIFO(parse, policy);
+  const first = read(query);
+  const tail = padded('next', limit - 2 * query.length);
+  const second = read(tail);
+  read(query + ' ');
+  expect(read(tail)).toBe(second);
+  expect(read(query)).not.toBe(first);
+});
+
+test('leaves eviction to host maps and never retains parses with caching disabled', async () => {
+  const source = { query: padded('host', limit + 1) };
+  const parseCache = new Map<string, Document>();
+  const security = { limits: { maxSourceCodeUnits: Infinity } };
+  const run = createRunner({ schema, parseCache, security });
+  const first = await run.runOperation(source, host);
+  expect(first.phase).toBe('execution');
+  expect((await run.runOperation(source, host)).operation).toBe(first.operation);
+  expect(parseCache.size).toBe(1);
+  const uncached = createRunner({ schema, parseCache: false });
+  expect((await uncached.runOperation(input, host)).operation).not.toBe((await uncached.runOperation(input, host)).operation);
+});
+
+test('eviction and oversized bypass never revoke registration or replay admission', async () => {
+  const trustedDocuments = new Map([['small', query], ['full', padded('full', limit)], ['large', padded('large', limit + 1)]]);
+  const rule = vi.fn(() => ({}));
+  const run = createRunner({ schema, trustedDocuments, validationRules: [rule] });
+  rule.mockClear();
+  async function operation(documentId: string) {
+    const result = await run.runOperation({ documentId }, host);
+    expect(result.phase).toBe('execution');
+    return result.operation;
+  }
+  const small = await operation('small');
+  expect(await operation('large')).not.toBe(await operation('large'));
+  expect(await operation('small')).toBe(small);
+  await operation('full');
+  expect(await operation('small')).not.toBe(small);
+  expect(rule).not.toHaveBeenCalled();
 });

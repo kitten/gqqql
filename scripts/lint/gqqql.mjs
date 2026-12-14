@@ -131,7 +131,7 @@ const noUnlistedDocumentCache = guard(
       const declaration = ancestors.findLast(ancestor => ancestor.type === 'VariableDeclarator');
       const inputs = node.typeArguments ?? declaration?.id.typeAnnotation;
       const typedDocument = inputs && documentType.test(source.getText(inputs));
-      const fn = name(field?.id) ?? name(field?.parent?.id);
+      const fn = name(field?.id) ?? name(field?.parent?.id) ?? name(field?.parent?.key);
       const assignment = ancestors.findLast(ancestor => ancestor.type === 'AssignmentExpression');
       const factoryCache = /^(?:create|make)[A-Z]/.test(fn ?? '')
         && (typedDocument || documentStore.test(storage ?? '') || documentMemo.test(storage ?? ''))

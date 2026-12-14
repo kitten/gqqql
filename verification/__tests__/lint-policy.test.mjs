@@ -33,9 +33,10 @@ const cases = [
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/document.ts',
-    allowed: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #validatedSchema?: WeakRef<Schema>; #source: string; #policy: object; }\n'
-      + 'function createParseFIFO() { const documents = new Map<string, Document | null>(); return () => documents.size; }',
-    forbidden: 'class CachedDocument { readonly kind = "Document"; readonly definitions = []; #plan?: object; }',
+    allowed: 'class CachedDocument { #validatedSchema?: WeakRef<Schema>; #source: string; #policy: object; #bytes: number;\n'
+      + 'static createParseFIFO() { const documents = new Map<string, CachedDocument>(); return () => documents.size; } }',
+    forbidden: 'class CachedDocument { #plan?: object; static createOther() { const documents = new Map(); return () => documents.size; } }',
+    count: 2,
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/websocket.ts',

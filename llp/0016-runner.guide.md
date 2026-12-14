@@ -157,12 +157,15 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   `next` followed by `complete`. These choices preserve client and HTTP
   semantics. Tie-breaker: correctness.
 - Each default HTTP or WebSocket parse FIFO belongs to one runner with a
-  fixed feature profile. Key its 256 slots by exact source text. A successful
-  first parse occupies a slot with its key and serves a request-local AST.
-  On the second sighting, parse again and promote the same slot to a reusable
-  immutable AST. Promotion and hits keep the original insertion position.
-  Advance a single key iterator when evicting. Syntax failures leave the FIFO
-  unchanged. A supplied HTTP parse cache
+  fixed feature profile. Key by exact source. Retain at most 256 entries
+  and 8 MiB (8,388,608 bytes) of UTF-8 source in total. Both caps are fixed.
+  On a miss, parse before eviction. Syntax and parser-limit failures leave
+  the FIFO untouched. Serve a source larger than the byte cap uncached,
+  preserving resident entries. Otherwise freeze the first parser tree in
+  place and evict oldest entries until it fits both caps. Subtract each
+  stored charge on eviction. A hit returns the same tree without refreshing
+  its position or charging again. Keep registration independent of FIFO
+  residency (LLP 0015). A supplied HTTP parse cache
   receives immutable parsed ASTs on the first successful parse and controls
   eviction. Prefix its exact-source key with the effective profile bit mask
   and `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
@@ -175,7 +178,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Validate documents without a matching stamp. Run the standard and configured rule passes
   without a stamp when extra rules are configured.
   Enter the executor's shared structural plan route only on matching
-  standard-validation stamp hits in the default HTTP FIFO. Admit the plan
+  standard-validation stamp hits in the default HTTP FIFO. The first hit
+  can occur on the second request after a successful first validation. Admit the plan
   on the third eligible hit (LLP 0009). Keep host-cache, scalar-hook, WebSocket,
   incremental, and trusted-ID execution on ordinary planning.
   For ordinary operations with scalar hooks, validate constant literals per

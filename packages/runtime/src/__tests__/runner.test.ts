@@ -84,7 +84,7 @@ test('snapshots validation rules and runs them after standard checks on each req
   expect(policy).toHaveBeenCalledTimes(2);
 });
 
-test('promotes exact source in the shared FIFO without refreshing its insertion position', async () => {
+test('reuses the first parse of exact source in the shared FIFO without refreshing its insertion position', async () => {
   const rule = vi.fn<ValidationRule>(() => ({}));
   const run = createRunner({ schema, validationRules: [rule] });
   const host = { context: undefined };
@@ -98,17 +98,14 @@ test('promotes exact source in the shared FIFO without refreshing its insertion 
   }
   expect((await run.runOperation({ query: '{' }, host)).phase).toBe('parse');
   expect((await run(request())).status).toBe(200);
-  const promoted = rule.mock.lastCall![0].document;
-  expect(promoted).not.toBe(firstDocument);
-  expect(Object.isFrozen(promoted.definitions[0])).toBe(true);
-  await run.runOperation(first, host);
-  expect(rule.mock.lastCall?.[0].document).toBe(promoted);
+  expect(rule.mock.lastCall?.[0].document).toBe(firstDocument);
+  expect(Object.isFrozen(firstDocument.definitions[0])).toBe(true);
 
   const differentText = { query: '  { failure }' };
   await run.runOperation(differentText, host);
-  expect(rule.mock.lastCall?.[0].document).not.toBe(promoted);
+  expect(rule.mock.lastCall?.[0].document).not.toBe(firstDocument);
   expect((await run(request())).status).toBe(200);
-  expect(rule.mock.lastCall?.[0].document).not.toBe(promoted);
+  expect(rule.mock.lastCall?.[0].document).not.toBe(firstDocument);
 });
 
 test('evicts the oldest source through repeated full FIFO turnovers', async () => {
@@ -118,12 +115,11 @@ test('evicts the oldest source through repeated full FIFO turnovers', async () =
   for (let block = 0; block < 5; block++) {
     const start = block * 1024;
     const first = source(start);
-    await runOperation(first, host);
-    const promoted = (await runOperation(first, host)).operation;
+    const firstDocument = (await runOperation(first, host)).operation;
     for (let index = 1; index < 256; index++) await runOperation(source(start + index), host);
-    expect((await runOperation(first, host)).operation).toBe(promoted);
+    expect((await runOperation(first, host)).operation).toBe(firstDocument);
     await runOperation(source(start + 256), host);
-    expect((await runOperation(first, host)).operation).not.toBe(promoted);
+    expect((await runOperation(first, host)).operation).not.toBe(firstDocument);
   }
 });
 

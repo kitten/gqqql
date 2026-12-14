@@ -242,8 +242,9 @@ console.log(await handle.runOperation({ query: '{ hello }' }, { context: undefin
 ## Implementation
 
 Fetch and Node adapters share admission and encoding. The default runner owns
-a bounded exact-source parse FIFO; eligible documents can reuse validation
-and structural plans. Transport streams honor cancellation and backpressure.
+an exact-source FIFO of up to 256 documents and 8 MiB of UTF-8 source.
+The first admitted parse is frozen in place. Hits preserve insertion order.
+Eligible documents can reuse validation and structural plans. Transport streams honor cancellation and backpressure.
 Native security defaults bound input and document work, introspection and
 execution time, and mask errors. Standalone response encoders do not apply
 runner masking. Feature selection belongs to a profile-bound schema created
@@ -449,7 +450,7 @@ Inherits `ExecutionRequest` schema, roots, resolver maps, scalar hooks and other
 - `validateSchema`: defaults to `true`. Set `false` for production/serverless schemas validated in CI to skip the startup schema-validation pass. Request validation, security and trusted-document registration remain enabled.
 - `context`: optional async/sync Fetch context factory. Decoded callers provide context directly. It can also run for GraphQL errors that need formatting.
 - `trustedDocuments`: construction-time ID-to-source registry. Registered documents are admitted before serving; requests use `documentId` instead of query text. `sha256:` IDs verify exact UTF-8 source digests.
-- `parseCache`: default bounded FIFO, supplied map, or `false` to disable. Supplied-map keys include the effective feature profile and exact source; the runner checks its source/policy proof before reuse.
+- `parseCache`: use the default FIFO, supply a map to control eviction, or set `false` to disable. The default FIFO bypasses individual sources larger than 8 MiB without evicting other entries. Parser limits still apply. Supplied-map keys include the effective feature profile and exact source. The runner checks source and policy proof before reuse.
 - `onPhase`: phase name and elapsed milliseconds.
 - `validationRules`: additional rules after standard validation; the configured list is snapshotted.
 - `formatResult`: synchronous result replacement using operation phase/result and host context/signal. Formatting applies to decoded, Fetch and Node results, including applicable stream results, before default masking.

@@ -126,9 +126,9 @@
             "packages/runtime/src/document.ts": {
               "CachedDocument.source": "@ref LLP 0018#reuse-proof",
               "CachedDocument.policy": "@ref LLP 0018#reuse-proof",
-              "CachedDocument.parserAdmissionBounds": "@ref LLP 0018#reuse-proof",
+              "CachedDocument.bytes": "@ref LLP 0018#reuse-proof",
               "CachedDocument.validatedSchema": "@ref LLP 0016#decisions",
-              "createParseFIFO/documents": "@ref LLP 0016#decisions"
+              "CachedDocument.createParseFIFO/documents": "@ref LLP 0016#decisions"
             },
             "packages/validation/src/rules.ts": {
               "configuredRules": "@ref LLP 0008#design-notes"

@@ -6,7 +6,7 @@ import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
-import { createParseFIFO, standardValidationHit, validateStandard } from '../document';
+import { CachedDocument, standardValidationHit } from '../document';
 
 const attempts = vi.hoisted(() => vi.fn());
 vi.mock('@gqqql/execution/internal', async load => {
@@ -45,20 +45,19 @@ test('admits a bounded recipe only on default FIFO stamp hits', async () => {
   attempts.mockClear();
   for (let i = 0; i < 5; i++) await run.runOperation(source, host);
   await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
-  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, false, true, true, true, true]);
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
 });
 
 test('holds validation proof separately from executor plan reuse', () => {
   const policy = resolveSecurity(schema, undefined, false);
-  const read = createParseFIFO(parse, policy);
+  const read = CachedDocument.createParseFIFO(parse, policy);
   const source = 'query A { row { id } } query B { echo(value: 2) }';
-  validateStandard(schema, read(source), policy, true);
   const document = read(source);
   const other = buildTestSchema(sdl);
-  expect(validateStandard(schema, document, policy, true)).not.toBe(standardValidationHit);
-  expect(validateStandard(schema, document, policy, true)).toBe(standardValidationHit);
-  expect(validateStandard(other, document, policy, true)).not.toBe(standardValidationHit);
-  expect(validateStandard(other, document, policy, true)).toBe(standardValidationHit);
+  expect(CachedDocument.validateStandard(schema, document, policy, true)).not.toBe(standardValidationHit);
+  expect(CachedDocument.validateStandard(schema, read(source), policy, true)).toBe(standardValidationHit);
+  expect(CachedDocument.validateStandard(other, document, policy, true)).not.toBe(standardValidationHit);
+  expect(CachedDocument.validateStandard(other, document, policy, true)).toBe(standardValidationHit);
 });
 
 test('recoerces arguments and evaluates variable-driven selection and merging on every hit', async () => {

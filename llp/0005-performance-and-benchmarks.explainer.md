@@ -31,11 +31,16 @@ consumer boundary (LLP 0003, LLP 0011).
 
 Keep request values, executable state and dynamic schedules local to one
 request or delivery. Retained state is limited to schema-owned facts, the
-runner's bounded parse FIFO/host cache and successful validation stamp
+runner's bounded parse FIFO or host cache and successful validation stamp
 (LLP 0016), the bounded document-keyed structural plan (LLP 0009), and the shim’s weak
 schema/document-owned authored-coordinate inventory (LLP 0011).
 Schema ownership is weak where the plan requires it; document-keyed plans
 expire with their keys. Shared bindings/defaults remain within that budget.
+
+Charge retained source once in UTF-8 bytes. Keep the charge on the admitted
+document and a running total on its FIFO. Do not retain a second encoding
+or maintain a separate source index. The byte budget bounds retained source
+text alone. Host caches own their eviction policy.
 
 Exact-source, profile and policy proof governs reuse from HTTP and host
 caches ([LLP 0018](0018-runner-security.guide.md#reuse-proof)). Shim identity

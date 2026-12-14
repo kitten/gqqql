@@ -100,7 +100,8 @@ targets at entry to reject credentials.
 ### Parser
 
 Check exact decoded source length during parsing. A private FIFO hit
-already proves the source passed. Check length before probing a
+already proves the source passed. Keep this UTF-16 code-unit limit separate
+from transport byte limits and the retained UTF-8 budget. Check length before probing a
 host-supplied cache.
 Use the [public contract](#public-contract) source, token and nesting ceilings.
 Count significant tokens as the shared cursor advances to its next lookahead.
@@ -316,14 +317,12 @@ host-side cause boundary.
 
 ## Reuse proof
 
-Use the existing bounded FIFO and immutable ASTs. Keep 256 slots, an exact
-source key in the fixed-profile FIFO, and reparse on promotion. Write
-neither a key nor an AST on parser rejection. First-seen request-local
-documents do not become reusable proof. A positive parser proof travels
-with a runner-owned deeply frozen AST and attests to exact source,
-effective parser profile and normalized policy identity. Copy the packed
-lexical upper bounds, when present, into that frozen document. Bind the
-source without retaining a second encoded copy. A host cache lookup can only
+Apply both FIFO caps in LLP 0016. Rejecting a parse or bypassing the cache
+for an oversized source leaves no reusable proof and evicts nothing.
+Give the first cacheable parse a private proof of exact source, effective
+parser profile and normalized policy identity. Freeze that same tree deeply
+before exposing it. Its packed lexical bounds, when present, stay on the
+parser root. Reuse it without reparsing or retaining encoded source. A host cache lookup can only
 reuse an AST if its private proof matches all three. Reparse supplied
 source on a missing or foreign proof. Tokens and source lengths cannot be
 recovered from a host-provided AST.
@@ -409,7 +408,7 @@ need separate measurements.
 
 ### Policy costs on hits and misses
 
-Measure first sight, promotion, standard stamp and recipe hits separately,
+Measure the first parse, first validation-stamp hit and warm recipe separately,
 including no-cache, unique valid streams larger than the FIFO, host caches
 and trusted IDs. Reuse eligibility follows [reuse proof](#reuse-proof); stamp
 hits skip token/selection accounting and field-merge checks. Resolve decoded
@@ -430,7 +429,7 @@ Node runtime; leave the other ceiling infinite for isolated arms.
 
 Compare default and static-admission-off routes in both orders. Skip admission
 walk allocation when owned packed parser bounds discharge its checks, including
-on `runOperation` and promotion of exact source. Fresh ASTs carry packed bounds
+on `runOperation` and the first cache insertion. Fresh ASTs carry packed bounds
 without a separate proof allocation. For exact walks use one result
 object for policy state and compiled field information. Carry repeat counts
 from matching ancestors and derive diagnostic coordinates on demand (LLP 0008).

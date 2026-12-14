@@ -2,11 +2,11 @@
 import type { Document, Operation } from '@gqqql/ast';
 import { execute, executeIncrementally, type ExecutionRequest } from '@gqqql/execution';
 import { executeValidated } from '@gqqql/execution/internal';
-import { parse, ParserLimitError } from '@gqqql/query-parser';
-import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { ParserLimitError } from '@gqqql/query-parser';
+import { parseBounded } from '@gqqql/query-parser/internal';
 import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
 import { validateAdditional, validateAdmission } from './admission';
-import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, validateStandard } from './document';
+import { CachedDocument, checkScalarDocument } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
 import type { RunnerOptions, RunnerPhase } from './runner';
 import { resolveSecurity } from './security';
@@ -29,13 +29,14 @@ function callHost<T>(call: () => T): T {
   }
 }
 
+const unlimited = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
+
 export function prepareRunner<Context>(options: RunnerOptions<Context>,
   http?: Pick<RunnerOptions<Context>, 'onPhase' | 'validationRules'>) {
   const active = schemaForUse(options.schema, options.validateSchema);
   const onPhase = http?.onPhase;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
-  const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
   if (options.validateSchema !== false && schemaValidationRequired(active)) {
     const errors = validateSchema(active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
@@ -43,6 +44,9 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const schema = withoutIncrementalDirectives(active);
   const security = resolveSecurity(schema, options.security, options.trustedDocuments !== undefined);
 
+  const limits = options.trustedDocuments === undefined ? security.limits : unlimited;
+  const trackBounds = security.validation.admission !== undefined;
+  const parseQuery = (source: string) => parseBounded(source, limits, profile?.fragmentArguments === true, trackBounds);
   const configured = http ?? options;
   const extraRules = configured.validationRules?.length ? { rules: [...configured.validationRules] } : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
@@ -70,28 +74,26 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     }
   }
 
-  const parseOpenSource = openParser(security, profile?.fragmentArguments === true);
-  const parseDocument = configuredParseCache === undefined
-    ? createParseFIFO(trusted ? parseQuery : parseOpenSource, security)
-    : configuredParseCache === false ? (trusted ? parseQuery : parseOpenSource)
+  const read = configuredParseCache === undefined
+    ? CachedDocument.createParseFIFO(parseQuery, security)
+    : configuredParseCache === false || trusted ? parseQuery
     : (source: string) => {
       if (source.length > security.limits.maxSourceCodeUnits) throw new ParserLimitError('maxSourceCodeUnits', source, 0);
       const key = parseCachePrefix + source;
       const candidate = callHost(() => configuredParseCache.get(key));
-      if (candidate && provenDocument(candidate, source, security)) return candidate;
-      const document = cacheableDocument(parseOpenSource(source), source, security);
+      if (candidate && CachedDocument.provenDocument(candidate, source, security)) return candidate;
+      const document = new CachedDocument(parseQuery(source), source, security);
       callHost(() => configuredParseCache.set(key, document));
       return document;
     };
 
-  const read = trusted && configuredParseCache ? parseQuery : parseDocument;
   const readDocument = onPhase ? (source: string) => measured('parse', () => read(source)) : read;
 
   function validate(schema: Schema, document: Document, parameters: OperationParameters, hasScalars: boolean) {
     const checked = hasScalars ? checkScalarDocument(schema, document, parameters.documentKey, options.scalars!, security) : undefined;
     if (checked) parameters[preparedScalars] = checked.scalars;
     const issues = checked?.issues ?? (extraRules ? validateAdmission(schema, document, security)
-      : validateStandard(schema, document, security, allowRecipe));
+      : CachedDocument.validateStandard(schema, document, security, allowRecipe));
     return issues.length || !extraRules ? issues : validateAdditional(schema, document, security, extraRules);
   }
 

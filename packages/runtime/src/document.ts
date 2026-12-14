@@ -1,22 +1,12 @@
-import { admissionBoundsOf, parserAdmissionBounds, type AdmissionDocument } from '@gqqql/query-parser/internal';
 // @ref LLP 0016#decisions
 import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { parse } from '@gqqql/query-parser';
-import { literalLocations, parseBounded, parseWithFragmentArguments } from '@gqqql/query-parser/internal';
+import { literalLocations } from '@gqqql/query-parser/internal';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { prepareLiteralCoercion } from '@gqqql/values/internal';
 import { validateAdmission } from './admission';
 import type { ResolvedSecurity } from './security';
-
-export function openParser({ limits, validation }: ResolvedSecurity, fragmentArguments: boolean): (source: string) => Document {
-  if (limits.maxSourceCodeUnits === Infinity && limits.maxTokens === Infinity && limits.maxSyntaxNesting === Infinity) {
-    return fragmentArguments ? parseWithFragmentArguments : parse;
-  }
-  const trackBounds = validation.admission !== undefined;
-  return source => parseBounded(source, limits, fragmentArguments, trackBounds);
-}
 
 export function checkScalarDocument(
   schema: Schema, document: Document, source: string, hooks: ReadonlyMap<string, ScalarHooks>, policy: ResolvedSecurity,
@@ -34,68 +24,82 @@ export function checkScalarDocument(
 }
 
 function freezeTree(value: unknown): void {
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;
-  for (const child of Object.values(value)) freezeTree(child);
+  if (value === null || typeof value !== 'object' || value === EMPTY) return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) freezeTree(value[i]);
+  } else {
+    for (const key in value) if (Object.hasOwn(value, key)) freezeTree((value as Record<string, unknown>)[key]);
+  }
   Object.freeze(value);
 }
 
-const parsedByRunner = {};
-export const standardValidationHit: readonly ErrorRecord[] = Object.freeze([]);
-export let validateStandard: (schema: Schema, document: Document, policy: ResolvedSecurity, recipes?: boolean) => readonly ErrorRecord[];
-export let provenDocument: (document: Document, source: string, policy: ResolvedSecurity) => boolean;
+const maxBytes = 8 * 1024 * 1024;
+function sourceBytes(source: string) {
+  let bytes = source.length;
+  if (bytes > maxBytes || !/[^\x00-\x7f]/.test(source)) return bytes;
+  for (let i = 0; i < source.length; i++) {
+    const point = source.codePointAt(i)!;
+    if (point > 0xffff) i++;
+    bytes += point < 0x80 ? 0 : point < 0x800 ? 1 : 2;
+  }
+  return bytes;
+}
 
-class CachedDocument implements Document {
-  readonly kind: Document['kind'];
-  readonly definitions: Document['definitions'];
-  readonly [parserAdmissionBounds]: AdmissionDocument[typeof parserAdmissionBounds];
+export const standardValidationHit: readonly ErrorRecord[] = Object.freeze([]);
+
+// NOTE(@kitten): Install private proof on the parser root itself, retaining its packed bounds.
+class Parsed implements Document {
+  declare readonly kind: Document['kind'];
+  declare readonly definitions: Document['definitions'];
+  constructor(document: Document) { return document; }
+}
+
+export class CachedDocument extends Parsed {
   #validatedSchema?: WeakRef<Schema>;
   #source: string;
   #policy: ResolvedSecurity;
+  #bytes: number;
 
-  constructor(document: Document, origin: object, source: string, policy: ResolvedSecurity) {
-    if (origin !== parsedByRunner) throw new TypeError('Expected a runner-owned document.');
-    freezeTree(document.definitions);
-    this.kind = document.kind;
-    this.definitions = document.definitions;
-    this[parserAdmissionBounds] = admissionBoundsOf(document);
+  constructor(document: Document, source: string, policy: ResolvedSecurity, bytes = 0) {
+    super(document);
     this.#source = source;
     this.#policy = policy;
-    Object.freeze(this);
+    this.#bytes = bytes;
+    freezeTree(document);
   }
 
-  static {
-    provenDocument = (document, source, policy) =>
-      typeof document === 'object' && document !== null &&
-      #policy in document && document.#policy === policy && document.#source === source;
-    validateStandard = (schema, document, policy, recipes = false) => {
-      if (!(#policy in document) || document.#policy !== policy) return validateAdmission(schema, document, policy);
-      const stamp = document.#validatedSchema;
-      if (stamp?.deref() === schema) return recipes ? standardValidationHit : EMPTY;
-      const issues = validateAdmission(schema, document, policy);
-      if (!issues.length) document.#validatedSchema = new WeakRef(schema);
-      return issues;
+  static createParseFIFO(parse: (source: string) => Document, policy: ResolvedSecurity): (source: string) => Document {
+    const documents = new Map<string, CachedDocument>();
+    let oldest: MapIterator<CachedDocument> | undefined;
+    let retained = 0;
+    return source => {
+      const cached = documents.get(source);
+      if (cached) return cached;
+      const document = parse(source);
+      const bytes = sourceBytes(source);
+      if (bytes > maxBytes) return document;
+      const entry = new CachedDocument(document, source, policy, bytes);
+      while (documents.size === 256 || retained + bytes > maxBytes) {
+        const evicted = (oldest ??= documents.values()).next().value!;
+        retained -= evicted.#bytes;
+        documents.delete(evicted.#source);
+      }
+      documents.set(source, entry);
+      retained += bytes;
+      return entry;
     };
   }
-}
 
-export function cacheableDocument(document: Document, source: string, policy: ResolvedSecurity): Document {
-  return new CachedDocument(document, parsedByRunner, source, policy);
-}
+  static provenDocument(document: Document, source: string, policy: ResolvedSecurity) {
+    return typeof document === 'object' && document !== null &&
+      #policy in document && document.#policy === policy && document.#source === source;
+  }
 
-export function createParseFIFO(parse: (source: string) => Document, policy: ResolvedSecurity): (source: string) => Document {
-  const documents = new Map<string, Document | null>();
-  let oldest: MapIterator<string> | undefined;
-  return source => {
-    const cached = documents.get(source);
-    if (cached) return cached;
-    const document = parse(source);
-    if (cached === null) {
-      const reusable = cacheableDocument(document, source, policy);
-      documents.set(source, reusable);
-      return reusable;
-    }
-    if (documents.size === 256) documents.delete((oldest ??= documents.keys()).next().value!);
-    documents.set(source, null);
-    return document;
-  };
+  static validateStandard(schema: Schema, document: Document, policy: ResolvedSecurity, recipes = false): readonly ErrorRecord[] {
+    if (!(#policy in document) || document.#policy !== policy) return validateAdmission(schema, document, policy);
+    if (document.#validatedSchema?.deref() === schema) return recipes ? standardValidationHit : EMPTY;
+    const issues = validateAdmission(schema, document, policy);
+    if (!issues.length) document.#validatedSchema = new WeakRef(schema);
+    return issues;
+  }
 }

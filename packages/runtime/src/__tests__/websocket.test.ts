@@ -279,6 +279,22 @@ test('delivers incremental results before complete', async () => {
   });
 });
 
+test('reuses the first frozen parse across WebSocket operations', async () => {
+  const documents = new Set<object>();
+  await withSocket({ validationRules: [context => { documents.add(context.document); return {}; }] }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'connection_init' });
+    await read();
+    for (const id of ['first', 'second']) {
+      send({ type: 'subscribe', id, payload: { query: '{ greeting }' } });
+      expect(await read()).toMatchObject({ type: 'next', id, payload: { data: { greeting: 'héllo' } } });
+      expect(await read()).toEqual({ type: 'complete', id });
+    }
+  });
+  expect(documents.size).toBe(1);
+  expect(Object.isFrozen([...documents][0])).toBe(true);
+});
+
 test('validates a cached document separately for incremental queries and subscriptions', async () => {
   await withSocket({ schema: withIncrementalDirectives(schema) }, async client => {
     const { send, read } = wire(client);
@@ -288,9 +304,9 @@ test('validates a cached document separately for incremental queries and subscri
     send({ type: 'subscribe', id: 'read', payload: { query, operationName: 'Read' } });
     expect(await read()).toMatchObject({ type: 'next', id: 'read', payload: { data: { values: [3, 4, 5] } } });
     expect(await read()).toEqual({ type: 'complete', id: 'read' });
-    send({ type: 'subscribe', id: 'promote', payload: { query, operationName: 'Read' } });
-    expect(await read()).toMatchObject({ type: 'next', id: 'promote', payload: { data: { values: [3, 4, 5] } } });
-    expect(await read()).toEqual({ type: 'complete', id: 'promote' });
+    send({ type: 'subscribe', id: 'again', payload: { query, operationName: 'Read' } });
+    expect(await read()).toMatchObject({ type: 'next', id: 'again', payload: { data: { values: [3, 4, 5] } } });
+    expect(await read()).toEqual({ type: 'complete', id: 'again' });
     send({ type: 'subscribe', id: 'watch', payload: { query, operationName: 'Watch' } });
     expect(await read()).toMatchObject({
       type: 'error', id: 'watch', payload: [{ message: expect.stringContaining('stream') }],

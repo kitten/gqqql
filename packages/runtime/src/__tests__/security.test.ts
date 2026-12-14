@@ -123,7 +123,7 @@ test('does not use authored bounds for expanded fragments', async () => {
   });
 });
 
-test('keeps exact limits when a second sighting promotes a parsed document', async () => {
+test('rechecks failed admission on each use of a cached parse', async () => {
   const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 1 } } });
   const body = { query: '{ a: one b: two }' };
   for (let i = 0; i < 3; i++) {
