@@ -19,7 +19,7 @@ import {
   introspectionTypes,
   string,
 } from './builtins';
-import { buildFieldPolicies } from './field-policies';
+import { buildFieldPolicies, fieldPolicyDeclarations } from './field-policies';
 import { validateSchema } from './validate';
 import { acceptsConstant } from './validation-values';
 import {
@@ -466,7 +466,7 @@ function finishSchema(
     possibleTypes: possible as Schema['possibleTypes'],
     interfaceImplementations: implementations as Schema['interfaceImplementations'],
     buildErrors,
-    ...(fieldPolicies && { fieldPolicies: buildFieldPolicies(types, fieldPolicies, nativeDefinitions !== undefined) }),
+    ...(fieldPolicies && { fieldPolicies: buildFieldPolicies(types, fieldPolicies) }),
   };
   if (nativeDefinitions) {
     Object.assign(nativeDefinitions, {types:schema.types,directives:schema.directives});
@@ -564,7 +564,7 @@ function extendNativeFields(schema: Schema, extension: SchemaDocument): Schema |
   }
   const documentDefinitions = declared.map(node => node.kind === Kind.ObjectType ? types.get(node.name)! : node);
   const source = [...sourceDefinitions(schema), ...extension.definitions];
-  const result = finishNativeSchema(types, schema.roots, schemaProfile(schema)!, schema.description, [], schema.fieldPolicies,
+  const result = finishNativeSchema(types, schema.roots, schemaProfile(schema)!, schema.description, [], fieldPolicyDeclarations(schema),
     { source, document: documentDefinitions }, new Map(schema.directives));
   return markTypedSchema(result);
 }
@@ -580,16 +580,16 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
     const root = declared.some(node => node.kind === Kind.Schema) ? EMPTY : [rootDefinition(schema)];
     const definitions = [...root, ...declared, ...extension.definitions];
     const sourceFacts = [...(existingSource.some(node => node.kind === Kind.Schema && !node.extension) ? EMPTY : root), ...existingSource, ...extension.definitions];
-    const result = buildSchemaFromDefinitions(definitions, schemaProfile(schema), schema.fieldPolicies, undefined, sourceFacts, schema);
+    const result = buildSchemaFromDefinitions(definitions, schemaProfile(schema), fieldPolicyDeclarations(schema), undefined, sourceFacts, schema);
     return validateSchema(result).length ? result : markTypedSchema(result);
   }
   if (definitionViewsKey in schema) {
     const declared = schemaDocumentDefinitions(schema);
     const definitions = [...(declared.some(node => node.kind === Kind.Schema) ? EMPTY : [rootDefinition(schema)]), ...declared, ...extension.definitions];
-    return buildSchemaFromDefinitions(definitions, schemaProfile(schema), schema.fieldPolicies, undefined, undefined, schema);
+    return buildSchemaFromDefinitions(definitions, schemaProfile(schema), fieldPolicyDeclarations(schema), undefined, undefined, schema);
   }
   return profileSchemaFromSDL(
     { kind: Kind.SchemaDocument, definitions: [...sourceDefinitions(schema), ...extension.definitions] },
-    schemaProfile(schema), schema.fieldPolicies,
+    schemaProfile(schema), fieldPolicyDeclarations(schema),
   );
 }

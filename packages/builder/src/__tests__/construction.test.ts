@@ -3,7 +3,8 @@ import { Kind, type ConstValue } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { operationCost } from '@gqqql/execution/internal';
 import { parse } from '@gqqql/query-parser';
-import { schemaValidationRequired, validateSchema } from '@gqqql/schema/internal';
+import { parseSchemaExtension } from '@gqqql/schema-parser';
+import { extendSchema, fieldPolicyDeclarations, schemaValidationRequired, validateSchema } from '@gqqql/schema/internal';
 import { expect, it } from 'vitest';
 import { createBuilder } from '../index';
 
@@ -91,4 +92,54 @@ it('preserves explicitly supplied error locations and paths', () => {
   expect(() => t.queryType(Query, { fields })).toThrow(failure);
   expect(failure.locations).toEqual([{ line: 4, column: 2 }]);
   expect(failure.path).toEqual(['provided']);
+});
+
+function inheritedPolicyBuilder(override = false, both = false) {
+  type Row = { x: number };
+  const t = createBuilder(), A = t.interfaceRef<Row>()('A'), B = t.interfaceRef<Row>()('B');
+  const Item = t.objectRef<Row>()('Item'), Backup = t.objectRef<Row>()('Backup'), Query = t.objectRef<{}>()('Query');
+  const policyA = { costWeight: 1 }, policyB = { costWeight: 2 };
+  const a = t.interface(A, { fields: f => ({ x: f.int({ fieldPolicies: policyA }) }), resolveType: () => 'Item' });
+  const b = t.interface(B, { fields: f => ({ x: f.int({ fieldPolicies: policyB }) }), resolveType: () => 'Backup' });
+  const backup = t.object(Backup, { interfaces: [B], fields: f => ({ x: f.int() }) });
+  const interfaces = both ? [A, B] as const : [A] as const;
+  const item = t.object(Item, { interfaces, fields: f => ({ x: f.int({ fieldPolicies: override ? { costWeight: 3 } : undefined }) }) });
+  const query = t.object(Query, { fields: f => ({ item: f.field({ type: Item, resolve: () => ({ x: 7 }) }) }) });
+  return t.schema({ query, types: [a, b, item, backup] });
+}
+
+it('owns each extended builder policy map without changing the base or earlier extensions', () => {
+  const base = inheritedPolicyBuilder().schema;
+  const before = { ...base.fieldPolicies };
+  const first = extendSchema(base, parseSchemaExtension('type Other implements A { x:Int }'));
+  const firstBefore = { ...first.fieldPolicies };
+  const second = extendSchema(first, parseSchemaExtension('extend type Query { extra:Int }'));
+  const third = extendSchema(second, parseSchemaExtension('type Third implements A { x:Int }'));
+  expect(first.fieldPolicies?.['Other.x']).toBe(base.fieldPolicies?.['A.x']);
+  expect(third.fieldPolicies?.['Third.x']).toBe(base.fieldPolicies?.['A.x']);
+  expect(first.fieldPolicies).not.toBe(base.fieldPolicies);
+  expect(second.fieldPolicies).not.toBe(first.fieldPolicies);
+  expect(third.fieldPolicies).not.toBe(second.fieldPolicies);
+  expect(base.fieldPolicies).toEqual(before);
+  expect(first.fieldPolicies).toEqual(firstBefore);
+  expect(Object.hasOwn(second.fieldPolicies!, 'Third.x')).toBe(false);
+  expect(fieldPolicyDeclarations(third)).toBe(fieldPolicyDeclarations(base));
+  expect(Object.keys(fieldPolicyDeclarations(base)!)).toEqual(['A.x', 'B.x']);
+  for (const schema of [first, second, third]) expect(schemaValidationRequired(schema)).toBe(false);
+});
+
+it('checks builder policy conflicts and explicit overrides equivalently after either extension path', () => {
+  expect(() => inheritedPolicyBuilder(false, true)).toThrow('Multiple interface field policies apply to Item.x.');
+  for (const override of [false, true]) {
+    const base = inheritedPolicyBuilder(override).schema;
+    const before = { ...base.fieldPolicies };
+    const candidates = [base, extendSchema(base, parseSchemaExtension('extend type Query { extra:Int }')),
+      extendSchema(base, parseSchemaExtension('directive @tag on OBJECT extend type Query @tag'))];
+    for (const candidate of candidates) {
+      const extend = () => extendSchema(candidate, parseSchemaExtension('extend type Item implements B'));
+      if (override) expect(extend().fieldPolicies).toEqual(inheritedPolicyBuilder(true, true).schema.fieldPolicies);
+      else expect(extend).toThrow('Multiple interface field policies apply to Item.x.');
+    }
+    expect(base.fieldPolicies).toEqual(before);
+  }
 });

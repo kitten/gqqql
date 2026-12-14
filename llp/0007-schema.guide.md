@@ -23,8 +23,16 @@
 ## Schema model
 
 Set `fieldPolicies` at schema construction for native runner pagination,
-bulk-ID inputs and opt-in operation cost. Check coordinate declarations and numeric limits at schema construction; retain
-readonly builder policies by reference and normalize untyped policies (LLP 0018).
+bulk-ID inputs and opt-in operation cost. Check coordinate declarations and numeric
+limits at schema construction. Borrow readonly explicit policy declarations and
+their nested options by reference. Derive a separate effective coordinate map for
+each schema, retaining the explicit declarations as private, non-enumerable facts
+on that map. Never add inherited coordinates to caller declarations or a published
+base schema. Extensions and profile binding recompute inheritance from the explicit
+declarations, so inherited values cannot become accidental overrides. Explicit
+object declarations override interface policies; conflicting inherited policies
+without an explicit override fail construction. Execution applies omitted limits
+without normalizing or freezing caller policy objects (LLP 0018).
 
 Reuse schema-owned type and coercion metadata by schema identity. The
 schema input compiler can retain named input object slots compiled from

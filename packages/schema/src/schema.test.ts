@@ -2,7 +2,8 @@ import { EMPTY, Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { profileSchemaFromSDL, withIncrementalDirectives } from './build';
+import { profileSchemaFromSDL, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from './build';
+import { fieldPolicyDeclarations } from './field-policies';
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
@@ -247,4 +248,78 @@ it('reconstructs schema metadata from introspection results and distinguishes nu
   expect(field?.argumentMap.get('b')?.defaultValue).toBeNull();
   expect(introspectType(schema, 'Date')?.read('specifiedByURL')).toBe('https://example.org/date');
   expect(schema.directives.get('tag')?.repeatable).toBe(true);
+});
+
+const policySDL = 'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
+const policyDeclarations = { 'A.x': { costWeight: 1 }, 'B.x': { costWeight: 2 } } as const;
+
+it('rejects competing inherited policies after extension exactly as in a one-pass build', () => {
+  const base = schemaFromSDL(parseSchema(policySDL), { fieldPolicies: policyDeclarations });
+  const before = { ...base.fieldPolicies };
+  expect(() => schemaFromSDL(parseSchema(policySDL.replace('implements A {', 'implements A & B {')),
+    { fieldPolicies: policyDeclarations })).toThrow('Multiple interface field policies apply to Item.x.');
+  for (const candidate of [base, extendSchema(base, parseSchemaExtension('extend type Query { extra:Int }'))]) {
+    expect(() => extendSchema(candidate, parseSchemaExtension('extend type Item implements B')))
+      .toThrow('Multiple interface field policies apply to Item.x.');
+  }
+  expect(base.fieldPolicies).toEqual(before);
+  expect(fieldPolicyDeclarations(base)).toBe(policyDeclarations);
+  expect(Object.hasOwn(policyDeclarations, 'Item.x')).toBe(false);
+});
+
+it('preserves explicit policy overrides and base facts through chained SDL extensions', () => {
+  const declarations = { ...policyDeclarations, 'Item.x': { costWeight: 3 } } as const;
+  const base = schemaFromSDL(parseSchema(policySDL), { fieldPolicies: declarations });
+  const before = { ...base.fieldPolicies };
+  const first = extendSchema(base, parseSchemaExtension('extend type Item implements B type Other implements A { x:Int }'));
+  const firstBefore = { ...first.fieldPolicies };
+  const second = extendSchema(first, parseSchemaExtension('type Third implements B { x:Int }'));
+  const twin = schemaFromSDL(parseSchema(policySDL.replace('implements A {', 'implements A & B {') +
+    ' type Other implements A { x:Int } type Third implements B { x:Int }'), { fieldPolicies: declarations });
+  expect(second.fieldPolicies).toEqual(twin.fieldPolicies);
+  expect(second.fieldPolicies?.['Item.x']).toBe(declarations['Item.x']);
+  expect(second.fieldPolicies?.['Other.x']).toBe(declarations['A.x']);
+  expect(second.fieldPolicies?.['Third.x']).toBe(declarations['B.x']);
+  expect(first.fieldPolicies).not.toBe(base.fieldPolicies);
+  expect(second.fieldPolicies).not.toBe(first.fieldPolicies);
+  expect(base.fieldPolicies).toEqual(before);
+  expect(first.fieldPolicies).toEqual(firstBefore);
+  expect(fieldPolicyDeclarations(second)).toBe(declarations);
+});
+
+it('borrows readonly policy declarations without freezing or materializing inherited entries in them', () => {
+  const policy = { pagination: { sizeArgument: 'first' }, bulkIds: { argument: 'ids' } } as const;
+  const declarations = Object.freeze({ 'A.x': policy });
+  const base = schemaFromSDL(parseSchema('interface A { x(first:Int ids:[ID]):Int } type Item implements A { x(first:Int ids:[ID]):Int } type Query { item:Item }'),
+    { fieldPolicies: declarations });
+  const extended = extendSchema(base, parseSchemaExtension('type Other implements A { x(first:Int ids:[ID]):Int }'));
+  expect(base.fieldPolicies?.['A.x']).toBe(policy);
+  expect(base.fieldPolicies?.['Item.x']).toBe(policy);
+  expect(extended.fieldPolicies?.['Other.x']).toBe(policy);
+  expect(Object.hasOwn(base.fieldPolicies!, 'Other.x')).toBe(false);
+  expect(Object.keys(declarations)).toEqual(['A.x']);
+  expect(Object.isFrozen(policy)).toBe(false);
+  expect(Object.isFrozen(policy.pagination)).toBe(false);
+  expect(Object.isFrozen(policy.bulkIds)).toBe(false);
+});
+
+it('retains explicit policy provenance across feature variants and structural replacements', () => {
+  const base = schemaFromSDL(parseSchema(policySDL), { fieldPolicies: policyDeclarations });
+  for (const variant of [withSchemaProfile(base, resolveFeatures()), withIncrementalDirectives(base),
+    withoutIncrementalDirectives(withIncrementalDirectives(base)), { ...base }]) {
+    expect(fieldPolicyDeclarations(variant)).toBe(policyDeclarations);
+    expect(() => extendSchema(variant, parseSchemaExtension('extend type Item implements B')))
+      .toThrow('Multiple interface field policies apply to Item.x.');
+  }
+  const replacement = { ...policyDeclarations, 'Item.x': { costWeight: 4 } };
+  const replaced = { ...base, fieldPolicies: replacement };
+  expect(fieldPolicyDeclarations(replaced)).toBe(replacement);
+  expect(extendSchema(replaced, parseSchemaExtension('extend type Item implements B')).fieldPolicies?.['Item.x'])
+    .toBe(replacement['Item.x']);
+  const spread = { ...base.fieldPolicies };
+  expect(fieldPolicyDeclarations({ ...base, fieldPolicies: spread })).toBe(spread);
+  const inherited = Object.assign(Object.create(base.fieldPolicies!), replacement);
+  expect(fieldPolicyDeclarations({ ...base, fieldPolicies: inherited })).toBe(inherited);
+  expect(extendSchema({ ...base, fieldPolicies: inherited }, parseSchemaExtension('extend type Item implements B')).fieldPolicies?.['Item.x'])
+    .toBe(replacement['Item.x']);
 });

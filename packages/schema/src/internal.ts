@@ -18,3 +18,4 @@ export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTempla
   profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';
 export { sourceDefinitions, schemaDocumentDefinitions, schemaValidationRequired, markTypedSchema, schemaDefinition } from './model';
 export { assertTypedSchema } from './typed-construction';
+export { fieldPolicyDeclarations } from './field-policies';
