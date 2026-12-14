@@ -6,7 +6,7 @@ import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } fro
 import type { GraphQLSchema } from './schema';
 import {
   GraphQLDirective, GraphQLEnumType, GraphQLInputObjectType, GraphQLInterfaceType, GraphQLList,
-  GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLUnionType, isEnumType, isInputObjectType,
+  getNamedType, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLUnionType, isEnumType, isInputObjectType,
   isInterfaceType, isObjectType, isScalarType, isUnionType, mapEntries,
   type DirectiveLocation, type GraphQLArgumentConfig, type GraphQLFieldConfig,
   type GraphQLInputType, type GraphQLNamedType, type GraphQLNullableType, type GraphQLOutputType, type GraphQLType,
@@ -54,6 +54,8 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
   const directives = new Map<string, GraphQLDirective>();
   let directiveList: readonly GraphQLDirective[] | undefined;
   const nativeMetadata = !('source' in schema);
+  const shared = shareIntrospection && schema.directives.has('oneOf') && !schema.types.get('String')?.directives.length &&
+    !schema.types.get('Boolean')?.directives.length;
 
   function metadataNode<T>(node: Exclude<Parameters<typeof fromNativeNode>[0], string>): T | undefined {
     if (!nativeMetadata) return nodeView<T>(node);
@@ -159,7 +161,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     if (existing) return existing;
     const node = schema.types.get(name);
     if (!node) return undefined;
-    if (shareIntrospection && name.startsWith('__')) {
+    if (shared && name.startsWith('__')) {
       sharedIntrospectionType ??= createViews(schemaFromConfig({ types: [] }), undefined, false).type;
       const builtin = sharedIntrospectionType(name);
       if (builtin) return builtin;
@@ -230,7 +232,10 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
   function makeDirective(node: Directive): GraphQLDirective {
     const old = previous?.getDirective(node.name);
     const standard = node.builtin && !ownerDefinitions(schema, '@' + node.name).length && specifiedDirectives.find(item => item.name === node.name);
-    if (standard) return standard;
+    if (standard && standard.args.every(arg => {
+      const named = getNamedType(arg.type);
+      return type(named.name) === named;
+    })) return standard;
     return new GraphQLDirective(config<import('./types').GraphQLDirectiveConfig, DirectiveDefinitionNode, DirectiveExtensionNode>({
       name: node.name, description: node.description?.value, locations: node.locations as readonly DirectiveLocation[],
       isRepeatable: node.repeatable, deprecationReason: deprecation(node), extensions: old?.extensions,

@@ -4,7 +4,6 @@ import {
 } from '@gqqql/ast';
 import type { TypeDefinition } from '@gqqql/schema';
 import { toNativeNode } from '../language/index';
-import { specifiedScalars } from './builtins';
 import {
   getNamedType, isEnumType, isInputObjectType, isInterfaceType, isIntrospectionType, isListType,
   isNonNullType, isObjectType, isScalarType, isUnionType,
@@ -54,12 +53,14 @@ function description(value?: string | null): StringValue | null {
   return value == null ? null : { kind: Kind.String, value, block: false };
 }
 
-function applied(
+export function applied(
   nodes: readonly unknown[],
   name?: string, argument?: string, value?: string | null,
 ): readonly Directive<ConstValue>[] {
-  const directives = nodes.flatMap(node => node == null ? [] :
-    (toNativeNode(node as Parameters<typeof toNativeNode>[0]) as { directives?: readonly Directive<ConstValue>[] }).directives ?? []);
+  const directives = nodes.flatMap(node => {
+    const uses = (node as { directives?: readonly import('../language/index').DirectiveNode[] } | null)?.directives;
+    return uses?.map(use => toNativeNode(use) as Directive<ConstValue>) ?? [];
+  });
   if (name && !directives.some(directive => directive.name === name)) {
     const literal = description(value);
     directives.push({
@@ -95,7 +96,7 @@ function field(value: GraphQLField): FieldDefinition {
 export function definitions(types: readonly GraphQLNamedType[]): TypeDefinition[] {
   const result: TypeDefinition[] = [];
   for (const type of types) {
-    if (isIntrospectionType(type) || specifiedScalars.has(type.name)) continue;
+    if (isIntrospectionType(type)) continue;
     const common = { name: type.name, description: description(type.description), extension: false };
     const nodes = () => [type.astNode, ...type.extensionASTNodes];
     if (isScalarType(type)) {
@@ -130,7 +131,9 @@ export function definitions(types: readonly GraphQLNamedType[]): TypeDefinition[
 export function directiveDefinition(directive: GraphQLDirective): DirectiveDefinition {
   return {
     kind: Kind.DirectiveDefinition, name: directive.name, description: description(directive.description), extension: false,
-    directives: deprecated(directive), locations: directive.locations, repeatable: directive.isRepeatable,
+    directives: applied([directive.astNode, ...directive.extensionASTNodes],
+      directive.deprecationReason == null ? undefined : 'deprecated', 'reason', directive.deprecationReason),
+    locations: directive.locations, repeatable: directive.isRepeatable,
     arguments: directive.args.map(input),
   };
 }

@@ -17,8 +17,7 @@ import { nativeDocumentSource, nativeDocumentView, viewNativeNode } from './lang
 import { Parser } from './language/parser';
 import { literalValidation, scalarHooks } from './schema/scalar-hooks';
 import {
-  GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLObjectType, GraphQLInterfaceType,
-  SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef, getNamedType, getNullableType,
+  GraphQLEnumType, GraphQLInputObjectType, GraphQLList, getNamedType, getNullableType,
   isInputType, isOutputType, isCompositeType, toNativeSchema,
   type GraphQLArgument, type GraphQLCompositeType, type GraphQLDirective, type GraphQLEnumValue,
   type GraphQLField, type GraphQLInputType, type GraphQLOutputType, type GraphQLSchema, type GraphQLType,
@@ -94,12 +93,7 @@ export class TypeInfo {
       case 'Field': {
         const name = node.name.value;
         const parent = frame.parent;
-        const root = parent != null && parent === this.schema.getQueryType();
-        let field: GraphQLField<any, any> | undefined;
-        if (parent && name === '__typename') field = TypeNameMetaFieldDef;
-        else if (root && name === '__schema') field = SchemaMetaFieldDef;
-        else if (root && name === '__type') field = TypeMetaFieldDef;
-        else if (parent instanceof GraphQLObjectType || parent instanceof GraphQLInterfaceType) field = parent.getFields()[name];
+        const field = parent && this.schema.getField(parent, name);
         frame = { ...frame, field, output: field?.type };
         break;
       }

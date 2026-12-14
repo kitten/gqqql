@@ -1,14 +1,14 @@
 import { type OperationKind } from '@gqqql/ast';
 import { schemaFromConfig, type Schema } from '@gqqql/schema';
-import { schemaForUse, selectDirectives } from '@gqqql/schema/internal';
+import { importSchemaConfig, schemaForUse, selectDirectives, validateSchema } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
-import { specifiedDirectives } from './builtins';
+import { GraphQLString, specifiedDirectives } from './builtins';
 import { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './meta-fields';
 import {
-  isInterfaceType, isObjectType, type Extensions, type GraphQLAbstractType, type GraphQLCompositeType, type GraphQLDirective, type GraphQLField,
+  getNamedType, GraphQLNonNull, isInterfaceType, isObjectType, isScalarType, type Extensions, type GraphQLAbstractType, type GraphQLCompositeType, type GraphQLDirective, type GraphQLField,
   type GraphQLInterfaceType, type GraphQLNamedType, type GraphQLObjectType,
 } from './types';
-import { collectTypes, definitions, directiveDefinition } from './programmatic';
+import { applied, collectTypes, definitions, directiveDefinition } from './programmatic';
 import { createViews } from './views';
 
 export interface GraphQLSchemaConfig {
@@ -28,6 +28,7 @@ interface SchemaState {
   native?: Schema;
   views?: ReturnType<typeof createViews>;
   types?: TypeMap;
+  meta?: ReturnType<typeof metaFields>;
 }
 
 const states = new WeakMap<GraphQLSchema, SchemaState>();
@@ -87,9 +88,9 @@ export class GraphQLSchema {
   }
 
   getField(parentType: GraphQLCompositeType, name: string): GraphQLField | undefined {
-    if (name === '__typename') return TypeNameMetaFieldDef;
-    if (name === '__schema' && parentType === this.getQueryType()) return SchemaMetaFieldDef;
-    if (name === '__type' && parentType === this.getQueryType()) return TypeMetaFieldDef;
+    if (name === '__typename' || ((name === '__schema' || name === '__type') && parentType === this.getQueryType())) {
+      return (state(this).meta ??= metaFields(this))[name];
+    }
     return isObjectType(parentType) || isInterfaceType(parentType) ? parentType.getFields()[name] : undefined;
   }
 
@@ -146,15 +147,31 @@ export class GraphQLSchema {
       return type ? [[operation, type.name]] : [];
     }));
     const directives = schema.getDirectives();
-    current.native = schemaFromConfig({
+    current.native = importSchemaConfig({
       description: config.description, roots,
       types: definitions(Object.values(schema.getTypeMap())),
       directives: directives.filter(directive => !specifiedDirectives.includes(directive)).map(directiveDefinition),
-    });
+    }, applied([schema.astNode, ...schema.extensionASTNodes]));
     if (config.directives) current.native = selectDirectives(current.native, directives.map(directive => directive.name));
+    if (!config.assumeValid) validateSchema(current.native);
     wrappers.set(current.native, schema);
     return current.native;
   }
+}
+
+function metaFields(schema: GraphQLSchema) {
+  const string = schema.getType('String');
+  const type = schema.getType('__Type');
+  const root = schema.getType('__Schema');
+  const local = isScalarType(string) && string !== GraphQLString;
+  return {
+    __typename: local ? { ...TypeNameMetaFieldDef, type: new GraphQLNonNull(string) } : TypeNameMetaFieldDef,
+    __schema: isObjectType(root) && root !== getNamedType(SchemaMetaFieldDef.type)
+      ? { ...SchemaMetaFieldDef, type: new GraphQLNonNull(root) } : SchemaMetaFieldDef,
+    __type: isObjectType(type) && (local || type !== TypeMetaFieldDef.type)
+      ? { ...TypeMetaFieldDef, type, args: local ? [{ ...TypeMetaFieldDef.args[0], type: new GraphQLNonNull(string) }] : TypeMetaFieldDef.args }
+      : TypeMetaFieldDef,
+  };
 }
 
 export { selectDirectives };

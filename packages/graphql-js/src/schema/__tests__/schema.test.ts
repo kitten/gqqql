@@ -5,7 +5,7 @@ import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as va
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import * as language from '../../language';
 import { parse } from '../../language';
-import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
+import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
 
 test('schema views retain source metadata and directive defaults after extension', () => {
   const base = buildSchema(`
@@ -230,4 +230,45 @@ test('keeps specified scalar extensions local to their schema without losing coe
     expect(wrapSchema(base).getType('Int')).toBe(GraphQLInt);
     expect(GraphQLInt.extensionASTNodes).toEqual([]);
   }
+});
+
+test.each(['String', 'Boolean'])('rebuilds one identity for extended %s throughout a shim config', name => {
+  const sdl = 'directive @tag on SCALAR | DIRECTIVE_DEFINITION type Query { value: ' + name + ' }';
+  for (const base of [nativeMetadataSchema(sdl), schemaFromSDL(parseSchema(sdl))]) {
+    const schema = extendSchema(wrapSchema(base), parse('extend scalar ' + name + ' @tag extend directive @skip @tag'));
+    const rebuilt = new GraphQLSchema(schema.toConfig());
+    const types = rebuilt.getTypeMap();
+    const scalar = types[name];
+    expect(getNamedType(rebuilt.getQueryType()!.getFields().value.type)).toBe(scalar);
+    const introspection = types.__Type as GraphQLObjectType;
+    const fields = introspection.getFields();
+    expect(getNamedType(name === 'String' ? fields.name.type : fields.fields.args[0].type)).toBe(scalar);
+    const directive = rebuilt.getDirective(name === 'String' ? 'specifiedBy' : 'include')!;
+    expect(getNamedType(directive.args[0].type)).toBe(scalar);
+    const query = rebuilt.getQueryType()!;
+    expect(getNamedType(rebuilt.getField(query, '__schema')!.type)).toBe(types.__Schema);
+    expect(rebuilt.getField(query, '__type')!.type).toBe(types.__Type);
+    expect(getNamedType(rebuilt.getField(query, '__type')!.args[0].type)).toBe(types.String);
+    expect(getNamedType(rebuilt.getField(query, '__typename')!.type)).toBe(types.String);
+    const native = toNativeSchema(rebuilt);
+    expect(validateNativeSchema(native)).toEqual([]);
+    expect(native.types.get(name)?.directives.map(use => use.name)).toEqual(['tag']);
+    expect(native.directives.get('skip')?.directives.map(use => use.name)).toEqual(['tag']);
+    expect(() => extendSchema(rebuilt, parse('extend scalar ' + name + ' @tag'))).toThrow(/repeats/);
+  }
+});
+
+test.each(['defer', 'stream'])('rebuilds implicit @%s extensions and applied schema directives from config', name => {
+  const native = schemaFromSDL(parseSchema('type Query { x: Int }'));
+  const profile = resolveFeatures({ incrementalDelivery: true });
+  const graph = profileSchemaFromNativeTypes({ roots: native.roots, types: [native.types.get('Query')!] }, profile);
+  const extended = extendNativeSchema(graph, parseSchemaExtension(
+    'directive @tag on DIRECTIVE_DEFINITION | SCHEMA extend schema @tag extend directive @' + name + ' @tag',
+  ));
+  const rebuilt = new GraphQLSchema(wrapSchema(extended).toConfig());
+  const result = toNativeSchema(rebuilt);
+  expect(validateNativeSchema(result)).toEqual([]);
+  expect(printSchema(rebuilt)).toContain('schema @tag');
+  expect(printSchema(rebuilt)).toContain('extend directive @' + name + ' @tag');
+  expect(result.directives.get(name)?.directives[0].name).toBe('tag');
 });
