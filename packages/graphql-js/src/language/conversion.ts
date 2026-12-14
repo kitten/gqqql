@@ -107,12 +107,12 @@ export function isNode(value: unknown): value is ASTNode {
     typeof value.kind === 'string' && Object.hasOwn(QueryDocumentKeys, value.kind);
 }
 
-class ParsedView {
+class DocumentView {
   passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule>>;
-  constructor(readonly native: NativeDocument) {}
+  constructor(readonly native: NativeDocument, readonly parsed: boolean) {}
 }
 
-const nativeByView = new WeakMap<ASTNode, Node | ParsedView>();
+const nativeByView = new WeakMap<ASTNode, Node | DocumentView>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
@@ -224,19 +224,21 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   const result = node as unknown as ASTNode;
   if (lazy) {
     Object.freeze(result);
-    nativeByView.set(result, native.kind === NativeKind.Document ? new ParsedView(native) : native);
+    nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native, true) : native);
     views.set(native, result);
   }
   return result;
 }
 
-function toField(value: unknown, shape: Shape): unknown {
+type Convert = (node: ASTNode) => Node | string;
+
+function toField(value: unknown, shape: Shape, convert: Convert): unknown {
   switch (shape) {
     case 'scalar': return value;
-    case 'node': return value == null ? null : toNativeNode(value as ASTNode);
+    case 'node': return value == null ? null : convert(value as ASTNode);
     case 'nodes':
     case 'fragmentArguments':
-      return value == null ? EMPTY : (value as readonly ASTNode[]).map(toNativeNode);
+      return value == null ? EMPTY : (value as readonly ASTNode[]).map(convert);
     case 'name': return (value as NameNode | undefined)?.value ?? null;
     case 'namedType':
     case 'variable':
@@ -267,6 +269,18 @@ export function toNativeNode(node: DocumentNode): NativeDocument;
 export function toNativeNode(node: Exclude<ASTNode, NameNode>): Node;
 export function toNativeNode(node: ASTNode): Node | string;
 export function toNativeNode(node: ASTNode): Node | string {
+  return convertNode(node, toNativeNode);
+}
+
+// @ref LLP 0011#resolver-routing-by-coordinate
+function convertForeignNode(node: ASTNode): Node | string {
+  const native = convertNode(node, convertForeignNode);
+  if (typeof native !== 'string' && (node.kind === Kind.FIELD || node.kind === Kind.OPERATION_DEFINITION ||
+    node.kind === Kind.FRAGMENT_DEFINITION || 'loc' in node)) viewByNative.set(native, node);
+  return native;
+}
+
+function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
   const original = nativeByView.get(node);
@@ -274,28 +288,28 @@ export function toNativeNode(node: ASTNode): Node | string {
 
   switch (node.kind) {
     case Kind.SELECTION_SET:
-      return { kind: NativeKind.SelectionSet, selections: toField(node.selections, 'nodes') } as Node;
+      return { kind: NativeKind.SelectionSet, selections: toField(node.selections, 'nodes', convert) } as Node;
     case Kind.FIELD:
       return {
         kind: NativeKind.Field,
         alias: node.alias?.value ?? null,
         name: node.name?.value ?? null,
-        arguments: toField(node.arguments, 'nodes'),
-        directives: toField(node.directives, 'nodes'),
-        selectionSet: toField(node.selectionSet, 'node'),
+        arguments: toField(node.arguments, 'nodes', convert),
+        directives: toField(node.directives, 'nodes', convert),
+        selectionSet: toField(node.selectionSet, 'node', convert),
       } as Node;
     case Kind.INLINE_FRAGMENT:
       return {
         kind: NativeKind.InlineFragment,
         typeCondition: node.typeCondition?.name.value ?? null,
-        directives: toField(node.directives, 'nodes'),
-        selectionSet: toField(node.selectionSet, 'node'),
+        directives: toField(node.directives, 'nodes', convert),
+        selectionSet: toField(node.selectionSet, 'node', convert),
       } as Node;
     case Kind.DIRECTIVE:
       return {
         kind: NativeKind.Directive,
         name: node.name?.value ?? null,
-        arguments: toField(node.arguments, 'nodes'),
+        arguments: toField(node.arguments, 'nodes', convert),
       } as Node;
   }
 
@@ -305,25 +319,41 @@ export function toNativeNode(node: ASTNode): Node | string {
   for (const [key, shape, nativeKey = key] of fields) {
     const value = source[key];
     if (value === undefined && defaults && Object.hasOwn(defaults, nativeKey)) continue;
-    result[nativeKey] = toField(value, shape);
+    result[nativeKey] = toField(value, shape, convert);
   }
-  const native = result as unknown as Node;
-  if (node.loc) viewByNative.set(native, node);
-  return native;
+  return result as unknown as Node;
 }
 
 export function fromNativeDocument(native: NativeDocument | SchemaDocument): DocumentNode {
   return fromNative(native, false) as DocumentNode;
 }
 
-export function nativeDocumentView(document: DocumentNode): NativeDocument | undefined {
+function convertDocument(document: DocumentNode, convert: Convert): NativeDocument {
+  return {
+    kind: NativeKind.Document,
+    definitions: document.definitions.map(convert) as NativeDocument['definitions'],
+  };
+}
+
+export function viewParsedDocument(document: DocumentNode, tokenCount?: number): DocumentNode {
+  return viewNativeDocument(convertDocument(document, toNativeNode), tokenCount);
+}
+
+function documentView(document: DocumentNode): DocumentView {
   const original = nativeByView.get(document);
-  if (original instanceof ParsedView) return original.native;
+  if (original instanceof DocumentView) return original;
+  const owner = new DocumentView(convertDocument(document, convertForeignNode), false);
+  nativeByView.set(document, owner);
+  return owner;
+}
+
+export function isParsedDocument(document: DocumentNode): boolean {
+  const original = nativeByView.get(document);
+  return original instanceof DocumentView && original.parsed;
 }
 
 export function validationPasses(document: DocumentNode, schema: GraphQLSchema) {
-  const owner = nativeByView.get(document);
-  if (!(owner instanceof ParsedView)) return;
+  const owner = documentView(document);
   const passes = owner.passes ??= new WeakMap();
   let rules = passes.get(schema);
   if (!rules) passes.set(schema, rules = new WeakSet());
@@ -331,32 +361,7 @@ export function validationPasses(document: DocumentNode, schema: GraphQLSchema) 
 }
 
 export function toNativeDocument(document: DocumentNode): NativeDocument {
-  const original = nativeDocumentView(document);
-  if (original) return original;
-  return {
-    kind: NativeKind.Document,
-    definitions: document.definitions.map(toNativeNode) as NativeDocument['definitions'],
-  };
-}
-
-function freezeSnapshot(value: unknown): unknown {
-  if (value === null || typeof value !== 'object' || value === EMPTY) return value;
-  if (Array.isArray(value)) {
-    const copy = new Array(value.length);
-    for (let index = 0; index < value.length; index++) {
-      if (Object.hasOwn(value, index)) copy[index] = freezeSnapshot(value[index]);
-    }
-    return Object.freeze(copy);
-  }
-  const copy: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) {
-    copy[key] = freezeSnapshot((value as Record<string, unknown>)[key]);
-  }
-  return Object.freeze(copy);
-}
-
-export function snapshotExecutableDocument(document: DocumentNode): NativeDocument {
-  return freezeSnapshot(toNativeDocument(document)) as NativeDocument;
+  return documentView(document).native;
 }
 
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {

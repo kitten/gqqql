@@ -91,6 +91,7 @@
               "incrementalFragmentSchemas": "@ref LLP 0017#profile-boundaries"
             },
             "packages/graphql-js/src/language/conversion.ts": {
+              "documentView": "@ref LLP 0011#resolver-routing-by-coordinate",
               "nativeByView": "@ref LLP 0011#resolver-routing-by-coordinate",
               "viewByNative": "@ref LLP 0011#resolver-routing-by-coordinate",
               "fragmentArgumentViewByNative": "@ref LLP 0011#resolver-routing-by-coordinate",

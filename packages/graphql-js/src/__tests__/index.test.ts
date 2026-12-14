@@ -32,7 +32,7 @@ test('applies the pinned introspection depth rule by default and supports explic
   expect(validate(schema, document, [])).toEqual([]);
 });
 
-test('executes deep edits on the same document with fresh plans and resolver info', () => {
+test('uses independent conversions for visitor replacements and keeps original resolver nodes', () => {
   const schema = buildSchema('type Query { parent(value: Int!): Parent! } type Parent { a: Int! b: Int! }');
   const document = structuredClone(parse(`
     query Example($value: Int = 1) {
@@ -41,128 +41,92 @@ test('executes deep edits on the same document with fresh plans and resolver inf
     fragment First on Parent { b }
     fragment Second on Parent { alternate: b }
   `));
-  const operation = getOperationAST(document)!;
-  const field = operation.selectionSet.selections[0];
-  if (field.kind !== Kind.FIELD || !field.selectionSet) throw new Error('Expected parent field');
-  const selections = field.selectionSet.selections;
-  const [selected, spread] = selections;
-  if (selected.kind !== Kind.FIELD || spread.kind !== Kind.FRAGMENT_SPREAD) throw new Error('Expected nested selections');
-  const argument = field.arguments?.[0];
-  const condition = selected.directives?.[0]?.arguments?.[0]?.value;
-  const defaultValue = operation.variableDefinitions?.[0].defaultValue;
-  if (!argument || condition?.kind !== Kind.BOOLEAN || defaultValue?.kind !== Kind.INT) throw new Error('Expected input values');
-
   const infos: GraphQLResolveInfo[] = [];
   schema.getQueryType()!.getFields().parent.resolve = (_, args, __, info) => {
     infos.push(info);
     return { a: args.value, b: Number(args.value) * 2 };
   };
-  const run = () => executeSync({ schema, document });
-
-  const initial = run();
-  expect(initial).toEqual({ data: { parent: { a: 1, b: 2 } } });
-  expect(run()).toEqual(initial);
-  Object.assign(defaultValue, { value: '3' });
-  expect(run()).toEqual({ data: { parent: { a: 3, b: 6 } } });
-  Object.assign(argument, { value: { kind: Kind.INT, value: '5' } });
-  expect(run()).toEqual({ data: { parent: { a: 5, b: 10 } } });
-  Object.assign(condition, { value: false });
-  expect(run()).toEqual({ data: { parent: { b: 10 } } });
-  Object.assign(spread.name, { value: 'Second' });
-  expect(run()).toEqual({ data: { parent: { alternate: 10 } } });
-  Object.assign(selections, { 0: { kind: Kind.FIELD, name: { kind: Kind.NAME, value: 'a' } } });
-  expect(run()).toEqual({ data: { parent: { a: 5, alternate: 10 } } });
-  expect(initial).toEqual({ data: { parent: { a: 1, b: 2 } } });
-  expect(infos.every(info => info.operation === operation)).toBe(true);
-  expect(infos[0].fieldNodes[0].arguments?.[0].value.kind).toBe(Kind.VARIABLE);
-  expect(infos.at(-1)?.fieldNodes[0].arguments?.[0].value).toMatchObject({ kind: Kind.INT, value: '5' });
-});
-
-test('observes later edits after equivalent empty lists and custom list mapping', () => {
-  const schema = buildSchema('type Query { first: Int! second: Int! }');
-  const document = structuredClone(parse('{ first second }'));
-  const operation = getOperationAST(document);
-  if (!operation) throw new Error('Expected operation');
-  const selections = operation.selectionSet.selections;
-  const [first, second] = selections;
-  if (first.kind !== Kind.FIELD || second.kind !== Kind.FIELD) throw new Error('Expected fields');
-
-  const args = { schema, document, rootValue: { first: 1, second: 2 } };
-  const run = () => executeSync(args);
-  expect(run()).toEqual({ data: { first: 1, second: 2 } });
-  expect(run()).toEqual({ data: { first: 1, second: 2 } });
-  Object.assign(first, { arguments: [], directives: [] });
-  Object.assign(second, { alias: { kind: Kind.NAME, value: 'changed' } });
-  expect(run()).toEqual({ data: { first: 1, changed: 2 } });
-  Object.assign(selections, { 0: second, 1: first });
-  expect(Object.keys(run().data ?? {})).toEqual(['changed', 'first']);
-
-  const onlyFirst = [first];
-  Object.assign(selections, { map: onlyFirst.map.bind(onlyFirst) });
-  expect(run()).toEqual({ data: { first: 1 } });
-  const onlySecond = [second];
-  Object.assign(selections, { map: onlySecond.map.bind(onlySecond) });
-  expect(run()).toEqual({ data: { changed: 2 } });
-});
-
-test('observes changed accessor-backed names even when a document is frozen', () => {
-  const schema = buildSchema('type Query { first: Int! second: Int! }');
-  let value = 'first';
-  const document = Object.freeze({
-    kind: Kind.DOCUMENT,
-    definitions: Object.freeze([Object.freeze({
-      kind: Kind.OPERATION_DEFINITION,
-      operation: 'query' as const,
-      selectionSet: Object.freeze({
-        kind: Kind.SELECTION_SET,
-        selections: Object.freeze([Object.freeze({
-          kind: Kind.FIELD,
-          name: Object.freeze({ kind: Kind.NAME, get value() { return value; } }),
-        })]),
-      }),
-    })]),
+  const run = (input: typeof document) => executeSync({ schema, document: input });
+  expect(run(document)).toEqual({ data: { parent: { a: 1, b: 2 } } });
+  const changed = visit(document, {
+    IntValue: node => ({ ...node, value: '3' }),
+    BooleanValue: node => ({ ...node, value: false }),
+    FragmentSpread: node => ({ ...node, name: { ...node.name, value: 'Second' } }),
   });
-  const run = () => executeSync({ schema, document, rootValue: { first: 1, second: 2 } });
-  expect(run()).toEqual({ data: { first: 1 } });
-  value = 'second';
-  expect(run()).toEqual({ data: { second: 2 } });
+  expect(toNativeDocument(changed)).not.toBe(toNativeDocument(document));
+  expect(run(changed)).toEqual({ data: { parent: { alternate: 6 } } });
+  const literal = visit(changed, {
+    Argument: node => node.name.value === 'value' ? { ...node, value: { kind: Kind.INT, value: '5' } } : undefined,
+  });
+  expect(run(literal)).toEqual({ data: { parent: { alternate: 10 } } });
+  expect(run(document)).toEqual({ data: { parent: { a: 1, b: 2 } } });
+  for (const [index, input] of [document, changed, literal, document].entries()) {
+    const operation = getOperationAST(input)!;
+    expect(infos[index].operation).toBe(operation);
+    expect(infos[index].fieldNodes[0]).toBe(operation.selectionSet.selections[0]);
+  }
+  expect(infos[0].fieldNodes[0].arguments?.[0].value.kind).toBe(Kind.VARIABLE);
+  expect(infos[2].fieldNodes[0].arguments?.[0].value).toMatchObject({ kind: Kind.INT, value: '5' });
 });
 
-test('keeps executable snapshots private from the public conversion bridge', () => {
-  const schema = buildSchema('type Query { first: Int! second: Int! }');
-  const document = structuredClone(parse('{ first }'));
-  const args = { schema, document, rootValue: { first: 1, second: 2 } };
-  expect(executeSync(args)).toEqual({ data: { first: 1 } });
-  schema.getQueryType()!.getFields().first.resolve = (_, __, ___, info) => {
-    expect(Reflect.set(toNativeNode(info.fieldNodes[0]), 'name', 'second')).toBe(false);
-    return 1;
-  };
-  expect(executeSync(args)).toEqual({ data: { first: 1 } });
-  expect(executeSync(args)).toEqual({ data: { first: 1 } });
-
+test('converts a foreign document once across validation, public conversion and execution', () => {
+  const schema = buildSchema('type Query { first: Int! }');
+  const read = vi.fn(() => 'first');
+  const field = { kind: Kind.FIELD, name: { kind: Kind.NAME, get value() { return read(); } } } as const;
+  const document = {
+    kind: Kind.DOCUMENT,
+    definitions: [{
+      kind: Kind.OPERATION_DEFINITION,
+      operation: 'query',
+      selectionSet: { kind: Kind.SELECTION_SET, selections: [field] },
+    }],
+  } as const;
+  expect(validate(schema, document, [FieldsOnCorrectTypeRule])).toEqual([]);
   const native = toNativeDocument(document);
-  expect(toNativeDocument(document)).not.toBe(native);
-  const operation = getOperationAST(document)!;
-  const field = operation.selectionSet.selections[0];
-  if (field.kind !== Kind.FIELD) throw new Error('Expected field');
-  Object.assign(field.name, { value: 'second' });
-  expect(executeSync(args)).toEqual({ data: { second: 2 } });
+  expect(toNativeNode(document)).toBe(native);
+  const infos: GraphQLResolveInfo[] = [];
+  schema.getQueryType()!.getFields().first.resolve = (_, __, ___, info) => { infos.push(info); return 1; };
+  for (let i = 0; i < 3; i++) {
+    expect(executeSync({ schema, document })).toEqual({ data: { first: 1 } });
+    expect(infos[i].operation).toBe(document.definitions[0]);
+    expect(infos[i].fieldNodes[0]).toBe(field);
+  }
+  expect(read).toHaveBeenCalledOnce();
 });
 
-test('keeps deferred work on its original snapshot across in-place document edits', async () => {
+test('preserves supplied locations and extension metadata on merged foreign fields', () => {
+  const schema = buildSchema('type Query { first: Int! }');
+  const metadata = { trace: true };
+  const document = visit(stock.parse('{ alias: first ...F } fragment F on Query { alias: first }'), {
+    Field: field => ({ ...field, metadata }),
+  });
+  const [operation, fragment] = document.definitions;
+  if (operation.kind !== Kind.OPERATION_DEFINITION || fragment.kind !== Kind.FRAGMENT_DEFINITION) throw new Error('Expected definitions');
+  const fields = [operation.selectionSet.selections[0], fragment.selectionSet.selections[0]];
+  const infos: GraphQLResolveInfo[] = [];
+  schema.getQueryType()!.getFields().first.resolve = (_, __, ___, info) => { infos.push(info); return 1; };
+  expect(validate(schema, document)).toEqual([]);
+  expect(executeSync({ schema, document })).toEqual({ data: { alias: 1 } });
+  const info = infos[0];
+  expect(info.operation).toBe(operation);
+  expect(info.fragments.F).toBe(fragment);
+  expect(info.fieldNodes).toHaveLength(2);
+  for (const [index, node] of info.fieldNodes.entries()) {
+    expect(node).toBe(fields[index]);
+    expect(node.loc).toBe(fields[index].loc);
+    expect(node.loc?.start).toBe(index === 0 ? 2 : 44);
+    expect(Reflect.get(node, 'metadata')).toBe(metadata);
+  }
+});
+
+test('keeps deferred work on the original document across visitor replacements', async () => {
   const schema = buildSchema('type Query { first: Int! second: Int! }');
   const document = structuredClone(parse('{ ... @defer { first } }'));
-  const operation = getOperationAST(document)!;
-  const defer = operation.selectionSet.selections[0];
-  if (defer.kind !== Kind.INLINE_FRAGMENT) throw new Error('Expected inline fragment');
-  const field = defer.selectionSet.selections[0];
-  if (field.kind !== Kind.FIELD) throw new Error('Expected field');
-
   const args = { schema, document, rootValue: { first: 1, second: 2 } };
   const first = await experimentalExecuteIncrementally(args);
   if (!('subsequentResults' in first)) throw new Error('Expected incremental results');
-  Object.assign(field.name, { value: 'second' });
-  const second = await experimentalExecuteIncrementally(args);
+  const replacement = visit(document, { Field: node => ({ ...node, name: { ...node.name, value: 'second' } }) });
+  const second = await experimentalExecuteIncrementally({ ...args, document: replacement });
   if (!('subsequentResults' in second)) throw new Error('Expected incremental results');
   expect((await first.subsequentResults.next()).value?.incremental).toEqual([{ id: '0', data: { first: 1 } }]);
   expect((await second.subsequentResults.next()).value?.incremental).toEqual([{ id: '0', data: { second: 2 } }]);
@@ -579,7 +543,7 @@ test('serializes well-formed text at the shim boundary and keeps native scalar c
   expect(GraphQLID.serialize(42)).toBe('42');
 });
 
-test('reuses owned variable plans while keeping request inputs and editable definitions independent', () => {
+test('reuses owned variable plans while keeping request inputs and replacement definitions independent', () => {
   const schema = buildSchema('type Query { value: Int }');
   const parsed = parse('query Read($limit: Int = 1) { value }');
   const definitions = getOperationAST(parsed)!.variableDefinitions!;
@@ -592,11 +556,12 @@ test('reuses owned variable plans while keeping request inputs and editable defi
   expect(second.coerced.limit).toBe(7);
   expect(second.sources.limit.value).toBe(7);
 
-  const editable = getOperationAST(structuredClone(parsed))!.variableDefinitions!;
-  expect(getVariableValues(schema, editable, {}).variableValues?.coerced.limit).toBe(1);
-  const defaultValue = editable[0].defaultValue as { value: string };
-  defaultValue.value = '2';
-  expect(getVariableValues(schema, editable, {}).variableValues?.coerced.limit).toBe(2);
+  const foreign = structuredClone(parsed);
+  const replacement = visit(foreign, { IntValue: node => ({ ...node, value: '2' }) });
+  for (const [document, limit] of [[foreign, 1], [replacement, 2], [foreign, 1]] as const) {
+    const variables = getOperationAST(document)!.variableDefinitions!;
+    expect(getVariableValues(schema, variables, {}).variableValues?.coerced.limit).toBe(limit);
+  }
 });
 
 test('re-evaluates custom scalar defaults through the current coercion hook', () => {
@@ -1004,7 +969,7 @@ test('checks streamed object types as items are pulled', async () => {
   await result.subsequentResults.return();
 });
 
-test('retains editable resolver metadata when the caller replaces definitions after execution', () => {
+test('retains foreign resolver metadata across replacement documents', () => {
   const schema = buildSchema('type Query { field(n: Int): Int }');
   const document = structuredClone(parse('query Original($n: Int) { ...Fields } fragment Fields on Query { field(n: $n) }'));
   const [operation, fragment] = document.definitions;
@@ -1014,11 +979,14 @@ test('retains editable resolver metadata when the caller replaces definitions af
     return args.n;
   };
   expect(executeSync({ schema, document, variableValues: { n: 9 } })).toEqual({ data: { field: 9 } });
-  Object.assign(document, { definitions: structuredClone(parse('query Replacement { field }')).definitions });
-  expect(saved?.operation).toBe(operation);
-  expect(saved?.fragments.Fields).toBe(fragment);
-  expect(saved?.variableValues.coerced.n).toBe(9);
-  expect(saved?.path).toEqual({ prev: undefined, key: 'field', typename: 'Query' });
+  const first = saved;
+  const replacement = structuredClone(parse('query Replacement { field(n: 1) }'));
+  expect(executeSync({ schema, document: replacement })).toEqual({ data: { field: 1 } });
+  expect(saved?.operation).toBe(replacement.definitions[0]);
+  expect(first?.operation).toBe(operation);
+  expect(first?.fragments.Fields).toBe(fragment);
+  expect(first?.variableValues.coerced.n).toBe(9);
+  expect(first?.path).toEqual({ prev: undefined, key: 'field', typename: 'Query' });
 });
 
 test('passes lazy resolver info for merged fields with the original request context', () => {

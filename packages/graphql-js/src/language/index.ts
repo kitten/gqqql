@@ -1,7 +1,7 @@
 import { Kind as NativeKind, type Operation as NativeOperation } from '@gqqql/ast';
 import { print as printNative } from '@gqqql/printer';
 import type { ASTNode, DocumentNode, OperationDefinitionNode } from './ast';
-import { nativeDocumentView, toNativeNode, viewNativeNode } from './conversion';
+import { toNativeDocument, toNativeNode, viewNativeNode } from './conversion';
 import { Kind } from './kinds';
 import { isPunctuatorTokenKind, Lexer } from './lexer';
 import { Source } from './source';
@@ -51,31 +51,18 @@ export function stripIgnoredCharacters(source: string | Source): string {
 export function getOperationAST(
   document: DocumentNode, operationName?: string | null,
 ): OperationDefinitionNode | null {
-  const native = nativeDocumentView(document);
-  if (native) {
-    let selected: NativeOperation | undefined;
-    for (const definition of native.definitions) {
-      if (definition.kind !== NativeKind.Operation) continue;
-      if (operationName != null) {
-        if (definition.name === operationName) return viewNativeNode(definition) as OperationDefinitionNode;
-      } else {
-        if (selected) return null;
-        selected = definition;
-      }
-    }
-    return selected ? viewNativeNode(selected) as OperationDefinitionNode : null;
-  }
-  let operation: OperationDefinitionNode | null = null;
-  for (const definition of document.definitions) {
-    if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
+  const native = toNativeDocument(document);
+  let selected: NativeOperation | undefined;
+  for (const definition of native.definitions) {
+    if (definition.kind !== NativeKind.Operation) continue;
     if (operationName != null) {
-      if (definition.name?.value === operationName) return definition;
+      if (definition.name === operationName) return viewNativeNode(definition) as OperationDefinitionNode;
     } else {
-      if (operation) return null;
-      operation = definition;
+      if (selected) return null;
+      selected = definition;
     }
   }
-  return operation;
+  return selected ? viewNativeNode(selected) as OperationDefinitionNode : null;
 }
 
 export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {

@@ -4,7 +4,7 @@ import {
   TypeInfo, type ValidationRule, visitWithTypeInfo,
 } from '../index';
 
-test('reuses completed rules across copied lists and subsets on the same parsed view and schema', () => {
+test('reuses completed rules across copied lists and subsets on the same document and schema', () => {
   const schema = buildSchema('type Query { value: Int }');
   const other = buildSchema('type Query { value: Int }');
   const document = parse('{ value }');
@@ -30,8 +30,9 @@ test('reuses completed rules across copied lists and subsets on the same parsed 
   expect(a).toHaveBeenCalledTimes(5);
   const replacement = { ...document };
   validate(schema, replacement, [a]);
+  expect(a).toHaveBeenCalledTimes(6);
   validate(schema, replacement, [a]);
-  expect(a).toHaveBeenCalledTimes(7);
+  expect(a).toHaveBeenCalledTimes(6);
 });
 
 test('keeps independent completed custom checks on invalid inputs and retries failures', () => {

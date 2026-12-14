@@ -10,7 +10,7 @@ import type {
   SelectionNode, SelectionSetNode, StringValueNode, TypeNode, ValueNode, VariableDefinitionNode, VariableNode,
 } from './ast';
 import { OperationTypeNode } from './ast';
-import { toNativeDocument, viewNativeDocument, viewNativeNode } from './conversion';
+import { viewNativeDocument, viewNativeNode, viewParsedDocument } from './conversion';
 import { Kind } from './kinds';
 import { checkTokenStart, Lexer, type LexerInterface } from './lexer';
 import { Source, type Location, type Token } from './source';
@@ -79,8 +79,7 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   } catch (error) {
     if (!isSyntaxError(error)) rethrowLimited(error, input, limit);
     const parser = new Parser(input, options);
-    const document = toNativeDocument(parser.parseDocument());
-    return viewNativeDocument(document, limited ? parser.tokenCount : undefined);
+    return viewParsedDocument(parser.parseDocument(), limited ? parser.tokenCount : undefined);
   }
 }
 

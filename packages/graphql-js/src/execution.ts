@@ -12,10 +12,10 @@ import { inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
-  getOperationAST, type DocumentNode, type NativeDocument,
-  type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode, type VariableDefinitionNode,
+  getOperationAST, toNativeDocument, type DocumentNode, type NativeDocument,
+  type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
 } from './language/index';
-import { nativeDocumentView, snapshotExecutableDocument, viewNativeNode } from './language/conversion';
+import { viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
   getNamedType, scalarHooks, toNativeSchema,
@@ -508,7 +508,6 @@ class ExecutionAdapter {
   private fragments: Record<string, FragmentDefinitionNode> | undefined;
   private variables: VariableValues | undefined;
   preparedInputs: ValueMap | undefined;
-  private editableDefinitions: readonly VariableDefinitionNode[] | undefined;
   private argumentLayout: ArgumentLayout | undefined;
   private paths: PathScope | undefined;
   private tracked: Set<Promise<unknown>> | undefined;
@@ -589,14 +588,9 @@ class ExecutionAdapter {
     return (this.operation ??= getOperationAST(this.document, this.args.operationName))!;
   }
 
-  captureEditableInfo(): void {
-    this.editableDefinitions = this.readOperation()?.variableDefinitions ?? [];
-    this.readFragments();
-  }
-
   variableInfo(operation: OperationDefinitionNode, coerced: Readonly<Record<string, unknown>>): VariableValues {
     if (this.variables) return this.variables;
-    const definitions = this.editableDefinitions ?? operation.variableDefinitions;
+    const definitions = operation.variableDefinitions;
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
     let values: VariableValues | undefined;
     const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced,
@@ -720,18 +714,16 @@ class ExecutionAdapter {
 function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental' = 'execute'): Adapted {
   const { schema, document, contextValue, rootValue, variableValues } = args;
   const abortSignal = args.abortSignal ?? undefined;
-  const owned = nativeDocumentView(document);
-  const nativeDocument = owned ?? snapshotExecutableDocument(document);
+  const nativeDocument = toNativeDocument(document);
   const native = toNativeSchema(schema);
   const nativeSchema = compatibilitySchema(native, nativeDocument, mode === 'incremental');
   const routes = routing(schema, native);
-  const planned = operationRouting(schema, native, nativeDocument, routes, owned !== undefined, mode === 'incremental');
+  const planned = operationRouting(schema, native, nativeDocument, routes, true, mode === 'incremental');
   const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
     args, routes, concrete, mode === 'execute', mode === 'subscribe' ? new PathScope() : undefined,
     schema, document, contextValue, rootValue, variableValues,
   );
-  if (!owned) adapter.captureEditableInfo();
   const onPrepared = args.hooks?.asyncWorkFinished
     ? (values: ValueMap) => { adapter.preparedInputs = values; }
     : undefined;
