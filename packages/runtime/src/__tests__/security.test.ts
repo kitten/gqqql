@@ -1060,6 +1060,8 @@ test('classifies variable coercion crossing the deadline as input on decoded and
   expect(resolve).not.toHaveBeenCalled();
 });
 
+const argumentTimeout = { ...timeout, message: 'The GraphQL operation deadline was exceeded.' };
+
 test.each(['query', 'mutation'])('keeps completed %s fields when argument coercion expires', async operation => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const dataSchema = buildTestSchema(`
@@ -1085,16 +1087,18 @@ test.each(['query', 'mutation'])('keeps completed %s fields when argument coerci
     query: `${operation}($key: Int!) { ${first} late: lookup(id: { key: $key }) }`,
     variables: { key: 7 },
   };
-  const expected = { data: { [first]: 1, late: null }, errors: [{ ...timeout, path: ['late'] }] };
+  const expected = { data: { [first]: 1, late: null }, errors: [{ ...argumentTimeout, path: ['late'] }] };
   if (operation === 'query') {
-    expect(await run.runOperation(params, host)).toMatchObject({ phase: 'execution', result: expected });
+    expect(await run.runOperation(params, host)).toEqual({
+      phase: 'execution', operation: parse(params.query).definitions[0], result: expected,
+    });
   } else {
     const response = await run(new Request(endpoint, { method: 'POST', headers: {
       ...bodyHeaders, Accept: 'application/graphql-response+json',
     }, body: JSON.stringify(params) }));
     expect(writes).toBe(1);
     expect(response.status).toBe(294);
-    expect(await response.json()).toMatchObject(expected);
+    expect(await response.json()).toEqual(expected);
   }
   expect(lookup).not.toHaveBeenCalled();
 });
@@ -1102,9 +1106,10 @@ test.each(['query', 'mutation'])('keeps completed %s fields when argument coerci
 test('keeps completed deferred fields when argument coercion expires', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const dataSchema = buildTestSchema('scalar Key type Query { one: Int two: Int lookup(id: Key!): Int }');
+  const lookup = vi.fn(() => 3);
   const run = createRunner({
     schema: withIncrementalDirectives(dataSchema), security: { deadlines: { queryMs: 10 } },
-    root: { one: 1, two: 2 },
+    root: { one: 1, two: 2 }, plainResolvers: { 'Query.lookup': lookup },
     scalars: new Map([['Key', { coerceLiteral: (_, variables) => {
       clock.mockReturnValue(10);
       return variables.key;
@@ -1113,10 +1118,14 @@ test('keeps completed deferred fields when argument coercion expires', async () 
   const query = 'query($key: Int! = 7) { one ... @defer { two late: lookup(id: { key: $key }) } }';
   const response = await run(post(query, 'text/event-stream'));
   const events = (await response.text()).trim().split('\n\n').map(event => JSON.parse(event.slice('data: '.length)));
-  expect(events).toMatchObject([
-    { data: { one: 1 }, hasNext: true },
-    { incremental: [{ data: { two: 2, late: null }, errors: [{ ...timeout, path: ['late'] }] }], hasNext: false },
+  expect(events).toEqual([
+    { data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true },
+    {
+      incremental: [{ id: '0', data: { two: 2, late: null }, errors: [{ ...argumentTimeout, path: ['late'] }] }],
+      completed: [{ id: '0' }], hasNext: false,
+    },
   ]);
+  expect(lookup).not.toHaveBeenCalled();
 });
 
 test('classifies shared argument binding at field dispatch as execution', async () => {
@@ -1128,8 +1137,9 @@ test('classifies shared argument binding at field dispatch as execution', async 
     plainResolvers: { 'Query.lookup': resolve },
   });
   const params = { query: 'query($key: Int!) { lookup(id: $key) }', variables: { key: 7 } };
+  const operation = parse(params.query).definitions[0];
   for (let i = 0; i < 6; i++) {
-    expect(await run.runOperation(params, host)).toMatchObject({ result: { data: { lookup: 1 } } });
+    expect(await run.runOperation(params, host)).toEqual({ phase: 'execution', operation, result: { data: { lookup: 1 } } });
   }
   resolve.mockClear();
   let insideField = 0;
@@ -1137,8 +1147,8 @@ test('classifies shared argument binding at field dispatch as execution', async 
     if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 2) return 10;
     return 0;
   });
-  expect(await run.runOperation(params, host)).toMatchObject({ phase: 'execution', result: {
-    data: { lookup: null }, errors: [{ ...timeout, path: ['lookup'] }],
+  expect(await run.runOperation(params, host)).toEqual({ phase: 'execution', operation, result: {
+    data: { lookup: null }, errors: [{ ...argumentTimeout, path: ['lookup'] }],
   } });
   expect(resolve).not.toHaveBeenCalled();
 });
