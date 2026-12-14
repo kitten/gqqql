@@ -1,41 +1,36 @@
 type MediaRange = {
-  readonly type: string;
-  readonly subtype: string;
-  readonly parameters: ReadonlyMap<string, string>;
+  readonly media: string;
+  readonly parameters: ReadonlyMap<string, string> | undefined;
   readonly quality: number;
 };
 
-const name = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
+const mediaRange = /^[!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/i;
 const weight = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 
-function split(header: string, separator: string): string[] {
-  const parts: string[] = [];
+function separator(header: string, start: number): number {
   let quoted = false;
-  let start = 0;
-  for (let i = 0; i < header.length; i++) {
+  for (let i = start; i < header.length; i++) {
     const char = header[i];
     if (quoted && char === '\\') i++;
     else if (char === '"') quoted = !quoted;
-    else if (!quoted && char === separator) {
-      parts.push(header.slice(start, i));
-      start = i + 1;
-    }
+    else if (!quoted && (char === ',' || char === ';')) return i;
   }
-  parts.push(header.slice(start));
-  return parts;
+  return header.length;
 }
 
-function parseRanges(accept: string): MediaRange[] {
+function parseRanges(header: string): MediaRange[] {
   const ranges: MediaRange[] = [];
-  for (const item of split(accept, ',')) {
-    const [media, ...params] = split(item, ';');
-    const [type, subtype, extra] = media.trim().toLowerCase().split('/');
-    if (extra !== undefined || !type || !subtype || !name.test(type) || !name.test(subtype) ||
-        (type === '*' && subtype !== '*')) continue;
-
+  let end = -1;
+  while (end < header.length) {
+    const start = end + 1;
+    end = separator(header, start);
+    const media = header.slice(start, end).trim().toLowerCase();
     let quality = 1;
-    const parameters = new Map<string, string>();
-    for (const parameter of params) {
+    let parameters: Map<string, string> | undefined;
+    while (header[end] === ';') {
+      const from = end + 1;
+      end = separator(header, from);
+      const parameter = header.slice(from, end);
       const equals = parameter.indexOf('=');
       if (equals === -1) continue;
       const key = parameter.slice(0, equals).trim().toLowerCase();
@@ -45,9 +40,10 @@ function parseRanges(accept: string): MediaRange[] {
         continue;
       }
       if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\(.)/g, '$1');
-      parameters.set(key, key === 'charset' ? value.toLowerCase() : value);
+      (parameters ??= new Map()).set(key, key === 'charset' ? value.toLowerCase() : value);
     }
-    ranges.push({ type, subtype, parameters, quality });
+    if (!mediaRange.test(media) || (media.startsWith('*/') && media !== '*/*')) continue;
+    ranges.push({ media, parameters, quality });
   }
   return ranges;
 }
@@ -68,41 +64,41 @@ export interface MediaOffer<T extends string> {
 export function negotiateMediaType<T extends string>(
   accept: string | undefined, offers: readonly MediaOffer<T>[],
 ): T | null {
-  const ranges = accept === undefined ? [{ type: '*', subtype: '*', parameters: new Map(), quality: 1 }] :
-    parseRanges(accept);
+  const ranges = parseRanges(accept ?? '*/*');
   let winner: T | null = null;
   let winningQuality = 0;
   let winningOrder = Infinity;
   for (const offer of offers) {
-    const [type, subtype] = offer.mediaType.split('/');
     let specificity = -1;
-    let quality = 0;
+    let parameterCount = -1;
+    let selectedQuality = 0;
     let order = Infinity;
-    for (let i = 0; i < ranges.length; i++) {
-      const range = ranges[i];
-      const typeMatch = range.type === type;
-      const subtypeMatch = range.subtype === subtype;
-      if ((!typeMatch && range.type !== '*') || (!subtypeMatch && range.subtype !== '*') ||
-          (offer.explicit && (!typeMatch || !subtypeMatch))) continue;
-      let parametersMatch = true;
-      for (const [key, value] of range.parameters) {
-        if (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value) {
-          parametersMatch = false;
-          break;
+    rangesLoop: for (let i = 0; i < ranges.length; i++) {
+      const { media: type, parameters: params, quality } = ranges[i];
+      let rank = 2;
+      if (type !== offer.mediaType) {
+        if (offer.explicit || !type.endsWith('/*')) continue;
+        if (type === '*/*') rank = 0;
+        else {
+          if (!offer.mediaType.startsWith(type.slice(0, -1))) continue;
+          rank = 1;
         }
       }
-      if (!parametersMatch) continue;
-      const rank = (typeMatch ? 1 : 0) + (subtypeMatch ? 1 : 0);
-      const previousParameters = order === Infinity ? -1 : ranges[order].parameters.size;
-      if (rank > specificity || (rank === specificity && range.parameters.size > previousParameters)) {
-        specificity = rank;
-        quality = range.quality;
-        order = i;
+      const size = params?.size ?? 0;
+      if (rank < specificity || (rank === specificity && size <= parameterCount)) continue;
+      if (params) for (const [key, value] of params) {
+        if (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value) {
+          continue rangesLoop;
+        }
       }
+      specificity = rank;
+      parameterCount = size;
+      selectedQuality = quality;
+      order = i;
     }
-    if (quality > winningQuality || (quality > 0 && quality === winningQuality && order < winningOrder)) {
+    if (selectedQuality > winningQuality || (selectedQuality > 0 && selectedQuality === winningQuality && order < winningOrder)) {
       winner = offer.mediaType;
-      winningQuality = quality;
+      winningQuality = selectedQuality;
       winningOrder = order;
     }
   }

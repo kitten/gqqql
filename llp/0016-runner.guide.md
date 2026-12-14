@@ -146,10 +146,9 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   `Accept` is absent and returns 406 when negotiation fails. HEAD runs the
   request and discards the body. Subscriptions reject HEAD with 406.
   Mutation requests via GET or HEAD stop before execution.
-- Exact modern and legacy JSON media types select their representations directly.
-  An exact legacy JSON header also selects the modern JSON fallback
-  directly when an error uses a 4xx status. Parameterized, weighted and
-  combined ranges use the common negotiation rules.
+- Apply the same negotiation rules to single and combined media ranges.
+  For a 4xx response selected as legacy JSON, use modern JSON when
+  the client did not accept modern JSON, including a legacy-only request.
   Response headers are supplied to the Fetch
   constructor once. Default JSON successes reuse their response initializer,
   with separate headers owned by each response. Tie-breaker: performance.

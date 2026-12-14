@@ -244,9 +244,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
       return plain(reply, 400, 'The GraphQL preflight header is required.', signal);
     }
-    const accept = request.headers.get('Accept') ?? undefined;
-    const choice = accept === legacy ? legacy
-      : accept === modern || accept === undefined ? modern : negotiateMediaType(accept, offers);
+    const accept = request.headers.get('accept') ?? undefined;
+    const choice = negotiateMediaType(accept, offers);
     if (!choice) {
       const message = 'No acceptable GraphQL response media type.';
       return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message) : plain(reply, 406, message, signal);
@@ -266,7 +265,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         }
         if (media === sse) return plain(reply, status, result.errors?.[0]?.message ?? 'Request failed.', signal, allowed);
         const legacyFailure = media === legacy && status >= 400 &&
-          (accept === legacy || !negotiateMediaType(accept, [jsonOffers[0]]));
+          !negotiateMediaType(accept, [jsonOffers[0]]);
         return reply(status, (legacyFailure ? modern : media) + '; charset=utf-8', serialize(result), signal, allowed);
       });
     }
