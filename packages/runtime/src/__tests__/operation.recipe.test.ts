@@ -20,16 +20,15 @@ const sdl = 'type Query { row: Row echo(value: Int): Int } type Row { id: Int la
 const schema = buildTestSchema(sdl);
 const host = { context: undefined };
 
-test('admits a bounded recipe only on default FIFO stamp hits', async () => {
+test('admits a bounded recipe only for eligible default FIFO documents', async () => {
   const source = { query: '{ row { id } }' };
   const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 256 } } });
   for (const options of [
     { parseCache: new Map() },
     { parseCache: false as const },
     { validationRules: [() => ({})] },
-    { scalars: new Map() },
     { schema: withIncrementalDirectives(schema) },
-    { trustedDocuments: new Map([['row', source.query]]) },
+    { trustedDocuments: new Map([['row', source.query]]), parseCache: false as const },
   ]) {
     const excluded = createRunner({ schema, ...options });
     const input = 'trustedDocuments' in options ? { documentId: 'row' } : source;
@@ -43,6 +42,34 @@ test('admits a bounded recipe only on default FIFO stamp hits', async () => {
   for (let i = 0; i < 5; i++) await run.runOperation(source, host);
   await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
   expect(attempts.mock.calls.map(args => args[0])).toEqual([false, true, true, true, true, true]);
+});
+
+test('skips recipe lookup for trusted sources too large for the FIFO', async () => {
+  const query = '{ row { id } }';
+  const large = query + ' '.repeat(8 * 1024 * 1024);
+  const run = createRunner({ schema, trustedDocuments: new Map([['large', large], ['small', query]]) });
+  attempts.mockClear();
+  for (const documentId of ['small', 'large', 'large', 'small']) {
+    expect((await run.runOperation({ documentId }, host)).phase).toBe('execution');
+  }
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([true, false, false, true]);
+});
+
+test.each([false, true])('binds fresh scalar variables on warm recipes (trusted %s)', async trusted => {
+  const query = 'query($key: Key!) { lookup(key: $key) }';
+  const run = createRunner({
+    schema: buildTestSchema('scalar Key type Query { lookup(key: Key!): Int }'),
+    trustedDocuments: trusted ? new Map([['lookup', query]]) : undefined,
+    scalars: new Map([['Key', { coerceInput: value => Number(value) + 1 }]]),
+    resolvers: { 'Query.lookup': (_, args) => args.key },
+  });
+  attempts.mockClear();
+  const input = trusted ? { documentId: 'lookup' } : { query };
+  for (let i = 0; i < 6; i++) {
+    const { result } = await run.runOperation({ ...input, variables: { key: String(i) } }, host);
+    expect(result).toEqual({ data: { lookup: i + 1 } });
+  }
+  expect(attempts.mock.calls.map(args => args[0])).toEqual([trusted, true, true, true, true, true]);
 });
 
 test('holds validation proof separately from executor plan reuse', () => {

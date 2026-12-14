@@ -60,8 +60,8 @@ Choose bounded reuse for warm performance while preserving fresh throughput.
 Allocate a private sighting slot in
 the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
-Keep caller-supplied structural roots request-local. Attempt bounded admission on
-the second direct execution or the third eligible HTTP validation-stamp hit.
+Keep caller-supplied structural roots request-local. Attempt bounded admission
+on repeated direct execution or repeated requests with an eligible HTTP reuse proof.
 Inline-profile execution observes the parser-owned sighting slot but never admits
 an ordinary recipe. Select inline completion at cold operation/recipe admission;
 a truthy shared recipe already proves a non-incremental immutable schema identity,
@@ -79,9 +79,10 @@ use its completed success result. A zero error
 budget or replacement rules cannot supply this evidence. Run requested
 checks even on a recipe hit and bind the recipe without rebuilding a plan. Treat completed static checks
 separately from plan eligibility. Keep request-dependent input checks,
-literal coercion and operation selection live. The HTTP runner uses the
-same WeakMap after matching standard-validation stamp hits on its readonly
-default FIFO documents (LLP 0016 and LLP 0018).
+literal coercion and operation selection live. For documents retained in
+the default FIFO, require an eligible HTTP reuse proof before using the same
+WeakMap (a standard-validation stamp hit for open requests or parser proof
+matching the registered source and runner policy for trusted requests).
 
 Choose shared or ordinary planning at operation entry. On a miss, use
 the ordinary collector and executor without plan-specific dispatch

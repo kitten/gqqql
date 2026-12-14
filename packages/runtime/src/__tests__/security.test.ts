@@ -1558,3 +1558,39 @@ test('an unresolved root starts its own admission path after a resolved sibling'
   const { result } = await run.runOperation({ query }, host);
   expect(result.errors?.[0].message).toContain('missing');
 });
+
+test.each([false, true])('enforces deadlines on warm scalar and trusted plans (trusted %s)', async trusted => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const schema = buildTestSchema(`
+    scalar Key
+    type Query { one: Int list: [Row] item: Item }
+    type Mutation { one: Int }
+    interface Item { value: Int }
+    type Row implements Item { value: Int }
+  `);
+  for (const [query, data, path] of [
+    ['{ one }', { one: null }, ['one']],
+    ['mutation { one }', { one: null }, ['one']],
+    ['{ list { value } }', { list: [{ value: null }] }, ['list', 0, 'value']],
+    ['{ item { value } }', { item: { value: null } }, ['item', 'value']],
+  ] as const) {
+    let late = false;
+    const resolve = () => {
+      if (late) vi.advanceTimersByTime(10);
+      return 1;
+    };
+    const run = createRunner({
+      schema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+      trustedDocuments: trusted ? new Map([['id', query]]) : undefined,
+      scalars: new Map([['Key', { coerceInput: String }]]),
+      root: { list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
+      resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
+    });
+    const params = trusted ? { documentId: 'id' } : { query };
+    for (let i = 0; i < 5; i++) expect((await run.runOperation(params, host)).result.errors).toBeUndefined();
+    late = true;
+    const response = await run(new Request(endpoint, { method: 'POST', headers: bodyHeaders, body: JSON.stringify(params) }));
+    expect(response.status).toBe(294);
+    expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
+  }
+});

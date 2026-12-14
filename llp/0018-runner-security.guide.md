@@ -390,12 +390,13 @@ request-specific. Keep trusted registration separate. Do not stamp failed
 or partial checks. Store no request values, mutable counters, deadline,
 input-policy outcome or masking outcome in either proof.
 
-Enter shared planning from HTTP only through the existing
-standard-validation stamp-hit progression on the default runner FIFO.
-Check the exact selected operation and schema in the shared executor
-plan (LLP 0009). Do not treat an executor plan as an admission proof. Keep current exclusions for host caches,
-configured rules, scalar hooks, WS, trusted IDs and incremental
-execution. Measure admission separately from reuse. Recompute variable
+Require the admission proof for the active mode before sharing a structural
+plan (LLP 0016). For a trusted ID, await registry readiness and resolve its
+exact source on every request. Keep registration proof separate from
+request-time validation stamps. Check the selected operation and schema in
+the executor (LLP 0009). A plan proves neither admission nor scalar coercion.
+Bind the current scalar registry at execution.
+Measure admission separately from reuse. Recompute variable
 coercion, conditional inclusion, abstract resolution, input and cost
 policy, signals and delivery per request. Neither the policy nor its
 proofs introduce a second document cache. See LLP 0005, LLP 0009,

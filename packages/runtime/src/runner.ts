@@ -9,7 +9,6 @@ import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { inputPlan } from '@gqqql/values/internal';
 import { jsonOffers, legacy, modern, negotiateMediaType, type MediaOffer } from './accept';
-import { standardValidationHit } from './document';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeFrames } from './encode-incremental';
@@ -120,7 +119,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
 } {
   const { context, onPhase, formatResult, validationRules } = options;
-  const { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument, readDocument, inline, streaming } =
+  const { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument, readDocument, canReuse, inline, streaming } =
     prepareRunner(options, { onPhase, validationRules });
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
   const deadlines = security.deadlines;
@@ -203,7 +202,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const execution = executionRequest(active, document, parameters, host.context, host.signal, deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
-      const work = inline(execution, issues === standardValidationHit, operation);
+      const work = inline(execution, canReuse(document, parameters, issues), operation);
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!result.errors?.length) return { phase, operation, result };
@@ -336,7 +335,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;
-      const work = (stream ? streaming : inline)(execution, issues === standardValidationHit, operation);
+      const work = (stream ? streaming : inline)(execution, canReuse(document, parameters, issues), operation);
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {

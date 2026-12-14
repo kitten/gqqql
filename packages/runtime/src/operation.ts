@@ -6,7 +6,7 @@ import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
 import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { CachedDocument } from './document';
+import { CachedDocument, standardValidationHit } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
 import type { RunnerOptions, RunnerPhase } from './runner';
 import { resolveSecurity } from './security';
@@ -52,8 +52,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
       security.denyIntrospection);
   const configuredParseCache = http ? options.parseCache : undefined;
-  const allowRecipe = http !== undefined && configuredParseCache === undefined && !incremental &&
-    !trusted && !extraRules && !options.scalars;
+  const allowRecipe = http !== undefined && configuredParseCache === undefined && !incremental && !extraRules;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const { queryMs, mutationMs } = security.deadlines;
@@ -98,6 +97,11 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     return onPhase ? measured('validate', () => validate(schema, document, parameters)) : validate(schema, document, parameters);
   }
 
+  function canReuse(document: Document, parameters: OperationParameters, issues: ReturnType<typeof checkDocument>) {
+    if (!trusted) return issues === standardValidationHit;
+    return allowRecipe && CachedDocument.provenDocument(document, trusted.sources.get(parameters.documentKey)!, security);
+  }
+
   function registeredDocument(id: string): Document {
     const source = trusted!.sources.get(id);
     if (source === undefined) throw new HTTPRequestError(422, 'Unknown documentId.');
@@ -108,5 +112,5 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const inline = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request, { inline: true }) : ordinary;
   const streaming = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request) : ordinary;
   return { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument,
-    readDocument: trusted ? registeredDocument : readDocument, inline, streaming };
+    readDocument: trusted ? registeredDocument : readDocument, canReuse, inline, streaming };
 }

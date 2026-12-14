@@ -185,11 +185,11 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Run only missing checks. Preserve independent successes across failures,
   subsets and alternating schema profiles. Never publish incomplete work on
   error cutoff, budget rejection or exception.
-  Enter the executor's shared structural plan route only on matching
-  standard-validation stamp hits in the default HTTP FIFO. The first hit
-  can occur on the second request after a successful first validation. Admit the plan
-  on the third eligible hit (LLP 0009). Keep configured-rule, host-cache, scalar-hook, WebSocket,
-  incremental, and trusted-ID execution on ordinary planning.
+  Restrict structural plan reuse to documents retained by the default HTTP
+  FIFO. Require a matching validation stamp hit for open requests. For trusted
+  requests, match the parser proof to the registered source and runner policy.
+  Keep configured rules, host caches, WebSockets and incremental execution
+  on ordinary planning. Follow LLP 0009 for plan admission and binding.
   Treat native scalar registries as readonly and hooks as pure. Keep one
   successful input plan with the cached document's schema proof. Require
   the same registry for reuse and report rejected literals by input coordinate.
