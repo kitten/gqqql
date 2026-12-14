@@ -1,9 +1,9 @@
 import { defaultMethod, preparedVariables } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { Kind, type Field as NativeField, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Field as NativeField, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
 import {
-  fieldFailure, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
+  fieldFailure, getOperation, isRequestProblem, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
   type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
@@ -210,11 +210,12 @@ interface FieldRouting {
 
 interface PathRecipe {
   readonly typename: string;
-  readonly children: Map<string, PathRecipe | null>;
+  children?: Map<string, PathRecipe>;
 }
 
 interface OperationRouting {
   readonly paths?: PathRecipe;
+  readonly abstract?: ReadonlySet<GraphQLAbstractType>;
   readonly fields: readonly FieldRouting[];
   readonly scalarRoot?: ScalarRoot;
 }
@@ -238,22 +239,24 @@ interface ResolverBindings {
   readonly subscribeResolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
 }
 
+interface DocumentRouting {
+  readonly operations: Map<string | null, OperationRouting>;
+  fragments?: Map<string, Fragment>;
+  ordinary?: Schema;
+  incremental?: Schema;
+}
+
 interface SchemaRouting {
   readonly inputs: InputProjection;
-  readonly abstract: readonly string[];
   readonly fields: Record<string, FieldRouting | undefined>;
-  readonly authored: WeakMap<NativeDocument, readonly FieldRouting[]>;
+  readonly authored: WeakMap<NativeDocument, DocumentRouting>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 
 function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
   let result = routingBySchema.get(schema);
   if (!result) {
-    const abstract: string[] = [];
-    for (const type of native.types.values()) {
-      if (type.kind === Kind.InterfaceType || type.kind === Kind.UnionType) abstract.push(type.name);
-    }
-    result = { abstract, inputs: new InputProjection(native), fields: Object.create(null), authored: new WeakMap() };
+    result = { inputs: new InputProjection(native), fields: Object.create(null), authored: new WeakMap() };
     routingBySchema.set(schema, result);
   }
   return result;
@@ -277,110 +280,84 @@ function fieldRouting(schema: GraphQLSchema, routes: SchemaRouting, coordinate: 
   return route;
 }
 
+// @ref LLP 0011#resolver-routing-by-coordinate
 function operationRouting(
-  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean, staged: boolean,
+  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting,
+  owner: DocumentRouting, name: string | null,
 ): OperationRouting {
+  let operation: NativeOperation;
+  try {
+    operation = getOperation(document, name);
+  } catch (error) {
+    if (!isRequestProblem(error)) throw error;
+    return { fields: [] };
+  }
+  const root = rootType(native, operation.operation);
+  if (!root) return { fields: [] };
+  const fields = new Set<FieldRouting>();
+  let abstract: Set<GraphQLAbstractType> | undefined;
+  let visited: Map<SelectionSet, Set<NativeObject>> | undefined;
+  let paths: PathRecipe | undefined = { typename: root.name };
+  const work: { parent: NativeObject; set: SelectionSet; path?: PathRecipe }[] = [
+    { parent: root, set: operation.selectionSet, path: paths },
+  ];
 
-  const operation = document.definitions[0];
-  const single = document.definitions.length === 1 && operation?.kind === Kind.Operation && operation.directives.length === 0;
-  if (!staged && owned && single && operation.operation === 'query' && operation.variables.length === 0) {
-    const selections = operation.selectionSet.selections;
-    const node = selections[0];
-    const root = rootType(native, 'query');
-    if (root && selections.length === 1 && node.kind === Kind.Field && node.arguments.length === 0 &&
-        node.directives.length === 0 && node.selectionSet === null) {
-      const field = root.fieldMap.get(node.name);
-      const type = field?.type.kind === Kind.NonNullType ? field.type.type : field?.type;
-      if (field?.arguments.length === 0 && type?.kind === Kind.NamedType &&
-          native.types.get(type.name)?.kind === Kind.ScalarType) {
-        const route = fieldRouting(schema, routes, root.name + '.' + node.name);
-        return { fields: [route], scalarRoot: { route, node, operation } };
-      }
-    }
+  function expand(parent: NativeObject, set: SelectionSet) {
+    paths = undefined;
+    const expanded = visited ??= new Map();
+    let types = expanded.get(set);
+    if (!types) expanded.set(set, types = new Set());
+    if (types.has(parent)) return;
+    types.add(parent);
+    work.push({ parent, set });
   }
 
-  const root = single ? rootType(native, operation.operation) : undefined;
-  if (single && root) {
-    const result = concreteRouting(schema, native, routes, staged, root, operation.selectionSet);
-    if (result) return result;
-  }
-  return { fields: generalFields(schema, native, document, routes, owned) };
-}
-
-function concreteRouting(
-  schema: GraphQLSchema, native: Schema, routes: SchemaRouting, staged: boolean, root: NativeObject, set: SelectionSet,
-): OperationRouting | undefined {
-  const byCoordinate = new Map<string, FieldRouting>();
-  function add(parent: NativeObject, name: string) {
-    const coordinate = parent.name + '.' + name;
-    if (!byCoordinate.has(coordinate)) byCoordinate.set(coordinate, fieldRouting(schema, routes, coordinate));
-  }
-
-  function concretePaths(
-    parent: NativeObject, set: SelectionSet, paths: PathRecipe = { typename: parent.name, children: new Map() },
-  ): PathRecipe | undefined {
+  let scalarRoot: ScalarRoot | undefined;
+  for (const { parent, set, path } of work) {
     for (const node of set.selections) {
-      if (staged && node.kind === Kind.InlineFragment) {
-        if ((node.typeCondition !== null && node.typeCondition !== parent.name) ||
-          !concretePaths(parent, node.selectionSet, paths)) return;
+      if (node.kind !== Kind.Field) {
+        if (node.kind === Kind.FragmentSpread && !owner.fragments) {
+          owner.fragments = new Map();
+          for (const def of document.definitions) {
+            if (def.kind === Kind.Fragment && !owner.fragments.has(def.name)) owner.fragments.set(def.name, def);
+          }
+        }
+        const target = node.kind === Kind.InlineFragment ? node : owner.fragments!.get(node.name);
+        if (!target) continue;
+        const condition = target.typeCondition;
+        if (!condition || condition === parent.name || native.possibleTypes.get(condition)?.includes(parent)) {
+          expand(parent, target.selectionSet);
+        }
         continue;
       }
-      if (node.kind !== Kind.Field || (!staged && node.directives.length !== 0)) return;
-      const definition = parent.fieldMap.get(node.name);
-      const key = node.alias ?? node.name;
-      if (!definition || paths.children.has(key)) return;
-      const type = native.types.get(unwrapType(definition.type));
-      if (!type || type.kind === Kind.InterfaceType || type.kind === Kind.UnionType) return;
-      const children = node.selectionSet && type.kind === Kind.ObjectType ? concretePaths(type, node.selectionSet) : undefined;
-      if (node.selectionSet && !children) return;
-      paths.children.set(key, children ?? null);
-      add(parent, node.name);
-    }
-    return paths;
-  }
-
-  const paths = concretePaths(root, set);
-  if (paths) return { paths, fields: [...byCoordinate.values()] };
-}
-
-function generalFields(
-  schema: GraphQLSchema, native: Schema, document: NativeDocument, routes: SchemaRouting, owned: boolean,
-): readonly FieldRouting[] {
-  const previous = owned ? routes.authored.get(document) : undefined;
-  if (previous) return previous;
-  const fields: FieldRouting[] = [];
-  const names = new Set<string>();
-  const selections: SelectionSet[] = [];
-  for (const definition of document.definitions) {
-    if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) selections.push(definition.selectionSet);
-  }
-  while (selections.length) {
-    for (const node of selections.pop()!.selections) {
-      if (node.kind === Kind.FragmentSpread) continue;
-      if (node.kind === Kind.Field && !node.name.startsWith('__')) names.add(node.name);
-      if (node.selectionSet) selections.push(node.selectionSet);
-    }
-  }
-  const probeLimit = names.size > 2 ? names.size / 2 : 0;
-  for (const type of native.types.values()) {
-    if (type.kind !== Kind.ObjectType || type.name.startsWith('__')) continue;
-    if (probeLimit && type.fieldMap.size < probeLimit) {
-      let single: string | undefined;
-      let multiple = false;
-      for (const name of type.fieldMap.keys()) {
-        if (!names.has(name)) continue;
-        if (single !== undefined) { multiple = true; break; }
-        single = name;
-      }
-      if (!multiple) {
-        if (single !== undefined) fields.push(fieldRouting(schema, routes, type.name + '.' + single));
-        continue;
+      const field = parent.fieldMap.get(node.name);
+      if (!field) continue;
+      const route = fieldRouting(schema, routes, parent.name + '.' + node.name);
+      fields.add(route);
+      const type = native.types.get(unwrapType(field.type));
+      if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType) {
+        (abstract ??= new Set()).add(schema.getType(type.name) as GraphQLAbstractType);
+        if (node.selectionSet) for (const possible of native.possibleTypes.get(type.name) ?? []) {
+          expand(possible, node.selectionSet);
+        }
+      } else if (type?.kind === Kind.ObjectType && node.selectionSet) {
+        const key = node.alias ?? node.name;
+        if (paths && path && !path.children?.has(key)) {
+          const child = { typename: type.name };
+          (path.children ??= new Map()).set(key, child);
+          work.push({ parent: type, set: node.selectionSet, path: child });
+        } else expand(type, node.selectionSet);
+      } else if (type?.kind === Kind.ScalarType && set === operation.selectionSet && set.selections.length === 1 &&
+          operation.operation === 'query' && !operation.variables.length && !operation.directives.length &&
+          !node.arguments.length && !node.directives.length && !node.selectionSet && !field.arguments.length &&
+          (field.type.kind === Kind.NonNullType ? field.type.type : field.type).kind === Kind.NamedType) {
+        scalarRoot = { route, node, operation };
       }
     }
-    for (const name of names) if (type.fieldMap.has(name)) fields.push(fieldRouting(schema, routes, type.name + '.' + name));
   }
-  if (owned) routes.authored.set(document, fields);
-  return fields;
+  const plan = { paths, fields: [...fields], abstract, scalarRoot };
+  owner.operations.set(name, plan);
+  return plan;
 }
 
 function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver'], signalled: boolean) {
@@ -559,9 +536,8 @@ class ExecutionAdapter {
     for (let index = 0; index <= end; index++) {
       const key = keys[index];
       const isField = typeof key === 'string';
-      const step: PathRecipe | null | undefined = isField ? recipe?.children.get(key) : undefined;
-      const recipeType = step === undefined ? undefined : recipe?.typename;
-      if (isField) recipe = step ?? undefined;
+      const recipeType = recipe?.typename;
+      if (isField) recipe = recipe?.children?.get(key);
       let entry = entries.get(key);
       if (!entry) {
         const typename = isField
@@ -716,9 +692,14 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const abortSignal = args.abortSignal ?? undefined;
   const nativeDocument = toNativeDocument(document);
   const native = toNativeSchema(schema);
-  const nativeSchema = compatibilitySchema(native, nativeDocument, mode === 'incremental');
   const routes = routing(schema, native);
-  const planned = operationRouting(schema, native, nativeDocument, routes, true, mode === 'incremental');
+  let owner = routes.authored.get(nativeDocument);
+  if (!owner) routes.authored.set(nativeDocument, owner = { operations: new Map() });
+  const nativeSchema = mode === 'incremental'
+    ? owner.incremental ??= compatibilitySchema(native, nativeDocument, true)
+    : owner.ordinary ??= compatibilitySchema(native, nativeDocument);
+  const name = args.operationName ?? null;
+  const planned = owner.operations.get(name) ?? operationRouting(schema, native, nativeDocument, routes, owner, name);
   const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
     args, routes, concrete, mode === 'execute', mode === 'subscribe' ? new PathScope() : undefined,
@@ -751,11 +732,10 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     mode === 'subscribe' ? schema.getSubscriptionType() : undefined, args.fieldResolver,
     mode === 'subscribe' ? args.subscribeFieldResolver : undefined);
   const abstractResolvers: Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]> | undefined =
-    !concrete && routes.abstract.length ? Object.create(null) : undefined;
-  if (abstractResolvers) for (const name of routes.abstract) {
-    const type = schema.getType(name) as GraphQLAbstractType;
+    planned.abstract ? Object.create(null) : undefined;
+  if (abstractResolvers) for (const type of planned.abstract!) {
     const resolveType = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
-    abstractResolvers[name] = (value, _resolve, field) => {
+    abstractResolvers[type.name] = (value, _resolve, field) => {
       const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
       return resolveType(value, contextValue, adapter.info(field, parent, parent.getFields()[field.name].type, undefined), type);
     };

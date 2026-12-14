@@ -1074,35 +1074,20 @@ test('binds fragment fields in encounter order when the type has fewer fields th
   expect(executeSync(request)).toEqual({ data: { item: { value: 1, update: 2 } } });
 });
 
-test.each([false, true])('snapshots hooks from every definition on each execution, editable=%s', editable => {
-  const schema = buildSchema('type Query { a: Int b: Int c: Int }');
+test.each([false, true])('binds current hooks only for the selected operation, foreign=%s', foreign => {
+  const schema = buildSchema('type Query { a: Int b: Int }');
   const fields = schema.getQueryType()!.getFields();
   const parsed = parse('query Current { a } query Other { b }');
-  const document = editable ? JSON.parse(JSON.stringify(parsed)) as typeof parsed : parsed;
+  const document = foreign ? structuredClone(parsed) : parsed;
   const reads: string[] = [];
-  let current = 0;
-  Object.defineProperty(fields.b, 'resolve', {
-    get() {
-      reads.push('b');
-      const value = ++current;
-      fields.a.resolve = () => value;
-      return () => value;
-    },
+  for (const name of ['a', 'b']) Object.defineProperty(fields[name], 'resolve', {
+    get() { reads.push(name); const n = reads.length; return () => n; },
   });
-  Object.defineProperty(fields.c, 'resolve', { get() { reads.push('c'); return () => 9; } });
   const request = { schema, document, operationName: 'Current' };
   expect(executeSync(request)).toEqual({ data: { a: 1 } });
-  expect(executeSync(request)).toEqual({ data: { a: 2 } });
-  request.operationName = 'Other';
-  expect(executeSync(request)).toEqual({ data: { b: 3 } });
-  expect(reads).toEqual(['b', 'b', 'b']);
-  if (editable) {
-    const other = document.definitions[1] as import('../language/ast').OperationDefinitionNode;
-    const field = other.selectionSet.selections[0] as import('../language/ast').FieldNode;
-    Object.assign(field.name, { value: 'c' });
-    expect(executeSync(request)).toEqual({ data: { c: 9 } });
-    expect(reads).toEqual(['b', 'b', 'b', 'c']);
-  }
+  expect(executeSync({ ...request, operationName: 'Other' })).toEqual({ data: { b: 2 } });
+  expect(executeSync(request)).toEqual({ data: { a: 3 } });
+  expect(reads).toEqual(['a', 'b', 'a']);
 });
 
 test('materializes aliased and indexed paths on demand for concrete operations', () => {

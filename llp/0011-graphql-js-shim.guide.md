@@ -46,6 +46,9 @@ do not apply to the shim (LLP 0018).
 
 ### Unsupported usage
 
+- Replace a document to change it after handoff. Do not edit the original,
+  its native conversion or a published pending path in place.
+
 - Do not require synthetic literal or introspection field locations,
   exact whitespace or escape spelling in rejection messages.
 
@@ -156,7 +159,7 @@ the native adapters match in order, including copied arrays with extra
 visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.
 
-Keep completed checks on parser-produced views only, scoped by schema
+Keep completed checks on the handed-over document, scoped by schema
 and rule identity under the default validation modes. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
 an interrupted traversal or an edit into a pass. Exclude parallel composites
@@ -192,7 +195,7 @@ Share compatible lists and objects, including in `info.variableValues`.
 Pass opaque scalar values through without inspecting them.
 For parser-owned variable lists, read type syntax from native definitions
 and construct fresh public wrappers for each variable signature. Read the
-public default literal only when present. Editable lists use their current
+public default literal only when present. Standalone caller-supplied lists use their current
 public AST, and custom schema type lookups run for each signature.
 Callbacks follow the input-stability contract in LLP 0009. Keep the writable
 outer record required by the shim's signature.
@@ -214,15 +217,26 @@ fixed-shape adapter state. Centralise thenable classification in the shim's
 
 ### Resolver routing by coordinate
 
-Bind installed hooks by concrete coordinate at execution entry. The default
-property route handles fields without an application hook. Editable
-documents are converted for each execution. Cache the authored coordinate inventory
-for parser-owned immutable documents weakly within their schema routing. Include
-all definitions and preserve encounter order within each type. Rebuild editable
-inventories and snapshot live public hooks for every execution or delivery. Schema-coordinate metadata and AST
-provenance retain their identity across calls. When a document needs general
-routing, bind matching fields in document encounter order within each type.
-A membership probe examines only native schema metadata.
+Treat every document as readonly after handoff. Convert a foreign document
+once by identity. Keep the original operation, field and fragment nodes
+for resolver metadata, including supplied locations and extensions.
+Preserve the parser's lazy views on mixed documents. A replacement returned
+by a visitor has its own conversion and checks. Neither conversion nor
+routing provides a runner admission proof.
+
+Store structural routing with the schema and document. Retain only selectors
+that identify a real operation. Share the reachable coordinates across
+execution modes and select the ordinary or incremental schema separately.
+Follow reachable fragments and expand abstract results by possible concrete
+parent type. Bound repeated traversal by selection set and concrete parent.
+Leave directive outcomes, runtime types and variables to execution.
+
+Read current field records and installed resolve, subscribe, type and object
+hooks at execution entry. Keep hooks, fallbacks, context, signals and paths
+local to the execution or delivery. Let the default property route handle
+unbound fields. For concrete selections retain only composite path steps.
+Derive terminal keys and types from the resolver field. Record actual
+ancestors during dispatch when the selection has multiple possible paths.
 The language bridge keeps weak native-to-shim and shim-to-native associations,
 including fragment-argument views and variable lists, for public identity.
 The fragment-signature and variable-usage indexes belong to one validation
