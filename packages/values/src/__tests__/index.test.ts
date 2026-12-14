@@ -562,3 +562,12 @@ it('keeps field slots independent when two arguments use the same variable', () 
   expect(args.a).toBe(x);
   expect(args.b).toBe(x);
 });
+
+it('retains list indices on failures below the recursion bound', () => {
+  const local = schemaFromSDL(parseSchema('input Node { children: [Node!] n: Int } type Query { f: Int }'));
+  const plan = compileInputCoercion(local, parseType('Node'));
+  let node: object = { n: 'bad' };
+  for (let i = 0; i < 100; i++) node = { children: [{ n: i }, node] };
+  const path = Array.from({ length: 100 }, () => ['children', 1]).flat();
+  expect(plan.coerceInput(node)).toMatchObject({ ok: false, error: { extensions: { inputPath: [...path, 'n'] } } });
+});
