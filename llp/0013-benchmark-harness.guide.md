@@ -20,13 +20,14 @@ The schema matrix measures construction and extension from prepared SDL, shim in
 and full or filtered validation over interface implementations with argument and
 directive checks. The document validation matrix covers shared fragment tails
 with and without variables, wide argument and leaf sets, default, full and
-partial configured rule lists, and copied or extended shim rules. Prepare
+partial configured rule lists, and completed checks on copied or extended shim rule lists. Prepare
 schemas and documents outside those clocks. Execution varies abstract type
 distribution and sibling counts for nested deferred groups. Compare 192
 root aliases with and without a repeated key. Measure list coercion separately
 using a prepared literal and 192 supplied variables. The runtime matrix
 covers decoded, Fetch and WebSocket operations with repeated or rotating
-sources, phase observers, output hooks and additional rules. Time registration
+sources, phase observers, output hooks and additional rules. Assert the transformed
+custom scalar output before timing its hook. Time registration
 of a multi-operation trusted document separately from serving requests.
 The parser/printer matrix includes multiline block values.
 

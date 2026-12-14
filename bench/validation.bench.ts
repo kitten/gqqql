@@ -70,7 +70,7 @@ describe('validate wide arguments and leaf selections', () => {
   }
 });
 
-describe('shim rule lists', () => {
+describe('shim completed rule reuse', () => {
   const schema = shim.buildSchema('type Query { value: Int }');
   const document = shim.parse('{' + Array.from({ length: 256 }, (_, i) => 'f' + i + ':value').join(' ') + '}');
   for (const [label, rules] of [

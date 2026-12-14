@@ -75,14 +75,17 @@ for (const size of [1, 512]) {
 
 for (const [name, settings] of [
   ['phase observer', { onPhase: () => {} }],
-  ['output hook', { scalars: new Map([['Date', { coerceResult: (value: unknown) => value }]]) }],
+  ['output hook', {
+    schema: schemaFromSDL(parseSchema('scalar Date type Query { echo(n: Int!): Date! }')),
+    scalars: new Map([['Date', { coerceResult: (value: unknown) => 'day ' + value }]]),
+  }],
   ['additional rule', { validationRules: [() => ({})] }],
 ] as const) {
   const runner = createRunner({ ...options, ...settings });
   const input = { query: 'query Echo($n:Int!){echo(n:$n)}', variables: { n: 7 } };
   const run = async () => (await runner.runOperation(input, host)).result;
   const label = 'runner repeated document with ' + name;
-  await preflight(label, run, { data: { echo: 7 } }, true);
+  await preflight(label, run, { data: { echo: name === 'output hook' ? 'day 7' : 7 } }, true);
   bench(label, async () => { await run(); }, matrixOptions);
 }
 
