@@ -61,6 +61,7 @@ export const standardDirectives = new Map([...builtinDirectives, ...incrementalD
 
 export function isImplicit(schema: Schema, record: NamedType | Directive): boolean {
   const directive = record.kind === Kind.DirectiveDefinition;
+  if (!directive && record.kind !== Kind.ScalarType && !record.name.startsWith('__')) return false;
   return (directive ? standardDirectives : standardTypes).has(record.name) &&
     !definitionFacts(schema)?.overrides?.has(directive ? '@' + record.name : record.name);
 }
@@ -78,16 +79,18 @@ export function ownerExtensions(schema: Schema, key: string): readonly TypeSyste
   return definitionFacts(schema)?.groups?.get(key)?.extensions ?? EMPTY;
 }
 
-export function* declarations(schema: Schema): Iterable<TypeSystemDefinition> {
+export function declarations(schema: Schema): TypeSystemDefinition[] {
+  const nodes: TypeSystemDefinition[] = [];
   const facts = definitionFacts(schema);
-  if (facts?.schema) yield facts.schema;
+  if (facts?.schema) nodes.push(facts.schema);
   for (const type of schema.types.values()) {
-    if (!isImplicit(schema, type)) yield facts?.groups?.get(type.name)?.base ?? type;
+    if (!isImplicit(schema, type)) nodes.push(facts?.groups?.get(type.name)?.base ?? type);
   }
   for (const directive of schema.directives.values()) {
-    if (!isImplicit(schema, directive)) yield facts?.groups?.get('@' + directive.name)?.base ?? directive;
+    if (!isImplicit(schema, directive)) nodes.push(facts?.groups?.get('@' + directive.name)?.base ?? directive);
   }
-  if (facts?.duplicates) yield* facts.duplicates;
+  if (facts?.duplicates) for (const node of facts.duplicates) nodes.push(node);
+  return nodes;
 }
 
 export function* extensions(schema: Schema): Iterable<TypeSystemDefinition> {
@@ -95,9 +98,10 @@ export function* extensions(schema: Schema): Iterable<TypeSystemDefinition> {
   if (groups) for (const group of groups.values()) yield* group.extensions;
 }
 
-export function* declarationSites(schema: Schema): Iterable<TypeSystemDefinition> {
-  yield* declarations(schema);
-  yield* extensions(schema);
+export function declarationSites(schema: Schema): TypeSystemDefinition[] {
+  const nodes = declarations(schema);
+  for (const node of extensions(schema)) nodes.push(node);
+  return nodes;
 }
 
 // NOTE(@kitten): Compare only definition fields. Derived indexes and flags have no authority on import.

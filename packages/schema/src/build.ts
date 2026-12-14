@@ -28,7 +28,7 @@ import {
 } from './definitions';
 import { checkSchema, type SchemaValidationRule } from './validate';
 import { assertTypedSchema } from './typed-construction';
-import { appliedNames } from './validation-directives';
+import { visitDirectives } from './validation-directives';
 import {
   indexPossibleTypes,
   nameIndex,
@@ -92,7 +92,10 @@ function assertProfileDirective(profile: FeatureProfile, name: string): void {
 
 function assertProfileDirectives(node: TypeSystemDefinition, profile: FeatureProfile): void {
   if (node.kind === Kind.DirectiveDefinition) assertProfileDirective(profile, node.name);
-  for (const name of appliedNames(node)) assertProfileDirective(profile, name);
+  visitDirectives(node, uses => {
+    for (const use of uses) assertProfileDirective(profile, use.name);
+    return false;
+  }, true);
 }
 
 function groupExtension(facts: DefinitionFacts, node: TypeSystemDefinition) {
@@ -636,12 +639,14 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
   return variant;
 }
 
+const hasApplications = () => true;
+
 function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Schema | undefined {
   const changes = new Map<string, NamedType>();
   const batch: DefinitionFacts = {};
   for (const node of sites) {
     if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition || node.name.startsWith('__') ||
-        scalarNames.has(node.name) || !appliedNames(node).next().done) return;
+        scalarNames.has(node.name) || visitDirectives(node, hasApplications)) return;
     if (node.extension) {
       if (node.kind !== Kind.ObjectType && node.kind !== Kind.UnionType && node.kind !== Kind.EnumType) return;
       groupExtension(batch, node);

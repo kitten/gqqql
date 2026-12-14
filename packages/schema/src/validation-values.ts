@@ -1,10 +1,11 @@
-import { Kind, type ConstValue, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
+import { EMPTY, Kind, type ConstValue, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { inputType, unwrapType, type InputObject, type Schema } from './model';
 
 type WithDirectives = { readonly directives: readonly { readonly name: string }[] };
 
 export function hasDirective(node: WithDirectives, name: string): boolean {
-  return node.directives.some(directive => directive.name === name);
+  for (const directive of node.directives) if (directive.name === name) return true;
+  return false;
 }
 
 export function isRequired(field: InputValueDefinition): boolean {
@@ -31,14 +32,17 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
     if (value.kind !== Kind.Object) return false;
     if (named.isOneOf &&
         (value.fields.length !== 1 || value.fields[0]?.value.kind === Kind.Null || value.fields[0] === undefined)) return false;
-    const seen = new Set<string>();
+    const seen = value.fields.length > 1 ? new Set<string>() : undefined;
     for (const entry of value.fields) {
       if (entry === undefined) return false;
       const field = named.fieldMap.get(entry.name);
-      if (!field || seen.has(entry.name) || !acceptsConstant(schema, field.type, entry.value)) return false;
-      seen.add(entry.name);
+      if (!field || seen?.has(entry.name) || !acceptsConstant(schema, field.type, entry.value)) return false;
+      seen?.add(entry.name);
     }
-    return named.fields.every(field => seen.has(field.name) || !isRequired(field));
+    for (const field of named.fields) {
+      if (isRequired(field) && !(seen ? seen.has(field.name) : value.fields[0]?.name === field.name)) return false;
+    }
+    return true;
   }
   switch (named.name) {
     case 'Int':
@@ -56,10 +60,9 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   }
 }
 
-export function* uninhabitableInputs(schema: Schema, types = schema.types): Iterable<InputObject> {
-  const pending = new Map<InputObject, number>();
-  const dependents = new Map<InputObject, InputObject[]>();
-  const ready: InputObject[] = [];
+export function uninhabitableInputs(schema: Schema, types = schema.types): readonly InputObject[] {
+  let pending: Map<InputObject, number> | undefined;
+  let dependents: Map<InputObject, InputObject[]> | undefined;
   for (const type of types.values()) {
     if (type.kind !== Kind.InputObjectType) continue;
     const oneOf = type.isOneOf;
@@ -71,7 +74,7 @@ export function* uninhabitableInputs(schema: Schema, types = schema.types): Iter
       const target = nullable.kind === Kind.NamedType ? types.get(nullable.name) : undefined;
       if (target?.kind === Kind.InputObjectType) {
         dependencies++;
-        const users = dependents.get(target);
+        const users = (dependents ??= new Map()).get(target);
         if (users) users.push(type);
         else dependents.set(target, [type]);
       } else {
@@ -79,17 +82,21 @@ export function* uninhabitableInputs(schema: Schema, types = schema.types): Iter
       }
     }
     const remaining = oneOf ? Number(!hasLeaf) : dependencies;
-    pending.set(type, remaining);
-    if (remaining === 0) ready.push(type);
+    if (remaining) (pending ??= new Map()).set(type, remaining);
   }
+  if (!pending || !dependents) return EMPTY;
+  const ready: InputObject[] = [];
+  for (const type of dependents.keys()) if (!pending.has(type)) ready.push(type);
   for (let i = 0; i < ready.length; i++) {
-    for (const type of dependents.get(ready[i]) ?? []) {
-      const remaining = pending.get(type)! - 1;
-      pending.set(type, remaining);
-      if (remaining === 0) ready.push(type);
+    for (const type of dependents.get(ready[i]) ?? EMPTY) {
+      const remaining = pending.get(type);
+      if (remaining === 1) {
+        pending.delete(type);
+        ready.push(type);
+      } else if (remaining) pending.set(type, remaining - 1);
     }
   }
-  for (const [type, remaining] of pending) if (remaining > 0 && type.fields.length) yield type;
+  return pending.size ? [...pending.keys()].filter(type => type.fields.length) : EMPTY;
 }
 
 function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue): IterableIterator<InputValueDefinition> {

@@ -1,5 +1,5 @@
 import { Kind, type ConstValue, type Directive as DirectiveUse, type DirectiveDefinition, type TypeSystemDefinition } from '@gqqql/ast';
-import { declarations, declarationSites, standardDirectives } from './definitions';
+import { standardDirectives } from './definitions';
 import { unwrapType, type Directive, type NamedType, type Schema } from './model';
 import { acceptsConstant, isRequired } from './validation-values';
 
@@ -14,76 +14,61 @@ const locations = {
   [Kind.DirectiveDefinition]: 'DIRECTIVE_DEFINITION',
 } as const;
 
-export interface DirectiveSite {
-  readonly directives: readonly DirectiveUse<ConstValue>[];
-  readonly location: string;
-  readonly node: TypeSystemDefinition;
-  readonly member?: string;
-  readonly argument?: string;
-}
+type Visitor = (directives: readonly DirectiveUse<ConstValue>[], location: string, member?: string, argument?: string) => boolean;
 
-export function siteCoordinate({ node, member, argument }: DirectiveSite): string | undefined {
+export function siteCoordinate(node: TypeSystemDefinition, member?: string, argument?: string): string | undefined {
   if (node.kind === Kind.Schema) return;
   const owner = node.kind === Kind.DirectiveDefinition ? '@' + node.name : node.name;
   const coordinate = member === undefined ? owner : owner + '.' + member;
   return argument === undefined ? coordinate : coordinate + '(' + argument + ':)';
 }
 
-function* memberSites(node: TypeSystemDefinition, childFirst = false): Iterable<DirectiveSite> {
+export function visitDirectives(node: TypeSystemDefinition, visit: Visitor, childFirst = false): boolean {
+  if (!childFirst && node.directives.length && visit(node.directives, locations[node.kind])) return true;
   switch (node.kind) {
     case Kind.DirectiveDefinition:
       for (const arg of node.arguments) {
-        if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', node, argument: arg.name };
+        if (arg.directives.length && visit(arg.directives, 'ARGUMENT_DEFINITION', undefined, arg.name)) return true;
       }
       break;
     case Kind.ObjectType:
     case Kind.InterfaceType:
       for (const field of node.fields) {
-        if (!field.directives.length && !field.arguments.length) continue;
-        const site = field.directives.length && { directives: field.directives, location: 'FIELD_DEFINITION', node, member: field.name };
-        if (!childFirst && site) yield site;
+        if (!childFirst && field.directives.length && visit(field.directives, 'FIELD_DEFINITION', field.name)) return true;
         for (const arg of field.arguments) {
-          if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', node, member: field.name, argument: arg.name };
+          if (arg.directives.length && visit(arg.directives, 'ARGUMENT_DEFINITION', field.name, arg.name)) return true;
         }
-        if (childFirst && site) yield site;
+        if (childFirst && field.directives.length && visit(field.directives, 'FIELD_DEFINITION', field.name)) return true;
       }
       break;
     case Kind.EnumType:
       for (const value of node.values) {
-        if (value.directives.length) yield { directives: value.directives, location: 'ENUM_VALUE', node, member: value.name };
+        if (value.directives.length && visit(value.directives, 'ENUM_VALUE', value.name)) return true;
       }
       break;
     case Kind.InputObjectType:
       for (const field of node.fields) {
-        if (field.directives.length) yield { directives: field.directives, location: 'INPUT_FIELD_DEFINITION', node, member: field.name };
+        if (field.directives.length && visit(field.directives, 'INPUT_FIELD_DEFINITION', field.name)) return true;
       }
       break;
   }
-}
-
-export function* schemaDirectiveSites(schema: Schema) {
-  for (const node of declarationSites(schema)) {
-    if (node.directives.length) yield { directives: node.directives, location: locations[node.kind], node };
-    yield* memberSites(node);
-  }
+  return childFirst && node.directives.length > 0 && visit(node.directives, locations[node.kind]);
 }
 
 export function directiveArgumentsFit(schema: Schema, definition: Directive, use: DirectiveUse<ConstValue>): boolean {
-  const supplied = new Set<string>();
+  const supplied = use.arguments.length > 1 ? new Set<string>() : undefined;
   for (const arg of use.arguments) {
     const expected = definition.argumentMap.get(arg.name);
-    if (!expected || supplied.has(arg.name) || !acceptsConstant(schema, expected.type, arg.value)) return false;
-    supplied.add(arg.name);
+    if (!expected || supplied?.has(arg.name) || !acceptsConstant(schema, expected.type, arg.value)) return false;
+    supplied?.add(arg.name);
   }
-  return definition.arguments.every(arg => supplied.has(arg.name) || !isRequired(arg));
+  for (const arg of definition.arguments) {
+    if (isRequired(arg) && !(supplied ? supplied.has(arg.name) : use.arguments[0]?.name === arg.name)) return false;
+  }
+  return true;
 }
 
 type Definition = NamedType | DirectiveDefinition;
-
-export function* appliedNames(node: TypeSystemDefinition): IterableIterator<string> {
-  for (const site of memberSites(node, true)) for (const use of site.directives) yield use.name;
-  for (const use of node.directives) yield use.name;
-}
 
 function* referencedTypes(node: Definition): Iterable<string> {
   switch (node.kind) {
@@ -107,12 +92,12 @@ function* referencedTypes(node: Definition): Iterable<string> {
   }
 }
 
-export function directiveReachability(schema: Schema, includeExtensions: boolean) {
+export function directiveReachability(schema: Schema, declarations?: readonly TypeSystemDefinition[]) {
   let definitions: ReadonlyMap<string, DirectiveDefinition> = schema.directives;
-  if (!includeExtensions) {
+  if (declarations) {
     const declared = new Map<string, DirectiveDefinition>();
     definitions = declared;
-    for (const node of declarations(schema)) {
+    for (const node of declarations) {
       if (node.kind === Kind.DirectiveDefinition && !definitions.has(node.name)) {
         declared.set(node.name, node);
       }
@@ -126,10 +111,13 @@ export function directiveReachability(schema: Schema, includeExtensions: boolean
     const cached = adjacency.get(node);
     if (cached) return cached;
     const edges: Definition[] = [];
-    for (const name of appliedNames(node)) {
-      const directive = definitions.get(name);
-      if (directive) edges.push(directive);
-    }
+    visitDirectives(node, uses => {
+      for (const use of uses) {
+        const directive = definitions.get(use.name);
+        if (directive) edges.push(directive);
+      }
+      return false;
+    });
     for (const name of referencedTypes(node)) {
       const type = schema.types.get(name);
       if (type) edges.push(type);

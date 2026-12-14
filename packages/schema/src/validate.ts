@@ -2,46 +2,55 @@
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, scalarNames } from './builtins';
 import { inputType, outputType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
-import { declarations, declarationSites, definitionFacts, extensions, isImplicit, standardTypes } from './definitions';
-import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites, siteCoordinate, type DirectiveSite } from './validation-directives';
+import { declarations, definitionFacts, extensions, isImplicit, standardTypes } from './definitions';
+import { directiveArgumentsFit, directiveReachability, siteCoordinate, visitDirectives } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
 type Report = (message: string, coordinate?: string) => void;
 type Batch = { types: Schema['types']; sites: readonly TypeSystemDefinition[] };
-type Check = (schema: Schema, report: Report, batch?: Batch) => void;
+type Scope = Batch & {
+  declarations: readonly TypeSystemDefinition[];
+  implementers: Implementer[];
+  local: boolean;
+};
+type Check = (schema: Schema, report: Report, batch: Scope) => void;
 type Implementer = ObjectType | Interface;
 
 const reserved = (name: string): boolean => name.startsWith('__');
 const deprecated = (node: Parameters<typeof hasDirective>[0]): boolean => hasDirective(node, 'deprecated');
 const knownLocations = new Set<string>(directiveLocations);
 
-function* implementers(schema: Schema, batch?: Batch): Iterable<Implementer> {
-  for (const type of (batch?.types ?? schema.types).values()) {
-    if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(schema, type)) yield type;
-  }
+function itemName(item: string | { readonly name: string }) {
+  return typeof item === 'string' ? item : item.name;
 }
 
 function duplicateNames(names: readonly (string | { readonly name: string })[], report: (name: string) => void): void {
   if (names.length < 2) return;
+  if (names.length <= 8) {
+    for (let i = 1; i < names.length; i++) {
+      const name = itemName(names[i]);
+      for (let j = 0; j < i; j++) {
+        if (itemName(names[j]) === name) {
+          report(name);
+          break;
+        }
+      }
+    }
+    return;
+  }
   const seen = new Set<string>();
   for (const item of names) {
-    const name = typeof item === 'string' ? item : item.name;
+    const name = itemName(item);
     if (seen.has(name)) report(name);
     else seen.add(name);
   }
-}
-
-function checkRepeatedDirectives(schema: Schema, site: DirectiveSite, report: Report): void {
-  duplicateNames(site.directives, name => {
-    if (schema.directives.get(name)?.repeatable === false) report('@' + name + ' is not repeatable.', siteCoordinate(site));
-  });
 }
 
 function uniqueMembers(
   subject: string, members: (node: TypeSystemDefinition) => readonly { readonly name: string }[] | undefined,
 ): Check {
   return (schema, report, batch) => {
-    for (const node of batch?.sites ?? declarations(schema)) {
+    for (const node of batch.declarations) {
       if (node.kind === Kind.Schema || node.extension) continue;
       const values = members(node);
       if (values && values.length > 1) duplicateNames(values, name => report('Duplicate ' + subject + '.', node.name + '.' + name));
@@ -51,7 +60,7 @@ function uniqueMembers(
 
 function requireMembers(message: string, count: (type: NamedType) => number | undefined): Check {
   return (schema, report, batch) => {
-    for (const type of (batch?.types ?? schema.types).values()) if (count(type) === 0) report(message, type.name);
+    for (const type of batch.types.values()) if (count(type) === 0) report(message, type.name);
   };
 }
 
@@ -90,14 +99,14 @@ const buildCodes = [
   'directiveExtensionDefined', 'directiveExtensionNotReapplied', 'directiveExtensionUsesPrevious',
 ] as const;
 
-type Family = { run(schema: Schema, selected: ReadonlySet<string> | null, errors: SchemaError[], batch?: Batch): void };
+type Family = { run(schema: Schema, selected: ReadonlySet<string> | null, errors: SchemaError[], batch: Scope): void };
 
 function error(code: string, message: string, coordinate?: string): SchemaError {
   return coordinate === undefined ? { code, message } : { code, message, coordinate };
 }
 
 function family<const Codes extends readonly string[]>(
-  codes: Codes, visit: (schema: Schema, reports: Partial<Record<NoInfer<Codes[number]>, Report>>, batch?: Batch) => void,
+  codes: Codes, visit: (schema: Schema, reports: Partial<Record<NoInfer<Codes[number]>, Report>>, batch: Scope) => void,
 ): Record<Codes[number], Family> {
   const group: Family = { run(schema, selected, errors, batch) {
     const reports: Partial<Record<Codes[number], Report>> = {};
@@ -115,8 +124,8 @@ function family<const Codes extends readonly string[]>(
 }
 
 const schemaChecks = {
-  ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
-    for (const node of declarations(schema)) {
+  ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report, batch) => {
+    for (const node of batch.declarations) {
       if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition) continue;
       if (report.typeNameNotBuiltin && standardTypes.has(node.name)) {
         const scalar = scalarNames.has(node.name);
@@ -153,7 +162,7 @@ const schemaChecks = {
 
 const typeChecks = {
   fieldsDefined(schema, report, batch) {
-    for (const type of implementers(schema, batch)) {
+    for (const type of batch.implementers) {
       if (!type.fields.length) report('An object or interface must define at least one field.', type.name);
     }
   },
@@ -184,7 +193,7 @@ const typeChecks = {
       }
     }
     const checkArgs = report.argNameReserved || report.argNamesUnique || report.argInputType || report.requiredArgNotDeprecated || report.argDefaultCompatible;
-    for (const type of batch?.sites ?? implementers(schema)) {
+    for (const type of batch.local ? batch.sites : batch.implementers) {
       if (type.kind !== Kind.ObjectType && type.kind !== Kind.InterfaceType) continue;
       for (const field of type.fields) {
         if (report.fieldNameReserved && reserved(field.name)) {
@@ -196,13 +205,13 @@ const typeChecks = {
         if (checkArgs && field.arguments.length) check(field.arguments, type.name, field.name);
       }
     }
-    if (checkArgs && !batch) for (const directive of schema.directives.values()) {
+    if (checkArgs && !batch.local) for (const directive of schema.directives.values()) {
       if (directive.arguments.length) check(directive.arguments, directive.name, null);
     }
   }),
   ...family(['implementsUnique', 'implementsInterfaces', 'implementsItself'], (schema, report, batch) => {
     const unique = report.implementsUnique;
-    for (const type of implementers(schema, batch)) {
+    for (const type of batch.implementers) {
       if (unique && type.kind === Kind.InterfaceType) {
         duplicateNames(type.interfaces, name => unique('Duplicate implemented interface ' + name + '.', type.name));
       }
@@ -215,7 +224,7 @@ const typeChecks = {
         report.implementsItself('An interface cannot implement itself.', type.name);
       }
     }
-    if (unique) for (const node of batch?.sites ?? declarationSites(schema)) {
+    if (unique) for (const node of batch.sites) {
       if (node.kind === Kind.ObjectType) duplicateNames(node.interfaces, name => unique('Duplicate implemented interface ' + name + '.', node.name));
     }
   }),
@@ -224,7 +233,7 @@ const typeChecks = {
   ], (schema, report, batch) => {
     const checkFields = report.implFieldProvided || report.implArgProvided || report.implArgInvariant ||
       report.implExtraArgOptional || report.implFieldCovariant || report.implDeprecation;
-    for (const type of implementers(schema, batch)) for (const implemented of new Set(type.interfaces)) {
+    for (const type of batch.implementers) for (const implemented of type.interfaces.length > 1 ? new Set(type.interfaces) : type.interfaces) {
       const target = schema.types.get(implemented);
       if (target?.kind !== Kind.InterfaceType || target === type) continue;
       if (report.implTransitive) for (const name of target.interfaces) {
@@ -263,7 +272,7 @@ const typeChecks = {
   unionMembersDefined: requireMembers('A union must define at least one member.',
     type => type.kind === Kind.UnionType ? type.members.length : undefined),
   ...family(['unionMembersUnique', 'unionMembersObjects'], (schema, report, batch) => {
-    for (const node of batch?.sites ?? declarationSites(schema)) {
+    for (const node of batch.sites) {
       if (node.kind !== Kind.UnionType) continue;
       const unique = report.unionMembersUnique;
       if (unique && !node.extension) duplicateNames(node.members, name => unique('Duplicate union member ' + name + '.', node.name));
@@ -278,7 +287,7 @@ const typeChecks = {
     type => type.kind === Kind.EnumType ? type.values.length : undefined),
   enumValuesUnique: uniqueMembers('enum value', node => node.kind === Kind.EnumType ? node.values : undefined),
   enumValueNameReserved(schema, report, batch) {
-    for (const type of (batch?.types ?? schema.types).values()) {
+    for (const type of batch.types.values()) {
       if (type.kind !== Kind.EnumType) continue;
       for (const value of type.values) {
         if (reserved(value.name)) report('Enum value names cannot begin with "__".', type.name + '.' + value.name);
@@ -292,7 +301,7 @@ const typeChecks = {
     'inputFieldNameReserved', 'inputFieldInputType', 'requiredInputFieldNotDeprecated',
     'inputFieldDefaultCompatible', 'oneOfFieldNullable', 'oneOfFieldNoDefault',
   ], (schema, report, batch) => {
-    for (const type of (batch?.types ?? schema.types).values()) {
+    for (const type of batch.types.values()) {
       if (type.kind !== Kind.InputObjectType) continue;
       const oneOf = type.isOneOf;
       for (const field of type.fields) {
@@ -317,10 +326,10 @@ const typeChecks = {
     }
   }),
   inputObjectUnbreakableCycle(schema, report, batch) {
-    for (const type of uninhabitableInputs(schema, batch?.types)) report('An input object must admit a finite value.', type.name);
+    for (const type of uninhabitableInputs(schema, batch.types)) report('An input object must admit a finite value.', type.name);
   },
   inputObjectDefaultValueCycle(schema, report, batch) {
-    for (const coordinate of cyclicDefaults(schema, batch?.types)) report('The input field default expands recursively.', coordinate);
+    for (const coordinate of cyclicDefaults(schema, batch.types)) report('The input field default expands recursively.', coordinate);
   },
 } satisfies Record<string, Check | Family>;
 
@@ -335,27 +344,25 @@ const checks = {
       }
     }
   }),
-  directiveUsesItself(schema, report) {
-    for (const node of declarations(schema)) {
+  directiveUsesItself(schema, report, batch) {
+    for (const node of batch.declarations) {
       if (node.kind !== Kind.DirectiveDefinition) continue;
-      for (const name of appliedNames(node)) {
-        if (name === node.name) {
-          report('A directive definition cannot apply itself.', '@' + name);
-          break;
-        }
+      if (visitDirectives(node, uses => uses.some(use => use.name === node.name))) {
+        report('A directive definition cannot apply itself.', '@' + node.name);
       }
     }
   },
-  directiveReferencesItselfIndirectly(schema, report) {
-    const reaches = directiveReachability(schema, false);
-    for (const node of declarations(schema)) {
+  directiveReferencesItselfIndirectly(schema, report, batch) {
+    const reaches = directiveReachability(schema, batch.declarations);
+    for (const node of batch.declarations) {
       if (node.kind !== Kind.DirectiveDefinition) continue;
       if (reaches(node.name, node.name, true)) report('The directive definition references itself indirectly.', '@' + node.name);
     }
   },
-  directiveExtensionReferencesPrevious(schema, report) {
-    const reaches = directiveReachability(schema, true);
-    for (const node of extensions(schema)) {
+  directiveExtensionReferencesPrevious(schema, report, batch) {
+    const reaches = directiveReachability(schema);
+    for (let i = batch.declarations.length; i < batch.sites.length; i++) {
+      const node = batch.sites[i];
       if (node.kind !== Kind.DirectiveDefinition) continue;
       for (const use of node.directives) {
         if (use.name !== node.name && reaches(use.name, node.name, false)) {
@@ -364,28 +371,32 @@ const checks = {
       }
     }
   },
-  ...family(['directivesDefined', 'directiveLocationsValid', 'directiveNotRepeated', 'appliedDirectiveArguments'], (schema, reports) => {
+  ...family(['directivesDefined', 'directiveLocationsValid', 'directiveNotRepeated', 'appliedDirectiveArguments'], (schema, reports, batch) => {
     const { directivesDefined, directiveLocationsValid, directiveNotRepeated, appliedDirectiveArguments } = reports;
-    for (const site of schemaDirectiveSites(schema)) {
-      const { directives, location } = site;
-      if (directiveNotRepeated && directives.length > 1) checkRepeatedDirectives(schema, site, directiveNotRepeated);
+    for (const node of batch.sites) visitDirectives(node, (directives, location, member, argument) => {
+      if (directiveNotRepeated && directives.length > 1) duplicateNames(directives, name => {
+        if (schema.directives.get(name)?.repeatable === false) {
+          directiveNotRepeated('@' + name + ' is not repeatable.', siteCoordinate(node, member, argument));
+        }
+      });
       for (const use of directives) {
         const definition = schema.directives.get(use.name);
         if (!definition) {
-          directivesDefined?.('Undefined directive @' + use.name + '.', siteCoordinate(site));
+          directivesDefined?.('Undefined directive @' + use.name + '.', siteCoordinate(node, member, argument));
           continue;
         }
         if (directiveLocationsValid && !definition.locations.includes(location)) {
-          directiveLocationsValid('@' + use.name + ' cannot be applied at ' + location + '.', siteCoordinate(site));
+          directiveLocationsValid('@' + use.name + ' cannot be applied at ' + location + '.', siteCoordinate(node, member, argument));
         }
         if (appliedDirectiveArguments && !directiveArgumentsFit(schema, definition, use)) {
-          appliedDirectiveArguments('Invalid arguments for @' + use.name + '.', siteCoordinate(site));
+          appliedDirectiveArguments('Invalid arguments for @' + use.name + '.', siteCoordinate(node, member, argument));
         }
       }
-    }
+      return false;
+    });
   }),
-  specifiedByNotBuiltin(schema, report) {
-    for (const node of declarations(schema)) {
+  specifiedByNotBuiltin(schema, report, batch) {
+    for (const node of batch.declarations) {
       if (node.kind === Kind.ScalarType && scalarNames.has(node.name) && hasDirective(node, 'specifiedBy')) {
         report('A built-in scalar cannot use @specifiedBy.', node.name);
       }
@@ -403,11 +414,19 @@ export const schemaValidationRules: readonly SchemaValidationRule[] = [
   ...checkNames,
 ];
 
-export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRule[], batch?: Batch): readonly SchemaError[] {
+export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRule[], changes?: Batch): readonly SchemaError[] {
   const selected = rules === undefined ? null : new Set(rules);
   const errors = schema.buildErrors.filter(error => selected === null || selected.has(error.code as SchemaValidationRule));
+  const types = changes?.types ?? schema.types;
+  const nodes = changes?.sites ?? declarations(schema);
+  const sites = !changes && definitionFacts(schema)?.groups ? nodes.concat([...extensions(schema)]) : nodes;
+  const implementers: Implementer[] = [];
+  for (const type of types.values()) {
+    if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(schema, type)) implementers.push(type);
+  }
+  const batch: Scope = { types, declarations: nodes, sites, implementers, local: !!changes };
   let previous: Family | undefined;
-  for (const code of batch ? typeCheckNames : checkNames) {
+  for (const code of changes ? typeCheckNames : checkNames) {
     if (selected !== null && !selected.has(code)) continue;
     const check = checks[code];
     if (typeof check === 'function') check(schema, (message, coordinate) => errors.push(error(code, message, coordinate)), batch);
