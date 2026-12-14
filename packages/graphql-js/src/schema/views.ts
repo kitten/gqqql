@@ -1,10 +1,10 @@
-import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
+import { EMPTY, Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import type { Directive, Field, IntrospectionObject, Schema } from '@gqqql/schema';
 import { hasIntrospectionOverride, isImplicit, ownerDefinition, ownerExtensions } from '@gqqql/schema/internal';
-import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
+import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode } from '../language/index';
 import { viewKind } from '../language/conversion';
 import { foundation, DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
-import type { GraphQLSchema } from './schema';
+import type { GraphQLSchema, GraphQLSchemaConfig } from './schema';
 import {
   GraphQLDirective, GraphQLEnumType, GraphQLInputObjectType, GraphQLInterfaceType, GraphQLList,
   getNamedType, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLUnionType, isEnumType, isInputObjectType,
@@ -41,51 +41,53 @@ type Binding = Partial<Pick<GraphQLField, 'resolve' | 'subscribe'> & Pick<GraphQ
 // NOTE(@kitten): Keep only caller data and live hooks. Retaining a field or a lazy getter retains its schema.
 export function bindings(types: Iterable<GraphQLNamedType>, directives: Iterable<GraphQLDirective>,
   supplied?: GraphQLSchema, inherited?: Map<string, Binding>) {
-  const result = new Map(inherited);
-  function retain(key: string, site: Pick<Binding, 'extensions' | 'astNode' | 'extensionASTNodes'>) {
-    const entry: Binding = { ...inherited?.get(key), extensions: site.extensions };
-    if (supplied) { entry.astNode = site.astNode; entry.extensionASTNodes = site.extensionASTNodes; }
-    result.set(key, entry);
-    return entry;
+  let result: Map<string, Binding> | undefined;
+  function retain(key: string, site: Pick<Binding, 'extensions' | 'astNode' | 'extensionASTNodes'>, hooks?: Partial<Binding>) {
+    const old = inherited?.get(key);
+    if (!supplied && !old && !hooks && !Reflect.ownKeys(site.extensions).length) return;
+    const entry: Binding = { ...old, ...hooks, extensions: site.extensions };
+    if (supplied) {
+      if (site.astNode) entry.astNode = site.astNode;
+      if (site.extensionASTNodes?.length) entry.extensionASTNodes = site.extensionASTNodes;
+    }
+    (result ??= new Map(inherited)).set(key, entry);
   }
   function argument(key: string, arg: GraphQLArgument) {
-    const item = retain(key + '.' + arg.name, arg);
-    if (supplied) {
-      item.default = arg.default;
-      if (!item.default?.literal) item.defaultValue = arg.defaultValue;
-    }
+    const value = supplied && arg.default;
+    retain(key + '.' + arg.name, arg, supplied ? { default: value, ...(!value?.literal && { defaultValue: arg.defaultValue }) } : undefined);
   }
   if (supplied) retain('', supplied);
   for (const type of types) {
     const name = type.name;
     if (name.startsWith('__')) continue;
-    const item = retain(name, type);
-    if (isObjectType(type)) item.isTypeOf = type.isTypeOf;
-    if (isUnionType(type) || isInterfaceType(type)) item.resolveType = type.resolveType;
     if (isScalarType(type)) {
       const { coerceOutputValue, coerceInputValue, coerceInputLiteral, parseLiteral, valueToLiteral } = type;
-      Object.assign(item, { coerceOutputValue, coerceInputValue, coerceInputLiteral, valueToLiteral,
+      retain(name, type, { coerceOutputValue, coerceInputValue, coerceInputLiteral, valueToLiteral,
         parseLiteral: defaultParser in parseLiteral ? undefined : parseLiteral });
-    } else if (isObjectType(type) || isInterfaceType(type)) {
+      continue;
+    }
+    const isTypeOf = isObjectType(type) ? type.isTypeOf : undefined;
+    const resolveType = isUnionType(type) || isInterfaceType(type) ? type.resolveType : undefined;
+    retain(name, type, isTypeOf || resolveType || inherited?.has(name) ? { isTypeOf, resolveType } : undefined);
+    if (isObjectType(type) || isInterfaceType(type)) {
       for (const field of Object.values(type[members] ?? {})) {
         const key = name + '.' + field.name;
-        const props = retain(key, field);
-        props.resolve = field.resolve;
-        props.subscribe = field.subscribe;
+        const { resolve, subscribe } = field;
+        retain(key, field, resolve || subscribe || inherited?.has(key) ? { resolve, subscribe } : undefined);
         for (const arg of field.args) argument(key, arg);
       }
     } else if (isInputObjectType(type)) {
       for (const field of Object.values(type[members] ?? {})) argument(name, field);
     } else if (isEnumType(type)) {
-      for (const value of Object.values(type[members] ?? {})) retain(name + '.' + value.name, value).value = value.value;
+      for (const value of Object.values(type[members] ?? {})) retain(name + '.' + value.name, value, { value: value.value });
     }
   }
   for (const directive of directives) {
     const key = '@' + directive.name;
     retain(key, directive);
-    for (const arg of directive[members] ?? []) argument(key, arg);
+    for (const arg of directive[members] ?? EMPTY) argument(key, arg);
   }
-  return result;
+  return result ?? inherited;
 }
 
 let sharedIntrospectionType: ((name: string) => GraphQLNamedType | undefined) | undefined;
@@ -108,29 +110,28 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     } as T;
   }
 
-  function metadata<Node, Extension>(name: string) {
+  function config<T extends object>(base: T, name: string) {
     const supplied = previous?.get(name);
-    let astNode = supplied?.astNode as Node | undefined;
-    let extensions: readonly Extension[] | undefined;
-    return {
-      astNode() {
+    let astNode = supplied?.astNode;
+    let extensions: readonly unknown[] | undefined;
+    return Object.defineProperties(base, {
+      astNode: { enumerable: true, get() {
         if (astNode != null) return astNode;
         const definition = ownerDefinition(schema, name);
-        return definition === undefined ? undefined : astNode ??= metadataNode<Node>(definition);
-      },
-      extensionASTNodes() {
+        return definition && (astNode = metadataNode(definition));
+      } },
+      extensionASTNodes: { enumerable: true, get() {
         if (extensions) return extensions;
-        const originals = supplied?.extensionASTNodes ?? [];
+        const originals = supplied?.extensionASTNodes ?? EMPTY;
         let skip = 0;
         for (const node of originals) if (node.directives?.length) skip++;
-        const nodes = [...originals] as Extension[];
+        let nodes: unknown[] | undefined;
         for (const node of ownerExtensions(schema, name)) {
-          if (!node.directives.length || skip-- > 0) continue;
-          nodes.push(metadataNode<Extension>(node)!);
+          if (node.directives.length && skip-- <= 0) (nodes ??= [...originals]).push(metadataNode(node));
         }
-        return extensions = nodes;
-      },
-    };
+        return extensions = nodes ?? originals;
+      } },
+    });
   }
 
   function ref(node: TypeRef): GraphQLType {
@@ -193,14 +194,6 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
   }
 
   function interfaces(names: readonly string[]) { return names.map(type).filter(isInterfaceType); }
-
-  function config<T extends object>(base: T, name: string) {
-    const { astNode, extensionASTNodes } = metadata(name);
-    return Object.defineProperties(base, {
-      astNode: { get: astNode, enumerable: true, configurable: true },
-      extensionASTNodes: { get: extensionASTNodes, enumerable: true, configurable: true },
-    });
-  }
 
   function type(name: string): GraphQLNamedType | undefined {
     const existing = types.get(name);
@@ -304,12 +297,10 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     return result;
   }
 
-  const schemaMetadata = metadata<SchemaDefinitionNode, SchemaExtensionNode>('');
-  return {
-    bindings: () => types.size || directives.size ? bindings(types.values(), directives.values(), undefined, previous) : previous,
+  const views = config({
+    bindings: () => bindings(types.values(), directives.values(), undefined, previous),
     type, directive, directives: () => directiveList ??= [...schema.directives.keys()].map(name => directive(name)!),
     description: schema.description,
-    get astNode() { return schemaMetadata.astNode(); },
-    get extensionASTNodes() { return schemaMetadata.extensionASTNodes(); },
-  };
+  }, '');
+  return views as typeof views & Pick<GraphQLSchemaConfig, 'astNode' | 'extensionASTNodes'>;
 }

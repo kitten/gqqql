@@ -113,7 +113,9 @@ need to preserve their identities.
   for full document nodes. Share the private empty native graph for built-in
   views, introspection and meta-fields. On extension, transfer the current
   hooks, caller metadata and runtime payloads by coordinate. Leave cold
-  members and literal defaults lazy. Keep the new views independent of the
+  members and literal defaults lazy. Skip empty native bindings and reuse
+  supplied extension nodes until another application needs a new list.
+  Keep the new views independent of the
   predecessor wrapper. Bind generated scalar parsers to the new scalar.
   Preserve any explicitly supplied error
   locations and paths.

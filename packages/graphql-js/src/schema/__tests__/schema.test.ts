@@ -369,6 +369,7 @@ test('takes live hooks at extension without opening cold fields or evaluating de
   if (!isScalarType(token)) throw new Error('Expected Token');
   const parseValue = token.parseValue = vi.fn((value: unknown) => value);
   const original = base.getQueryType()!.getFields().value;
+  original.args[0].extensions = { [Symbol('key')]: true };
   const resolve = original.resolve = () => 'first';
   const subscribe = original.subscribe = () => 'source';
   const first = extendSchema(base, parse('extend type Query { next: Token }'));
@@ -404,6 +405,7 @@ test('preserves supplied metadata and runtime values across untouched intermedia
   const value = color.getValues()[0].value = { red: true };
   const schema = new GraphQLSchema(config);
   const first = extendSchema(schema, parse('extend type Query { y: Int }'));
+  expect(first.getQueryType()!.extensionASTNodes).toBe(query.extensionASTNodes);
   const last = extendSchema(first, parse('extend type Query @tag { z: Int }'));
   const child = last.getQueryType()!;
   expect(child.astNode).toBe(query.astNode);
