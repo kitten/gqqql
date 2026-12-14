@@ -15,6 +15,10 @@ class Coercion {
   defaults?: { active: boolean }[];
   stack?: Resume[];
 
+  releaseDefaults() {
+    if (this.defaults) for (const entry of this.defaults) entry.active = false;
+  }
+
   fail(error: CoercionFailure): typeof Fail {
     this.error = error;
     return Fail;
@@ -41,7 +45,7 @@ function compile(step: Step): Coerce {
       const value = step(state, 0, raw, variables, slot);
       return value === Fail ? state.error! : success(value);
     } finally {
-      if (state.defaults) for (const entry of state.defaults) entry.active = false;
+      state.releaseDefaults();
     }
   };
 }
@@ -277,23 +281,28 @@ export function compileArgumentCoercion(
 
 export function compileFieldInputs(schema: Schema, definitions: readonly Definition[]) {
   const compiler = createInputCompiler(schema, {});
-  const slots = definitions.map(definition => compiler.compileSlot(definition));
+  const slots = definitions.map(compiler.slotStep);
   return (args: readonly Argument[], variables: ValueMap): CoercionResult<ValueMap> => {
+    const state = new Coercion();
     const values = map();
-    for (let index = 0; index < slots.length; index++) {
-      const name = definitions[index].name;
-      let literal: Value | undefined;
-      for (let i = args.length - 1; i >= 0; i--) {
-        if (args[i].name === name) {
-          literal = args[i].value;
-          break;
+    try {
+      for (let index = 0; index < slots.length; index++) {
+        const name = definitions[index].name;
+        let literal: Value | undefined;
+        for (let i = args.length - 1; i >= 0; i--) {
+          if (args[i].name === name) {
+            literal = args[i].value;
+            break;
+          }
         }
+        const value = slots[index](state, 0, literal, variables);
+        if (value === Fail) return atInput(state.error!, name);
+        if (value !== undefined) values[name] = value;
       }
-      const result = slots[index](literal, variables);
-      if (!result.ok) return atInput(result, name);
-      if (result.value !== undefined) values[name] = result.value;
+      return success(values);
+    } finally {
+      state.releaseDefaults();
     }
-    return success(values);
   };
 }
 
@@ -576,5 +585,5 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     return literal === undefined ? omitted : bindVariable(type, literal, omitted);
   }
 
-  return { compileType, compileSlot, bindSlot };
+  return { compileType, compileSlot, bindSlot, slotStep };
 }
