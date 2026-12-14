@@ -1,6 +1,6 @@
 // @ref LLP 0006#design-notes
 // @ref LLP 0007#sdl-parsing
-import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
+import { Kind, type StringValue } from '@gqqql/ast';
 import { syntaxError, syntaxLocation, type SourceLocation } from '@gqqql/errors';
 
 export interface ParserLimits {
@@ -255,34 +255,39 @@ function match(pattern: RegExp): string | undefined {
   return state.source.slice(state.offset, (state.offset = pattern.lastIndex));
 }
 
-export function numericValue(): LeafValue {
-  const start = state.offset;
+export function scanNumber(source: string, start: number) {
   let cursor = start;
-  let code = state.source.charCodeAt(cursor);
-  if (code === 45) code = state.source.charCodeAt(++cursor);
-  if (!isDigit(code)) fail('a complete numeric literal', start);
-  if (code === 48) code = state.source.charCodeAt(++cursor);
-  else do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));
+  let code = source.charCodeAt(cursor);
+  if (code === 45) code = source.charCodeAt(++cursor);
+  if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
+  if (code === 48) code = source.charCodeAt(++cursor);
+  else do { code = source.charCodeAt(++cursor); } while (isDigit(code));
 
   let kind: typeof Kind.Int | typeof Kind.Float = Kind.Int;
   if (code === 46) {
     kind = Kind.Float;
-    code = state.source.charCodeAt(++cursor);
-    if (!isDigit(code)) fail('a complete numeric literal', start);
-    do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));
+    code = source.charCodeAt(++cursor);
+    if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
+    do { code = source.charCodeAt(++cursor); } while (isDigit(code));
   }
   if (code === 69 || code === 101) {
     kind = Kind.Float;
-    code = state.source.charCodeAt(++cursor);
-    if (code === 43 || code === 45) code = state.source.charCodeAt(++cursor);
-    if (!isDigit(code)) fail('a complete numeric literal', start);
-    do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));
+    code = source.charCodeAt(++cursor);
+    if (code === 43 || code === 45) code = source.charCodeAt(++cursor);
+    if (!isDigit(code)) throw syntaxError(source, cursor, 'Expected a complete numeric literal.');
+    do { code = source.charCodeAt(++cursor); } while (isDigit(code));
   }
   if (code === 46 || isDigit(code) || isNameStart(code)) {
-    fail('a complete numeric literal', start);
+    throw syntaxError(source, cursor, 'Invalid character after a numeric literal.');
   }
-  advance(cursor, code | 0);
-  return { kind, value: state.source.slice(start, cursor) };
+  return { kind, value: source.slice(start, cursor) } as const;
+}
+
+export function numericValue() {
+  const number = scanNumber(state.source, state.offset);
+  const end = state.offset + number.value.length;
+  advance(end, state.source.charCodeAt(end) | 0);
+  return number;
 }
 
 function hexDigit(code: number): number {

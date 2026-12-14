@@ -1,5 +1,6 @@
 import { Kind as NativeKind } from '@gqqql/ast';
 import { parseValue } from '@gqqql/query-parser';
+import { scanNumber } from '@gqqql/query-parser/internal';
 import { Source, Token } from './source';
 import { languageSyntaxError, rethrowSyntaxError } from './syntax';
 import { TokenKind } from './tokenKind';
@@ -31,7 +32,6 @@ export function printCodePointAt(lexer: LexerInterface, location: number): strin
 }
 
 const namePattern = /[_A-Za-z][_0-9A-Za-z]*/y;
-const numberPattern = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const quotedPattern = /"(?:[^"\\\r\n]|\\[^\r\n])*"/y;
 const ignoredPattern = /[ \t,\uFEFF]+|\r\n|[\r\n]/y;
 const commentPattern = /#[^\r\n]*/y;
@@ -113,20 +113,18 @@ export class Lexer implements LexerInterface {
     if (punctuators.has(character)) return createToken(this, character as TokenKind, start, start + 1);
     if (/[_A-Za-z]/.test(character)) return readName(this, start);
     if (character === '"' || /[-0-9]/.test(character)) {
-      const block = body.startsWith('"""', start);
-      const text = block ? readBlock(body, start) : match(character === '"' ? quotedPattern : numberPattern, body, start);
-      if (text === undefined) {
-        throw languageSyntaxError(source, start, character === '"' ? 'Unterminated string.' : 'Expected a numeric literal.');
-      }
-      if (character !== '"' && /[._0-9A-Za-z]/.test(body.charAt(start + text.length))) {
-        throw languageSyntaxError(source, start + text.length, 'Invalid character after a numeric literal.');
-      }
       try {
+        if (character !== '"') {
+          const { kind, value } = scanNumber(body, start);
+          return createToken(this, kind === NativeKind.Int ? TokenKind.INT : TokenKind.FLOAT, start, start + value.length, value);
+        }
+        const block = body.startsWith('"""', start);
+        const text = block ? readBlock(body, start) : match(quotedPattern, body, start);
+        if (text === undefined) throw languageSyntaxError(source, start, 'Unterminated string.');
         const native = parseValue(text);
-        if (native.kind === NativeKind.String || native.kind === NativeKind.Int || native.kind === NativeKind.Float) {
-          const kind = native.kind === NativeKind.Int ? TokenKind.INT : native.kind === NativeKind.Float ? TokenKind.FLOAT
-            : block ? TokenKind.BLOCK_STRING : TokenKind.STRING;
-          const token = createToken(this, kind, start, start + text.length, native.value);
+        if (native.kind === NativeKind.String) {
+          const token = createToken(this, block ? TokenKind.BLOCK_STRING : TokenKind.STRING,
+            start, start + text.length, native.value);
           if (block) {
             linePattern.lastIndex = 0;
             for (let line = linePattern.exec(text); line; line = linePattern.exec(text)) {
@@ -137,7 +135,7 @@ export class Lexer implements LexerInterface {
           return token;
         }
       } catch (error) {
-        rethrowSyntaxError(error, source, start);
+        rethrowSyntaxError(error, source, character === '"' ? start : 0);
       }
     }
     throw languageSyntaxError(source, start, 'Unexpected character: ' + printCodePointAt(this, start) + '.');

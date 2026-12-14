@@ -45,7 +45,9 @@ one-based line and Unicode-scalar column, with CRLF as one terminator.
 The AST carries no source positions.
 Count configured shim tokens and comments in the scanner. Exclude ignored
 input and EOF from the public token count. Reset counters on a grammar
-retry. Keep native packed admission bounds conservative by including the
+retry. Share the number scanner with the shim lexer so malformed
+numbers identify the offending suffix or missing digit on either side of
+a token ceiling. Keep native packed admission bounds conservative by including the
 terminal lookahead. Never replay literals to obtain diagnostics. The shim
 maps supplied offsets to UTF-16 columns (LLP 0011).
 

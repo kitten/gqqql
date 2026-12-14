@@ -17,7 +17,7 @@ it('compacts ignored tokens without merging lexical tokens or altering string va
     'fragment F on Query{field(value:"""first\nsecond\n""")}');
   expect(toNativeDocument(parse(compact))).toEqual(toNativeDocument(parse(source)));
   expect(stripIgnoredCharacters(compact)).toBe(compact);
-  expect(() => stripIgnoredCharacters(new Source('1...F'))).toThrow('Invalid character after a numeric literal');
+  expect(() => stripIgnoredCharacters(new Source('1...F'))).toThrow(/numeric literal/);
   expect(stripIgnoredCharacters('1 ...F')).toBe('1 ...F');
 });
 
@@ -195,7 +195,13 @@ describe('token-based compatibility', () => {
 
   it('does not count malformed lookahead as a lexical token', () => {
     expect(() => parse('{ ? }', { maxTokens: 1 })).toThrow(/Unexpected character/);
-    expect(() => parseValue('[12x]', { maxTokens: 1 })).toThrow(expect.objectContaining({ positions: [3] }));
+    for (const [source, offset] of [['[12x]', 3], ['[-01]', 3], ['[1.e1]', 3], ['[1e+]', 4]] as const) {
+      for (const maxTokens of [1, 2, Infinity]) {
+        expect(() => parseValue(source, { maxTokens })).toThrow(expect.objectContaining({
+          positions: [offset], locations: [{ line: 1, column: offset + 1 }],
+        }));
+      }
+    }
   });
 });
 

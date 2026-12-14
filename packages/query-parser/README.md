@@ -48,7 +48,8 @@ Constructs an `Error` whose message names the exceeded limit.
 Use `parseCounted` for a shim document with token or comment limits.
 Use `parseStandalone` for a shim value, constant or type. Both internal
 helpers enforce configured limits during parsing. A counted document
-returns the significant token count alongside the native root.
+returns the significant token count alongside the native root. Use
+`scanNumber(source, start)` for a single numeric token at an absolute offset.
 
 ### `parse(source: string): Document`
 
