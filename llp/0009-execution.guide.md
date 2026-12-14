@@ -108,21 +108,16 @@ schema default only when its variable is absent. Keep the ordinary
 binder for literal or omitted arguments, other input types and missing
 bindings. Check deadlines at the same coercion boundaries (LLP 0018).
 
-Keep the plan within a structural accounting budget of 512 bytes per
-authored definition or selection, capped at 32 KiB. Charge the fragment
-index, scope and concrete-type entries, descriptors and retained pointer
-lists. Charge 96 bytes for the optional argument index, 64 bytes per
-field entry and 64 bytes per binding. Charge each field's prepared dispatch
-descriptor eight bytes, within the same structural cap. Reserve 16 bytes
-for the projection slot and budget. On first eligible root projection, retain
-its static program if the remaining budget covers 128 bytes of fixed storage,
-48 per output, 96 per instruction including its coordinate entry and two per
-response-key code unit. Remember an unsupported shape. Recheck all current
-resolver registries and array eligibility on each attempt. Leave oversize plans
-request-local and skip argument recipes that do not fit. These are accounting units,
-not exact heap byte sizes. The weak document key cannot keep the AST
-alive. Retain no per-request data in the plan. Keep plan construction in
-its own private runtime chunk.
+Bound the retained recipe by both authored size and an absolute limit.
+Allow 512 accounting bytes per definition or selection up to 128 KiB per
+document. One slot per document therefore limits the default 256-entry
+FIFO to 32 MiB of recipe charges, independent of its source byte budget
+(LLP 0016). These charges estimate structural storage, not heap size.
+Charge the fragment index, selection inspection, concrete expansion,
+field descriptors, coordinates and retained lists. Fit optional argument
+and projection instructions within the same remaining budget. Leave
+oversize plans request-local. Recheck current resolver bindings and array
+eligibility on each projection. Retain no request data.
 
 Use one field collector for direct selections, directives, fragments and
 scoped bindings. Append plans in first-seen response-key order. Scan the
@@ -222,32 +217,16 @@ at the field’s turn. Preserve default methods, live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
 Continue exceptional completion from the value already read.
 
-A response position carries its enclosing write target and ancestry. Output
-records are updated in place. In untimed per-object dispatch, let
-synchronous completion write the result slot. Reserve a null slot before
-promise, lazy or abstract completion can suspend, preserving field order.
-Keep the pre-completion reservation on timed dispatch. Allocate breadth
-queue entries, argument caches, pending sets, loader queues, error lists,
-recipe fallback maps and position state when needed. Initialize the signal
-set and the recipe's resolver-view cache at engine construction to keep
-the per-object resolver-view path unchanged.
-Store shallow breadth waves in a depth-indexed array with a small ordered
-group array before promoting to nested maps, and fall back to a depth map
-at greater depths.
-Apply cheap root and other concrete object completion to eligible shapes.
-Ordinary scalar property completion can write
-synchronous primitives without a field position. The breadth property loop tries canonical built-in coercion for groups of
-at least eight. Route Boolean, ID, Int and String by the actual leaf type
-even when the request supplies custom scalars. Use the same completion
-and deadline boundaries. Keep the ordinary leaf coercer for other types. Do not retain any additional
-per-field coercion data on the recipe.
-For an admitted direct primitive root with no prepared coercion, call its
-canonical built-in coercer directly rather than through the default leaf adapter.
-Keep prepared/custom coercion, exceptional settlement and deadline checks intact.
+A response position carries its enclosing write target and ancestry.
+Preserve response order across suspension, timeouts and null propagation.
+Allocate position and resolver state on demand. Retained views, pending
+work and cancellation must refer to the same position. Use canonical
+built-in result coercion even when custom scalar hooks are present.
 
-An exceptional value is handed to ordinary completion using the value
-already read. Failures, promises and callable defaults retain their
-positions and paths.
+Group list children within their breadth wave by scope and concrete type.
+Preserve first-seen group order, iterator order, item paths and per-item
+failures. Validate abstract membership before dispatch. Keep grouping
+local to the execution and observe pending values on discarded branches.
 
 ### Loader scopes and loadable objects
 
@@ -357,9 +336,8 @@ resolver. Paths and per-position signals are built on demand. Plain
 resolvers take parent, arguments and context without a field view. Batch
 views expose indexed paths and signals. The shim adapts rich views to its
 compatibility surface (LLP 0011).
-Shared prototype methods and getters provide the native view members.
-Use `field.path()`, `field.signal` and `field.signalAt(index)`; copying
-the view's own properties does not copy the metadata.
+Read metadata through the view, including `field.path()`, `field.signal`
+and `field.signalAt(index)`. Copying own properties does not copy metadata.
 
 ### Subscription source failures
 
@@ -418,27 +396,12 @@ the source-location boundary.
 
 Use null-prototype records for response names and scoped input bindings.
 Store aliases as ordered own data properties, including `__proto__` and names present on `Object.prototype`.
-Allocate response and coerced-input records with an empty leading
-spread followed by `__proto__: null`. This keeps the prototype null from
-creation, and lets V8 clone a fast-property map. Keep fixed-shape scheduler
-records in ordinary objects.
-
-Read the failure, lazy-value, and thenable classifier bindings once before
-visiting entries in an object list. Use those same classifiers for each entry.
 
 ### Projector module
 
-Keep projection and record writes in
-[`projector.ts`](../packages/execution/src/projector.ts) with the iterator
-checks, compile-time numeric output tags, scalar coercers, and shared
-[`resolver-values.ts`](../packages/execution/src/resolver-values.ts) tags
-and predicates. Emit those two sources as one private chunk in ESM and
-CommonJS. The [Rollup build](../scripts/rollup.config.mjs) checks that
-the entry imports that chunk and that its runtime dependencies are external
-to the execution package. Keep depth planning and breadth execution in the
-entry and recipe construction in the recipe chunk. This keeps their
-bindings out of the projector's module context and preserves a compact
-layout for its hot loads.
+Apply the same scalar, iterator and error semantics to projection and
+breadth completion. Fall back to ordinary completion when a projection
+cannot preserve them.
 
 ## Default-property scheduling contract
 

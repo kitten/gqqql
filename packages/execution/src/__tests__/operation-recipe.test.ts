@@ -52,9 +52,9 @@ test('reuses a bounded projection while checking nested resolver overrides on ev
 });
 
 test('keeps oversized projection instructions out of an otherwise eligible recipe', async () => {
-  const document = parse('{ row { ' + Array.from({ length: 76 }, (_, i) => 'f' + i + ': one').join(' ') + ' } }');
+  const document = parse('{ row { ' + Array.from({ length: 320 }, (_, i) => 'f' + i + ': one').join(' ') + ' } }');
   const request = { schema, document, root: { row: { one: 7 } } };
-  for (let i = 0; i < 3; i++) expect((await execute(request)).data?.row).toMatchObject({ f75: 7 });
+  for (let i = 0; i < 3; i++) expect((await execute(request)).data?.row).toMatchObject({ f319: 7 });
   const recipe = findOperationRecipe(document, schema, null);
   expect(recipe).toBeDefined();
   expect(recipe?.projection).toBeUndefined();
@@ -189,8 +189,17 @@ test('binds the current variables to scalar arguments without changing defaults 
   }
 });
 
+test.each([100, 192, 250])('admits %i authored columns within the structural budget', async width => {
+  const document = parse('{ row { ' + Array.from({ length: width }, (_, i) => 'f' + i + ': one').join(' ') + ' } }');
+  for (let one = 1; one <= 3; one++) {
+    const result = await execute({ schema, document, root: { row: { one } } });
+    expect(result.data?.row).toMatchObject({ ['f' + (width - 1)]: one });
+  }
+  expect(findOperationRecipe(document, schema, null)).toBeDefined();
+});
+
 test('does not retain a plan that exceeds the bounded structure budget', async () => {
-  const document = parse('{ row { ' + Array.from({ length: 256 }, (_, i) => 'field' + i + ': one').join(' ') + ' } }');
+  const document = parse('{ row { ' + Array.from({ length: 512 }, (_, i) => 'field' + i + ': one').join(' ') + ' } }');
   for (let call = 0; call < 5; call++) expect((await execute({ schema, document })).data).toEqual({ row: null });
   expect(findOperationRecipe(document, schema, null)).toBeUndefined();
 });

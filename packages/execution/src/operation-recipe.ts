@@ -200,6 +200,8 @@ function hasVariableInclusion(node: SelectionSet['selections'][number]): boolean
     directive.arguments.some(argument => argument.name === 'if' && argument.value.kind === Kind.Variable));
 }
 
+const recipeUnitLimit = 256;
+
 export function buildOperationRecipe(
   operation: OperationPlan, collect: typeof collectFields, appliesTo: typeof acceptsTypeCondition,
 ): CompiledRecipe | undefined {
@@ -207,14 +209,14 @@ export function buildOperationRecipe(
   let units = operation.document.definitions.length;
   const authored = [operation.operation.selectionSet];
   for (const fragment of operation.fragments.values()) authored.push(fragment.selectionSet);
-  while (authored.length && units < 64) {
+  while (authored.length && units < recipeUnitLimit) {
     const set = authored.pop()!;
     units += set.selections.length;
     for (const node of set.selections) {
       if (node.kind !== Kind.FragmentSpread && node.selectionSet) authored.push(node.selectionSet);
     }
   }
-  let remaining = 512 * Math.min(64, units) - 144 - operation.fragments.size * 40;
+  let remaining = 512 * Math.min(recipeUnitLimit, units) - 144 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
