@@ -1,3 +1,4 @@
+import { printString } from './strings';
 import { Kind } from '@gqqql/ast';
 import type { Directive, Document, ExecutableDefinition, Field, Node, Operation, SelectionSet, StringValue, TypeSystemDefinition } from '@gqqql/ast';
 
@@ -57,36 +58,6 @@ function description(node: StringValue | null, indent: string): string {
 
 function defaultValue(node: Node | null, indent: string): string {
   return node ? ' = ' + render(node, indent) : '';
-}
-
-const blockDelimiter = '"""';
-const nonblank = /[^ \t]/;
-const unindented = /^[^ \t]/;
-
-function quoted(value: string): string {
-  return JSON.stringify(value).replace(/[\u007f-\u009f]/g, char =>
-    '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
-  );
-}
-
-function printString(node: StringValue, indent: string): string {
-  const value = node.value;
-  if (!node.block || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(value)) return quoted(value);
-  if (!value) return blockDelimiter + blockDelimiter;
-
-  if (!value.includes('\n')) {
-    if (!nonblank.test(value)) return quoted(value);
-    const end = /["\\]$/.test(value) ? '\n' + indent : '';
-    return blockDelimiter + value.replace(/"""/g, '\\"""') + end + blockDelimiter;
-  }
-
-  if (/^[ \t]*\n/.test(value) || !nonblank.test(value.slice(value.lastIndexOf('\n') + 1))) return quoted(value);
-  const laterLineSetsIndent = /\n[^ \t\n]/.test(value);
-  if (!laterLineSetsIndent && !unindented.test(value)) return quoted(value);
-  const newline = '\n' + indent;
-  const start = laterLineSetsIndent ? '' : newline;
-  const escaped = value.replace(/"""/g, '\\"""');
-  return blockDelimiter + start + escaped.replaceAll('\n', newline) + newline + blockDelimiter;
 }
 
 function needsExplicitQuery(node: ExecutableDefinition | TypeSystemDefinition | undefined): boolean {

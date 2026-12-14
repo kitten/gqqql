@@ -195,8 +195,11 @@ source to locate an input.
 Quote at most 1024 UTF-16 code units of a rejected literal's rendering in
 its diagnostic and end a longer rendering with `... (truncated)`. A
 rendering within the bound is complete and unchanged. Render lazily and stop
-at the bound: the quoted text has a fixed maximum size and the rendering
-work does not multiply with nesting depth. The bound belongs to the
+before splitting a surrogate pair. The printer's internal value prefix
+writer stops at the first excess code unit. A block string may need a
+scan of the whole value to choose delimiters and indentation. Escape
+only the visible prefix with lookahead for a triple quote or surrogate
+pair. Never reprint a child for each enclosing list or object. The bound belongs to the
 diagnostic, so standalone validation, execution, the runner and the shim
 share it (LLP 0011, LLP 0018). A hook's own error text is host-authored and
 is embedded whole.

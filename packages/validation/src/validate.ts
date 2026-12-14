@@ -2,7 +2,7 @@ import { ruleCompletion, standardPass } from './integration';
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { print } from '@gqqql/printer';
+import { printValuePrefix } from '@gqqql/printer/internal';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
@@ -73,25 +73,7 @@ export interface ValidationOptions {
 // @ref LLP 0008#custom-scalar-literals
 function printScalarLiteral(literal: Value): string {
   const limit = 1024;
-  let text = '';
-  function write(node: Value): void {
-    if (node.kind === Kind.List || node.kind === Kind.Object) {
-      const object = node.kind === Kind.Object;
-      text += object ? '{' : '[';
-      const length = object ? node.fields.length : node.items.length;
-      for (let i = 0; i < length && text.length <= limit; i++) {
-        if (i) text += ', ';
-        if (object) text += node.fields[i].name.slice(0, limit) + ': ';
-        if (text.length <= limit) write(object ? node.fields[i].value : node.items[i]);
-      }
-      if (text.length <= limit) text += object ? '}' : ']';
-    } else {
-      const leaf = node.kind === Kind.String && !node.block && node.value.length > limit
-        ? { ...node, value: node.value.slice(0, limit) } : node;
-      text += print(leaf).slice(0, limit + 1 - text.length);
-    }
-  }
-  write(literal);
+  const text = printValuePrefix(literal, limit + 1);
   if (text.length <= limit) return text;
   const last = text.charCodeAt(limit - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit) + '... (truncated)';
