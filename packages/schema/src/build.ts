@@ -208,7 +208,7 @@ function finalizeType(type: TypeDefinition, previous?: NamedType): NamedType {
       const index = type.fields.length ? new Map<string, Field>() : undefined;
       for (let i = 0; i < type.fields.length; i++) {
         const field = type.fields[i];
-        const record = existing?.[i] === field ? existing[i] : fieldRecord(field);
+        const record = existing?.[i] ?? fieldRecord(field);
         fields[i] = record;
         if (!index!.has(record.name)) index!.set(record.name, record);
       }
@@ -427,9 +427,16 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
     }
   }
   const owned = base && !exact ? base : undefined;
+  const priorGroups = owned && definitionFacts(owned)?.groups;
   for (const [name, node] of typeDefinitions) {
     const previous = owned?.types.get(name);
-    if (previous !== node) typeDefinitions.set(name, finalizeType(node, previous));
+    if (previous === node) continue;
+    // NOTE(@kitten): Replayed extensions preserve the original field prefix. A fresh declaration may shadow an implicit type.
+    const group = facts.groups?.get(name);
+    const prior = priorGroups?.get(name);
+    if (previous && group?.base && group.base === (prior?.base ?? previous)) {
+      typeDefinitions.set(name, prior?.extensions.length === group.extensions.length ? previous : finalizeType(node, previous));
+    } else typeDefinitions.set(name, finalizeType(node));
   }
   for (const [name, node] of directiveDefinitions) {
     if (owned?.directives.get(name) === node) continue;

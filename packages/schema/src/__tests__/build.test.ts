@@ -66,6 +66,10 @@ it('shares owned fields on extension and rebuilds indexes for supplied fields', 
   expect(child.types.get('Other')).toBe(base.types.get('Other'));
   expect(rootType(child, 'query')!.fields[0]).toBe(rootType(base, 'query')!.fields[0]);
   expect(rootType(child, 'query')!.fields[1].argumentMap.get('n')).toBe(field.arguments[0]);
+  const sibling = extendSchema(child, parseSchemaExtension('extend type Other { extra: Int }'));
+  expect(rootType(sibling, 'query')).toBe(rootType(child, 'query'));
+  const next = extendSchema(sibling, parseSchemaExtension('extend type Query { third: Int }'));
+  expect(rootType(next, 'query')!.fields[1]).toBe(rootType(child, 'query')!.fields[1]);
 });
 
 it('borrows children of shallow-frozen SDL definitions without freezing them', () => {
