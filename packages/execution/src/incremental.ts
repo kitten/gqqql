@@ -14,7 +14,7 @@ import {
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult, SubsequentIncrementalPayload,
 } from './response';
-import { deadlineExceeded, fieldTimeout, hasTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, ExecutionDeadline } from './deadline';
+import { deadlineExceeded, fieldTimeout, hasTimeout, operationDeadline, type DeadlineOptions, ExecutionDeadline } from './deadline';
 
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
@@ -403,13 +403,10 @@ export class IncrementalDelivery<Context> {
         }
         const outcome = work.advance(work.id);
         if (pending(outcome)) {
-          Promise.resolve(outcome).then(
-            result => this.publish(work, result),
-            cause => this.failed(work, cause),
-          ).then(finish, reject);
+          Promise.resolve(outcome).then(result => this.publish(work, result)).then(finish, reject);
         } else finish(this.publish(work, outcome));
       } catch (cause) {
-        try { finish(this.failed(work, cause)); } catch (error) { reject(error); }
+        reject(cause);
       }
     };
 
@@ -430,12 +427,6 @@ export class IncrementalDelivery<Context> {
       return: async () => { initial = undefined; this.abort(); return end; },
     };
     return iterator;
-  }
-
-  private failed(work: Work, cause: unknown): IteratorResult<IncrementalPayload> {
-    if (this.cancellation.aborted) return end;
-    if (cause !== inputDeadlineExceeded) throw cause;
-    return this.publish(work, { ...this.timeoutWork(work), timedOut: true });
   }
 
   private publish(work: Work, outcome: WorkResult): IteratorResult<IncrementalPayload> {
