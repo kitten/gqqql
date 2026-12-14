@@ -1,4 +1,4 @@
-import { ExecutableRoot } from '@gqqql/ast/internal';
+import { ExecutableRoot, ParsedRoot } from '@gqqql/ast/internal';
 import { parserAdmissionBounds } from './admission';
 import {
   EMPTY, Kind,
@@ -6,7 +6,6 @@ import {
   type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
   type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
 } from '@gqqql/ast';
-import { isSyntaxError } from '@gqqql/errors';
 import {
   admissionBounds, atEnd, consumeDelimiter, consumePunctuator, eat, eatDelimiter, eatKeyword, expect, expectDelimiter, expectRaw, fail, finish, isNameStart, name, noteDirectiveGroup, numericValue, omitAdmissionBounds, peek, position,
   rawName, significantTokens, skipIgnored, spread, start, stringValue, take,
@@ -39,6 +38,7 @@ function readDescription(): StringValue | null {
 }
 
 let proposalArguments = false;
+let usedFragmentArguments = false;
 
 function readValue(constant: true): ConstValue;
 function readValue(constant: boolean): Value;
@@ -158,6 +158,7 @@ function readFragment(description: StringValue | null): Fragment {
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
   const variables = proposalArguments ? readVariables() : EMPTY;
+  if (variables.length) usedFragmentArguments = true;
   if (!eatKeyword('on')) {
     const condition = position();
     name();
@@ -214,10 +215,13 @@ function readSpread(): Selection {
   if (code === lowerO && eatKeyword('on')) {
     typeCondition = name();
   } else if (isNameStart(code)) {
+    const fragment = name();
+    const args = proposalArguments ? readArguments(false) : EMPTY;
+    if (args.length) usedFragmentArguments = true;
     return {
       kind: Kind.FragmentSpread,
-      name: name(),
-      arguments: proposalArguments ? readArguments(false) : EMPTY,
+      name: fragment,
+      arguments: args,
       directives: readDirectives(false),
     };
   }
@@ -318,7 +322,7 @@ function readDefinitions(): ExecutableDefinition[] {
 }
 
 function readDocument(): Document {
-  return { kind: Kind.Document, definitions: readDefinitions() };
+  return new ParsedRoot(readDefinitions(), usedFragmentArguments);
 }
 
 function readInputValue(): Value {
@@ -331,7 +335,7 @@ function readConstValue(): ConstValue {
 
 
 function readExecutableRoot(): Document {
-  return new ExecutableRoot(readDefinitions());
+  return new ExecutableRoot(readDefinitions(), usedFragmentArguments);
 }
 
 export function parse(source: string): Document {
@@ -345,8 +349,8 @@ export function parseWithFragmentArguments(source: string): Document {
 
 
 function readDocumentWithBounds(): Document {
-  const definitions = readDefinitions();
-  const document = { kind: Kind.Document, definitions, [parserAdmissionBounds]: admissionBounds() } as const;
+  const document: Document & { [parserAdmissionBounds]?: number } = readDocument();
+  if (!usedFragmentArguments) document[parserAdmissionBounds] = admissionBounds();
   return document;
 }
 
@@ -355,21 +359,17 @@ export function parseBounded(source: string, limits: ParserLimits, fragmentArgum
   const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
   const read = bounds ? readDocumentWithBounds : readDocument;
   return fragmentArguments
-    ? parseProposed(source, read, limits, bounds, readDocument)
+    ? parseProposed(source, read, limits, bounds)
     : parseOne(source, read, true, limits, bounds);
 }
 
-function parseProposed<T>(source: string, read: () => T, limits?: ScannerLimits, trackBounds = false, retry = read): T {
+function parseProposed<T>(source: string, read: () => T, limits?: ScannerLimits, trackBounds = false): T {
+  proposalArguments = true;
   try {
     return parseOne(source, read, true, limits, trackBounds);
-  } catch (cause) {
-    if (!isSyntaxError(cause) || source.charCodeAt(cause.offset) !== Punctuator.LeftParen) throw cause;
-    proposalArguments = true;
-    try {
-      return parseOne(source, retry, true, limits);
-    } finally {
-      proposalArguments = false;
-    }
+  } finally {
+    proposalArguments = false;
+    usedFragmentArguments = false;
   }
 }
 

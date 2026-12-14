@@ -61,10 +61,10 @@ Returns a native executable `Document`; consumes the complete input and throws a
 
 - `source`: Executable GraphQL source.
 - `limits`: Source-length, token-count and syntax-nesting ceilings.
-- `fragmentArguments`: Whether proposal fallback is enabled.
+- `fragmentArguments`: Whether the parser accepts fragment variables and spread arguments.
 - `trackBounds`: Whether to attach conservative admission bounds when eligible; defaults to `false`.
 
-Internal bounded entry returning a document. Throws `ParserLimitError` when a ceiling is crossed; limit errors do not trigger proposal retry.
+Internal bounded entry returning a document. Throws `ParserLimitError` when a ceiling is crossed.
 
 ### `parseConstValue(source: string): ConstValue`
 
@@ -94,7 +94,7 @@ Returns a native `Value`; invalid or trailing input throws a syntax-error record
 
 - `source`: Executable source that may use fragment arguments.
 
-Internal entry returning a native document. It first tries ordinary syntax and retries the proposal grammar for the relevant opening-parenthesis syntax failure.
+Internal entry returning a native document. It accepts ordinary syntax, fragment variables and spread arguments in one pass.
 
 ### `interface ParserLimits`
 

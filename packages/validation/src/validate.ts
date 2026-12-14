@@ -1,4 +1,4 @@
-import { ruleCompletion, standardGrammar, standardPass } from './integration';
+import { ruleCompletion, standardPass } from './integration';
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
@@ -64,8 +64,6 @@ export interface ValidationOptions {
   readonly additionalRules?: readonly ValidationRule[];
   /** @internal */
   readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
-  /** @internal */
-  readonly [standardGrammar]?: true;
 }
 
 function causeMessage(cause: unknown): string {
@@ -127,7 +125,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   if (!maxErrors || customRules?.length === 0) return EMPTY;
 
   const profile = schemaProfile(schema);
-  const fragmentArguments = profile !== undefined && !options?.[standardGrammar] && requiresFragmentArguments(document);
+  const fragmentArguments = profile !== undefined && requiresFragmentArguments(document);
   if (fragmentArguments && !profile.fragmentArguments) {
     return [{ message: 'Fragment arguments are disabled.' }];
   }

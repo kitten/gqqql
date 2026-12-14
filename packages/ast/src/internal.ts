@@ -11,7 +11,21 @@ class ExecutableRecord implements Document {
   }
 }
 
-export class ExecutableRoot extends ExecutableRecord {
+// @ref LLP 0017#profile-boundaries
+export class ParsedRoot extends ExecutableRecord {
+  readonly #fragmentArguments: boolean;
+
+  constructor(definitions: readonly ExecutableDefinition[], fragmentArguments: boolean) {
+    super(definitions);
+    this.#fragmentArguments = fragmentArguments;
+  }
+
+  static fragmentArguments(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+    if (#fragmentArguments in document) return document.#fragmentArguments;
+  }
+}
+
+export class ExecutableRoot extends ParsedRoot {
   #seen = false;
 
   static observe(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {

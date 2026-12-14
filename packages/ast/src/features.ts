@@ -1,5 +1,6 @@
 import type { Document, ExecutableDefinition, TypeSystemDefinition } from './index';
 import { Kind } from './kind';
+import { ParsedRoot } from './internal';
 
 export const fragmentArgumentsOption = 'fragmentArguments';
 
@@ -33,6 +34,8 @@ type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
 /** @internal */
 export function requiresFragmentArguments(document: FeatureDocument): boolean {
+  const parsed = ParsedRoot.fragmentArguments(document);
+  if (parsed !== undefined) return parsed;
   let required = false;
   const pending = [];
   for (const definition of document.definitions) {

@@ -187,7 +187,7 @@ it.each([' Query', 'Query.field ', 'Query.#x\nfield', 'Query .field', 'Query.fie
 );
 
 
-it('proposal grammar mode is reset after both successful and failed retries', () => {
+it('proposal grammar mode is reset after both successful and failed parses', () => {
   const source = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
   expect(parseWithFragmentArguments(source).definitions).toHaveLength(2);
   expect(() => parse(source)).toThrow();

@@ -115,12 +115,10 @@ syntax error. If that lookahead exceeds both budgets, report the token
 ceiling at its position. GraphQL output depth is a separate validation
 measure.
 
-Use a distinct limit rejection from syntax failure. Only an eligible
-syntax failure can trigger the existing fragment-arguments grammar retry.
-A retry uses the same effective profile and ceilings, and checks the token
-and nesting limits on its own traversal. Treat identical source tokens
-across attempts as one logical token sequence. Keep the successful bounded
-parse as the source of reusable proof. See LLP 0006 and LLP 0017.
+Use a distinct limit rejection from syntax failure. Apply the same token
+and nesting ceilings in both grammars, including at fragment argument
+openers. Keep the successful bounded parse as the source of reusable
+proof. See LLP 0006 and LLP 0017.
 
 ### Validation
 
@@ -136,7 +134,7 @@ field list width. Compare these depth bounds against the strictest
 applicable default or coordinate override. Without spread syntax, the
 authored root selection count bounds distinct response keys. Use exact
 counters where a bound cannot rule out a violation, including for
-fragment-bearing documents, grammar retries, bounds that exceed the
+fragment-bearing documents, bounds that exceed the
 parser's packed representation and documents without owned parser facts.
 Always enforce introspection denial, the field-merge comparison budget
 and the validation error cap independently of these bounds.
@@ -428,7 +426,7 @@ Standalone validation/execution still check caller-supplied documents.
 
 Include invalid syntax, error-cap documents and valid large single tokens
 below/at/above the source ceiling. Exercise proposal success and limit
-rejection with retry counts. Measure token-only, nesting-only and combined
+rejection at early and late argument lists. Measure token-only, nesting-only and combined
 ceilings against the same complete parser/source baseline on each supported
 Node runtime; leave the other ceiling infinite for isolated arms.
 

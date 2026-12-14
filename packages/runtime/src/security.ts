@@ -1,8 +1,7 @@
-import { standardGrammar } from '@gqqql/validation/internal';
 // @ref LLP 0018#construction-and-scope
 import { Kind } from '@gqqql/ast';
 import type { ParserLimits } from '@gqqql/query-parser';
-import { getField, isCompositeType, isOutputType, outputType, schemaProfile, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
+import { getField, isCompositeType, isOutputType, outputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
 interface DepthLimits {
@@ -248,7 +247,6 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     maskErrors,
     validation: Object.freeze({
       maxErrors: limitPolicy.maxValidationErrors,
-      [standardGrammar]: schemaProfile(schema)?.fragmentArguments !== true ? true as const : undefined,
       admission: !trusted && inspectAdmission ? Object.freeze({
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',

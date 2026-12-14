@@ -40,9 +40,7 @@ All exports below come from `@gqqql/validation`. `ErrorRecord` is defined by
 [`@gqqql/ast`](../ast/README.md), and visitor hooks by
 [`@gqqql/visitor`](../visitor/README.md). `Schema`, `OutputType`, `Field` and
 `Directive` are schema metadata; `ScalarHooks` and internal `InputPlan` are
-from [`@gqqql/values`](../values/README.md). Internal `AdmissionPolicy` and
-`standardGrammar` are defined in [admission.ts](src/admission.ts) and
-[index.ts](src/index.ts), respectively.
+from [`@gqqql/values`](../values/README.md). See [admission.ts](src/admission.ts) for the internal `AdmissionPolicy`.
 
 ### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
 
@@ -166,7 +164,6 @@ export interface ValidationOptions {
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   readonly compareFields?: () => void;
   readonly admission?: AdmissionPolicy;
-  readonly [standardGrammar]?: true;
 }
 ```
 
@@ -179,7 +176,6 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `literalError`: internal hook for supplied literal nodes.
 - `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
 - `admission`: internal runner admission policy.
-- `[standardGrammar]`: internal symbol-keyed marker for a standard-grammar document.
 
 ### `specifiedRules`
 

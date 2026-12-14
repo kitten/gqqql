@@ -1,26 +1,16 @@
-import { parseBounded, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
 // @ref LLP 0018#parser
-import { expect, test, vi } from 'vitest';
-import { ParserLimitError } from '..';
+import { requiresFragmentArguments } from '@gqqql/ast';
+import { ParsedRoot } from '@gqqql/ast/internal';
+import { expect, test } from 'vitest';
+import { parseBounded, parseCounted, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
+import { parse, ParserLimitError } from '..';
 
-const starts = vi.hoisted(() => vi.fn());
-
-vi.mock('../lexer', async importOriginal => {
-  const lexer = await importOriginal<typeof import('../lexer')>();
-  return { ...lexer, start(...args: Parameters<typeof lexer.start>) {
-    starts();
-    return lexer.start(...args);
-  } };
-});
-
-test('a token-limit failure at a grammar retry point is terminal', () => {
+test('a token-limit failure at a spread argument list is terminal', () => {
   const query = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
   expect(() => parseBounded(query, {
     maxSourceCodeUnits: 100, maxTokens: 3, maxSyntaxNesting: 128,
-  }, true)).toThrow(ParserLimitError);
-  expect(starts).toHaveBeenCalledTimes(1);
+  }, true)).toThrow(expect.objectContaining({ limit: 'maxTokens', offset: query.indexOf('(') }));
   expect(parseWithFragmentArguments(query).definitions).toHaveLength(2);
-  expect(starts).toHaveBeenCalledTimes(3);
 });
 
 test.each([
@@ -57,30 +47,50 @@ test('ignores delimiters in literals and comments and excludes EOF from the toke
   expect(parseBounded('{v} #tail', { maxSourceCodeUnits: 100, maxTokens: 3, maxSyntaxNesting: 1 }, false).definitions).toHaveLength(1);
 });
 
-test('a nesting limit takes precedence over a fragment-arguments grammar retry', () => {
-  starts.mockClear();
+test('a nesting limit applies at the spread argument opener', () => {
   const query = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
   expect(() => parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 64, maxSyntaxNesting: 1 }, true)).toThrow(
     expect.objectContaining({ message: 'GraphQL source exceeds maxSyntaxNesting.', locations: [{ line: 1, column: 7 }] }),
   );
-  expect(starts).toHaveBeenCalledTimes(1);
 });
 
 
 test.each([
   { maxSourceCodeUnits: 200, maxTokens: 8, maxSyntaxNesting: 128 },
   { maxSourceCodeUnits: 200, maxTokens: 100, maxSyntaxNesting: 2 },
-])('proposal retries retain parser ceilings and reset their mode', limits => {
-  starts.mockClear();
+])('proposal parses retain parser ceilings and reset their mode', limits => {
   const source = '{ ...F(n: 1) } fragment F($n: [[Int]]) on Query { one }';
   expect(() => parseBounded(source, limits, true, true)).toThrow(ParserLimitError);
-  expect(starts).toHaveBeenCalledTimes(2);
   expect(parseWithFragmentArguments(source).definitions).toHaveLength(2);
   expect(() => parseBounded(source, { maxSourceCodeUnits: 200, maxTokens: 100, maxSyntaxNesting: 128 }, false)).toThrow();
 });
 
-test('proposal retry documents carry no standard grammar admission proof', () => {
-  const source = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
-  const document = parseBounded(source, { maxSourceCodeUnits: 100, maxTokens: 100, maxSyntaxNesting: 128 }, true, true);
-  expect(Object.hasOwn(document, parserAdmissionBounds)).toBe(false);
+test.each([
+  ['{ one(n: 1) }', false],
+  ['query Q($n: Int) { ...F } fragment F on Query { one(n: $n) }', false],
+  ['{ one } fragment F($n: Int) on Query { one }', true],
+  ['{ parent { ... on Query { ...F(n: 1) } } }', true],
+] as const)('tracks the syntax actually used by %s', (source, required) => {
+  const limits = { maxSourceCodeUnits: 100, maxTokens: 100, maxSyntaxNesting: 128 };
+  const bounded = parseBounded(source, limits, true, true);
+  expect(Object.hasOwn(bounded, parserAdmissionBounds)).toBe(!required);
+  const document = parseWithFragmentArguments(source);
+  for (const root of [bounded, document, parseCounted(source, true, 100).document]) {
+    expect(ParsedRoot.fragmentArguments(root)).toBe(required);
+    expect(requiresFragmentArguments(root)).toBe(required);
+  }
+  const ordinary = parse('{ one }');
+  expect(ParsedRoot.fragmentArguments(ordinary)).toBe(false);
+  expect(ParsedRoot.fragmentArguments(parseBounded('{ one }', limits, false, true))).toBe(false);
+  expect(ParsedRoot.fragmentArguments({ ...ordinary })).toBeUndefined();
+  expect(Reflect.ownKeys(document)).toEqual(['kind', 'definitions']);
+  expect(requiresFragmentArguments({ ...ordinary, definitions: document.definitions })).toBe(required);
+  expect(requiresFragmentArguments({ ...document, definitions: ordinary.definitions })).toBe(false);
+});
+
+test('counts comments and tokens once through a late proposal argument', () => {
+  const source = '{ one # comment\n ...F(n: 1) }';
+  expect(parseCounted(source, true, 10, 1).tokenCount).toBe(10);
+  expect(() => parseCounted(source, true, 9, 1)).toThrow(expect.objectContaining({ limit: 'maxTokens' }));
+  expect(() => parseCounted(source, true, 10, 0)).toThrow(expect.objectContaining({ limit: 'maxComments' }));
 });

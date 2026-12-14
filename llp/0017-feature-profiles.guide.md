@@ -40,11 +40,18 @@ and the built-in directive from the disabled introspection schema.
 
 | Boundary | Binding |
 |---|---|
-| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Scan the document for feature requirements at validation, planning or delivery selection. |
+| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Reuse the parser's fragment-argument fact at validation and planning. Scan when that fact is unavailable. |
 | Schema build and extension | Select built-in directives and introspection types once. Resolve OneOf markings into type metadata through the schema builder. Preserve the profile across extension. |
 | Validation, coercion and planning | Select rules from the bound schema. Compile coercion and dynamic field plans per request or delivery. Reuse fixed field plans only for eligible documents (LLP 0009). Bind the private FIFO to one runner profile. Include the effective profile in host-supplied parse-cache keys and require the exact source and policy proof before reusing a positive validation stamp (LLP 0016, LLP 0018). |
 | Execution and transports | Use the prepared operation and the selected ordinary or incremental entry. Preserve resolver signatures. HTTP negotiation still selects encodings and inline delivery on an enabled endpoint. It cannot override the endpoint profile. |
 | graphql-js shim | Translate compatibility inputs, such as `fragmentArguments` and explicit incremental execution, at unbound GraphQL.js-compatible entry points. A profile-bound shim respects its host's policy and cannot use those inputs to enable a disabled feature. Preserve public AST, schema and error shapes required by LLP 0011. |
+
+The standard grammar proves absence of fragment arguments. The enabled
+grammar records whether a fragment declares variables or a spread supplies
+arguments. Keep this fact private to the exact readonly root constructed
+through the internal parser contract, including bounded parses (LLP 0018).
+Check foreign and copied
+roots structurally, including when planning without validation.
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
