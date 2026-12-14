@@ -1823,3 +1823,11 @@ it('uses the current custom scalar input hook for every alias', async () => {
     expect(result).toEqual({ data: { a: prefix + 'a', b: prefix + 'b' } });
   }
 });
+
+it('leaves unreachable nested inputs uncompiled for repeated aliases', async () => {
+  const inputs = Array.from({ length: 1500 }, (_, i) => 'input I' + i + ' { next: ' +
+    (i === 1499 ? 'Int' : 'I' + (i + 1)) + ' }');
+  const schema = buildTestSchema('type Query { f(arg: I0): Int }\n' + inputs.join('\n'));
+  const document = parse('{ a:f b:f c:f(arg: {}) }');
+  expect(await execute({ schema, document, validate: true, root: { f: 7 } })).toEqual({ data: { a: 7, b: 7, c: 7 } });
+});

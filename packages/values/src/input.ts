@@ -288,6 +288,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const existing = objects.get(type);
     if (existing !== undefined) return existing;
 
+    let slots: readonly (readonly [string, Coerce])[] | undefined;
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
@@ -328,6 +329,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           if (!fields.has(key)) return atInput(failure(`Unknown field of input ${display}.`), key);
         }
       }
+      slots ??= type.fields.map(field => [field.name, compileSlot(field)] as const);
       const values = map();
       for (let index = 0; index < slots.length; index++) {
         const [name, field] = slots[index];
@@ -341,7 +343,6 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       return success(values);
     };
     objects.set(type, coerce);
-    const slots = type.fields.map(field => [field.name, compileSlot(field)] as const);
     return coerce;
   }
 
