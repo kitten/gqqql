@@ -19,4 +19,4 @@ export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTempla
 export { schemaValidationRequired, markTypedSchema } from './model';
 export { attachProjections, ownerDefinitions, schemaDocumentDefinitions, schemaDefinition } from './definitions';
 export { assertTypedSchema } from './typed-construction';
-export { fieldPolicyDeclarations } from './field-policies';
+export { fieldPolicyDeclarations, hasBoundPolicies } from './field-policies';

@@ -30,7 +30,10 @@ new schema graph, retaining the explicit declarations as private, non-enumerable
 facts on that map. Never add inherited coordinates to caller declarations or a
 published base schema. Extensions and profile imports that rebuild the graph
 recompute inheritance from the declarations. Feature variants that preserve the
-graph may share its readonly effective map.
+graph may share its readonly effective map. Check that the map and type
+index still belong together before sharing. Recompute from explicit declarations
+for structural replacements and reject policies for removed fields, including
+`__Type.isOneOf` in a OneOf-disabled profile.
 
 An explicit object declaration always overrides interface policies, even when
 it reuses an interface's policy object. Otherwise, multiple interfaces may supply

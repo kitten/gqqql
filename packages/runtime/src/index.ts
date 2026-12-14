@@ -10,7 +10,7 @@ import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
 } from '@gqqql/schema';
-import { bindSchemaProfile } from '@gqqql/schema/internal';
+import { bindSchemaProfile, hasBoundPolicies, withSchemaProfile } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
@@ -23,12 +23,16 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
 
   function bind(schema: Schema): Schema {
     const existing = schemaProfile(schema);
-    if (existing === features || (existing && existing.fragmentArguments === features.fragmentArguments &&
-      existing.oneOf === features.oneOf && existing.incrementalDelivery === features.incrementalDelivery)) return schema;
-    if (existing) throw new TypeError('The schema was built with a different feature profile.');
+    if (existing) {
+      if (existing !== features && (existing.fragmentArguments !== features.fragmentArguments ||
+        existing.oneOf !== features.oneOf || existing.incrementalDelivery !== features.incrementalDelivery)) {
+        throw new TypeError('The schema was built with a different feature profile.');
+      }
+      if (hasBoundPolicies(schema)) return schema;
+    }
     let bound = imports.get(schema);
     if (!bound) {
-      bound = bindSchemaProfile(schema, features);
+      bound = existing ? withSchemaProfile(schema, features) : bindSchemaProfile(schema, features);
       imports.set(schema, bound);
     }
     return bound;

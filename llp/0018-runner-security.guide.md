@@ -220,8 +220,10 @@ policy with request-local state. Declare pagination and bulk-ID policies
 against schema field coordinates at schema construction. Check declaration
 coordinates, argument types and bounds once. A page declaration names the
 integer size argument. Keep explicit declarations separate from inherited effective
-policies. Recompute inheritance on extension and profile binding without mutating
-the base schema or treating an inherited policy as an explicit override.
+policies. Recompute inheritance on extension and on profile import of a
+replacement map or type graph. Share a verified effective map when the same
+policies still apply (LLP 0007). Keep the base schema unchanged and never
+promote inherited policies to explicit overrides.
 Preserve GraphQL coercion and its declared defaults.
 Apply a service default of 20 to a page size absent or null after coercion.
 Clamp a nonnegative effective page size to 100 before invoking the

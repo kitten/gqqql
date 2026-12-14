@@ -1022,3 +1022,38 @@ test('enforces inherited costs on a new implementor without disturbing a warm pa
   }
   expect(Object.keys(base.fieldPolicies!)).toEqual(['A.x', 'Item.x']);
 });
+
+test('rebinds structural policy and type replacements before enforcing inherited costs', async () => {
+  const input = parseSchema('interface A { x: Int } type Query implements A { x: Int }');
+  const declarations = { 'A.x': { costWeight: 5 } };
+  for (const api of [createGraphQL(), createGraphQL({ features: { incrementalDelivery: true } })]) {
+    const other = schemaFromSDL(parseSchema('interface A { x: Int } type Query { x: Int }'), { fieldPolicies: declarations });
+    const base = schemaFromSDL(input);
+    for (const schema of [
+      { ...base, fieldPolicies: declarations },
+      { ...api.schemaFromSDL(input), fieldPolicies: declarations },
+      { ...other, types: base.types },
+      { ...base, fieldPolicies: other.fieldPolicies },
+    ]) {
+      const resolve = vi.fn(() => 42);
+      const runner = api.createRunner({ schema, plainResolvers: { 'Query.x': resolve }, security: { limits: { maxOperationCost: 2 } } });
+      expect(await runner.runOperation({ query: '{ x }' }, host)).toMatchObject({
+        phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+      });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(api.plan(schema, api.parse('{ x }')).schema.fieldPolicies?.['Query.x']).toBe(declarations['A.x']);
+    }
+    expect(other.fieldPolicies?.['Query.x']).toBeUndefined();
+  }
+});
+
+test('rejects policies for removed OneOf introspection fields on import as on construction', () => {
+  const off = createGraphQL({ features: { oneOf: false } });
+  const input = parseSchema('type Query { x: Int }');
+  const options = { fieldPolicies: { '__Type.isOneOf': { costWeight: 1 } } };
+  const schema = schemaFromSDL(input, options);
+  const error = 'Unknown field-policy coordinate: __Type.isOneOf.';
+  expect(() => off.schemaFromSDL(input, options)).toThrow(error);
+  expect(() => off.validateSchema(schema)).toThrow(error);
+  expect(createGraphQL().validateSchema(schema)).toEqual([]);
+});

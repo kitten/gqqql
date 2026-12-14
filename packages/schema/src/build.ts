@@ -18,7 +18,7 @@ import {
   introspectionTypes,
   string,
 } from './builtins';
-import { buildFieldPolicies, fieldPolicyDeclarations } from './field-policies';
+import { fieldPolicyDeclarations, setFieldPolicies } from './field-policies';
 import {
   attachDefinitions, attachProjections, declarationSites, definitionFacts, groupExtension, isImplicit, markImplicit, schemaDefinition,
   type DefinitionFacts,
@@ -69,6 +69,7 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
 
 function schemaVariant(schema: Schema, changes: Partial<ProfiledSchema>): Schema {
   const variant = { ...schema, ...changes };
+  if (schema.fieldPolicies) setFieldPolicies(variant, fieldPolicyDeclarations(schema)!, schema);
   if (definitionFacts(schema)?.project) attachProjections(variant);
   if (!schemaValidationRequired(schema)) markTypedSchema(variant);
   return variant;
@@ -456,8 +457,8 @@ function finishSchema(
     possibleTypes: possible,
     interfaceImplementations: implementations,
     buildErrors,
-    ...(fieldPolicies && { fieldPolicies: buildFieldPolicies(types, fieldPolicies) }),
   };
+  if (fieldPolicies) setFieldPolicies(schema, fieldPolicies);
   attachDefinitions(schema, facts);
   return schema;
 }

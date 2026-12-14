@@ -11,6 +11,22 @@ export function fieldPolicyDeclarations(schema: Schema): Schema['fieldPolicies']
   return policies && Object.hasOwn(policies, declarationsKey) ? policies[declarationsKey] : policies;
 }
 
+const policyOwner = Symbol.for('@gqqql/schema/v1/field-policy-owner');
+
+export function hasBoundPolicies(schema: Schema): boolean {
+  if (!schema.fieldPolicies) return true;
+  const owner = (schema as Schema & { readonly [policyOwner]?: Schema })[policyOwner];
+  return owner?.types === schema.types && owner.fieldPolicies === schema.fieldPolicies;
+}
+
+export function setFieldPolicies(schema: Schema, input: Policies, previous?: Schema): void {
+  const reuse = previous && hasBoundPolicies(previous) &&
+    (previous.types === schema.types || !input['__Type.isOneOf']);
+  const value = reuse ? previous.fieldPolicies : buildFieldPolicies(schema.types, input);
+  Object.defineProperty(schema, 'fieldPolicies', { value, enumerable: true });
+  Object.defineProperty(schema, policyOwner, { value: schema });
+}
+
 function checkLimit(value: number | undefined, name: string): void {
   if (value === undefined) return;
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
@@ -18,7 +34,7 @@ function checkLimit(value: number | undefined, name: string): void {
   }
 }
 
-export function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Policies): Policies {
+function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Policies): Policies {
   const policies: Record<string, FieldPolicy> = Object.create(null);
   for (const [coordinate, value] of Object.entries(input)) {
     const [parent, name, extra] = coordinate.split('.');
