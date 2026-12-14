@@ -1917,3 +1917,24 @@ it.each(['plain', 'rich', 'method'])('skips result coercion after a %s callback 
     expect(coerceResult).not.toHaveBeenCalled();
   }
 });
+
+it('resumes a scalar column at the same resolver position without replay', async () => {
+  const views: ResolverField[] = [];
+  const signals: AbortSignal[] = [];
+  const controller = new AbortController();
+  const result = execute({
+    schema, document: parse('{ items { caption: label } }'), signal: controller.signal,
+    root: { items: [{}, {}, {}] },
+    resolvers: { 'Item.label': (_parent, _args, _context, field) => {
+      views.push(field);
+      if (views.length === 1) return 'first';
+      signals.push(field.signal);
+      if (views.length === 2) return new Promise<never>(() => {});
+      return 'last';
+    } },
+  });
+  expect(views.map(view => view.path())).toEqual([0, 1, 2].map(i => ['items', i, 'caption']));
+  controller.abort();
+  expect(await result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
+});

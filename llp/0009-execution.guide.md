@@ -340,7 +340,9 @@ Preserve callback signatures. Use the lazy field-view contract wherever
 native execution supplies resolver metadata.
 Native rich resolvers receive a field-plan view with arguments, variables,
 path and signal access. The view retains its own position when kept by the
-resolver. Paths and per-position signals are built on demand. Plain
+resolver. Materialise scalar positions on demand. Use the same position
+for metadata, failure and suspension without replaying a callback.
+Build paths and per-position signals only when read. Plain
 resolvers take parent, arguments and context without a field view. Batch
 views expose indexed paths and signals. The shim adapts rich views to its
 compatibility surface (LLP 0011).

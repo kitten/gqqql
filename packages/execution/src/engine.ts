@@ -45,6 +45,8 @@ interface Position {
   loadedObject?: string;
 }
 
+type ScalarResume = readonly [number, unknown, Position?];
+
 interface Target {
   readonly position: Position;
   readonly source: unknown;
@@ -292,20 +294,35 @@ interface ResolverState {
   signals?: SignalScopes;
 }
 
+let viewPosition: (view: ResolverPosition, materialize: boolean) => Position | undefined;
+
 class ResolverPosition {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
   readonly #state: ResolverState;
-  readonly #position: Position;
+  #position: Position;
+  #data?: Data;
   #signal: AbortSignal | undefined;
   #batchSignal: AbortSignal | undefined;
   #otherSignals: Map<number, AbortSignal> | undefined;
 
-  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position) {
+  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position, data?: Data) {
     this.#plan = plan;
     this.#args = args;
     this.#state = state;
     this.#position = position;
+    this.#data = data;
+  }
+
+  static {
+    viewPosition = (view, materialize) => {
+      if (view.#data) {
+        if (!materialize) return;
+        view.#position = createPosition(view.#position, view.#plan.responseKey, !view.#plan.nullable, view.#data);
+        view.#data = undefined;
+      }
+      return view.#position;
+    };
   }
 
   get name() { return this.#plan.name; }
@@ -323,15 +340,17 @@ class ResolverPosition {
   get variables() { return this.#state.variables; }
 
   protected readPath(index = 0): ResponsePath {
-    const position = index === 0 ? this.#position : [this.#position][index];
+    const current = viewPosition(this, true)!;
+    const position = index === 0 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     return fullPath(position, this.#state.basePath);
   }
 
   protected readSignal(index: number): AbortSignal {
-    if (index === 0) return this.#signal ??= this.#createSignal(this.#position);
-    if (index === -1) return this.#batchSignal ??= this.#createSignal(this.#position);
-    const position = [this.#position][index];
+    const current = viewPosition(this, true)!;
+    if (index === 0) return this.#signal ??= this.#createSignal(current);
+    if (index === -1) return this.#batchSignal ??= this.#createSignal(current);
+    const position = [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     const otherSignals = this.#otherSignals ??= new Map();
     let signal = otherSignals.get(index);
@@ -344,7 +363,7 @@ class ResolverPosition {
   }
 }
 
-class PositionResolverView extends ResolverPosition implements ResolverField {
+class LazyPositionResolverView extends ResolverPosition implements ResolverField {
   get signal() { return this.signalAt(0); }
   path(index = 0) { return this.readPath(index); }
   signalAt(index: number) { return this.readSignal(index); }
@@ -484,7 +503,7 @@ export class Engine<Context> {
     if (root) {
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
       if (field) {
-        this.resolveField(field, [root]);
+        this.resolveField(field, [root], true);
       } else {
         const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : this.coercion.rootFields;
         const records = [root];
@@ -1046,32 +1065,45 @@ export class Engine<Context> {
   }
 
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
-    return new PositionResolverView(plan, args, this.resolverState(), position);
+    return new LazyPositionResolverView(plan, args, this.resolverState(), position);
   }
 
   private completeScalarPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Leaf,
-    resolve: PlainFieldResolver<Context> | undefined, args: Arguments,
-  ): readonly [number, unknown] | undefined {
+    resolve: PlainFieldResolver<Context> | undefined, args: Arguments, rich?: FieldResolver<Context>,
+  ): ScalarResume | undefined {
     const builtin = primitive(leaf);
     let plan: LeafResultCoercionPlan | undefined;
     const key = field.responseKey;
     const required = !field.nullable;
     const deadline = this.deadline;
+    const state = rich && this.resolverState();
     for (let i = 0; i < records.length; i++) {
       const { position, source, data } = records[i];
       if (this.errors !== undefined && !isAlive(position)) continue;
+      let view: LazyPositionResolverView | undefined;
       try {
-        const value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
+        let value: unknown;
+        if (rich) {
+          view = new LazyPositionResolverView(field, args, state!, position, data);
+          value = rich(source, args, this.context, view);
+        } else value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
         if (this.rootPosition.dead) { quiet(value); return; }
-        if (value == null ? required : typeof value === 'object' || typeof value === 'function') return [i, value];
+        if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
+            rich && deadline !== undefined && deadlinePassed(deadline)) {
+          return [i, value, view && viewPosition(view, true)];
+        }
+        const owned = view && viewPosition(view, false)?.ownedSignals;
+        if (owned) this.releaseSignals(owned);
         const output = value == null ? null : builtin ? builtin(value)
           : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value];
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, value, view && viewPosition(view, true)];
         data[key] = output;
       } catch (cause) {
-        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause)];
-        this.fail(createPosition(position, key, required, data), field, cause);
+        const failed = view ? viewPosition(view, true)! : createPosition(position, key, required, data);
+        if (deadline !== undefined && deadlinePassed(deadline)) return [i, fieldFailure(cause), failed];
+        if (failed.ownedSignals) this.releaseSignals(failed.ownedSignals);
+        this.fail(failed, field, cause);
       }
     }
   }
@@ -1087,9 +1119,9 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
-    let prefetched: readonly [number, unknown] | undefined;
-    if (leaf && (plain || useProperty && !resolve)) {
-      prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs);
+    let prefetched: ScalarResume | undefined;
+    if (leaf && (plain || useProperty && (!resolve || records.length > 1))) {
+      prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs, resolve);
       if (!prefetched) return;
     }
     this.resolveRows(field, records, valueArgs, plain, resolve, useProperty, leaf, prefetched);
@@ -1097,7 +1129,7 @@ export class Engine<Context> {
 
   private resolveRows(
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<Context> | undefined,
-    resolve: FieldResolver<Context> | undefined, useProperty: boolean, leaf?: Leaf, prefetched?: readonly [number, unknown],
+    resolve: FieldResolver<Context> | undefined, useProperty: boolean, leaf?: Leaf, prefetched?: ScalarResume,
   ): void {
     const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
@@ -1110,17 +1142,20 @@ export class Engine<Context> {
         if (prefetched?.[0] === index) quiet(prefetched[1]);
         continue;
       }
-      const position = createPosition(record.position, responseKey, required, record.data);
-      if (timed && this.fieldExpired(position, prefetched?.[0] === index ? prefetched[1] : undefined)) continue;
+      const first = prefetched?.[0] === index;
+      const position = first && prefetched[2] || createPosition(record.position, responseKey, required, record.data);
+      if (timed && this.fieldExpired(position, first ? prefetched[1] : undefined)) continue;
       const parent = record.source;
       try {
         let value: unknown;
-        if (plain) {
-          value = prefetched?.[0] === index ? prefetched[1] : plain(parent, valueArgs, this.context);
+        if (first && (plain || resolve)) {
+          value = prefetched[1];
+        } else if (plain) {
+          value = plain(parent, valueArgs, this.context);
         } else if (resolve) {
           value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
         } else if (useProperty) {
-          const property = prefetched?.[0] === index ? prefetched[1] : readFieldProperty(parent, field.name);
+          const property = first ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
             const view = this.resolverFieldAt(field, valueArgs, position);
             const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
