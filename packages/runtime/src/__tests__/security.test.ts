@@ -1129,6 +1129,7 @@ test('keeps completed deferred fields when argument coercion expires', async () 
   });
   const query = 'query($key: Int! = 7) { one ... @defer { two late: lookup(id: { key: $key }) } }';
   const response = await run(post(query, 'text/event-stream'));
+  expect(response.status).toBe(200);
   const events = (await response.text()).trim().split('\n\n').map(event => JSON.parse(event.slice('data: '.length)));
   expect(events).toEqual([
     { data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true },
@@ -1606,3 +1607,40 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
     expect(await response.json()).toEqual({ data, errors: [{ ...argumentTimeout, path }] });
   }
 });
+
+test.each(['{ one }', 'mutation { one }', '{ one ... @defer { two } }'])(
+  'keeps the WebSocket operation deadline through %s', async query => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const deferred = query.includes('@defer');
+    let signal: AbortSignal | undefined;
+    const stall: FieldResolver = (_, __, ___, field) => {
+      signal = field.signal;
+      return new Promise(() => {});
+    };
+    const attach = createWebSocketRunner({
+      schema: deferred ? withIncrementalDirectives(schema) : schema,
+      security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+      resolvers: { 'Query.one': deferred ? () => 1 : stall, 'Query.two': stall, 'Mutation.one': stall },
+    });
+    const frames: unknown[] = [];
+    const connection = attach({
+      protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(signal?.aborted).toBe(true);
+    const key = deferred ? 'two' : 'one';
+    const partial = { data: { [key]: null }, errors: [{ ...argumentTimeout, path: [key] }] };
+    const next = (payload: unknown) => ({ type: 'next', id: '1', payload });
+    expect(frames).toEqual([
+      { type: 'connection_ack' },
+      ...(deferred ? [
+        next({ data: { one: 1 }, pending: [{ id: '0', path: [] }], hasNext: true }),
+        next({ incremental: [{ id: '0', ...partial }], completed: [{ id: '0' }], hasNext: false }),
+      ] : [next(partial)]),
+      { type: 'complete', id: '1' },
+    ]);
+    connection.closed();
+  },
+);

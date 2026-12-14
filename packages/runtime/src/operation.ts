@@ -1,7 +1,7 @@
 // @ref LLP 0016#decoded-operations
 import type { Document, Operation } from '@gqqql/ast';
 import { executeIncrementally, type ExecutionRequest } from '@gqqql/execution';
-import { executeValidated } from '@gqqql/execution/internal';
+import { executeValidated, operationCost, operationDeadline, subscriptionEventDeadline, type ExecutionDeadline, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
 import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
@@ -62,6 +62,33 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     if (milliseconds !== Infinity) return performance.now() + milliseconds;
   }
 
+  const enforceInputPolicies = active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
+
+  function executionRequest(
+    schema: Schema, document: Document, parameters: OperationParameters, context: Context | undefined, signal?: AbortSignal,
+    deadline?: number | ExecutionDeadline,
+  ): ExecutionIntegrationOptions<Context> {
+    return {
+      schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
+      root: options.root,
+      resolvers: options.resolvers,
+      plainResolvers: options.plainResolvers,
+      batchResolvers: options.batchResolvers,
+      abstractResolvers: options.abstractResolvers,
+      objectLoaders: options.objectLoaders,
+      subscribeResolvers: options.subscribeResolvers,
+      fallbackResolver: options.fallbackResolver,
+      fallbackSubscribeResolver: options.fallbackSubscribeResolver,
+      scalars: options.scalars,
+      [inputPlan]: parameters[inputPlan],
+      signal,
+      [operationDeadline]: deadline,
+      [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
+      [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
+      validate: false,
+    };
+  }
+
   function measured<T>(phase: RunnerPhase, call: () => T): T {
     if (!onPhase) return call();
     const start = performance.now();
@@ -111,6 +138,6 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const ordinary = executeValidated<Context>;
   const inline = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request, { inline: true }) : ordinary;
   const streaming = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request) : ordinary;
-  return { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument,
+  return { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument,
     readDocument: trusted ? registeredDocument : readDocument, canReuse, inline, streaming };
 }

@@ -2,12 +2,10 @@
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
-import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, operationCost, operationDeadline, subscriptionEventDeadline, subscribeWithEventSchema, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
+import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, subscribeWithEventSchema } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
-import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
-import { inputPlan } from '@gqqql/values/internal';
 import { jsonOffers, legacy, modern, parseAccept, selectMediaType, type MediaOffer } from './accept';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
@@ -120,11 +118,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
 } {
   const { context, onPhase, formatResult, validationRules } = options;
-  const { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument, readDocument, canReuse, inline, streaming } =
+  const { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument, readDocument, canReuse, inline, streaming } =
     prepareRunner(options, { onPhase, validationRules });
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
-  const deadlines = security.deadlines;
-  const enforceInputPolicies = active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;
 
   async function formatHTTP<Output>(
     request: RunnerRequest | Request, fetchRequest: (() => Promise<Request>) | undefined, reply: Reply<Output>,
@@ -148,30 +144,6 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   function executionFormatter(operation: Operation, value: Context | undefined, signal: AbortSignal): ResultFormatter {
     const host = { context: value as Context, signal };
     return result => formatOutcome({ phase: 'execution', operation, result }, host);
-  }
-
-  function executionRequest(
-    schema: Schema, document: Document, parameters: OperationParameters, context: Context | undefined, signal?: AbortSignal,
-    deadline?: number | ExecutionDeadline,
-  ): ExecutionIntegrationOptions<Context> {
-    return {
-      schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
-      root: options.root,
-      resolvers: options.resolvers,
-      plainResolvers: options.plainResolvers,
-      batchResolvers: options.batchResolvers,
-      abstractResolvers: options.abstractResolvers,
-      objectLoaders: options.objectLoaders,
-      subscribeResolvers: options.subscribeResolvers,
-      fallbackResolver: options.fallbackResolver,
-      fallbackSubscribeResolver: options.fallbackSubscribeResolver,
-      scalars: options.scalars,
-      [inputPlan]: parameters[inputPlan],
-      signal,
-      [operationDeadline]: deadline,
-      [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
-      validate: false,
-    };
   }
 
   async function runOperation(parsedBody: unknown, host: OperationContext<Context>): Promise<OperationResult> {
@@ -328,7 +300,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {
-        const result = await subscribeWithEventSchema({ ...execution, [subscriptionEventDeadline]: deadlines.subscriptionEventMs } as ExecutionRequest<Context>, active);
+        const result = await subscribeWithEventSchema(execution, active);
         onPhase?.('execute', performance.now() - executeStart);
         if (!formatResult) return events(reply, signal, 'next' in result ? result : prepend(result));
         if ('next' in result) return events(reply, signal, result, executionFormatter(operation, value, signal));

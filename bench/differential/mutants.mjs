@@ -237,7 +237,7 @@ export const deliveryProtocolMutants = [
   {
     id: 'http-execute-without-variables',
     suite: 'http.test.ts',
-    file: 'packages/runtime/src/runner.ts',
+    file: 'packages/runtime/src/operation.ts',
     find: 'variables: parameters.variables, context,',
     replace: 'variables: undefined, context,',
   },

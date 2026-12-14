@@ -1,11 +1,10 @@
 // @ref LLP 0016#websocket-adapter
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
-import { deadlineError, ExecutionDeadline, inputDeadlineExceeded, operationDeadline, operationCost, subscriptionEventDeadline, subscribeWithEventSchema } from '@gqqql/execution/internal';
+import { deadlineError, inputDeadlineExceeded, subscribeWithEventSchema } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { ValidationRule } from '@gqqql/validation';
-import { inputPlan } from '@gqqql/values/internal';
 import { prepareRunner, type OperationParameters } from './operation';
 import { maskDelivery, maskResult } from './masking';
 import { assertParameters, HTTPRequestError } from './request';
@@ -47,7 +46,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
-  const { active: schema, schema: standardSchema, trusted, security, readDocument, checkDocument, deadlineAt, streaming } =
+  const { active: schema, schema: standardSchema, trusted, security, readDocument, checkDocument, deadlineAt, executionRequest, streaming } =
     prepareRunner(options);
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
@@ -111,7 +110,6 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         await send(type === 'error' ? JSON.stringify({ type, id, payload: errors }) : complete);
       }
 
-      let deadline: ExecutionDeadline | undefined;
       let admitting = true;
       try {
         if (!acknowledged) {
@@ -129,19 +127,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           await terminal('error', (security.maskErrors ? maskResult(result, 'validation') : result).errors);
           return;
         }
-        const expires = deadlineAt(selected);
-        if (expires !== undefined) deadline = new ExecutionDeadline(operation.controller.signal, expires);
-        const request = {
-          ...options, schema: activeSchema, document, context, operationName: payload.operationName,
-          [inputPlan]: payload[inputPlan],
-          variables: payload.variables ?? undefined,
-          signal: operation.controller.signal,
-          validate: false,
-          [operationDeadline]: deadline,
-          [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
-          ...((schema.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity) &&
-            { [operationCost]: security.limits.maxOperationCost }),
-        };
+        const request = executionRequest(activeSchema, document, payload, context, operation.controller.signal, deadlineAt(selected));
         const work = selected.operation === 'subscription'
           ? subscribeWithEventSchema(request, schema)
           : streaming(request, false, selected);
@@ -184,8 +170,6 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           const result = { errors: [formatError({ message: 'Unable to execute the GraphQL operation.', cause })] };
           await terminal('error', (security.maskErrors ? maskResult(result) : result).errors);
         }
-      } finally {
-        deadline?.stop();
       }
     }
 
