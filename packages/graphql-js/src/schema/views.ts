@@ -15,8 +15,8 @@ import {
 import { readLiteral } from './values';
 
 type WithDirectives = { readonly directives: readonly AppliedDirective[] };
-function stringArgument(node: WithDirectives, name: string, argument: string) {
-  const value = node.directives.find(item => item.name === name)?.arguments.find(item => item.name === argument)?.value;
+function stringArgument(directive: AppliedDirective | undefined, argument: string) {
+  const value = directive?.arguments.find(item => item.name === argument)?.value;
   return value?.kind === Kind.String ? value.value : undefined;
 }
 
@@ -142,9 +142,10 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
   }
 
   function deprecation(node: WithDirectives): string | undefined {
-    if (!node.directives.some(item => item.name === 'deprecated')) return undefined;
+    const directive = node.directives.find(item => item.name === 'deprecated');
+    if (!directive) return undefined;
     const fallback = schema.directives.get('deprecated')?.argumentMap.get('reason')?.defaultValue;
-    return stringArgument(node, 'deprecated', 'reason') ??
+    return stringArgument(directive, 'reason') ??
       (fallback?.kind === Kind.String ? fallback.value : DEFAULT_DEPRECATION_REASON);
   }
 
@@ -212,7 +213,7 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
         if (standard && !node.directives.length && isImplicit(schema, node)) return standard;
         const scalar = old ?? standard;
         view = new GraphQLScalarType(config({
-          ...common, specifiedByURL: stringArgument(node, 'specifiedBy', 'url'),
+          ...common, specifiedByURL: stringArgument(node.directives.find(item => item.name === 'specifiedBy'), 'url'),
           coerceOutputValue: scalar?.coerceOutputValue, coerceInputValue: scalar?.coerceInputValue,
           coerceInputLiteral: scalar?.coerceInputLiteral, parseLiteral: scalar?.parseLiteral,
           valueToLiteral: scalar?.valueToLiteral,

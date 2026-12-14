@@ -220,6 +220,7 @@ interface PathRecipe {
 }
 
 interface OperationRouting {
+  readonly operation?: NativeOperation;
   readonly paths?: PathRecipe;
   readonly abstract?: ReadonlySet<GraphQLAbstractType>;
   readonly fields: readonly FieldRouting[];
@@ -361,7 +362,7 @@ function operationRouting(
       }
     }
   }
-  const plan = { paths, fields: [...fields], abstract, scalarRoot };
+  const plan = { operation, paths, fields: [...fields], abstract, scalarRoot };
   owner.operations.set(name, plan);
   return plan;
 }
@@ -500,7 +501,7 @@ class ExecutionAdapter {
   constructor(
     private readonly args: ExecutionArgs,
     private readonly routes: SchemaRouting,
-    private readonly concrete: OperationRouting['paths'],
+    private readonly plan: OperationRouting,
     private readonly compactPaths: boolean,
     private subscriptionPaths: PathScope | undefined,
     readonly schema: GraphQLSchema,
@@ -534,11 +535,11 @@ class ExecutionAdapter {
   recordPath(field: ResolverField, parent: GraphQLObjectType, scope = this.readPathScope()): ResponsePath {
     const keys = field.path();
     const last = keys.length - 1;
-    const terminal = this.compactPaths && this.concrete && field.children === undefined ? keys[last] : undefined;
+    const terminal = this.compactPaths && this.plan.paths && field.children === undefined ? keys[last] : undefined;
     const end = terminal === undefined ? last : last - 1;
     let prev: ResponsePath | undefined;
     let entries = scope.index ??= new Map();
-    let recipe = this.concrete;
+    let recipe = this.plan.paths;
     for (let index = 0; index <= end; index++) {
       const key = keys[index];
       const isField = typeof key === 'string';
@@ -567,7 +568,9 @@ class ExecutionAdapter {
   }
 
   readOperation(): OperationDefinitionNode {
-    return (this.operation ??= getOperationAST(this.document, this.args.operationName))!;
+    return (this.operation ??= this.plan.operation
+      ? viewNativeNode(this.plan.operation) as OperationDefinitionNode
+      : getOperationAST(this.document, this.args.operationName))!;
   }
 
   variableInfo(operation: OperationDefinitionNode, coerced: Readonly<Record<string, unknown>>): VariableValues {
@@ -608,7 +611,7 @@ class ExecutionAdapter {
     const { parent, name, composite, enumOutput } = route;
     const adaptOutput = !subscription && (enumOutput || !!check);
     const type = definition.type;
-    const path = composite && !this.concrete ? this.recordPath(field, parent) : undefined;
+    const path = composite && !this.plan.paths ? this.recordPath(field, parent) : undefined;
     let callback = resolver || method;
     let property: unknown;
     if (!callback && source !== null && (typeof source === 'object' || typeof source === 'function')) {
@@ -712,7 +715,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const planned = owner.operations.get(name) ?? operationRouting(schema, native, nativeDocument, routes, owner, name);
   const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
-    args, routes, concrete, mode === 'execute', mode === 'subscribe' ? new PathScope() : undefined,
+    args, routes, planned, mode === 'execute', mode === 'subscribe' ? new PathScope() : undefined,
     schema, document, contextValue, rootValue, variableValues,
   );
   const onPrepared = args.hooks?.asyncWorkFinished
@@ -731,8 +734,8 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         scalars: scalars.size ? scalars : undefined,
         [inputPlan]: plan,
         signal: abortSignal,
-        plainResolvers: abortSignal ? undefined : binding?.plainResolvers,
-        resolvers: abortSignal ? binding?.resolvers : undefined,
+        plainResolvers: binding?.plainResolvers,
+        resolvers: binding?.resolvers,
         [defaultMethod]: adaptMethod,
         [preparedVariables]: onPrepared,
       } as ExecutionRequest<ExecutionAdapter>,
