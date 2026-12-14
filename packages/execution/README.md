@@ -35,13 +35,14 @@ Treat parsed and caller-supplied documents as readonly. Supply a new document
 when definitions change. Eligible parser-owned documents share structural plans by identity.
 Keep structural copies request-local.
 Request values, dynamic plans and completion state remain request-local.
-Ordinary execution supports synchronous iterable lists. Opt-in incremental
-execution also accepts asynchronous iterables.
+The default profile accepts synchronous list iterables. An incremental
+profile also accepts async lists, including in subscription events.
+`execute` completes these inline even when the operation has no delivery directives.
 
-`execute` reports validation errors when `request.validate` is enabled. It also
-checks standard validation before sharing a structural plan. Incremental
-execution validates by default and requires a schema with incremental delivery enabled.
-`subscribe` returns a stream of ordinary execution results. Native runner security
+Set `request.validate` to validate before `execute`. The executor also checks
+standard validation before sharing a structural plan. `executeIncrementally`
+requires the incremental profile and validates by default.
+`subscribe` streams ordinary results. Native runner security
 limits and error masking belong to `@gqqql/runtime/runner`.
 
 The contracts are recorded in [LLP 0009](../../llp/0009-execution.guide.md),
@@ -185,7 +186,7 @@ export declare class ExecutionDeadline {
     watch(): AbortSignal;
     private arm;
     stop(): void;
-    wait<T>(work: PromiseOrValue<T>): PromiseOrValue<T>;
+    wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T>;
 }
 ```
 
@@ -197,7 +198,7 @@ export declare class ExecutionDeadline {
 - `expire`: Aborts the active deadline signal with the timeout marker.
 - `watch`: Arms deadline monitoring and returns the composed abort signal.
 - `stop`: Clears the armed deadline timer.
-- `wait`: Returns immediate work or observes pending work with deadline/cancellation checks.
+- `wait`: Returns immediate work or observes pending work with deadline/cancellation checks. Supply `discard` to release a value that arrives too late.
 
 ### `deadlineError`
 
@@ -255,7 +256,9 @@ per parent. An `AbstractResolver` selects the concrete object type name.
 
 A `Loader` receives ordered keys, context and an abort signal. Return one value
 or `FieldFailure` per key. Use `orderResults` to align unordered results.
-Create `LazyValue` records through `lazy` or a loader handle.
+Pass `LoaderOptions` to `createLoader` to obtain a `LoaderHandle`. A
+`LoaderSource` accepts either a batch function or a handle. Create `LazyValue`
+records through `lazy` or the handle's `load` method.
 See the [loader declarations](src/resolver-values.ts) for signatures.
 
 ### `type PromiseOrValue`

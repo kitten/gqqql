@@ -4,6 +4,10 @@ Typed code-first GraphQL schema and resolver bundles for native gqqql execution.
 Refs keep recursive models independent of field inference. Fields are nullable by
 default; singleton tuples describe lists and `t.nonNull(type)` adds a wrapper.
 
+```sh
+pnpm add @gqqql/builder @gqqql/runtime
+```
+
 ```ts
 import { createBuilder } from '@gqqql/builder';
 import { createRunner } from '@gqqql/runtime/runner';
@@ -66,6 +70,19 @@ freezing, and callers must not mutate them. Authentication rejects copied opaque
 products. Printing reads native declarations; native schemas expose no source/document
 references. Extensions recheck affected facts or fall back to full validation.
 Shim directive metadata views are lazy; structural AST rewriting is unsupported.
+
+## Public types
+
+- `Builder` is the API returned by `createBuilder`. Assemble `Definition` values
+  into a `BuilderBundle` to pass to a runner.
+- `NamedRef` describes a named type. Use `ObjectRef`, `LoadableObjectRef`,
+  `InterfaceRef`, `UnionRef`, `EnumRef`, `InputRef` and `ScalarRef` for specific
+  kinds. `TypeUse` includes list tuples and `NonNullRef` wrappers.
+- `Input`, `Output` and `ResolveOutput` derive TypeScript value types for
+  inputs, outputs and resolver returns.
+- `FieldBuilder`, `InterfaceFieldBuilder`, `InputBuilder` and
+  `SubscriptionFieldBuilder` describe field callbacks. `FieldPolicy` types
+  field limits against the field's arguments.
 
 The governing API and guarantees are in [LLP 0019](../../llp/0019-code-first-builder.guide.md);
 package boundaries follow [LLP 0003](../../llp/0003-package-architecture.explainer.md).

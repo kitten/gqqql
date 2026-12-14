@@ -1,6 +1,6 @@
 # gqqql
 
-gqqql is a fast TypeScript GraphQL engine with no runtime code generation.
+gqqql is a TypeScript GraphQL engine with no runtime code generation.
 Use its native packages to parse, validate and execute GraphQL, serve requests
 with Fetch or Node HTTP, or adapt an existing GraphQL.js integration through
 `@gqqql/graphql-js`.
@@ -72,10 +72,11 @@ export or internal module.
 
 ## Packages
 
-Each package README contains usage examples and its complete exported API.
+See each package README for usage examples and its public API.
 
 | Package | Role |
 |---|---|
+| [@gqqql/builder](packages/builder/README.md) | Typed code-first schemas, loaders and resolver bundles |
 | [@gqqql/runtime](packages/runtime/README.md) | Feature-bound GraphQL runtime with Fetch, Node HTTP, WebSocket, security policy and response subpaths |
 | [@gqqql/graphql-js](packages/graphql-js/README.md) | GraphQL.js-compatible AST, schema, error and execution adapters |
 | [@gqqql/ast](packages/ast/README.md) | Native AST types and numeric kind tags |

@@ -19,9 +19,9 @@ console.log(printSchema(schema));
 
 ## Implementation
 
-Schemas are plain immutable records with name-keyed indexes and ordered
-metadata arrays. Builders collect schema errors; `validateSchema` reports them
-alongside semantic checks. Reuse default validation on owned schemas only.
+Treat schemas and their borrowed inputs as readonly. Schemas use name-keyed
+indexes and ordered metadata arrays. SDL and config construction collect errors.
+`validateSchema` reports them alongside semantic checks. Reuse default validation on owned schemas only.
 Run filtered checks independently. Extension returns a new schema. The
 stateful schema pointer belongs to one traversal. Keep the original schema
 when extending its authored declarations. A structural copy supplies only
@@ -297,7 +297,11 @@ Parses a GraphQL type-reference string such as `[Int!]!`; malformed input throws
 
 ### `extendSchema(schema: Schema, extension: SchemaDocument): Schema`
 
-Applies a parsed schema extension, preserving the original schema and its feature profile/policies. Proven native schemas check affected invariants or full-validate the borrowed extension as fallback; invalid results lose proof. A later extension can supply a missing definition. Its earlier additions apply in order, and a successful full check restores native proof. Inspect build and validation errors with `validateSchema`.
+The overload for a `SourceSchema` returns a `SourceSchema`. Apply a parsed extension to
+the original schema to preserve its feature profile and explicit policies. For a proven schema,
+extension checks the affected invariants or falls back to full validation.
+An invalid result loses its proof. A later extension can supply a missing
+definition and restore proof after a full check. Inspect errors with `validateSchema`.
 
 - `extension`: parsed schema-extension document.
 
@@ -311,13 +315,13 @@ Builds immutable schema metadata from a parsed SDL document. It accepts an AST, 
 
 - `options.fieldPolicies`: optional coordinate-keyed pagination, bulk-ID and cost declarations.
 
-### `profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile, fieldPolicies?: Schema["fieldPolicies"]): Schema`
+### `profileSchemaFromSDL(input: SchemaDocument, profile?: FeatureProfile, fieldPolicies?: Schema["fieldPolicies"]): SourceSchema`
 
 Currently annotated `@internal`. Builds SDL metadata with an optional bound feature profile and field policies. Disabled profile directives cause a `TypeError`.
 
 - `fieldPolicies`: coordinate-keyed pagination, bulk-ID and cost declarations.
 
-### `profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): Schema`
+### `profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): SourceSchema`
 
 Currently annotated `@internal`. Builds programmatic metadata with an optional bound feature profile.
 
@@ -333,7 +337,7 @@ Currently exported through an `@internal` re-export. Returns a variant with incr
 
 Currently annotated `@internal`. Returns the subscription view without incremental directives. Reuse an owned graph if its profile already disables them. Rebuild structural inputs at entry.
 
-### `profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): Schema`
+### `profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): SourceSchema`
 
 Currently annotated `@internal`. Reconstructs metadata from introspection under an optional feature profile.
 

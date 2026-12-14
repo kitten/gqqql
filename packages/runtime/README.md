@@ -32,9 +32,9 @@ each import. An already-bound schema with different feature values causes
 a `TypeError`. Equivalent profiles are accepted across module formats.
 
 Fragment arguments and incremental delivery are disabled by default; OneOf
-is enabled. The facade's ordinary `execute` inlines incremental directives
-when that feature is enabled, while `executeIncrementally` exposes staged
-results. Subscription execution uses a schema without incremental directives.
+is enabled. With incremental delivery enabled, `execute` completes results inline
+and `executeIncrementally` exposes staged results. Subscription admission
+excludes incremental directives. Events still use the active delivery profile.
 Native runners add the security defaults described in
 [LLP 0018](../../llp/0018-runner-security.guide.md); standalone phases do not
 inherit runner admission limits or masking.
@@ -52,7 +52,7 @@ AST types from [`@gqqql/ast`](../ast/README.md), schema types from
 [`@gqqql/schema`](../schema/README.md), validation types from
 [`@gqqql/validation`](../validation/README.md), execution types from
 [`@gqqql/execution`](../execution/README.md), and runner options from
-[`@gqqql/runtime/runner`](README.md). `parseWithFragmentArguments`,
+[`@gqqql/runtime/runner`](#runner-and-transport-apis). `parseWithFragmentArguments`,
 `parseSchema`, `createRunner` and `createWebSocketRunner` in the declaration
 refer to the corresponding lower-level functions, not additional runtime
 exports.
@@ -72,9 +72,9 @@ export declare function createGraphQL(options?: {
     parseSchema: typeof parseSchema;
     schemaFromSDL(input: string | SchemaDocument, options?: {
         readonly fieldPolicies?: Schema["fieldPolicies"];
-    }): Schema;
-    schemaFromConfig(config: SchemaConfig): Schema;
-    schemaFromIntrospection(input: IntrospectionResult): Schema;
+    }): SourceSchema;
+    schemaFromConfig(config: SchemaConfig): SourceSchema;
+    schemaFromIntrospection(input: IntrospectionResult): SourceSchema;
     extendSchema(schema: Schema, input: string | SchemaDocument): Schema;
     validateSchema(schema: Schema): readonly import("@gqqql/schema").SchemaError[];
     validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly import("@gqqql/errors").ErrorRecord[];
@@ -156,10 +156,9 @@ See [execution planning](../execution/README.md).
 #### `execute(request)`
 
 Accepts an `ExecutionRequest<Context>` and returns a `GraphQLResult`
-synchronously or by promise. With incremental delivery enabled, documents
-using `@defer`/`@stream` are completed inline; documents without incremental
-directives use ordinary execution. The request schema is bound or checked
-before execution.
+synchronously or by promise. The facade checks or binds the schema before
+execution. With incremental delivery enabled, every request uses inline
+completion and accepts async lists, even without `@defer` or `@stream`.
 
 #### `executeIncrementally(request)`
 
@@ -172,8 +171,8 @@ be used to enable disabled delivery features.
 #### `subscribe(request)`
 
 Accepts an `ExecutionRequest<Context>` and returns a `SubscriptionResult`
-synchronously or by promise. The bound schema's incremental directives are
-removed for subscription execution. Source and event errors retain the native
+synchronously or by promise. Subscription documents cannot use
+incremental directives. The enabled profile accepts async lists in events. Source and event errors retain the native
 execution result shapes.
 
 #### `createRunner(options)`
@@ -181,14 +180,14 @@ execution result shapes.
 Accepts `RunnerOptions<Context>` with a compatible schema; returns the Fetch
 handler and its decoded `runOperation` entry. All runner options, security
 settings and context behavior are described in
-[the runner API](README.md).
+[the runner API](#runner-and-transport-apis).
 
 #### `createWebSocketRunner(options)`
 
 Accepts `WebSocketOptions<Context>` with a compatible schema; returns the
 socket attach function. It takes a `GraphQLWebSocket` and optional context,
 then returns a `WebSocketConnection` with `receive` and `closed` methods.
-See [the WebSocket entry](README.md).
+See [the WebSocket entry](#runner-and-transport-apis).
 
 ### `FeatureSettings`
 
@@ -212,7 +211,7 @@ Re-exported from [`@gqqql/errors`](../errors/README.md).
 export type { RunnerSecurityPolicy } from '@gqqql/runtime/runner';
 ```
 
-Re-exported from [`@gqqql/runtime/runner`](README.md).
+Re-exported from [`@gqqql/runtime/runner`](#runner-and-transport-apis).
 
 ## Runner and transport APIs
 
@@ -303,21 +302,21 @@ const legacyJSON = 'application/json';
 - `parsedBody`: ordinary `{ query, operationName?, variables?, extensions? }` input, or `{ documentId, ... }` for a trusted registry.
 - `host.context`: decoded-call context; `host.signal`: optional cancellation signal.
 - `runOperation` returns the classified phase, selected operation when known and GraphQL result. Incremental results are inlined; decoded subscriptions return an operation error.
-- Schema validation runs during construction unless `validateSchema` is `false`; invalid policy/registries still throw. Unexpected decoded execution or formatter failures reject the promise. Fetch transport failures are encoded as HTTP responses.
+- Runner construction checks the schema as described below. Invalid policies and registries still throw. Unexpected decoded execution or formatter failures reject the promise. Fetch transport failures are encoded as HTTP responses.
 
 HTTP JSON defaults to `application/graphql-response+json`. Absent `Accept`
 selects modern JSON; unsupported negotiation returns 406. HEAD suppresses the
 body after processing a query. The formatter runs before masking and serialization.
 
-Set `validateSchema: false` only when CI validates the deployed schema and feature
-profile. HTTP and WebSocket both validate the active schema by default,
-including incremental directive definitions and extensions. Native builders
-normally collect schema errors for validation; skipping the pass also skips
-reporting those errors at runner startup. Parsing, building, feature binding,
-policy resolution and trusted registration can still throw. Invalid schemas can
-fail later admission or execution and have no guaranteed runtime behavior.
-Skipping does not mark a schema valid or populate its validation cache; a later
-default or `true` construction still validates that schema.
+HTTP and WebSocket runners check the active schema by default, including
+incremental directive definitions and extensions. A schema proven by the
+code-first builder already satisfies this check, even with `validateSchema: true`.
+A structural copy loses that proof.
+
+Set `validateSchema: false` only when CI validates the deployed schema and
+profile. Skipping startup validation leaves any collected schema errors
+unreported. It grants no proof for later use. Parsing, construction, feature
+binding, policy checks and trusted registration can still throw.
 
 The `createGraphQL()` facade forwards this option through both runner factories.
 `createRunner` itself returns the Fetch handler; there is no separate
@@ -459,7 +458,7 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
 
 Inherits `ExecutionRequest` schema, roots, resolver maps, scalar hooks and other execution bindings, excluding the request-specific fields shown in the declaration.
 
-- `validateSchema`: defaults to `true`. Set `false` for production/serverless schemas validated in CI to skip the startup schema-validation pass. Request validation, security and trusted-document registration remain enabled.
+- `validateSchema`: defaults to `true`. Builder proofs skip the startup pass. Set `false` only for schemas and profiles validated in CI. Request validation, security and trusted-document registration remain enabled.
 - `context`: optional async/sync Fetch context factory. Decoded callers provide context directly. It can also run for GraphQL errors that need formatting.
 - `trustedDocuments`: construction-time ID-to-source registry. Registered documents are admitted before serving; requests use `documentId` instead of query text. `sha256:` IDs verify exact UTF-8 source digests.
 - `parseCache`: use the default FIFO, supply a map to control eviction, or set `false` to disable. The default FIFO bypasses individual sources larger than 8 MiB without evicting other entries. Parser limits still apply. Supplied-map keys include the effective feature profile and exact source. The runner checks source and policy proof before reuse.

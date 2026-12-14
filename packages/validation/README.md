@@ -35,12 +35,11 @@ See [LLP 0008](../../llp/0008-validation.guide.md) for validation and
 Declarations and supporting aliases are available through the
 [source entrypoint](src/index.ts).
 
-All exports below come from `@gqqql/validation`. `ErrorRecord` is defined by
+The signatures below omit internal integration hooks. All exports come from `@gqqql/validation`. `ErrorRecord` is defined by
 [`@gqqql/errors`](../errors/README.md), AST types by
 [`@gqqql/ast`](../ast/README.md), and visitor hooks by
 [`@gqqql/visitor`](../visitor/README.md). `Schema`, `OutputType`, `Field` and
-`Directive` are schema metadata; `ScalarHooks` and internal `InputPlan` are
-from [`@gqqql/values`](../values/README.md). See [admission.ts](src/admission.ts) for the internal `AdmissionPolicy`.
+`Directive` are schema metadata; `ScalarHooks` comes from [`@gqqql/values`](../values/README.md).
 
 ### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
 
@@ -95,11 +94,6 @@ export interface RuleContext {
   readonly fragmentArguments: boolean;
   readonly frame: Readonly<Frame>;
   readonly parent: Readonly<Frame> | undefined;
-  readonly checkScalarLiteral?: (name: string, literal: Value) => void;
-  readonly compareFields?: () => void;
-  readonly flattenFields?: (work: number) => void;
-  readonly mergeComparisonLimit?: number;
-  readonly incrementalLabelLimit?: number;
   report(message: string, coordinate?: string): void;
 }
 ```
@@ -115,10 +109,6 @@ Per-validation schema position, definition/fragment indexes and diagnostic sink 
 - `fragmentArguments`: whether this document uses enabled fragment arguments.
 - `frame`: current schema-position frame.
 - `parent`: preceding frame, when present.
-- `checkScalarLiteral`: internal custom scalar literal diagnostic hook.
-- `compareFields`, `flattenFields`: internal field-merge work hooks.
-- `mergeComparisonLimit`: internal field-merge budget.
-- `incrementalLabelLimit`: internal `@defer`/`@stream` label ceiling.
 - `report`: append a diagnostic with optional coordinate.
 
 ### `ValidationRule`
@@ -160,31 +150,14 @@ export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-  readonly [inputPlan]?: InputPlan;
-  readonly maskLiteralErrors?: boolean;
-  readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
-  readonly compareFields?: () => void;
-  readonly flattenFields?: (work: number) => void;
-  readonly admission?: AdmissionPolicy;
-  readonly incrementalLabelLimit?: number;
-  readonly variableListLimit?: number;
 }
 ```
 
-Optional rule selection, error cap and custom-scalar hooks. Other exposed members are currently annotated `@internal` integration hooks.
+Optional rule selection, error cap and custom-scalar hooks.
 
 - `rules`: replacement visitor-rule factories.
 - `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
 - `scalars`: scalar hooks keyed by scalar name. A rejection diagnostic quotes at most 1024 UTF-16 code units of the literal's rendering and marks a longer one with `... (truncated)`.
-- `[inputPlan]`: internal target for validated constants.
-- `literalError`: internal hook for supplied literal nodes.
-- `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
-- `compareFields`: internal hook called before each field-merge comparison.
-- `flattenFields`: internal hook receiving field-merge flattening and scanning work.
-- `admission`: internal runner admission policy.
-- `variableListLimit`: internal runner ceiling on list wrappers per variable declaration.
-- `incrementalLabelLimit`: internal runner ceiling on `@defer`/`@stream` label code units.
-
 ### `specifiedRules`
 
 ```ts

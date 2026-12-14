@@ -48,8 +48,8 @@ function identities. The shim does not generate JavaScript at runtime. It target
 the implemented GraphQL.js 17.1 surface, rather than every internal module or API.
 Native runner security ceilings and masking do not apply to standalone shim calls.
 Standalone validation applies its own fixed [field merge budget](../../llp/0011-graphql-js-shim.guide.md#field-merge-budget).
-`parse` applies a token or source-length limit only when `maxTokens` or
-`maxSourceLength` is passed.
+`parse` accepts `maxSourceLength` and an optional token ceiling.
+`maxLexicalTokens` takes precedence over `maxTokens`.
 
 [LLP 0011](../../llp/0011-graphql-js-shim.guide.md) describes the compatibility
 surface; [LLP 0017](../../llp/0017-feature-profiles.guide.md) describes feature-bound
@@ -167,7 +167,7 @@ Names are grouped by their defining source module; the subpath table above and
 |  | `specifiedRules`, `NoSchemaIntrospectionCustomRule` |
 
 Deep-only exports are `Parser`, `createToken`, `isPunctuatorTokenKind`,
-`printCodePointAt`, `readName` and `isObjectLike`; their paths are listed above.
+`printCodePointAt`, `readName`, `checkTokenStart` and `isObjectLike`; their paths are listed above.
 
 ### gqqql-specific adapters and options
 
@@ -387,12 +387,12 @@ export interface ParseOptions {
 ```
 
 - `noLocation`: Parser compatibility flag; parsed views omit loc.
-- `maxLexicalTokens`: Alias token ceiling accepted by parser options.
+- `maxLexicalTokens`: Token ceiling used in preference to `maxTokens`.
 - `maxTokens`: Maximum significant lexical tokens accepted. Independently, parsing reports a located syntax error above 256 active grammar constructs.
 - `maxComments`: Maximum comment tokens accepted by the lexer.
 - `maxSourceLength`: Maximum source length in UTF-16 code units.
 - `[fragmentArgumentsOption]`: Fragment-argument parser feature setting.
-- `allowEmptySelectionSets`: Optional parser extension for empty selection sets.
+- `allowEmptySelectionSets`: Accepted for compatibility. The parser accepts empty selection sets regardless of this flag.
 - `lexer`: Optional caller-provided lexer state.
 
 [Source](src/language/parser.ts)
@@ -458,7 +458,7 @@ export interface ValidationOptions {
 
 - `maxErrors`: Maximum diagnostics collected by validation.
 - `hideSuggestions`: Compatibility option; diagnostic suggestions are omitted.
-- `allowEmptySelectionSets`: Optional parser extension for empty selection sets.
+- `allowEmptySelectionSets`: Exposed to custom validation rules. Enabling it disables reuse of completed checks.
 - `[inputPlan]`: Internal target for validated constants.
 
 [Source](src/validation.ts)
