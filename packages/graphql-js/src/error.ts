@@ -35,7 +35,8 @@ function replaceLocations(this: GraphQLError, value: readonly SourceLocation[] |
   Object.defineProperty(this, 'locations', { value, enumerable: true, configurable: true, writable: true });
 }
 
-const emptyErrorProperties: PropertyDescriptorMap = {
+const emptyOptions: GraphQLErrorOptions = {};
+const unlocatedProperties: PropertyDescriptorMap = {
   name: { value: 'GraphQLError', configurable: true, writable: true },
   message: { enumerable: true, writable: true },
   path: { value: undefined, enumerable: true, configurable: true, writable: true },
@@ -57,7 +58,7 @@ export class GraphQLError extends Error {
   declare readonly originalError: Error | undefined;
   declare readonly extensions: GraphQLErrorExtensions;
 
-  constructor(message: string, options: GraphQLErrorOptions = {}) {
+  constructor(message: string, options: GraphQLErrorOptions = emptyOptions) {
     const cause = options.cause === undefined ? options.originalError ?? undefined : options.cause;
     super(message, cause === undefined ? undefined : { cause });
     const nodes = options.nodes == null ? undefined : 'kind' in options.nodes ? [options.nodes] : options.nodes;
@@ -66,9 +67,10 @@ export class GraphQLError extends Error {
     const extensions = options.extensions ?? extensionsOf(cause) ?? Object.create(null);
     const path = options.path ?? undefined;
     const originalError = options.originalError ?? (cause instanceof Error ? cause : undefined);
-    if (!nodes && source === undefined && positions === undefined && path === undefined && originalError === undefined &&
-        cause === undefined) {
-      Object.defineProperties(this, emptyErrorProperties);
+    if (nodes === undefined && source === undefined && positions === undefined) {
+      Object.defineProperties(this, unlocatedProperties);
+      this.path = path;
+      this.originalError = originalError;
       this.extensions = extensions;
       return;
     }

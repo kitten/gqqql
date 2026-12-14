@@ -76,3 +76,20 @@ test('preserves explicit syntax record locations alongside offsets and cause', (
   expect(error.positions).toEqual([2]);
   expect(error.locations).toBe(locations);
 });
+
+test('keeps runtime error metadata independent without source positions', () => {
+  const path = ['rows', 1];
+  const cause = { extensions: { code: 'FAILED' } };
+  const originalError = new Error('original');
+  const error = new GraphQLError('failed', { path, cause, originalError });
+  const other = new GraphQLError('other', { cause: originalError });
+  expect(error.path).toBe(path);
+  expect(error.cause).toBe(cause);
+  expect(error.originalError).toBe(originalError);
+  expect(error.extensions).toBe(cause.extensions);
+  expect(other.originalError).toBe(originalError);
+  expect(Object.keys(error)).toEqual(['message', 'path', 'extensions', 'locations']);
+  expect(Reflect.set(error, 'locations', [{ line: 1, column: 2 }])).toBe(true);
+  expect(error.toJSON()).toEqual({ message: 'failed', path, extensions: cause.extensions, locations: error.locations });
+  expect(other.locations).toBeUndefined();
+});
