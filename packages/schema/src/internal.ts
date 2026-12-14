@@ -6,7 +6,7 @@ export { inputType, isCompositeType, isOutputType, outputType, possibleTypes, ro
 export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from './build';
 /** @internal */
 export { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
-export { createSchemaPointer, getField, type SchemaPointer } from './reference';
+export { createSchemaPointer, getField, resolveCoordinate, type SchemaPointer } from './reference';
 export { printSchema, printSchemaFiltered } from './print';
 export { introspectSchema, introspectType, visibleType, type IntrospectionObject } from './introspection';
 export { bindSchemaProfile, finishBuilderSchema, ownsSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
