@@ -13,6 +13,17 @@ const schema = schemaFromSDL(parseSchema(
   'type Query { value(arg: Int!): Int items(list: [Int]): Int item: Item } type Item { id: ID name: String }',
 ));
 
+it('uses the imported graph for variables and fragment pointers', () => {
+  const query = schema.types.get('Query');
+  if (query?.kind !== Kind.ObjectType) throw new Error('Expected Query');
+  const current = { ...query.fields[0], name: 'current' };
+  const copy = { ...schema, types: new Map(schema.types).set('Query', { ...query, fields: [current] }) };
+  const document = parse('query($n: Int!) { ...F } fragment F on Query { current(arg: $n) }');
+  expect(validate(copy, document)).toEqual([]);
+  expect(validate(copy, parse('{ value(arg: 1) }'))).not.toEqual([]);
+  expect(validate(schema, parse('{ value(arg: 1) }'))).toEqual([]);
+});
+
 it('reports unknown spreads in the fragment-free schedule', () => {
   const document = parse('{ item { ...Missing } }');
   expect(validate(schema, document).map(issue => issue.message)).toContain('Unknown fragment Missing.');

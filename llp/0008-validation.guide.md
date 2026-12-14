@@ -10,7 +10,9 @@
 
 `@gqqql/validation` implements executable-document validation. Schema
 validation stays with LLP 0007. The native validator reports error records
-with schema coordinates where applicable.
+with schema coordinates where applicable. Admit structural schemas at the
+public entry (LLP 0007). The executor passes its admitted graph directly to
+the internal validator.
 
 ## Design notes
 

@@ -1,3 +1,3 @@
 export { standardGrammar } from './integration';
-export type { ValidationOptions as ValidationIntegrationOptions } from './index';
+export { validate, type ValidationOptions as ValidationIntegrationOptions } from './validate';
 export { configured, groupBuiltInRules, on } from './rules';
