@@ -285,6 +285,7 @@ const checks = {
   ], (schema, report) => {
     for (const type of schema.types.values()) {
       if (type.kind !== Kind.InputObjectType) continue;
+      const oneOf = type.isOneOf || (type.directives.length > 0 && hasDirective(type, 'oneOf'));
       for (const field of type.fields) {
         if (report.inputFieldNameReserved && reserved(field.name)) {
           report.inputFieldNameReserved('Input field names cannot begin with "__".', type.name + '.' + field.name);
@@ -299,7 +300,7 @@ const checks = {
         if (report.requiredInputFieldNotDeprecated && isRequired(field) && deprecated(field)) {
           report.requiredInputFieldNotDeprecated('A required input field cannot be deprecated.', type.name + '.' + field.name);
         }
-        if (type.isOneOf) {
+        if (oneOf) {
           if (field.type.kind === Kind.NonNullType) report.oneOfFieldNullable?.('A OneOf field must be nullable.', type.name + '.' + field.name);
           if (field.defaultValue !== null) report.oneOfFieldNoDefault?.('A OneOf field cannot have a default.', type.name + '.' + field.name);
         }

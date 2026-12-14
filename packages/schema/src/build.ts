@@ -196,6 +196,8 @@ function finalizeType(type: TypeDefinition): NamedType {
       };
     case Kind.EnumType:
       return { ...type, valueMap: nameIndex(type.values) };
+    case Kind.ScalarType:
+      return isImplicit(type) ? { ...type } : type;
     default:
       return type;
   }
@@ -483,6 +485,10 @@ export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
     if (type && isImplicit(type)) {
       types = new Map(schema.types).set('__Type', ordinaryType);
       possibleTypes = new Map(schema.possibleTypes).set('__Type', [ordinaryType]);
+      const group = facts?.groups?.get('__Type');
+      if (group?.current === type) {
+        groups = new Map(facts?.groups).set('__Type', { ...group, current: ordinaryType });
+      }
     }
   }
   if (profile.incrementalDelivery) {

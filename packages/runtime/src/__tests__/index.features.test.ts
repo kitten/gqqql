@@ -362,3 +362,14 @@ test('applies newly enabled directive extensions locally and retains independent
   expect(codes(imported)).toContainEqual(['directiveExtensionNotReapplied', '@defer']);
   expect(codes(on.extendSchema(imported, 'extend type Query { y: Int }'))).toEqual(codes(imported));
 });
+
+test('retains unresolved introspection extensions when replacing the OneOf introspection type', () => {
+  const input = parseSchemaExtension('type Query { x: Int } extend type __Type @missing');
+  const off = createGraphQL({ features: { oneOf: false, incrementalDelivery: true } });
+  const base = schemaFromSDL(input);
+  const expected = off.validateSchema(off.schemaFromSDL(input));
+  expect(expected.map(issue => issue.code)).toEqual(['extensionTargetDefined', 'directivesDefined']);
+  expect(off.validateSchema(base)).toEqual(expected);
+  expect(off.validateSchema(off.extendSchema(base, 'extend type Query { y: Int }'))).toEqual(expected);
+  expect(validateSchema(base)).toEqual(expected);
+});

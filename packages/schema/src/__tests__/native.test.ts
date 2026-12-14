@@ -478,3 +478,14 @@ it('keeps native roots explicit through fallback, schema extensions and later fi
   expect(validateSchema(extendSchema(mutation, parseSchemaExtension('schema { query: Root }'))))
     .toContainEqual(expect.objectContaining({ code: 'schemaDefinitionUnique' }));
 });
+
+it('treats built-ins supplied to structural native construction as declarations', () => {
+  const donor = schemaFromSDL(parseSchema('type Query { q: Int }'));
+  const schema = profileSchemaFromNativeTypes({
+    roots: donor.roots, types: [donor.types.get('Query')!, donor.types.get('Int')!, donor.types.get('__Type')!],
+  }, profile);
+  for (const graph of [schema, extendSchema(schema, parseSchemaExtension('extend type Query { more: Int }'))]) {
+    const reserved = validateSchema(graph, ['typeNameNotBuiltin']).map(issue => issue.coordinate);
+    expect(reserved).toEqual(['Int', '__Type']);
+  }
+});

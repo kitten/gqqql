@@ -175,7 +175,9 @@ consume matching build errors first. Rules for the same argument, implemented
 field, input field or directive application share the traversal. Collect
 failures by rule and return them deterministically. Keep filtered checks
 separate from the default result. Read OneOf status from the finalized input
-record. Construct coordinates only for reported failures.
+record. On structural inputs an authored `@oneOf` still applies even if a
+replacement record omits the derived flag or sets it to false. Construct
+coordinates only for reported failures.
 
 Correctness decided that extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,

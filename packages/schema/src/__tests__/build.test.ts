@@ -324,3 +324,14 @@ it('retains explicit policy provenance across feature variants and structural re
   expect(extendSchema({ ...base, fieldPolicies: inherited }, parseSchemaExtension('extend type Item implements B')).fieldPolicies?.['Item.x'])
     .toBe(replacement['Item.x']);
 });
+
+it('keeps a borrowed implicit scalar explicit when it is redeclared through config', () => {
+  const donor = schemaFromSDL(parseSchemaExtension('type Query { q: Int } extend scalar Int @stream'));
+  const input = schemaFromConfig({ types: [donor.types.get('Query')!, donor.types.get('Int')!] });
+  const child = extendSchema(input, parseSchemaExtension('extend type Query { other: Int }'));
+  for (const schema of [input, schemaFromSDL(input.source), child]) {
+    expect(schema.buildErrors.map(issue => issue.code)).toContain('typeNameNotBuiltin');
+    expect(() => profileSchemaFromSDL(schema.source, resolveFeatures())).toThrow('@stream directive is disabled');
+  }
+  expect(donor.source.definitions.filter(node => node.kind === Kind.ScalarType).map(node => node.extension)).toEqual([true]);
+});

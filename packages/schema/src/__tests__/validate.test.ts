@@ -88,3 +88,12 @@ test('runs selected input-field checks independently of the full result', () => 
   expect(validateSchema(schema).map(issue => issue.code)).toEqual(rules);
   expect(validateSchema(schema, [])).toEqual([]);
 });
+
+test('checks authored OneOf constraints on an unproved replacement input record', () => {
+  const base = schemaFromSDL(parseSchemaExtension('input Choice @oneOf { a: Int! b: Int = 1 } type Query { q: Int }'));
+  const choice = base.types.get('Choice');
+  if (choice?.kind !== Kind.InputObjectType) throw new Error('Expected Choice');
+  const copy = { ...base, types: new Map(base.types).set('Choice', { ...choice, isOneOf: false }) };
+  expect(validateSchema(copy, ['oneOfFieldNullable']).map(error => error.code)).toEqual(['oneOfFieldNullable']);
+  expect(validateSchema(copy).map(error => error.code)).toEqual(['oneOfFieldNullable', 'oneOfFieldNoDefault']);
+});

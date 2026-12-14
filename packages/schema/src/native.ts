@@ -4,6 +4,7 @@ import {
   type InputValueDefinition, type OperationKind, type StringValue, type TypeRef,
 } from '@gqqql/ast';
 import { assertProfileDirective, finishNativeSchema } from './build';
+import { isImplicit } from './definitions';
 import { scalarNames } from './builtins';
 import { nameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type SchemaError, type TypeDefinition } from './model';
 
@@ -215,7 +216,7 @@ export function profileSchemaFromNativeTypes(config: {
     if (definitions.has(native.name)) {
       (duplicates ??= []).push(native);
       errors.push({ code: 'typeNamesUnique', message: 'Duplicate type ' + native.name + '.', coordinate: native.name });
-    } else definitions.set(native.name, native);
+    } else definitions.set(native.name, isImplicit(native) ? { ...native } : native);
     if ((scalarNames as readonly string[]).includes(native.name))
       errors.push({ code: 'typeNameNotBuiltin', message: 'A built-in scalar name is reserved.', coordinate: native.name });
   }
