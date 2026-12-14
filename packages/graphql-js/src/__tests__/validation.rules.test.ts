@@ -1,0 +1,80 @@
+import { expect, test, vi } from 'vitest';
+import {
+  BREAK, FieldsOnCorrectTypeRule, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate,
+  type ValidationRule,
+} from '../index';
+
+test('reuses completed rules across copied lists and subsets on the same parsed view and schema', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const other = buildSchema('type Query { value: Int }');
+  const document = parse('{ value }');
+  const makeRule = () => vi.fn(function check() { return {}; });
+  const a = makeRule();
+  const b = makeRule();
+  const c = makeRule();
+  expect(validate(schema, document, [a])).toEqual([]);
+  expect(validate(schema, document, [...specifiedRules, a, b])).toEqual([]);
+  expect(validate(schema, document, [b, a, c])).toEqual([]);
+  expect(validate(schema, document, [b])).toEqual([]);
+  expect(validate(other, document, [a])).toEqual([]);
+  expect(validate(schema, document, [a])).toEqual([]);
+  expect(validate(schema, document, [a], { maxErrors: 0 })).toEqual([]);
+  expect(() => validate(schema, document, [a], { maxErrors: 1.5 })).toThrow(RangeError);
+  expect(a).toHaveBeenCalledTimes(2);
+  expect(b).toHaveBeenCalledOnce();
+  expect(c).toHaveBeenCalledOnce();
+  expect(validate(schema, document, [a], { hideSuggestions: false })).toEqual([]);
+  expect(validate(schema, document, [a], { allowEmptySelectionSets: true })).toEqual([]);
+  expect(validate(schema, document, [a])).toEqual([]);
+  expect(a).toHaveBeenCalledTimes(4);
+  const replacement = { ...document };
+  validate(schema, replacement, [a]);
+  validate(schema, replacement, [a]);
+  expect(a).toHaveBeenCalledTimes(6);
+});
+
+test('keeps independent completed custom checks on invalid inputs and retries failures', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const document = parse('{ missing }');
+  const passed = vi.fn(() => ({}));
+  const failed = vi.fn<ValidationRule>(context => ({
+    Field() { context.reportError(new GraphQLError('rejected')); },
+  }));
+  expect(validate(schema, document, [])).toEqual([]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(validate(schema, document, [...specifiedRules, passed, failed]).map(error => error.message))
+      .toEqual(['Field missing is not defined on Query.', 'rejected']);
+  }
+  expect(passed).toHaveBeenCalledOnce();
+  expect(failed).toHaveBeenCalledTimes(2);
+  expect(validate(schema, document, [FieldsOnCorrectTypeRule, FieldsOnCorrectTypeRule])).toHaveLength(2);
+});
+
+test('never reuses interrupted, edited or throwing visitors as completed checks', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const document = parse('{ value }');
+  const a = vi.fn(() => ({}));
+  const stop = vi.fn(() => ({ Field: () => BREAK }));
+  const edit = vi.fn(() => ({ Field: () => null }));
+  const fail: ValidationRule = context => ({ Field() { context.reportError(new GraphQLError('rejected')); } });
+  const abort = () => { throw new Error('abort'); };
+  expect(validate(schema, document, [a, fail], { maxErrors: 0 })[0].message).toContain('error limit');
+  expect(() => validate(schema, document, [a, abort])).toThrow('abort');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(validate(schema, document, [a, edit])).toEqual([]);
+    expect(validate(schema, document, [stop])).toEqual([]);
+  }
+  expect(a).toHaveBeenCalledTimes(4);
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(edit).toHaveBeenCalledTimes(2);
+});
+
+test('observes a changed scalar implementation behind an existing shim adapter', () => {
+  const schema = buildSchema('scalar Token type Query { value(input: Token): Int }');
+  const scalar = schema.getType('Token') as GraphQLScalarType;
+  const document = parse('{ value(input: "ok") }');
+  scalar.parseLiteral = () => 'ok';
+  expect(validate(schema, document)).toEqual([]);
+  scalar.parseLiteral = () => undefined;
+  expect(validate(schema, document, [...specifiedRules])).toHaveLength(1);
+});

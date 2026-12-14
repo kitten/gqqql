@@ -19,7 +19,9 @@ export type { ParseOptions } from './parser';
 export { getLocation, isSource, Source } from './source';
 export type { SourceLocation } from './source';
 export { TokenKind } from './tokenKind';
-export * from './visitor';
+export {
+  BREAK, getEnterLeaveForKind, visit, visitInParallel, type ASTVisitFn, type ASTVisitor, type ASTReducer, type ASTVisitorKeyMap,
+} from './visitor';
 
 export function print(node: ASTNode): string {
   const native = toNativeNode(node);

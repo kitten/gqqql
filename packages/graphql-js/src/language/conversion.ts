@@ -4,6 +4,8 @@ import type {
   TypeRef, TypeSystemDefinition, Value, VariableDefinition as NativeVariable,
 } from '@gqqql/ast';
 import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, TypeNode, ValueNode, VariableDefinitionNode } from './ast';
+import type { GraphQLSchema } from '../schema/index';
+import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
 import type { Source } from './source';
 
@@ -106,7 +108,12 @@ export function isNode(value: unknown): value is ASTNode {
     typeof value.kind === 'string' && Object.hasOwn(QueryDocumentKeys, value.kind);
 }
 
-const nativeByView = new WeakMap<ASTNode, Node>();
+class ParsedView {
+  passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule>[]>;
+  constructor(readonly native: NativeDocument) {}
+}
+
+const nativeByView = new WeakMap<ASTNode, Node | ParsedView>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
@@ -270,7 +277,7 @@ export function toNativeNode(node: ASTNode): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
   const original = nativeByView.get(node);
-  if (original) return original;
+  if (original) return original instanceof ParsedView ? original.native : original;
 
   switch (node.kind) {
     case Kind.SELECTION_SET:
@@ -316,7 +323,17 @@ export function fromNativeDocument(native: NativeDocument | SchemaDocument): Doc
 
 export function nativeDocumentView(document: DocumentNode): NativeDocument | undefined {
   const original = nativeByView.get(document);
+  if (original instanceof ParsedView) return original.native;
   if (original?.kind === NativeKind.Document) return original;
+}
+
+export function validationPasses(document: DocumentNode, schema: GraphQLSchema, mode: number) {
+  const owner = nativeByView.get(document);
+  if (!(owner instanceof ParsedView)) return;
+  if (!owner.passes) owner.passes = new WeakMap();
+  let modes = owner.passes.get(schema);
+  if (!modes) owner.passes.set(schema, modes = []);
+  return modes[mode] ??= new WeakSet<ValidationRule>();
 }
 
 export function toNativeDocument(document: DocumentNode): NativeDocument {
@@ -349,7 +366,9 @@ export function snapshotExecutableDocument(document: DocumentNode): NativeDocume
 }
 
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number, documentSource?: Source): DocumentNode {
-  return fromNative(document, true, undefined, tokenCount, documentSource) as DocumentNode;
+  const view = fromNative(document, true, undefined, tokenCount, documentSource) as DocumentNode;
+  nativeByView.set(view, new ParsedView(document));
+  return view;
 }
 
 export function viewNativeNode(native: Node): ASTNode {

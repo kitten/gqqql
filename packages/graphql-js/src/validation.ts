@@ -8,12 +8,13 @@ import { configured, groupBuiltInRules, on } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
-  getEnterLeaveForKind, visit, visitInParallel, toNativeDocument, type ASTNode, type ASTVisitor,
+  getEnterLeaveForKind, visit, toNativeDocument, type ASTNode, type ASTVisitor,
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
   Lexer, Location, type FieldNode, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
+import { parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
-import { nativeDocumentSource, nativeDocumentView, viewNativeNode } from './language/conversion';
+import { nativeDocumentSource, nativeDocumentView, validationPasses, viewNativeNode } from './language/conversion';
 import { Parser } from './language/parser';
 import { literalValidation, scalarHooks } from './schema/scalar-hooks';
 import {
@@ -404,7 +405,16 @@ export const specifiedRules: readonly ValidationRule[] = Object.freeze([
 ]);
 
 // @ref LLP 0011#dispatch-for-specified-validation-rules
-const groupedSpecifiedRules = [groupBuiltInRules(Array.from(adapters.values()))];
+const specifiedAdapters = Array.from(adapters.values());
+const groupedSpecifiedRules = [groupBuiltInRules(specifiedAdapters)];
+
+function groupedRules(native: NativeRule[]) {
+  if (native.length < 2) return native;
+  if (native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])) {
+    return groupedSpecifiedRules;
+  }
+  return [groupBuiltInRules(native)];
+}
 
 export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   Field(node) {
@@ -422,35 +432,35 @@ export function validate(
   schema: GraphQLSchema, documentAST: DocumentNode, rules: readonly ValidationRule[] = specifiedRules,
   options?: ValidationOptions,
 ): readonly GraphQLError[] {
-  const useSpecified = rules === specifiedRules;
-  const native: NativeRule[] = useSpecified ? groupedSpecifiedRules : [];
-  const custom: ValidationRule[] = [];
-  if (!useSpecified) {
-    for (const view of rules) {
-      const implementation = adapters.get(view);
-      if (implementation) native.push(implementation);
-      else custom.push(view);
-    }
-  }
   const max = options?.maxErrors ?? 100;
-  const nativeLimit = Number.isSafeInteger(max) && max >= 0 && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
+  const validLimit = max === Infinity || (Number.isSafeInteger(max) && max >= 0);
+  const nativeLimit = validLimit && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
+  const mode = (options?.hideSuggestions === false ? 1 : 0) | (options?.allowEmptySelectionSets === true ? 2 : 0);
+  const known = validLimit && rules.length ? validationPasses(documentAST, schema, mode) : undefined;
+  const passed = max > 0 ? known : undefined;
+  const native: NativeRule[] = [];
+  const custom: ValidationRule[] = [];
+  for (const rule of rules) {
+    if (known?.has(rule)) continue;
+    const implementation = adapters.get(rule);
+    if (implementation) native.push(implementation);
+    else custom.push(rule);
+  }
+  if (validLimit && !native.length && !custom.length) return [];
   const document = toNativeDocument(documentAST);
-  const onlyDepthRule = custom.length === 1 && custom[0] === MaxIntrospectionDepthRule;
-  if (useSpecified || (onlyDepthRule && nativeDocumentView(documentAST) === document)) {
-    if (document.definitions.some(definition =>
+  if (custom.length === 1 && custom[0] === MaxIntrospectionDepthRule && nativeDocumentView(documentAST) === document &&
+    !document.definitions.some(definition =>
       (definition.kind === NativeKind.Operation || definition.kind === NativeKind.Fragment) &&
       hasSchemaIntrospection(definition.selectionSet))) {
-      custom[0] = MaxIntrospectionDepthRule;
-    } else {
-      custom.length = 0;
-    }
+    passed?.add(MaxIntrospectionDepthRule);
+    custom.length = 0;
   }
-  const hooks = scalarHooks(schema);
-  const literals = options?.[literalValidation] ?? (hooks.size ? prepareLiteralCoercion(hooks) : undefined);
+  const hooks = native.includes(nativeRules.valuesOfCorrectType) && scalarHooks(schema);
+  const literals = options?.[literalValidation] ?? (hooks && hooks.size ? prepareLiteralCoercion(hooks) : undefined);
   const source = literals && nativeDocumentSource(documentAST);
   const spanOf = source && literalSpans(source.body, document, true);
   const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
-    rules: native, maxErrors: nativeLimit,
+    rules: groupedRules(native), maxErrors: nativeLimit,
     literalCoercion: literals?.check,
     literalError: source && spanOf && ((issue, literal) => {
       if (issue.cause instanceof GraphQLError) return issue;
@@ -466,6 +476,11 @@ export function validate(
       return { message: issue.message, cause };
     }),
   });
+  if (passed && native.length && !records.length) {
+    for (const rule of rules) {
+      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !literals)) passed.add(rule);
+    }
+  }
   const overflow = records.length > max;
   const count = overflow ? max : records.length;
   const issues: GraphQLError[] = [];
@@ -480,8 +495,13 @@ export function validate(
   if (!custom.length) return issues;
 
   const stop = {};
+  const track = passed && {
+    current: 0, edited: false, pending: new Set(custom),
+    interrupt() { this.pending.delete(custom[this.current]); },
+  };
   const typeInfo: TypeInfo = new TypeInfo(schema, undefined, name => context.getFragmentSignatureByName()(name));
   const context: ValidationContext = new ValidationContext(schema, documentAST, typeInfo, error => {
+    track?.interrupt();
     if (issues.length === max) {
       issues.push(validationLimitError());
       throw stop;
@@ -489,7 +509,14 @@ export function validate(
     issues.push(error);
   }, options);
   try {
-    visit(documentAST, visitWithTypeInfo(typeInfo, visitInParallel(custom.map(rule => rule(context)))));
+    const visitors = custom.map((rule, index) => {
+      if (track) track.current = index;
+      return rule(context);
+    });
+    visit(documentAST, visitWithTypeInfo(typeInfo, parallel(visitors, track)));
+    if (passed && track && !track.edited) {
+      for (const rule of track.pending) passed.add(rule);
+    }
   } catch (cause) {
     if (cause !== stop) throw cause;
   }

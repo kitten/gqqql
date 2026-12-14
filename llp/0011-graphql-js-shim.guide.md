@@ -135,9 +135,17 @@ need to preserve their identities.
 
 ### Dispatch for specified validation rules
 
-Index the frozen standard array by AST kind in its own rule order. Each
-validation prepares those checks against its configured native context,
-including the shim’s field check for composite parents.
+Resolve each rule by function identity. Reuse the standard kind index when
+the native adapters match in order, including copied arrays with extra
+visitors. Group other adapter sequences for that call. Preserve duplicates
+and replacement subsets. Include the shim’s field check for composite parents.
+
+Keep completed checks on parser-produced views only, scoped by schema,
+suggestion mode and empty-selection mode. Publish successful native groups
+and individually successful custom rules. Never promote a zero error limit,
+an interrupted traversal or an edit into a pass. Leave scalar literal checks
+live for mutable implementations. Keep variable-dependent checks at execution.
+A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.
 When a copied rule list leaves only the introspection depth visitor at
 the shim boundary, check a parser-owned native AST for `__schema` or

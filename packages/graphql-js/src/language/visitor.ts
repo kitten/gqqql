@@ -116,35 +116,34 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
 }
 
 export function visitInParallel(visitors: readonly ASTVisitor[]): ASTVisitor {
+  return parallel(visitors);
+}
+
+export function parallel(
+  visitors: readonly ASTVisitor[], track?: { current: number; interrupt(): void; edited: boolean },
+): ASTVisitor {
   const skipDepth = visitors.map(() => Infinity);
-  return {
-    enter(...args: Parameters<ASTVisitFn<ASTNode>>) {
+  function run(phase: 'enter' | 'leave'): ASTVisitFn<ASTNode> {
+    return (...args) => {
       const [node, , , path] = args;
-      if (!path.length) skipDepth.fill(Infinity);
-      for (let index = 0; index < visitors.length; index++) {
-        if (skipDepth[index] < path.length) continue;
-        skipDepth[index] = Infinity;
-        const visitor = visitors[index];
-        const result = getEnterLeaveForKind(visitor, node.kind).enter?.apply(visitor, args);
-        if (result === false) skipDepth[index] = path.length;
-        else if (result === BREAK) skipDepth[index] = -1;
-        else if (result !== undefined) return result;
-      }
-    },
-    leave(...args: Parameters<ASTVisitFn<ASTNode>>) {
-      const [node, , , path] = args;
+      if (!path.length && phase === 'enter') skipDepth.fill(Infinity);
       for (let index = 0; index < visitors.length; index++) {
         const depth = skipDepth[index];
-        if (depth <= path.length) {
-          if (depth === path.length) skipDepth[index] = Infinity;
-          continue;
-        }
+        if (depth < path.length) continue;
         skipDepth[index] = Infinity;
+        if (phase === 'leave' && depth === path.length) continue;
+        if (track) track.current = index;
         const visitor = visitors[index];
-        const result = getEnterLeaveForKind(visitor, node.kind).leave?.apply(visitor, args);
-        if (result === BREAK) skipDepth[index] = -1;
-        else if (result !== undefined && result !== false) return result;
+        const result = getEnterLeaveForKind(visitor, node.kind)[phase]?.apply(visitor, args);
+        if (result === undefined || (phase === 'leave' && result === false)) continue;
+        if (result !== BREAK && result !== false) {
+          if (track) track.edited = true;
+          return result;
+        }
+        track?.interrupt();
+        skipDepth[index] = result === BREAK ? -1 : path.length;
       }
-    },
-  };
+    };
+  }
+  return { enter: run('enter'), leave: run('leave') };
 }
