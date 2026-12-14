@@ -13,6 +13,7 @@ const schema = schemaFromSDL(parseSchema(`
   scalar Opaque
   enum Color { RED BLUE }
   input Point { x: Int!, y: Int = 2, next: Point }
+  input Group { points: [[Point!]], next: Group }
   input Mixed { first: Int!, value: Opaque, color: Color }
   input Choice @oneOf { point: Point, color: Color }
   input Keys { constructor: Int, __proto__: Int }
@@ -23,6 +24,7 @@ const schema = schemaFromSDL(parseSchema(`
     opaque(value: Opaque!): Opaque
     constants(point: Point = { x: 1 }, value: Opaque = "cached"): Opaque
     keys(value: Keys): Int
+    group(point: Point, points: [[Point]], group: Group): Int
   }
 `));
 
@@ -97,6 +99,44 @@ describe('coercion plans', () => {
     expect(value(list.coerceLiteral(parseValue('1')))).toEqual([1]);
     expect(value(list.coerceLiteral(parseValue('[1, $n]')))).toEqual([1, null]);
     expect(value(list.coerceInput([1, , 3]))).toEqual([1, null, 3]);
+  });
+
+  it('binds already coerced variables through nested lists and fields without compiling raw inputs', () => {
+    const scalars = new Map();
+    const get = vi.spyOn(scalars, 'get');
+    const plan = plans(
+      '{ group(point: $p, points: [[$p, $missing], $row], group: {points: [[$p]]}) }',
+      { scalars },
+    ).arguments;
+    const p = { x: 1, y: 2 };
+    const row = [p];
+    const result = value(plan.coerce({ p, row })) as {
+      point: unknown; points: unknown[][]; group: { points: unknown[][] };
+    };
+    expect(result.point).toBe(p);
+    expect(result.points[0][0]).toBe(p);
+    expect(result.points[0][1]).toBeNull();
+    expect(result.points[1]).toBe(row);
+    expect(result.group.points[0][0]).toBe(p);
+    for (const variables of [{}, { p: null }]) {
+      expect(plan.coerce(variables)).toMatchObject({
+        ok: false, error: { extensions: { inputPath: ['group', 'points', 0, 0] } },
+      });
+    }
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-input references even when a variable supplies the value', () => {
+    const operation = parse('query($bad: Query) { group(bad: $p) }').definitions[0];
+    if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
+    const field = operation.selectionSet.selections[0];
+    if (field.kind !== Kind.Field) throw new Error('Expected a field');
+    for (const args of [field.arguments, []]) {
+      const plan = compileArgumentCoercion(schema, operation.variables, args);
+      expect(plan.coerce({ p: 1 })).toMatchObject({
+        ok: false, error: { message: 'Unknown input type "Query".', extensions: { inputPath: ['bad'] } },
+      });
+    }
   });
 
   it('checks OneOf before and after substitution', () => {
@@ -196,6 +236,16 @@ describe('coercion plans', () => {
     expect(coerceLiteral).toHaveBeenCalledTimes(4);
   });
 
+  it('passes current variables to a constant scalar child of a mixed input', () => {
+    const options: CoercionOptions = {
+      scalars: new Map([['Opaque', { coerceLiteral: (_, variables) => variables.n }]]),
+    };
+    const plan = plans('query($n: Int) { mixed(input: { first: $n, value: "token" }, later: 1) }', options);
+    for (const n of [2, 3]) {
+      expect(value(plan.arguments.coerce({ n })).input).toEqual({ first: n, value: n });
+    }
+  });
+
   it('reports an invalid prepared default only when the variable is omitted', () => {
     const plan = plans('query($n: Int) { invalidDefault(n: $n) }').arguments;
     expect(value(plan.coerce({ n: 1 }))).toEqual({ n: 1 });
@@ -205,6 +255,23 @@ describe('coercion plans', () => {
     expect(plan.coerce({ n: null })).toMatchObject({
       ok: false, error: { message: 'Expected a non-null input value.', extensions: { inputPath: ['n'] } },
     });
+  });
+
+  it('checks recursive defaults only when the variable is omitted', () => {
+    const recursive = schemaFromSDL(parseSchema(`
+      input Loop { child: Loop = {} }
+      type Query { loop(input: Loop = {}): Int }
+    `));
+    const field = rootType(recursive, 'query')!.fieldMap.get('loop')!;
+    const plan = compileArgumentCoercion(recursive, field.arguments, [
+      { kind: Kind.Argument, name: 'input', value: parseValue('$x') },
+    ]);
+    const x = { child: null };
+    expect(value(plan.coerce({ x })).input).toBe(x);
+    expect(plan.coerce()).toMatchObject({
+      ok: false, error: { message: 'Input defaults form a cycle.', extensions: { inputPath: ['input', 'child', 'child'] } },
+    });
+    expect(value(plan.coerce({ x: null })).input).toBeNull();
   });
 
   it('checks invalid constants and required variables in list and singleton literals', () => {

@@ -221,14 +221,11 @@ export function createInputCompiler(schema: Schema, options: CoercionOptions) {
 }
 
 function inputCompiler(schema: Schema, options: CoercionOptions) {
-  const objects = new Map<InputObject, {
-    coerce: Coerce;
-    fields: Map<string, Coerce>;
-  }>();
+  const objects = new Map<InputObject, Coerce>();
 
   function compileObject(type: InputObject): Coerce {
     const existing = objects.get(type);
-    if (existing !== undefined) return existing.coerce;
+    if (existing !== undefined) return existing;
 
     const fields = new Map<string, Coerce>();
     let slots: [string, Coerce][];
@@ -283,7 +280,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       }
       return success(Object.freeze(values));
     };
-    objects.set(type, { coerce, fields });
+    objects.set(type, coerce);
     for (const field of type.fields) fields.set(field.name, compileSlot(field));
     slots = [...fields];
     return coerce;
@@ -347,12 +344,12 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
   }
 
   function bindVariable(
-    type: TypeRef, literal: Extract<Value, { kind: typeof Kind.Variable }>, coerce: Coerce, omitted?: Bound,
+    type: TypeRef, literal: Extract<Value, { kind: typeof Kind.Variable }>, omitted?: Bound,
   ) {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
     if (nullable.kind !== Kind.ListType && inputType(schema, nullable) === undefined) {
-      return (variables: ValueMap) => coerce(literal, variables);
+      return bindFallback(type, literal);
     }
     const name = literal.name;
     return (variables: ValueMap) => {
@@ -362,19 +359,23 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     };
   }
 
-  function bindLiteral(type: TypeRef, literal: Value, coerce: Coerce): Bound {
-    if (literal.kind === Kind.Variable) return bindVariable(type, literal, coerce);
-    const nullable = type.kind === Kind.NonNullType ? type.type : type;
+  function bindFallback(type: TypeRef, literal: Value): Bound {
+    const coerce = compileType(type);
+    return (variables: ValueMap) => coerce(literal, variables);
+  }
+
+  function bindLiteral(type: TypeRef, literal: Value): Bound {
+    const required = type.kind === Kind.NonNullType;
+    const nullable = required ? type.type : type;
     const named = nullable.kind === Kind.ListType ? undefined : inputType(schema, nullable);
-    const fallback = (variables: ValueMap) => coerce(literal, variables);
-    if (nullable.kind !== Kind.ListType && named === undefined) return fallback;
-    if (literal.kind === Kind.Null) return coerce(literal, EMPTY_VALUES);
+    if (nullable.kind !== Kind.ListType && named === undefined) return bindFallback(type, literal);
+    if (literal.kind === Kind.Null) return required ? nullError() : nil;
 
     if (nullable.kind === Kind.ListType) {
-      const item = compileType(nullable.type);
+      const item = nullable.type;
       const items = (literal.kind === Kind.List ? literal.items : [literal]).map(entry => entry.kind === Kind.Variable
-        ? bindVariable(nullable.type, entry, item, item(null))
-        : bindLiteral(nullable.type, entry, item));
+        ? bindVariable(item, entry, item.kind === Kind.NonNullType ? nullError() : nil)
+        : bindLiteral(item, entry));
       function evaluate(variables: ValueMap): CoercionResult {
         const values: unknown[] = [];
         for (let index = 0; index < items.length; index++) {
@@ -389,19 +390,20 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     }
 
     if (named?.kind === Kind.InputObjectType) {
-      if (literal.kind !== Kind.Object || named.isOneOf) return fallback;
-      const fields = objects.get(named)!.fields;
-      if (fields.size !== named.fields.length) return fallback;
+      const fields = named.fieldMap;
+      if (literal.kind !== Kind.Object || named.isOneOf || fields.size !== named.fields.length) {
+        return bindFallback(type, literal);
+      }
       const supplied = new Map<string, Value>();
       for (const field of literal.fields) {
-        if (supplied.has(field.name) || !fields.has(field.name)) return fallback;
+        if (supplied.has(field.name) || !fields.has(field.name)) return bindFallback(type, literal);
         supplied.set(field.name, field.value);
       }
       return bindValues(named.fields.map(field => [
-        field.name, bindSlot(field, supplied.get(field.name), fields.get(field.name)),
+        field.name, bindSlot(field, supplied.get(field.name)),
       ]));
     }
-    return isPureLeaf(named) ? coerce(literal, EMPTY_VALUES) : fallback;
+    return isPureLeaf(named) ? compileType(type)(literal, EMPTY_VALUES) : bindFallback(type, literal);
   }
 
   function isPureLeaf(named: InputType | undefined): boolean {
@@ -417,15 +419,22 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     }
   }
 
-  function bindSlot(definition: Definition, literal: Value | undefined, coerce = compileSlot(definition)): Bound {
+  function bindSlot(definition: Definition, literal: Value | undefined): Bound {
     const { type, defaultValue } = definition;
-    if (literal === undefined || (literal.kind === Kind.Variable && defaultValue !== null)) {
-      const omitted = defaultValue === null || isPureLeaf(inputType(schema, type))
-        ? coerce(undefined, EMPTY_VALUES)
-        : () => coerce(undefined, EMPTY_VALUES);
-      return literal === undefined ? omitted : bindVariable(type, literal, coerce, omitted);
+    if (literal !== undefined && literal.kind !== Kind.Variable) return bindLiteral(type, literal);
+    if (defaultValue === null) {
+      if (literal !== undefined) return bindVariable(type, literal);
+      const nullable = type.kind === Kind.NonNullType ? type.type : type;
+      if (nullable.kind !== Kind.ListType && inputType(schema, nullable) === undefined) {
+        return compileType(type)(undefined);
+      }
+      return type.kind === Kind.NonNullType ? nullError() : absent;
     }
-    return bindLiteral(type, literal, coerce);
+    const coerce = compileSlot(definition);
+    const omitted = isPureLeaf(inputType(schema, type))
+      ? coerce(undefined, EMPTY_VALUES)
+      : () => coerce(undefined, EMPTY_VALUES);
+    return literal === undefined ? omitted : bindVariable(type, literal, omitted);
   }
 
   return { compileType, compileSlot, bindSlot };
