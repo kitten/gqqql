@@ -69,12 +69,12 @@ function getObject(search: URLSearchParams, key: string): Record<string, unknown
   return value;
 }
 
-async function readFetchBody(request: Request, maxBytes: number, discard = false): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike>> {
-  if (discard && maxBytes === Infinity) return new ArrayBuffer(0);
+async function readFetchBody(request: Request, maxBytes: number, discard = false): Promise<ArrayBuffer | Uint8Array<ArrayBufferLike> | undefined> {
+  if (discard && maxBytes === Infinity) return;
   if (maxBytes === Infinity) return request.arrayBuffer();
   const reader = request.body?.getReader();
-  if (!reader) return new ArrayBuffer(0);
-  const chunks: Uint8Array[] = [];
+  if (!reader) return;
+  const chunks: Uint8Array[] | undefined = discard ? undefined : [];
   let bytes = 0;
   try {
     for (;;) {
@@ -84,12 +84,12 @@ async function readFetchBody(request: Request, maxBytes: number, discard = false
         void reader.cancel().catch(() => {});
         throw new PayloadTooLarge();
       }
-      if (!discard) chunks.push(step.value);
+      chunks?.push(step.value);
     }
   } finally {
     reader.releaseLock();
   }
-  if (discard) return new ArrayBuffer(0);
+  if (!chunks) return;
   if (chunks.length === 1) return chunks[0];
   const body = new Uint8Array(bytes);
   let offset = 0;
