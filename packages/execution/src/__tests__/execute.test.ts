@@ -366,6 +366,19 @@ it('keeps variable and scalar coercion on the prepared entry boundary', () => {
   expect(plainResolvers['Query.value']).toHaveBeenCalledTimes(3);
 });
 
+it('skips scalar lookups for a plain built-in root across registry changes', () => {
+  const schema = buildTestSchema('scalar Date type Query { id: ID! }');
+  const document = parse('{ id }');
+  const plainResolvers = { 'Query.id': vi.fn(() => 12n) };
+  for (const names of [[], ['Date'], ['ID']]) {
+    const scalars = new Map(names.map(name => [name, { coerceResult: () => 'ignored' }]));
+    const get = vi.spyOn(scalars, 'get');
+    expect(execute({ schema, document, plainResolvers, scalars })).toEqual({ data: { id: '12' } });
+    expect(get).not.toHaveBeenCalled();
+  }
+  expect(plainResolvers['Query.id']).toHaveBeenCalledTimes(3);
+});
+
 it('hands a captured plain thenable to breadth and suppresses later scalar hooks', async () => {
   const schema = buildTestSchema(`
     scalar Token
@@ -912,6 +925,31 @@ it('resumes ordinary completion for promised built-in scalar properties', async 
     root: { row: { id: Promise.resolve(7), active: Promise.resolve(true) } },
   });
   expect(result).toEqual({ data: { row: { key: '7', active: true } } });
+});
+
+it('uses current scalar hooks only for custom leaves beside built-in property columns', () => {
+  const schema = buildTestSchema(`
+    scalar Date
+    type Query { rows: [Row!]! }
+    type Row { id: ID! count: Int date: Date! }
+  `);
+  const document = parse('{ rows { id count date } }');
+  const rows = Array.from({ length: 8 }, (_, i) => ({ id: BigInt(i), count: i, date: i }));
+  rows[0].count = 2147483648;
+  for (const size of [8, 8, 8, 1]) {
+    const coerceResult = vi.fn((value: unknown) => `day ${size}.${value}`);
+    const scalars = new Map([['Date', { coerceResult }], ['Int', { coerceResult }]]);
+    const get = vi.spyOn(scalars, 'get');
+    const root = { rows: rows.slice(0, size) };
+    expect(execute({ schema, document, root, scalars })).toEqual({
+      data: { rows: root.rows.map((_, i) => ({ id: String(i), count: i === 0 ? null : i, date: `day ${size}.${i}` })) },
+      errors: [{
+        message: 'Expected a result value of type "Int".', path: ['rows', 0, 'count'], extensions: { coordinate: 'Row.count' },
+      }],
+    });
+    expect(get.mock.calls).toEqual([['Date']]);
+    expect(coerceResult).toHaveBeenCalledTimes(size);
+  }
 });
 
 it('uses finite Float, enum and custom result coercion across property columns', async () => {

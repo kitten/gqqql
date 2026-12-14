@@ -121,7 +121,6 @@ function prepareOperation<Context>(
     return args.coerce(values);
   }
   const coercion: Coercion = {
-    canonicalPropertyLeaves: hooks === undefined,
     arguments: template.hasFragmentArguments
       ? field => coerceArguments(field, scopedVariables(operation, field, variables))
       : fieldInputs && hooks === undefined ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments,
@@ -158,7 +157,7 @@ const primitiveRootCoercers = new Map<string, (value: unknown) => unknown>([
   ['String', builtinPropertyResultCoercers.canonicalStringResult],
 ]);
 
-function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
+function bindPlainRoot(operation: OperationPlan, scalars: ExecutionRequest<unknown>['scalars']): PlainRootEntry | null {
   if (operation.hasFragmentArguments) return null;
   const field = rootFieldSchedule(operation);
   if (!field?.coordinate || field.definition.arguments.length !== 0) return null;
@@ -171,11 +170,10 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
   const builtin = leaf.kind === Kind.ScalarType ? primitiveRootCoercers.get(leaf.name) : undefined;
   const empty = { ok: true, value: EMPTY_VALUES } as const;
   const defaultCoercion: Coercion = {
-    canonicalPropertyLeaves: true,
     arguments: () => empty,
     leaf(_type, value) {
       if (builtin) return builtin(value);
-      const result = (coerce ??= compileLeafResultCoercion(leaf)).coerce(value);
+      const result = (coerce ??= compileLeafResultCoercion(leaf, scalars && { scalars })).coerce(value);
       if (!result.ok) throw result.error;
       return result.value;
     },
@@ -207,14 +205,14 @@ function bindPlainRoot(operation: OperationPlan): PlainRootEntry | null {
 
 function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: OperationPlan): PlainRootEntry | null {
   if (!request.plainResolvers || request.signal?.aborted || operation.operation.operation !== 'query') return null;
-  return bindPlainRoot(operation);
+  return bindPlainRoot(operation, request.scalars);
 }
 
 function executeTemplate<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, hooks: ExecutionRequest<Context>['scalars'],
   fieldInputs?: ArgumentRecipes,
 ): PromiseOrValue<GraphQLResult> {
-  const direct = template.operation.variables.length === 0 && hooks === undefined &&
+  const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
   if (direct) {
     const result = plainRootEntry(request, template)?.(request);
@@ -233,7 +231,7 @@ function executePreparedTemplate<Context>(
   cursor: boolean, fieldInputs?: ArgumentRecipes,
 ): PromiseOrValue<GraphQLResult> {
   if (template.operation.operation !== 'query') return executeTemplate(request, template, hooks, fieldInputs);
-  const direct = template.operation.variables.length === 0 && hooks === undefined &&
+  const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
   if (direct) {
     const result = plainRootEntry(request, template)?.(request);
@@ -242,20 +240,18 @@ function executePreparedTemplate<Context>(
   const prepared = prepareOperation(request, template, hooks, fieldInputs);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
-  if (hooks === undefined) {
-    const leaf = coercion.leaf;
-    coercion.leaf = (type, value) => {
-      if (type.kind === Kind.ScalarType) {
-        switch (type.name) {
-          case 'Boolean': return builtinPropertyResultCoercers.canonicalBooleanResult(value);
-          case 'ID': return builtinPropertyResultCoercers.canonicalIDResult(value);
-          case 'Int': return builtinPropertyResultCoercers.canonicalIntResult(value);
-          case 'String': return builtinPropertyResultCoercers.canonicalStringResult(value);
-        }
+  const leaf = coercion.leaf;
+  coercion.leaf = (type, value) => {
+    if (type.kind === Kind.ScalarType) {
+      switch (type.name) {
+        case 'Boolean': return builtinPropertyResultCoercers.canonicalBooleanResult(value);
+        case 'ID': return builtinPropertyResultCoercers.canonicalIDResult(value);
+        case 'Int': return builtinPropertyResultCoercers.canonicalIntResult(value);
+        case 'String': return builtinPropertyResultCoercers.canonicalStringResult(value);
       }
-      return leaf(type, value);
-    };
-  }
+    }
+    return leaf(type, value);
+  };
   const Scheduler = cursor && !request.objectLoaders ? PreparedEngine : PreparedColumnEngine;
   return (!direct ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion).run(request.root);

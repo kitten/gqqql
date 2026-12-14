@@ -111,7 +111,6 @@ interface LoaderQueue<Context> extends Map<LoaderSource<unknown, Context>, Defer
 }
 
 export interface Coercion {
-  readonly canonicalPropertyLeaves: boolean;
   arguments(field: FieldPlan): CoercionResult<Arguments>;
   leaf(type: Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>, value: unknown): unknown;
 }
@@ -750,7 +749,7 @@ export class Engine<Context> {
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
       if (this.errors !== undefined || this.deadlineMisses || options[operationDeadline] !== undefined ||
-          options.batchResolvers || options.resolvers || options.fallbackResolver || !this.coercion.canonicalPropertyLeaves) {
+          options.batchResolvers || options.resolvers || options.fallbackResolver) {
         this.resolveField(field, records, root);
         continue;
       }
@@ -896,7 +895,7 @@ export class Engine<Context> {
 
   protected dispatchPreparedStep(field: FieldPlan, records: readonly Target[]): void {
     const step = (field as FieldPlan & { [dispatchStep]?: true | Parameters<Coercion['leaf']>[0] })[dispatchStep];
-    if (!step || records.length !== 1 || !this.coercion.canonicalPropertyLeaves ||
+    if (!step || records.length !== 1 ||
         this.options[operationDeadline] !== undefined || this.deadlineMisses) {
       this.resolveField(field, records);
       return;
@@ -998,7 +997,7 @@ export class Engine<Context> {
     field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
   ): readonly [index: number, property: unknown] | undefined {
     const deadline = this.options[operationDeadline];
-    if (deadline === undefined && records.length >= 8 && this.coercion.canonicalPropertyLeaves && leaf.kind === Kind.ScalarType) {
+    if (deadline === undefined && records.length >= 8 && leaf.kind === Kind.ScalarType) {
       switch (leaf.name) {
         case 'ID': return this.completePropertyIDPrefix(field, records);
         case 'String': return this.completePropertyStringPrefix(field, records);
@@ -1167,8 +1166,7 @@ export class Engine<Context> {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }
-    const canonical = resolve && this.coercion.canonicalPropertyLeaves && leaf?.kind === Kind.ScalarType
-      ? leaf.name : undefined;
+    const canonical = resolve && leaf?.kind === Kind.ScalarType ? leaf.name : undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
     let viewPlan = !this.recipe ? field : resolve ? resolverFieldPlan(field) : undefined;
@@ -1387,7 +1385,7 @@ export class Engine<Context> {
 
   private projectRoot(position: Position, field: FieldPlan, value: unknown): boolean {
     if (position.parent !== this.rootPosition || this.delivery || this.options.objectLoaders ||
-        this.plan.operation.operation !== 'query' || !this.coercion.canonicalPropertyLeaves ||
+        this.plan.operation.operation !== 'query' ||
         field !== rootFieldSchedule(this.plan)) return false;
     const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
     if (projected === undefined) return false;
