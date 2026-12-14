@@ -1,7 +1,7 @@
 import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
 import { schemaFromSDL } from '@gqqql/schema';
-import { schemaDefinition, schemaDocumentDefinitions } from '@gqqql/schema/internal';
-import { selectDirectives, toNativeSchema, wrapExtendedSchema, type GraphQLSchema } from './schema';
+import { schemaDefinition, schemaDocumentDefinitions, selectDirectives } from '@gqqql/schema/internal';
+import { toNativeSchema, wrapExtendedSchema, type GraphQLSchema } from './schema';
 import type { IntrospectionOptions } from './index';
 
 function byName<T extends { readonly name: string }>(first: T, second: T): number {

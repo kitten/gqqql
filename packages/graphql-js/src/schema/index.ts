@@ -4,12 +4,12 @@ import {
   schemaFromIntrospection, schemaFromSDL, validateSchema as validateNativeSchema,
   type IntrospectionObject, type IntrospectionResult, type IntrospectionValue,
 } from '@gqqql/schema';
-import { printSchemaFiltered } from '@gqqql/schema/internal';
+import { printSchemaFiltered, selectDirectives } from '@gqqql/schema/internal';
 import { Source, toNativeDocument, type DocumentNode } from '../language/index';
 import { rethrowSyntaxError } from '../language/syntax';
 import { fromErrorRecord, GraphQLError } from '../error';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
-import { GraphQLSchema, selectDirectives, toNativeSchema, wrapExtendedSchema, wrapSchema } from './schema';
+import { GraphQLSchema, toNativeSchema, wrapExtendedSchema, wrapSchema } from './schema';
 import { specifiedDirectives } from './builtins';
 
 export {

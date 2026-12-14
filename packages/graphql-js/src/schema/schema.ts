@@ -1,6 +1,6 @@
 import { type OperationKind } from '@gqqql/ast';
 import { introspectSchema, introspectType, type Schema } from '@gqqql/schema';
-import { schemaForUse, selectDirectives, validateSchema } from '@gqqql/schema/internal';
+import { schemaForUse, validateSchema } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { foundation, GraphQLString, specifiedDirectives } from './builtins';
 import {
@@ -166,8 +166,6 @@ function metaFields(schema: GraphQLSchema) {
       : TypeMetaFieldDef,
   };
 }
-
-export { selectDirectives };
 
 const wrappers = new WeakMap<Schema, GraphQLSchema>();
 
