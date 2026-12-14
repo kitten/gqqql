@@ -82,6 +82,20 @@ function names(list: IntrospectionValue | undefined): IntrospectionValue[] {
   return items(list).map(value => value.read('name') ?? null);
 }
 
+it('materializes directive defaults, empty reasons and fresh location lists', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    directive @deprecated(reason: String = "legacy") on FIELD_DEFINITION
+    type Query { a: Int @deprecated b: Int @deprecated(reason: "") c: Int }
+  `));
+  const data = materializeIntrospection(schema).__schema;
+  expect(data.types.find(type => type.name === 'Query')?.fields?.map(field =>
+    [field.isDeprecated, field.deprecationReason])).toEqual([[true, 'legacy'], [true, ''], [false, null]]);
+  expect(data.types.some(type => type.name === 'Float')).toBe(false);
+  const locations = data.directives.find(node => node.name === 'deprecated')!.locations;
+  expect(locations).toEqual(['FIELD_DEFINITION']);
+  expect(locations).not.toBe(schema.directives.get('deprecated')!.locations);
+});
+
 it('§3.1 resolves forward references and extends types in document order', () => {
   const source = parseSchemaExtension(
     'extend type Query { b: Other } type Query { a: Other } type Other { back: Query } extend type Query { c: Int }',
@@ -356,6 +370,16 @@ it('§4 keeps introspection order, filters deprecation, and distinguishes wrappe
   expect(meta.read('description')).toBe('Schema docs');
   expect(names(meta.read('types'))).toContain('__Schema');
   expect(names(meta.read('directives'))).toContain('label');
+});
+
+it('reads each introspection list once and rejects malformed lists', () => {
+  let reads = 0;
+  const query = { name: 'Query', kind: 'OBJECT' as const, get fields() { reads++; return []; } };
+  const data = { queryType: query, types: [query], directives: [] };
+  schemaFromIntrospection({ __schema: data });
+  expect(reads).toBe(1);
+  expect(() => schemaFromIntrospection({ __schema: { ...data, types: [{ ...query, fields: {} as never }] } }))
+    .toThrow(TypeError);
 });
 
 it('reconstructs schema metadata from introspection results and distinguishes null defaults', () => {

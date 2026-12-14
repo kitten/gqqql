@@ -153,7 +153,10 @@ const emptyNameIndex = new Map<string, never>();
 export function nameIndex<T extends { readonly name: string }>(items: readonly T[]): ReadonlyMap<string, T> {
   if (!items.length) return emptyNameIndex;
   const index = new Map<string, T>();
-  for (const item of items) if (!index.has(item.name)) index.set(item.name, item);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!i || !index.has(item.name)) index.set(item.name, item);
+  }
   return index;
 }
 

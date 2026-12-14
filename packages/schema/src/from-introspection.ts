@@ -90,6 +90,12 @@ function ref(node: IntrospectionTypeRef): TypeRef {
   return { kind: Kind.NamedType, name: node.name };
 }
 
+function mapped<T, U>(items: readonly T[] | null | undefined, project: (item: T) => U): readonly U[] {
+  return items == null || (Array.isArray(items) && !items.length) ? EMPTY : items.map(project);
+}
+
+const typeName = (item: Name) => item.name;
+
 function input(node: IntrospectionInput): InputValueDefinition {
   return {
     kind: Kind.InputValueDefinition,
@@ -108,7 +114,7 @@ function field(node: IntrospectionField): FieldDefinition {
     description: description(node),
     directives: deprecation(node),
     type: ref(node.type),
-    arguments: node.args?.map(input) ?? EMPTY,
+    arguments: mapped(node.args, input),
   };
 }
 
@@ -117,29 +123,42 @@ function enumValue(node: Name & Description & Deprecation): EnumValueDefinition 
 }
 
 function type(node: IntrospectionNamedType): TypeDefinition {
-  const base = { name: node.name, description: description(node), extension: false, directives: EMPTY };
+  const name = node.name;
+  const text = description(node);
   switch (node.kind) {
     case 'SCALAR':
-      return { ...base, kind: Kind.ScalarType, directives: node.specifiedByURL == null ? EMPTY :
-        [marked('specifiedBy', [{ kind: Kind.Argument, name: 'url', value: string(node.specifiedByURL) }])] };
+      return {
+        name, description: text, extension: false,
+        directives: node.specifiedByURL == null ? EMPTY :
+          [marked('specifiedBy', [{ kind: Kind.Argument, name: 'url', value: string(node.specifiedByURL) }])],
+        kind: Kind.ScalarType,
+      };
     case 'OBJECT':
     case 'INTERFACE':
       return {
-        ...base, kind: node.kind === 'OBJECT' ? Kind.ObjectType : Kind.InterfaceType,
-        interfaces: node.interfaces?.map(item => item.name) ?? EMPTY, fields: node.fields?.map(field) ?? EMPTY,
+        name, description: text, extension: false, directives: EMPTY,
+        kind: node.kind === 'OBJECT' ? Kind.ObjectType : Kind.InterfaceType,
+        interfaces: mapped(node.interfaces, typeName),
+        fields: mapped(node.fields, field),
       };
-    case 'UNION': return { ...base, kind: Kind.UnionType, members: node.possibleTypes?.map(item => item.name) ?? EMPTY };
-    case 'ENUM': return { ...base, kind: Kind.EnumType, values: node.enumValues?.map(enumValue) ?? EMPTY };
+    case 'UNION':
+      return { name, description: text, extension: false, directives: EMPTY, kind: Kind.UnionType,
+        members: mapped(node.possibleTypes, typeName) };
+    case 'ENUM':
+      return { name, description: text, extension: false, directives: EMPTY, kind: Kind.EnumType,
+        values: mapped(node.enumValues, enumValue) };
     case 'INPUT_OBJECT':
-      return { ...base, kind: Kind.InputObjectType, fields: node.inputFields?.map(input) ?? EMPTY,
-        directives: node.isOneOf ? [marked('oneOf', EMPTY)] : EMPTY };
+      return {
+        name, description: text, extension: false, directives: node.isOneOf ? [marked('oneOf', EMPTY)] : EMPTY,
+        kind: Kind.InputObjectType, fields: mapped(node.inputFields, input),
+      };
   }
 }
 
 function directive(node: IntrospectionDirective): DirectiveDefinition {
   return {
     kind: Kind.DirectiveDefinition, name: node.name, description: description(node), extension: false,
-    directives: deprecation(node), arguments: node.args?.map(input) ?? EMPTY,
+    directives: deprecation(node), arguments: mapped(node.args, input),
     repeatable: node.isRepeatable ?? false, locations: node.locations,
   };
 }
