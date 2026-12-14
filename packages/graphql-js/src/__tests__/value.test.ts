@@ -36,3 +36,19 @@ test('preserves shared default subtrees within each live enum projection', () =>
   const document = parse('{ a: value(x: {}) b: value(x: {}) }');
   expect(executeSync({ schema, document })).toEqual({ data: { a: 1, b: 2 } });
 });
+
+test('projects mixed enum lists through nested wrappers and retains unchanged siblings', () => {
+  const schema = buildSchema('enum Color { RED BLUE } type Query { value(colors: [[Color]]): Boolean }');
+  const mapped = { red: true };
+  (schema.getType('Color') as GraphQLEnumType).getValue('RED')!.value = mapped;
+  schema.getQueryType()!.getFields().value.resolve = (_, { colors }, _context, info) => {
+    expect(colors).toEqual([['BLUE'], ['BLUE', mapped, null, 'BLUE', mapped], null]);
+    expect(colors[0]).toBe((info.variableValues.coerced.colors as unknown[])[0]);
+    expect(colors[1][1]).toBe(mapped);
+    return true;
+  };
+  const document = parse('query($colors: [[Color]]) { value(colors: $colors) }');
+  const colors = [['BLUE'], ['BLUE', 'RED', null, 'BLUE', 'RED'], null];
+  expect(executeSync({ schema, document, variableValues: { colors } })).toEqual({ data: { value: true } });
+  expect(colors[1]![1]).toBe('RED');
+});

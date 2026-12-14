@@ -1,5 +1,5 @@
 import { Kind as NativeKind, type VariableDefinition as NativeVariable, type TypeRef } from '@gqqql/ast';
-import { compileVariableCoercion, type VariableCoercionPlan } from '@gqqql/values';
+import { coerceVariables, createValueMap } from '@gqqql/values/internal';
 import { GraphQLError, fromErrorRecord } from './error';
 import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
 import { nativeVariableDefinitions } from './language/conversion';
@@ -108,55 +108,67 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   }
 }
 
+type Projection = { parent?: Projection; index: number; item?: unknown } & (
+  | { keys: string[]; type: GraphQLInputObjectType; input: ObjMap; copy?: Record<string, unknown> }
+  | { keys?: undefined; type: GraphQLInputType; input: unknown[]; copy?: unknown[] }
+);
+
 // @ref LLP 0011#variable-and-argument-adaptation
-function* project(
-  type: GraphQLInputType, value: unknown, projected: Map<object, object>,
-): Generator<[GraphQLInputType, unknown], unknown, unknown> {
-  if (value == null) return value;
-  while (type instanceof GraphQLNonNull) type = type.ofType;
-  if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
-  if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
-  const seen = projected.get(value);
-  if (seen) return seen;
-  projected.set(value, value);
-  if (type instanceof GraphQLList) {
-    if (!Array.isArray(value)) return value;
-    let copy: unknown[] | undefined;
-    for (let index = 0; index < value.length; index++) {
-      const item: unknown = value[index];
-      const adapted = yield [type.ofType, item];
-      if (item !== adapted) (copy ??= value.slice())[index] = adapted;
+function project(type: GraphQLInputType, value: unknown): unknown {
+  let parent: Projection | undefined;
+  let projected: Map<object, object> | undefined;
+  for (;;) {
+    if (type instanceof GraphQLNonNull) type = type.ofType;
+    if (value != null && type instanceof GraphQLEnumType) {
+      value = type.getValue(String(value))?.value;
+    } else if (value && typeof value === 'object' && !(type instanceof GraphQLScalarType)) {
+      const seen = projected?.get(value);
+      if (seen) value = seen;
+      else {
+        // NOTE(@kitten): One coercion can share a default subtree along many paths.
+        if (parent) (projected ??= new Map()).set(value, value);
+        if (type instanceof GraphQLInputObjectType) {
+          parent = { parent, type, input: value as ObjMap, keys: Object.keys(value), index: -1 };
+        } else if (type instanceof GraphQLList && Array.isArray(value)) {
+          parent = { parent, type: type.ofType, input: value, index: -1 };
+        }
+      }
     }
-    if (copy) projected.set(value, copy);
-    return copy ?? value;
+    while (parent) {
+      if (parent.keys) {
+        if (parent.index >= 0 && parent.item !== value) {
+          const copy = parent.copy ??= Object.assign(Object.create(null), parent.input);
+          copy[parent.keys[parent.index]] = value;
+        }
+        while (++parent.index < parent.keys.length) {
+          const key = parent.keys[parent.index];
+          const field = parent.type.getFields()[key];
+          if (!field || getNamedType(field.type) instanceof GraphQLScalarType) continue;
+          type = field.type;
+          value = parent.item = parent.input[key];
+          break;
+        }
+        if (parent.index < parent.keys.length) break;
+      } else {
+        if (parent.index >= 0 && (parent.copy || parent.item !== value)) {
+          (parent.copy ??= parent.input.slice(0, parent.index)).push(value);
+        }
+        if (++parent.index < parent.input.length) {
+          type = parent.type;
+          value = parent.item = parent.input[parent.index];
+          break;
+        }
+      }
+      value = parent.copy ?? parent.input;
+      if (parent.copy && parent.parent) projected!.set(parent.input, parent.copy);
+      parent = parent.parent;
+    }
+    if (!parent) return value;
   }
-  const input = value as ObjMap;
-  let copy: Record<string, unknown> | undefined;
-  for (const name of Object.keys(input)) {
-    const field = type.getFields()[name];
-    if (!field || getNamedType(field.type) instanceof GraphQLScalarType) continue;
-    const item = input[name];
-    const adapted = yield [field.type, item];
-    if (item !== adapted) (copy ??= Object.assign(Object.create(null), input))[name] = adapted;
-  }
-  if (copy) projected.set(value, copy);
-  return copy ?? value;
 }
 
 export function adaptInput(type: GraphQLInputType, value: unknown): unknown {
-  if (value == null || getNamedType(type) instanceof GraphQLScalarType) return value;
-  // NOTE(@kitten): One coercion can share a default subtree along many paths.
-  const projected = new Map<object, object>();
-  const stack = [project(type, value, projected)];
-  let result: unknown;
-  while (stack.length) {
-    const next = stack[stack.length - 1].next(result);
-    if (next.done) {
-      result = next.value;
-      stack.pop();
-    } else stack.push(project(...next.value, projected));
-  }
-  return result;
+  return value == null || getNamedType(type) instanceof GraphQLScalarType ? value : project(type, value);
 }
 
 // @ref LLP 0011#variable-and-argument-adaptation
@@ -165,13 +177,12 @@ export function variableMetadata(
 ): VariableValues {
   const native = nativeVariableDefinitions(nodes);
   const stableTypes = native && schema.getType === GraphQLSchema.prototype.getType;
-  const sources = Object.create(null) as Record<string, VariableValues['sources'][string]>;
-  const coerced = Object.create(null) as Record<string, unknown>;
+  const sources = createValueMap() as Record<string, VariableValues['sources'][string]>;
+  const coerced = createValueMap();
   let lastName: string | undefined;
   let lastType: GraphQLNamedType | undefined;
 
   const wrappers: TypeRef['kind'][] = [];
-  let scalar = false;
   function nativeType(ref: TypeRef): GraphQLInputType | undefined {
     let depth = 0;
     let hasList = false;
@@ -185,7 +196,6 @@ export function variableMetadata(
       lastType = schema.getType(lastName);
     }
     if (!hasList && lastType instanceof GraphQLScalarType) {
-      scalar = true;
       return depth ? new GraphQLNonNull(lastType) : lastType;
     }
     if (!isInputType(lastType)) return;
@@ -203,7 +213,6 @@ export function variableMetadata(
     let type: GraphQLInputType;
     let literal: ConstValueNode | undefined;
     const entry = native?.[index];
-    scalar = false;
     if (entry) {
       name = entry.name;
       const resolved = nativeType(entry.type);
@@ -221,9 +230,7 @@ export function variableMetadata(
     const signature = { name, type, default: literal && { literal } };
     sources[name] = inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
     const value = values[name];
-    if (value !== undefined) {
-      coerced[name] = scalar ? value : adaptInput(type, value);
-    }
+    if (value !== undefined) coerced[name] = adaptInput(type, value);
   }
   return { sources, coerced };
 }
@@ -232,19 +239,14 @@ type VariableResult =
   { readonly variableValues: VariableValues; readonly errors?: never } |
   { readonly variableValues?: never; readonly errors: readonly GraphQLError[] };
 
-function variablePlan(schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[]): VariableCoercionPlan {
-  const owned = nativeVariableDefinitions(nodes);
-  const definitions = owned ?? nodes.map(node => toNativeNode(node) as NativeVariable);
-  const scalars = scalarHooks(schema);
-  return compileVariableCoercion(toNativeSchema(schema), definitions, scalars.size ? { scalars } : undefined);
-}
-
 export function getVariableValues(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap,
   _options?: { maxErrors?: number; hideSuggestions?: boolean },
 ): VariableResult {
   if (!nodes.length) return { variableValues: { sources: Object.create(null), coerced: Object.create(null) } };
-  const result = variablePlan(schema, nodes).coerce(inputs);
+  const definitions = nativeVariableDefinitions(nodes) ?? nodes.map(node => toNativeNode(node) as NativeVariable);
+  const scalars = scalarHooks(schema);
+  const result = coerceVariables(toNativeSchema(schema), definitions, inputs, scalars.size ? { scalars } : undefined);
   if (!result.ok) return { errors: [fromErrorRecord(result.error)] };
   return { variableValues: variableMetadata(schema, nodes, inputs, result.value) };
 }
