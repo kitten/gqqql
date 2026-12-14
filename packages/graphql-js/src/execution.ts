@@ -621,11 +621,12 @@ class ExecutionAdapter {
       layout = this.argumentLayout = {
         native: nativeArgs, public: publicArgs,
         scalar: ordered ? publicArgs.map(argument => {
-          let type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
-          while (type instanceof GraphQLNonNull || type instanceof GraphQLList) {
-            type = Object.getOwnPropertyDescriptor(type, 'ofType')?.value;
+          const type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
+          let nullable = type;
+          while (nullable instanceof GraphQLNonNull || nullable instanceof GraphQLList) {
+            nullable = Object.getOwnPropertyDescriptor(nullable, 'ofType')?.value;
           }
-          return type instanceof GraphQLScalarType;
+          return nullable instanceof GraphQLScalarType;
         }) : undefined,
       };
     }

@@ -106,7 +106,7 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
 
 function noArguments() { return emptyArguments; }
 
-function tryPlainRoot<Context>(
+function bindPlainRoot<Context>(
   request: ExecutionRequest<Context>, operation: OperationPlan,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
@@ -148,7 +148,7 @@ function executeTemplate<Context>(
   const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
   if (direct) {
-    const result = tryPlainRoot(request, template);
+    const result = bindPlainRoot(request, template);
     if (result !== undefined) return result;
   }
   const prepared = prepareOperation(request, template, inputs, fieldInputs);
@@ -157,7 +157,7 @@ function executeTemplate<Context>(
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
   const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
     : cursor && !request.objectLoaders ? PreparedEngine : PreparedColumnEngine;
-  return (!direct && !operation.bindings ? tryPlainRoot(request, operation, prepared) : undefined) ??
+  return (!direct && !operation.bindings ? bindPlainRoot(request, operation, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion).run(request.root);
 }
 
