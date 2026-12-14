@@ -8,7 +8,7 @@ export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from '.
 export { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
 export { createSchemaPointer, getField, resolveCoordinate, type SchemaPointer } from './reference';
 export { printSchema, printSchemaFiltered } from './print';
-export { introspectSchema, introspectType, visibleType, type IntrospectionObject } from './introspection';
+export { introspectSchema, introspectType, materializeIntrospection, visibleType, type IntrospectionObject, type IntrospectionOptions } from './introspection';
 export { bindSchemaProfile, finishBuilderSchema, ownsSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
 /** @internal */
 export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTemplate, bindNativeField, bindNativeInput, createNativeType, mergeNativeTypes,

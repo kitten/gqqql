@@ -95,7 +95,7 @@ export function introspectType(schema: Schema, name: string): IntrospectionObjec
   return visibleType(schema, type) ? context(schema).type(type) : null;
 }
 
-interface IntrospectionOptions {
+export interface IntrospectionOptions {
   descriptions?: boolean;
   specifiedByUrl?: boolean;
   directiveIsRepeatable?: boolean;
@@ -105,7 +105,11 @@ interface IntrospectionOptions {
   directiveDeprecation?: boolean;
 }
 
-export function introspectSchema(schema: Schema) {
+export function materializeIntrospection(schema: Schema, options?: IntrospectionOptions): IntrospectionResult {
+  return context(schema).materialize(options);
+}
+
+export function introspectSchema(schema: Schema): IntrospectionObject {
   return context(schema).schema();
 }
 
@@ -239,26 +243,23 @@ function context(schema: Schema) {
 
   return {
     type,
-    schema: () => ({
-      typeName: '__Schema', materialize,
-      read(field: string, includeDeprecated?: boolean) {
-        switch (field) {
-          case '__typename': return '__Schema';
-          case 'description': return schema.description;
-          case 'queryType': return named(schema.roots.query, type);
-          case 'mutationType': return named(schema.roots.mutation, type);
-          case 'subscriptionType': return named(schema.roots.subscription, type);
-          case 'types': return types(type);
-          case 'directives':
-            return visible(schema.directives.values(), includeDeprecated, node => described('__Directive', node, (field, showDeprecated) => {
-              if (field === 'isRepeatable') return node.repeatable;
-              if (field === 'locations') return node.locations;
-              if (field === 'args') return visible(node.arguments, showDeprecated, input);
-              return undefined;
-            }));
-          default: return undefined;
-        }
-      },
+    materialize,
+    schema: () => view('__Schema', (field, includeDeprecated) => {
+      switch (field) {
+        case 'description': return schema.description;
+        case 'queryType': return named(schema.roots.query, type);
+        case 'mutationType': return named(schema.roots.mutation, type);
+        case 'subscriptionType': return named(schema.roots.subscription, type);
+        case 'types': return types(type);
+        case 'directives':
+          return visible(schema.directives.values(), includeDeprecated, node => described('__Directive', node, (field, showDeprecated) => {
+            if (field === 'isRepeatable') return node.repeatable;
+            if (field === 'locations') return node.locations;
+            if (field === 'args') return visible(node.arguments, showDeprecated, input);
+            return undefined;
+          }));
+        default: return undefined;
+      }
     }),
   };
 }

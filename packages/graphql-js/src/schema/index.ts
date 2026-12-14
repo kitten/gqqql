@@ -1,10 +1,10 @@
 import { Kind, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
 import {
-  extendSchema as extendNativeSchema, introspectSchema,
+  extendSchema as extendNativeSchema,
   schemaFromIntrospection, schemaFromSDL, validateSchema as validateNativeSchema,
   type IntrospectionResult,
 } from '@gqqql/schema';
-import { printSchemaFiltered, selectDirectives } from '@gqqql/schema/internal';
+import { materializeIntrospection, printSchemaFiltered, selectDirectives, type IntrospectionOptions } from '@gqqql/schema/internal';
 import { Source, toNativeDocument, type DocumentNode } from '../language/index';
 import { rethrowSyntaxError } from '../language/syntax';
 import { fromErrorRecord, GraphQLError } from '../error';
@@ -114,10 +114,10 @@ export function buildClientSchema(introspection: IntrospectionQuery, options?: B
   return wrapSchema(native);
 }
 
-export type IntrospectionOptions = NonNullable<Parameters<ReturnType<typeof introspectSchema>['materialize']>[0]>;
+export type { IntrospectionOptions };
 
 export function introspectionFromSchema(schema: GraphQLSchema, options?: IntrospectionOptions): IntrospectionQuery {
-  return introspectSchema(toNativeSchema(schema)).materialize(options);
+  return materializeIntrospection(toNativeSchema(schema), options);
 }
 
 export function validateSchema(schema: GraphQLSchema) {

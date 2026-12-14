@@ -4,6 +4,7 @@ import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
 import { bindSchemaProfile, finishBuilderSchema, profileSchemaFromSDL, schemaForUse, selectDirectives, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
 import { fieldPolicyDeclarations } from '../field-policies';
+import { materializeIntrospection } from '../introspection';
 import { schemaValidationRequired } from '../model';
 import { bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef } from '../native';
 import {
@@ -241,7 +242,8 @@ it('shares finalized built-ins while keeping independent schema indexes', () => 
     expect(wrapper.read('isOneOf')).toBe(graph === ordinary ? undefined : null);
     expect(object(wrapper.read('ofType')).read('isOneOf')).toBe(graph === ordinary ? undefined : null);
   }
-  const result = introspectSchema(ordinary).materialize({ oneOf: true });
+  expect(introspectSchema(ordinary)).not.toHaveProperty('materialize');
+  const result = materializeIntrospection(ordinary, { oneOf: true });
   expect(result.__schema.types.some(type => Object.hasOwn(type, 'isOneOf'))).toBe(false);
   expect(first.directives.has('oneOf')).toBe(true);
   expect(withIncrementalDirectives(first).directives.get('defer'))
