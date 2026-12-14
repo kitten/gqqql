@@ -545,3 +545,20 @@ it('observes a prefetched plain resolver rejection after a synchronous abort', a
     }
   })).toEqual([]);
 });
+
+it('observes a synchronous abort before advancing a mutation or adopting a thenable', async () => {
+  const schema = buildTestSchema('type Query { first: Int } type Mutation { first: Int second: Int }');
+  for (const query of ['mutation { first second }', '{ first }']) {
+    for (const thenable of [false, true]) {
+      const controller = new AbortController();
+      const unused = vi.fn();
+      const stop = () => { controller.abort(); return thenable ? { then: unused } : 1; };
+      const result = await execute({
+        schema, document: parse(query), signal: controller.signal,
+        plainResolvers: { 'Query.first': stop, 'Mutation.first': stop, 'Mutation.second': unused },
+      });
+      expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+      expect(unused).not.toHaveBeenCalled();
+    }
+  }
+});

@@ -176,7 +176,7 @@ function bindPlainRoot(operation: OperationPlan, scalars: ExecutionRequest<unkno
 }
 
 function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: OperationPlan): PlainRootEntry | null {
-  if (!request.plainResolvers || request.signal?.aborted || operation.operation.operation !== 'query') return null;
+  if (!request.plainResolvers || request.signal || operation.operation.operation !== 'query') return null;
   return bindPlainRoot(operation, request.scalars);
 }
 

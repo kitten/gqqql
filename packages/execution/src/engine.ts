@@ -427,6 +427,7 @@ export class Engine<Context> {
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
     const signal = this.options.signal;
     if (signal?.aborted) this.abort();
+    else signal?.addEventListener('abort', this.abort, { once: true });
     if (root) {
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
       if (field) {
@@ -454,12 +455,10 @@ export class Engine<Context> {
       if (typeof deadline === 'number') {
         this.options[operationDeadline] = deadline = new ExecutionDeadline(signal, deadline);
       }
-      const activeSignal = deadline?.signal ?? signal;
-      if (activeSignal?.aborted) this.abort();
-      else {
-        activeSignal?.addEventListener('abort', this.abort, { once: true });
-        if (activeSignal !== signal) signal?.addEventListener('abort', this.abort, { once: true });
-        deadline?.watch();
+      if (deadline?.signal.aborted) this.abort();
+      else if (deadline) {
+        deadline.signal.addEventListener('abort', this.abort, { once: true });
+        deadline.watch();
       }
     });
   }
@@ -590,11 +589,8 @@ export class Engine<Context> {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
-    if (this.completion) {
-      const signal = (typeof deadline === 'object' ? deadline.activeSignal : undefined) ?? this.options.signal;
-      signal?.removeEventListener('abort', this.abort);
-      if (signal !== this.options.signal) this.options.signal?.removeEventListener('abort', this.abort);
-    }
+    this.options.signal?.removeEventListener('abort', this.abort);
+    if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abort);
     if (!this.delivery && typeof deadline === 'object') deadline.stop();
     this.signals.clear();
     const data = this.result.data;
