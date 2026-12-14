@@ -2,8 +2,8 @@
 import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { Schema } from '@gqqql/schema/internal';
-import { specifiedRules, validate, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
-import { ruleCompletion } from '@gqqql/validation/internal';
+import { specifiedRules, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
+import { ruleCompletion, standardPass, validate } from '@gqqql/validation/internal';
 import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import type { ResolvedSecurity } from './security';
 
@@ -26,8 +26,10 @@ function freezeTree(root: Document): void {
 const maxBytes = 8 * 1024 * 1024;
 function sourceBytes(source: string) {
   let bytes = source.length;
-  if (bytes > maxBytes || !/[^\x00-\x7f]/.test(source)) return bytes;
-  for (let i = 0; i < source.length; i++) {
+  if (bytes > maxBytes) return bytes;
+  const first = source.search(/[^\x00-\x7f]/);
+  if (first < 0) return bytes;
+  for (let i = first; i < source.length && bytes <= maxBytes; i++) {
     const point = source.codePointAt(i)!;
     if (point > 0xffff) i++;
     bytes += point < 0x80 ? 0 : point < 0x800 ? 1 : 2;
@@ -47,13 +49,13 @@ class Parsed implements Document {
 export class CachedDocument extends Parsed {
   #validatedSchema?: WeakMap<Schema, true | Completion>;
   #source: string;
-  #policy: ResolvedSecurity;
+  #policy: symbol;
   #bytes: number;
 
   constructor(document: Document, source: string, policy: ResolvedSecurity, bytes = 0) {
     super(document);
     this.#source = source;
-    this.#policy = policy;
+    this.#policy = policy.identity;
     this.#bytes = bytes;
     if (development) freezeTree(document);
   }
@@ -82,7 +84,7 @@ export class CachedDocument extends Parsed {
 
   static provenDocument(document: Document, source: string, policy: ResolvedSecurity) {
     return typeof document === 'object' && document !== null &&
-      #policy in document && document.#policy === policy && document.#source === source;
+      #policy in document && document.#policy === policy.identity && document.#source === source;
   }
 
   static validateStandard(
@@ -90,7 +92,7 @@ export class CachedDocument extends Parsed {
     additionalRules?: readonly ValidationRule[], parameters?: { [inputPlan]?: InputPlan },
     scalars?: ValidationOptions['scalars'], maskLiteralErrors?: boolean,
   ): readonly ErrorRecord[] {
-    const owned = #policy in document && document.#policy === policy ? document : undefined;
+    const owned = #policy in document && document.#policy === policy.identity ? document : undefined;
     const prior = owned && owned.#validatedSchema?.get(schema);
     const standard = prior === true || prior?.standard === true;
     const previous = prior && prior !== true ? prior : undefined;
@@ -102,7 +104,7 @@ export class CachedDocument extends Parsed {
     }
     if (!additionalRules && !prepare) {
       const issues = validate(schema, document, policy.validation);
-      if (owned && !issues.length && policy.validation.maxErrors !== 0) (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
+      if (owned && issues === standardPass) (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
       return issues;
     }
     const completion: Completion | undefined = owned && (previous ?? { standard, rules: new WeakSet<ValidationRule>() });
@@ -112,7 +114,7 @@ export class CachedDocument extends Parsed {
       rules: standard && prepare ? scalarRules : undefined,
     });
     if (owned && completion) {
-      if (prepare && !issues.length && completion.standard && policy.validation.maxErrors !== 0) completion.inputs = prepare;
+      if (prepare && !issues.length && completion.standard) completion.inputs = prepare;
       (owned.#validatedSchema ??= new WeakMap()).set(schema, completion);
     }
     return issues;

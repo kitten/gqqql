@@ -179,6 +179,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   accepting a result from the host cache. Reparse when the proof is absent
   or mismatched (LLP 0018).
 - Check the private parser proof and policy identity before reusing validation.
+  Retain only a unique policy token on the document so host caches do not keep
+  the runner’s compiled field tables alive.
   On the retained root, track standard admission per exact schema and completed
   additional rules by function identity. Hold both kinds of keys weakly.
   Run only missing checks. Preserve independent successes across failures,

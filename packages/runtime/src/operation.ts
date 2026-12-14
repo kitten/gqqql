@@ -40,7 +40,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     const errors = validateSchema(active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
   }
-  const schema = withoutIncrementalDirectives(active);
+  const schema = incremental ? withoutIncrementalDirectives(active) : active;
   const security = resolveSecurity(schema, options.security, options.trustedDocuments !== undefined);
 
   const limits = options.trustedDocuments === undefined ? security.limits : unlimited;

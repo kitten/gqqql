@@ -1,7 +1,8 @@
 // @ref LLP 0015#runner-admission-policy
 import { Kind, type Document } from '@gqqql/ast';
 import type { Schema } from '@gqqql/schema/internal';
-import { validate, type ValidationRule } from '@gqqql/validation';
+import type { ValidationRule } from '@gqqql/validation';
+import { validate } from '@gqqql/validation/internal';
 import type { ScalarHooks } from '@gqqql/values';
 import { denyIntrospection } from './admission';
 

@@ -6,12 +6,13 @@ import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
 import { CachedDocument } from '../document';
 import { prepareRunner } from '../operation';
 import { resolveSecurity } from '../security';
-import { specifiedRules, validate, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
+import { specifiedRules, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
+import { validate } from '@gqqql/validation/internal';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 
-vi.mock('@gqqql/validation', async importOriginal => {
-  const original = await importOriginal<typeof import('@gqqql/validation')>();
+vi.mock('@gqqql/validation/internal', async importOriginal => {
+  const original = await importOriginal<typeof import('@gqqql/validation/internal')>();
   return { ...original, validate: vi.fn(original.validate) };
 });
 

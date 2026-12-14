@@ -49,6 +49,7 @@ export interface RunnerSecurityPolicy {
 }
 
 export interface ResolvedSecurity {
+  readonly identity: symbol;
   readonly limits: Readonly<Omit<Limits, 'coordinateOverrides'>>;
   readonly introspection: Readonly<Pick<IntrospectionPolicy, 'mode'>>;
   readonly deadlines: Deadlines;
@@ -240,6 +241,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     limitPolicy.maxMutationRootKeys !== Infinity || limitPolicy.maxExpandedSelections !== Infinity ||
     limitPolicy.maxFieldMergeComparisons !== Infinity;
   return {
+    identity: Symbol(),
     limits: limitPolicy,
     introspection: { mode },
     deadlines: numbers(defaultDeadlines, deadlines),
