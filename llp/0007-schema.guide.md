@@ -87,8 +87,10 @@ unresolved targets. Keep this history private to the graph that established
 it. Recover ordinary definitions from effective records. Avoid parallel
 definition arrays, global source logs and document references.
 
-At a structural import, take the visible roots, schema applications, members
-and directive signatures as input. Rebuild indexes, OneOf status, inheritance
+Require exact graph identity to read construction facts. Treat spreads,
+proxies and descriptor copies as structural imports. Take the visible roots,
+schema applications, members and directive signatures as input. Rebuild
+indexes, OneOf status, inheritance
 and build errors. Do not transfer per-record markers, original extension
 groups or validation proof from another schema. Compare reserved records with
 the standard definitions. Reconstitute each visible application on a standard
@@ -143,9 +145,13 @@ in construction. Scalar results are assumed immutable.
 
 ## Schema pointer
 
-A stateful pointer created from a root operation type or fragment type
-condition, with `selectField`, `selectCondition`, `leave` and `current`,
-keeping a stack of output types.
+Resolve public lookups, coordinates, pointers and input coercion against the
+same reindexed graph. Resolve a supplied parent by name in that graph before
+looking up its fields. Internal traversal can use the admitted records directly.
+
+Create a stateful pointer from a root operation type or fragment type
+condition. Keep a stack of output types for `selectField`, `selectCondition`,
+`leave` and `current`.
 The validator shares one cursor's current output type and field with its
 rules. Cursor stacks are local to a traversal. The immutable schema's
 resolved field transitions are reused across traversals, and normal field

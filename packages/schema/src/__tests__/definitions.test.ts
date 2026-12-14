@@ -163,3 +163,17 @@ it('uses the visible root set of a structural copy across later conventional roo
   expect(child.roots).toEqual(base.roots);
   expect(schemaFromSDL(child.source).roots).toEqual(base.roots);
 });
+
+it('does not transfer construction facts through copied descriptors or a proxy', () => {
+  const base = schemaFromSDL(parseSchemaExtension(
+    'type Query { x: Int } type Query { y: Int } extend type Query { z: Int }',
+  ));
+  const clone = Object.create(Object.getPrototypeOf(base), Object.getOwnPropertyDescriptors(base));
+  for (const copy of [clone, new Proxy(base, {}), { ...base }]) {
+    expect(validateSchema(copy)).toEqual([]);
+    const child = extendSchema(copy, parseSchemaExtension('extend type Query { other: Int }'));
+    expect(validateSchema(child)).toEqual([]);
+    expect(child.source.definitions.map(node => node.extension)).toEqual([false, true]);
+  }
+  expect(validateSchema(base).map(issue => issue.code)).toEqual(['typeNamesUnique']);
+});

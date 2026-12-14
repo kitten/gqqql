@@ -283,11 +283,9 @@ test.each([false, true])('WebSocket observes incremental profile %s', async incr
 test('binds unprofiled graphs without projecting source, rebuilding user records or replaying validation', async () => {
   const input = ordinary.parseSchema('type Query { value: Int }');
   const base = schemaFromSDL(input, { fieldPolicies: { 'Query.value': { costWeight: 1 } } });
-  const schema = new Proxy(base, {
-    get(target, key, receiver) {
-      if (key === 'source' || key === 'document') throw new Error('Unexpected projection');
-      return Reflect.get(target, key, receiver);
-    },
+  const schema = Object.defineProperties(base, {
+    source: { get(): never { throw new Error('Unexpected source projection'); } },
+    document: { get(): never { throw new Error('Unexpected document projection'); } },
   });
   for (let mask = 0; mask < 8; mask++) {
     const features = { oneOf: !!(mask & 1), incrementalDelivery: !!(mask & 2), fragmentArguments: !!(mask & 4) };

@@ -1,7 +1,7 @@
 import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { scalarNames } from './builtins';
-import { importSchema } from './build';
+import { schemaForUse } from './validate';
 import { effectiveDefinitions, hasDefaultRoots, extensions, isImplicit, schemaDefinition } from './definitions';
 import type { Schema } from './model';
 
@@ -10,7 +10,7 @@ const builtins = new Set<string>(scalarNames);
 export const printSchema: (schema: Schema) => string = printSchemaFiltered;
 
 export function printSchemaFiltered(schema: Schema, include?: (definition: TypeSystemDefinition) => boolean): string {
-  schema = importSchema(schema);
+  schema = schemaForUse(schema);
   const implicitRoots = hasDefaultRoots(schema);
   const definitions: TypeSystemDefinition[] = [];
   for (const node of effectiveDefinitions(schema)) {

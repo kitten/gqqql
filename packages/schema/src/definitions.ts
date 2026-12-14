@@ -27,14 +27,13 @@ type WithFacts = Schema & {
 
 export function definitionFacts(schema: Schema): DefinitionFacts | undefined {
   const binding = (schema as WithFacts)[factsKey];
-  if (!binding) return;
-  const { owner, facts } = binding;
-  if (owner === schema) return facts;
-  // NOTE(@kitten): A transparent inspection proxy may expose the same graph.
-  if (Object.hasOwn(schema, factsKey) && owner.types === schema.types && owner.directives === schema.directives &&
-      owner.roots === schema.roots && owner.description === schema.description && owner.fieldPolicies === schema.fieldPolicies &&
-      owner.possibleTypes === schema.possibleTypes && owner.interfaceImplementations === schema.interfaceImplementations &&
-      owner.buildErrors === schema.buildErrors) return facts;
+  return binding?.owner === schema ? binding.facts : undefined;
+}
+
+export function hasIntrospectionOverride(schema: Schema): boolean {
+  const overrides = definitionFacts(schema)?.overrides;
+  if (overrides) for (const name of overrides) if (name.startsWith('__')) return true;
+  return false;
 }
 
 export function ownsSchema(schema: Schema): boolean {
