@@ -29,7 +29,7 @@ an independently finite effective size before I/O when a maximum is set.
 Apply defaults whenever a native runner accepts client-authored text. Use
 the trusted manifest for first-party IDs. A trusted runner admits the matching
 registered source under its schema and profile at construction, with
-standard validation, configured admission callbacks and planning as in
+standard validation, configured admission callbacks and plannability checks as in
 LLP 0015. Manifest entries control which first-party operations can
 introspect. Trusted source skips open-text demand ceilings. Transport
 limits, explicit introspection denial, execution deadlines, input policies
@@ -182,9 +182,11 @@ path. Count fields for depth, list wrappers for list depth and subsequent
 occurrences of the same schema field coordinate for self-reference. Count
 the first field as depth one. Non-null wrappers, fragment boundaries and
 aliases do not increase those counts; defaults are in the public contract.
-Compile list widths, introspection entry points and coordinate overrides
-once per runner against its schema. Resolve the field and its policy in
-one field-name lookup in the current parent type's compiled scope. Use
+Validate coordinate overrides on every runner. Only open runners with
+static admission checks compile field scopes. Count list wrappers and
+resolve the next scope from the same walk of the return type. Resolve
+the field and its policy in one field-name lookup in the current parent
+type's compiled scope. Use
 separate scope entries when parent types share a field definition. Index overrides
 by parent and field during construction and reuse their frozen limits in those entries.
 Carry inherited list depth and introspection state on the walk frame.
@@ -550,7 +552,7 @@ native AST provenance.
   Check that each required identity has completed in this environment,
   missing rules run once and failures cannot revoke independent passes.
   [Registration](../packages/runtime/tla/registration.ts) still requires a
-  matching digest, a planned operation and the current schema.
+  matching digest, plannability of every operation and the current schema.
 - [Budget cutoff](../packages/validation/tla/budget-cutoff.ts) checks shared
   fragment expansion, spending before a comparison and the final validation
   error. [Composition](../packages/validation/tla/composition.ts) retains

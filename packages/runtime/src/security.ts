@@ -177,11 +177,13 @@ function compileFieldAdmission(
   }
   function add(scope: Scope, field: Field, introspectionRoot: boolean): void {
     let listDepth = 0;
-    for (let ref = field.type; ref.kind !== Kind.NamedType; ref = ref.type) {
+    let ref = field.type;
+    while (ref.kind !== Kind.NamedType) {
       if (ref.kind === Kind.ListType) listDepth++;
+      ref = ref.type;
     }
     maxListWidth = Math.max(maxListWidth, listDepth);
-    const next = outputType(schema, field.type);
+    const next = outputType(schema, ref);
     const serviceDepth = ordinaryOverrides?.(scope.type, field) ?? ordinary;
     const inspectionDepth = introspectionOverrides?.(scope.type, field) ?? introspection;
     maxDepth = Math.min(maxDepth, serviceDepth.maxDepth, inspectionDepth.maxDepth);
@@ -247,7 +249,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     validation: Object.freeze({
       maxErrors: limitPolicy.maxValidationErrors,
       [standardGrammar]: schemaProfile(schema)?.fragmentArguments !== true ? true as const : undefined,
-      admission: inspectAdmission ? Object.freeze({
+      admission: !trusted && inspectAdmission ? Object.freeze({
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',
         ...compileFieldAdmission(schema, ordinaryDepth, introspectionDepth, ordinary.overrideFor, inspection.overrideFor),

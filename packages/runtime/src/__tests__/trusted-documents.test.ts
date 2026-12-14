@@ -99,6 +99,19 @@ test('registration rejects invalid documents and revalidates against a replaceme
   expect(await result(run, { documentId: 'read' })).toEqual([200, { data: { greeting: 'Hello' } }]);
 });
 
+test('registration rejects the entire manifest when a later operation has no root', () => {
+  const schema = buildTestSchema('type Query { greeting: String }');
+  for (const kind of ['mutation', 'subscription']) {
+    const trustedDocuments = new Map([
+      ['first', '{ greeting }'],
+      ['mixed', 'query Read { greeting } ' + kind + ' Missing { greeting }'],
+    ]);
+    expect(() => createRunner({ schema, trustedDocuments })).toThrow('The schema has no ' + kind + ' root.');
+  }
+  expect(() => createRunner({ schema, trustedDocuments: new Map([['fragment', 'fragment F on Query { greeting }']]) }))
+    .toThrow(/at least one operation/);
+});
+
 test('trusted requests retain method, coercion and incremental execution behavior', async () => {
   const sources = new Map([
     ['write', 'mutation { write }'],

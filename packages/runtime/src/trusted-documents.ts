@@ -1,6 +1,5 @@
-// @ref LLP 0015#decisions-2026-11-27
+// @ref LLP 0015#runner-admission-policy
 import { Kind, type Document } from '@gqqql/ast';
-import { plan } from '@gqqql/execution';
 import type { Schema } from '@gqqql/schema/internal';
 import { validate, type ValidationRule } from '@gqqql/validation';
 import type { ScalarHooks } from '@gqqql/values';
@@ -32,22 +31,18 @@ export function registerTrustedDocuments(
     const document = parse(source);
     const denied = denySchemaIntrospection && denyIntrospection(document);
     if (denied) throw new TypeError('Invalid trusted document: ' + denied.message);
-    const operations = document.definitions.filter(definition => definition.kind === Kind.Operation);
-    if (operations.length === 0) throw new TypeError('A trusted document requires at least one operation.');
-
-    let standardValidated = false;
-    let incrementalValidated = false;
-    for (const operation of operations) {
-      const useIncremental = incremental && operation.operation !== 'subscription';
-      const activeSchema = useIncremental ? incrementalSchema : schema;
-      if (useIncremental ? !incrementalValidated : !standardValidated) {
-        const issues = validate(activeSchema, document, { scalars, additionalRules });
-        if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
-        if (useIncremental) incrementalValidated = true;
-        else standardValidated = true;
-      }
-      plan(activeSchema, document, operation.name);
+    let firstSchema: Schema | undefined;
+    for (const operation of document.definitions) {
+      if (operation.kind !== Kind.Operation) continue;
+      const active = incremental && operation.operation !== 'subscription' ? incrementalSchema : schema;
+      if (active === firstSchema) continue;
+      const issues = validate(active, document, { scalars, additionalRules });
+      if (issues.length) throw new TypeError('Invalid trusted document: ' + issues[0].message);
+      if (firstSchema) break;
+      firstSchema = active;
+      if (!incremental) break;
     }
+    if (!firstSchema) throw new TypeError('A trusted document requires at least one operation.');
     admitted.set(id, source);
   }
 

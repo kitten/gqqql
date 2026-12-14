@@ -12,6 +12,7 @@ import { createServer, request as nodeRequest } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../runner';
 import { createNodeHandler } from '../node';
+import { resolveSecurity } from '../security';
 import { createGraphQL } from '../index';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 
@@ -176,6 +177,16 @@ test('snapshots policy settings, validates coordinate overrides and caps collect
   expect((await runner.runOperation({ query: '{ child { child { child { child { value } } } } }' }, host)).phase).toBe('execution');
   expect(() => createRunner({ schema, security: { limits: { coordinateOverrides: { 'Item.unknown': { maxDepth: 2 } } } } })).toThrow(TypeError);
   expect(validate(schema, parse('{ missing absent nope }'))).toHaveLength(3);
+});
+
+test('trusted policies validate overrides without compiling open admission scopes', () => {
+  expect(resolveSecurity(schema, undefined, false).validation.admission).toBeDefined();
+  expect(resolveSecurity(schema, undefined, true).validation.admission).toBeUndefined();
+  expect(resolveSecurity(schema, { introspection: { mode: 'deny' } }, true).validation.admission).toBeUndefined();
+  for (const group of ['limits', 'introspection']) {
+    const security = { [group]: { coordinateOverrides: { 'Item.unknown': { maxDepth: 1 } } } };
+    expect(() => createRunner({ schema, trustedDocuments: new Map(), security })).toThrow(/Unknown security coordinate/);
+  }
 });
 
 test('keeps overrides distinct when schema types share a meta field', async () => {
