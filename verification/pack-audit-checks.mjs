@@ -13,8 +13,13 @@ export function assertRelativeTargets(packageName, name, source, present) {
   }
 }
 
-export function assertPackedVersions(original, packed, versions, prepared = false) {
-  if (prepared) assert.notEqual(original.version, '0.0.0', original.name + ': prepare a version before publishing');
+export function assertPackedVersions(original, packed, versions, channel) {
+  if (channel === 'latest') {
+    assert.notEqual(original.version, '0.0.0', original.name + ': prepare a version before publishing');
+    assert.match(original.version, /^\d+\.\d+\.\d+$/, original.name + ': expected a stable version');
+  } else if (channel === 'canary') {
+    assert.match(original.version, /^0\.0\.0-canary-\d{14}-[a-f0-9]{7}$/, original.name + ': expected a canary snapshot');
+  }
   assert.equal(packed.version, original.version, original.name);
   for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
     const dependencies = original[section] ?? {};

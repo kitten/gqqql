@@ -18,8 +18,8 @@
     "release:version": "pnpm exec changeset version && pnpm install --lockfile-only",
     "release:version:canary": "node scripts/canary-changeset.mjs && pnpm exec changeset version --snapshot canary && pnpm install --lockfile-only",
     "release:build": "pnpm run build --fresh && pnpm --filter ./verification run pack:audit",
-    "release:publish": "pnpm run release:build --prepared && pnpm --filter './packages/*' -r publish --access public --provenance --tag latest --no-git-checks",
-    "release:publish:canary": "pnpm run release:version:canary && pnpm run release:build --prepared && pnpm --filter './packages/*' -r publish --access public --provenance --tag canary --no-git-checks"
+    "release:publish": "pnpm run release:build latest && pnpm --filter './packages/*' -r publish --access public --provenance --tag latest --no-git-checks",
+    "release:publish:canary": "pnpm run release:version:canary && pnpm run release:build canary && pnpm --filter './packages/*' -r publish --access public --provenance --tag canary --no-git-checks"
   },
   "devDependencies": {
     "@0no-co/graphql-tla": "https://codeload.github.com/JoviDeCroock/graphql-tla/tar.gz/638d3f9cd6455aaa3a9981ea465a3b062fb95302",

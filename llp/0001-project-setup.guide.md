@@ -187,9 +187,10 @@ running either. Package versions change only with maintainer authorization.
 `changeset` records intent; `release:version` and `release:version:canary`
 prepare versions and the lockfile without publishing. `release:publish`
 publishes prepared stable versions; `release:publish:canary` prepares and
-publishes a snapshot. Both publish commands pass `--prepared` through
-`release:build` to the pack audit. Reject any remaining `0.0.0` placeholder
-before publication. Leave the ordinary development audit usable at `0.0.0`.
+publishes a snapshot. Pass the publication tag through `release:build` to
+the pack audit. Require a stable version other than `0.0.0` for `latest`.
+For `canary`, require the configured snapshot format with the UTC timestamp
+and short commit. Leave the ordinary development audit usable at `0.0.0`.
 
 Record the initial stable release intent for every publishable package in
 Changesets. Review the generated package changelogs and lockfile in the

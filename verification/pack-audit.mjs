@@ -7,6 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPackedVersions, assertRelativeTargets } from './pack-audit-checks.mjs';
 
+const [channel, ...extra] = process.argv.slice(2);
+if (extra.length || (channel !== undefined && channel !== 'latest' && channel !== 'canary')) {
+  console.error('Usage: node pack-audit.mjs [latest|canary]');
+  process.exit(1);
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'gqqql-pack-audit-'));
 const testArtifact = /(?:^|\/)(?:__tests__|verification\/helpers|bench)\/|\.(?:test(?:-d)?|bench)[.-]/;
@@ -34,7 +40,7 @@ try {
     }
     const packed = JSON.parse(contents('package/package.json'));
     assert.equal(packed.name, original.name);
-    assertPackedVersions(original, packed, versions, process.argv.includes('--prepared'));
+    assertPackedVersions(original, packed, versions, channel);
     assert.equal(packed.license, 'MIT');
     assert(contents('package/LICENSE.md').includes('MIT'));
     assert(contents('package/README.md').trim());

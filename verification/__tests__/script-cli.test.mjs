@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
 it.each([
+  ['pack-audit.mjs', ['lates'], 'Usage: node pack-audit.mjs [latest|canary]'],
+  ['pack-audit.mjs', ['latest', 'canary'], 'Usage: node pack-audit.mjs [latest|canary]'],
   ['kit.mjs', ['--trused'], 'Usage: node kit.mjs [--trusted]'],
   ['kit.mjs', ['--trusted', 'extra'], 'Usage: node kit.mjs [--trusted]'],
   ['specs.mjs', ['--trused'], 'Usage: node specs.mjs [model-filter]'],
