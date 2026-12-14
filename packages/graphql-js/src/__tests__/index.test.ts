@@ -913,7 +913,7 @@ test('converts initial and completed incremental errors to GraphQLError', async 
   expect(error?.path).toEqual(['row', 'required']);
 });
 
-test('isolates published pending entries from incremental execution state', async () => {
+test('keeps announced paths stable when a deferred error closes a sibling stream', async () => {
   const schema = buildSchema('type Query { row: Row } type Row { items: [Int], required: Int! }');
   const released = vi.fn();
   const args = {
@@ -933,14 +933,13 @@ test('isolates published pending entries from incremental execution state', asyn
   if (!('subsequentResults' in result)) throw new Error('Expected incremental results');
   const initial = result.initialResult;
   expect(initial.pending).toEqual([{ id: '0', path: ['row'] }, { id: '1', path: ['row', 'items'] }]);
-  Object.assign(initial.pending[0], { id: 'changed' });
-  (initial.pending[1].path as string[])[0] = 'changed';
   Object.assign(initial.data?.row ?? {}, { items: ['changed'] });
   const final = await result.subsequentResults.next();
   expect(final.value).toMatchObject({
     hasNext: false,
     completed: [{ id: '0', errors: [{ path: ['row', 'required'] }] }, { id: '1' }],
   });
+  expect(initial.pending).toEqual([{ id: '0', path: ['row'] }, { id: '1', path: ['row', 'items'] }]);
   expect(released).toHaveBeenCalledTimes(1);
   const repeated = await experimentalExecuteIncrementally(args);
   if (!('subsequentResults' in repeated)) throw new Error('Expected incremental results');

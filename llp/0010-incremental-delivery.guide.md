@@ -105,14 +105,12 @@ iterators, and prunes pending work below the failed position. Previously
 emitted data stays intact. Stream patches include the item index in
 `subPath` so clients can place each patch in the announced list.
 
-The scheduler keeps its own pending IDs and response paths. Each notice
-copies the path when it is published. Mutating a notice or its path
-cannot redirect completion or keep a sibling stream alive after
-invalidation. Each stage owns its projected data and error containers.
-Resolver-owned opaque scalar values and original causes retain their
-existing identity. The [shim regression](../packages/graphql-js/src/__tests__/index.test.ts)
-changes an announced ID and path before observing an ancestor failure.
-Correctness determines the publication boundary.
+Finish each response path before announcing its ID. Share the readonly
+path with the pending notice and construct descendant paths separately.
+Keep the scheduler's IDs private. Preserve published paths when an
+ancestor failure prunes sibling work and closes its iterators.
+Each stage owns its projected data and error containers. Resolver-owned
+opaque scalar values and original causes retain their existing identity.
 
 The scheduler scans announcements when a stage registers new work or a
 failure invalidates a published path. Each stage drains and detaches its

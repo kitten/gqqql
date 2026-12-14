@@ -269,7 +269,7 @@ export class IncrementalDelivery<Context> {
       } else if (!work.announced) {
         work.announced = true;
         const { path, label } = work;
-        (pending ??= []).push({ id, path: path.slice(), ...(label !== undefined && { label }) });
+        (pending ??= []).push({ id, path, ...(label !== undefined && { label }) });
       }
     }
     return pending;
