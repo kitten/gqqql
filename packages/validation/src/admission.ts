@@ -37,7 +37,6 @@ export interface AdmissionPolicy {
     readonly maxMutationRootKeys: number;
     readonly maxExpandedSelections: number;
     readonly maxFieldMergeComparisons: number;
-    readonly maxVariableListDepth: number;
   };
   readonly denyIntrospection: boolean;
   readonly proofDepth: DepthBudget;

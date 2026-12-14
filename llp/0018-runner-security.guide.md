@@ -214,15 +214,16 @@ Bound the list wrappers of every variable definition, including fragment
 variables, by the public contract's variable list ceiling. Default it to
 the deepest list nesting of any schema input position across field
 arguments, input object fields and directive arguments, or to one wrapper
-when the schema declares no list input. Derive the default once at runner
-construction. A typed variable usage already requires the nesting of its
+when the schema declares no list input. Derive this default once when constructing an open
+runner without an override. Keep this check independent of compiled field
+policies. A typed variable usage already requires the nesting of its
 position (Spec §5.8.5), so the default rejects only a variable used solely
 inside literals at custom scalar positions, where no position type
 constrains its declaration. List input coercion wraps a non-list entry
 once per remaining wrapper (Spec §3.11), which multiplies the retained
 size of every supplied entry before the operation deadline is checked.
-Check each definition on the validation walk of every client-authored
-document, whatever the parser bounds prove. Non-null wrappers add no
+Check each definition during the outstanding standard pass on client-authored
+documents, whatever the parser bounds prove. Non-null wrappers add no
 depth. A host ceiling replaces the schema-derived default.
 
 For permitted `__schema` and `__type` subtrees on open endpoints, apply

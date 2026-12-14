@@ -254,7 +254,10 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
   }
 
-  const limitPolicy = numbers({ ...defaultLimits, maxVariableListDepth: inputListDepth(schema) }, limits);
+  const limitPolicy = numbers({
+    ...defaultLimits,
+    get maxVariableListDepth() { return trusted ? Infinity : inputListDepth(schema); },
+  }, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = depthLimits(numbers(defaultIntrospection, introspection));
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
@@ -263,7 +266,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||
     limitPolicy.maxDirectivesPerLocation !== Infinity || limitPolicy.maxQueryRootKeys !== Infinity ||
     limitPolicy.maxMutationRootKeys !== Infinity || limitPolicy.maxExpandedSelections !== Infinity ||
-    limitPolicy.maxFieldMergeComparisons !== Infinity || limitPolicy.maxVariableListDepth !== Infinity;
+    limitPolicy.maxFieldMergeComparisons !== Infinity;
   return {
     identity: Symbol(),
     limits: limitPolicy,
@@ -274,6 +277,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     validation: {
       maxErrors: limitPolicy.maxValidationErrors,
       incrementalLabelLimit: limitPolicy.maxIncrementalLabelCodeUnits,
+      variableListLimit: trusted ? undefined : limitPolicy.maxVariableListDepth,
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',

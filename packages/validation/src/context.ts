@@ -8,7 +8,8 @@ import {
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
-import { Admission, admitVariableType, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer, type AdmissionPolicy } from './admission';
+import { Admission, admitVariableType, createAdmissionPointer, pendingAdmissionChecks, type AdmissionFrame, type AdmissionPointer } from './admission';
+import type { ValidationOptions } from './validate';
 
 export interface InputPosition {
   readonly type: TypeRef;
@@ -134,9 +135,11 @@ let noFragments: ReadonlyMap<string, Fragment> | undefined;
 
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
-  checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], compareFields?: RuleContext['compareFields'],
-  admissionPolicy?: AdmissionPolicy, exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [], incrementalLabelLimit?: number,
+  checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], options?: ValidationOptions,
+  exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
 ) {
+  const admissionPolicy = options?.admission;
+  const variableListLimit = checkFields ? options?.variableListLimit ?? Infinity : Infinity;
   let fragmentIndex = !exposeOwners && admissionPolicy ? undefined : new Map<string, Fragment>();
   let mixed = false;
   let operations = 0;
@@ -177,9 +180,9 @@ export function createContext(
     get frame() { return frames[frames.length - 1]; },
     get parent() { return frames[frames.length - 2]; },
     checkScalarLiteral,
-    compareFields,
+    compareFields: options?.compareFields,
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
-    incrementalLabelLimit,
+    incrementalLabelLimit: options?.incrementalLabelLimit,
     report,
   };
 
@@ -265,7 +268,7 @@ export function createContext(
           frame.input = findArgumentInput(node, previous);
           break;
         case Kind.VariableDefinition:
-          if (admissionPolicy) admitVariableType(node.type, admissionPolicy.limits.maxVariableListDepth);
+          if (variableListLimit !== Infinity) admitVariableType(node.type, variableListLimit);
           if (node.directives.length) admission?.countDirectives(node.directives.length);
           frame.input = { type: node.type, defaultValue: null };
           break;
