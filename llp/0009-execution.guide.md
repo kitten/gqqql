@@ -126,7 +126,8 @@ groups. Cache direct schedules only for directive-free, known fields with
 distinct response keys. Reuse the field array on breadth fallback and
 materialise selection wrappers only for public scope inspection.
 When the input-policy walk collects the ordinary query or mutation root,
-reuse that group within the same request and bindings. Charge every selected
+reuse that group within the same request and bindings. Leave prepared
+roots on their own dispatch path. Charge every selected
 occurrence under LLP 0018 before dispatch. Leave strict subscription collection
 and incremental partitioning separate and release speculative abstract groups.
 

@@ -4,6 +4,7 @@ import type { ErrorRecord } from '@gqqql/errors';
 import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { Coercion } from './engine';
+import { RecipeScope } from './operation-recipe';
 import { collectFields, FragmentArgumentError, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 
 
@@ -25,7 +26,6 @@ export function prepareFieldPolicies(
 ): Coercion | ErrorRecord {
   const policies = operation.schema.fieldPolicies;
   let applied: WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>> | undefined;
-  let rootFields: readonly FieldPlan[] | undefined;
 
   function check(field: FieldPlan): AppliedField {
     const bound = scopedVariables(operation, field, variables);
@@ -89,7 +89,7 @@ export function prepareFieldPolicies(
       const root = scope === operation.root && concrete === operation.rootType;
       const single = root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
       const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
-      if (root) rootFields = fields;
+      if (root && !(scope instanceof RecipeScope)) coercion.rootFields = fields;
       for (const field of fields) {
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
@@ -123,9 +123,9 @@ export function prepareFieldPolicies(
     return cause.error;
   }
 
-  if (!applied) return { ...coercion, rootFields };
+  if (!applied) return coercion;
   return {
-    ...coercion, rootFields,
+    ...coercion,
     arguments(field) {
       const policy = field.coordinate && policies?.[field.coordinate];
       return policy && (policy.pagination || policy.bulkIds) ? check(field).result : coercion.arguments(field);

@@ -112,7 +112,7 @@ interface LoaderQueue<Context> {
 }
 
 export interface Coercion {
-  readonly rootFields?: readonly FieldPlan[];
+  rootFields?: readonly FieldPlan[];
   arguments(field: FieldPlan): CoercionResult<Arguments>;
   leaf(type: Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>, value: unknown): unknown;
 }

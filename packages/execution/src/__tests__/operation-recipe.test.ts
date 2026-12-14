@@ -1,4 +1,4 @@
-import { executeValidated, operationDeadline } from '../internal';
+import { executeValidated, operationCost, operationDeadline } from '../internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Operation } from '@gqqql/ast';
@@ -688,4 +688,21 @@ test('keeps concrete groups of a shared child scope together within a breadth wa
     expect(result).toEqual({ data: { left: { child: { id: 1 }, extra: { id: 3 } }, right: { child: { id: 2 } } } });
     expect(order).toEqual([1, 2, 3]);
   }
+});
+
+test('keeps cost admission live when a prepared root already supplies its fields', async () => {
+  const schema = buildTestSchema('type Query { value: Int! }');
+  const document = parse('{ a: value b: value }');
+  const value = vi.fn(() => 1);
+  const request = { schema, document, plainResolvers: { 'Query.value': value }, [operationCost]: 2 };
+  for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual({ data: { a: 1, b: 1 } });
+  const recipe = findOperationRecipe(document, schema, null);
+  expect(recipe).toBeDefined();
+  value.mockClear();
+  const restricted = { ...request, [operationCost]: 1 };
+  expect(await execute(restricted)).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(value).not.toHaveBeenCalled();
+  expect(findOperationRecipe(document, schema, null)).toBe(recipe);
 });
