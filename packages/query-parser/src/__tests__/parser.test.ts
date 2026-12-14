@@ -150,6 +150,18 @@ it('normalizes block strings through the Spec §2.10.4 algorithm', () => {
   expect(parseValue('"\u0000"')).toMatchObject({ value: '\u0000' });
 });
 
+it('keeps the first line and excess whitespace on interior blank lines', () => {
+  expect(parseValue('"""  title\r\n    first\n \r     \r\n  last\n  """')).toMatchObject({
+    value: '  title\n  first\n\n   \nlast',
+  });
+});
+
+it('reports the source offset when quoted text ends during an escape', () => {
+  for (const suffix of ['\\', '\\u0', '\\u{123', '\r', '\n']) {
+    expect(() => parseValue('"α\\tβ' + suffix)).toThrow(expect.objectContaining({ offset: 5 }));
+  }
+});
+
 it('preserves the contents of nonblank single-line block strings', () => {
   expect(parseValue('""" \t """')).toMatchObject({ value: '' });
   expect(parseValue('""" \tword  """')).toMatchObject({ value: ' \tword  ' });
