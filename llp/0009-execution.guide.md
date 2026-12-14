@@ -106,8 +106,7 @@ required flags and pure schema defaults as data. Read the current
 coerced variables to build a fresh readonly argument record. Use a
 schema default only when its variable is absent. Keep the ordinary
 binder for literal or omitted arguments, other input types and missing
-bindings. Check input deadlines at the
-same coercion boundaries (LLP 0018).
+bindings. Check deadlines at the same coercion boundaries (LLP 0018).
 
 Keep the plan within a structural accounting budget of 512 bytes per
 authored definition or selection, capped at 32 KiB. Charge the fragment
