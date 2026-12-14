@@ -55,11 +55,11 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   }
 }
 
-export function* uninhabitableInputs(schema: Schema): Iterable<InputObject> {
+export function* uninhabitableInputs(schema: Schema, types = schema.types): Iterable<InputObject> {
   const pending = new Map<InputObject, number>();
   const dependents = new Map<InputObject, InputObject[]>();
   const ready: InputObject[] = [];
-  for (const type of schema.types.values()) {
+  for (const type of types.values()) {
     if (type.kind !== Kind.InputObjectType) continue;
     const oneOf = hasDirective(type, 'oneOf');
     let dependencies = 0;
@@ -67,7 +67,7 @@ export function* uninhabitableInputs(schema: Schema): Iterable<InputObject> {
     for (const field of type.fields) {
       if (!oneOf && field.type.kind !== Kind.NonNullType) continue;
       const nullable = field.type.kind === Kind.NonNullType ? field.type.type : field.type;
-      const target = nullable.kind === Kind.NamedType ? schema.types.get(nullable.name) : undefined;
+      const target = nullable.kind === Kind.NamedType ? types.get(nullable.name) : undefined;
       if (target?.kind === Kind.InputObjectType) {
         dependencies++;
         const users = dependents.get(target);
@@ -106,7 +106,7 @@ function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue):
   }
 }
 
-export function* cyclicDefaults(schema: Schema): Iterable<string> {
+export function* cyclicDefaults(schema: Schema, types = schema.types): Iterable<string> {
   const checked = new Map<InputValueDefinition, boolean>();
   const active = new Set<InputValueDefinition>();
   function hasCycle(field: InputValueDefinition): boolean {
@@ -128,7 +128,7 @@ export function* cyclicDefaults(schema: Schema): Iterable<string> {
     return cyclic;
   }
 
-  for (const type of schema.types.values()) {
+  for (const type of types.values()) {
     if (type.kind !== Kind.InputObjectType) continue;
     for (const field of type.fields) {
       if (hasCycle(field)) yield type.name + '.' + field.name;

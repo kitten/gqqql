@@ -7,7 +7,8 @@ import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirec
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
 type Report = (message: string, coordinate?: string) => void;
-type Check = (schema: Schema, report: Report) => void;
+type Batch = { types: Schema['types']; sites: readonly TypeSystemDefinition[] };
+type Check = (schema: Schema, report: Report, batch?: Batch) => void;
 type Implementer = ObjectType | Interface;
 
 const reserved = (name: string): boolean => name.startsWith('__');
@@ -16,8 +17,8 @@ const builtinTypes = new Set<string>([...scalarNames, ...introspectionTypes.map(
 const builtinScalars = new Set<string>(scalarNames);
 const knownLocations = new Set<string>(directiveLocations);
 
-function* implementers(schema: Schema): Iterable<Implementer> {
-  for (const type of schema.types.values()) {
+function* implementers(schema: Schema, batch?: Batch): Iterable<Implementer> {
+  for (const type of (batch?.types ?? schema.types).values()) {
     if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(schema, type)) yield type;
   }
 }
@@ -41,9 +42,9 @@ function checkRepeatedDirectives(schema: Schema, site: DirectiveSite, report: Re
 function uniqueMembers(
   subject: string, members: (node: TypeSystemDefinition) => readonly { readonly name: string }[] | undefined,
 ): Check {
-  return (schema, report) => {
-    for (const node of declarations(schema)) {
-      if (node.kind === Kind.Schema) continue;
+  return (schema, report, batch) => {
+    for (const node of batch?.sites ?? declarations(schema)) {
+      if (node.kind === Kind.Schema || node.extension) continue;
       const values = members(node);
       if (values && values.length > 1) duplicateNames(values, name => report('Duplicate ' + subject + '.', node.name + '.' + name));
     }
@@ -51,8 +52,8 @@ function uniqueMembers(
 }
 
 function requireMembers(message: string, count: (type: NamedType) => number | undefined): Check {
-  return (schema, report) => {
-    for (const type of schema.types.values()) if (count(type) === 0) report(message, type.name);
+  return (schema, report, batch) => {
+    for (const type of (batch?.types ?? schema.types).values()) if (count(type) === 0) report(message, type.name);
   };
 }
 
@@ -91,16 +92,16 @@ const buildCodes = [
   'directiveExtensionDefined', 'directiveExtensionNotReapplied', 'directiveExtensionUsesPrevious',
 ] as const;
 
-type Family = { run(schema: Schema, selected: ReadonlySet<string> | null, errors: SchemaError[]): void };
+type Family = { run(schema: Schema, selected: ReadonlySet<string> | null, errors: SchemaError[], batch?: Batch): void };
 
 function error(code: string, message: string, coordinate?: string): SchemaError {
   return coordinate === undefined ? { code, message } : { code, message, coordinate };
 }
 
 function family<const Codes extends readonly string[]>(
-  codes: Codes, visit: (schema: Schema, reports: Partial<Record<NoInfer<Codes[number]>, Report>>) => void,
+  codes: Codes, visit: (schema: Schema, reports: Partial<Record<NoInfer<Codes[number]>, Report>>, batch?: Batch) => void,
 ): Record<Codes[number], Family> {
-  const group: Family = { run(schema, selected, errors) {
+  const group: Family = { run(schema, selected, errors, batch) {
     const reports: Partial<Record<Codes[number], Report>> = {};
     const buckets: SchemaError[][] = [];
     for (let index = 0; index < codes.length; index++) {
@@ -109,13 +110,13 @@ function family<const Codes extends readonly string[]>(
         (buckets[index] ??= []).push(error(code, message, coordinate));
       };
     }
-    visit(schema, reports);
+    visit(schema, reports, batch);
     for (const bucket of buckets) if (bucket) for (const issue of bucket) errors.push(issue);
   } };
   return Object.fromEntries(codes.map(code => [code, group])) as Record<Codes[number], Family>;
 }
 
-const checks = {
+const schemaChecks = {
   ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
     for (const node of declarations(schema)) {
       if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition) continue;
@@ -150,8 +151,11 @@ const checks = {
       report('A schema extension requires a previous schema.');
     }
   },
-  fieldsDefined(schema, report) {
-    for (const type of implementers(schema)) {
+} satisfies Record<string, Check | Family>;
+
+const typeChecks = {
+  fieldsDefined(schema, report, batch) {
+    for (const type of implementers(schema, batch)) {
       if (!type.fields.length) report('An object or interface must define at least one field.', type.name);
     }
   },
@@ -160,7 +164,7 @@ const checks = {
   ...family([
     'fieldNameReserved', 'fieldOutputType', 'argNameReserved', 'argNamesUnique', 'argInputType',
     'requiredArgNotDeprecated', 'argDefaultCompatible',
-  ], (schema, report) => {
+  ], (schema, report, batch) => {
     function check(args: readonly InputValueDefinition[], owner: string, field: string | null) {
       if (report.argNamesUnique && args.length > 1) {
         duplicateNames(args, name => report.argNamesUnique!('Duplicate argument.', argumentSite(owner, field, name)));
@@ -181,22 +185,25 @@ const checks = {
       }
     }
     const checkArgs = report.argNameReserved || report.argNamesUnique || report.argInputType || report.requiredArgNotDeprecated || report.argDefaultCompatible;
-    for (const type of implementers(schema)) for (const field of type.fields) {
-      if (report.fieldNameReserved && reserved(field.name)) {
-        report.fieldNameReserved('Field names cannot begin with "__".', type.name + '.' + field.name);
+    for (const type of batch?.sites ?? implementers(schema)) {
+      if (type.kind !== Kind.ObjectType && type.kind !== Kind.InterfaceType) continue;
+      for (const field of type.fields) {
+        if (report.fieldNameReserved && reserved(field.name)) {
+          report.fieldNameReserved('Field names cannot begin with "__".', type.name + '.' + field.name);
+        }
+        if (report.fieldOutputType && !outputType(schema, field.type)) {
+          report.fieldOutputType('A field must return a defined output type.', type.name + '.' + field.name);
+        }
+        if (checkArgs && field.arguments.length) check(field.arguments, type.name, field.name);
       }
-      if (report.fieldOutputType && !outputType(schema, field.type)) {
-        report.fieldOutputType('A field must return a defined output type.', type.name + '.' + field.name);
-      }
-      if (checkArgs && field.arguments.length) check(field.arguments, type.name, field.name);
     }
-    if (checkArgs) for (const directive of schema.directives.values()) {
+    if (checkArgs && !batch) for (const directive of schema.directives.values()) {
       if (directive.arguments.length) check(directive.arguments, directive.name, null);
     }
   }),
-  ...family(['implementsUnique', 'implementsInterfaces', 'implementsItself'], (schema, report) => {
+  ...family(['implementsUnique', 'implementsInterfaces', 'implementsItself'], (schema, report, batch) => {
     const unique = report.implementsUnique;
-    for (const type of implementers(schema)) {
+    for (const type of implementers(schema, batch)) {
       if (unique && type.kind === Kind.InterfaceType) {
         duplicateNames(type.interfaces, name => unique('Duplicate implemented interface ' + name + '.', type.name));
       }
@@ -209,16 +216,16 @@ const checks = {
         report.implementsItself('An interface cannot implement itself.', type.name);
       }
     }
-    if (unique) for (const node of declarationSites(schema)) {
+    if (unique) for (const node of batch?.sites ?? declarationSites(schema)) {
       if (node.kind === Kind.ObjectType) duplicateNames(node.interfaces, name => unique('Duplicate implemented interface ' + name + '.', node.name));
     }
   }),
   ...family([
     'implTransitive', 'implFieldProvided', 'implArgProvided', 'implArgInvariant', 'implExtraArgOptional', 'implFieldCovariant', 'implDeprecation',
-  ], (schema, report) => {
+  ], (schema, report, batch) => {
     const checkFields = report.implFieldProvided || report.implArgProvided || report.implArgInvariant ||
       report.implExtraArgOptional || report.implFieldCovariant || report.implDeprecation;
-    for (const type of implementers(schema)) for (const implemented of new Set(type.interfaces)) {
+    for (const type of implementers(schema, batch)) for (const implemented of new Set(type.interfaces)) {
       const target = schema.types.get(implemented);
       if (target?.kind !== Kind.InterfaceType || target === type) continue;
       if (report.implTransitive) for (const name of target.interfaces) {
@@ -256,8 +263,8 @@ const checks = {
   }),
   unionMembersDefined: requireMembers('A union must define at least one member.',
     type => type.kind === Kind.UnionType ? type.members.length : undefined),
-  ...family(['unionMembersUnique', 'unionMembersObjects'], (schema, report) => {
-    for (const node of declarationSites(schema)) {
+  ...family(['unionMembersUnique', 'unionMembersObjects'], (schema, report, batch) => {
+    for (const node of batch?.sites ?? declarationSites(schema)) {
       if (node.kind !== Kind.UnionType) continue;
       const unique = report.unionMembersUnique;
       if (unique && !node.extension) duplicateNames(node.members, name => unique('Duplicate union member ' + name + '.', node.name));
@@ -271,8 +278,8 @@ const checks = {
   enumValuesDefined: requireMembers('An enum must define at least one value.',
     type => type.kind === Kind.EnumType ? type.values.length : undefined),
   enumValuesUnique: uniqueMembers('enum value', node => node.kind === Kind.EnumType ? node.values : undefined),
-  enumValueNameReserved(schema, report) {
-    for (const type of schema.types.values()) {
+  enumValueNameReserved(schema, report, batch) {
+    for (const type of (batch?.types ?? schema.types).values()) {
       if (type.kind !== Kind.EnumType) continue;
       for (const value of type.values) {
         if (reserved(value.name)) report('Enum value names cannot begin with "__".', type.name + '.' + value.name);
@@ -285,8 +292,8 @@ const checks = {
   ...family([
     'inputFieldNameReserved', 'inputFieldInputType', 'requiredInputFieldNotDeprecated',
     'inputFieldDefaultCompatible', 'oneOfFieldNullable', 'oneOfFieldNoDefault',
-  ], (schema, report) => {
-    for (const type of schema.types.values()) {
+  ], (schema, report, batch) => {
+    for (const type of (batch?.types ?? schema.types).values()) {
       if (type.kind !== Kind.InputObjectType) continue;
       const oneOf = type.isOneOf;
       for (const field of type.fields) {
@@ -310,12 +317,17 @@ const checks = {
       }
     }
   }),
-  inputObjectUnbreakableCycle(schema, report) {
-    for (const type of uninhabitableInputs(schema)) report('An input object must admit a finite value.', type.name);
+  inputObjectUnbreakableCycle(schema, report, batch) {
+    for (const type of uninhabitableInputs(schema, batch?.types)) report('An input object must admit a finite value.', type.name);
   },
-  inputObjectDefaultValueCycle(schema, report) {
-    for (const coordinate of cyclicDefaults(schema)) report('The input field default expands recursively.', coordinate);
+  inputObjectDefaultValueCycle(schema, report, batch) {
+    for (const coordinate of cyclicDefaults(schema, batch?.types)) report('The input field default expands recursively.', coordinate);
   },
+} satisfies Record<string, Check | Family>;
+
+const checks = {
+  ...schemaChecks,
+  ...typeChecks,
   ...family(['directiveLocationsDefined', 'directiveLocationKnown'], (schema, report) => {
     for (const directive of schema.directives.values()) {
       if (!directive.locations.length) report.directiveLocationsDefined?.('A directive must declare at least one location.', '@' + directive.name);
@@ -383,6 +395,7 @@ const checks = {
 } satisfies Record<string, Check | Family>;
 
 type CheckName = keyof typeof checks;
+const typeCheckNames = Object.keys(typeChecks) as CheckName[];
 const checkNames = Object.keys(checks) as CheckName[];
 
 export type SchemaValidationRule = CheckName | (typeof buildCodes)[number];
@@ -391,16 +404,16 @@ export const schemaValidationRules: readonly SchemaValidationRule[] = Object.fre
   ...checkNames,
 ]);
 
-export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
+export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRule[], batch?: Batch): readonly SchemaError[] {
   const selected = rules === undefined ? null : new Set(rules);
   const errors = schema.buildErrors.filter(error => selected === null || selected.has(error.code as SchemaValidationRule));
   let previous: Family | undefined;
-  for (const code of checkNames) {
+  for (const code of batch ? typeCheckNames : checkNames) {
     if (selected !== null && !selected.has(code)) continue;
     const check = checks[code];
-    if (typeof check === 'function') check(schema, (message, coordinate) => errors.push(error(code, message, coordinate)));
+    if (typeof check === 'function') check(schema, (message, coordinate) => errors.push(error(code, message, coordinate)), batch);
     else if (check !== previous) {
-      check.run(schema, selected, errors);
+      check.run(schema, selected, errors, batch);
       previous = check;
     }
   }

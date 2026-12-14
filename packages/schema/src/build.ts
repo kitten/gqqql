@@ -27,7 +27,7 @@ import {
 } from './definitions';
 import { checkSchema, type SchemaValidationRule } from './validate';
 import { assertTypedSchema } from './typed-construction';
-import { acceptsConstant } from './validation-values';
+import { appliedNames } from './validation-directives';
 import {
   indexPossibleTypes,
   nameIndex,
@@ -35,8 +35,6 @@ import {
   nativeObjectRecord,
   markTypedSchema,
   schemaValidationRequired,
-  isInputType,
-  unwrapType,
   type Directive,
   type Field,
   type Interface,
@@ -91,18 +89,7 @@ function assertProfileDirective(profile: FeatureProfile, name: string): void {
 
 function assertProfileDirectives(node: TypeSystemDefinition, profile: FeatureProfile): void {
   if (node.kind === Kind.DirectiveDefinition) assertProfileDirective(profile, node.name);
-  if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
-    for (const field of node.fields) {
-      for (const argument of field.arguments) for (const directive of argument.directives) assertProfileDirective(profile, directive.name);
-      for (const directive of field.directives) assertProfileDirective(profile, directive.name);
-    }
-  } else if (node.kind === Kind.InputObjectType || node.kind === Kind.DirectiveDefinition) {
-    for (const field of node.kind === Kind.InputObjectType ? node.fields : node.arguments)
-      for (const directive of field.directives) assertProfileDirective(profile, directive.name);
-  } else if (node.kind === Kind.EnumType) {
-    for (const value of node.values) for (const directive of value.directives) assertProfileDirective(profile, directive.name);
-  }
-  for (const directive of node.directives) assertProfileDirective(profile, directive.name);
+  for (const name of appliedNames(node)) assertProfileDirective(profile, name);
 }
 
 function groupExtension(facts: DefinitionFacts, node: TypeSystemDefinition) {
@@ -120,27 +107,27 @@ function itemNames(type: TypeSystemDefinition): readonly string[] {
 }
 
 function draft(type: TypeSystemDefinition) {
-  const directives = [...type.directives];
   switch (type.kind) {
-    case Kind.Schema: return { ...type, directives, operations: [...type.operations] };
+    case Kind.Schema: return { ...type, operations: [...type.operations] };
     case Kind.ObjectType:
-    case Kind.InterfaceType: return { ...type, directives, fields: [...type.fields], interfaces: [...type.interfaces] };
-    case Kind.InputObjectType: return { ...type, directives, fields: [...type.fields] };
-    case Kind.EnumType: return { ...type, directives, values: [...type.values] };
-    case Kind.UnionType: return { ...type, directives, members: [...type.members] };
-    default: return { ...type, directives };
+    case Kind.InterfaceType: return { ...type, fields: [...type.fields], interfaces: [...type.interfaces] };
+    case Kind.InputObjectType: return { ...type, fields: [...type.fields] };
+    case Kind.EnumType: return { ...type, values: [...type.values] };
+    case Kind.UnionType: return { ...type, members: [...type.members] };
+    default: return { ...type };
   }
 }
 
 // NOTE(@kitten): Compare a clause with the previous state before admitting any of its members.
 function overlay<T extends TypeSystemDefinition>(
   base: T | undefined, extensions: readonly TypeSystemDefinition[], directives: ReadonlyMap<string, DirectiveDefinition>,
-  errors: SchemaError[], coordinate?: string,
+  errors: SchemaError[], coordinate?: string, fields?: Map<string, Field>,
 ): T | undefined {
   const result = base && draft(base);
-  const previous = new Set(base && itemNames(base));
+  const previous = fields ?? new Set(base && itemNames(base));
   const interfaces = new Set(base && 'interfaces' in base ? base.interfaces : EMPTY);
-  const applications = new Set(base?.directives.map(directive => directive.name));
+  let applications: Set<string> | undefined;
+  let uses: TypeSystemDefinition['directives'][number][] | undefined;
   const report = (code: string, message: string) => errors.push({ code, message, ...(coordinate && { coordinate }) });
   for (const node of extensions) {
     const added = itemNames(node);
@@ -155,14 +142,21 @@ function overlay<T extends TypeSystemDefinition>(
       continue;
     }
     if (added.some(name => previous.has(name))) report('extensionItemsNew', 'The extension redeclares a member.');
-    for (const name of added) previous.add(name);
+    if (previous instanceof Set) for (const name of added) previous.add(name);
     if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
       if (node.kind === Kind.ObjectType && node.interfaces.some(name => interfaces.has(name))) {
         report('extensionInterfacesNew', 'The extension repeats an implemented interface.');
       }
       if (result.kind === node.kind) {
         for (const name of node.interfaces) { interfaces.add(name); result.interfaces.push(name); }
-        for (const field of node.fields) result.fields.push(field);
+        for (const field of node.fields) {
+          if (!fields) result.fields.push(field);
+          else {
+            const record = fieldRecord(field);
+            result.fields.push(record);
+            if (!fields.has(field.name)) fields.set(field.name, record);
+          }
+        }
       }
     } else if (node.kind === Kind.InputObjectType && result.kind === node.kind) {
       if (node.directives.some(use => use.name === 'oneOf')) report('extensionOneOf', 'An extension cannot add @oneOf.');
@@ -176,6 +170,9 @@ function overlay<T extends TypeSystemDefinition>(
     } else if (node.kind === Kind.ScalarType && builtinNames.has(node.name) && node.directives.some(use => use.name === 'specifiedBy')) {
       report('specifiedByNotBuiltin', 'A built-in scalar cannot use @specifiedBy.');
     }
+    if (!node.directives.length) continue;
+    uses ??= [...result.directives];
+    applications ??= new Set(uses.map(use => use.name));
     for (const use of node.directives) {
       if (applications.has(use.name) && !directives.get(use.name)?.repeatable) {
         report(node.kind === Kind.DirectiveDefinition ? 'directiveExtensionNotReapplied' : 'extensionDirectivesNotReapplied',
@@ -185,8 +182,9 @@ function overlay<T extends TypeSystemDefinition>(
     if (node.kind === Kind.DirectiveDefinition && node.directives.some(use => use.name === node.name)) {
       report('directiveExtensionUsesPrevious', 'The extension applies the directive it extends.');
     }
-    for (const use of node.directives) { applications.add(use.name); result.directives.push(use); }
+    for (const use of node.directives) { applications.add(use.name); uses.push(use); }
   }
+  if (result && uses) result.directives = uses;
   return result as T | undefined;
 }
 
@@ -613,40 +611,50 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
   return variant;
 }
 
-function extendNativeFields(schema: Schema, extension: SchemaDocument): Schema | undefined {
-  const facts = definitionFacts(schema);
-  const types = new Map(schema.types);
-  const groups = new Map(facts?.groups);
-  for (const node of extension.definitions) {
-    if (node.kind !== Kind.ObjectType || !node.extension || node.interfaces.length || node.directives.length) return;
-    const target = types.get(node.name);
-    if (target?.kind !== Kind.ObjectType || isImplicit(schema, target) || target.interfaces.length) return;
-    const fields = [...target.fields], index = new Map(target.fieldMap);
-    for (const field of node.fields) {
-      if (index.has(field.name) || field.name.startsWith('__') || field.directives.length) return;
-      const output = types.get(unwrapType(field.type));
-      if (output?.kind !== Kind.ScalarType && output?.kind !== Kind.EnumType) return;
-      const argumentsByName = new Map<string, FieldDefinition['arguments'][number]>();
-      for (const argument of field.arguments) {
-        if (argument.name.startsWith('__') || argumentsByName.has(argument.name) || argument.directives.length ||
-            !isInputType(types.get(unwrapType(argument.type))) ||
-            (argument.defaultValue !== null && !acceptsConstant(schema, argument.type, argument.defaultValue))) return;
-        argumentsByName.set(argument.name, argument);
-      }
-      const native = nativeFieldRecord(field.name, field.description, field.type, field.arguments, field.directives, argumentsByName);
-      fields.push(native); index.set(field.name, native);
+function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Schema | undefined {
+  const changes = new Map<string, NamedType>();
+  const batch: DefinitionFacts = {};
+  for (const node of sites) {
+    if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition || node.name.startsWith('__') ||
+        builtinNames.has(node.name) || !appliedNames(node).next().done) return;
+    if (node.extension) {
+      if (node.kind !== Kind.ObjectType && node.kind !== Kind.UnionType && node.kind !== Kind.EnumType) return;
+      groupExtension(batch, node);
+    } else {
+      if (schema.types.has(node.name) || changes.has(node.name) || operations.some(op => defaultRoots[op] === node.name)) return;
+      changes.set(node.name, finalizeType(node));
     }
-    types.set(node.name, nativeObjectRecord(target.kind, target.name, target.description, target.extension,
-      target.interfaces, fields, target.directives, index));
-    const group = groups.get(node.name);
-    groups.set(node.name, {
-      base: group?.base ?? schema.types.get(node.name),
-      extensions: [...(group?.extensions ?? EMPTY), node],
-    });
   }
+
+  const facts = definitionFacts(schema)!;
+  const errors: SchemaError[] = [];
+  const groups = batch.groups ? new Map(facts.groups) : facts.groups;
+  for (const [name, group] of batch.groups ?? EMPTY) {
+    const target = changes.get(name) ?? schema.types.get(name);
+    if (!target || group.extensions.some(node => node.kind !== target.kind)) return;
+    const fields = target.kind === Kind.ObjectType ? new Map(target.fieldMap) : undefined;
+    const merged = overlay(target, group.extensions, schema.directives, errors, name, fields)!;
+    if (merged.kind === Kind.ObjectType) changes.set(name, { ...merged, fieldMap: fields! });
+    else if (merged.kind === Kind.EnumType) changes.set(name, { ...merged, valueMap: nameIndex(merged.values) });
+    else changes.set(name, merged);
+    const previous = facts.groups?.get(name);
+    group.base = previous?.base ?? target;
+    if (previous) group.extensions = previous.extensions.concat(group.extensions);
+    groups!.set(name, group);
+  }
+
+  const types = new Map(schema.types);
+  for (const [name, type] of changes) types.set(name, type);
   const result = finishSchema(types, schema.directives, { ...facts, groups }, schemaProfile(schema),
-    schema.roots, schema.description, [], fieldPolicyDeclarations(schema));
-  return markTypedSchema(result);
+    schema.roots, schema.description, errors, fieldPolicyDeclarations(schema));
+  return proveExtension(result, checkSchema(result, undefined, { types: changes, sites }));
+}
+
+function proveExtension(result: Schema, errors: readonly SchemaError[]): Schema {
+  if (!errors.length) return markTypedSchema(result);
+  definitionFacts(result)!.repair = true;
+  results.set(result, { graph: result, errors });
+  return result;
 }
 
 export function extendSchema(schema: SourceSchema, extension: SchemaDocument): SourceSchema;
@@ -654,8 +662,8 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema;
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {
   const proven = !schemaValidationRequired(schema);
   if (proven) {
-    const simple = extendNativeFields(schema, extension);
-    if (simple) return simple;
+    const local = extendTypes(schema, extension);
+    if (local) return local;
   }
   const foreign = !definitionFacts(schema);
   schema = schemaForUse(schema, false);
@@ -666,9 +674,7 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
   }
   const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicyDeclarations(schema),
     !!facts.project, facts.fixedRoots && !facts.schema ? schema : undefined, schema);
-  if (proven || facts.repair) {
-    if (!validateSchema(result).length) return markTypedSchema(result);
-    definitionFacts(result)!.repair = true;
-  } else if (foreign) validateSchema(result);
+  if (proven || facts.repair) return proveExtension(result, checkSchema(result));
+  if (foreign) validateSchema(result);
   return result;
 }

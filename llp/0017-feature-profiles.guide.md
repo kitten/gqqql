@@ -70,7 +70,10 @@ effective maps and any completed schema validation. When disabling OneOf,
 replace the introspection type and its possible-type entry and remove the
 built-in directive. When enabling incremental delivery, preserve authored
 directive definitions and apply extensions whose target just became available.
-Validate a changed untyped graph under its own identity. Keep representative
+Apply all clauses for each newly available target in their original order.
+Keep feature checks on the full route for extension batches that introduce
+directives or their applications (LLP 0007). Validate a changed untyped
+graph under its own identity. Keep representative
 documents out of profile binding. Both module formats share the schema ownership key.
 The ordinary and staged execution entry points have distinct result
 types. The shim translates `fragmentArguments` and explicit incremental execution

@@ -162,6 +162,28 @@ Preserve explicit error locations/paths; new builder errors name coordinates.
 No standalone scalar/literal value caches or defensive scalar-result copies belong
 in construction. Scalar results are assumed immutable.
 
+### Extension validation
+
+Use local checks only on the exact proven base under its current profile.
+Reserve fresh type definitions together, including forward targets. Allow
+plain extensions of objects, unions and enums. Check new declaration sites
+and their members against the full child graph. Recheck implementation
+obligations on the resulting owners, including older fields when adding an
+interface. Recompute inheritance from explicit policies and publish current
+object identities in all implementation and possible-type indexes. Share
+unchanged type records. Existing input types already admit finite values
+and cannot refer to fresh types, so only fresh inputs need cycle checks.
+
+Use one full check for a batch that changes a schema or directive, supplies
+a directive application at any depth, extends an interface, input or scalar,
+touches a reserved type, introduces a conventional root name, redeclares
+a type or has an unknown or mismatched target. These checks cover incoming
+dependencies such as existing defaults and directive cycles through enum
+values. Keep the declaration and extension sites separate for reachability.
+Do not maintain a reverse dependency index. Rebuild unproved bases from
+declaration sites and keep ordinary SDL validation on demand. Check native
+repairs and structural imports in full before issuing any new native proof.
+
 ## Schema pointer
 
 Standalone planning, execution, validation, coercion and lookup APIs accept

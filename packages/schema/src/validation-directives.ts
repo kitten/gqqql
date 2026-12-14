@@ -29,8 +29,7 @@ export function siteCoordinate({ node, member, argument }: DirectiveSite): strin
   return argument === undefined ? coordinate : coordinate + '(' + argument + ':)';
 }
 
-function* directiveSites(node: TypeSystemDefinition): Iterable<DirectiveSite> {
-  if (node.directives.length) yield { directives: node.directives, location: locations[node.kind], node };
+function* memberSites(node: TypeSystemDefinition, childFirst = false): Iterable<DirectiveSite> {
   switch (node.kind) {
     case Kind.DirectiveDefinition:
       for (const arg of node.arguments) {
@@ -41,10 +40,12 @@ function* directiveSites(node: TypeSystemDefinition): Iterable<DirectiveSite> {
     case Kind.InterfaceType:
       for (const field of node.fields) {
         if (!field.directives.length && !field.arguments.length) continue;
-        if (field.directives.length) yield { directives: field.directives, location: 'FIELD_DEFINITION', node, member: field.name };
+        const site = field.directives.length && { directives: field.directives, location: 'FIELD_DEFINITION', node, member: field.name };
+        if (!childFirst && site) yield site;
         for (const arg of field.arguments) {
           if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', node, member: field.name, argument: arg.name };
         }
+        if (childFirst && site) yield site;
       }
       break;
     case Kind.EnumType:
@@ -61,7 +62,10 @@ function* directiveSites(node: TypeSystemDefinition): Iterable<DirectiveSite> {
 }
 
 export function* schemaDirectiveSites(schema: Schema) {
-  for (const node of declarationSites(schema)) yield* directiveSites(node);
+  for (const node of declarationSites(schema)) {
+    if (node.directives.length) yield { directives: node.directives, location: locations[node.kind], node };
+    yield* memberSites(node);
+  }
 }
 
 export function directiveArgumentsFit(schema: Schema, definition: Directive, use: DirectiveUse<ConstValue>): boolean {
@@ -76,10 +80,9 @@ export function directiveArgumentsFit(schema: Schema, definition: Directive, use
 
 type Definition = NamedType | DirectiveDefinition;
 
-export function* appliedNames(node: TypeSystemDefinition): Iterable<string> {
-  for (const site of directiveSites(node)) {
-    for (const use of site.directives) yield use.name;
-  }
+export function* appliedNames(node: TypeSystemDefinition): IterableIterator<string> {
+  for (const site of memberSites(node, true)) for (const use of site.directives) yield use.name;
+  for (const use of node.directives) yield use.name;
 }
 
 function* referencedTypes(node: Definition): Iterable<string> {

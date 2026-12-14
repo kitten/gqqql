@@ -44,6 +44,7 @@ function nativeSchemaFixture(config: { roots: { query?: string }; description?: 
 
 import { printSchema } from '../print';
 import { validateSchema } from '../build';
+import type { SchemaValidationRule } from '../validate';
 
 const profile = resolveFeatures();
 const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');
@@ -567,4 +568,71 @@ it('retains unresolved extension history through unrelated edits and proves a re
       expect(validateSchema(graph)).toEqual(validateSchema(invalid));
     }
   }
+});
+
+it('reserves a whole batch and reuses untouched owners while replacing every membership of a changed object', () => {
+  const start = nativeQuery();
+  const first = 'extend type P { next: P } interface Node { id: ID! } type P { id: ID! } ' +
+    'union Search = P enum E { A } type Spare { v: Int } input Old { v: Int }';
+  const second = 'extend type P implements Node { key: E } extend enum E { B } extend union Search = Query ' +
+    'extend type Query { search(filter: New = {old:{}}): Search } input New { old: Old! }';
+  const base = extendSchema(start, parseSchemaExtension(first));
+  const child = extendSchema(base, parseSchemaExtension(second));
+  const sibling = extendSchema(base, parseSchemaExtension('extend type P { label: String }'));
+  const once = extendSchema(start, parseSchemaExtension(first + ' ' + second));
+  const full = schemaFromSDL(parseSchemaExtension('schema { query: Query } type Query { x: Int } ' + first + ' ' + second));
+  expect(validateSchema(full)).toEqual([]);
+  for (const graph of [child, once]) {
+    expect(schemaValidationRequired(graph)).toBe(false);
+    expect(printSchema(graph)).toBe(printSchema(full));
+    expect(graph).not.toHaveProperty('source');
+    const p = graph.types.get('P');
+    expect(graph.possibleTypes.get('Node')?.[0]).toBe(p);
+    expect(graph.interfaceImplementations.get('Node')?.[0]).toBe(p);
+    expect(graph.possibleTypes.get('Search')?.[0]).toBe(p);
+    expect(graph.possibleTypes.get('Search')?.[1]).toBe(graph.types.get('Query'));
+    expect(graph.possibleTypes.get('P')?.[0]).toBe(p);
+    const e = graph.types.get('E');
+    expect(e?.kind === Kind.EnumType && e.valueMap.get('B')).toBeTruthy();
+  }
+  expect(child.types.get('Spare')).toBe(base.types.get('Spare'));
+  expect(child.types.get('Node')).toBe(base.types.get('Node'));
+  expect(child.directives).toBe(start.directives);
+  expect(base.possibleTypes.get('Search')).toEqual([base.types.get('P')]);
+  expect(printSchema(sibling)).not.toContain('key: E');
+  expect(printSchema(child)).not.toContain('label: String');
+  expect(validateSchema(extendSchema(child, parseSchemaExtension('extend type P { next: P }')))[0]?.code)
+    .toBe('extensionItemsNew');
+});
+
+it.each([
+  'extend type Query implements N interface N { y: Int }',
+  'interface N { x: String } extend type Query implements N',
+  'interface N { x: Int } extend type Query implements N extend type Query implements N',
+  'extend type Query { self(k: I = {}): Query } input I { n: Int! }',
+  'input Loop { next: Loop! }',
+  'input Loop { next: Loop = {} }',
+  'type A { y: Int y: Int }',
+  'extend type Query { y(__arg: Int): Int }',
+  'enum E { A } extend enum E { __B }',
+  'union U = Query extend union U = Int',
+  'type __System { x: Int }',
+  'type Query { z: Int }',
+])('checks native additions against the full reference for %s', text => {
+  const result = extendSchema(nativeQuery(), parseSchemaExtension(text));
+  const full = schemaFromSDL(parseSchemaExtension('schema { query: Query } type Query { x: Int } ' + text));
+  expect(validateSchema(full).length).toBeGreaterThan(0);
+  expect(validateSchema(result)).toEqual(validateSchema(full));
+  expect(schemaValidationRequired(result)).toBe(true);
+  const rule = validateSchema(full)[0].code as SchemaValidationRule;
+  expect(validateSchema(result, [rule])).toEqual(validateSchema(full, [rule]));
+});
+
+it('does not restore native proof through a structural copy of an invalid descendant', () => {
+  const invalid = extendSchema(nativeQuery(), parseSchemaExtension('extend type Query { y: Y }'));
+  const repair = parseSchemaExtension('type Y { x: Int }');
+  const copied = extendSchema({ ...invalid }, repair);
+  expect(validateSchema(copied)).toEqual([]);
+  expect(schemaValidationRequired(copied)).toBe(true);
+  expect(schemaValidationRequired(extendSchema(invalid, repair))).toBe(false);
 });

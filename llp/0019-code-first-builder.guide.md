@@ -340,9 +340,9 @@ internal utility only after this construction. Do not expose a proof flag in
 config or public exports. Runtime
 and validateSchema bypass the full schema validator for builder schemas, including
 when validateSchema:true is supplied. Untyped SDL, JSON and structural ASTs retain full validation. Recheck only
-affected invariants for supported extensions of proven schemas; use borrowed
-extension ASTs and full validation as the fallback. Preserve proof only after
-success. Keep the proof non-enumerable and bound to the exact schema.
+affected invariants for the batches allowed by
+[LLP 0007](0007-schema.guide.md#extension-validation). Restore proof after
+a failed extension only when full validation of a later repair succeeds. Keep the proof non-enumerable and bound to the exact schema.
 Preserve provenance through supported profile variants only. Request-document validation and security remain active.
 
 Print native records directly. Builder-native schemas have no source or document

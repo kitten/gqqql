@@ -5,7 +5,7 @@ import type { Directive, NamedType, Schema, SchemaError, TypeDefinition } from '
 
 type Group = {
   base?: TypeSystemDefinition;
-  readonly extensions: TypeSystemDefinition[];
+  extensions: TypeSystemDefinition[];
 };
 
 export interface DefinitionFacts {
