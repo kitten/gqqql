@@ -35,6 +35,17 @@ it('validates changed directive membership and preserves only completed checks o
   expect(validateSchema(schema)).toEqual([]);
 });
 
+it('rechecks earlier applications when a repeatable directive has been removed', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    directive @tag repeatable on OBJECT
+    type Query @tag { a: Int }
+    extend type Query @tag
+  `));
+  const selected = selectDirectives(schema, []);
+  const graph = extendSchema(selected, parseSchemaExtension('extend type Query { b: Int }'));
+  expect(graph.buildErrors.map(issue => issue.code)).toEqual(['extensionDirectivesNotReapplied']);
+});
+
 it('uses the current directive order until the first default validation', () => {
   const schema = schemaFromSDL(parseSchema(`
     type Query { q: Int }
@@ -45,6 +56,7 @@ it('uses the current directive order until the first default validation', () => 
   for (const graph of [
     schemaForUse(foreign), bindSchemaProfile(foreign, resolveFeatures()),
     extendSchema(foreign, parseSchemaExtension('extend type Query { n: Int }')),
+    extendSchema(schema, parseSchemaExtension('extend type Query { n: Int }')),
     selectDirectives(schema, ['a', 'b']),
   ]) {
     const names = [...graph.directives.keys()].reverse();
@@ -112,6 +124,35 @@ it('§3.1 resolves forward references and extends types in document order', () =
   expect(other?.kind === Kind.ObjectType && other.fields.map(field => field.name)).toEqual(['back', 'id']);
   expect(printSchema(schema)).not.toContain('id: ID!');
   expect(printSchema(extended)).toContain('id: ID!');
+});
+
+it('shares directive indexes only before default SDL validation', () => {
+  const schema = schemaFromSDL(parseSchema('type Query { x: Int }'));
+  const extension = parseSchemaExtension('extend type Query { y: Int }');
+  expect(extendSchema(schema, extension).directives).toBe(schema.directives);
+  expect(validateSchema(schema)).toEqual([]);
+  const child = extendSchema(schema, extension);
+  expect(child.directives).not.toBe(schema.directives);
+  expect(schemaValidationRequired(child)).toBe(true);
+});
+
+it('keeps unproved SDL extensions in full assembly order and checks older sites on demand', () => {
+  let source = 'type Query { broken: Missing } type A { id: ID } union U = A | Unknown';
+  let graph = schemaFromSDL(parseSchema(source));
+  for (const batch of [
+    'extend type Query { u: U } extend type A { x: Int } type B { y: Int } extend union U = B',
+    'extend type A { x: Int } extend type Query { u: U }',
+    'extend type B { z: Int }',
+  ]) {
+    graph = extendSchema(graph, parseSchemaExtension(batch));
+    source += ' ' + batch;
+    const rebuilt = schemaFromSDL(parseSchemaExtension(source));
+    expect(schemaValidationRequired(graph)).toBe(true);
+    expect([...graph.types.keys()]).toEqual([...rebuilt.types.keys()]);
+    expect(graph.possibleTypes.get('U')).toEqual(rebuilt.possibleTypes.get('U'));
+    expect(graph.buildErrors).toEqual(rebuilt.buildErrors);
+  }
+  expect(validateSchema(graph)).toEqual(validateSchema(schemaFromSDL(parseSchemaExtension(source))));
 });
 
 it('shares owned fields on extension and rebuilds indexes for supplied fields', () => {

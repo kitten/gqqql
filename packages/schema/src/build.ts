@@ -642,7 +642,20 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
 
 const hasApplications = () => true;
 
-function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Schema | undefined {
+function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument, proven: boolean): Schema | undefined {
+  const facts = definitionFacts(schema);
+  if (!facts) return;
+  if (!proven && (!facts.project || facts.fixedRoots || results.has(schema) || schema.buildErrors.length ||
+      facts.repair || facts.duplicates?.length || facts.importedDuplicates?.length)) return;
+  // NOTE(@kitten): Removing a repeatable directive can invalidate earlier extensions.
+  if (!proven && facts.groups) {
+    for (const key of facts.groups.keys()) {
+      const owner = !key ? facts.merged : key.startsWith('@') ? schema.directives.get(key.slice(1)) : schema.types.get(key);
+      if (!owner) return;
+      const uses = owner.directives;
+      for (let i = 1; i < uses.length; i++) if (!schema.directives.has(uses[i].name)) return;
+    }
+  }
   const changes = new Map<string, NamedType>();
   const batch: DefinitionFacts = {};
   for (const node of sites) {
@@ -657,7 +670,6 @@ function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Sc
     }
   }
 
-  const facts = definitionFacts(schema)!;
   const errors: SchemaError[] = [];
   const groups = batch.groups ? new Map(facts.groups) : facts.groups;
   for (const [name, group] of batch.groups ?? EMPTY) {
@@ -676,11 +688,22 @@ function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Sc
     groups!.set(name, group);
   }
 
+  // NOTE(@kitten): Replay conflicting groups in their original diagnostic order.
+  if (!proven && facts.groups && errors.length > 1 && errors[0].coordinate !== errors[errors.length - 1].coordinate) return;
   const types = new Map(schema.types);
   for (const [name, type] of changes) types.set(name, type);
+  if (!proven && types.size !== schema.types.size) {
+    // NOTE(@kitten): Authored declarations precede implicit types in SDL.
+    for (const name of standardTypes.keys()) {
+      if (facts.overrides?.has(name)) continue;
+      const type = types.get(name)!;
+      types.delete(name);
+      types.set(name, type);
+    }
+  }
   const result = finishSchema(types, schema.directives, { ...facts, groups }, schemaProfile(schema),
     schema.roots, schema.description, errors, fieldPolicyDeclarations(schema));
-  return proveExtension(result, checkSchema(result, undefined, { types: changes, sites }));
+  return proven ? proveExtension(result, checkSchema(result, undefined, { types: changes, sites })) : result;
 }
 
 function proveExtension(result: Schema, errors: readonly SchemaError[]): Schema {
@@ -694,10 +717,8 @@ export function extendSchema(schema: SourceSchema, extension: SchemaDocument): S
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema;
 export function extendSchema(schema: Schema, extension: SchemaDocument): Schema {
   const proven = !schemaValidationRequired(schema);
-  if (proven) {
-    const local = extendTypes(schema, extension);
-    if (local) return local;
-  }
+  const local = extendTypes(schema, extension, proven);
+  if (local) return local;
   schema = schemaForUse(schema);
   const facts = definitionFacts(schema)!;
   function* definitions() {

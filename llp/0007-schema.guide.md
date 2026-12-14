@@ -199,8 +199,12 @@ touches a reserved type, introduces a conventional root name, redeclares
 a type or has an unknown or mismatched target. These checks cover incoming
 dependencies such as existing defaults and directive cycles through enum
 values. Keep the declaration and extension sites separate for reachability.
-Do not maintain a reverse dependency index. Rebuild unproved bases from
-declaration sites and keep ordinary SDL validation on demand. Check native
+Do not maintain a reverse dependency index. Apply eligible type edits directly
+to owned SDL graphs only before default validation and only when there are
+no build errors, duplicate declarations or pending repairs. Rebuild other
+unproved bases from declaration sites. Replay those sites if removing a directive
+could invalidate earlier applications or if edits could reorder diagnostics.
+Preserve declaration order. Keep ordinary SDL validation on demand. Check native
 repairs and structural imports in full before issuing any new native proof.
 
 ## Schema pointer
