@@ -443,6 +443,10 @@ export interface BuildSchemaOptions {
   diagnostics; the diagnostics remain available to later schema validation.
 - `noLocation`: accepted for compatibility; native schema metadata stores no locations.
 
+Converting a programmatic schema to native records performs construction checks.
+Use `validateSchema` or `assertValidSchema` for full schema validation.
+`graphql` and `graphqlSync` validate the schema before parsing the request.
+
 [Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/index.ts)
 
 ### `interface ValidationOptions`

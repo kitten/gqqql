@@ -1,6 +1,6 @@
 import { type OperationKind } from '@gqqql/ast';
 import { introspectSchema, introspectType, type Schema } from '@gqqql/schema';
-import { schemaForUse, validateSchema } from '@gqqql/schema/internal';
+import { schemaForUse } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { foundation, GraphQLString, specifiedDirectives } from './builtins';
 import {
@@ -146,7 +146,6 @@ export class GraphQLSchema {
       return type ? [[operation, type.name]] : [];
     }));
     current.native = programmaticSchema(schema, roots);
-    if (!config.assumeValid) validateSchema(current.native);
     wrappers.set(current.native, schema);
     return current.native;
   }

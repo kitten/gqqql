@@ -1,12 +1,32 @@
 import { expect, test, vi } from 'vitest';
 import { Kind as NativeKind, resolveFeatures } from '@gqqql/ast';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
-import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
+import { extendSchema as extendNativeSchema, rootType, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import { getIntrospectionQuery, graphqlSync } from '../../index';
 import * as language from '../../language';
 import { parse } from '../../language';
-import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
+import { assertValidSchema, validateSchema, buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
+
+test('defers programmatic schema validation until explicit validation or request preparation', () => {
+  const schema = new GraphQLSchema({
+    query: new GraphQLObjectType({ name: 'Query', fields: { q: { type: GraphQLInt } } }),
+    directives: [new GraphQLDirective({ name: 'broken', locations: undefined! })],
+  });
+  expect(toNativeSchema(schema).roots.query).toBe('Query');
+  expect(() => validateSchema(schema)).toThrow(TypeError);
+  expect(() => assertValidSchema(schema)).toThrow(TypeError);
+  expect(() => graphqlSync({ schema, source: '{ q }' })).toThrow(TypeError);
+});
+
+test('validates a wrapped foreign field without a type before executing a request', () => {
+  const base = schemaFromSDL(parseSchema('type Query { q: Int }'));
+  const query = rootType(base, 'query')!;
+  const malformed = { ...query, fields: [{ ...query.fields[0], type: undefined! }] };
+  const schema = wrapSchema({ ...base, types: new Map(base.types).set('Query', malformed) });
+  expect(() => validateSchema(schema)).toThrow(TypeError);
+  expect(() => graphqlSync({ schema, source: '{ q }' })).toThrow(TypeError);
+});
 
 test('omits unannotated metadata and retains directive defaults after extension', () => {
   const base = buildSchema(`

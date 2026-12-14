@@ -84,7 +84,10 @@ need to preserve their identities.
   gqqql schema. Public field objects remain writable for Apollo's
   pre-execution instrumentation and Mercurius's `defineResolvers`. Create
   final field records lazily from native fields. Use the public configuration
-  normalization path only for caller constructors.
+  normalization path only for caller constructors. Convert programmatic schemas
+  to native records without running full schema validation. Enforce validation
+  through `validateSchema` and `assertValidSchema` and before preparing requests
+  in `graphql` and `graphqlSync`. Preserve construction errors during conversion.
   GraphQL Tools uses the constructor and config round trip to assemble
   schemas. `introspectionFromSchema` writes selected fields in order into fresh
   ordinary objects, omitting unavailable fields and preserving explicit nulls.
