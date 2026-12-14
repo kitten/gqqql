@@ -1,6 +1,6 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { schemaFromConfig, type Directive, type Field, type IntrospectionObject, type Schema } from '@gqqql/schema';
-import { ownerDefinitions } from '@gqqql/schema/internal';
+import { hasIntrospectionOverride, isImplicit, ownerDefinitions } from '@gqqql/schema/internal';
 import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode, type DirectiveDefinitionNode, type DirectiveExtensionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
 import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema } from './schema';
@@ -54,8 +54,8 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
   const directives = new Map<string, GraphQLDirective>();
   let directiveList: readonly GraphQLDirective[] | undefined;
   const nativeMetadata = !('source' in schema);
-  const shared = shareIntrospection && schema.directives.has('oneOf') && !schema.types.get('String')?.directives.length &&
-    !schema.types.get('Boolean')?.directives.length;
+  const shared = shareIntrospection && !hasIntrospectionOverride(schema) && schema.directives.has('oneOf') &&
+    !schema.types.get('String')?.directives.length && !schema.types.get('Boolean')?.directives.length;
 
   function metadataNode<T>(node: Exclude<Parameters<typeof fromNativeNode>[0], string>): T | undefined {
     if (!nativeMetadata) return nodeView<T>(node);
@@ -168,12 +168,12 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     }
     const old = previous?.getType(name);
     const common = { name, description: node.description?.value, extensions: old?.extensions };
-    const hasSource = !name.startsWith('__');
+    const hasSource = !name.startsWith('__') || !isImplicit(schema, node);
     let view: GraphQLNamedType;
     switch (node.kind) {
       case Kind.ScalarType: {
         const standard = specifiedScalars.get(name);
-        if (standard && !node.directives.length) return standard;
+        if (standard && !node.directives.length && isImplicit(schema, node)) return standard;
         const scalar = isScalarType(old) ? old : standard;
         view = new GraphQLScalarType(config({
           ...common, specifiedByURL: stringArgument(node, 'specifiedBy', 'url'),
@@ -231,7 +231,8 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
 
   function makeDirective(node: Directive): GraphQLDirective {
     const old = previous?.getDirective(node.name);
-    const standard = node.builtin && !ownerDefinitions(schema, '@' + node.name).length && specifiedDirectives.find(item => item.name === node.name);
+    const implicit = isImplicit(schema, node);
+    const standard = implicit && !node.directives.length && specifiedDirectives.find(item => item.name === node.name);
     if (standard && standard.args.every(arg => {
       const named = getNamedType(arg.type);
       return type(named.name) === named;
@@ -241,7 +242,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
       isRepeatable: node.repeatable, deprecationReason: deprecation(node), extensions: old?.extensions,
       get args() {
         return mapEntries(Object.fromEntries(node.arguments.map(arg => [arg.name, arg])), arg =>
-          input(arg, old?.args.find(item => item.name === arg.name), !node.builtin));
+          input(arg, old?.args.find(item => item.name === arg.name), !implicit));
       },
     }, '@' + node.name));
   }

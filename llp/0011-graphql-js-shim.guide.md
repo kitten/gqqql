@@ -96,7 +96,9 @@ need to preserve their identities.
   fields through that same local scalar. Share standard views only while
   their references agree. Rebuild a config round trip from visible types,
   roots and directive applications. Keep duplicate-name checks and leave
-  the shared scalar untouched. Untagged nodes
+  the shared scalar untouched. Compare introspection definitions by shape.
+  Validate replacement records even under reserved names. Preserve argument
+  applications on explicit overrides of standard directives. Untagged nodes
   have no synthetic AST metadata. Do not synthesize fields, arguments, values,
   type/interface members or root operations for these views. Retain supplied AST
   metadata by identity. Structural AST rewriting, graphql-tools mapSchema and

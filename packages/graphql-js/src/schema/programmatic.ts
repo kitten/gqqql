@@ -5,7 +5,7 @@ import {
 import type { TypeDefinition } from '@gqqql/schema';
 import { toNativeNode } from '../language/index';
 import {
-  getNamedType, isEnumType, isInputObjectType, isInterfaceType, isIntrospectionType, isListType,
+  getNamedType, isEnumType, isInputObjectType, isInterfaceType, isListType,
   isNonNullType, isObjectType, isScalarType, isUnionType,
   type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLNamedType, type GraphQLType,
 } from './types';
@@ -96,7 +96,6 @@ function field(value: GraphQLField): FieldDefinition {
 export function definitions(types: readonly GraphQLNamedType[]): TypeDefinition[] {
   const result: TypeDefinition[] = [];
   for (const type of types) {
-    if (isIntrospectionType(type)) continue;
     const common = { name: type.name, description: description(type.description), extension: false };
     const nodes = () => [type.astNode, ...type.extensionASTNodes];
     if (isScalarType(type)) {

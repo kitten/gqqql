@@ -272,3 +272,21 @@ test.each(['defer', 'stream'])('rebuilds implicit @%s extensions and applied sch
   expect(printSchema(rebuilt)).toContain('extend directive @' + name + ' @tag');
   expect(result.directives.get(name)?.directives[0].name).toBe('tag');
 });
+
+test('rechecks overridden built-in directive arguments through config', () => {
+  const base = buildSchema('type Query { x: Int } directive @skip(if: Boolean! @missing) on FIELD');
+  const expected = validateNativeSchema(toNativeSchema(base));
+  expect(expected.map(issue => issue.code)).toEqual(['directivesDefined']);
+  expect(validateNativeSchema(toNativeSchema(new GraphQLSchema(base.toConfig())))).toEqual(expected);
+});
+
+test('validates the visible definition of a replacement introspection type', () => {
+  const config = buildSchema('type Query { x: Int }').toConfig();
+  const replacement = new GraphQLObjectType({ name: '__Type', fields: { x: { type: GraphQLInt } } });
+  const types = [...config.types.filter(type => !type.name.startsWith('__')), replacement];
+  const native = toNativeSchema(new GraphQLSchema({ ...config, types }));
+  expect(validateNativeSchema(native)).toContainEqual(expect.objectContaining({ code: 'typeNameReserved', coordinate: '__Type' }));
+  const view = wrapSchema(extendNativeSchema(native, parseSchemaExtension('extend type Query { b: Int }')));
+  expect(Object.keys((view.getType('__Type') as GraphQLObjectType).getFields())).toEqual(['x']);
+  expect(() => new GraphQLSchema(view.toConfig()).getTypeMap()).not.toThrow();
+});
