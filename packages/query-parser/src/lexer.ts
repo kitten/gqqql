@@ -143,13 +143,15 @@ function advance(cursor: number, code: number): void {
 
 function afterIgnored(cursor: number, code: number): void {
   while (code <= 44 || code === 0xfeff) {
-    if (code === 35) {
+    if (code === 32) {
+      do { cursor++; } while (cursor < state.length && state.source.charCodeAt(cursor) === 32);
+    } else if (code === 35) {
       if (--remainingComments < 0) throw new ParserLimitError('maxComments', state.source, cursor);
       while (++cursor < state.length) {
         code = state.source.charCodeAt(cursor);
         if (code === 10 || code === 13) break;
       }
-    } else if (code === 32 || code === 44 || code === 9 || code === 10 || code === 13 || code === 0xfeff) {
+    } else if (code === 44 || code === 9 || code === 10 || code === 13 || code === 0xfeff) {
       cursor++;
     } else break;
     code = codeAt(cursor);
@@ -366,35 +368,26 @@ function quotedString(): string {
 }
 
 function blockStringValue(raw: string): string {
-  const lines: string[] = [];
+  if (raw.includes('\r')) raw = raw.replace(/\r\n?/g, '\n');
   let common = raw.length;
-  let firstIndented = 0;
-  let last = 0;
-  let start = 0;
-  while (start < raw.length) {
-    let end = start;
-    let indent = 0;
-    while (end < raw.length) {
-      const code = raw.charCodeAt(end);
-      if (code === 10 || code === 13) break;
-      if (end === start + indent && (code === 32 || code === 9)) indent++;
-      end++;
+  let first = -1, last = 0;
+  for (let start = 0; start < raw.length;) {
+    let end = raw.indexOf('\n', start);
+    if (end < 0) end = raw.length;
+    let cursor = start;
+    while (cursor < end && (raw.charCodeAt(cursor) === 32 || raw.charCodeAt(cursor) === 9)) cursor++;
+    if (cursor < end) {
+      if (first < 0) first = start;
+      if (start && cursor - start < common) common = cursor - start;
+      last = end;
     }
-    if (!start && end === raw.length) return indent === end ? '' : raw;
-    if (start + indent < end) {
-      if (!start) firstIndented = 1;
-      else if (indent < common) common = indent;
-      last = lines.length + 1;
-    }
-    if (last) lines.push(raw.slice(start, end));
-    if (end === raw.length) break;
     start = end + 1;
-    if (raw.charCodeAt(end) === 13 && start < raw.length && raw.charCodeAt(start) === 10) start++;
   }
-  lines.length = last;
-  if (common && common < raw.length) {
-    for (let i = firstIndented; i < last; i++) lines[i] = lines[i].slice(common);
-  }
+  if (first < 0) return '';
+  const value = raw.slice(first, last);
+  if (!common || common === raw.length) return value;
+  const lines = value.split('\n');
+  for (let i = first ? 0 : 1; i < lines.length; i++) lines[i] = lines[i].slice(common);
   return lines.join('\n');
 }
 
