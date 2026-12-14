@@ -85,6 +85,10 @@ ${name === '@gqqql/graphql-js' ? "assert.equal(root.Token, cjs.Token); assert.eq
         module: 'NodeNext', moduleResolution: 'NodeNext',
       }, files: ['consumer.mts', 'consumer.cts'] }));
       execFileSync(process.execPath, [compiler, '--project', 'tsconfig.consumer.json'], { cwd: directory, stdio: 'pipe' });
+      if (name === '@gqqql/build-fixture') {
+        write('src/index.ts', 'import { create as impl } from "./state"; export const create: typeof impl = () => impl();');
+        assert.throws(build, error => error.stderr.toString().includes('private shared type exports'));
+      }
     });
   }, 60_000);
 }

@@ -24,7 +24,9 @@ for (const [name, source, valid] of cases) test('builder graph boundary: ' + nam
     mkdirSync(join(directory, 'packages/builder/src'), { recursive: true });
     copyFileSync(join(root, 'scripts/check-graph.mjs'), join(directory, 'scripts/check-graph.mjs'));
     copyFileSync(join(root, 'package.json'), join(directory, 'package.json'));
-    copyFileSync(join(root, 'packages/builder/package.json'), join(directory, 'packages/builder/package.json'));
+    const manifest = join(directory, 'packages/builder/package.json');
+    const dependencies = { '@gqqql/ast': 'workspace:*', '@gqqql/schema': 'workspace:*' };
+    writeFileSync(manifest, JSON.stringify({ name: '@gqqql/builder', dependencies }));
     for (const entry of readdirSync(join(root, 'packages'), { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name === 'builder') continue;
       mkdirSync(join(directory, 'packages', entry.name));
@@ -34,8 +36,16 @@ for (const [name, source, valid] of cases) test('builder graph boundary: ' + nam
     for (const name of ['node_modules', 'bench', 'verification']) symlinkSync(join(root, name), join(directory, name));
     writeFileSync(join(directory, 'packages/builder/src/index.ts'), source);
     const run = () => execFileSync(process.execPath, [join(directory, 'scripts/check-graph.mjs')], { stdio: 'pipe' });
-    if (valid) run();
-    else assert.throws(run, error => /builder must/.test(error.stderr.toString()));
+    if (!valid) return assert.throws(run, error => /builder must/.test(error.stderr.toString()));
+    run();
+    mkdirSync(join(directory, 'packages/builder/src/__tests__'));
+    writeFileSync(join(directory, 'packages/builder/src/__tests__/index.test.ts'), "import '@gqqql/printer';");
+    dependencies['@gqqql/printer'] = 'workspace:*';
+    const devDependencies = { '@gqqql/ast': 'workspace:*', '@gqqql/visitor': 'workspace:*' };
+    writeFileSync(manifest, JSON.stringify({ name: '@gqqql/builder', dependencies, devDependencies }));
+    assert.throws(run, error => error.stderr.includes('duplicate workspace dependency @gqqql/ast') &&
+      error.stderr.includes('unused workspace dependency @gqqql/printer') &&
+      error.stderr.includes('unused workspace dependency @gqqql/visitor'));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

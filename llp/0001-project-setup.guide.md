@@ -123,8 +123,10 @@ The shared `tsconfig.base.json` owns compiler defaults. Root and thin package
 projects enable `gqqql-source`; package projects omit `rootDir` so editors
 resolve live upstream source before a build. Build plugins clear that condition
 and set `rootDir: './src'`, consuming ordered dependency declarations. TypeScript
-diagnostics fail the build; declaration bundling resolves workspace symlinks to
-real paths and retains portable package names.
+diagnostics fail the build. Bundle from real paths and retain portable package
+names. Treat private shared types without a public re-export as a build failure.
+Before cutting an export, check both declaration formats, inferred signatures,
+deep imports and built consumers. A source search alone misses type witnesses.
 
 Root `build` uses pinned Turbo through `scripts/build.mjs`; optional library
 package names select a dependency closure. Verification's build-first commands

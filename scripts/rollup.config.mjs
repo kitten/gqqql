@@ -40,7 +40,10 @@ const external = (id, importer) =>
   (id.startsWith('node:') && nodeAdapter !== undefined && importer === nodeAdapter) ||
   dependencies.some(name => id === name || id.startsWith(name + '/'));
 const onwarn = (warning, warn) => {
-  if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
+  if (warning.code === 'UNRESOLVED_IMPORT' ||
+      warning.plugin === 'dts' && warning.message.includes('private shared type exports with no public re-export')) {
+    throw new Error(warning.message);
+  }
   if (warning.plugin === 'typescript' && /^TS\d+$/.test(warning.pluginCode ?? '')) {
     throw Object.assign(new Error(warning.message), warning);
   }

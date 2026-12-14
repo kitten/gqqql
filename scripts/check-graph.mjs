@@ -32,6 +32,7 @@ function checkImports(directory, files, manifest) {
     ...manifest.optionalDependencies,
     ...manifest.peerDependencies,
   };
+  const used = new Set();
   const source = fileURLToPath(new URL(`${directory}/src/`, root));
   const owner = dirname(source);
   for (const file of files) {
@@ -82,10 +83,18 @@ function checkImports(directory, files, manifest) {
       }
       if (specifier.startsWith('@gqqql/')) {
         const name = specifier.split('/').slice(0, 2).join('/');
+        if (!test || !manifest.dependencies?.[name]) used.add(name);
         if (name !== manifest.name && !Object.hasOwn(declared, name)) {
           errors.push(`${location}: undeclared workspace dependency ${name}`);
         }
       }
+    }
+  }
+  for (const name of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
+    if (!name.startsWith('@gqqql/')) continue;
+    if (!used.has(name)) errors.push(`${directory}: unused workspace dependency ${name}`);
+    if (manifest.dependencies?.[name] && manifest.devDependencies?.[name]) {
+      errors.push(`${directory}: duplicate workspace dependency ${name}`);
     }
   }
 }

@@ -87,8 +87,9 @@ the runtime runner and its execution dependencies use it to avoid loading SDL
 parsing. The public schema entry keeps all builders.
 
 [The graph check](../scripts/check-graph.mjs) enforces library layer order
-across manifest dependency sections and declared workspace imports in library
-`src` trees. Only files under `__tests__` may use declared development
+across manifest sections. Declare each direct workspace dependency once.
+Require a production import or re-export (including types) for each runtime
+dependency. Put test-only imports in development dependencies. Only files under `__tests__` may use declared development
 dependencies and relative imports into [shared test helpers](../verification/helpers/).
 Keep all other relative imports inside the package. The graph check does not
 scan bench or verification imports. The workspace-wide
