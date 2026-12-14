@@ -423,9 +423,9 @@ type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 | `maxOperationCost` | `Infinity`; weighted field/list work |
 
 `maxVariableListDepth` is derived from the schema's field arguments, input
-object fields and directive arguments. Variables at typed positions always fit
-it. Set a higher value when clients declare deeper list variables that are used
-only inside custom scalar literals.
+object fields and directive arguments. Variables used directly at schema-defined
+positions fit this default. Set a higher value for deeper lists inside custom
+scalar literals, including values forwarded through fragment arguments.
 
 Bounded introspection defaults to depth 15, list depth 3, recurrence 2 and
 `__Type.ofType` recurrence 9. Trusted registries skip open-text demand ceilings

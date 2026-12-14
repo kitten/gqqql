@@ -216,10 +216,10 @@ the deepest list nesting of any schema input position across field
 arguments, input object fields and directive arguments, or to one wrapper
 when the schema declares no list input. Derive this default once when constructing an open
 runner without an override. Keep this check independent of compiled field
-policies. A typed variable usage already requires the nesting of its
-position (Spec §5.8.5), so the default rejects only a variable used solely
-inside literals at custom scalar positions, where no position type
-constrains its declaration. List input coercion wraps a non-list entry
+policies. A variable used directly at a schema-defined position must
+match its list nesting (Spec §5.8.5). Allow for deeper declarations inside
+custom scalar literals when configuring the ceiling. This includes variables
+forwarded through fragment parameters, whose types come from the document. List input coercion wraps a non-list entry
 once per remaining wrapper (Spec §3.11), which multiplies the retained
 size of every supplied entry before the operation deadline is checked.
 Check each definition during the outstanding standard pass on client-authored
