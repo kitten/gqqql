@@ -9,7 +9,7 @@ import {
   type GraphQLInterfaceType, type GraphQLNamedType, type GraphQLObjectType,
 } from './types';
 import { collectTypes, programmaticSchema } from './programmatic';
-import { createViews } from './views';
+import { bindings, createViews } from './views';
 
 export interface GraphQLSchemaConfig {
   description?: string | null;
@@ -193,7 +193,9 @@ export function wrapExtendedSchema(native: Schema, previous: GraphQLSchema): Gra
   const schema = new GraphQLSchema({ extensions: previous.extensions });
   const current = state(schema);
   current.native = native;
-  current.views = createViews(native, previous);
+  const prior = state(previous);
+  current.views = createViews(native, prior.views ? prior.views.bindings() :
+    bindings(Object.values(previous.getTypeMap()), previous.getDirectives(), previous));
   wrappers.set(native, schema);
   return schema;
 }

@@ -378,3 +378,73 @@ test('resolves native field records once with live hooks, cycles and lazy input 
   expect(query.toConfig().fields.self.subscribe).toBe(field.subscribe);
   expect(coerce).toHaveBeenCalledTimes(1);
 });
+
+test('takes live hooks at extension without opening cold fields or evaluating defaults', () => {
+  const base = buildSchema('scalar Token type Cold { x: Int } type Query { value(key: Token = "X"): Token }');
+  const cold = vi.spyOn(base.getType('Cold') as GraphQLObjectType, 'getFields');
+  const token = base.getType('Token');
+  if (!isScalarType(token)) throw new Error('Expected Token');
+  const parseValue = token.parseValue = vi.fn((value: unknown) => value);
+  const original = base.getQueryType()!.getFields().value;
+  const resolve = original.resolve = () => 'first';
+  const subscribe = original.subscribe = () => 'source';
+  const first = extendSchema(base, parse('extend type Query { next: Token }'));
+  original.resolve = () => 'later';
+  const last = extendSchema(first, parse('extend type Query { other: Token }'));
+  const child = last.getQueryType()!.getFields().value;
+  expect(child.resolve).toBe(resolve);
+  expect(child.subscribe).toBe(subscribe);
+  expect(child.extensions).toBe(original.extensions);
+  expect(child.args[0].extensions).toBe(original.args[0].extensions);
+  expect(cold).not.toHaveBeenCalled();
+  expect(parseValue).not.toHaveBeenCalled();
+  if (!isScalarType(child.type)) throw new Error('Expected child scalar');
+  expect(child.type.parseValue).toBe(parseValue);
+  child.type.parseValue = value => 'child:' + value;
+  expect(child.args[0].defaultValue).toBe('child:X');
+  expect(original.args[0].defaultValue).toBe('X');
+});
+
+test('preserves supplied metadata and runtime values across untouched intermediate views', () => {
+  const config = buildSchema(`
+    directive @tag(arg: Int = 1) repeatable on OBJECT | FIELD_DEFINITION | ARGUMENT_DEFINITION
+    type Query @tag { value(x: Int = 4 @tag): Color @tag }
+    extend type Query @tag { other: Int }
+    enum Color { RED }
+    input In { x: Int }
+  `).toConfig();
+  const query = config.query!;
+  const field = query.getFields().value;
+  const input = config.types.find(type => type.name === 'In');
+  const color = field.type;
+  if (!isEnumType(color) || !isInputObjectType(input)) throw new Error('Expected enum and input');
+  const value = color.getValues()[0].value = { red: true };
+  const schema = new GraphQLSchema(config);
+  const first = extendSchema(schema, parse('extend type Query { y: Int }'));
+  const last = extendSchema(first, parse('extend type Query @tag { z: Int }'));
+  const child = last.getQueryType()!;
+  expect(child.astNode).toBe(query.astNode);
+  expect(child.extensionASTNodes[0]).toBe(query.extensionASTNodes[0]);
+  expect(child.extensionASTNodes).toHaveLength(2);
+  const result = child.getFields().value;
+  expect(result.astNode).toBe(field.astNode);
+  expect(result.args[0].astNode).toBe(field.args[0].astNode);
+  expect(result.args[0].defaultValue).toBe(4);
+  expect(last.getDirective('tag')!.args[0].extensions).toBe(schema.getDirective('tag')!.args[0].extensions);
+  const next = last.getType('In');
+  if (!isEnumType(result.type) || !isInputObjectType(next)) throw new Error('Expected enum and input');
+  expect(result.type.getValues()[0].value).toBe(value);
+  expect(next.getFields().x.extensions).toBe(input.getFields().x.extensions);
+});
+
+test('keeps literal defaults lazy after a config round trip and extension', () => {
+  const base = buildSchema('scalar Token type Query { value(key: Token = "X"): Token }');
+  const token = base.getType('Token');
+  if (!isScalarType(token)) throw new Error('Expected Token');
+  const coerce = token.parseLiteral = vi.fn(() => 'coerced');
+  const child = extendSchema(new GraphQLSchema(base.toConfig()), parse('extend type Query { next: Token }'));
+  const arg = child.getQueryType()!.getFields().value.args[0];
+  expect(coerce).not.toHaveBeenCalled();
+  expect(arg.defaultValue).toBe('coerced');
+  expect(coerce).toHaveBeenCalledTimes(1);
+});

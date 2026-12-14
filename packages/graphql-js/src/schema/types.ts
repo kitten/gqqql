@@ -116,6 +116,8 @@ function argumentConfigs(args: readonly GraphQLArgument[]): GraphQLFieldConfigAr
   return Object.fromEntries(args.map(({ name, ...config }) => [name, config]));
 }
 
+export const members = Symbol('materialized members');
+export const defaultParser = Symbol('default literal parser');
 const direct = Symbol('native fields');
 export function viewFields(read: () => GraphQLFieldMap<any, any>) { return { [direct]: read }; }
 
@@ -142,7 +144,7 @@ export interface GraphQLObjectTypeConfig<TSource, TContext>
 }
 
 export class GraphQLObjectType<TSource = any, TContext = any> extends Named<ObjectTypeDefinitionNode, ObjectTypeExtensionNode> {
-  #fields?: GraphQLFieldMap<TSource, TContext>;
+  [members]?: GraphQLFieldMap<TSource, TContext>;
   #interfaces?: readonly GraphQLInterfaceType[];
   isTypeOf: GraphQLIsTypeOfFn<TSource, TContext> | undefined;
 
@@ -151,7 +153,7 @@ export class GraphQLObjectType<TSource = any, TContext = any> extends Named<Obje
     this.isTypeOf = config.isTypeOf;
   }
 
-  getFields(): GraphQLFieldMap<TSource, TContext> { return this.#fields ??= makeFields(evaluate(this.config.fields)); }
+  getFields(): GraphQLFieldMap<TSource, TContext> { return this[members] ??= makeFields(evaluate(this.config.fields)); }
   getInterfaces(): readonly GraphQLInterfaceType[] { return this.#interfaces ??= evaluate(this.config.interfaces ?? []); }
 
   toConfig() {
@@ -167,7 +169,7 @@ export interface GraphQLInterfaceTypeConfig<TSource, TContext>
 }
 
 export class GraphQLInterfaceType<TSource = any, TContext = any> extends Named<InterfaceTypeDefinitionNode, InterfaceTypeExtensionNode> {
-  #fields?: GraphQLFieldMap<TSource, TContext>;
+  [members]?: GraphQLFieldMap<TSource, TContext>;
   #interfaces?: readonly GraphQLInterfaceType[];
   resolveType: GraphQLTypeResolver<TSource, TContext> | undefined;
 
@@ -176,7 +178,7 @@ export class GraphQLInterfaceType<TSource = any, TContext = any> extends Named<I
     this.resolveType = config.resolveType;
   }
 
-  getFields(): GraphQLFieldMap<TSource, TContext> { return this.#fields ??= makeFields(evaluate(this.config.fields)); }
+  getFields(): GraphQLFieldMap<TSource, TContext> { return this[members] ??= makeFields(evaluate(this.config.fields)); }
   getInterfaces(): readonly GraphQLInterfaceType[] { return this.#interfaces ??= evaluate(this.config.interfaces ?? []); }
 
   toConfig() {
@@ -212,7 +214,7 @@ export interface GraphQLInputObjectTypeConfig extends NamedConfig<InputObjectTyp
 }
 
 export class GraphQLInputObjectType extends Named<InputObjectTypeDefinitionNode, InputObjectTypeExtensionNode> {
-  #fields?: GraphQLInputFieldMap;
+  [members]?: GraphQLInputFieldMap;
   readonly isOneOf: boolean;
 
   constructor(private readonly config: GraphQLInputObjectTypeConfig) {
@@ -220,7 +222,7 @@ export class GraphQLInputObjectType extends Named<InputObjectTypeDefinitionNode,
     this.isOneOf = config.isOneOf ?? false;
   }
 
-  getFields(): GraphQLInputFieldMap { return this.#fields ??= mapEntries(evaluate(this.config.fields), makeArgument); }
+  getFields(): GraphQLInputFieldMap { return this[members] ??= mapEntries(evaluate(this.config.fields), makeArgument); }
 
   toConfig() {
     return {
@@ -245,13 +247,13 @@ export interface GraphQLEnumTypeConfig extends NamedConfig<EnumTypeDefinitionNod
 }
 
 export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExtensionNode> {
-  #values?: Record<string, GraphQLEnumValue>;
+  [members]?: Record<string, GraphQLEnumValue>;
   #valueList?: readonly GraphQLEnumValue[];
 
   constructor(private readonly config: GraphQLEnumTypeConfig) { super(config); }
 
   #valueMap() {
-    return this.#values ??= mapEntries(evaluate(this.config.values), (value, name) => ({
+    return this[members] ??= mapEntries(evaluate(this.config.values), (value, name) => ({
       name, value: value.value === undefined ? name : value.value, description: value.description,
       deprecationReason: value.deprecationReason, extensions: value.extensions ?? Object.create(null),
       get astNode() { return value.astNode; },
@@ -310,6 +312,7 @@ export interface GraphQLScalarTypeConfig<TInternal = any, TExternal = any>
   valueToLiteral?: GraphQLScalarValueToLiteral;
 }
 
+const identity = <T>(value: unknown) => value as T;
 export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<ScalarTypeDefinitionNode, ScalarTypeExtensionNode> {
   specifiedByURL: Maybe<string>;
   coerceOutputValue: GraphQLScalarOutputValueCoercer<TExternal>;
@@ -321,8 +324,8 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<S
   constructor(config: GraphQLScalarTypeConfig<TInternal, TExternal>) {
     super(config);
     this.specifiedByURL = config.specifiedByURL;
-    this.coerceOutputValue = config.coerceOutputValue ?? config.serialize ?? (value => value as TExternal);
-    this.coerceInputValue = config.coerceInputValue ?? config.parseValue ?? (value => value as TInternal);
+    this.coerceOutputValue = config.coerceOutputValue ?? config.serialize ?? identity<TExternal>;
+    this.coerceInputValue = config.coerceInputValue ?? config.parseValue ?? identity<TInternal>;
     this.coerceInputLiteral = config.coerceInputLiteral;
     this.valueToLiteral = config.valueToLiteral;
     this.parseLiteral = config.parseLiteral ?? ((node, variables) => {
@@ -332,6 +335,7 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<S
       }
       return this.coerceInputValue(untypedValue(node, variables));
     });
+    if (!config.parseLiteral) Object.defineProperty(this.parseLiteral, defaultParser, { value: true });
   }
 
   get serialize(): GraphQLScalarSerializer<TExternal> { return this.coerceOutputValue; }
@@ -437,7 +441,7 @@ export class GraphQLDirective extends Named<DirectiveDefinitionNode, DirectiveEx
   readonly locations: readonly DirectiveLocation[];
   readonly isRepeatable: boolean;
   readonly deprecationReason: Maybe<string>;
-  #args?: readonly GraphQLArgument[];
+  [members]?: readonly GraphQLArgument[];
 
   constructor(private readonly config: GraphQLDirectiveConfig) {
     super(config);
@@ -446,7 +450,7 @@ export class GraphQLDirective extends Named<DirectiveDefinitionNode, DirectiveEx
     this.deprecationReason = config.deprecationReason;
   }
 
-  get args() { return this.#args ??= Object.values(mapEntries(this.config.args ?? {}, makeArgument)); }
+  get args() { return this[members] ??= Object.values(mapEntries(this.config.args ?? {}, makeArgument)); }
   toString(): string { return '@' + this.name; }
 
   toConfig() {

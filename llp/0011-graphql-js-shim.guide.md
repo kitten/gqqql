@@ -111,7 +111,11 @@ need to preserve their identities.
   metadata by identity. Structural AST rewriting, graphql-tools mapSchema and
   merging and stitching are outside this surface. Use the language converter
   for full document nodes. Share the private empty native graph for built-in
-  views, introspection and meta-fields. Preserve any explicitly supplied error
+  views, introspection and meta-fields. On extension, transfer the current
+  hooks, caller metadata and runtime payloads by coordinate. Leave cold
+  members and literal defaults lazy. Keep the new views independent of the
+  predecessor wrapper. Bind generated scalar parsers to the new scalar.
+  Preserve any explicitly supplied error
   locations and paths.
   Public node interfaces support declaration merging. Constant literals
   exclude variables throughout lists, object fields and directive arguments.
