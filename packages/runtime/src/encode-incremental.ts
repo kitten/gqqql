@@ -4,43 +4,10 @@ import { maskDelivery } from './masking';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
-type CloseableIterator<T> = AsyncIterableIterator<T> & { return(): Promise<typeof done> };
+type Resolve = (result: IteratorResult<Chunk>) => void;
+type Reject = (error: unknown) => void;
 
-function interruptibleSource<T>(source: AsyncIterable<T>): CloseableIterator<T> {
-  const input = source[Symbol.asyncIterator]();
-  let closed = false;
-  let cancelRead: (() => void) | undefined;
-
-  async function closeSource(): Promise<typeof done> {
-    if (!closed) {
-      closed = true;
-      cancelRead?.();
-      await input.return?.();
-    }
-    return done;
-  }
-
-  return {
-    [Symbol.asyncIterator]() { return this; },
-    next() {
-      if (closed) return Promise.resolve(done);
-      return new Promise<IteratorResult<T>>((resolve, reject) => {
-        cancelRead = () => resolve(done);
-        Promise.resolve().then(() => closed ? done : input.next()).then(result => {
-          cancelRead = undefined;
-          if (result.done) closed = true;
-          resolve(result);
-        }, error => {
-          cancelRead = undefined;
-          void closeSource().catch(() => undefined);
-          reject(error);
-        });
-      });
-    },
-    return: closeSource,
-  };
-}
-
+const invalidBoundary = /[^a-zA-Z0-9'()+_,.\/:? -]/;
 const encoder = new TextEncoder();
 const headers = '\r\nContent-Type: application/json; charset=utf-8\r\n\r\n';
 
@@ -60,57 +27,98 @@ export function encodeEventStream(
 export function encodeFrames(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, mask: boolean, boundary?: string,
 ): AsyncIterableIterator<Chunk> {
-  const input = interruptibleSource(payloads);
+  const input = payloads[Symbol.asyncIterator]();
   let delimiter: string | undefined;
   let last = false;
   let stopped = false;
-  // NOTE(@kitten): The active turn owns the input read.
-  let queued: Promise<unknown> = Promise.resolve();
+  let active: Resolve | undefined;
+  let failure: Reject | undefined;
+  let waiting: { resolve: Resolve; reject: Reject }[] | undefined;
+
+  function finish() {
+    stopped = true;
+    active = failure = undefined;
+    if (waiting) for (const waiter of waiting) waiter.resolve(done);
+    waiting = undefined;
+  }
+
+  async function read() {
+    if (stopped) return;
+    const resolve = active!;
+    const reject = failure!;
+    const started = delimiter !== undefined;
+    let pulling = false;
+    try {
+      if (last) {
+        stopped = true;
+        await input.return?.();
+        resolve(done);
+        finish();
+        return;
+      }
+      if (!started && boundary !== undefined) {
+        if (!boundary || boundary.length > 70 || invalidBoundary.test(boundary) || boundary.endsWith(' ')) {
+          throw new TypeError('Invalid multipart boundary');
+        }
+        delimiter = '--' + boundary;
+      }
+      pulling = true;
+      const result = await input.next();
+      pulling = false;
+      if (stopped) return;
+      if (result.done) {
+        resolve(started ? { value: encoder.encode('--\r\n'), done: false } : done);
+        finish();
+        return;
+      }
+      const payload = result.value;
+      last = delimiter !== undefined && (!('hasNext' in payload) || !payload.hasNext);
+      const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
+      // NOTE(@kitten): Emit the next boundary with the current part.
+      const value = encoder.encode(delimiter === undefined ? `data: ${json}\n\n` :
+        `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
+      resolve({ value, done: false });
+    } catch (error) {
+      if (!stopped) {
+        stopped = true;
+        try {
+          const closing = input.return?.();
+          // NOTE(@kitten): A blocked return can outlive a rejected pull.
+          if (pulling) void closing?.catch(() => undefined);
+          else await closing;
+        } catch {}
+      }
+      reject(error);
+      finish();
+      return;
+    }
+    active = failure = undefined;
+    const next = waiting?.shift();
+    if (next) request(next.resolve, next.reject);
+  }
+
+  function request(resolve: Resolve, reject: Reject) {
+    if (active) {
+      (waiting ??= []).push({ resolve, reject });
+      return;
+    }
+    active = resolve;
+    failure = reject;
+    // NOTE(@kitten): Let the consumer cancel before entering a blocked generator.
+    queueMicrotask(read);
+  }
 
   return {
     [Symbol.asyncIterator]() { return this; },
     next() {
-      if (stopped) return Promise.resolve(done);
-      const turn = queued.then(async () => {
-        if (stopped) return done;
-        if (last) {
-          stopped = true;
-          await input.return();
-          return done;
-        }
-        const started = delimiter !== undefined;
-        try {
-          if (!started && boundary !== undefined) {
-            if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) || boundary.endsWith(' ')) {
-              throw new TypeError('Invalid multipart boundary');
-            }
-            delimiter = '--' + boundary;
-          }
-          const result = await input.next();
-          if (stopped) return done;
-          if (result.done) {
-            stopped = true;
-            return started ? { value: encoder.encode('--\r\n'), done: false } as const : done;
-          }
-          const payload = result.value;
-          last = delimiter !== undefined && (!('hasNext' in payload) || !payload.hasNext);
-          const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
-          // NOTE(@kitten): Emit the next boundary with the current part.
-          const value = encoder.encode(delimiter === undefined ? `data: ${json}\n\n` :
-            `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
-          return stopped ? done : { value, done: false } as const;
-        } catch (error) {
-          stopped = true;
-          await input.return().catch(() => undefined);
-          throw error;
-        }
-      });
-      queued = turn.catch(() => undefined);
-      return turn;
+      return stopped ? Promise.resolve(done) : new Promise<IteratorResult<Chunk>>(request);
     },
     async return() {
-      stopped = true;
-      await input.return();
+      if (!stopped) {
+        active?.(done);
+        finish();
+        await input.return?.();
+      }
       return done;
     },
   };

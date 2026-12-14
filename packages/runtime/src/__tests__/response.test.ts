@@ -89,6 +89,26 @@ test.each(transports)('urql assembles incremental $contentType responses', async
   ]);
 });
 
+test.each(transports)('allows cancellation before the next $contentType pull', async ({ encode }) => {
+  for (const stage of ['initial', 'queued', 'sequential']) {
+    let pulls = 0;
+    async function* source() {
+      for (const payload of payloads) {
+        pulls++;
+        yield payload;
+      }
+    }
+    const output = encode(source());
+    const pending = output.next();
+    if (stage === 'sequential') await pending;
+    const queued = output.next();
+    if (stage === 'queued') await pending;
+    await output.return!();
+    expect((await queued).done).toBe(true);
+    expect(pulls).toBe(stage === 'initial' ? 0 : 1);
+  }
+});
+
 test.each(transports)('cancelling $contentType returns its source iterator', async ({ encode }) => {
   let returned = false;
   async function* source() {
@@ -124,10 +144,11 @@ test.each(transports)('cancelling $contentType interrupts a blocked payload read
     },
   };
   const output = encode(source);
-  const pending = output.next();
+  const pending = Promise.all([output.next(), output.next()]);
   await reading;
   expect(await output.return!()).toEqual({ done: true, value: undefined });
-  expect(await pending).toEqual({ done: true, value: undefined });
+  expect(await pending).toEqual([{ done: true }, { done: true }]);
+  await output.return!();
   expect(returned).toBe(1);
 });
 
@@ -213,5 +234,22 @@ test('invalid multipart boundaries close the source without a pull', async () =>
   }, 'bad\r\nboundary');
   await expect(output.next()).rejects.toThrow('Invalid multipart boundary');
   expect((await output.next()).done).toBe(true);
+  expect(closed).toBe(1);
+});
+
+test('a failed pull rejects only the active read even when cleanup fails', async () => {
+  let closed = 0;
+  const frames = encodeEventStream({
+    [Symbol.asyncIterator]() {
+      return {
+        async next() { throw new Error('pull'); },
+        async return() { closed++; throw new Error('cleanup'); },
+      };
+    },
+  });
+  const active = frames.next();
+  const waiting = frames.next();
+  await expect(active).rejects.toThrow('pull');
+  expect((await waiting).done).toBe(true);
   expect(closed).toBe(1);
 });
