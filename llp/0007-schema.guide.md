@@ -151,9 +151,10 @@ in construction. Scalar results are assumed immutable.
 
 ## Schema pointer
 
-Resolve public lookups, coordinates, pointers and input coercion against the
-same reindexed graph. Resolve a supplied parent by name in that graph before
-looking up its fields. Internal traversal can use the admitted records directly.
+Standalone planning, execution, validation, coercion and lookup APIs accept
+structural schemas without a constructor. Admit them at entry and use the same
+graph throughout. Resolve a caller-supplied parent by name because it may come
+from another graph. Internal traversal uses admitted records directly.
 
 Create a stateful pointer from a root operation type or fragment type
 condition. Keep a stack of output types for `selectField`, `selectCondition`,

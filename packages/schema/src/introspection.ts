@@ -2,7 +2,7 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { defaultDeprecationReason, scalarNames } from './builtins';
-import { schemaForUse } from './validate';
+import { schemaForUse } from './build';
 import { possibleTypes, unwrapType, type NamedType, type Schema } from './model';
 
 export type IntrospectionValue = string | boolean | null | IntrospectionObject | readonly IntrospectionValue[];

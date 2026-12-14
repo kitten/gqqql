@@ -43,7 +43,7 @@ function nativeSchemaFixture(config: { roots: { query?: string }; description?: 
 }
 
 import { printSchema } from '../print';
-import { validateSchema } from '../validate';
+import { validateSchema } from '../build';
 
 const profile = resolveFeatures();
 const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');

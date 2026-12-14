@@ -1,7 +1,7 @@
 import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { scalarNames } from './builtins';
-import { schemaForUse } from './validate';
+import { schemaForUse } from './build';
 import { effectiveDefinitions, hasDefaultRoots, extensions, isImplicit, schemaDefinition } from './definitions';
 import type { Schema } from './model';
 

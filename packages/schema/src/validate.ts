@@ -1,8 +1,7 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
-import { inputType, outputType, schemaValidationRequired, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
-import { importSchema } from './build';
+import { inputType, outputType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { declarations, declarationSites, definitionFacts, extensions, isImplicit } from './definitions';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites, siteCoordinate, type DirectiveSite } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
@@ -392,25 +391,7 @@ export const schemaValidationRules: readonly SchemaValidationRule[] = Object.fre
   ...checkNames,
 ]);
 
-const results = new WeakMap<Schema, { graph: Schema; errors: readonly SchemaError[] }>();
-
-export function schemaForUse(schema: Schema): Schema {
-  if (definitionFacts(schema)) return schema;
-  validateSchema(schema);
-  return results.get(schema)!.graph;
-}
-
-export function reuseSchemaValidation(schema: Schema, variant: Schema): void {
-  const cached = results.get(schema);
-  if (cached) results.set(variant, { graph: variant, errors: cached.errors });
-}
-
-export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
-  if (!schemaValidationRequired(schema)) return EMPTY;
-  const cached = results.get(schema);
-  if (rules === undefined && cached) return cached.errors;
-  const input = schema;
-  schema = cached?.graph ?? importSchema(schema);
+export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   const selected = rules === undefined ? null : new Set(rules);
   const errors = schema.buildErrors.filter(error => selected === null || selected.has(error.code as SchemaValidationRule));
   let previous: Family | undefined;
@@ -423,11 +404,5 @@ export function validateSchema(schema: Schema, rules?: readonly SchemaValidation
       previous = check;
     }
   }
-  const result = errors.length ? errors : EMPTY;
-  if (rules === undefined) {
-    const entry = { graph: schema, errors: result };
-    results.set(input, entry);
-    if (input !== schema) results.set(schema, entry);
-  }
-  return result;
+  return errors.length ? errors : EMPTY;
 }

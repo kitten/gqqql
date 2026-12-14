@@ -24,7 +24,7 @@ import {
   hasDefaultRoots, importedTypes, isImplicit, matches, schemaSurface, standardDirectives,
   type DefinitionFacts,
 } from './definitions';
-import { reuseSchemaValidation, validateSchema } from './validate';
+import { checkSchema, type SchemaValidationRule } from './validate';
 import { acceptsConstant } from './validation-values';
 import {
   indexPossibleTypes,
@@ -63,9 +63,10 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
   if ((current?.oneOf ?? true) !== profile.oneOf || (current?.incrementalDelivery ?? false) !== profile.incrementalDelivery) {
     throw new TypeError('The schema was built with a different feature profile.');
   }
-  if (!definitionFacts(schema)) return importSchema(schema, profile);
+  schema = schemaForUse(schema);
   const variant = schemaVariant(schema, { [profileKey]: profile });
-  reuseSchemaValidation(schema, variant);
+  const cached = results.get(schema);
+  if (cached) results.set(variant, { graph: variant, errors: cached.errors });
   return schemaValidationRequired(schema) ? variant : markTypedSchema(variant);
 }
 
@@ -482,13 +483,35 @@ function finishSchema(
 }
 
 // @ref LLP 0007#schema-model
-export function importSchema(schema: Schema, profile = schemaProfile(schema)): Schema {
+const results = new WeakMap<Schema, { graph: Schema; errors: readonly SchemaError[] }>();
+
+function importGraph(schema: Schema) {
+  return fromConfig(schema, schemaProfile(schema), schemaSurface(schema));
+}
+
+function admission(schema: Schema) {
+  const cached = results.get(schema);
+  if (cached) return cached;
+  const graph = definitionFacts(schema) ? schema : importGraph(schema);
+  const result = { graph, errors: checkSchema(graph) };
+  results.set(schema, result);
+  if (graph !== schema) results.set(graph, result);
+  return result;
+}
+
+export function schemaForUse(schema: Schema, check = true): Schema {
   if (definitionFacts(schema)) return schema;
-  return fromConfig(schema, profile, schemaSurface(schema));
+  if (check) return admission(schema).graph;
+  return results.get(schema)?.graph ?? importGraph(schema);
+}
+
+export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
+  if (!schemaValidationRequired(schema)) return EMPTY;
+  return rules ? checkSchema(schemaForUse(schema, false), rules) : admission(schema).errors;
 }
 
 export function selectDirectives(schema: Schema, names: readonly string[]): Schema {
-  schema = importSchema(schema);
+  schema = schemaForUse(schema);
   const directives = new Map<string, Directive>();
   for (const name of names) {
     const directive = schema.directives.get(name);
@@ -498,9 +521,15 @@ export function selectDirectives(schema: Schema, names: readonly string[]): Sche
 }
 
 // @ref LLP 0017#control-surface
-export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Schema {
-  if (schemaProfile(schema)) throw new TypeError('Expected an unbound schema.');
-  schema = importSchema(schema);
+export function bindSchemaProfile(input: Schema, profile: FeatureProfile, check = true): Schema {
+  if (schemaProfile(input)) throw new TypeError('Expected an unbound schema.');
+  const schema = schemaForUse(input, false);
+  const bound = bindProfile(schema, profile);
+  if (check && schema !== input) validateSchema(bound);
+  return bound;
+}
+
+function bindProfile(schema: Schema, profile: FeatureProfile): Schema {
   if (!profile.oneOf || !profile.incrementalDelivery) {
     for (const site of declarationSites(schema)) assertProfileDirectives(site, profile);
   }
@@ -547,7 +576,7 @@ const incrementalSchemas = new WeakMap<Schema, Schema>();
 // @ref LLP 0010#scope
 export function withIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
-  if (profile?.incrementalDelivery) return importSchema(schema);
+  if (profile?.incrementalDelivery) return schemaForUse(schema);
   if (profile) throw new TypeError('Incremental delivery is disabled.');
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
@@ -562,7 +591,7 @@ const subscriptionSchemas = new WeakMap<Schema, Schema>();
 /** @internal */
 export function withoutIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
-  schema = importSchema(schema);
+  schema = schemaForUse(schema);
   if (!profile?.incrementalDelivery) return schema;
   let variant = subscriptionSchemas.get(schema);
   if (!variant) {
@@ -637,7 +666,7 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
     if (simple) return simple;
   }
   const foreign = !definitionFacts(schema);
-  schema = importSchema(schema);
+  schema = schemaForUse(schema, false);
   const facts = definitionFacts(schema)!;
   function* definitions() {
     yield* declarationSites(schema);

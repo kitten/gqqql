@@ -1,6 +1,6 @@
 import * as model from './model';
 import { getField as lookupField } from './reference';
-import { schemaForUse } from './validate';
+import { schemaForUse } from './build';
 
 export type {
   CompositeType, Directive, Enum, Field, InputObject, InputType, Interface, NamedType,
@@ -24,7 +24,7 @@ export const getField: typeof lookupField = (schema, type, name) => {
 };
 
 export { typeRef } from './builtins';
-export { extendSchema, schemaFromConfig, schemaFromSDL } from './build';
+export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from './build';
 /** @internal */
 export { profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
 /** @internal */
@@ -36,4 +36,4 @@ export {
   schemaFromIntrospection, type IntrospectionDirective, type IntrospectionField, type IntrospectionInput,
   type IntrospectionNamedType, type IntrospectionResult, type IntrospectionTypeRef,
 } from './from-introspection';
-export { schemaValidationRules, validateSchema, type SchemaValidationRule } from './validate';
+export { schemaValidationRules, type SchemaValidationRule } from './validate';

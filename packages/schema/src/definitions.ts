@@ -36,10 +36,6 @@ export function hasIntrospectionOverride(schema: Schema): boolean {
   return false;
 }
 
-export function ownsSchema(schema: Schema): boolean {
-  return definitionFacts(schema) !== undefined;
-}
-
 export function groupExtension(facts: DefinitionFacts, key: string, base: TypeSystemDefinition | undefined,
   extension: TypeSystemDefinition): void {
   const groups = facts.groups ??= new Map();

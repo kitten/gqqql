@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-pointer
 import { Kind, type OperationKind, type SchemaCoordinate } from '@gqqql/ast';
 import { metaFields } from './builtins';
-import { schemaForUse } from './validate';
+import { schemaForUse } from './build';
 import {
   isCompositeType, nameIndex, outputType, rootType, type Directive, type Field, type NamedType,
   type OutputType, type Schema, type SchemaError,

@@ -2,8 +2,8 @@ import { EMPTY, Kind, resolveFeatures, type ObjectType } from '@gqqql/ast';
 import { parseType } from '@gqqql/query-parser';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
-import { extendSchema, profileSchemaFromSDL, schemaFromConfig, schemaFromSDL } from '../build';
-import { schemaValidationRules, validateSchema } from '../validate';
+import { extendSchema, profileSchemaFromSDL, schemaFromConfig, schemaFromSDL, validateSchema } from '../build';
+import { schemaValidationRules } from '../validate';
 
 const query: ObjectType = {
   kind: Kind.ObjectType,
