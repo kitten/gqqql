@@ -13,7 +13,6 @@ import {
   type TypeSystemDefinition,
 } from '@gqqql/ast';
 import {
-  builtinDirectives,
   builtinScalars,
   incrementalDirectiveDefinitions,
   introspectionTypes,
@@ -56,7 +55,6 @@ const defaultRoots = {
 } as const;
 const operations = Object.keys(defaultRoots) as OperationKind[];
 const builtinNames = new Set<string>(builtinScalars.map((type) => type.name));
-const builtinDirectiveNames = new Set<string>(builtinDirectives.map(directive => directive.name));
 const profileKey = Symbol.for('gqqql.schema.featureProfile');
 type ProfiledSchema = Schema & { readonly [profileKey]?: FeatureProfile };
 
@@ -206,13 +204,11 @@ function finalizeDirective(node: DirectiveDefinition, builtin: boolean): Directi
   return { ...node, builtin, argumentMap: nameIndex(node.arguments) };
 }
 
-const finalizedBuiltinTypes = new Map<TypeDefinition, NamedType>(
-  [...new Set([...builtinScalars, ...introspectionTypes, ...ordinaryIntrospection])].map((type) => [
-    type,
-    finalizeType(type),
-  ]),
-);
-const ordinaryType = finalizedBuiltinTypes.get(ordinaryIntrospection.find(node => node.name === '__Type')!) as ObjectType;
+const finalizedIntrospection = new Map<TypeDefinition, NamedType>();
+for (const type of [...introspectionTypes, ...ordinaryIntrospection]) {
+  if (!finalizedIntrospection.has(type)) finalizedIntrospection.set(type, finalizeType(type));
+}
+const ordinaryType = finalizedIntrospection.get(ordinaryIntrospection.find(node => node.name === '__Type')!) as ObjectType;
 const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
   [...standardDirectives.values()].map((directive) => [
     directive,
@@ -263,7 +259,8 @@ export function finishBuilderSchema(
     if (enabled(directive.name, profile)) directives.set(directive.name, directive);
   }
   const facts: DefinitionFacts = { fixedRoots: true };
-  addTypes(types, facts, builtinScalars, profile);
+  for (const scalar of builtinScalars) types.set(scalar.name, scalar);
+  addIntrospection(types, facts, profile);
   const schema = finishSchema(types, directives, facts, profile, roots, description, [], fieldPolicies);
   assertTypedSchema(schema, literalDefaults);
   return markTypedSchema(schema);
@@ -285,7 +282,6 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
   let pending: TypeSystemDefinition[] | undefined;
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
-  const implicitScalars = new Map<string, TypeDefinition>(builtinScalars.map(type => [type.name, type]));
   const buildErrors: SchemaError[] = [];
   const report = (code: string, message: string, coordinate?: string) => {
     buildErrors.push({ code, message, ...(coordinate === undefined ? {} : { coordinate }) });
@@ -336,6 +332,10 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
     }
   }
 
+  for (const scalar of builtinScalars) {
+    if (typeDefinitions.has(scalar.name)) (facts.overrides ??= new Set()).add(scalar.name);
+    else typeDefinitions.set(scalar.name, scalar);
+  }
   if (available !== 'exact') {
     for (const [name, node] of standardDirectives) {
       if (!directiveDefinitions.has(name) && (available ? available.has(name) : enabled(name, profile))) {
@@ -370,10 +370,11 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       checkApplications(target, extension, directiveDefinitions, buildErrors, coordinate);
       directiveDefinitions.set(extension.name, mergeDirectives(target, extension));
     } else {
-      groupExtension(facts, extension.name, typeDefinitions.get(extension.name), extension);
+      const target = typeDefinitions.get(extension.name);
+      const implicit = builtinNames.has(extension.name) && !facts.overrides?.has(extension.name);
+      groupExtension(facts, extension.name, implicit ? undefined : target, extension);
       const added = itemNames(extension);
       if (new Set(added).size !== added.length) report('extensionItemsUnique', 'Extension members must be unique.', extension.name);
-      const target = typeDefinitions.get(extension.name) ?? implicitScalars.get(extension.name);
       if (!target) {
         report('extensionTargetDefined', 'Unknown type extension target.', extension.name);
         continue;
@@ -395,8 +396,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
         report('specifiedByNotBuiltin', 'A built-in scalar cannot use @specifiedBy.', extension.name);
       }
       checkApplications(target, extension, directiveDefinitions, buildErrors, extension.name);
-      const definitions = typeDefinitions.has(extension.name) ? typeDefinitions : implicitScalars;
-      definitions.set(extension.name, mergeType(target, extension));
+      typeDefinitions.set(extension.name, mergeType(target, extension));
     }
   }
 
@@ -415,24 +415,20 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
   }
   for (const [name, node] of typeDefinitions) typeDefinitions.set(name, finalizeType(node));
   for (const [name, node] of directiveDefinitions) {
-    const builtin = builtinDirectiveNames.has(name) || (profile?.incrementalDelivery === true && standardDirectives.has(name));
+    const builtin = standardDirectives.has(name) && enabled(name, profile);
     directiveDefinitions.set(name, finalizedBuiltinDirectives.get(node) ?? finalizeDirective(node, builtin));
   }
   const types = typeDefinitions as Map<string, NamedType>;
   const directives = directiveDefinitions as Map<string, Directive>;
-  addTypes(types, facts, implicitScalars.values(), profile);
+  addIntrospection(types, facts, profile);
   return finishSchema(types, directives, facts, profile, mergedSchema ? roots : native?.roots ?? roots,
     mergedSchema?.description?.value ?? native?.description ?? null, buildErrors, fieldPolicies);
 }
 
-function addTypes(types: Map<string, NamedType>, facts: DefinitionFacts, scalars: Iterable<TypeDefinition>, profile?: FeatureProfile): void {
-  for (const type of scalars) {
-    if (types.has(type.name)) (facts.overrides ??= new Set()).add(type.name);
-    else types.set(type.name, finalizedBuiltinTypes.get(type) ?? finalizeType(type));
-  }
+function addIntrospection(types: Map<string, NamedType>, facts: DefinitionFacts, profile?: FeatureProfile): void {
   for (const type of profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes) {
     if (types.has(type.name)) (facts.overrides ??= new Set()).add(type.name);
-    else types.set(type.name, finalizedBuiltinTypes.get(type)!);
+    else types.set(type.name, finalizedIntrospection.get(type)!);
   }
 }
 
