@@ -1,5 +1,5 @@
 import { observeDocument } from '@gqqql/ast/internal';
-import { operationCost, preparedVariables, subscriptionEventDeadline, defaultMethod, type ExecutionIntegrationOptions } from './integration';
+import { operationCost, preparedVariables, subscriptionEventDeadline, defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import { Kind, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaForUse, schemaProfile, type Enum, type Schema } from '@gqqql/schema/internal';
@@ -307,6 +307,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
   );
   const finish = (source: unknown) => {
     try {
+      if (source instanceof Error && (request as ExecutionIntegrationOptions<Context>)[returnedErrors]) throw source;
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
       let collected: CollectedFields | undefined = operation.bindings
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;

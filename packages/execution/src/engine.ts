@@ -1,4 +1,4 @@
-import { defaultMethod, type ExecutionIntegrationOptions } from './integration';
+import { defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
 // @ref LLP 0009#executor
 import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
@@ -351,6 +351,7 @@ export class Engine<Context> {
   private inputExpired = false;
   private scheduled = false;
   private finished = false;
+  private readonly returnedErrors: boolean;
 
   constructor(
     private readonly plan: OperationPlan,
@@ -366,6 +367,7 @@ export class Engine<Context> {
       this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
     }
     this.context = options.context as Context;
+    this.returnedErrors = (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
     this.deliverySignal = delivery?.signal;
     this.recipe = recipeResolverViews(plan);
     const data: Data = { ...emptyResponse, __proto__: null };
@@ -1045,7 +1047,8 @@ export class Engine<Context> {
         }
       }
       const deferred = pending(value);
-      if (step === true && !deferred && (value == null ? !required : !isFieldFailure(value) && !isLazy(value))) {
+      if (step === true && !deferred && (value == null ? !required : !isFieldFailure(value) && !isLazy(value) &&
+          !(this.returnedErrors && value instanceof Error))) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         if (this.errors !== undefined && !isAlive(record.position)) return;
         if (value == null) {
@@ -1356,6 +1359,10 @@ export class Engine<Context> {
         this.completePending(type, position, value, field, args, fieldValue);
         return;
       }
+      if (this.returnedErrors && value instanceof Error) {
+        this.fail(position, field, value);
+        return;
+      }
       if (value == null) {
         if (position.required) this.failNull(position, field);
         else write(position, null);
@@ -1528,6 +1535,7 @@ export class Engine<Context> {
     const isFailedEntry = isFieldFailure;
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
+    const returnedErrors = this.returnedErrors;
     const result: unknown[] = [];
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
@@ -1552,6 +1560,9 @@ export class Engine<Context> {
         } else if (isPendingEntry(entry)) {
           result.push(null);
           this.completePending(type, child, entry, field, args, false);
+        } else if (returnedErrors && entry instanceof Error) {
+          result.push(null);
+          this.fail(child, field, entry);
         } else {
           const data: Data = { ...emptyResponse, __proto__: null };
           result.push(data);
