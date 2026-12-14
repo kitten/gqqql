@@ -3,6 +3,7 @@ import { Kind as NativeKind, resolveFeatures } from '@gqqql/ast';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
+import { getIntrospectionQuery, graphqlSync } from '../../index';
 import * as language from '../../language';
 import { parse } from '../../language';
 import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
@@ -89,6 +90,32 @@ test('introspection options preserve selected properties and deprecated input vi
     expect(Object.hasOwn(directive, 'isRepeatable')).toBe(enabled);
     expect(Object.hasOwn(directive, 'deprecationReason')).toBe(!enabled);
     expect(String(buildClientSchema({ __schema: result }).getQueryType()?.getFields().links.type)).toBe('[Link!]!');
+  }
+});
+
+test('exports the same values as executed introspection for every option combination', () => {
+  const schema = buildSchema(`
+    "catalogue" schema { query: Query }
+    directive @tag(old: String @deprecated) repeatable on FIELD_DEFINITION
+    scalar Link @specifiedBy(url: "https://example.test/link")
+    enum State { CURRENT LEGACY @deprecated }
+    input Choice @oneOf { link: Link state: State }
+    interface Node { id: ID! }
+    type User implements Node { id: ID! }
+    union Result = User
+    "root" type Query { search(q: Choice, state: State = CURRENT, old: String @deprecated): [Result!]! @deprecated }
+  `);
+  const keys = ['descriptions', 'schemaDescription', 'directiveIsRepeatable', 'directiveDeprecation',
+    'oneOf', 'specifiedByUrl', 'inputValueDeprecation'] as const;
+  for (let mask = 0; mask < 1 << keys.length; mask++) {
+    const options = Object.fromEntries(keys.map((key, i) => [key, !!(mask & (1 << i))]));
+    // NOTE(@kitten): Export includes ofType on named types and selects schema description independently.
+    const source = getIntrospectionQuery(options)
+      .replace('fragment FullType on __Type {', 'fragment FullType on __Type { ofType { name }')
+      .replace('__schema {', options.schemaDescription && !options.descriptions ? '__schema { description' : '__schema {');
+    const result = graphqlSync({ schema, source });
+    expect(result.errors).toBeUndefined();
+    expect(introspectionFromSchema(schema, options)).toEqual(result.data);
   }
 });
 

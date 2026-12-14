@@ -235,6 +235,12 @@ it('shares finalized built-ins while keeping independent schema indexes', () => 
   expect(introspection.fieldMap.has('isOneOf')).toBe(true);
   expect(ordinary.directives.has('oneOf')).toBe(false);
   expect(introspectType(ordinary, '__Type')?.read('isOneOf')).toBeUndefined();
+  for (const graph of [ordinary, first]) {
+    const fields = items(introspectType(graph, '__Schema')?.read('fields'));
+    const wrapper = object(fields.find(field => field.read('name') === 'types')?.read('type'));
+    expect(wrapper.read('isOneOf')).toBe(graph === ordinary ? undefined : null);
+    expect(object(wrapper.read('ofType')).read('isOneOf')).toBe(graph === ordinary ? undefined : null);
+  }
   const result = introspectSchema(ordinary).materialize({ oneOf: true });
   expect(result.__schema.types.some(type => Object.hasOwn(type, 'isOneOf'))).toBe(false);
   expect(first.directives.has('oneOf')).toBe(true);
