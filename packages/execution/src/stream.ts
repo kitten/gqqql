@@ -10,9 +10,7 @@ export function isSourceStream(value: unknown): value is AsyncIterable<unknown> 
     Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function';
 }
 
-interface Cancellable {
-  abort(): void;
-}
+interface Cancellable { abort(): void }
 
 export class StreamCancellation {
   private active?: Set<Cancellable>;
@@ -71,9 +69,9 @@ export function responseStream(
   function release(): void {
     while (head) {
       head.resolve(done);
-      const next: Read | undefined = head.next;
-      head.next = undefined;
-      head = next;
+      const current = head;
+      head = current.next;
+      current.next = undefined;
     }
     tail = pulling = undefined;
   }
@@ -91,33 +89,16 @@ export function responseStream(
     void close().catch(() => undefined);
   }
 
-  async function fail(read: Read, error: unknown): Promise<void> {
-    try {
-      await close(false);
-    } catch {
-    }
-    read.reject(error);
-    release();
-  }
-
-  function settle(read: Read, outcome: Result | { error: unknown }): void {
-    read.outcome = outcome;
-    if (read === head && !yielding) publish();
-  }
-
-  function advance(): void {
-    yielding = false;
-    publish();
-  }
-
   function publish(): void {
+    yielding = false;
     if (!head?.outcome || cancellation.aborted) return;
     const current = head;
     const result = head.outcome;
     head = current.next;
     if (!head) tail = undefined;
     if ('error' in result) {
-      void fail(current, result.error);
+      const reject = () => current.reject(result.error);
+      void close(false).then(reject, reject).finally(release);
       return;
     }
     current.resolve(result);
@@ -125,51 +106,33 @@ export function responseStream(
     else if (head) {
       // NOTE(@kitten): The consumer may return before the next buffered delivery.
       yielding = true;
-      queueMicrotask(advance);
+      queueMicrotask(publish);
     }
   }
 
-  function failed(error: unknown): void {
-    if (pulling) settle(pulling, { error });
-  }
-
-  function accept(result: IteratorResult<unknown>): void {
+  async function pull(): Promise<void> {
     const read = pulling;
     if (!read || cancellation.aborted) return;
     let deadline: ExecutionDeadline | undefined;
     try {
+      const result = await iterator.next();
+      if (cancellation.aborted) return;
       if (result.done) {
         exhausted = true;
-        settle(read, done);
-        return;
+        read.outcome = done;
+      } else {
+        pulling = read.next;
+        if (pulling) queueMicrotask(pull);
+        if (deadlineMs !== Infinity) deadline = new ExecutionDeadline(undefined, performance.now() + deadlineMs);
+        const value = execute(result.value, cancellation, deadline);
+        read.outcome = { done: false, value: pending(value) ? await value : value };
       }
-      // NOTE(@kitten): Serialize source pulls, but let requested events execute concurrently.
-      pulling = read.next;
-      if (pulling) queueMicrotask(pull);
-      if (deadlineMs !== Infinity) deadline = new ExecutionDeadline(undefined, performance.now() + deadlineMs);
-      const value = execute(result.value, cancellation, deadline);
-      if (pending(value)) {
-        Promise.resolve(value).then(
-          value => { deadline?.stop(); settle(read, { done: false, value }); },
-          error => { deadline?.stop(); settle(read, { error }); },
-        );
-        return;
-      }
-      deadline?.stop();
-      settle(read, { done: false, value });
     } catch (error) {
+      read.outcome = { error };
+    } finally {
       deadline?.stop();
-      settle(read, { error });
     }
-  }
-
-  function pull(): void {
-    if (cancellation.aborted) return;
-    try {
-      Promise.resolve(iterator.next()).then(accept, failed);
-    } catch (error) {
-      failed(error);
-    }
+    if (read === head && !yielding) publish();
   }
 
   if (signal?.aborted) abort();

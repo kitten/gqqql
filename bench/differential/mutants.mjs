@@ -156,22 +156,15 @@ export const surfaceMutants = [
     id: 'subscription-hide-source-failure',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: 'read.reject(error);',
-    replace: 'read.resolve(done);',
+    find: 'current.reject(result.error);',
+    replace: 'current.resolve(done);',
   },
   {
     id: 'subscription-cleanup-overrides-source-error',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: `      await close(false);
-    } catch {
-    }
-    read.reject(error);`,
-    replace: `      await close(false);
-    } catch (cleanup) {
-      error = cleanup;
-    }
-    read.reject(error);`,
+    find: 'close(false).then(reject, reject).finally(release)',
+    replace: 'close(false).then(reject, current.reject).finally(release)',
   },
 ];
 

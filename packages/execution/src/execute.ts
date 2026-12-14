@@ -40,7 +40,6 @@ function inputsFor<Context>(request: ExecutionRequest<Context>) {
 
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 const emptyResponse = {};
-let quietSignal: AbortSignal | undefined;
 
 function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
@@ -308,9 +307,9 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
   const args = coercion.arguments(field);
   if (!args.ok) return requestError([args.error]);
 
-  const signal = request.signal;
+  let signal = request.signal;
   const sourceField = new IndexedResolverView(
-    field, args.value, variables, () => [field.responseKey], () => signal ?? (quietSignal ??= new AbortController().signal), 0,
+    field, args.value, variables, () => [field.responseKey], () => signal ??= new AbortController().signal, 0,
   );
   const finish = (source: unknown) => {
     try {
