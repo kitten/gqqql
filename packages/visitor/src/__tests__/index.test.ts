@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
 import type { Field, SelectionSet } from '@gqqql/ast';
-import { Break, Next, Skip, compose, fold, visit } from '../index';
+import { Break, Next, Skip, compose, fold, visit, visitorsOf } from '../index';
 import type { Visitor } from '../index';
 
 function field(name: string, selectionSet: SelectionSet | null = null): Field {
@@ -55,6 +55,7 @@ test('composes in traversal order and scopes enter Skip and leave Break to each 
   };
 
   const composed = compose(compose(skip, stop), record);
+  expect(visitorsOf(composed)).toEqual([skip, stop, record]);
   visit(root, composed);
   const expected = [
     'skip enters branch', 'stop enters branch', 'branch at selections.0',

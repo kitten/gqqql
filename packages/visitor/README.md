@@ -76,6 +76,11 @@ type VisitFlow = (typeof VisitFlow)[keyof typeof VisitFlow];
 
 Returns a visitor recognized by `visit`. Nested compositions flatten, and each input visitor retains independent Skip/Break control.
 
+### `visitorsOf(visitor: Visitor): readonly Visitor[]`
+
+Read the flattened callbacks in composition order. An ordinary visitor is its only member.
+Treat the returned list as readonly.
+
 ### `fold<K extends Kind>(root: Node & { readonly kind: K; }, folder: Folder): NodeByKind[K]`
 
 ```ts

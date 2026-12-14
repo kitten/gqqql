@@ -3,7 +3,6 @@ import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema/internal
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
 import { specifiedRules, validate } from '../index';
-import { checkFieldMerging } from '../merge';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { pet: Pet box: Box echo(filter: Filter, nums: [Int!], text: String): String }
@@ -18,9 +17,7 @@ const schema = schemaFromSDL(parseSchema(`
 `));
 
 function conflicts(source: string, against = schema) {
-  const errors: { message: string; coordinate?: string }[] = [];
-  checkFieldMerging(against, parse(source), (message, coordinate) => errors.push({ message, coordinate }));
-  return errors;
+  return validate(against, parse(source), { rules: [specifiedRules.fieldSelectionMerging] });
 }
 
 describe('Spec §5.3.2', () => {
@@ -156,8 +153,38 @@ describe('Spec §5.3.2', () => {
       fragment C on Box { name }
     `);
     const events: string[] = [];
-    checkFieldMerging(schema, document, message => events.push(message), false, () => events.push('comparison'));
+    expect(validate(schema, document, {
+      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => events.push('comparison'),
+    })).toEqual([]);
     expect(events).toEqual(['comparison', 'comparison', 'comparison']);
+  });
+
+  it('charges and reports independently for each configured merge check', () => {
+    const document = parse(`
+      { first: box { ...A ...B } second: box { ...A ...B } }
+      fragment A on Box { name }
+      fragment B on Box { name: label }
+    `);
+    const rule = specifiedRules.fieldSelectionMerging;
+    let comparisons = 0;
+    const errors = validate(schema, document, { rules: [rule, rule], compareFields: () => comparisons++ });
+    expect(comparisons).toBe(2);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toEqual(errors[1]);
+  });
+
+  it('merges children across matching parents and reopens independent nested scopes', () => {
+    const doc = parse(`{
+      first: box { child { x: name } child { x: label } }
+      second: box { name }
+      third: box { child { y: label y: count } }
+    }`);
+    let comparisons = 0;
+    const issues = validate(schema, doc, {
+      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++,
+    });
+    expect(comparisons).toBe(3);
+    expect(issues.map(issue => issue.coordinate)).toEqual(['Box.name', 'Box.label']);
   });
 
   it('reports one conflict across multiple paths, even with cyclic or missing spreads', () => {
@@ -179,8 +206,8 @@ describe('Spec §5.3.2', () => {
       query B { box { ...F32 x: label } }
       ${fragments.join('\n')}
     `).map(error => error.message)).toEqual([
-      'Fields with response name "y" conflict because "name" and "label" are different fields.',
-      'Fields with response name "x" conflict because "name" and "label" are different fields.',
+      'Fields with response name "y" conflict because "label" and "name" are different fields.',
+      'Fields with response name "x" conflict because "label" and "name" are different fields.',
     ]);
   });
 

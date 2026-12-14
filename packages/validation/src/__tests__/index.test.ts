@@ -3,7 +3,8 @@ import { formatError } from '@gqqql/errors';
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
-import { Break, Next, Skip } from '@gqqql/visitor';
+import { ruleCompletion } from '../integration';
+import { Break, Next, Skip, compose } from '@gqqql/visitor';
 import { expect, it } from 'vitest';
 import {
   singletonListVariableUsages, specifiedRules, strictVariableUsages, validate, type ValidationRule,
@@ -126,18 +127,16 @@ it('preserves each rule’s diagnostic multiset under composition', () => {
   expect(sorted(validate(schema, document))).toEqual(sorted(rules.flatMap(rule => validate(schema, document, { rules: [rule] }))));
 });
 
-it('checks configured merge eligibility after earlier document-exit rules', () => {
-  const document = structuredClone(parse('{ item { key: id } }'));
-  const replacement = parse('{ item { key: id key: name } }');
-  const changeSelection: ValidationRule = context => ({
+it('finishes configured merging from the resolved fields after other exit hooks', () => {
+  const document = parse('{ item { key: id key: name } }');
+  const first: ValidationRule = context => ({
     leave(node) {
-      if (node.kind === Kind.Document) {
-        Object.assign(context.executableDocument, { definitions: replacement.definitions });
-      }
+      if (node.kind === Kind.Document) context.report('first');
       return Next;
     },
   });
-  expect(validate(schema, document, { rules: [changeSelection, specifiedRules.fieldSelectionMerging] })).toEqual([
+  expect(validate(schema, document, { rules: [first, specifiedRules.fieldSelectionMerging] })).toEqual([
+    { message: 'first' },
     {
       message: 'Fields with response name "key" conflict because they have incompatible return types.',
       coordinate: 'Item.id',
@@ -353,4 +352,27 @@ it('checks argument names at known field and directive positions in traversal or
   expect(validate(schema, document)).toEqual(expected);
   expect(validate(schema, document, { rules: Object.values(specifiedRules) })).toEqual(expected);
   expect(validate(schema, document, { maxErrors: 2 })).toEqual(expected.slice(0, 2));
+});
+
+it('keeps additive control local and refuses to certify interrupted or suppressed checks', () => {
+  const document = parse('{ item { missing } }');
+  const visited: string[] = [];
+  const stop: ValidationRule = () => compose({ enter: () => Break }, { enter: () => Skip });
+  const record: ValidationRule = () => ({
+    enter(node) {
+      if (node.kind === Kind.Field) visited.push(node.name);
+      return Next;
+    },
+  });
+  const proof = { standard: false, rules: new WeakSet<ValidationRule>() };
+  const options = { additionalRules: [stop, record], [ruleCompletion]: proof };
+  expect(validate(schema, document, { ...options, maxErrors: 0 })).toEqual([]);
+  expect(validate(schema, document, { ...options, rules: [] })).toEqual([]);
+  expect(visited).toEqual([]);
+  expect(proof.standard).toBe(false);
+  expect(validate(schema, document, options)).toHaveLength(1);
+  expect(visited).toEqual(['item', 'missing']);
+  expect(proof.standard).toBe(false);
+  expect(proof.rules.has(stop)).toBe(false);
+  expect(proof.rules.has(record)).toBe(true);
 });

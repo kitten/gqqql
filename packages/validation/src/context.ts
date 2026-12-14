@@ -17,11 +17,17 @@ export interface InputPosition {
   readonly oneOf?: boolean;
 }
 
-interface Frame extends AdmissionFrame {
+export interface Frame extends AdmissionFrame {
   node: Node;
   directive?: Directive;
   input?: InputPosition;
   owner?: string;
+  /** @internal */
+  supplied?: Map<string, Value>;
+  /** @internal */
+  duplicates?: string[];
+  /** @internal */
+  missing?: readonly string[];
 }
 
 export interface RuleContext {
@@ -35,11 +41,19 @@ export interface RuleContext {
   readonly frame: Readonly<Frame>;
   readonly parent: Readonly<Frame> | undefined;
   /** @internal */
+  readonly maxErrors?: number;
+  /** @internal */
+  readonly loneAnonymousViolation?: boolean;
+  /** @internal */
+  readonly multipleNamedOperations?: boolean;
+  /** @internal */
   readonly checkScalarLiteral?: (name: string, literal: Value) => void;
   /** @internal */
   readonly compareFields?: () => void;
   /** @internal */
   readonly mergeComparisonLimit?: number;
+  /** @internal */
+  merging?: true | ReturnType<typeof import('./merge').createMerging>;
   report(message: string, coordinate?: string): void;
 }
 
@@ -54,6 +68,16 @@ export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, a
     defaultValue: input.defaultValue,
     coordinate: owner === undefined ? undefined : owner + '(' + input.name + ':)',
   };
+}
+
+export function supplied(frame: Frame, items: readonly Pick<Argument, 'name' | 'value'>[]) {
+  if (frame.supplied) return frame.supplied;
+  const values = frame.supplied = new Map<string, Value>();
+  for (const { name, value } of items) {
+    if (values.has(name)) (frame.duplicates ??= []).push(name);
+    else values.set(name, value);
+  }
+  return values;
 }
 
 export function frameOwner(frame: Readonly<Frame> | undefined): string | undefined {
@@ -89,17 +113,19 @@ let noFragments: ReadonlyMap<string, Fragment> | undefined;
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
   checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], compareFields?: RuleContext['compareFields'],
-  admissionPolicy?: AdmissionPolicy,
+  admissionPolicy?: AdmissionPolicy, exposeOwners = !checkFields, maxErrors = Infinity,
 ) {
-  let fragmentIndex = checkFields && admissionPolicy ? undefined : new Map<string, Fragment>();
+  let fragmentIndex = !exposeOwners && admissionPolicy ? undefined : new Map<string, Fragment>();
   let mixed = false;
   let operations = 0;
+  let anonymous = 0;
   for (const definition of document.definitions) {
     if (definition.kind === Kind.Fragment) {
       const fragments = fragmentIndex ??= new Map();
       if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
     } else if (definition.kind === Kind.Operation) {
       operations++;
+      if (definition.name === null) anonymous++;
     } else {
       mixed = true;
     }
@@ -110,7 +136,7 @@ export function createContext(
     definitions: document.definitions.filter(item => item.kind === Kind.Operation || item.kind === Kind.Fragment),
   } : document as Document;
 
-  const checks = admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
+  const checks = checkFields && admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
   const admission = admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
   const frames: Frame[] = [];
   let definition: ExecutableDefinition | undefined;
@@ -122,6 +148,9 @@ export function createContext(
     executableDocument,
     fragments,
     fragmentArguments,
+    maxErrors,
+    loneAnonymousViolation: operations > 1 && anonymous > 0,
+    multipleNamedOperations: operations - anonymous > 1,
     get definition() { return definition; },
     get definitionChild() { return frames[2]?.node; },
     get frame() { return frames[frames.length - 1]; },
@@ -193,7 +222,7 @@ export function createContext(
           break;
         case Kind.Field: {
           const field = frame.field = pointer?.selectField(node.name);
-          if (!checkFields) {
+          if (exposeOwners) {
             const owner = frameOwner(frame);
             if (owner !== undefined) frame.owner = owner;
           }
@@ -212,7 +241,7 @@ export function createContext(
         }
         case Kind.Directive:
           frame.directive = schema.directives.get(node.name);
-          if (!checkFields && frame.directive) frame.owner = '@' + frame.directive.name;
+          if (exposeOwners && frame.directive) frame.owner = '@' + frame.directive.name;
           break;
         case Kind.Argument:
           frame.input = findArgumentInput(node, previous);

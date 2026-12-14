@@ -1,22 +1,9 @@
 import { EMPTY, Kind, type Node, type SelectionSet } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema/internal';
-import { frameOwner, reportLeafShape, reportUnknownField, on, type RuleContext } from './context';
+import { frameOwner, supplied, reportLeafShape, reportUnknownField, on } from './context';
 
-type Named = { readonly name: string };
-
-function uniqueItems<T extends Named>(context: RuleContext, items: readonly T[], subject: string, coordinate?: string) {
-  if (items.length < 2) return;
-  const names = new Set<string>();
-  for (const { name } of items) {
-    if (names.has(name)) context.report('Duplicate ' + subject + ' name ' + name + '.', coordinate);
-    names.add(name);
-  }
-}
-
-export const executableDefinitions = on([Kind.Document], context => node => {
-  if (node.definitions.some(
-    item => item.kind !== Kind.Operation && item.kind !== Kind.Fragment,
-  )) context.report('A request document may contain only executable definitions.');
+export const executableDefinitions = on([Kind.Document], context => () => {
+  if (context.executableDocument !== context.document) context.report('A request document may contain only executable definitions.');
 });
 
 export const operationTypeExistence = on([Kind.Operation], context => node => {
@@ -26,17 +13,16 @@ export const operationTypeExistence = on([Kind.Operation], context => node => {
 });
 
 export const operationNameUniqueness = on([Kind.Operation], context => {
-  const names = new Set<string>();
+  const names = context.multipleNamedOperations && new Set<string>();
   return node => {
-    if (node.name === null) return;
+    if (!names || node.name === null) return;
     if (names.has(node.name)) context.report('Duplicate operation name ' + node.name + '.');
     names.add(node.name);
   };
 });
 
-export const loneAnonymousOperation = on([Kind.Document], context => node => {
-  const operations = node.definitions.filter(item => item.kind === Kind.Operation);
-  if (operations.length > 1 && operations.some(item => item.name === null)) {
+export const loneAnonymousOperation = on([Kind.Document], context => () => {
+  if (context.loneAnonymousViolation) {
     context.report('An anonymous operation must be the only operation.');
   }
 });
@@ -110,31 +96,28 @@ export const argumentNames = on([Kind.Argument], context => node => {
 });
 
 export const argumentUniqueness = on([Kind.Field, Kind.Directive, Kind.FragmentSpread], context => node => {
-  if (node.arguments.length > 1) uniqueItems(context, node.arguments, 'argument', frameOwner(context.frame));
+  if (node.arguments.length < 2) return;
+  supplied(context.frame, node.arguments);
+  for (const name of context.frame.duplicates ?? EMPTY) {
+    context.report('Duplicate argument name ' + name + '.', frameOwner(context.frame));
+  }
 });
 
 export const requiredArguments = on([Kind.Field, Kind.Directive, Kind.FragmentSpread], context => node => {
-  if (node.kind === Kind.Field || node.kind === Kind.Directive) {
-    const owner = context.frame.field ?? context.frame.directive;
-    if (owner) {
-      for (const arg of owner.arguments) {
-        if (arg.type.kind !== Kind.NonNullType || arg.defaultValue !== null) continue;
-        const supplied = node.arguments.find(item => item.name === arg.name);
-        if (!supplied || supplied.value.kind === Kind.Null) {
-          const coordinate = frameOwner(context.frame);
-          context.report('Required argument ' + arg.name + ' must have a non-null value.',
-            coordinate === undefined ? undefined : coordinate + '(' + arg.name + ':)');
-        }
-      }
-    }
-  } else {
-    const target = context.fragments.get(node.name);
-    for (const variable of target?.variables ?? EMPTY) {
-      if (variable.type.kind !== Kind.NonNullType || variable.defaultValue !== null) continue;
-      const supplied = node.arguments.find(argument => argument.name === variable.name);
-      if (!supplied || supplied.value.kind === Kind.Null) {
-        context.report('Required argument ' + variable.name + ' on fragment ' + node.name + ' must have a non-null value.');
-      }
+  const definitions = node.kind === Kind.FragmentSpread ? context.fragments.get(node.name)?.variables
+    : (context.frame.field ?? context.frame.directive)?.arguments;
+  const args = node.arguments;
+  for (const arg of definitions ?? EMPTY) {
+    if (arg.type.kind !== Kind.NonNullType || arg.defaultValue !== null) continue;
+    const value = args.length > 1 ? supplied(context.frame, args).get(arg.name)
+      : args[0]?.name === arg.name ? args[0].value : undefined;
+    if (value && value.kind !== Kind.Null) continue;
+    if (node.kind === Kind.FragmentSpread) {
+      context.report('Required argument ' + arg.name + ' on fragment ' + node.name + ' must have a non-null value.');
+    } else {
+      const coordinate = frameOwner(context.frame);
+      context.report('Required argument ' + arg.name + ' must have a non-null value.',
+        coordinate === undefined ? undefined : coordinate + '(' + arg.name + ':)');
     }
   }
 });
@@ -181,5 +164,10 @@ export const directivesAreUniquePerLocation = on([
 });
 
 export const variableUniqueness = on([Kind.Operation, Kind.Fragment], context => node => {
-  uniqueItems(context, node.variables, 'variable');
+  if (node.variables.length < 2) return;
+  const names = new Set<string>();
+  for (const { name } of node.variables) {
+    if (names.has(name)) context.report('Duplicate variable name ' + name + '.');
+    names.add(name);
+  }
 });

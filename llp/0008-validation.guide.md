@@ -33,6 +33,19 @@ their frame. Both schedules check argument names at the resolved input
 position. A spread parameter with an invalid declared type still defines
 its argument name. Each call has fresh context and rule state.
 
+Keep the runner's additional rules separate from public replacement lists.
+Prepare missing checks in one walk, using full paths and resolved owner
+coordinates whenever visitors participate. Handle unknown fields and types
+in those visitors. A visitor's Skip or Break must not suppress sibling
+checks. Apply one error cap across the walk. Publish completed obligations
+only after traversal returns normally (LLP 0016). Keep the path-free
+schedule for standard validation alone.
+
+Count operations and anonymous definitions while indexing fragments.
+Share supplied names, first values and duplicate names on the active frame
+when arguments or input objects need multiple lookups. Keep omission
+distinct from explicit null and count authored entries for OneOf.
+
 ### Empty reference inputs at document exit
 
 Reference checks reuse shared empty inputs when there are no references
@@ -51,15 +64,21 @@ In built-in validation under standard grammar, read each operation’s
 recorded variable uses directly when there are no named fragments.
 Find used fragments by following spreads from all operations in one traversal,
 then report unused fragments in definition order. Compute per-operation
-closures only when variable checks need them.
+closures only when variable checks need them. Resolve each operation's
+variable definitions and reachable usages once for the selected checks.
+Keep fragment-local bindings separate. Bound pending diagnostics by the
+error cap and format them only at their reporting hook.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
 out of the standard fragment-free schedule. Keep checks for unknown
 spread targets and inline-fragment conditions in that schedule.
 
 ### Field merge scope visitation
 
-Field merging indexes the authored selection sets, resolved field occurrences
-and ordered spreads once. Fragment-argument comparisons read lexical variable
+Build scopes from resolved fields and spreads as the validator visits them.
+For fragment-free input, start at the first selection set with a possible
+collision or spread. Include all children of participating fields. Finish
+admission before comparing occurrences. Charge each comparison before
+consulting overlap or prior pairs. Use deterministic traversal order. Fragment-argument comparisons read lexical variable
 identities from each occurrence’s binding when comparing arguments.
 Scope visitation may deduplicate repeated work only when those bindings and
 applicability agree. The default schedule uses a selection-shape gate where
@@ -103,9 +122,8 @@ shapes at its boundary (LLP 0011).
 Keep the document and request inputs stable through validation, coercion and
 execution. Reuse a runner-owned document's successful standard-validation
 stamp only at the exact schema and rule boundary in LLP 0016.
-Keep reference analysis with the rule context that owns it. A weak
-association keyed by that context can share its facts across its rules
-without retaining them for a later validation.
+Keep reference analysis on the rule context for that walk. Discard it
+after validation.
 
 ## Unspecified readings
 

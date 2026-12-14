@@ -1,6 +1,8 @@
 // @ref LLP 0008#design-notes
-import { Kind, type Argument, type Document, type Field, type Fragment, type FragmentSpread, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
-import { getField, isCompositeType, outputType, rootType, type CompositeType, type Schema } from '@gqqql/schema/internal';
+import { Kind, type Argument, type Field, type Fragment, type FragmentSpread, type Node, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
+import { comparisonBudget } from './admission';
+import type { RuleContext } from './context';
 
 type Group<T = Occurrence> = T | T[];
 type ResponseGroups<T = Occurrence> = Map<string, Group<T>>;
@@ -47,8 +49,7 @@ const enum Comparison {
 
 interface Scope {
   readonly id: number;
-  readonly set: SelectionSet;
-  readonly parent: CompositeType | undefined;
+  readonly enclosing: Scope | undefined;
   readonly direct: ResponseGroups;
   readonly spreads: (Scope | FragmentSpread)[];
   readonly home: Fragment | undefined;
@@ -62,7 +63,6 @@ interface Occurrence {
   readonly parent: CompositeType | undefined;
   readonly type: TypeRef | undefined;
   readonly children: Scope | undefined;
-  compared?: Map<number, Comparison>;
 }
 
 function sameNamedValues(
@@ -116,7 +116,7 @@ function compatibleTypes(schema: Schema, left: TypeRef | undefined, right: TypeR
 interface SpreadIndex {
   children?: Map<string, SpreadIndex>;
   fields?: ResponseGroups;
-  checked?: boolean;
+  checked?: SpreadIndex;
 }
 
 function collectFields(
@@ -215,76 +215,61 @@ function compareGroups<T extends object>(
   return true;
 }
 
-export function checkFieldMerging(
-  schema: Schema,
-  document: Document,
-  report: (message: string, coordinate?: string) => void,
-  fragmentArguments = false,
-  charge?: () => void,
-): void {
-  const edges = fragmentArguments ? new Map<string, Set<string>>() : undefined;
-  let nextId = 0;
+export function createMerging(context: RuleContext) {
+  const charge = comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields;
+  const edges = context.fragmentArguments ? new Map<string, Set<string>>() : undefined;
   const fragments = new Map<string, Scope>();
   const scopes: Scope[] = [];
+  let active: Scope | undefined;
+  let nextId = 0;
 
-  function addScope(set: SelectionSet, parent: CompositeType | undefined, home?: Fragment): Scope {
-    const scope: Scope = { id: scopes.length, set, parent, home, direct: new Map(), spreads: [] };
+  function addScope(home?: Fragment): Scope {
+    const scope: Scope = { id: scopes.length, enclosing: active, home, direct: new Map(), spreads: [] };
     scopes.push(scope);
-    return scope;
+    return active = scope;
   }
 
-  function condition(name: string): CompositeType | undefined {
-    const type = schema.types.get(name);
-    return isCompositeType(type) ? type : undefined;
-  }
-
-  for (const definition of document.definitions) {
-    if (definition.kind === Kind.Operation) {
-      addScope(definition.selectionSet, rootType(schema, definition.operation));
-    } else if (definition.kind === Kind.Fragment) {
-      const scope = addScope(definition.selectionSet, condition(definition.typeCondition), definition);
-      if (!fragments.has(definition.name)) fragments.set(definition.name, scope);
-    }
-  }
-
-  for (let index = 0; index < scopes.length; index++) {
-    const scope = scopes[index];
-    const { set, parent } = scope;
-    for (const selection of set.selections) {
-      switch (selection.kind) {
-        case Kind.Field: {
-          const type = getField(schema, parent, selection.name)?.type;
-          let children: Scope | undefined;
-          if (selection.selectionSet) {
-            const childType = type && outputType(schema, type);
-            children = addScope(selection.selectionSet, isCompositeType(childType) ? childType : undefined, scope.home);
-          }
-          const name = selection.alias ?? selection.name;
-          addGroup(scope.direct, name, { id: nextId++, field: selection, parent, type, children });
-          break;
+  return {
+    enter(node: Node) {
+      const scope = active;
+      if (!scope) {
+        if (node.kind !== Kind.SelectionSet || (scopes.length && !context.fragments.size && !mayMergeFields(node))) return;
+        const home = context.definition?.kind === Kind.Fragment ? context.definition : undefined;
+        const root = addScope(home);
+        if (home && !fragments.has(home.name)) fragments.set(home.name, root);
+      } else if (node.kind === Kind.Field) {
+        const { field, parentType } = context.frame;
+        const parent = isCompositeType(parentType) ? parentType : undefined;
+        const children = node.selectionSet ? addScope(scope.home) : undefined;
+        addGroup(scope.direct, node.alias ?? node.name, {
+          id: nextId++, field: node, parent, type: field?.type, children,
+        });
+      } else if (node.kind === Kind.InlineFragment) {
+        scope.spreads.push(addScope(scope.home));
+      } else if (node.kind === Kind.FragmentSpread) {
+        scope.spreads.push(node);
+        if (edges && scope.home) {
+          let targets = edges.get(scope.home.name);
+          if (!targets) edges.set(scope.home.name, targets = new Set());
+          targets.add(node.name);
         }
-        case Kind.FragmentSpread:
-          scope.spreads.push(selection);
-          if (edges && scope.home) {
-            let targets = edges.get(scope.home.name);
-            if (!targets) edges.set(scope.home.name, targets = new Set());
-            targets.add(selection.name);
-          }
-          break;
-        case Kind.InlineFragment:
-          scope.spreads.push(addScope(
-            selection.selectionSet,
-            selection.typeCondition === null ? parent : condition(selection.typeCondition), scope.home,
-          ));
-          break;
       }
-    }
-  }
+    },
+    leave(node: Node) {
+      if (node.kind === Kind.SelectionSet) active = active?.enclosing;
+    },
+    finish() {
+      if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge);
+      else compareScopes(context.schema, scopes, fragments, context.report, charge);
+    },
+  };
+}
 
-  if (edges) {
-    checkScopedFieldMerging(schema, scopes, fragments, edges, report, charge);
-    return;
-  }
+function compareScopes(
+  schema: Schema, scopes: readonly Scope[], fragments: ReadonlyMap<string, Scope>,
+  report: RuleContext['report'], charge?: () => void,
+) {
+  const pairs = new Map<number, Map<number, Comparison>>();
   const spreadIndex: SpreadIndex = {};
   const pending: { left: Scope; right: Scope; exclusive: boolean }[] = [];
 
@@ -294,7 +279,8 @@ export function checkFieldMerging(
     if (left.id > right.id) [left, right] = [right, left];
 
     const exclusive = inherited || mutuallyExclusive(left, right);
-    const compared = left.compared ??= new Map();
+    let compared = pairs.get(left.id);
+    if (!compared) pairs.set(left.id, compared = new Map());
     const previous = compared.get(right.id);
     // NOTE(@kitten): Mark the pair before visiting its children.
     if (previous === Comparison.Full || (previous === Comparison.ShapeOnly && exclusive)) return;
@@ -314,8 +300,8 @@ export function checkFieldMerging(
   for (const scope of scopes) {
     const groups = collectFields(scope, fragments, spreadIndex, visited);
     if (scope.shared) {
-      if (scope.shared.checked) continue;
-      scope.shared.checked = true;
+      if (scope.shared.checked === spreadIndex) continue;
+      scope.shared.checked = spreadIndex;
     }
     compareGroups(groups, undefined, false, compare);
     let pair: (typeof pending)[number] | undefined;

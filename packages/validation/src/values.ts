@@ -1,6 +1,6 @@
-import { Kind, type ObjectValue, type Value } from '@gqqql/ast';
+import { EMPTY, Kind, type ObjectValue, type Value } from '@gqqql/ast';
 import { inputType, type InputObject } from '@gqqql/schema/internal';
-import { nullable, singletonType, type InputPosition, type RuleContext, on } from './context';
+import { nullable, supplied, singletonType, type Frame, type InputPosition, type RuleContext, on } from './context';
 
 function inputObject(context: RuleContext): InputObject | undefined {
   const expected = context.frame.input;
@@ -9,11 +9,15 @@ function inputObject(context: RuleContext): InputObject | undefined {
   if (type?.kind === Kind.InputObjectType) return type;
 }
 
-function missingFields(value: ObjectValue, type: InputObject) {
-  const fields = new Set(value.fields.map(field => field.name));
-  return type.fields.filter(field =>
-    field.type.kind === Kind.NonNullType && field.defaultValue === null && !fields.has(field.name),
-  );
+function missingFields(frame: Frame, value: ObjectValue, type: InputObject) {
+  if (frame.missing) return frame.missing;
+  let missing: string[] | undefined;
+  for (const field of type.fields) {
+    if (field.type.kind !== Kind.NonNullType || field.defaultValue !== null) continue;
+    if (value.fields.length > 1 ? supplied(frame, value.fields).has(field.name) : value.fields[0]?.name === field.name) continue;
+    (missing ??= []).push(field.name);
+  }
+  return frame.missing = missing ?? EMPTY;
 }
 
 function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeof Kind.Variable }>, position: InputPosition) {
@@ -27,7 +31,7 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
   if (named.kind === Kind.EnumType) return node.kind === Kind.Enum && named.valueMap.has(node.value);
   if (named.kind === Kind.InputObjectType) {
     if (node.kind !== Kind.Object) return false;
-    if (node.fields.some(field => !named.fieldMap.has(field.name)) || missingFields(node, named).length) return false;
+    if (node.fields.some(field => !named.fieldMap.has(field.name)) || missingFields(context.frame, node, named).length) return false;
     if (!named.isOneOf) return true;
     return node.fields.length === 1 && node.fields[0].value.kind !== Kind.Null;
   }
@@ -65,24 +69,20 @@ export const inputObjectFieldNames = on([Kind.Object], context => node => {
 });
 
 export const inputObjectFieldUniqueness = on([Kind.Object], context => node => {
-  if (node.fields.length > 1) {
-    const seen = new Set<string>();
-    const type = inputObject(context);
-    for (const field of node.fields) {
-      if (seen.has(field.name)) {
-        const coordinate = type && (type.fieldMap.has(field.name) ? type.name + '.' + field.name : type.name);
-        context.report('Duplicate input field ' + field.name + '.', coordinate);
-      }
-      seen.add(field.name);
-    }
+  if (node.fields.length < 2) return;
+  supplied(context.frame, node.fields);
+  const type = inputObject(context);
+  for (const name of context.frame.duplicates ?? EMPTY) {
+    const coordinate = type && (type.fieldMap.has(name) ? type.name + '.' + name : type.name);
+    context.report('Duplicate input field ' + name + '.', coordinate);
   }
 });
 
 export const inputObjectRequiredFields = on([Kind.Object], context => node => {
   const type = inputObject(context);
   if (type) {
-    for (const field of missingFields(node, type)) {
-      context.report('Required input field ' + field.name + ' is missing.', type.name + '.' + field.name);
+    for (const name of missingFields(context.frame, node, type)) {
+      context.report('Required input field ' + name + ' is missing.', type.name + '.' + name);
     }
   }
 });

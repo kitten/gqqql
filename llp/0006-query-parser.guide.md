@@ -47,7 +47,8 @@ Literal diagnostics replay source spans on demand and index line starts as
 needed for repeated lookups. Their columns count UTF-16 code units.
 
 The [visitor](../packages/visitor/src/index.ts) composes enter and leave
-callbacks with independent Next, Skip and Break control. The folder handles
+callbacks with independent Next, Skip and Break control. Use `visitorsOf`
+to observe each member of a composed rule without losing that control. The folder handles
 replacement nodes. The [printer](../packages/printer/src/index.ts) renders
 both executable and type-system ASTs.
 

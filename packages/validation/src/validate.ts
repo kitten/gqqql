@@ -1,17 +1,17 @@
-import { standardGrammar } from './integration';
+import { ruleCompletion, standardGrammar } from './integration';
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type SelectionSet, type StringValue, type TypeSystemDefinition, type Value } from '@gqqql/ast';
+import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type StringValue, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { print } from '@gqqql/printer';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { prepareLiteralCoercion } from '@gqqql/values/internal';
-import { compose, visit, visitAll } from '@gqqql/visitor';
+import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql/visitor';
 import { configured, createContext, onDocumentEnd, type BuiltInRule, type RuleContext, type ValidationRule } from './context';
-import { AdmissionRejection, comparisonBudget, type AdmissionPolicy } from './admission';
+import { AdmissionRejection, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
 import { groupBuiltInRules, indexRules } from './rules';
-import { checkFieldMerging, mayMergeFields } from './merge';
+import { createMerging, mayMergeFields } from './merge';
 import {
   allVariableUsagesAreAllowed, allVariableUsesDefined, allVariablesUsed, fragmentNameUniqueness,
   fragmentSpreadIsPossible, fragmentSpreadTargetDefined, fragmentSpreadTypeExistence,
@@ -43,6 +43,10 @@ export interface ValidationOptions {
   readonly compareFields?: () => void;
   /** @internal */
   readonly admission?: AdmissionPolicy;
+  /** @internal */
+  readonly additionalRules?: readonly ValidationRule[];
+  /** @internal */
+  readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
   /** @internal */
   readonly [standardGrammar]?: true;
 }
@@ -83,21 +87,11 @@ function causeMessage(cause: unknown): string {
   return String(cause);
 }
 
-function selectionTreeMayMerge(set: SelectionSet): boolean {
-  if (mayMergeFields(set)) return true;
-  return set.selections.some(selection =>
-    selection.kind === Kind.Field && selection.selectionSet !== null && selectionTreeMayMerge(selection.selectionSet));
-}
-
-function merge(context: RuleContext): void {
-  checkFieldMerging(context.schema, context.executableDocument, context.report, context.fragmentArguments,
-    comparisonBudget(context.mergeComparisonLimit) ?? context.compareFields);
-}
-
-const fieldSelectionMerging = onDocumentEnd(context => () => {
-  if (context.fragments.size || context.executableDocument.definitions.some(def => selectionTreeMayMerge(def.selectionSet))) {
-    merge(context);
-  }
+const fieldSelectionMerging = onDocumentEnd(context => {
+  context.merging = true;
+  return () => {
+    if (context.merging && context.merging !== true) context.merging.finish();
+  };
 });
 
 const registrations = {
@@ -126,7 +120,7 @@ function matchesSpecified(rules: readonly ValidationRule[]): boolean {
 function schedule(routes: readonly BuiltInRule[], fragmentFree: boolean) {
   const rules = fragmentFree ? routes.filter(rule => rule !== fragmentNameUniqueness &&
     rule !== fragmentsMustBeUsed && rule !== fragmentSpreadsMustNotFormCycles) : routes;
-  return { ...indexRules(rules), mergeIndex: rules.indexOf(fieldSelectionMerging) };
+  return indexRules(rules);
 }
 
 const standardRoutes = Object.values(registrations).filter(rule => rule !== fieldSelections && rule !== leafFieldSelections);
@@ -150,9 +144,17 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   if (fragmentArguments && !profile.fragmentArguments) {
     return [{ message: 'Fragment arguments are disabled.' }];
   }
+  const extra = options?.additionalRules;
+  const proof = options?.[ruleCompletion];
+  const standard = !customRules && !proof?.standard;
+  let active: ValidationRule | undefined;
+  let standardFailed = false;
+  let pending: Set<ValidationRule> | undefined;
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
   function report(error: ErrorRecord) {
+    if (active) pending?.delete(active);
+    else standardFailed = true;
     const issues = errors ??= [];
     issues.push(Object.freeze(error));
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
@@ -171,38 +173,65 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   });
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, customRules === undefined, checkScalarLiteral, options?.compareFields, options?.admission);
+  }, fragmentArguments, standard, checkScalarLiteral, options?.compareFields, options?.admission,
+  Boolean(customRules || extra), maxErrors);
   const defaults = profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate);
   try {
-    if (customRules) {
-      const visitors = matchesSpecified(customRules) ? [configuredSpecified(context)] : customRules.map(rule => rule(context));
-      const references = recordReferences(context, false, false, admission?.summaries);
-      if (references) visitors.unshift(references);
-      visit(document, compose(enter, ...visitors, leave));
-    } else {
-      const checks = defaults.rules.map(rule => rule.prepare(context));
-      let needsMerge = context.fragments.size !== 0;
-      const references = recordReferences(context, !fragmentArguments && operations > 1, !needsMerge, admission?.summaries);
-      visitAll(document, {
-        enter(node) {
-          enter.enter(node, defaultVisitInfo);
-          if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
-          if (!needsMerge && node.kind === Kind.SelectionSet) needsMerge = mayMergeFields(node);
-          for (const index of defaults.enter[node.kind]) checks[index](node);
-        },
-        leave(node) {
-          if (node.kind === Kind.Document) {
-            if (admission?.finish() === false) needsMerge = false;
-            for (const index of defaults.leave) {
-              if (index !== defaults.mergeIndex) checks[index](node);
-              else if (needsMerge) merge(context);
-            }
-          }
-          leave.leave(node, defaultVisitInfo);
-        },
-      });
+    const checks = standard ? defaults.rules.map(rule => rule.prepare(context)) : undefined;
+    let visitors = customRules && (matchesSpecified(customRules)
+      ? [configuredSpecified(context)] : customRules.map(rule => rule(context)));
+    if (extra) {
+      visitors ??= [];
+      pending = new Set(extra);
+      for (const rule of pending) {
+        if (proof?.rules.has(rule) || specifiedFactories.includes(rule)) continue;
+        active = rule;
+        const visitor = rule(context);
+        active = undefined;
+        if (!proof) visitors.push(visitor);
+        else for (const part of visitorsOf(visitor)) {
+          const track = (hook: Visitor['enter']): Visitor['enter'] => hook && ((node, info) => {
+            active = rule;
+            const flow = hook.call(part, node, info);
+            if (flow !== Next) pending!.delete(rule);
+            active = undefined;
+            return flow;
+          });
+          visitors.push({ enter: track(part.enter), leave: track(part.leave) });
+        }
+      }
+    }
+    const references = recordReferences(context, !fragmentArguments && operations > 1, !context.fragments.size, admission?.summaries);
+    function start(node: Node) {
+      enter.enter(node, defaultVisitInfo);
+      if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
+      if (context.merging === true && node.kind === Kind.SelectionSet && (context.fragments.size || mayMergeFields(node))) {
+        context.merging = createMerging(context);
+      }
+      if (context.merging && context.merging !== true) context.merging.enter(node);
+      if (checks) for (const index of defaults.enter[node.kind]) checks[index](node);
+      return Next;
+    }
+    function finish(node: Node) {
+      if (context.merging && context.merging !== true) context.merging.leave(node);
+      if (checks && node.kind === Kind.Document) {
+        if (admission?.finish() === false) context.merging = undefined;
+        for (const index of defaults.leave) checks[index](node);
+      }
+      return Next;
+    }
+    if (visitors) visit(document, compose({ enter: start, leave: finish }, ...visitors, leave));
+    else visitAll(document, { enter: start, leave(node) {
+      finish(node);
+      leave.leave(node, defaultVisitInfo);
+    } });
+    if (proof && !limit) {
+      if (standard && !standardFailed) proof.standard = true;
+      if (pending) for (const rule of pending) {
+        if (proof.standard || !specifiedFactories.includes(rule)) proof.rules.add(rule);
+      }
     }
   } catch (error) {
     if (error instanceof AdmissionRejection) return [error.issue];

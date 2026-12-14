@@ -17,96 +17,68 @@ interface Usage {
   readonly onFragmentDefinition?: boolean;
 }
 
-const analyses = new WeakMap<RuleContext, ReturnType<typeof references>>();
+type Analyzed = RuleContext & { references?: ReturnType<typeof references> };
 
 function references(context: RuleContext) {
-  const facts = new Map<ExecutableDefinition, References>();
-  let closures: Map<ExecutableDefinition, ReadonlySet<ExecutableDefinition>> | undefined;
+  let shared: Map<Fragment, readonly Usage[]> | undefined;
   function add(definition: ExecutableDefinition): References {
-    let found = facts.get(definition);
+    let found = graph.facts?.get(definition);
     if (!found) {
       found = { spreads: graph.admitted?.get(definition)?.spreads ?? [], usages: [] };
-      facts.set(definition, found);
+      (graph.facts ??= new Map()).set(definition, found);
     }
     return found;
   }
-  function closure(root: ExecutableDefinition): ReadonlySet<ExecutableDefinition> {
-    const cached = closures?.get(root);
-    if (cached) return cached;
+  function* reachable(root: ExecutableDefinition) {
     const seen = new Set<ExecutableDefinition>();
     const pending = [root];
     while (pending.length) {
       const definition = pending.pop()!;
       if (seen.has(definition)) continue;
       seen.add(definition);
-      const spreads = facts.get(definition)?.spreads;
-      if (!spreads) continue;
-      for (let i = spreads.length - 1; i >= 0; i--) {
-        const fragment = context.fragments.get(spreads[i]);
+      const entry = graph.facts?.get(definition);
+      if (!entry) continue;
+      yield* entry.usages;
+      for (let i = entry.spreads.length - 1; i >= 0; i--) {
+        const fragment = context.fragments.get(entry.spreads[i]);
         if (fragment) pending.push(fragment);
       }
     }
-    (closures ??= new Map()).set(root, seen);
-    return seen;
-  }
-  function sharedFragment(operation: Operation): Fragment | undefined {
-    if (!graph.shareFragmentClosures) return undefined;
-    const spreads = facts.get(operation)?.spreads;
-    return spreads?.length === 1 ? context.fragments.get(spreads[0]) : undefined;
   }
   function addSpreads(definition: ExecutableDefinition, used: Set<Fragment>): void {
-    const spreads = facts.get(definition)?.spreads;
+    const spreads = graph.facts?.get(definition)?.spreads;
     if (spreads) for (const name of spreads) {
       const fragment = context.fragments.get(name);
       if (fragment) used.add(fragment);
     }
   }
-  function* usages(operation: Operation) {
-    const fragment = sharedFragment(operation);
-    if (fragment) yield* facts.get(operation)?.usages ?? [];
-    for (const definition of closure(fragment ?? operation)) {
-      yield* facts.get(definition)?.usages ?? [];
-    }
+  function usages(operation: Operation): Iterable<Usage> {
+    const entry = graph.facts?.get(operation);
+    if (!entry || graph.operationOnly || !entry.spreads.length) return entry?.usages ?? EMPTY;
+    if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) return reachable(operation);
+    const fragment = context.fragments.get(entry.spreads[0]);
+    if (!fragment) return EMPTY;
+    const cache = shared ??= new Map();
+    let uses = cache.get(fragment);
+    if (!uses) cache.set(fragment, uses = [...reachable(fragment)]);
+    return uses;
   }
-  let fragmentUsages: Map<Fragment, readonly Usage[]> | undefined;
-  function sharedUsages(operation: Operation): Iterable<Usage> {
-    const fragment = sharedFragment(operation);
-    if (!fragment || facts.get(operation)?.usages.length) return usages(operation);
-    const cache = fragmentUsages ??= new Map();
-    let flattened = cache.get(fragment);
-    if (!flattened) {
-      const entries: Usage[] = [];
-      for (const definition of closure(fragment)) {
-        const uses = facts.get(definition)?.usages;
-        if (uses) for (const usage of uses) entries.push(usage);
-      }
-      cache.set(fragment, flattened = entries);
-    }
-    return flattened;
-  }
-  const relevantUsages: (operation: Operation, includeLocal?: boolean) => Iterable<Usage> = context.fragmentArguments
-    ? function* (operation, includeLocal = false) {
-      for (const usage of usages(operation)) if (includeLocal || !usage.local) yield usage;
-    }
-    : operation => graph.operationOnly ? facts.get(operation)?.usages ?? EMPTY
-      : graph.shareFragmentClosures ? sharedUsages(operation) : usages(operation);
-  const graph = { add, addSpreads, usages: relevantUsages, facts, admitted: undefined as AdmittedSpreads | undefined, hasUsages: false, shareFragmentClosures: false, operationOnly: false };
+  const graph = {
+    add, addSpreads, usages, facts: undefined as Map<ExecutableDefinition, References> | undefined, admitted: undefined as AdmittedSpreads | undefined,
+    hasUsages: false, shareFragmentClosures: false, operationOnly: false,
+    variables: {} as Partial<Record<VariableCheck, Failure[]>>, checked: false,
+  };
   return graph;
 }
 
-function analysis(context: RuleContext) {
-  let value = analyses.get(context);
-  if (!value) {
-    value = references(context);
-    analyses.set(context, value);
-  }
-  return value;
+function analysis(context: Analyzed) {
+  return context.references ??= references(context);
 }
 
 export function recordReferences(
-  context: RuleContext, shareFragmentClosures: boolean, operationOnly = false, admitted?: AdmittedSpreads,
+  context: Analyzed, shareFragmentClosures: boolean, operationOnly = false, admitted?: AdmittedSpreads,
 ): Required<Pick<Visitor, 'enter'>> | undefined {
-  const graph = analyses.get(context);
+  const graph = context.references;
   if (!graph) return undefined;
   graph.admitted = admitted;
   graph.shareFragmentClosures = shareFragmentClosures;
@@ -193,7 +165,7 @@ export const fragmentSpreadsMustNotFormCycles = onDocumentEnd(context => {
       push(fragment);
       while (stack.length) {
         const top = stack[stack.length - 1];
-        const targets = graph.facts.get(top.fragment)?.spreads;
+        const targets = graph.facts?.get(top.fragment)?.spreads;
         if (!targets || top.index === targets.length) {
           active.delete(top.fragment);
           stack.pop();
@@ -233,50 +205,8 @@ export const variablesAreInputTypes = on([Kind.VariableDefinition], context => n
   }
 });
 
-function operations(
-  context: RuleContext,
-  check: (operation: Operation, graph: ReturnType<typeof references>) => void,
-  checkFragment?: (fragment: Fragment, graph: ReturnType<typeof references>) => void,
-) {
-  const graph = analysis(context);
-  return (node: RuleContext['document']) => {
-    for (const definition of node.definitions) {
-      if (definition.kind === Kind.Operation) check(definition, graph);
-      else if (definition.kind === Kind.Fragment && checkFragment) checkFragment(definition, graph);
-    }
-  };
-}
-
-export const allVariableUsesDefined = onDocumentEnd(context => operations(context, (operation, graph) => {
-  if (!graph.hasUsages) return;
-  const defined = new Set(operation.variables.map(variable => variable.name));
-  const reported = new Set<string>();
-  for (const { name } of graph.usages(operation)) {
-    if (!defined.has(name) && !reported.has(name)) {
-      context.report('Variable $' + name + ' is not defined by this operation.');
-      reported.add(name);
-    }
-  }
-}));
-
-export const allVariablesUsed = onDocumentEnd(context => operations(context, (operation, graph) => {
-  if (operation.variables.length === 0) return;
-  const used = graph.hasUsages ? new Set(Array.from(graph.usages(operation), usage => usage.name)) : undefined;
-  for (const { name } of operation.variables) {
-    if (!used?.has(name)) context.report('Variable $' + name + ' is not used by this operation.');
-  }
-}, context.fragmentArguments ? (fragment, graph) => {
-  if (!fragment.variables.length) return;
-  const used = new Set<string>();
-  for (const usage of graph.facts.get(fragment)?.usages ?? []) {
-    if (!usage.onFragmentDefinition) used.add(usage.name);
-  }
-  for (const variable of fragment.variables) {
-    if (!used.has(variable.name)) context.report('Variable $' + variable.name + ' is not used by fragment ' + fragment.name + '.');
-  }
-} : undefined));
-
-type Compatibility = 'standard' | 'strict' | 'singleton';
+const compatibilityModes = ['standard', 'strict', 'singleton'] as const;
+type Compatibility = typeof compatibilityModes[number];
 
 function compatible(actual: TypeRef, expected: TypeRef, mode: Compatibility): boolean {
   if (expected.kind === Kind.NonNullType) {
@@ -301,19 +231,73 @@ function allowed(variable: VariableDefinition, position: InputPosition, mode: Co
   return compatible(actual, expected, mode);
 }
 
-function usageRule(mode: Compatibility) {
-  return onDocumentEnd(context => operations(context, (operation, graph) => {
-    if (!graph.hasUsages || (!context.fragmentArguments && operation.variables.length === 0)) return;
-    const definitions = new Map(operation.variables.map(variable => [variable.name, variable]));
-    for (const { name, position, local } of graph.usages(operation, context.fragmentArguments)) {
-      const variable = local ?? definitions.get(name);
-      if (variable && position && !allowed(variable, position, mode)) {
-        context.report('Variable $' + name + ' is not compatible with its input position.', position.coordinate);
+type VariableCheck = 'defined' | 'used' | Compatibility;
+interface Failure { name: string; coordinate?: string; fragment?: string }
+
+function checkVariables(context: RuleContext, graph: ReturnType<typeof references>, first: VariableCheck) {
+  const checks = graph.variables;
+  const leading = checks[first]!;
+  const limit = context.maxErrors ?? Infinity;
+  const { defined: undefinedUses, used: unused } = checks;
+  const modes = graph.hasUsages ? compatibilityModes.filter(mode => checks[mode]) : EMPTY;
+  for (const definition of context.executableDocument.definitions) {
+    if (leading.length >= limit) return;
+    const variables = definition.variables;
+    if (definition.kind === Kind.Fragment) {
+      if (!unused || !variables.length) continue;
+      const used = new Set<string>();
+      for (const usage of graph.facts?.get(definition)?.usages ?? EMPTY) {
+        if (!usage.onFragmentDefinition) used.add(usage.name);
       }
+      for (const { name } of variables) {
+        if (!used.has(name) && unused.length < limit) unused.push({ name, fragment: definition.name });
+      }
+      continue;
     }
-  }));
+    if (!graph.hasUsages && !variables.length) continue;
+    const defined = new Map<string, VariableDefinition>();
+    for (const variable of variables) defined.set(variable.name, variable);
+    const used = new Set<string>();
+    for (const usage of graph.usages(definition)) {
+      const { name, position, local } = usage;
+      const variable = local ?? defined.get(name);
+      if (!local) {
+        if (!variable && undefinedUses && !used.has(name) && undefinedUses.length < limit) undefinedUses.push(usage);
+        used.add(name);
+      }
+      if (variable && position) for (const mode of modes) {
+        const failures = checks[mode]!;
+        if (failures.length < limit && !allowed(variable, position, mode)) failures.push({ name, coordinate: position.coordinate });
+      }
+      if (leading.length >= limit) return;
+    }
+    if (unused) for (const { name } of variables) {
+      if (!used.has(name) && unused.length < limit) unused.push({ name });
+    }
+  }
 }
 
-export const allVariableUsagesAreAllowed = usageRule('standard');
-export const strictVariableUsages = configured(usageRule('strict'));
-export const singletonListVariableUsages = configured(usageRule('singleton'));
+function variableRule(check: VariableCheck) {
+  return onDocumentEnd(context => {
+    const graph = analysis(context);
+    const failures = graph.variables[check] ??= [];
+    return () => {
+      if (!graph.checked) {
+        graph.checked = true;
+        checkVariables(context, graph, check);
+      }
+      for (const { name, coordinate, fragment } of failures) {
+        if (check === 'defined') context.report('Variable $' + name + ' is not defined by this operation.');
+        else if (check === 'used') context.report('Variable $' + name + ' is not used by ' +
+          (fragment ? 'fragment ' + fragment : 'this operation') + '.');
+        else context.report('Variable $' + name + ' is not compatible with its input position.', coordinate);
+      }
+    };
+  });
+}
+
+export const allVariableUsesDefined = variableRule('defined');
+export const allVariablesUsed = variableRule('used');
+export const allVariableUsagesAreAllowed = variableRule('standard');
+export const strictVariableUsages = configured(variableRule('strict'));
+export const singletonListVariableUsages = configured(variableRule('singleton'));

@@ -90,9 +90,13 @@ export function visitAll(
 
 const compositions = new WeakMap<Visitor, readonly Visitor[]>();
 
+export function visitorsOf(visitor: Visitor): readonly Visitor[] {
+  return compositions.get(visitor) ?? [visitor];
+}
+
 export function compose(...visitors: Visitor[]): Visitor {
   const composed: Visitor = {};
-  compositions.set(composed, visitors.flatMap(visitor => compositions.get(visitor) ?? [visitor]));
+  compositions.set(composed, visitors.flatMap(visitorsOf));
   return composed;
 }
 
