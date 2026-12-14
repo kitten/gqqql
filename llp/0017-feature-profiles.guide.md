@@ -50,8 +50,8 @@ The standard grammar proves absence of fragment arguments. The enabled
 grammar records whether a fragment declares variables or a spread supplies
 arguments. Keep this fact private to the exact readonly root constructed
 through the internal parser contract, including bounded parses (LLP 0018).
-Check foreign and copied
-roots structurally, including when planning without validation.
+Check foreign and copied roots structurally, including when planning
+without validation. Inspect delivery directives independently of grammar.
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
@@ -84,8 +84,8 @@ graph under its own identity. Keep representative
 documents out of profile binding. Both module formats share the schema ownership key.
 The ordinary and staged execution entry points have distinct result
 types. The shim translates `fragmentArguments` and explicit incremental execution
-at compatibility entry points. Trusted documents validate and plan against the
-effective profile.
+at compatibility entry points. Check trusted plannability during validation under the
+effective profile (LLP 0015).
 
 For an unbound shim schema, ordinary fragment-argument execution uses a
 fragment-aware view of the existing schema. It preserves explicit directive

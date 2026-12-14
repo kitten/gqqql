@@ -301,14 +301,16 @@ function readCoordinate(): SchemaCoordinate {
     : { kind: Kind.MemberCoordinate, type, member };
 }
 
-function parseOne<T>(source: string, read: () => T, ignored = true, limits?: ScannerLimits, trackBounds = false): T {
+function parseOne<T>(source: string, read: () => T, ignored = true, limits?: ScannerLimits, trackBounds = false, proposal = false): T {
   start(source, limits, trackBounds);
+  proposalArguments = proposal;
   try {
     if (ignored) skipIgnored();
     const value = read();
     if (!atEnd()) fail('the end of input');
     return value;
   } finally {
+    proposalArguments = usedFragmentArguments = false;
     finish();
   }
 }
@@ -344,7 +346,7 @@ export function parse(source: string): Document {
 
 /** @internal */
 export function parseWithFragmentArguments(source: string): Document {
-  return parseProposed(source, readDocument);
+  return parseOne(source, readDocument, true, undefined, false, true);
 }
 
 
@@ -358,19 +360,7 @@ function readDocumentWithBounds(): Document {
 export function parseBounded(source: string, limits: ParserLimits, fragmentArguments: boolean, trackBounds = false): Document {
   const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
   const read = bounds ? readDocumentWithBounds : readDocument;
-  return fragmentArguments
-    ? parseProposed(source, read, limits, bounds)
-    : parseOne(source, read, true, limits, bounds);
-}
-
-function parseProposed<T>(source: string, read: () => T, limits?: ScannerLimits, trackBounds = false): T {
-  proposalArguments = true;
-  try {
-    return parseOne(source, read, true, limits, trackBounds);
-  } finally {
-    proposalArguments = false;
-    usedFragmentArguments = false;
-  }
+  return parseOne(source, read, true, limits, bounds, fragmentArguments);
 }
 
 function readCountedDocument() {
@@ -385,9 +375,7 @@ function tokenLimits(maxTokens: number, maxComments?: number): ScannerLimits {
 export function parseCounted(source: string, fragmentArguments: boolean, maxTokens: number, maxComments?: number) {
   // NOTE(@kitten): A finite ceiling enables counting even when only comments are limited.
   const limits = tokenLimits(Math.min(maxTokens, source.length), maxComments);
-  return fragmentArguments
-    ? parseProposed(source, readCountedDocument, limits)
-    : parseOne(source, readCountedDocument, true, limits);
+  return parseOne(source, readCountedDocument, true, limits, false, fragmentArguments);
 }
 
 /** @internal */

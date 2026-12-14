@@ -32,47 +32,30 @@ export function resolveFeatures(settings?: FeatureSettings): FeatureProfile {
 
 type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
-/** @internal */
-export function requiresFragmentArguments(document: FeatureDocument): boolean {
-  const parsed = ParsedRoot.fragmentArguments(document);
-  if (parsed !== undefined) return parsed;
-  let required = false;
+function usesFeature(document: FeatureDocument, feature: 'fragmentArguments' | 'incrementalDelivery'): boolean {
   const pending = [];
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment) continue;
-    if (definition.kind === Kind.Fragment && definition.variables.length) {
-      required = true;
-      break;
-    }
+    if (feature === 'fragmentArguments' && definition.kind === Kind.Fragment && definition.variables.length) return true;
     pending.push(definition.selectionSet);
   }
-  while (!required && pending.length) {
+  while (pending.length) {
     for (const selection of pending.pop()!.selections) {
-      if (selection.kind === Kind.FragmentSpread) {
-        if (selection.arguments.length) { required = true; break; }
-      } else if (selection.selectionSet) {
-        pending.push(selection.selectionSet);
-      }
+      if (feature === 'fragmentArguments') {
+        if (selection.kind === Kind.FragmentSpread && selection.arguments.length) return true;
+      } else if (selection.directives.some(directive => directive.name === 'defer' || directive.name === 'stream')) return true;
+      if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) pending.push(selection.selectionSet);
     }
   }
-  return required;
+  return false;
+}
+
+/** @internal */
+export function requiresFragmentArguments(document: FeatureDocument): boolean {
+  return ParsedRoot.fragmentArguments(document) ?? usesFeature(document, 'fragmentArguments');
 }
 
 /** @internal */
 export function requiresIncrementalDelivery(document: FeatureDocument): boolean {
-  let required = false;
-  const pending = [];
-  for (const definition of document.definitions) {
-    if (definition.kind === Kind.Operation || definition.kind === Kind.Fragment) pending.push(definition.selectionSet);
-  }
-  while (!required && pending.length) {
-    for (const selection of pending.pop()!.selections) {
-      if (selection.directives.some(directive => directive.name === 'defer' || directive.name === 'stream')) {
-        required = true;
-        break;
-      }
-      if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) pending.push(selection.selectionSet);
-    }
-  }
-  return required;
+  return usesFeature(document, 'incrementalDelivery');
 }

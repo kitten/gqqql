@@ -1,5 +1,5 @@
 // @ref LLP 0018#parser
-import { requiresFragmentArguments } from '@gqqql/ast';
+import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast';
 import { ParsedRoot } from '@gqqql/ast/internal';
 import { expect, test } from 'vitest';
 import { parseBounded, parseCounted, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
@@ -93,4 +93,12 @@ test('counts comments and tokens once through a late proposal argument', () => {
   expect(parseCounted(source, true, 10, 1).tokenCount).toBe(10);
   expect(() => parseCounted(source, true, 9, 1)).toThrow(expect.objectContaining({ limit: 'maxTokens' }));
   expect(() => parseCounted(source, true, 10, 0)).toThrow(expect.objectContaining({ limit: 'maxComments' }));
+});
+
+test('checks delivery independently of grammar facts across fragments and nested fields', () => {
+  const document = parseWithFragmentArguments('{ ...F(n: 2) } fragment F($n: Int) on Query { a { b @stream } }');
+  expect(requiresFragmentArguments(document)).toBe(true);
+  expect(requiresIncrementalDelivery(document)).toBe(true);
+  expect(requiresIncrementalDelivery(parse('{ ... on Query @defer { x } }'))).toBe(true);
+  expect(requiresIncrementalDelivery(parse('{ a { b } }'))).toBe(false);
 });
