@@ -14,8 +14,8 @@ class ExecutableRecord implements Document {
 export class ExecutableRoot extends ExecutableRecord {
   #seen = false;
 
-  static observe(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean {
-    if (!(#seen in document)) return false;
+  static observe(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+    if (!(#seen in document)) return;
     if (document.#seen) return true;
     document.#seen = true;
     return false;

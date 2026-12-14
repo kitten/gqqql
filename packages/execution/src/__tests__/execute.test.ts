@@ -1,6 +1,6 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
-import { Kind, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
+import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
@@ -328,25 +328,22 @@ it('reads the live plain resolver registry on a prepared root entry', async () =
     .toEqual({ data: { value: 4 } });
 });
 
-it('checks the current definitions and validation mode before using a cached single-operation plan', () => {
+it('checks each replacement document and validation mode independently of a cached plan', () => {
   const schema = buildTestSchema('type Query { value: Int }');
-  const document = { ...parse('query First { value }') } as {
-    kind: typeof Kind.Document; definitions: readonly (ExecutableDefinition | TypeSystemDefinition)[];
-  };
-  const request = { schema, document, root: { value: 1 } };
-  expect(execute({ ...request, operationName: 'First' })).toEqual({ data: { value: 1 } });
-  expect(execute({ ...request, operationName: 'Second' })).toEqual({ errors: [{ message: 'Unknown operation Second.' }] });
+  const first = { schema, document: { ...parse('query First { value }') }, root: { value: 1 } };
+  for (let i = 0; i < 2; i++) expect(execute(first)).toEqual({ data: { value: 1 } });
+  expect(execute({ ...first, operationName: 'Second' })).toEqual({ errors: [{ message: 'Unknown operation Second.' }] });
 
-  document.definitions = parse('query Second { alias: value }').definitions;
-  expect(execute(request)).toEqual({ data: { alias: 1 } });
-  expect(execute({ ...request, operationName: 'First' })).toEqual({ errors: [{ message: 'Unknown operation First.' }] });
+  const second = { ...first, document: { ...parse('query Second { alias: value }') } };
+  expect(execute(second)).toEqual({ data: { alias: 1 } });
+  expect(execute({ ...second, operationName: 'First' })).toEqual({ errors: [{ message: 'Unknown operation First.' }] });
 
-  document.definitions = parse('query Third { absent }').definitions;
-  expect(execute(request)).toEqual({ data: {} });
-  expect(execute({ ...request, validate: true })).toMatchObject({ errors: [expect.any(Object)] });
+  const third = { ...first, document: { ...parse('query Third { absent }') } };
+  expect(execute(third)).toEqual({ data: {} });
+  expect(execute({ ...third, validate: true })).toMatchObject({ errors: [expect.any(Object)] });
 
-  document.definitions = [...parse('query Third { value }').definitions, ...parseSchema('type Extra { value: Int }').definitions];
-  expect(execute({ ...request, operationName: 'First' })).toEqual({
+  const definitions = [...third.document.definitions, ...parseSchema('type Extra { value: Int }').definitions];
+  expect(execute({ ...first, document: { kind: Kind.Document, definitions }, operationName: 'First' })).toEqual({
     errors: [{ message: 'A request document may contain only executable definitions.' }],
   });
 });

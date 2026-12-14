@@ -31,12 +31,15 @@ console.log(result); // { data: { hello: 'Hello' } }
 The executor schedules sibling fields breadth-first and mutation roots serially.
 Plain resolvers receive parent, coerced arguments and context; rich resolvers also
 receive a native field view. Response paths and rich metadata are derived lazily.
-Eligible immutable documents share structural plans; request values, dynamic plans
-and completion state remain request-local. Ordinary execution supports synchronous
-iterable lists. Opt-in incremental execution also accepts asynchronous iterables.
+Treat parsed and caller-supplied documents as readonly. Supply a new document
+when definitions change. Eligible documents share structural plans by identity.
+Request values, dynamic plans and completion state remain request-local.
+Ordinary execution supports synchronous iterable lists. Opt-in incremental
+execution also accepts asynchronous iterables.
 
-`execute` validates only when `request.validate` is enabled. Incremental execution
-validates by default and requires a schema with incremental delivery enabled.
+`execute` reports validation errors when `request.validate` is enabled. It also
+checks standard validation before sharing a structural plan. Incremental
+execution validates by default and requires a schema with incremental delivery enabled.
 `subscribe` returns a stream of ordinary execution results. Native runner security
 limits and error masking belong to `@gqqql/runtime/runner`.
 

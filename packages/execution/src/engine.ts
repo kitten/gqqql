@@ -17,7 +17,7 @@ import {
 
 import { IndexedResolverView } from './indexed-resolver-view';
 import { RequestScope, resolverScope } from './request-scope';
-import { dispatchStep, RecipeScope, recipeResolverViews, resolverFieldPlan, type RecipeResolverViews } from './operation-recipe';
+import { dispatchStep, RecipeScope, recipeResolverViews, type RecipeResolverViews } from './operation-recipe';
 import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
@@ -184,7 +184,7 @@ class PositionResolverView implements ResolverField {
   get nullable() { return this.#plan.nullable; }
   get node() { return this.#plan.node; }
   get children() { return this.#recipe ? this.#recipe.children(this.#plan) : resolverScope(this.#plan.children); }
-  get mergedNodes() { return this.#recipe ? this.#recipe.mergedNodes(this.#plan.mergedNodes) : this.#plan.mergedNodes; }
+  get mergedNodes() { return this.#plan.mergedNodes; }
   get streamSuppressed() { return this.#plan.streamSuppressed; }
   get args() { return this.#args; }
   get variables() { return this.#variables; }
@@ -686,7 +686,7 @@ export class Engine<Context> {
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
-      this.recipe ? resolverFieldPlan(plan) : plan, args, this.variables,
+      plan, args, this.variables,
       (index = 0) => {
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
@@ -807,7 +807,7 @@ export class Engine<Context> {
   private callPreparedDefault(
     property: Function, source: unknown, field: FieldPlan, position: Position, args: Arguments,
   ): unknown {
-    const view = this.resolverFieldAt(resolverFieldPlan(field), args, position);
+    const view = this.resolverFieldAt(field, args, position);
     const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
     return adapter ? adapter(property, source, args, this.context, view) : property.call(source, args, this.context, view);
   }
@@ -921,13 +921,13 @@ export class Engine<Context> {
       if (plain) value = plain(parent, EMPTY_VALUES, this.context);
       else if (resolve) {
         position = createPosition(record.position, key, required, record.data);
-        const view = this.resolverFieldAt(resolverFieldPlan(field), EMPTY_VALUES, position);
+        const view = this.resolverFieldAt(field, EMPTY_VALUES, position);
         value = resolve(parent, EMPTY_VALUES, this.context, view);
       } else {
         const property = readFieldProperty(parent, field.name);
         if (typeof property === 'function') {
           position = createPosition(record.position, key, required, record.data);
-          const view = this.resolverFieldAt(resolverFieldPlan(field), EMPTY_VALUES, position);
+          const view = this.resolverFieldAt(field, EMPTY_VALUES, position);
           const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
           value = adapter ? adapter(property, parent, EMPTY_VALUES, this.context, view) :
             property.call(parent, EMPTY_VALUES, this.context, view);
@@ -1169,7 +1169,6 @@ export class Engine<Context> {
     const canonical = resolve && leaf?.kind === Kind.ScalarType ? leaf.name : undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
-    let viewPlan = !this.recipe ? field : resolve ? resolverFieldPlan(field) : undefined;
     let pendingCount = 0;
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
@@ -1183,11 +1182,11 @@ export class Engine<Context> {
         if (plain) {
           value = prefetched?.[0] === index ? prefetched[1] : plain(parent, valueArgs, this.context);
         } else if (resolve) {
-          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(viewPlan!, valueArgs, position));
+          value = resolve(parent, valueArgs, this.context, this.resolverFieldAt(field, valueArgs, position));
         } else if (useProperty) {
           const property = prefetched?.[0] === index ? prefetched[1] : readFieldProperty(parent, field.name);
           if (typeof property === 'function') {
-            const view = this.resolverFieldAt(viewPlan ??= resolverFieldPlan(field), valueArgs, position);
+            const view = this.resolverFieldAt(field, valueArgs, position);
             const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
             value = adapter
               ? adapter(property, parent, valueArgs, this.context, view)

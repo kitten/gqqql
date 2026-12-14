@@ -144,7 +144,7 @@ The shim's package export map defines its compatibility paths (LLP 0011).
 
 Decided: native AST nodes use plain records:
 
-- Treat the plain AST records and arrays returned by a parse as immutable. Each
+- Treat parsed and caller-supplied AST records and arrays as immutable. Each
   node kind has a fixed public shape, created once with all fields.
   Keep the standard executable document's sighting slot private. It is
   not an own property exposed to reflection or copying (LLP 0009).

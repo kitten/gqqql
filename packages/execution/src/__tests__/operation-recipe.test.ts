@@ -1,7 +1,7 @@
 import { executeValidated, operationDeadline } from '../internal';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
-import { Kind, type Document, type Operation } from '@gqqql/ast';
+import { Kind, type Operation } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
@@ -56,14 +56,15 @@ test('keeps the admitted direct recipe while alternating operations and schemas'
 });
 
 test('keeps the admitted recipe when a stamped runner document selects another operation', async () => {
-  const document = Object.freeze(parse('query A { row { x: one } } query B { row { x: two } }'));
+  const document = Object.freeze({ ...parse('query A { row { x: one } } query B { row { x: two } }') });
   const [a, b] = document.definitions;
   if (a.kind !== Kind.Operation || b.kind !== Kind.Operation) throw new Error('Expected operations');
   const request = { schema, document, root: { row: { one: 7, two: 8 } } };
-  const run = (operation: Operation) => executeValidated({ ...request, operationName: operation.name }, true, operation);
+  const run = (operation: Operation) => executeValidated(request, true, operation);
   for (let call = 0; call < 3; call++) expect(await run(a)).toEqual({ data: { row: { x: 7 } } });
   const recipe = findOperationRecipe(document, schema, 'A', a);
   expect(recipe).toMatchObject({ operation: a });
+  expect(await execute(request)).toHaveProperty('errors');
   for (let call = 0; call < 5; call++) {
     expect(await run(b)).toEqual({ data: { row: { x: 8 } } });
     expect(await run(a)).toEqual({ data: { row: { x: 7 } } });
@@ -71,18 +72,31 @@ test('keeps the admitted recipe when a stamped runner document selects another o
   }
 });
 
-test('does not treat caller-created editable ASTs as parser-owned plans', async () => {
-  const document: Document = { ...parse('{ row { one } }') };
-  for (let call = 0; call < 4; call++) {
-    expect(await execute({ schema, document, root: { row: { one: 1, two: 2 } } })).toEqual({ data: { row: { one: 1 } } });
+test('admits readonly structural documents by identity after full validation and operation selection', async () => {
+  const document = Object.freeze({ ...parse('query A { row { one } } query B { row { two } }') });
+  const root = { row: { one: 1, two: 2 } };
+  const request = { schema, document, root, operationName: 'A' };
+  const validate = vi.spyOn(validation, 'validate');
+  try {
+    expect(await execute(request)).toEqual({ data: { row: { one: 1 } } });
+    expect(validate).not.toHaveBeenCalled();
+    expect(await execute(request)).toEqual({ data: { row: { one: 1 } } });
+    expect(validate).toHaveBeenCalledOnce();
+    expect(findOperationRecipe(document, schema, 'A')?.operation).toBe(document.definitions[0]);
+    expect(await execute({ ...request, operationName: 'B' })).toEqual({ data: { row: { two: 2 } } });
+    expect(await execute({ schema, document, root })).toHaveProperty('errors');
+    expect(validate).toHaveBeenCalledOnce();
+  } finally {
+    validate.mockRestore();
   }
-  const operation = document.definitions[0];
-  if (operation.kind !== Kind.Operation) throw new Error('Expected an operation');
-  const parent = operation.selectionSet.selections[0];
-  if (parent.kind !== Kind.Field) throw new Error('Expected a field');
-  const field = parent.selectionSet!.selections[0];
-  (field as { name: string }).name = 'two';
-  expect(await execute({ schema, document, root: { row: { one: 1, two: 2 } } })).toEqual({ data: { row: { two: 2 } } });
+});
+
+test('rejects structural plan admission when an unselected operation fails validation', async () => {
+  const document = { ...parse('query A { row { one } } query B { unknown }') };
+  const request = { schema, document, operationName: 'A' };
+  for (let call = 0; call < 3; call++) expect(await execute(request)).toEqual({ data: { row: null } });
+  expect(findOperationRecipe(document, schema, 'A')).toBeUndefined();
+  expect(await execute({ ...request, validate: true })).toHaveProperty('errors');
 });
 
 test('uses the requested standard validation for direct recipe admission', async () => {

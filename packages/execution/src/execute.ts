@@ -230,11 +230,11 @@ function executeOperation<Context>(
 }
 
 function executeShared<Context>(
-  request: ExecutionRequest<Context>, selected?: Operation,
+  request: ExecutionRequest<Context>, selected?: Operation, parserSeen = false,
 ): PromiseOrValue<GraphQLResult> {
   const { schema, document } = request;
-  const selector = request.operationName ?? null;
-  const prior = findOperationRecipe(document, schema, selector, selected);
+  const selector = (selected ? selected.name : request.operationName) ?? null;
+  const prior = findOperationRecipe(document, schema, selector, selected, parserSeen);
   if (prior === undefined) return executeOperation(request, selected);
   try {
     const inputs = inputsFor(request);
@@ -260,8 +260,9 @@ function withGraph<Context>(request: ExecutionRequest<Context>): ExecutionReques
 
 export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
   request = withGraph(request);
-  return !(request as ExecutionIntegrationOptions<Context>)[defaultMethod] && observeDocument(request.document)
-    ? executeShared(request) : executeOperation(request);
+  if ((request as ExecutionIntegrationOptions<Context>)[defaultMethod]) return executeOperation(request);
+  const seen = observeDocument(request.document);
+  return seen === false ? executeOperation(request) : executeShared(request, undefined, seen);
 }
 
 export function executeValidated<Context>(

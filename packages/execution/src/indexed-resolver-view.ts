@@ -35,7 +35,7 @@ export class IndexedResolverView implements ResolverField {
   get nullable() { return this.#field.nullable; }
   get node() { return this.#field.node; }
   get children() { return this.#recipe ? this.#recipe.children(this.#field) : resolverScope(this.#field.children); }
-  get mergedNodes() { return this.#recipe ? this.#recipe.mergedNodes(this.#field.mergedNodes) : this.#field.mergedNodes; }
+  get mergedNodes() { return this.#field.mergedNodes; }
   get streamSuppressed() { return this.#field.streamSuppressed; }
   get args() { return this.#args; }
   get variables() { return this.#variables; }

@@ -1,6 +1,5 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
-import { Kind, type Field } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema';
@@ -24,7 +23,6 @@ const host = { context: undefined };
 afterEach(() => vi.restoreAllMocks());
 
 test('admits a bounded recipe only on default FIFO stamp hits', async () => {
-  attempts.mockClear();
   const source = { query: '{ row { id } }' };
   const run = createRunner({ schema, security: { limits: { maxAliasesPerOperation: 256 } } });
   for (const options of [
@@ -37,11 +35,12 @@ test('admits a bounded recipe only on default FIFO stamp hits', async () => {
   ]) {
     const excluded = createRunner({ schema, ...options });
     const input = 'trustedDocuments' in options ? { documentId: 'row' } : source;
+    attempts.mockClear();
     for (let i = 0; i < 6; i++) {
       expect((await excluded.runOperation(input, host)).phase).toBe('execution');
     }
+    expect(attempts.mock.calls.map(args => args[0])).toEqual('schema' in options ? [] : Array(6).fill(false));
   }
-  expect(attempts.mock.calls.every(args => args[0] === false)).toBe(true);
   attempts.mockClear();
   for (let i = 0; i < 5; i++) await run.runOperation(source, host);
   await run(new Request('http://localhost/graphql?' + new URLSearchParams(source), { headers: { 'GraphQL-Require-Preflight': '1' } }));
@@ -76,7 +75,7 @@ test('recoerces arguments and evaluates variable-driven selection and merging on
   }
 });
 
-test('resolves abstract values again and isolates resolver-visible merge and scope data', async () => {
+test('shares readonly selections and merges while resolving abstract values with fresh scopes', async () => {
   const schema = buildTestSchema(`
     type Query { item: Item }
     interface Item { id: Int }
@@ -86,7 +85,8 @@ test('resolves abstract values again and isolates resolver-visible merge and sco
   const query = '{ item { id ...Fields } item { id } } fragment Fields on Item { ... on First { label } ... on Second { other } }';
   const views = new Set<object>();
   const scopes = new Set<object>();
-  const merges = new Set<object>();
+  const merges: object[] = [];
+  const sets: object[] = [];
   const run = createRunner({
     schema,
     resolvers: {
@@ -94,14 +94,13 @@ test('resolves abstract values again and isolates resolver-visible merge and sco
         expect(views.has(field)).toBe(false);
         expect(scopes.has(field.children!.concrete)).toBe(false);
         expect(field.children!.concrete.has(field.parentType)).toBe(false);
-        expect(merges.has(field.mergedNodes!)).toBe(false);
+        expect(field.children).toBe(field.children);
+        expect(field.children!.sets).toHaveLength(2);
         expect(field.mergedNodes).toHaveLength(2);
         views.add(field);
         scopes.add(field.children!.concrete);
-        field.children!.concrete.set(field.parentType, new WeakMap());
-        merges.add(field.mergedNodes!);
-        (field.mergedNodes as Field[]).length = 0;
-        Object.defineProperty(field, 'name', { value: 'local' });
+        merges.push(field.mergedNodes!);
+        sets.push(field.children!.sets);
         return { type: value.type, id: 1, label: 'first', other: 'second' };
       },
     },
@@ -111,5 +110,9 @@ test('resolves abstract values again and isolates resolver-visible merge and sco
     const { result } = await run.runOperation({ query }, { context: { type } });
     const item = type === 'First' ? { id: 1, label: 'first' } : { id: 1, other: 'second' };
     expect(result).toEqual({ data: { item } });
+  }
+  for (const lists of [sets, merges]) {
+    expect(lists[3]).not.toBe(lists[2]);
+    for (const list of lists.slice(4)) expect(list).toBe(lists[3]);
   }
 });

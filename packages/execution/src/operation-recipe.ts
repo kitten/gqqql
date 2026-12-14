@@ -10,7 +10,7 @@ export const dispatchStep = Symbol('prepared dispatch step');
 type DispatchLeaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
 type DispatchField = FieldPlan & { readonly [dispatchStep]: true | DispatchLeaf | undefined };
 
-function step(field: Omit<FieldPlan, 'children'>): DispatchField[typeof dispatchStep] {
+function step(field: FieldPlan): DispatchField[typeof dispatchStep] {
   if (field.coordinate === undefined || field.parentType.name.startsWith('__') || field.definition.arguments.length) return;
   const type = field.definition.type;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType) return;
@@ -74,15 +74,20 @@ interface Program extends CompiledRecipe {
 const programs = new WeakMap<ValidationDocument, 1 | 2 | SharedPlan>();
 
 export function findOperationRecipe(
-  document: ValidationDocument, schema: Schema, selector: string | null, selected?: Operation,
+  document: ValidationDocument, schema: Schema, selector: string | null, selected?: Operation, parserSeen = false,
 ): Program | null | undefined {
   const entry = programs.get(document);
-  if (entry === 2 || (!selected && (entry === undefined || entry === 1))) return null;
+  if (entry === undefined) {
+    if (parserSeen) return null;
+    programs.set(document, selected ? 1 : 2);
+    return;
+  }
+  if (entry === 2 || (!selected && entry === 1)) return null;
   if (entry === 1) programs.set(document, 2);
-  else if (entry && entry.schema.deref() === schema &&
+  else if (entry.schema.deref() === schema &&
       (selected ? entry.operation === selected : entry.selector === selector)) {
     return entry.program;
-  } else if (entry === undefined) programs.set(document, 1);
+  }
 }
 
 export function rememberOperationRecipe(
@@ -163,32 +168,16 @@ class ResolverSelectionScope implements SelectionScope {
   get concrete(): SelectionScope['concrete'] { return this.#concrete ??= new WeakMap(); }
 }
 
-const detachedSetsKey = Symbol('resolver selection sets');
-const detachedViewKey = Symbol('detached resolver view');
-type DetachedFieldPlan = FieldPlan & {
-  readonly [detachedSetsKey]?: readonly SelectionSet[];
-  readonly [detachedViewKey]?: FieldPlan;
-};
-
 export class RecipeResolverViews {
-  #scopes?: WeakMap<readonly SelectionSet[], SelectionScope>;
-  #merges?: WeakMap<readonly Field[], readonly Field[]>;
+  #scopes?: WeakMap<SelectionScope, SelectionScope>;
 
-  children(field: DetachedFieldPlan): SelectionScope | undefined {
-    const sets = field[detachedSetsKey];
-    if (!sets) return field.children;
+  children(field: FieldPlan): SelectionScope | undefined {
+    const children = field.children;
+    if (!children) return;
     const scopes = this.#scopes ??= new WeakMap();
-    let scope = scopes.get(sets);
-    if (!scope) scopes.set(sets, scope = new ResolverSelectionScope(sets.slice(), field.children?.coordinate));
+    let scope = scopes.get(children);
+    if (!scope) scopes.set(children, scope = new ResolverSelectionScope(children.sets, children.coordinate));
     return scope;
-  }
-
-  mergedNodes(nodes: readonly Field[] | undefined): readonly Field[] | undefined {
-    if (!nodes || !Object.isFrozen(nodes)) return nodes;
-    const merges = this.#merges ??= new WeakMap();
-    let view = merges.get(nodes);
-    if (!view) merges.set(nodes, view = nodes.slice());
-    return view;
   }
 }
 
@@ -196,15 +185,8 @@ export function recipeResolverViews(operation: OperationPlan): RecipeResolverVie
   if ((operation.scopes as RecipeScopeIndex)[recipeKey]) return new RecipeResolverViews();
 }
 
-export function resolverFieldPlan(field: DetachedFieldPlan): FieldPlan {
-  const detached = field[detachedViewKey];
-  if (detached) return detached;
-  if (!field.children) return field;
-  return { ...field, children: undefined, [detachedSetsKey]: field.children.sets } as DetachedFieldPlan;
-}
-
 function lookupRecipe(index: RecipeIndex): OperationRecipe {
-  return Object.freeze(sets => {
+  return sets => {
     const scopes = index.get(sets[0]);
     if (!scopes) return;
     for (const scope of scopes) {
@@ -213,7 +195,7 @@ function lookupRecipe(index: RecipeIndex): OperationRecipe {
       while (index < sets.length && scope.sets[index] === sets[index]) index++;
       if (index === sets.length) return scope;
     }
-  });
+  };
 }
 
 function hasVariableInclusion(node: SelectionSet['selections'][number]): boolean {
@@ -237,19 +219,15 @@ export function buildOperationRecipe(
   }
   let remaining = 512 * Math.min(64, units) - 128 - operation.fragments.size * 40;
   const index: RecipeIndex = new WeakMap();
-  const buckets: RecipeScope[][] = [];
   const scopes = new Map<SelectionScope, RecipeScope>();
   function bake(scope: SelectionScope): RecipeScope {
     let baked = scopes.get(scope);
     if (baked) return baked;
-    const sets = Object.freeze(scope.sets.slice());
+    const sets = scope.sets;
     baked = new RecipeScope(sets);
     scopes.set(scope, baked);
     let bucket = index.get(sets[0]);
-    if (!bucket) {
-      index.set(sets[0], bucket = []);
-      buckets.push(bucket);
-    }
+    if (!bucket) index.set(sets[0], bucket = []);
     bucket.push(baked);
     return baked;
   }
@@ -286,15 +264,13 @@ export function buildOperationRecipe(
       }
     }
     if (!fixed) continue;
-    const fields: FieldPlan[] = [];
-    for (const { children, ...shape } of collect(operation, scope, type, EMPTY_VALUES)) {
+    const fields: DispatchField[] = [];
+    for (const shape of collect(operation, scope, type, EMPTY_VALUES)) {
+      const { children } = shape;
       remaining -= 264 + (shape.coordinate?.length ?? 0) * 2 +
         ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
       if (remaining < 0) return;
-      if (shape.mergedNodes) Object.freeze(shape.mergedNodes);
-      const view = Object.freeze({ ...shape, children: undefined, [detachedSetsKey]: children && Object.freeze(children.sets.slice()) });
-      fields.push(Object.freeze({ ...shape, children: children && bake(children),
-        [detachedViewKey]: view, [dispatchStep]: step(shape) }));
+      fields.push({ ...shape, children: children && bake(children), [dispatchStep]: step(shape) });
       const result = shape.namedReturnType;
       if (!children || !result) continue;
       if (result.kind === Kind.ObjectType) queue.push({ scope: children, type: result });
@@ -307,7 +283,7 @@ export function buildOperationRecipe(
         }
       }
     }
-    bake(scope).groups.push(Object.freeze({ type, fields: Object.freeze(fields) }));
+    bake(scope).groups.push({ type, fields });
     hasFixed = true;
   }
   if (!hasFixed) return;
@@ -322,9 +298,6 @@ export function buildOperationRecipe(
       (fieldInputs ??= new Map()).set(field, compiled);
       remaining -= bytes;
     }
-    Object.freeze(scope.groups);
-    Object.freeze(scope);
   }
-  for (const bucket of buckets) Object.freeze(bucket);
   return { read: lookupRecipe(index), fieldInputs };
 }

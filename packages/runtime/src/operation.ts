@@ -1,6 +1,6 @@
 // @ref LLP 0016#decoded-operations
 import type { Document, Operation } from '@gqqql/ast';
-import { execute, executeIncrementally, type ExecutionRequest } from '@gqqql/execution';
+import { executeIncrementally, type ExecutionRequest } from '@gqqql/execution';
 import { executeValidated } from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
@@ -52,8 +52,8 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
       security.introspection.mode === 'deny');
   const configuredParseCache = http ? options.parseCache : undefined;
-  const useValidatedSelection = http !== undefined && !trusted && !extraRules && !options.scalars;
-  const allowRecipe = configuredParseCache === undefined && !incremental && useValidatedSelection;
+  const allowRecipe = http !== undefined && configuredParseCache === undefined && !incremental &&
+    !trusted && !extraRules && !options.scalars;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
   const { queryMs, mutationMs } = security.deadlines;
@@ -104,7 +104,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
     return readDocument(source);
   }
 
-  const ordinary = useValidatedSelection ? executeValidated<Context> : execute<Context>;
+  const ordinary = executeValidated<Context>;
   const inline = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request, { inline: true }) : ordinary;
   const streaming = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request) : ordinary;
   return { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument,

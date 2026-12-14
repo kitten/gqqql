@@ -57,18 +57,20 @@ Choose bounded reuse for warm performance while preserving fresh throughput.
 Allocate a private sighting slot in
 the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
-Attempt bounded admission on the second observed parser-owned direct execution or
-the third eligible HTTP validation-stamp hit.
+For caller-supplied readonly roots, record the first sighting in the same
+WeakMap without modifying the document. Attempt bounded admission on
+the second direct execution or the third eligible HTTP validation-stamp hit.
 Inline-profile execution observes the parser-owned sighting slot but never admits
 an ordinary recipe. Select inline completion at cold operation/recipe admission;
 a truthy shared recipe already proves a non-incremental immutable schema identity,
 so its warm entry does not reread the profile. Preserve selected-operation identity
 when an internal prepared entry selects inline completion.
 
-Direct execution can admit a standard parser-owned document. Treat the
-parser's AST as immutable (LLP 0003). Keep caller-created editable ASTs
-and shim execution on their existing request-local route. Check standard
-validation before admitting a direct plan. When the request already ran the
+Direct execution borrows readonly documents by identity (LLP 0003).
+Replace a changed document with a new identity. Require complete standard
+validation and exact operation selection before admitting a direct plan.
+Keep shim execution request-local. Runner execution uses its own selected
+operation entry even when reuse is disabled. When the request already ran the
 same standard validation, use that result. Treat completed static checks
 separately from plan eligibility. Keep request-dependent input checks,
 literal coercion and operation selection live. The HTTP runner uses the
@@ -81,12 +83,13 @@ checks. Both routes use the same field completion.
 
 Retain only fixed-inclusion field groups by selection scope and concrete
 type, their scope index, schema field metadata, a fixed-root scheduler flag,
-and detached descriptors for the resolver view. Bind callbacks from the current request's resolver
-registries once for each grouped field dispatch, before walking its
-parents. Do not retain functions supplied by a request or assume that
+and one readonly descriptor per prepared field. Bind callbacks from the
+current request's resolver registries once for each grouped field dispatch,
+before walking its parents. Do not retain functions supplied by a request or assume that
 the same schema supplies the same registries.
-Supply resolver views with request-local selection-set lists, scope maps
-and merge arrays. Recompute variables, arguments, conditional inclusion,
+Share readonly selection-set lists and merge arrays with resolver views.
+Create child scope views and their concrete maps lazily per request.
+Keep execution caches private. Recompute variables, arguments, conditional inclusion,
 abstract-type resolution, deadlines, cancellation and response state.
 Use the ordinary collector for variable-dependent scopes and ordinary
 planning for fragment-argument and incremental operations.

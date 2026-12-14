@@ -1,7 +1,6 @@
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decisions
 import type { Document } from '@gqqql/ast';
-import { observeDocument } from '@gqqql/ast/internal';
 import { parse } from '@gqqql/query-parser';
 import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
 import { CachedDocument } from '../document';
@@ -219,15 +218,13 @@ test('leaves a full cache untouched after syntax, Unicode or parser-limit reject
   }
 });
 
-test('unlimited and trusted runner parses never enter standalone recipe admission', () => {
+test('unlimited and trusted runner parses retain document identity', () => {
   const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
   const open = prepareRunner({ schema, security: { limits } });
   const trusted = prepareRunner({ schema, trustedDocuments: new Map([['safe', query]]) });
   for (const [read, key] of [[open.readDocument, query], [trusted.readDocument, 'safe']] as const) {
     const document = read(key);
     expect(read(key)).toBe(document);
-    expect(observeDocument(document)).toBe(false);
-    expect(observeDocument(document)).toBe(false);
   }
 });
 
