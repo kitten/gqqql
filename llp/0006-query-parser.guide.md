@@ -19,7 +19,9 @@ exit (LLP 0017). Documents that use the proposal carry no standard-grammar
 admission bounds.
 Standalone parser entry points are unbounded. The runner uses the same
 grammar with source-length, token and syntax-nesting ceilings. A limit
-error is terminal in either grammar (LLP 0018).
+error is terminal in either grammar (LLP 0018). Apply the runner’s stack
+ceiling even to trusted sources. Shim token and comment counting alone
+does not opt into runner limits.
 Give the runner a plain document root even for trusted or unlimited inputs.
 Keep the direct-execution sighting slot on standalone parses only (LLP 0009).
 Preserve packed admission bounds when the runner stamps the first parse

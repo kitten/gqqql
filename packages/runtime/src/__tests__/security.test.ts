@@ -41,6 +41,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test('reports extreme nesting as a parse limit even when the configured ceiling is infinite', async () => {
+  const run = createRunner({ schema, security: { limits: { maxSyntaxNesting: Infinity, maxTokens: Infinity } } });
+  const query = '{ child '.repeat(8192) + 'value' + '}'.repeat(8192);
+  expect(await run.runOperation({ query }, host)).toMatchObject({
+    phase: 'parse',
+    result: { errors: [{ message: 'GraphQL source exceeds maxSyntaxNesting.', extensions: { code: limitCode } }] },
+  });
+});
+
 test.each([
   ['maxSourceCodeUnits', 7, '{ one }', '{ two } ', 'parse'],
   ['maxTokens', 3, '{ one } # ignored', '{ one two }', 'parse'],

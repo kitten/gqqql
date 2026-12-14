@@ -21,7 +21,7 @@ properties individually. Compile readonly policy values and coordinate overrides
 keep mutable interfaces private. Reject unknown coordinates and configuration
 keys. Numeric settings accept positive safe integers and `Infinity`. Reject
 zero, negative, fractional and non-numeric values at construction. An
-infinite ceiling disables its check. An infinite deadline arms no timer. For
+infinite ceiling disables its policy check. The parser’s stack ceiling still applies. An infinite deadline arms no timer. For
 a pagination default, infinity means supply no runner default and requires
 an independently finite effective size before I/O when a maximum is set.
 
@@ -108,7 +108,10 @@ block string is one token. Bound syntactic nesting by simultaneously
 active grammar constructs. Charge a recognized opening delimiter
 before descent, and release its nesting slot when consuming the closer.
 Include selection sets, argument and variable lists, value lists and
-objects, and nested type references. If syntax fails with an unconsumed
+objects, and nested type references. Cap recursive descent at 256 active
+constructs for every bounded parse, including trusted documents and an
+infinite policy limit. Report `maxSyntaxNesting` at the first excess opener.
+If syntax fails with an unconsumed
 opener in lookahead, apply its nesting ceiling before reporting the
 syntax error. If that lookahead exceeds both budgets, report the token
 ceiling at its position. GraphQL output depth is a separate validation
@@ -492,7 +495,7 @@ native AST provenance.
 | Static group | `limits` |
 | Source ceiling | `maxSourceCodeUnits` · 262,144 UTF-16 code units |
 | Lexical ceiling | `maxTokens` · 5,000 significant tokens |
-| Parser depth | `maxSyntaxNesting` · 128 active grammar constructs |
+| Parser depth | `maxSyntaxNesting` · 128 active grammar constructs, hard ceiling 256 |
 | Output depth | `maxDepth` · 12 fields |
 | List depth | `maxListDepth` · 4 list wrappers |
 | Coordinate recurrence | `maxSelfReferences` · 1 re-entry |

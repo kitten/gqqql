@@ -9,7 +9,10 @@ export interface ParserLimits {
   readonly maxSyntaxNesting: number;
 }
 
-export type ScannerLimits = ParserLimits & { readonly maxComments?: number };
+export type ScannerLimits = Omit<ParserLimits, 'maxSyntaxNesting'> & {
+  readonly maxSyntaxNesting?: number;
+  readonly maxComments?: number;
+};
 
 export class ParserLimitError extends Error {
   readonly extensions = { code: 'OPERATION_LIMIT_EXCEEDED' };
@@ -52,7 +55,8 @@ export function start(input: string, budget?: ScannerLimits, trackBounds = false
   }
   state.source = input;
   state.offset = 0;
-  nestingLimit = budget?.maxSyntaxNesting ?? Infinity;
+  // NOTE(@kitten): Bound recursive descent even when the runner disables its policy limit.
+  nestingLimit = budget?.maxSyntaxNesting === undefined ? Infinity : Math.min(budget.maxSyntaxNesting, 256);
   tokenLimit = budget?.maxTokens ?? Infinity;
   remainingComments = budget?.maxComments ?? Infinity;
   tokens = 0;

@@ -403,7 +403,7 @@ type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 |---|---|
 | `maxSourceCodeUnits` | 262,144 UTF-16 code units |
 | `maxTokens` | 5,000 significant tokens |
-| `maxSyntaxNesting` | 128 active grammar constructs |
+| `maxSyntaxNesting` | 128 active grammar constructs. The bounded parser caps this at 256 even for trusted documents and `Infinity`. |
 | `maxDepth` | 12 fields |
 | `maxListDepth` | 4 list wrappers |
 | `maxSelfReferences` | 1 coordinate re-entry |

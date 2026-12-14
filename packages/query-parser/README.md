@@ -110,4 +110,4 @@ interface ParserLimits {
 
 - `maxSourceCodeUnits`: Maximum source length in UTF-16 code units.
 - `maxTokens`: Maximum significant token count.
-- `maxSyntaxNesting`: Maximum simultaneously active syntax nesting.
+- `maxSyntaxNesting`: Maximum simultaneously active syntax nesting. The bounded parser enforces a ceiling of 256 even for `Infinity`.

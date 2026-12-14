@@ -102,3 +102,20 @@ test('checks delivery independently of grammar facts across fragments and nested
   expect(requiresIncrementalDelivery(parse('{ ... on Query @defer { x } }'))).toBe(true);
   expect(requiresIncrementalDelivery(parse('{ a { b } }'))).toBe(false);
 });
+
+test.each([10_000, Infinity])('bounds recursive descent even with maxSyntaxNesting %s', maxSyntaxNesting => {
+  const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting };
+  for (const [open, prefix, close] of [
+    ['{ f ', '', '}'], ['{ ... ', '', '}'], ['[', '{ f(x: ', ']'], ['{ x: ', '{ f(x: ', '}'],
+  ]) {
+    const depth = prefix ? 254 : 256;
+    const boundary = prefix + open.repeat(depth);
+    const tail = (prefix ? '0' : open === '{ ... ' ? 'F' : '') + close.repeat(depth) + (prefix ? ') }' : '');
+    for (const proposal of [false, true]) {
+      expect(parseBounded(boundary + tail, limits, proposal).definitions).toHaveLength(1);
+      expect(() => parseBounded(boundary + open.repeat(8192) + tail, limits, proposal))
+        .toThrow(expect.objectContaining({ limit: 'maxSyntaxNesting', offset: boundary.length }));
+      expect(parseBounded('{ ok }', limits, proposal).definitions).toHaveLength(1);
+    }
+  }
+});
