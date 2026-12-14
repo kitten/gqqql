@@ -90,9 +90,8 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       close(1011, 'Unable to send GraphQL response');
     }
 
-    function send(message: object) {
+    function send(text: string) {
       if (disconnected) return;
-      const text = JSON.stringify(message);
       try {
         const pending = socket.send(text);
         return pending?.catch(sendFailed);
@@ -102,11 +101,14 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     }
 
     async function run(id: string, payload: OperationParameters, operation: Operation) {
+      const encodedId = JSON.stringify(id);
+      const nextPrefix = '{"type":"next","id":' + encodedId + ',"payload":';
+      const complete = '{"type":"complete","id":' + encodedId + '}';
       const current = () => active.get(id) === operation;
       async function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
         if (!current()) return;
         active.delete(id);
-        await send(type === 'error' ? { type, id, payload: errors } : { type, id });
+        await send(type === 'error' ? JSON.stringify({ type, id, payload: errors }) : complete);
       }
 
       let deadline: ExecutionDeadline | undefined;
@@ -158,7 +160,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
               operation.iterator = undefined;
               break;
             }
-            const sent = send({ type: 'next', id, payload: security.maskErrors ? maskDelivery(step.value) : step.value });
+            const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskDelivery(step.value) : step.value) + '}');
             if (sent) await sent;
           }
         } else if (current()) {
@@ -166,7 +168,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             await terminal('error', (security.maskErrors ? maskResult(result, selected.operation === 'subscription' ? 'execution' : 'input') : result).errors);
             return;
           }
-          const sent = send({ type: 'next', id, payload: security.maskErrors ? maskResult(result) : result });
+          const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');
           if (sent) await sent;
         }
         await terminal('complete');
@@ -197,14 +199,14 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         const { type, id, payload } = message;
         if (type === 'connection_init' || type === 'ping' || type === 'pong') {
           if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
-          if (type === 'ping') return await send({ type: 'pong', ...(payload !== undefined && { payload }) });
+          if (type === 'ping') return await send(JSON.stringify({ type: 'pong', payload }));
           if (type === 'pong') return;
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
           // NOTE(@kitten): Frame delivery and completion of the host send can occur on different turns.
           acknowledgement = Promise.resolve().then(() => {
             acknowledgementDispatched = true;
-            return send({ type: 'connection_ack' });
+            return send('{"type":"connection_ack"}');
           }).then(() => {
             acknowledged = true;
           });

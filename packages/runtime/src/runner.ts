@@ -12,7 +12,7 @@ import { jsonOffers, legacy, modern, negotiateMediaType, type MediaOffer } from 
 import { standardValidationHit } from './document';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
-import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
+import { encodeFrames } from './encode-incremental';
 import { maskResult } from './masking';
 import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
 import { encodeMultipart, httpStatus, mediaType, serialize, type GraphQLMediaType } from './response';
@@ -372,7 +372,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const payloads = prepend<IncrementalPayload>(payload, subsequent);
       const mask = security.maskErrors && !formatResult;
-      const chunks = stream === multipart ? encodeMultipartReply(payloads, boundary, mask) : encodeEventStreamReply(payloads, mask);
+      const chunks = encodeFrames(payloads, mask, stream === multipart ? boundary : undefined);
       const serialiseStart = onPhase ? performance.now() : 0;
       let first: IteratorResult<Uint8Array<ArrayBuffer>>;
       try {

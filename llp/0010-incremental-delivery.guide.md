@@ -149,9 +149,9 @@ completes an already announced sibling stream without pulling from it
 again. Use the mixed-delivery model and its defer and stream checks to
 verify pruning and preservation of published data.
 
-The SSE encoder queues pulls and encodes the next interruptible payload
-directly into one frame. Return wakes a blocked read and closes its input.
-Multipart retains its boundary generator.
+Serialize concurrent pulls in both response encoders. Emit one frame per
+payload and include the next multipart boundary with the current part.
+Return must wake a blocked read and close its input.
 
 Cleanup failures cannot replace the originating field error. The framing
 iterator keeps one active input read.
@@ -182,8 +182,7 @@ closed is a
 discarded value under
 [LLP 0009](0009-execution.guide.md#discarded-resolver-values).
 
-The response encoders hold their own closeable iterator and multipart
-generator, so their close paths call `return()` directly. Caller-supplied
+Close the response encoders’ own iterators with `return()`. Caller-supplied
 async iterables may omit that method. Stream completion and cancellation
 remain separate states even when the wrapper always has a close method.
 

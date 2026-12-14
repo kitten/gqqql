@@ -283,18 +283,19 @@ test('delivers incremental results before complete', async () => {
     const { send, read } = wire(client);
     send({ type: 'connection_init' });
     await read();
-    send({ type: 'subscribe', id: 's', payload: { query: '{ values @stream(initialCount: 1) }' } });
-    expect(await read()).toMatchObject({ type: 'next', id: 's', payload: { data: { values: [3] }, hasNext: true } });
+    const id = 's"\\\n🍓';
+    send({ type: 'subscribe', id, payload: { query: '{ values @stream(initialCount: 1) }' } });
+    expect(await read()).toMatchObject({ type: 'next', id, payload: { data: { values: [3] }, hasNext: true } });
     const items: number[] = [];
     for (;;) {
       const frame = await read();
-      expect(frame.id).toBe('s');
+      expect(frame.id).toBe(id);
       expect(frame.type).toBe('next');
       for (const patch of frame.payload.incremental ?? []) items.push(...patch.items);
       if (!frame.payload.hasNext) break;
     }
     expect(items).toEqual([4, 5]);
-    expect(await read()).toEqual({ type: 'complete', id: 's' });
+    expect(await read()).toEqual({ type: 'complete', id });
   });
 });
 

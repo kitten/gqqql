@@ -162,3 +162,38 @@ test('serialises concurrent SSE reads and preserves frame order', async () => {
     { value: undefined, done: true },
   ]);
 });
+
+test('queued multipart reads close the source after the terminal part without another pull', async () => {
+  let closed = 0;
+  async function* source() {
+    try {
+      yield payloads[0];
+      yield payloads[2];
+      throw new Error('Read past terminal part');
+    } finally {
+      closed++;
+    }
+  }
+  const output = encodeMultipart(source(), 'part');
+  const [first, last, done] = await Promise.all([output.next(), output.next(), output.next()]);
+  const decoder = new TextDecoder();
+  expect(decoder.decode(first.value)).toMatch(/^--part\r\n/);
+  expect(decoder.decode(last.value)).toMatch(/\r\n--part--\r\n$/);
+  expect(done.done).toBe(true);
+  expect(closed).toBe(1);
+});
+
+test('multipart closes a truncated sequence once and propagates source failures', async () => {
+  async function* source(fail: boolean) {
+    yield payloads[0];
+    if (fail) throw new Error('Failed');
+  }
+  const truncated = encodeMultipart(source(false));
+  await truncated.next();
+  expect(new TextDecoder().decode((await truncated.next()).value)).toBe('--\r\n');
+  expect((await truncated.next()).done).toBe(true);
+  const failed = encodeMultipart(source(true));
+  await failed.next();
+  await expect(failed.next()).rejects.toThrow('Failed');
+  expect((await failed.next()).done).toBe(true);
+});
