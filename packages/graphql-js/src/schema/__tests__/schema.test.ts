@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { Kind as NativeKind, resolveFeatures } from '@gqqql/ast';
-import { parseSchema } from '@gqqql/schema-parser';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
-import { profileSchemaFromNativeTypes, sourceDefinitions } from '@gqqql/schema/internal';
+import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import * as language from '../../language';
 import { parse } from '../../language';
 import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
@@ -93,8 +93,9 @@ test('introspection options preserve selected properties and deprecated input vi
 });
 
 function nativeMetadataSchema(source: string) {
-  const original = schemaFromSDL(parseSchema(source));
-  const definitions = sourceDefinitions(original);
+  const input = parseSchema(source);
+  const original = schemaFromSDL(input);
+  const definitions = input.definitions;
   const types = definitions.flatMap(node => node.kind === NativeKind.Schema || node.kind === NativeKind.DirectiveDefinition ? [] : [original.types.get(node.name)!]);
   const native = profileSchemaFromNativeTypes({ roots: original.roots, description: original.description, types }, resolveFeatures());
   const directives = definitions.filter(node => node.kind === NativeKind.DirectiveDefinition);
@@ -171,4 +172,33 @@ test('keeps authored SDL AST behavior and caller-provided metadata aliases', () 
   expect(Object.getOwnPropertyDescriptor(query.astNode!, privateData)?.value).toBe(payload);
   expect(query.toConfig().astNode).toBe(provided);
   expect(Object.isFrozen(provided)).toBe(false);
+});
+
+test('exposes Envelop response-cache directive values on types, extensions and fields without inspecting schema source', () => {
+  const sdl = `
+    directive @cacheControl(maxAge: Int, scope: Scope) repeatable on OBJECT | FIELD_DEFINITION
+    enum Scope { PUBLIC PRIVATE }
+    type Query @cacheControl(maxAge: 60, scope: PUBLIC) { name: String }
+  `;
+  const extension = parseSchemaExtension(`
+    extend type Query @cacheControl(maxAge: 10) {
+      secret: String @cacheControl(maxAge: 0, scope: PRIVATE)
+    }
+  `);
+  function policies(nodes: readonly ({ readonly directives?: readonly language.DirectiveNode[] } | null | undefined)[]) {
+    return nodes.flatMap(node => node?.directives?.filter(use => use.name.value === 'cacheControl').map(use =>
+      Object.fromEntries(use.arguments?.map(arg => [arg.name.value, 'value' in arg.value ? arg.value.value : null]) ?? [])) ?? []);
+  }
+  for (const base of [nativeMetadataSchema(sdl), schemaFromSDL(parseSchema(sdl))]) {
+    const native = extendNativeSchema(base, extension);
+    const query = wrapSchema(native).getQueryType()!;
+    expect(policies([query.astNode, ...query.extensionASTNodes])).toEqual([
+      { maxAge: '60', scope: 'PUBLIC' }, { maxAge: '10' },
+    ]);
+    expect(policies([query.getFields().secret.astNode])).toEqual([{ maxAge: '0', scope: 'PRIVATE' }]);
+    for (const key of ['source', 'document']) {
+      if (key in base) expect(Object.getOwnPropertyDescriptor(native, key)?.get).toBeDefined();
+      else expect(key in native).toBe(false);
+    }
+  }
 });

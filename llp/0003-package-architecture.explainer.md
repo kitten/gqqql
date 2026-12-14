@@ -70,9 +70,17 @@ Schema owns public untyped construction and plain native record constructors.
 Builder uses runnable records directly, readonly caller data and one boundary
 identity check. It adds no copying, snapshotting or freezing protocol. Both paths
 share graph finalization. Type-checked builder schemas bypass full schema
-validation; untyped inputs retain it. Print native metadata directly. Native builder schemas omit source/document
-references and retain only facts needed for checks and extensions. Shim metadata
-views are lazy applied-directive headers, with no structural rewriting support.
+validation. Validate untyped inputs in full. Treat inputs and indexes as
+readonly. Print native metadata directly.
+
+Treat `Schema.source` and `Schema.document` as optional inspection views.
+SDL, config and introspection constructors expose both lazily. The source
+projection represents declarations and extensions and may reorder unrelated
+top-level entries. The document projection represents merged definitions.
+Neither provides an authored global order log. Builder schemas omit both
+properties, including on profile variants and extensions. Use the graph and
+owner-specific facts for validation, binding, printing and extension (LLP 0007).
+Derive shim metadata on demand (LLP 0011).
 
 Schema's internal phase entry omits the SDL-dependent introspection builder;
 the runtime runner and its execution dependencies use it to avoid loading SDL

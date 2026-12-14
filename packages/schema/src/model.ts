@@ -1,7 +1,7 @@
 import {
   EMPTY, Kind, type DirectiveDefinition, type EnumType, type FieldDefinition,
   type InputObjectType, type InputValueDefinition, type InterfaceType, type ObjectType,
-  type OperationKind, type ScalarType, type SchemaDocument, type TypeRef, type TypeSystemDefinition, type UnionType,
+  type OperationKind, type ScalarType, type SchemaDocument, type TypeRef, type UnionType,
 } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 
@@ -147,55 +147,15 @@ export function nameIndex<T extends { readonly name: string }>(items: readonly T
   return index;
 }
 
-/** @internal */
-export const definitionViewsKey = Symbol.for('@gqqql/schema/v1/definition-views');
-type DefinitionViews = { readonly [definitionViewsKey]?: {
-  readonly source: readonly TypeSystemDefinition[]; readonly document: readonly TypeSystemDefinition[];
-  readonly types: ReadonlyMap<string, NamedType>; readonly directives: ReadonlyMap<string, Directive>;
-} };
 const typedSchemaKey = Symbol.for('@gqqql/schema/v1/typed-schema');
 type TypedSchema = Schema & { [typedSchemaKey]?: Schema };
 export function markTypedSchema(schema: Schema): Schema {
-  (schema as TypedSchema)[typedSchemaKey] = schema;
+  Object.defineProperty(schema, typedSchemaKey, { value: schema });
   return schema;
 }
 export function schemaValidationRequired(schema: Schema): boolean {
   return (schema as TypedSchema)[typedSchemaKey] !== schema;
 }
-function graphDefinitions(schema: Schema, views: NonNullable<DefinitionViews[typeof definitionViewsKey]>): readonly TypeSystemDefinition[] {
-  const explicit = new Set(views.document.filter(node => node.kind !== Kind.Schema && node.kind !== Kind.DirectiveDefinition).map(node => node.name));
-  const declarations: TypeSystemDefinition[] = views.document.filter(node => node.kind === Kind.Schema);
-  const explicitDirectives = new Set(views.document.filter(node => node.kind === Kind.DirectiveDefinition).map(node => node.name));
-  for (const [name, type] of schema.types) {
-    if (explicit.has(name) || views.types.get(name) !== type) declarations.push(type);
-  }
-  for (const [name, directive] of schema.directives) {
-    if (explicitDirectives.has(name) || views.directives.get(name) !== directive) declarations.push(directive);
-  }
-  return declarations;
-}
-function currentGraph(schema: Schema, views: NonNullable<DefinitionViews[typeof definitionViewsKey]>): boolean {
-  return !schemaValidationRequired(schema) || (views.types === schema.types && views.directives === schema.directives);
-}
-export function sourceDefinitions(schema: Schema): readonly TypeSystemDefinition[] {
-  const views = (schema as Schema & DefinitionViews)[definitionViewsKey];
-  return views ? currentGraph(schema, views) ? views.source : graphDefinitions(schema, views) : schema.source?.definitions ?? EMPTY;
-}
-export function schemaDocumentDefinitions(schema: Schema): readonly TypeSystemDefinition[] {
-  const views = (schema as Schema & DefinitionViews)[definitionViewsKey];
-  return views ? currentGraph(schema, views) ? views.document : graphDefinitions(schema, views) : schema.document?.definitions ?? EMPTY;
-}
-export function schemaDefinition(schema: Schema): import('@gqqql/ast').SchemaDefinition | undefined {
-  const declared = sourceDefinitions(schema).find(node => node.kind === Kind.Schema && !node.extension);
-  if (declared?.kind === Kind.Schema) return declared;
-  if (!(definitionViewsKey in schema)) return undefined;
-  return { kind: Kind.Schema, extension: false, description: schema.description === null ? null : {kind:Kind.String,value:schema.description,block:false},
-    directives: EMPTY, operations: (['query','mutation','subscription'] as const).flatMap(operation => {
-      const type = schema.roots[operation];
-      return type === undefined ? [] : [{kind:Kind.RootOperation,operation,type}];
-    }) };
-}
-
 
 // @ref LLP 0007#schema-model
 export function nativeFieldRecord(name: string, description: FieldDefinition['description'], type: TypeRef,

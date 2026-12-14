@@ -342,7 +342,8 @@ and validateSchema bypass the full schema validator for builder schemas, includi
 when validateSchema:true is supplied. Untyped SDL, JSON and structural ASTs retain full validation. Recheck only
 affected invariants for supported extensions of proven schemas; use borrowed
 extension ASTs and full validation as the fallback. Preserve proof only after
-success. Preserve provenance through known profile variants. Request-document validation and security remain active.
+success. Keep the proof non-enumerable and bound to the exact schema.
+Preserve provenance through supported profile variants only. Request-document validation and security remain active.
 
 Print native records directly. Builder-native schemas have no source or document
 references. Retain minimal facts for checks and extension; borrow extension ASTs

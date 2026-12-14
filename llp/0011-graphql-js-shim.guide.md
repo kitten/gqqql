@@ -86,6 +86,8 @@ need to preserve their identities.
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
   Native views and their conversions omit `loc`.
+  Resolve metadata for the requested owner directly. Avoid a schema-wide
+  source index and leave both native document projections untouched.
   For source-less native schemas, astNode/extensionASTNodes expose only lazy
   applied-directive headers with correct argument value kinds. Untagged nodes
   have no synthetic AST metadata. Do not synthesize fields, arguments, values,

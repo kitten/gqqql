@@ -1,0 +1,106 @@
+import { Kind } from '@gqqql/ast';
+import { parseSchemaExtension } from '@gqqql/schema-parser';
+import { expect, it } from 'vitest';
+import { extendSchema, introspectSchema, printSchema, schemaFromSDL, validateSchema } from '../index';
+
+it('projects source and merged documents independently, grouping forward extensions by owner', () => {
+  const input = parseSchemaExtension(`
+    extend type Query { second: Int }
+    directive @flag on OBJECT
+    type Query @flag { first(arg: [Int!] = [1]): Int }
+    extend type Other { b: Int }
+    type Other { a: Int }
+    extend type Query { third: Int }
+  `);
+  const schema = schemaFromSDL(input);
+  expect(Object.getOwnPropertyDescriptor(schema, 'source')?.get).toBeDefined();
+  const source = schema.source;
+  expect(source).toBe(schema.source);
+  expect(source.definitions).not.toEqual(input.definitions);
+  const querySites = source.definitions.filter(node => node.kind === Kind.ObjectType && node.name === 'Query');
+  expect(querySites.map(node => node.extension)).toEqual([false, true, true]);
+  expect(schemaFromSDL(input).source).toEqual(source);
+  expect({ ...schema }).not.toHaveProperty('source');
+  expect(Object.getOwnPropertyDescriptor(schema, 'document')?.get).toBeDefined();
+  expect(printSchema(schemaFromSDL(source))).toBe(printSchema(schema));
+  expect(schema.document).toBe(schema.document);
+  expect(schema.document.definitions).toHaveLength(3);
+  const [query] = schema.document.definitions;
+  if (query.kind !== Kind.ObjectType) throw new Error('Expected Query');
+  expect(query.fields.map(field => field.name)).toEqual(['first', 'second', 'third']);
+  expect(query).not.toHaveProperty('fieldMap');
+  expect(query.fields[0]).not.toHaveProperty('argumentMap');
+  expect(query.fields[0].arguments[0].defaultValue).toMatchObject({ kind: Kind.List });
+});
+
+it('validates, inspects and extends without reading either view or inferring omitted roots', () => {
+  const base = schemaFromSDL(parseSchemaExtension(`
+    schema { query: Query }
+    type Query { m: Mutation }
+    type Mutation { run: Boolean }
+    directive @tag on SCALAR | DIRECTIVE_DEFINITION
+    extend scalar Int @tag
+    extend directive @skip @tag
+  `));
+  const schema = new Proxy(base, {
+    get(target, key, receiver) {
+      if (key === 'source' || key === 'document') throw new Error('Unexpected projection');
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  expect(validateSchema(schema)).toEqual([]);
+  expect(introspectSchema(schema).read('mutationType')).toBeNull();
+  expect(printSchema(schema)).toContain('extend scalar Int @tag');
+  const child = extendSchema(schema, parseSchemaExtension('extend type Query { count: Int }'));
+  expect(child.roots).toEqual({ query: 'Query' });
+  expect(printSchema(child)).toContain('extend directive @skip @tag');
+  expect(validateSchema(schemaFromSDL(child.source))).toEqual([]);
+  expect(Object.getOwnPropertyDescriptor(base, 'document')?.get).toBeDefined();
+});
+
+it('retains duplicate and missing owner facts across extensions and repairs only resolved targets', () => {
+  const base = schemaFromSDL(parseSchemaExtension('type Query { x: Int } type Query { y: Int } extend type T { a: Int }'));
+  const child = extendSchema(base, parseSchemaExtension('extend type Query { z: Int }'));
+  expect(validateSchema(child).map(error => error.code)).toEqual(['typeNamesUnique', 'extensionTargetDefined']);
+  const fixed = extendSchema(child, parseSchemaExtension('type T { b: Int }'));
+  expect(validateSchema(fixed).map(error => error.code)).toEqual(['typeNamesUnique']);
+  expect(printSchema(fixed)).toContain('a: Int');
+});
+
+it.each([
+  'enum E { A } extend enum E { B @d }',
+  'scalar E extend scalar E @d',
+])('checks directive cycles through extended input types in %s', types => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    directive @d(a: E) on ENUM_VALUE | SCALAR
+    type Query { q: Int }
+    ${types}
+  `));
+  expect(validateSchema(schema).map(error => error.code)).toEqual(['directiveReferencesItselfIndirectly']);
+});
+
+it('distinguishes original directive definitions from their extension graph', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    directive @a on DIRECTIVE_DEFINITION
+    directive @b on DIRECTIVE_DEFINITION
+    type Query { q: Int }
+    extend directive @a @b
+    extend directive @b @a
+  `));
+  expect(validateSchema(schema, ['directiveReferencesItselfIndirectly'])).toEqual([]);
+  expect(validateSchema(schema).map(error => error.code)).toEqual([
+    'directiveExtensionReferencesPrevious', 'directiveExtensionReferencesPrevious',
+  ]);
+});
+
+it('uses replacement records instead of the old owner history after a structural copy', () => {
+  const base = schemaFromSDL(parseSchemaExtension('type Query { a: Int } extend type Query { b: Int }'));
+  const replacement = schemaFromSDL(parseSchemaExtension('type Query { c: Missing }')).types.get('Query')!;
+  const copy = { ...base, types: new Map(base.types).set('Query', replacement) };
+  expect(validateSchema(copy)).toContainEqual(expect.objectContaining({ code: 'fieldOutputType', coordinate: 'Query.c' }));
+  const child = extendSchema(copy, parseSchemaExtension('extend type Query { d: Int }'));
+  expect(printSchema(child)).toContain('c: Missing');
+  expect(printSchema(child)).not.toContain('b: Int');
+  expect(child.source.definitions).toHaveLength(2);
+  expect(printSchema(base)).toContain('b: Int');
+});

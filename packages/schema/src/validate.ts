@@ -1,7 +1,8 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
-import { inputType, outputType, schemaValidationRequired, sourceDefinitions, schemaDocumentDefinitions, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { inputType, outputType, schemaValidationRequired, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { declarations, declarationSites, definitionFacts, extensions, isImplicit } from './definitions';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites, siteCoordinate, type DirectiveSite } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -16,11 +17,8 @@ const builtinScalars = new Set<string>(scalarNames);
 const knownLocations = new Set<string>(directiveLocations);
 
 function* implementers(schema: Schema): Iterable<Implementer> {
-  for (const node of schemaDocumentDefinitions(schema)) {
-    if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
-      const type = schema.types.get(node.name);
-      if (type?.kind === Kind.ObjectType || type?.kind === Kind.InterfaceType) yield type;
-    }
+  for (const type of schema.types.values()) {
+    if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(type)) yield type;
   }
 }
 
@@ -44,8 +42,8 @@ function uniqueMembers(
   subject: string, members: (node: TypeSystemDefinition) => readonly { readonly name: string }[] | undefined,
 ): Check {
   return (schema, report) => {
-    for (const node of sourceDefinitions(schema)) {
-      if (node.extension || node.kind === Kind.Schema) continue;
+    for (const node of declarations(schema)) {
+      if (node.kind === Kind.Schema) continue;
       const values = members(node);
       if (values && values.length > 1) duplicateNames(values, name => report('Duplicate ' + subject + '.', node.name + '.' + name));
     }
@@ -119,8 +117,8 @@ function family<const Codes extends readonly string[]>(
 
 const checks = {
   ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
-    for (const node of sourceDefinitions(schema)) {
-      if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition || node.extension) continue;
+    for (const node of declarations(schema)) {
+      if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition) continue;
       if (report.typeNameNotBuiltin && builtinTypes.has(node.name) && !builtinScalars.has(node.name)) {
         report.typeNameNotBuiltin('A built-in type name is reserved.', node.name);
       }
@@ -144,9 +142,8 @@ const checks = {
     duplicateNames(Object.values(schema.roots), name => report('Root operation types must be different.', name));
   },
   schemaExtensionDefined(schema, report) {
-    const definitions = sourceDefinitions(schema);
-    if (definitions.some(node => node.kind === Kind.Schema && node.extension) &&
-        !definitions.some(node => !node.extension && (node.kind === Kind.Schema || (node.kind === Kind.ObjectType && node.name === 'Query')))) {
+    const facts = definitionFacts(schema);
+    if (facts?.groups?.has('') && !facts.schema && schema.types.get('Query')?.kind !== Kind.ObjectType) {
       report('A schema extension requires a previous schema.');
     }
   },
@@ -209,7 +206,7 @@ const checks = {
         report.implementsItself('An interface cannot implement itself.', type.name);
       }
     }
-    if (unique) for (const node of sourceDefinitions(schema)) {
+    if (unique) for (const node of declarationSites(schema)) {
       if (node.kind === Kind.ObjectType) duplicateNames(node.interfaces, name => unique('Duplicate implemented interface ' + name + '.', node.name));
     }
   }),
@@ -257,7 +254,7 @@ const checks = {
   unionMembersDefined: requireMembers('A union must define at least one member.',
     type => type.kind === Kind.UnionType ? type.members.length : undefined),
   ...family(['unionMembersUnique', 'unionMembersObjects'], (schema, report) => {
-    for (const node of sourceDefinitions(schema)) {
+    for (const node of declarationSites(schema)) {
       if (node.kind !== Kind.UnionType) continue;
       const unique = report.unionMembersUnique;
       if (unique && !node.extension) duplicateNames(node.members, name => unique('Duplicate union member ' + name + '.', node.name));
@@ -324,8 +321,8 @@ const checks = {
     }
   }),
   directiveUsesItself(schema, report) {
-    for (const node of sourceDefinitions(schema)) {
-      if (node.kind !== Kind.DirectiveDefinition || node.extension) continue;
+    for (const node of declarations(schema)) {
+      if (node.kind !== Kind.DirectiveDefinition) continue;
       for (const name of appliedNames(node)) {
         if (name === node.name) {
           report('A directive definition cannot apply itself.', '@' + name);
@@ -336,15 +333,15 @@ const checks = {
   },
   directiveReferencesItselfIndirectly(schema, report) {
     const reaches = directiveReachability(schema, false);
-    for (const node of sourceDefinitions(schema)) {
-      if (node.kind !== Kind.DirectiveDefinition || node.extension) continue;
+    for (const node of declarations(schema)) {
+      if (node.kind !== Kind.DirectiveDefinition) continue;
       if (reaches(node.name, node.name, true)) report('The directive definition references itself indirectly.', '@' + node.name);
     }
   },
   directiveExtensionReferencesPrevious(schema, report) {
     const reaches = directiveReachability(schema, true);
-    for (const node of sourceDefinitions(schema)) {
-      if (node.kind !== Kind.DirectiveDefinition || !node.extension) continue;
+    for (const node of extensions(schema)) {
+      if (node.kind !== Kind.DirectiveDefinition) continue;
       for (const use of node.directives) {
         if (use.name !== node.name && reaches(use.name, node.name, false)) {
           report('The extension indirectly references the directive it extends.', '@' + node.name);
@@ -373,8 +370,8 @@ const checks = {
     }
   }),
   specifiedByNotBuiltin(schema, report) {
-    for (const node of sourceDefinitions(schema)) {
-      if (node.kind === Kind.ScalarType && !node.extension && builtinScalars.has(node.name) && hasDirective(node, 'specifiedBy')) {
+    for (const node of declarations(schema)) {
+      if (node.kind === Kind.ScalarType && builtinScalars.has(node.name) && hasDirective(node, 'specifiedBy')) {
         report('A built-in scalar cannot use @specifiedBy.', node.name);
       }
     }

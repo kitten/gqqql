@@ -207,19 +207,20 @@ export function profileSchemaFromNativeTypes(config: {
 }, profile: FeatureProfile): Schema {
   if (config.roots === undefined) throw new TypeError('Produced schemas require explicit roots.');
   if (config.description != null && typeof config.description !== 'string') throw new TypeError('Description must be a string');
-  const supplied = config.types, normalized: NamedType[] = [];
+  let duplicates: NamedType[] | undefined;
   const definitions = new Map<string, NamedType>();
   const errors: SchemaError[] = [];
-  for (const candidate of config.types) {
-    const native = candidate;
+  for (const native of config.types) {
     for (const directive of native.directives) assertProfileDirective(profile, directive.name);
-    if (definitions.has(native.name)) errors.push({ code: 'typeNamesUnique', message: 'Duplicate type ' + native.name + '.', coordinate: native.name });
-    else { definitions.set(native.name, native); normalized.push(native); }
+    if (definitions.has(native.name)) {
+      (duplicates ??= []).push(native);
+      errors.push({ code: 'typeNamesUnique', message: 'Duplicate type ' + native.name + '.', coordinate: native.name });
+    } else definitions.set(native.name, native);
     if ((scalarNames as readonly string[]).includes(native.name))
       errors.push({ code: 'typeNameNotBuiltin', message: 'A built-in scalar name is reserved.', coordinate: native.name });
   }
   const roots = config.roots;
   const description = config.description ?? null;
   return finishNativeSchema(definitions, roots, profile, description, errors, config.fieldPolicies,
-    { source: supplied, document: normalized });
+    { duplicates });
 }

@@ -1,6 +1,7 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
 import { Kind, type InputValueDefinition } from '@gqqql/ast';
-import { sourceDefinitions, type Interface, type Schema, type SchemaError } from './model';
+import { isImplicit } from './definitions';
+import type { Interface, Schema, SchemaError } from './model';
 import { isSubtype, sameType } from './validate';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -21,7 +22,8 @@ export function assertTypedSchema(schema: Schema, literalDefaults?: readonly Inp
       (subscription !== undefined && (subscription === query || subscription === mutation)))
     invalid((mutation === query ? mutation : subscription) + ': root operation types must be different.');
   let inputs = false;
-  for (const type of sourceDefinitions(schema)) {
+  for (const type of schema.types.values()) {
+    if (isImplicit(type)) continue;
     if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType || type.kind === Kind.InputObjectType) {
       if (!type.fields.length) invalid(type.name + ' must define at least one field.');
       if (type.kind === Kind.InputObjectType) inputs = true;
@@ -74,7 +76,7 @@ export function assertTypedSchema(schema: Schema, literalDefaults?: readonly Inp
 }
 
 function inputCoordinate(schema: Schema, field: InputValueDefinition): string {
-  for (const type of sourceDefinitions(schema)) {
+  for (const type of schema.types.values()) {
     if (type.kind === Kind.InputObjectType && type.fields.includes(field)) return type.name + '.' + field.name;
     if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
       for (const owner of type.fields) if (owner.arguments.includes(field)) return type.name + '.' + owner.name + '(' + field.name + ':)';

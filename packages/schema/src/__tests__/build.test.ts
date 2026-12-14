@@ -229,6 +229,8 @@ it('reconstructs schema metadata from introspection results and distinguishes nu
   expect(field?.argumentMap.get('b')?.defaultValue).toBeNull();
   expect(introspectType(schema, 'Date')?.read('specifiedByURL')).toBe('https://example.org/date');
   expect(schema.directives.get('tag')?.repeatable).toBe(true);
+  for (const key of ['source', 'document']) expect(Object.getOwnPropertyDescriptor(schema, key)?.get).toBeDefined();
+  expect(printSchema(schemaFromSDL(schema.source))).toBe(printSchema(schema));
 });
 
 const policySDL = 'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';

@@ -15,13 +15,14 @@ import { createNodeHandler } from '../node';
 import { createGraphQL } from '../index';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 
-const schema = buildTestSchema(`
+const input = parseSchema(`
   directive @tag repeatable on FIELD
   type Query { one: Int two: Int three: Int page(n: Int): [Item] bulk(ids: [ID]): Int child: Item list: [Item] }
   type Item { value: Int child: Item list: [Item] deepList: [[Int]] }
   type Mutation { one: Int two: Int three: Int }
   type Subscription { one: Int }
 `);
+const schema = schemaFromSDL(input);
 const host = { context: undefined };
 const endpoint = 'http://localhost/graphql';
 const bodyHeaders = { 'Content-Type': 'application/json' };
@@ -445,7 +446,7 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
     'Query.page': { pagination: { sizeArgument: 'n' }, costWeight: 2 },
     'Query.bulk': { bulkIds: { argument: 'ids', maxIds: 2 } },
   };
-  const policySchema = schemaFromSDL(schema.source, { fieldPolicies });
+  const policySchema = schemaFromSDL(input, { fieldPolicies });
   const load = vi.fn<FieldResolver>(() => []);
   const resolve = vi.fn(() => 1);
   const run = createRunner({ schema: policySchema, resolvers: { 'Query.page': load, 'Query.bulk': resolve, 'Query.one': resolve } });

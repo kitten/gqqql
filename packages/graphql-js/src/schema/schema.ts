@@ -1,5 +1,6 @@
 import { type OperationKind } from '@gqqql/ast';
 import { schemaFromConfig, type Schema } from '@gqqql/schema';
+import { attachProjections } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { specifiedDirectives } from './builtins';
 import { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './meta-fields';
@@ -161,19 +162,9 @@ export function selectDirectives(native: Schema, names: readonly string[]): Sche
     const directive = native.directives.get(name);
     return directive ? [[name, directive] as const] : [];
   }));
-  const directives: Schema['directives'] = Object.freeze({
-    get size() { return selected.size; },
-    get: (name: string) => selected.get(name),
-    has: (name: string) => selected.has(name),
-    entries: () => selected.entries(),
-    keys: () => selected.keys(),
-    values: () => selected.values(),
-    forEach(callback: Parameters<Schema['directives']['forEach']>[0], thisArg?: unknown) {
-      selected.forEach((value, name) => callback.call(thisArg, value, name, directives));
-    },
-    [Symbol.iterator]: () => selected.entries(),
-  });
-  return Object.freeze({ ...native, directives });
+  const variant = { ...native, directives: selected };
+  if ('source' in native) attachProjections(variant);
+  return variant;
 }
 
 const wrappers = new WeakMap<Schema, GraphQLSchema>();

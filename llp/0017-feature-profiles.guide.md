@@ -55,9 +55,16 @@ cross-package helpers include
 `withoutIncrementalDirectives`. Workspace integrations import these helpers
 from `@gqqql/schema/internal`; parser and execution integration helpers use
 their owning `/internal` subpaths.
-`createGraphQL` accepts schemas built by that profile and imports unbound
-schemas once per runtime from their source. It rejects schemas built by a
-different profile. Both module formats share the profile metadata key.
+Accept schemas built by the same profile and reject a different bound
+profile. Import an unbound graph once per runtime with `bindSchemaProfile`.
+Check disabled directive names at declaration and application sites. Reuse
+the user records and policy declarations. A grammar-only variant shares the
+effective maps and any completed schema validation. When disabling OneOf,
+replace the introspection type and its possible-type entry and remove the
+built-in directive. When enabling incremental delivery, preserve authored
+directive definitions and apply extensions whose target just became available.
+Validate a changed untyped graph under its own identity. Keep representative
+documents out of profile binding. Both module formats share the profile metadata key.
 The ordinary and staged execution entry points have distinct result
 types. The shim translates `fragmentArguments` and explicit incremental execution
 at compatibility entry points. Trusted documents validate and plan against the

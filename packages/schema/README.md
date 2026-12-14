@@ -170,16 +170,17 @@ export interface Schema {
 }
 ```
 
-Readonly schema metadata and indexes. Native code-first schemas omit source and
-document; untyped SDL/config/introspection builders return SourceSchema, whose
-source and document are required. Treat inputs, nested values and returned indexes as readonly. Construction borrows them without defensive copying or freezing.
+Treat the schema, its inputs, nested values and indexes as readonly. Construction
+borrows them without defensive copying or freezing. Code-first schemas omit
+both document properties. SDL, config and introspection builders return
+`SourceSchema` with both views available on demand.
 
 - `types`: named type metadata indexed by name.
 - `directives`: directive metadata indexed by name.
 - `possibleTypes`: concrete objects indexed by composite type name.
 - `interfaceImplementations`: direct implementing object/interface metadata indexed by interface name.
-- `source`: source SDL document on untyped SourceSchema results.
-- `document`: merged document on untyped SourceSchema results.
+- `source`: lazy representative declarations and extensions on `SourceSchema` results.
+- `document`: lazy merged definitions on `SourceSchema` results.
 - `buildErrors`: schema-construction diagnostics.
   `pagination` names a size argument and optional default/maximum size; `bulkIds`
   names an ID-list argument and optional count ceiling; `costWeight` supplies
@@ -194,7 +195,9 @@ export interface SourceSchema extends Schema {
 }
 ```
 
-SDL/config/introspection results retain their authored and merged documents.
+Read either view independently. Both are non-enumerable. The representative
+source preserves member order and extension order per owner. Keep the original
+input if you need the exact order of unrelated top-level declarations.
 Code-first native schemas use `Schema` without either reference.
 
 ### `SchemaConfig`
@@ -289,7 +292,7 @@ Parses a GraphQL type-reference string such as `[Int!]!`; malformed input throws
 
 ### `extendSchema(schema: Schema, extension: SchemaDocument): Schema`
 
-Applies a parsed schema extension, preserving the original schema and its feature profile/policies. Proven native schemas check affected invariants or full-validate the borrowed extension as fallback; invalid extensions throw coordinate-based errors. Untyped inputs retain build errors for validation.
+Applies a parsed schema extension, preserving the original schema and its feature profile/policies. Proven native schemas check affected invariants or full-validate the borrowed extension as fallback; invalid results lose proof. Inspect build and validation errors with `validateSchema`.
 
 - `extension`: parsed schema-extension document.
 
@@ -541,7 +544,7 @@ Frozen list of accepted schema-validation rule names, including schema-build dia
 
 ### `validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[]`
 
-Returns frozen native schema errors. Omitted `rules` runs all checks and caches the result by schema identity; an explicit selection runs separately without replacing the default cache.
+Returns readonly native schema errors. Omitted `rules` runs all checks and caches the result by schema identity; an explicit selection runs separately without replacing the default cache.
 
 - `rules`: optional subset of names from `schemaValidationRules`.
 

@@ -61,10 +61,27 @@ schema definitions. It cannot retain a query's variable type nodes
 - Plain metadata records, not graphql-js-style classes (`GraphQLSchema`,
   `GraphQLObjectType`, field thunks, `instanceof` guards). The shim wraps the
   schema in those classes (LLP 0011).
-- Builders: from SDL through placeholders then finalizers, from programmatic config, and from introspection results. There
-  are no graphql-js-style utility helpers (`buildClientSchema`,
+- Reserve the first definition for each name, collect duplicate facts and
+  resolve pending extensions against those names. Finalize the name indexes in
+  place for SDL, config and introspection inputs. There are no graphql-js-style utility helpers (`buildClientSchema`,
   `buildASTSchema`, `typeFromAST`); the shim maps those names onto the
   builders.
+
+Read `source` and `document` only for explicit inspection. Both are optional on
+`Schema` and unavailable on builder results. On `SourceSchema` from SDL, config
+or introspection, project each view independently on first access. Keep these
+properties non-enumerable so a spread cannot materialize a view. A structural
+copy has no construction proof. Construct a new schema through the appropriate
+builder when a source-bearing result is required.
+
+Use `source` as a representative projection of definitions and extension sites.
+Group by owner, preserve extension order for each owner and preserve declared
+member order. Unrelated top-level declarations may move. Keep the input
+separately when authored order is needed. Use `document` for merged definitions.
+Keep explicit roots, duplicate declarations and the original definition and
+ordered applications for extended owners, including implicit built-ins and
+unresolved targets. Recover ordinary definitions from effective records. Avoid
+parallel definition arrays, global source logs and document references.
 
 ## Builder-owned configuration
 
@@ -159,10 +176,11 @@ record. Construct coordinates only for reported failures.
 
 Correctness decided that extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,
-§3.10.2, §3.13.6). Validation also reads the source document for directive
-application sites and the merged schema for final type relationships.
-Directive definition cycles and directive extension cycles have separate
-checks (Spec §3.13 and §3.13.6). Profile enforcement uses the same directive
+§3.10.2, §3.13.6). Read directive application sites from their owners and
+final type relationships from the effective graph. Check directive definition
+cycles against original directives and extended types. Check directive
+extension cycles against extended directives and types (Spec §3.13 and §3.13.6).
+Profile enforcement uses the same directive
 sites, checking a directive definition's name first and nested applications
 before their owners. Schema validation checks owners before their children.
 A default `Query` object counts as an implicit
@@ -187,8 +205,9 @@ introspection carries fields, roots, wrapped types, defaults, and the
 built-in metadata the response exposes.
 
 The [seeded introspection suite](../bench/differential/__tests__/introspection.test.ts)
-executes the full introspection query with deprecated entries included and
-excluded. Spec §4 makes built-in descriptions optional, and its stable
+executes the full introspection query on both SDL and source-free native
+schemas with deprecated entries included and excluded. Spec §4 makes built-in
+descriptions optional, and its stable
 ordering guidance follows source declarations. The comparison ignores the
 reference's built-in description prose and synthetic ordering of top-level
 types, built-in directives and interface implementations. It preserves

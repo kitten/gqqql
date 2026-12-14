@@ -96,20 +96,21 @@ async function checkBundle(bundle, fixture, printed) {
 }
 function checkFresh(first, second) {
   assert.notEqual(first.schema, second.schema);
-  if (first.schema.source !== undefined) assert.notEqual(first.schema.source, second.schema.source);
-  if (first.schema.document !== undefined) assert.notEqual(first.schema.document, second.schema.document);
-  const firstDefinitions = schemaAPI.sourceDefinitions?.(first.schema) ?? first.schema.source.definitions;
-  const secondDefinitions = schemaAPI.sourceDefinitions?.(second.schema) ?? second.schema.source.definitions;
-  assert.equal(firstDefinitions.length, secondDefinitions.length);
-  for (let i = 0; i < firstDefinitions.length; i++) {
-    assert.notEqual(firstDefinitions[i], secondDefinitions[i]);
+  assert.equal(first.schema.types.size, second.schema.types.size);
+  for (const [name, type] of first.schema.types) {
+    if (name.startsWith('__') || ['Int', 'Float', 'ID', 'String', 'Boolean'].includes(name)) continue;
+    assert.ok(second.schema.types.has(name));
+    assert.notEqual(type, second.schema.types.get(name));
   }
 }
 async function preflight(fixture) {
   const printed = printSchema(construct(fixture, 'sdl-schema').schema);
   for (const arm of ordered(['builder-schema', 'sdl-runnable-schema', 'sdl-bound-runnable-schema', 'sdl-schema', 'sdl-bound-schema'])) {
     const first = construct(fixture, arm), second = construct(fixture, arm);
-    if (arm === 'builder-schema' && !builderNeedsValidation) assert.equal(schemaAPI.schemaValidationRequired(first.schema), false);
+    if (arm === 'builder-schema' && !builderNeedsValidation) {
+      assert.equal(schemaAPI.schemaValidationRequired(first.schema), false);
+      assert.ok(!('source' in first.schema) && !('document' in first.schema));
+    }
     checkFresh(first, second);
     await checkBundle(first, fixture, printed);
     await checkBundle(second, fixture, printed);

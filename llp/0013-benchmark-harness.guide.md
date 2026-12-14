@@ -214,7 +214,9 @@ supplementary. Use `--root` for the same driver against another built snapshot.
 
 Run `pnpm --filter ./bench run builder-startup --verify-only` for canonical SDL,
 schema/document validation, authored execution and decoded/Fetch runner parity,
-fresh schema/definition identities and abstract callback identities. The built
+fresh schema and user-type identities and abstract callback identities. Inspect
+runnable records directly and check that builder schemas omit both document
+properties. The built
 builder consumer gate includes this check for both sizes. Use `--allocation
 --operations 100` separately for estimated allocation and GC totals on the
 realistic repeated-construction rows. Include collected objects and retain the

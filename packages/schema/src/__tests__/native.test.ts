@@ -5,7 +5,8 @@ import { expect, it } from 'vitest';
 import { extendSchema, profileSchemaFromSDL, schemaFromSDL, withSchemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from '../build';
 import { createNativeInputTemplate, createNativeFieldTemplate, createNativeType, bindNativeField, bindNativeInput, createNativeTypeRef,
   profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate } from '../native';
-import { schemaValidationRequired, markTypedSchema, schemaDefinition, sourceDefinitions, schemaDocumentDefinitions, type NamedType } from '../model';
+import { schemaValidationRequired, markTypedSchema, type NamedType } from '../model';
+import { schemaDefinition, declarationSites, schemaDocumentDefinitions } from '../definitions';
 
 function nativeSchemaFixture(config: { roots: { query?: string }; description?: string }, profile: Parameters<typeof profileSchemaFromNativeTypes>[1]) {
   const types: NamedType[] = [];
@@ -288,7 +289,8 @@ it('extends a proven native object with borrowed leaf fields and checks only the
   expect(schemaValidationRequired(result)).toBe(false);
   expect(validateSchema(result)).toEqual([]);
   expect(result).not.toHaveProperty('source'); expect(result).not.toHaveProperty('document');
-  expect(sourceDefinitions(result).at(-1)).toBe(extension.definitions[0]);
+  expect([...declarationSites(result)]).toContain(extension.definitions[0]);
+  expect(result.directives).toBe(base.directives);
   const original = base.types.get('Query');
   expect(original?.kind === Kind.ObjectType && original.fields).toHaveLength(1);
   const query = result.types.get('Query');
@@ -313,7 +315,7 @@ it.each([
   expect(schemaValidationRequired(result)).toBe(true);
   expect(validateSchema(result)).toEqual(validateSchema(twin));
   expect(validateSchema(result).length).toBeGreaterThan(0);
-  expect(sourceDefinitions(result).at(-1)).toBe(extension.definitions[0]);
+  expect([...declarationSites(result)]).toContain(extension.definitions[0]);
   expect(Object.isFrozen(extension.definitions[0])).toBe(false);
 });
 
@@ -325,10 +327,13 @@ it('full-validates complex native extensions and preserves their borrowed extens
   expect(schemaValidationRequired(result)).toBe(false);
   expect(validateSchema(result)).toEqual([]);
   expect(result).not.toHaveProperty('source'); expect(result).not.toHaveProperty('document');
-  for (const node of extension.definitions) expect(sourceDefinitions(result)).toContain(node);
+  const [tag] = extension.definitions;
+  if (tag.kind !== Kind.DirectiveDefinition) throw new Error('Expected @tag');
+  expect(result.directives.get('tag')?.arguments).toBe(tag.arguments);
+  expect([...declarationSites(result)]).toContain(extension.definitions[1]);
   const next = parseSchemaExtension('extend type Root {third:String}');
   const repeated = extendSchema(result,next);
-  for (const node of [...extension.definitions,...next.definitions]) expect(sourceDefinitions(repeated)).toContain(node);
+  for (const node of [extension.definitions[1], ...next.definitions]) expect([...declarationSites(repeated)]).toContain(node);
   const twin = extendSchema(schemaFromSDL(parseSchema('schema {query:Root} type Root {value:Int}')),extension);
   expect(printSchema(result)).toBe(printSchema(twin));
 });
@@ -347,12 +352,12 @@ it('retains custom directive definitions and applications across simple and comp
   expect(after.directives[0]).toBe(tagged.definitions[1].directives[0]);
   expect(second).not.toHaveProperty('source'); expect(second).not.toHaveProperty('document');
   expect(schemaValidationRequired(second)).toBe(false);
-  expect(sourceDefinitions(second)).toContain(simple.definitions[0]);
+  expect([...declarationSites(second)]).toContain(simple.definitions[0]);
   const complex = parseSchemaExtension('extend type Query {third:Int @tag}');
   const third = extendSchema(second, complex);
   expect(schemaValidationRequired(third)).toBe(false);
   expect(validateSchema(third)).toEqual([]);
-  for (const node of [...tagged.definitions,...simple.definitions,...complex.definitions]) expect(sourceDefinitions(third)).toContain(node);
+  for (const node of [tagged.definitions[1], ...simple.definitions, ...complex.definitions]) expect([...declarationSites(third)]).toContain(node);
   expect(Object.isFrozen(tagged.definitions[0])).toBe(false);
   expect(Object.isFrozen(complex.definitions[0])).toBe(false);
   const twin = extendSchema(extendSchema(extendSchema(schemaFromSDL(parseSchema('type Query {value:Int}')),tagged),simple),complex);
@@ -373,7 +378,7 @@ it('rejects repeated nonrepeatable directives on an implicitly extended builtin 
   expect(validateSchema(result)).toEqual(validateSchema(twin));
   expect(validateSchema(result)).toContainEqual(expect.objectContaining({code:'extensionDirectivesNotReapplied',coordinate:'Int'}));
   expect(result).not.toHaveProperty('source'); expect(result).not.toHaveProperty('document');
-  for (const node of [...tagged.definitions,...repeated.definitions]) expect(sourceDefinitions(result)).toContain(node);
+  for (const node of [tagged.definitions[1], ...repeated.definitions]) expect([...declarationSites(result)]).toContain(node);
   expect(Object.isFrozen(tagged.definitions[1])).toBe(false);
   expect(Object.isFrozen(repeated.definitions[0])).toBe(false);
   expect(first.types.get('Int')?.directives).toHaveLength(1);
@@ -451,6 +456,25 @@ it('full-validates replaced directive facts after a shallow native schema copy',
   const directives = new Map(base.directives); directives.set('custom',custom);
   const copied = {...base,directives};
   expect(schemaValidationRequired(copied)).toBe(true);
-  expect(sourceDefinitions(copied)).toContain(custom);
+  expect([...declarationSites(copied)]).toContain(custom);
   expect(validateSchema(copied).some(error => error.coordinate?.includes('__bad'))).toBe(true);
+});
+
+it('keeps native roots explicit through fallback, schema extensions and later field additions', () => {
+  const root = createNativeType(Kind.ObjectType, 'Root', undefined, [], [bindNativeField('value', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({ types: [root], roots: { query: 'Root' }, description: 'Test' }, profile));
+  const mutation = extendSchema(base, parseSchemaExtension('type Mutation { write: Boolean }'));
+  expect(mutation.roots).toEqual({ query: 'Root' });
+  expect(mutation.description).toBe('Test');
+  expect([...declarationSites(mutation)].some(node => node.kind === Kind.Schema)).toBe(false);
+  const child = extendSchema(mutation, parseSchemaExtension('extend schema { mutation: Mutation }'));
+  const next = extendSchema(child, parseSchemaExtension('extend type Root { next: String }'));
+  expect(next.roots).toEqual({ query: 'Root', mutation: 'Mutation' });
+  expect(next.description).toBe('Test');
+  expect(next).not.toHaveProperty('source');
+  expect(next).not.toHaveProperty('document');
+  expect(schemaValidationRequired(next)).toBe(false);
+  expect(schemaFromSDL(parseSchema(printSchema(next))).roots).toEqual(next.roots);
+  expect(validateSchema(extendSchema(mutation, parseSchemaExtension('schema { query: Root }'))))
+    .toContainEqual(expect.objectContaining({ code: 'schemaDefinitionUnique' }));
 });

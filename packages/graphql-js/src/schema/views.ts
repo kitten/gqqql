@@ -1,6 +1,6 @@
-import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
+import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { schemaFromConfig, type Directive, type Field, type IntrospectionObject, type Schema } from '@gqqql/schema';
-import { sourceDefinitions } from '@gqqql/schema/internal';
+import { ownerDefinitions } from '@gqqql/schema/internal';
 import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode, type DirectiveDefinitionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
 import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema } from './schema';
@@ -52,7 +52,6 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
   const types = new Map<string, GraphQLNamedType>();
   const directives = new Map<string, GraphQLDirective>();
   let directiveList: readonly GraphQLDirective[] | undefined;
-  let originals: Map<string, TypeSystemDefinition[]> | undefined;
   const nativeMetadata = !('source' in schema);
 
   function metadataNode<T>(node: Exclude<Parameters<typeof fromNativeNode>[0], string>): T | undefined {
@@ -67,31 +66,17 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     } as T;
   }
 
-  function source(key: string) {
-    if (!originals) {
-      originals = new Map();
-      for (const definition of sourceDefinitions(schema)) {
-        const name = definition.kind === Kind.Schema ? ''
-          : definition.kind === Kind.DirectiveDefinition ? '@' + definition.name : definition.name;
-        const index = originals.get(name);
-        if (index) index.push(definition);
-        else originals.set(name, [definition]);
-      }
-    }
-    return originals.get(key) ?? [];
-  }
-
   function metadata<Node, Extension>(name: string) {
     let astNode: Node | undefined;
     let extensions: readonly Extension[] | undefined;
     return {
       astNode() {
         if (astNode !== undefined) return astNode;
-        const definition = source(name).find(definition => !definition.extension);
+        const definition = ownerDefinitions(schema, name).find(definition => !definition.extension);
         return definition === undefined ? undefined : astNode ??= metadataNode<Node>(definition);
       },
       extensionASTNodes() {
-        return extensions ??= source(name).filter(definition => definition.extension).flatMap(node => {
+        return extensions ??= ownerDefinitions(schema, name).filter(definition => definition.extension).flatMap(node => {
           const view = metadataNode<Extension>(node);
           return view === undefined ? [] : [view];
         });
@@ -243,7 +228,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
 
   function makeDirective(node: Directive): GraphQLDirective {
     const old = previous?.getDirective(node.name);
-    const standard = node.builtin && !source('@' + node.name).length && specifiedDirectives.find(item => item.name === node.name);
+    const standard = node.builtin && !ownerDefinitions(schema, '@' + node.name).length && specifiedDirectives.find(item => item.name === node.name);
     if (standard) return standard;
     return new GraphQLDirective(config<import('./types').GraphQLDirectiveConfig, DirectiveDefinitionNode, never>({
       name: node.name, description: node.description?.value, locations: node.locations as readonly DirectiveLocation[],

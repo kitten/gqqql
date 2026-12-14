@@ -1,3 +1,5 @@
+import { schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { Kind, type Document } from '@gqqql/ast';
 import { describe, expect, test, vi } from 'vitest';
 import { createGraphQL } from '../index';
@@ -167,7 +169,7 @@ describe('OneOf profile', () => {
     const offSchema = off.schemaFromSDL(sdl);
     expect(() => off.extendSchema(offSchema, 'extend input Choice @oneOf')).toThrow(/@oneOf.*disabled/);
     expect(() => off.schemaFromConfig({
-      types: onSchema.source.definitions.filter(def => def.kind === Kind.InputObjectType),
+      types: off.parseSchema(marked).definitions.filter(def => def.kind === Kind.InputObjectType),
     })).toThrow(/@oneOf.*disabled/);
     const on = ordinary.createRunner({ schema: onSchema, resolvers });
     const runOff = off.createRunner({ schema: offSchema, resolvers });
@@ -276,4 +278,87 @@ test.each([false, true])('WebSocket observes incremental profile %s', async incr
   } finally {
     local.closed();
   }
+});
+
+test('binds unprofiled graphs without projecting source, rebuilding user records or replaying validation', async () => {
+  const input = ordinary.parseSchema('type Query { value: Int }');
+  const base = schemaFromSDL(input, { fieldPolicies: { 'Query.value': { costWeight: 1 } } });
+  const schema = new Proxy(base, {
+    get(target, key, receiver) {
+      if (key === 'source' || key === 'document') throw new Error('Unexpected projection');
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  for (let mask = 0; mask < 8; mask++) {
+    const features = { oneOf: !!(mask & 1), incrementalDelivery: !!(mask & 2), fragmentArguments: !!(mask & 4) };
+    const api = createGraphQL({ features });
+    const document = api.parse('{ value }');
+    const bound = api.plan(schema, document).schema;
+    expect(api.plan(schema, document).schema).toBe(bound);
+    expect(bound.types.get('Query')).toBe(schema.types.get('Query'));
+    expect(bound.fieldPolicies).toBe(schema.fieldPolicies);
+    expect(bound.interfaceImplementations).toBe(schema.interfaceImplementations);
+    if (features.oneOf) expect(bound.types).toBe(schema.types);
+    if (features.oneOf && !features.incrementalDelivery) expect(bound.directives).toBe(schema.directives);
+    const type = bound.types.get('__Type');
+    expect(bound.possibleTypes.get('__Type')?.[0]).toBe(type);
+    expect(type?.kind === Kind.ObjectType && type.fieldMap.has('isOneOf')).toBe(features.oneOf);
+    expect([...bound.directives.keys()]).toEqual([...api.schemaFromSDL(input).directives.keys()]);
+    const run = api.createRunner({ schema, root: { value: 7 } });
+    expect(await (await run(post('{ value }'))).json()).toEqual({ data: { value: 7 } });
+    expect(Object.getOwnPropertyDescriptor(bound, 'source')?.get).toBeDefined();
+  }
+  const invalid = schemaFromSDL(ordinary.parseSchema('type Query { bad: Unknown }'));
+  const errors = validateSchema(invalid);
+  expect(errors.length).toBeGreaterThan(0);
+  expect(fragmentRuntime.validateSchema(invalid)).toBe(errors);
+  expect(() => ordinary.createRunner({ schema: invalid })).toThrow();
+});
+
+test('checks disabled names and resolves incremental extension targets during profile import', () => {
+  const on = createGraphQL({ features: { incrementalDelivery: true } });
+  const off = createGraphQL({ features: { oneOf: false } });
+  const marked = schemaFromSDL(ordinary.parseSchema('input Choice @oneOf { x: Int } type Query { ok: Int }'));
+  expect(() => off.validateSchema(marked)).toThrow(/@oneOf.*disabled/);
+  const nested = schemaFromSDL(ordinary.parseSchema('type Query { q(x: Int @stream): Int }'));
+  expect(() => ordinary.validateSchema(nested)).toThrow(/@stream.*disabled/);
+  const custom = schemaFromSDL(ordinary.parseSchema('directive @defer on FIELD type Query { q: Int }'));
+  expect(() => ordinary.validateSchema(custom)).toThrow(/@defer.*disabled/);
+  const bound = on.plan(custom, on.parse('{ q }')).schema;
+  expect(bound.directives.get('defer')?.locations).toEqual(['FIELD']);
+  expect(bound.directives.get('defer')?.builtin).toBe(true);
+  const input = parseSchemaExtension(`
+    type Query { q: Int }
+    directive @tag on DIRECTIVE_DEFINITION
+    extend directive @defer @tag
+  `);
+  const extended = schemaFromSDL(input);
+  expect(validateSchema(extended).map(issue => issue.code)).toContain('directiveExtensionDefined');
+  expect(on.validateSchema(extended)).toEqual([]);
+  expect(on.plan(extended, on.parse('{ q }')).schema.directives.get('defer')?.directives[0].name).toBe('tag');
+  expect(() => ordinary.validateSchema(extended)).toThrow(/@defer.*disabled/);
+});
+
+test('applies newly enabled directive extensions locally and retains independent failures', () => {
+  const on = createGraphQL({ features: { incrementalDelivery: true } });
+  const input = parseSchemaExtension(`
+    type Query { q: Int }
+    directive @tag on DIRECTIVE_DEFINITION
+    extend directive @defer @tag
+    extend directive @stream @tag
+    extend directive @defer @tag
+    extend directive @unknown @tag
+  `);
+  const base = schemaFromSDL(input);
+  const imported = on.plan(base, on.parse('{ q }')).schema;
+  expect(imported.types).toBe(base.types);
+  expect(imported.directives.get('defer')?.directives).toHaveLength(2);
+  expect(imported.directives.get('stream')?.directives).toHaveLength(1);
+  expect(base.directives.has('defer')).toBe(false);
+  expect(base.buildErrors).toHaveLength(4);
+  const codes = (schema: typeof imported) => validateSchema(schema).map(issue => [issue.code, issue.coordinate]).sort();
+  expect(codes(imported)).toEqual(codes(on.schemaFromSDL(input)));
+  expect(codes(imported)).toContainEqual(['directiveExtensionDefined', '@unknown']);
+  expect(codes(imported)).toContainEqual(['directiveExtensionNotReapplied', '@defer']);
+  expect(codes(on.extendSchema(imported, 'extend type Query { y: Int }'))).toEqual(codes(imported));
 });
