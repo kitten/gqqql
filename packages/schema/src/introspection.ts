@@ -2,6 +2,7 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { defaultDeprecationReason, scalarNames } from './builtins';
+import { hasDirective } from './validation-values';
 import { schemaProfile } from './definitions';
 import type { IntrospectionResult, IntrospectionNamedType, IntrospectionTypeRef } from './from-introspection';
 import { possibleTypes, unwrapType, type NamedType, type Schema } from './model';
@@ -22,10 +23,6 @@ const typeKinds: Record<NamedType['kind'], TypeKind> = {
 };
 type Described = { readonly name: string; readonly description: { readonly value: string } | null };
 type Deprecatable = { readonly directives: readonly AppliedDirective[] };
-
-function hasDirective(node: Deprecatable, name: string): boolean {
-  return node.directives.some(directive => directive.name === name);
-}
 
 function stringArgument(node: Deprecatable, directive: string, name: string, fallback: string | null = null): string | null {
   const application = node.directives.find(item => item.name === directive);
@@ -113,6 +110,7 @@ function context(schema: Schema) {
     return view('__Type', field => {
       if (field === 'kind') return typeRef.kind === Kind.ListType ? 'LIST' : 'NON_NULL';
       if (field === 'ofType') return ref(typeRef.type);
+      if (field === 'isOneOf' && !oneOf) return undefined;
       return null;
     });
   }
