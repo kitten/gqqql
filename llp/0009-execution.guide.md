@@ -160,6 +160,16 @@ serially. Loaders drain at the current boundary before the next ready depth.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
+Keep a live signal set per Engine. On first use index single-position
+signals by nullable ancestor and track shared signals separately. Remove
+registrations when their work completes or is cancelled. A field failure
+visits the nulled boundary's signal and list cursor entries and removes
+each from its ancestor sets. Shared signals and unindexed pending tickets
+still require scans. Resume each liveness check at its last live slot,
+wrapping to include swapped or appended loader destinations. Before the
+pending index exists, cancellation can scan all active tickets. Root
+cancellation and deadline capture still visit request-wide work.
+
 On reused query plans, read fixed groups directly from the recipe. Inspect
 the readonly concrete-type group array by index. Collect the remaining
 groups per request. When building the recipe, mark a fixed

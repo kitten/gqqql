@@ -63,11 +63,13 @@
           {
             "packages/execution/src/engine.ts": {
               "Engine.missDeadline/misses": "@ref LLP 0018#execution-and-delivery",
-              "Engine.signals": "@ref LLP 0009#executor"
+              "SignalScopes.live": "@ref LLP 0009#executor",
+              "SignalScopes.add/scopes": "@ref LLP 0009#executor"
             },
             "packages/execution/src/incremental.ts": {
               "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
-              "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status"
+              "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status",
+              "IncrementalDelivery.source/cursors": "@ref LLP 0010#execution-and-validation-decisions"
             },
             "packages/execution/src/execute.ts": {
               "primitiveCoercers": "@ref LLP 0009#field-plans"
