@@ -232,8 +232,9 @@ Preserve first-seen group order, iterator order, item paths and per-item
 failures. Validate abstract membership before dispatch. Keep grouping
 local to the execution and observe pending values on discarded branches.
 Group abstract arrays directly only for implicit `__typename` resolution
-without abstract resolver or object loader registries or a deadline.
-Otherwise use ordinary item completion to preserve hook and timeout order.
+without abstract resolver or object loader registries. Observe the same
+list admission and item deadlines during grouping as during ordinary
+completion.
 
 ### Loader scopes and loadable objects
 

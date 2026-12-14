@@ -822,3 +822,44 @@ test('reports argument errors before inspecting prepared resolver registrations'
   const result = await execute({ ...request, resolvers: registry, variables: { n: null } });
   expect(result.errors?.map(error => error.path)).toEqual([['a'], ['b']]);
 });
+
+test.each(['query', 'mutation'])('stops a timed %s inside a column and preserves completed siblings', operation => {
+  const schema = buildTestSchema(`
+    type Query { rows: [Row] other: Row }
+    type Mutation { rows: [Row] other: Row }
+    type Row { value: Int }
+  `);
+  const document = parse(operation + ' { rows { value } other { value } }');
+  const root = { rows: [1, 2, 3], other: 4 };
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const request = { schema, document, root, [operationDeadline]: 10 };
+    for (let i = 0; i < 2; i++) execute(request);
+    if (operation === 'query') expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
+    const value = vi.fn((row: unknown) => {
+      if (row === 2) clock.mockReturnValue(10);
+      return row;
+    });
+    const result = execute({ ...request, plainResolvers: { 'Row.value': value } });
+    const other = operation === 'query' ? { value: 4 } : null;
+    const paths = [['rows', 1, 'value'], ['rows', 2, 'value']];
+    if (!other) paths.push(['other']);
+    expect(result).toMatchObject({
+      data: { rows: [{ value: 1 }, { value: null }, { value: null }], other },
+      errors: paths.map(path => ({ path, extensions: { code: 'OPERATION_TIMEOUT' } })),
+    });
+    expect(value.mock.calls.map(([row]) => row)).toEqual(other ? [4, 1, 2] : [1, 2]);
+  } finally { clock.mockRestore(); }
+});
+
+test('reports a timed out abstract item when reading its type throws at the deadline', () => {
+  const schema = buildTestSchema('type Query { rows: [Node] } interface Node { id: Int } type Row implements Node { id: Int }');
+  const document = parse('{ rows { id } }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const rows = [{ get __typename() { clock.mockReturnValue(10); throw new Error('late'); } }];
+    expect(execute({ schema, document, root: { rows }, ...{ [operationDeadline]: 10 } })).toMatchObject({
+      data: { rows: [null] }, errors: [{ path: ['rows', 0], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally { clock.mockRestore(); }
+});

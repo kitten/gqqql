@@ -863,7 +863,7 @@ export class Engine<Context> {
 
     const coordinates = field.coordinate;
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
-    if (batch) this.resolveBatch(batch, field, records, args.value, deadline);
+    if (batch) this.resolveBatch(batch, field, records, args.value);
     else this.resolvePerObject(field, records, args.value, coordinates ? lookup(this.options.resolvers, coordinates) : undefined);
   }
 
@@ -874,120 +874,30 @@ export class Engine<Context> {
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
       const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
-      const coordinate = field.coordinate;
-      if (this.errors !== undefined || this.deadlineMisses || this.deadline !== undefined ||
-          options.fallbackResolver || !coordinate ||
-          (!step || step === true) && !(root && field.namedReturnType?.kind === Kind.ObjectType)) {
+      if (!step || step === true || options.fallbackResolver || this.errors !== undefined ||
+          this.deadlineMisses || deadlinePassed(this.deadline)) {
         this.resolveField(field, records, root);
         continue;
       }
-      let args = EMPTY_VALUES;
-      if (field.definition.arguments.length) {
-        const result = this.coercion.arguments(field);
-        if (!result.ok) {
-          this.fail(this.fieldPosition(field, records[0]), field, result.error);
-          continue;
-        }
-        args = result.value;
-      }
+      const coordinate = field.coordinate!;
       const batch = lookup(options.batchResolvers, coordinate);
       if (batch) {
-        this.resolveBatch(batch, field, records, args, undefined);
+        this.resolveBatch(batch, field, records, EMPTY_VALUES);
         continue;
       }
       const explicit = lookup(options.resolvers, coordinate);
       if (explicit) {
-        this.resolvePerObject(field, records, args, explicit);
+        this.resolvePerObject(field, records, EMPTY_VALUES, explicit);
         continue;
       }
       const plain = lookup(options.plainResolvers, coordinate);
-      if (step && step !== true) {
-        const prefix = this.completeScalarPrefix(field, records, step, plain, args);
-        if (prefix) this.resumePreparedColumn(field, records, plain, prefix);
-      } else {
-        this.resolvePreparedConcreteRoot(field, records[0], args, plain);
-      }
-    }
-  }
-
-  private resolvePreparedConcreteRoot(
-    field: FieldPlan, record: Target, args: Arguments, plain: PlainFieldResolver<Context> | undefined,
-  ): void {
-    const { source, data, position: parent } = record;
-    const key = field.responseKey;
-    const required = !field.nullable;
-    let position: Position | undefined;
-    try {
-      let value = plain ? plain(source, args, this.context) : readFieldProperty(source, field.name);
-      if (!plain && typeof value === 'function') {
-        position = createPosition(parent, key, required, data);
-        value = this.callPreparedDefault(value, source, field, position, args);
-      }
-      position ??= createPosition(parent, key, required, data);
-      if (pending(value)) {
-        write(position, null);
-        this.settleField(value, position, field, args);
-      } else {
-        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        this.complete(field.definition.type, position, value, field, args, true, true);
-      }
-    } catch (cause) {
-      position ??= createPosition(parent, key, required, data);
-      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-      this.fail(position, field, cause);
-    }
-  }
-
-  private callPreparedDefault(
-    property: Function, source: unknown, field: FieldPlan, position: Position, args: Arguments,
-  ): unknown {
-    const view = this.resolverFieldAt(field, args, position);
-    const adapter = (this.options as ExecutionIntegrationOptions<Context>)[defaultMethod];
-    return adapter ? adapter(property, source, args, this.context, view) : property.call(source, args, this.context, view);
-  }
-
-  private resumePreparedColumn(
-    field: FieldPlan, records: readonly Target[], plain: PlainFieldResolver<Context> | undefined,
-    [offset, first]: readonly [number, unknown],
-  ): void {
-    const key = field.responseKey;
-    const required = !field.nullable;
-    let count = 0;
-    let column: PendingColumn | undefined;
-    for (let i = offset; i < records.length; i++) {
-      const { source, data, position: parent } = records[i];
-      if (this.errors !== undefined && !isAlive(parent)) {
-        if (i === offset) quiet(first);
-        continue;
-      }
-      const position = createPosition(parent, key, required, data);
-      try {
-        let value = i === offset ? first : plain
-          ? plain(source, EMPTY_VALUES, this.context) : readFieldProperty(source, field.name);
-        if (!plain && typeof value === 'function') value = this.callPreparedDefault(value, source, field, position, EMPTY_VALUES);
-        if (!pending(value)) {
-          if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
-          continue;
-        }
-        write(position, null);
-        if (records.length >= pendingColumnThreshold && !this.rootPosition.dead && !this.scannedPending && !this.pendingIndex &&
-            !column?.tickets && ++count >= pendingColumnThreshold) {
-          column ??= { positions: [], remaining: 0 };
-          this.settleColumn(value, column, position, field, EMPTY_VALUES);
-        } else {
-          this.settleField(value, position, field, EMPTY_VALUES);
-        }
-      } catch (cause) {
-        if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        this.fail(position, field, cause);
-      }
+      const prefix = this.completeScalarPrefix(field, records, step, plain, EMPTY_VALUES);
+      if (prefix) this.resolveRows(field, records, EMPTY_VALUES, plain, undefined, true, step, prefix);
     }
   }
 
   private resolveBatch(
     batch: BatchResolver<Context>, field: FieldPlan, records: readonly Target[], args: Arguments,
-    deadline: DeadlineOptions[typeof operationDeadline],
   ): void {
     const positions: Position[] = [];
     const parents: unknown[] = [];
@@ -1022,7 +932,7 @@ export class Engine<Context> {
         for (const position of positions) this.fail(position, field, cause);
       }, 2);
     } catch (cause) {
-      if (deadlinePassed(deadline)) {
+      if (deadlinePassed(this.deadline)) {
         this.missDeadline(positions);
         return;
       }
@@ -1043,7 +953,7 @@ export class Engine<Context> {
     const coordinates = field.coordinate!;
     const batch = lookup(this.options.batchResolvers, coordinates);
     if (batch) {
-      this.resolveBatch(batch, field, records, EMPTY_VALUES, undefined);
+      this.resolveBatch(batch, field, records, EMPTY_VALUES);
       return;
     }
 
@@ -1161,12 +1071,19 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
-    const timed = this.deadline !== undefined;
     let prefetched: readonly [number, unknown] | undefined;
     if (leaf && (plain || useProperty && !resolve)) {
       prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs);
       if (!prefetched) return;
     }
+    this.resolveRows(field, records, valueArgs, plain, resolve, useProperty, leaf, prefetched);
+  }
+
+  private resolveRows(
+    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, plain: PlainFieldResolver<Context> | undefined,
+    resolve: FieldResolver<Context> | undefined, useProperty: boolean, leaf?: Leaf, prefetched?: readonly [number, unknown],
+  ): void {
+    const timed = this.deadline !== undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
     let pendingCount = 0;
@@ -1281,7 +1198,7 @@ export class Engine<Context> {
         if (named && Array.isArray(value)) {
           if (!this.options.objectLoaders && (named.kind === Kind.ObjectType ||
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
-              !this.options.abstractResolvers && this.deadline === undefined)) {
+              !this.options.abstractResolvers)) {
             this.completeObjectArray(itemType, required, position, value, field, args,
               named.kind === Kind.ObjectType ? named : named.name, iterator === Array.prototype[Symbol.iterator]);
             return;
@@ -1490,7 +1407,7 @@ export class Engine<Context> {
         }
       } catch (cause) {
         result[index] = null;
-        this.fail(child, field, cause);
+        if (!timed || !this.fieldExpired(child)) this.fail(child, field, cause);
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
