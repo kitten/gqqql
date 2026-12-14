@@ -16,11 +16,11 @@ console.log(document.definitions.length, coordinate);
 
 ## Implementation
 
-The synchronous recursive-descent parser shares a module-local lexical cursor and invokes no application callbacks. Nodes carry no positions; syntax failures throw native syntax-error records, whose source offset can be formatted through `@gqqql/errors`. All entries throw `ParserLimitError` above 256 active grammar constructs. Standalone calls have no default source or token budget. The runner may set tighter limits. See [LLP 0006](../../llp/0006-query-parser.guide.md), [LLP 0017](../../llp/0017-feature-profiles.guide.md), and [LLP 0018](../../llp/0018-runner-security.guide.md#parser).
+The synchronous recursive-descent parser shares a module-local lexical cursor and invokes no application callbacks. Nodes carry no positions; syntax failures throw native syntax-error records, whose source offset can be formatted through `@gqqql/errors`. All entries throw `ParserLimitError` above 256 active grammar constructs. Standalone calls have no default source or token budget. The runner may set tighter limits. See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md), [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md), and [LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md#parser).
 
 ## API Reference
 
-Exports come from the [package entrypoint](src/index.ts); integration helpers are imported from `@gqqql/query-parser/internal`, separately from public phase functions.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/query-parser/src/index.ts); integration helpers are imported from `@gqqql/query-parser/internal`, separately from public phase functions.
 
 ### `class ParserLimitError extends Error`
 

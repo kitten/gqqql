@@ -18,7 +18,7 @@ console.log(isSelection(field)); // true
 
 ## Implementation
 
-[LLP 0003](../../llp/0003-package-architecture.explainer.md#ast-shape) defines native AST shapes. Names are strings, kinds are numeric, absent subtrees are `null`, and lists are always present. Numeric values retain their source spelling; nodes carry no source positions. Treat every node as readonly, including shared lists. Feature helpers are internal profile plumbing governed by [LLP 0017](../../llp/0017-feature-profiles.guide.md).
+[LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#ast-shape) defines native AST shapes. Names are strings, kinds are numeric, absent subtrees are `null`, and lists are always present. Numeric values retain their source spelling; nodes carry no source positions. Treat every node as readonly, including shared lists. Feature helpers are internal profile plumbing governed by [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md).
 
 The SDL interfaces below inherit these non-exported structural bases:
 
@@ -37,7 +37,7 @@ and constant directives shown by their structural bases above.
 
 ## API Reference
 
-Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/ast/src/index.ts); internal helpers are marked below.
 
 ### `EMPTY`
 

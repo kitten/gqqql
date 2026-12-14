@@ -27,19 +27,19 @@ traversal control. Each invocation has fresh context and rule state. Errors
 are native records, with coordinates where available, rather than thrown
 `GraphQLError` objects. Schema validation belongs to `@gqqql/schema`.
 
-See [LLP 0008](../../llp/0008-validation.guide.md) for validation and
-[LLP 0017](../../llp/0017-feature-profiles.guide.md) for feature-aware rules.
+See [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md) for validation and
+[LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for feature-aware rules.
 
 ## API Reference
 
 Declarations and supporting aliases are available through the
-[source entrypoint](src/index.ts).
+[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/validation/src/index.ts).
 
 The signatures below omit internal integration hooks. All exports come from `@gqqql/validation`. `ErrorRecord` is defined by
-[`@gqqql/errors`](../errors/README.md), AST types by
-[`@gqqql/ast`](../ast/README.md), and visitor hooks by
-[`@gqqql/visitor`](../visitor/README.md). `Schema`, `OutputType`, `Field` and
-`Directive` are schema metadata; `ScalarHooks` comes from [`@gqqql/values`](../values/README.md).
+[`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md), AST types by
+[`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md), and visitor hooks by
+[`@gqqql/visitor`](https://github.com/kitten/gqqql/blob/main/packages/visitor/README.md). `Schema`, `OutputType`, `Field` and
+`Directive` are schema metadata; `ScalarHooks` comes from [`@gqqql/values`](https://github.com/kitten/gqqql/blob/main/packages/values/README.md).
 
 ### `validate(schema: Schema, document: ValidationDocument, options?: ValidationOptions): readonly ErrorRecord[]`
 

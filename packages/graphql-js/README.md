@@ -47,42 +47,42 @@ package boundary. ESM, CommonJS and supported deep imports share constructors an
 function identities. The shim does not generate JavaScript at runtime. It targets
 the implemented GraphQL.js 17.1 surface, rather than every internal module or API.
 Native runner security ceilings and masking do not apply to standalone shim calls.
-Standalone validation applies its own fixed [field merge budget](../../llp/0011-graphql-js-shim.guide.md#field-merge-budget).
+Standalone validation applies its own fixed [field merge budget](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#field-merge-budget).
 `parse` accepts `maxSourceLength` and an optional token ceiling.
 `maxLexicalTokens` takes precedence over `maxTokens`.
 
-[LLP 0011](../../llp/0011-graphql-js-shim.guide.md) describes the compatibility
-surface; [LLP 0017](../../llp/0017-feature-profiles.guide.md) describes feature-bound
-schemas. The [consumer inventory](../../llp/references.md#shim-compatibility-evidence) records
+[LLP 0011](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md) describes the compatibility
+surface; [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) describes feature-bound
+schemas. The [consumer inventory](https://github.com/kitten/gqqql/blob/main/llp/references.md#shim-compatibility-evidence) records
 integration coverage.
 
 ## Differences from GraphQL.js 17.1
 
-[LLP 0011](../../llp/0011-graphql-js-shim.guide.md#scope-decided) governs the compatibility boundary.
+[LLP 0011](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#scope-decided) governs the compatibility boundary.
 
 | Surface | GraphQL.js 17.1 | gqqql shim |
 |---|---|---|
 | Parsed documents | Ordinary AST objects with locations by default | Lazy read-only AST views always omit `loc`. Use `fromNativeDocument` to prepare a public AST. Treat it as immutable once supplied to the shim. Only shim-parsed documents reuse their native conversion. Return a new document from `visit` for changes. |
 | Errors | Validation and execution can refer to AST nodes and source locations | Results still carry `GraphQLError` instances. Parser locations are computed on access. Validation and execution preserve supplied nodes, locations and paths. Custom literal and introspection depth failures use `extensions.coordinate` when available. No source replay. Custom scalar rejection diagnostics quote at most 1024 UTF-16 code units and mark longer literals with `... (truncated)`. Diagnostics can differ in wording. |
 | Schemas | Type classes directly hold configuration and resolvers | Stable type wrappers expose writable field resolvers over readonly native metadata. SDL and source-free schemas expose lazy applied-directive headers. Caller-supplied AST nodes retain their identity. Structural AST rewriting, mapSchema, merging and stitching are unsupported. |
-| Execution | The stock executor consumes GraphQL.js ASTs and schema objects. Resolver info has own data properties. | Execution maps requests to native plans. Resolvers receive the original context and arguments in the same order. Resolver info reads use [shared prototype getters](../../llp/0011-graphql-js-shim.guide.md#lazy-resolver-info), which are absent from own-key enumeration and object spread. Ordinary native resolvers use the [native per-object info interface](../../llp/0009-execution.guide.md#per-object-resolver-info). |
-| Returned errors | Returning an `Error` fails its field or list item. Subscription setup errors include the root response key in the path. | The shim preserves the returned error as `originalError` and skips descendant callbacks. Subscription setup errors are pathless. Native execution treats returned errors as ordinary values. See [returned error tests](src/__tests__/execution.returned-errors.test.ts). |
-| Writable field resolver hooks | Read when resolving each field position | See the [execution-entry hook binding](../../llp/0011-graphql-js-shim.guide.md#resolver-routing-by-coordinate). |
-| Null conditional directive variable | Coercing a null variable for `@include(if:)` or `@skip(if:)` raises an execution error, even when a non-null variable default makes the use valid. | Field collection reads the coerced variable directly. Null excludes the selection for `@include` and keeps it for `@skip`. See [LLP 0009](../../llp/0009-execution.guide.md#field-plans). |
+| Execution | The stock executor consumes GraphQL.js ASTs and schema objects. Resolver info has own data properties. | Execution maps requests to native plans. Resolvers receive the original context and arguments in the same order. Resolver info reads use [shared prototype getters](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#lazy-resolver-info), which are absent from own-key enumeration and object spread. Ordinary native resolvers use the [native per-object info interface](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#per-object-resolver-info). |
+| Returned errors | Returning an `Error` fails its field or list item. Subscription setup errors include the root response key in the path. | The shim preserves the returned error as `originalError` and skips descendant callbacks. Subscription setup errors are pathless. Native execution treats returned errors as ordinary values. See [returned error tests](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/execution.returned-errors.test.ts). |
+| Writable field resolver hooks | Read when resolving each field position | See the [execution-entry hook binding](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#resolver-routing-by-coordinate). |
+| Null conditional directive variable | Coercing a null variable for `@include(if:)` or `@skip(if:)` raises an execution error, even when a non-null variable default makes the use valid. | Field collection reads the coerced variable directly. Null excludes the selection for `@include` and keeps it for `@skip`. See [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans). |
 | Async iterable list results | Ordinary `execute` can consume an async iterable for a list field. | Ordinary `execute` supports synchronous iterables for list fields. The incremental executor accepts async iterables, including streamed enum values and objects with `isTypeOf`. |
 | Validation | Standard rule visitors and custom rules use the GraphQL.js traversal | Standard rules use gqqql validation; custom visitors use the shim's `ValidationContext` and `TypeInfo`. Shim-parsed documents reuse completed static checks by schema and rule identity in default modes. Parallel composites run on every call. Keep request-specific checks outside validation. |
-| Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | Specified rule errors come first. `maxErrors` can retain a different diagnostic. See [the pinned shim tests](src/__tests__/index.test.ts). |
-| Directive and alias-conflict errors below a leaf | An alias conflict in the invalid selection set is reported before an unknown directive on one of the fields. | Directive validation runs before document-exit field merging. At `maxErrors: 2`, the shim keeps the leaf error and the directive error before truncation. GraphQL.js keeps the leaf error and the alias conflict. See [the pinned shim test](src/__tests__/index.test.ts). |
-| Field merge work budget | `OverlappingFieldsCanBeMergedRule` ends validation with `Validation aborted.` after a bounded amount of merge work. Errors reported earlier in its traversal are kept. | `validate` returns `Validation aborted.` alone when merge work exceeds 500,000 units. The count covers comparisons, scope expansion, cross-scope scans and fragment binding analysis. A directly invoked rule throws the error. A wide fragment spread into many selection sets can exceed the shim budget even when GraphQL.js accepts it. See [the field merge budget](../../llp/0011-graphql-js-shim.guide.md#field-merge-budget) and [the pinned shim tests](src/__tests__/validation.merge-budget.test.ts). |
-| Split subscription execution | Exposes standalone source and selected-event execution | See [the subscription boundary](../../llp/0011-graphql-js-shim.guide.md#subscription-boundary). |
+| Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | Specified rule errors come first. `maxErrors` can retain a different diagnostic. See [the pinned shim tests](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/index.test.ts). |
+| Directive and alias-conflict errors below a leaf | An alias conflict in the invalid selection set is reported before an unknown directive on one of the fields. | Directive validation runs before document-exit field merging. At `maxErrors: 2`, the shim keeps the leaf error and the directive error before truncation. GraphQL.js keeps the leaf error and the alias conflict. See [the pinned shim test](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/index.test.ts). |
+| Field merge work budget | `OverlappingFieldsCanBeMergedRule` ends validation with `Validation aborted.` after a bounded amount of merge work. Errors reported earlier in its traversal are kept. | `validate` returns `Validation aborted.` alone when merge work exceeds 500,000 units. The count covers comparisons, scope expansion, cross-scope scans and fragment binding analysis. A directly invoked rule throws the error. A wide fragment spread into many selection sets can exceed the shim budget even when GraphQL.js accepts it. See [the field merge budget](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#field-merge-budget) and [the pinned shim tests](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/__tests__/validation.merge-budget.test.ts). |
+| Split subscription execution | Exposes standalone source and selected-event execution | See [the subscription boundary](https://github.com/kitten/gqqql/blob/main/llp/0011-graphql-js-shim.guide.md#subscription-boundary). |
 | Incremental delivery | GraphQL.js exposes current and legacy incremental APIs | `experimentalExecuteIncrementally` adapts the current format. Legacy incremental execution is outside the supported surface. |
-| Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim translates those entry points. For wrapped runtime schemas, see [LLP 0017](../../llp/0017-feature-profiles.guide.md#profile-boundaries). |
-| Exports and identity | GraphQL.js ships its full public surface and internal module layout | Supported names and deep imports are listed in [the export map](package.json). Unsupported imports fail during resolution. ESM and CommonJS share constructors and function identities. |
+| Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim translates those entry points. For wrapped runtime schemas, see [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md#profile-boundaries). |
+| Exports and identity | GraphQL.js ships its full public surface and internal module layout | Supported names and deep imports are listed in [the export map](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/package.json). Unsupported imports fail during resolution. ESM and CommonJS share constructors and function identities. |
 
 ## API Reference
 
 Standard GraphQL.js-compatible exports are indexed below. Their exact declarations
-are available through the [entrypoint](src/index.ts) and installed TypeScript types;
+are available through the [entrypoint](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/index.ts) and installed TypeScript types;
 only the supported names and paths listed here exist. Observable differences are
 listed above. This package implements compatibility adapters, not runtime
 re-exports of the `graphql` dependency.
@@ -105,27 +105,27 @@ re-exports of the `graphql` dependency.
 
 The index includes functions, runtime constants/classes and type-only exports.
 Names are grouped by their defining source module; the subpath table above and
-[export map](package.json) describe import availability.
+[export map](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/package.json) describe import availability.
 
 | Source | Exports |
 |---|---|
-| [index](src/index.ts) | `graphql`, `graphqlSync`, `version`, `versionInfo`, `GraphQLArgs` |
-| [value](src/value.ts) | `astFromValue`, `getArgumentValues`, `getDirectiveValues`, `getVariableValues`, `typeFromAST`, `valueFromAST`, `valueFromASTUntyped` |
+| [index](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/index.ts) | `graphql`, `graphqlSync`, `version`, `versionInfo`, `GraphQLArgs` |
+| [value](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/value.ts) | `astFromValue`, `getArgumentValues`, `getDirectiveValues`, `getVariableValues`, `typeFromAST`, `valueFromAST`, `valueFromASTUntyped` |
 |  | `VariableValues` |
-| [error](src/error.ts) | `printSourceLocation`, `printLocation`, `syntaxError`, `locatedError`, `fromErrorRecord`, `fromResponseError`, `GraphQLErrorExtensions` |
+| [error](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/error.ts) | `printSourceLocation`, `printLocation`, `syntaxError`, `locatedError`, `fromErrorRecord`, `fromResponseError`, `GraphQLErrorExtensions` |
 |  | `GraphQLFormattedErrorExtensions`, `GraphQLFormattedError`, `GraphQLErrorOptions`, `GraphQLError` |
-| [execution](src/execution.ts) | `responsePathAsArray`, `defaultFieldResolver`, `execute`, `executeSync`, `subscribe`, `validateExecutionArgs`, `experimentalExecuteIncrementally` |
+| [execution](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/execution.ts) | `responsePathAsArray`, `defaultFieldResolver`, `execute`, `executeSync`, `subscribe`, `validateExecutionArgs`, `experimentalExecuteIncrementally` |
 |  | `ResponsePath`, `GraphQLFieldResolver`, `GraphQLTypeResolver`, `GraphQLIsTypeOfFn`, `GraphQLResolveInfoHelpers`, `GraphQLResolveInfo`, `ExecutionArgs` |
 |  | `ExecutionHooks`, `AsyncWorkFinishedInfo`, `ExecutionResult`, `FormattedExecutionResult`, `ValidatedExecutionArgs`, `defaultTypeResolver`, `InitialIncrementalExecutionResult` |
 |  | `SubsequentIncrementalExecutionResult`, `ExperimentalIncrementalExecutionResults` |
-| [language/index](src/language/index.ts) | `print`, `stripIgnoredCharacters`, `getOperationAST`, `separateOperations` |
-| [language/conversion](src/language/conversion.ts) | `fromNativeDocument`, `fromNativeNode`, `isNode`, `QueryDocumentKeys`, `toNativeDocument`, `toNativeNode`, `NativeDocument` |
-| [language/kinds](src/language/kinds.ts) | `Kind` |
-| [language/lexer](src/language/lexer.ts) | `Lexer`, `LexerInterface` |
-| [language/parser](src/language/parser.ts) | `parse`, `parseConstValue`, `parseSchemaCoordinate`, `parseType`, `parseValue`, `ParseOptions` |
-| [language/source](src/language/source.ts) | `getLocation`, `isSource`, `Source`, `SourceLocation`, `Location`, `Token` |
-| [language/tokenKind](src/language/tokenKind.ts) | `TokenKind` |
-| [language/ast](src/language/ast.ts) | `ASTNode`, `ASTKindToNode`, `NameNode`, `DocumentNode`, `DefinitionNode`, `ExecutableDefinitionNode`, `OperationDefinitionNode` |
+| [language/index](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/index.ts) | `print`, `stripIgnoredCharacters`, `getOperationAST`, `separateOperations` |
+| [language/conversion](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/conversion.ts) | `fromNativeDocument`, `fromNativeNode`, `isNode`, `QueryDocumentKeys`, `toNativeDocument`, `toNativeNode`, `NativeDocument` |
+| [language/kinds](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/kinds.ts) | `Kind` |
+| [language/lexer](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/lexer.ts) | `Lexer`, `LexerInterface` |
+| [language/parser](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/parser.ts) | `parse`, `parseConstValue`, `parseSchemaCoordinate`, `parseType`, `parseValue`, `ParseOptions` |
+| [language/source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/source.ts) | `getLocation`, `isSource`, `Source`, `SourceLocation`, `Location`, `Token` |
+| [language/tokenKind](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/tokenKind.ts) | `TokenKind` |
+| [language/ast](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/ast.ts) | `ASTNode`, `ASTKindToNode`, `NameNode`, `DocumentNode`, `DefinitionNode`, `ExecutableDefinitionNode`, `OperationDefinitionNode` |
 |  | `SubscriptionOperationDefinitionNode`, `OperationTypeNode`, `VariableDefinitionNode`, `VariableNode`, `SelectionSetNode`, `SelectionNode`, `FieldNode` |
 |  | `ArgumentNode`, `ConstArgumentNode`, `FragmentArgumentNode`, `FragmentSpreadNode`, `InlineFragmentNode`, `FragmentDefinitionNode`, `ValueNode` |
 |  | `ConstValueNode`, `IntValueNode`, `FloatValueNode`, `StringValueNode`, `BooleanValueNode`, `NullValueNode`, `EnumValueNode` |
@@ -136,13 +136,13 @@ Names are grouped by their defining source module; the subpath table above and
 |  | `TypeExtensionNode`, `ScalarTypeExtensionNode`, `ObjectTypeExtensionNode`, `InterfaceTypeExtensionNode`, `UnionTypeExtensionNode`, `EnumTypeExtensionNode`, `InputObjectTypeExtensionNode` |
 |  | `DirectiveExtensionNode`, `SchemaCoordinateNode`, `TypeCoordinateNode`, `MemberCoordinateNode`, `ArgumentCoordinateNode`, `DirectiveCoordinateNode`, `DirectiveArgumentCoordinateNode` |
 |  | `TypedQueryDocumentNode` |
-| [language/visitor](src/language/visitor.ts) | `getEnterLeaveForKind`, `visit`, `visitInParallel`, `ASTVisitFn`, `ASTVisitor`, `ASTReducer`, `ASTVisitorKeyMap` |
+| [language/visitor](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/visitor.ts) | `getEnterLeaveForKind`, `visit`, `visitInParallel`, `ASTVisitFn`, `ASTVisitor`, `ASTReducer`, `ASTVisitorKeyMap` |
 |  | `BREAK` |
-| [language/predicates](src/language/predicates.ts) | `isExecutableDefinitionNode`, `isTypeSystemDefinitionNode`, `isTypeDefinitionNode`, `isTypeSystemExtensionNode`, `isDefinitionNode`, `concatAST` |
-| [schema/index](src/schema/index.ts) | `buildSchema`, `buildASTSchema`, `extendSchema`, `printSchema`, `buildClientSchema`, `introspectionFromSchema`, `validateSchema` |
+| [language/predicates](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/predicates.ts) | `isExecutableDefinitionNode`, `isTypeSystemDefinitionNode`, `isTypeDefinitionNode`, `isTypeSystemExtensionNode`, `isDefinitionNode`, `concatAST` |
+| [schema/index](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/index.ts) | `buildSchema`, `buildASTSchema`, `extendSchema`, `printSchema`, `buildClientSchema`, `introspectionFromSchema`, `validateSchema` |
 |  | `validateSDL`, `assertValidSDL`, `assertValidSDLExtension`, `assertValidSchema`, `BuildSchemaOptions`, `IntrospectionQuery`, `IntrospectionOptions` |
-| [schema/schema](src/schema/schema.ts) | `GraphQLSchema`, `isSchema`, `toNativeSchema`, `wrapSchema`, `doTypesOverlap`, `GraphQLSchemaConfig`, `TypeMap`, `SchemaMetaFieldDef`, `TypeMetaFieldDef`, `TypeNameMetaFieldDef` |
-| [schema/types](src/schema/types.ts) | `DirectiveLocation`, `GraphQLDirective`, `GraphQLEnumType`, `GraphQLInputObjectType`, `GraphQLInterfaceType`, `GraphQLList`, `GraphQLNonNull` |
+| [schema/schema](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/schema.ts) | `GraphQLSchema`, `isSchema`, `toNativeSchema`, `wrapSchema`, `doTypesOverlap`, `GraphQLSchemaConfig`, `TypeMap`, `SchemaMetaFieldDef`, `TypeMetaFieldDef`, `TypeNameMetaFieldDef` |
+| [schema/types](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/types.ts) | `DirectiveLocation`, `GraphQLDirective`, `GraphQLEnumType`, `GraphQLInputObjectType`, `GraphQLInterfaceType`, `GraphQLList`, `GraphQLNonNull` |
 |  | `GraphQLObjectType`, `GraphQLScalarType`, `GraphQLUnionType`, `getNamedType`, `getNullableType`, `isAbstractType`, `isCompositeType` |
 |  | `isDirective`, `isEnumType`, `isInputObjectType`, `isInputType`, `isInterfaceType`, `isIntrospectionType`, `isLeafType` |
 |  | `isListType`, `isNamedType`, `isNonNullType`, `isNullableType`, `isObjectType`, `isOutputType`, `isScalarType` |
@@ -153,13 +153,13 @@ Names are grouped by their defining source module; the subpath table above and
 |  | `GraphQLNamedOutputType`, `GraphQLNamedType`, `GraphQLNullableInputType`, `GraphQLNullableOutputType`, `GraphQLNullableType`, `GraphQLObjectTypeConfig`, `GraphQLOutputType` |
 |  | `GraphQLScalarInputLiteralCoercer`, `GraphQLScalarInputValueCoercer`, `GraphQLScalarLiteralParser`, `GraphQLScalarOutputValueCoercer`, `GraphQLScalarSerializer`, `GraphQLScalarTypeConfig`, `GraphQLScalarValueParser` |
 |  | `GraphQLScalarValueToLiteral`, `GraphQLType`, `GraphQLUnionTypeConfig`, `GraphQLWrappingType`, `Thunk`, `ThunkObjMap`, `ThunkReadonlyArray` |
-| [schema/scalar-hooks](src/schema/scalar-hooks.ts) | `scalarHooks` |
-| [schema/builtins](src/schema/builtins.ts) | `DEFAULT_DEPRECATION_REASON`, `GraphQLBoolean`, `GraphQLDeprecatedDirective`, `GraphQLFloat`, `GraphQLID`, `GraphQLIncludeDirective`, `GraphQLInt` |
+| [schema/scalar-hooks](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/scalar-hooks.ts) | `scalarHooks` |
+| [schema/builtins](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/builtins.ts) | `DEFAULT_DEPRECATION_REASON`, `GraphQLBoolean`, `GraphQLDeprecatedDirective`, `GraphQLFloat`, `GraphQLID`, `GraphQLIncludeDirective`, `GraphQLInt` |
 |  | `GraphQLOneOfDirective`, `GraphQLSkipDirective`, `GraphQLSpecifiedByDirective`, `GraphQLString`, `isSpecifiedDirective`, `isSpecifiedScalarType`, `specifiedDirectives` |
 |  | `specifiedScalarTypes` |
-| [packages/schema/src/from-introspection](../schema/src/from-introspection.ts) | `IntrospectionDirective`, `IntrospectionType`, `IntrospectionInputValue`, `IntrospectionTypeRef` |
-| [schema/utilities](src/schema/utilities.ts) | `getIntrospectionQuery`, `lexicographicSortSchema` |
-| [validation](src/validation.ts) | `visitWithTypeInfo`, `MaxIntrospectionDepthRule`, `validate`, `FragmentSignature`, `TypeInfo`, `ValidationOptions`, `ValidationContext` |
+| [packages/schema/src/from-introspection](https://github.com/kitten/gqqql/blob/main/packages/schema/src/from-introspection.ts) | `IntrospectionDirective`, `IntrospectionType`, `IntrospectionInputValue`, `IntrospectionTypeRef` |
+| [schema/utilities](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/utilities.ts) | `getIntrospectionQuery`, `lexicographicSortSchema` |
+| [validation](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/validation.ts) | `visitWithTypeInfo`, `MaxIntrospectionDepthRule`, `validate`, `FragmentSignature`, `TypeInfo`, `ValidationOptions`, `ValidationContext` |
 |  | `ValidationRule`, `ExecutableDefinitionsRule`, `KnownOperationTypesRule`, `UniqueOperationNamesRule`, `LoneAnonymousOperationRule`, `SingleFieldSubscriptionsRule`, `FieldsOnCorrectTypeRule` |
 |  | `OverlappingFieldsCanBeMergedRule`, `ScalarLeafsRule`, `KnownArgumentNamesRule`, `UniqueArgumentNamesRule`, `ProvidedRequiredArgumentsRule`, `UniqueFragmentNamesRule`, `KnownTypeNamesRule` |
 |  | `FragmentsOnCompositeTypesRule`, `NoUnusedFragmentsRule`, `KnownFragmentNamesRule`, `NoFragmentCyclesRule`, `PossibleFragmentSpreadsRule`, `ValuesOfCorrectTypeRule`, `UniqueInputFieldNamesRule` |
@@ -185,7 +185,7 @@ export declare function fromErrorRecord(error: ErrorRecord, source?: Source): Gr
 - `error`: Error value to inspect or wrap.
 - `source`: GraphQL source, source wrapper, or resolver parent as indicated by its type.
 
-[Source](src/error.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/error.ts)
 
 ### `fromResponseError(error: ResponseError, cause?: unknown) => GraphQLError`
 
@@ -198,7 +198,7 @@ export declare function fromResponseError(error: ResponseError, cause?: unknown)
 - `error`: Error value to inspect or wrap.
 - `cause`: Original thrown value or field failure cause.
 
-[Source](src/error.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/error.ts)
 
 ### `experimentalExecuteIncrementally(args: ExecutionArgs) => PromiseOrValue<ExecutionResult | ExperimentalIncrementalExecutionResults>`
 
@@ -210,7 +210,7 @@ export declare function experimentalExecuteIncrementally(args: ExecutionArgs): P
 
 - `args`: Arguments for this operation or resolver call.
 
-[Source](src/execution.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/execution.ts)
 
 ### `interface GraphQLResolveInfoHelpers`
 
@@ -224,7 +224,7 @@ export interface GraphQLResolveInfoHelpers {
 - `promiseAll`: Promise-all helper preserving the resolved element types.
 - `track`: Registers pending asynchronous work with execution.
 
-[Source](src/execution.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/execution.ts)
 
 ### `interface GraphQLResolveInfo`
 
@@ -258,7 +258,7 @@ export interface GraphQLResolveInfo {
 - `getAbortSignal`: Accessor for the current execution cancellation signal.
 - `getAsyncHelpers`: Accessor for asynchronous execution helpers.
 
-[Source](src/execution.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/execution.ts)
 
 ### `interface ExecutionArgs`
 
@@ -300,7 +300,7 @@ export interface ExecutionArgs {
 - `hooks`: Execution lifecycle callbacks.
 - `options`: Nested coercion/execution settings.
 
-[Source](src/execution.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/execution.ts)
 
 ### `fromNativeDocument(native: NativeDocument | SchemaDocument) => DocumentNode`
 
@@ -312,7 +312,7 @@ export declare function fromNativeDocument(native: NativeDocument | SchemaDocume
 
 - `native`: Native gqqql object to wrap or convert.
 
-[Source](src/language/conversion.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/conversion.ts)
 
 ### `fromNativeNode`
 
@@ -330,7 +330,7 @@ export declare function fromNativeNode(native: Node | string): ASTNode;
 
 - `native`: Native gqqql object to wrap or convert.
 
-[Source](src/language/conversion.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/conversion.ts)
 
 ### `toNativeDocument(document: DocumentNode) => NativeDocument`
 
@@ -342,7 +342,7 @@ export declare function toNativeDocument(document: DocumentNode): NativeDocument
 
 - `document`: Parsed GraphQL document.
 
-[Source](src/language/conversion.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/conversion.ts)
 
 ### `toNativeNode`
 
@@ -361,7 +361,7 @@ export declare function toNativeNode(node: ASTNode): Node | string;
 
 - `node`: AST node to inspect, convert or coerce.
 
-[Source](src/language/conversion.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/conversion.ts)
 
 ### `type NativeDocument`
 
@@ -369,7 +369,7 @@ export declare function toNativeNode(node: ASTNode): Node | string;
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 ```
 
-[Source](src/language/conversion.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/conversion.ts)
 
 ### `interface ParseOptions`
 
@@ -395,7 +395,7 @@ export interface ParseOptions {
 - `allowEmptySelectionSets`: Accepted for compatibility. The parser accepts empty selection sets regardless of this flag.
 - `lexer`: Optional caller-provided lexer state.
 
-[Source](src/language/parser.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/language/parser.ts)
 
 ### `toNativeSchema(schema: GraphQLSchema) => Schema`
 
@@ -405,7 +405,7 @@ Returns the native schema underlying a public schema wrapper.
 export declare function toNativeSchema(schema: GraphQLSchema): Schema;
 ```
 
-[Source](src/schema/schema.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/schema.ts)
 
 ### `wrapSchema(native: Schema) => GraphQLSchema`
 
@@ -417,7 +417,7 @@ export declare function wrapSchema(native: Schema): GraphQLSchema;
 
 - `native`: Native gqqql object to wrap or convert.
 
-[Source](src/schema/schema.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/schema.ts)
 
 ### `scalarHooks(schema: GraphQLSchema) => ReadonlyMap<string, ScalarHooks>`
 
@@ -427,7 +427,7 @@ Collects configured scalar coercion hooks from the public schema for the native 
 export declare function scalarHooks(schema: GraphQLSchema): ReadonlyMap<string, ScalarHooks>;
 ```
 
-[Source](src/schema/scalar-hooks.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/scalar-hooks.ts)
 
 ### `interface BuildSchemaOptions`
 
@@ -443,7 +443,7 @@ export interface BuildSchemaOptions {
   diagnostics; the diagnostics remain available to later schema validation.
 - `noLocation`: accepted for compatibility; native schema metadata stores no locations.
 
-[Source](src/schema/index.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/schema/index.ts)
 
 ### `interface ValidationOptions`
 
@@ -461,4 +461,4 @@ export interface ValidationOptions {
 - `allowEmptySelectionSets`: Exposed to custom validation rules. Enabling it disables reuse of completed checks.
 - `[inputPlan]`: Internal target for validated constants.
 
-[Source](src/validation.ts)
+[Source](https://github.com/kitten/gqqql/blob/main/packages/graphql-js/src/validation.ts)

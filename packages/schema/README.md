@@ -30,21 +30,21 @@ indexes and built-in applications, and discards the original feature profile,
 extension boundaries and validation proof. The receiving runtime checks
 its own feature profile after structural admission.
 
-See [LLP 0007](../../llp/0007-schema.guide.md) for the schema contract,
-[LLP 0017](../../llp/0017-feature-profiles.guide.md) for feature profiles and
-[LLP 0018](../../llp/0018-runner-security.guide.md) for field policies.
+See [LLP 0007](https://github.com/kitten/gqqql/blob/main/llp/0007-schema.guide.md) for the schema contract,
+[LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for feature profiles and
+[LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md) for field policies.
 
 ## API Reference
 
 Declarations and supporting aliases are available through the
-[source entrypoint](src/index.ts).
+[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/schema/src/index.ts).
 
 All exports below come from `@gqqql/schema`. AST types such as `TypeRef`,
 `OperationKind`, `SchemaDocument` and `FeatureProfile` are defined by
-[`@gqqql/ast`](../ast/README.md). Inherited AST fields retain those definitions.
-`ErrorRecord` is defined by [`@gqqql/errors`](../errors/README.md).
+[`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md). Inherited AST fields retain those definitions.
+`ErrorRecord` is defined by [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
 Profile helpers are currently exported with `@internal` annotations; the
-[`@gqqql/runtime`](../runtime/README.md) facade binds features for applications.
+[`@gqqql/runtime`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md) facade binds features for applications.
 
 ### `CompositeType`
 

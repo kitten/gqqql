@@ -36,22 +36,22 @@ is enabled. With incremental delivery enabled, `execute` completes results inlin
 and `executeIncrementally` exposes staged results. Subscription admission
 excludes incremental directives. Events still use the active delivery profile.
 Native runners add the security defaults described in
-[LLP 0018](../../llp/0018-runner-security.guide.md); standalone phases do not
+[LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md); standalone phases do not
 inherit runner admission limits or masking.
 
-See [LLP 0017](../../llp/0017-feature-profiles.guide.md) for profile semantics
-and [LLP 0016](../../llp/0016-runner.guide.md) for transports.
+See [LLP 0017](https://github.com/kitten/gqqql/blob/main/llp/0017-feature-profiles.guide.md) for profile semantics
+and [LLP 0016](https://github.com/kitten/gqqql/blob/main/llp/0016-runner.guide.md) for transports.
 
 ## API Reference
 
 Declarations and supporting aliases are available through the
-[source entrypoint](src/index.ts).
+[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/runtime/src/index.ts).
 
 All four exports below come from `@gqqql/runtime`. The facade signatures use
-AST types from [`@gqqql/ast`](../ast/README.md), schema types from
-[`@gqqql/schema`](../schema/README.md), validation types from
-[`@gqqql/validation`](../validation/README.md), execution types from
-[`@gqqql/execution`](../execution/README.md), and runner options from
+AST types from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md), schema types from
+[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md), validation types from
+[`@gqqql/validation`](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md), execution types from
+[`@gqqql/execution`](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md), and runner options from
 [`@gqqql/runtime/runner`](#runner-and-transport-apis). `parseWithFragmentArguments`,
 `parseSchema`, `createRunner` and `createWebSocketRunner` in the declaration
 refer to the corresponding lower-level functions, not additional runtime
@@ -102,13 +102,13 @@ and `incrementalDelivery`.
 Accepts executable GraphQL source and returns a native `Document`. It selects
 standard parsing or fragment-argument parsing when the facade is created.
 Malformed input throws a native syntax record. See
-[query parsing](../query-parser/README.md).
+[query parsing](https://github.com/kitten/gqqql/blob/main/packages/query-parser/README.md).
 
 #### `parseSchema(source)`
 
 Accepts nonempty SDL source and returns a native `SchemaDocument`. Parsing is
 syntactic; feature-policy checks happen when building the schema. See
-[SDL parsing](../schema-parser/README.md).
+[SDL parsing](https://github.com/kitten/gqqql/blob/main/packages/schema-parser/README.md).
 
 #### `schemaFromSDL(input, options?)`
 
@@ -136,13 +136,13 @@ syntactic; feature-policy checks happen when building the schema. See
 #### `validateSchema(schema)`
 
 Accepts a compatible schema and returns its schema-validation error records.
-See [schema validation](../schema/README.md).
+See [schema validation](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
 #### `validate(schema, document, options?)`
 
 Accepts a compatible schema, native validation document and optional
 `ValidationOptions`; returns native document-validation errors. See
-[validation](../validation/README.md) for replacement rule lists, error caps
+[validation](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md) for replacement rule lists, error caps
 and scalar hooks.
 
 #### `plan(schema, document, operationName?)`
@@ -151,7 +151,7 @@ Accepts a compatible schema and document, plus an optional operation name or
 null. Returns an `OperationPlan` with the selected operation and execution
 metadata. Missing/ambiguous operations, unavailable roots and disabled fragment
 arguments throw native request-problem records.
-See [execution planning](../execution/README.md).
+See [execution planning](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md).
 
 #### `execute(request)`
 
@@ -165,7 +165,7 @@ completion and accepts async lists, even without `@defer` or `@stream`.
 Accepts an `ExecutionRequest<Context>` and returns an
 `IncrementalExecutionResult` synchronously or by promise: either a normal
 `GraphQLResult` or an async iterator yielding the initial payload followed by
-subsequent payloads. See [execution](../execution/README.md) for the union. An incompatible schema/profile cannot
+subsequent payloads. See [execution](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md) for the union. An incompatible schema/profile cannot
 be used to enable disabled delivery features.
 
 #### `subscribe(request)`
@@ -195,7 +195,7 @@ See [the WebSocket entry](#runner-and-transport-apis).
 export type { FeatureSettings } from '@gqqql/ast';
 ```
 
-Re-exported from [`@gqqql/ast`](../ast/README.md).
+Re-exported from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md).
 
 ### `markSafeError`
 
@@ -203,7 +203,7 @@ Re-exported from [`@gqqql/ast`](../ast/README.md).
 export { markSafeError } from '@gqqql/errors';
 ```
 
-Re-exported from [`@gqqql/errors`](../errors/README.md).
+Re-exported from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
 
 ### `RunnerSecurityPolicy`
 
@@ -249,11 +249,11 @@ Eligible documents can reuse validation and structural plans. Transport streams 
 Native security defaults bound input and document work, introspection and
 execution time, and mask errors. Standalone response encoders do not apply
 runner masking. Feature selection belongs to a profile-bound schema created
-through [`@gqqql/runtime`](../runtime/README.md).
+through [`@gqqql/runtime`](https://github.com/kitten/gqqql/blob/main/packages/runtime/README.md).
 
-The governing contracts are [LLP 0016](../../llp/0016-runner.guide.md),
-[LLP 0018](../../llp/0018-runner-security.guide.md) and
-[trusted documents](../../llp/0015-trusted-documents.guide.md).
+The governing contracts are [LLP 0016](https://github.com/kitten/gqqql/blob/main/llp/0016-runner.guide.md),
+[LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md) and
+[trusted documents](https://github.com/kitten/gqqql/blob/main/llp/0015-trusted-documents.guide.md).
 GET and HEAD require a nonempty `GraphQL-Require-Preflight` header by default;
 POST accepts UTF-8 JSON. Mutations over GET/HEAD return 405. Subscriptions
 negotiate explicit `text/event-stream`; enabled incremental queries also
@@ -263,7 +263,7 @@ routing, CORS, authentication and WebSocket upgrade/origin checks.
 ## API Reference
 
 The table below identifies public import paths. Supporting aliases are defined
-in the [source entrypoint](src/index.ts) and its re-exported modules.
+in the [source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/runtime/src/index.ts) and its re-exported modules.
 
 | Import | Exports |
 |---|---|
@@ -273,9 +273,9 @@ in the [source entrypoint](src/index.ts) and its re-exported modules.
 | `@gqqql/runtime/websocket` | `createWebSocketRunner`, `graphqlTransportWs`, `GraphQLWebSocket`, `WebSocketOptions`, `WebSocketConnection`, `RunnerSecurityPolicy`, `markSafeError` |
 
 `ExecutionRequest`, `GraphQLResult`, `IncrementalPayload` and `PromiseOrValue`
-come from [`@gqqql/execution`](../execution/README.md); `Document` and `Operation`
-from [`@gqqql/ast`](../ast/README.md), and `ValidationRule` from
-[`@gqqql/validation`](../validation/README.md). `RequestListener` is Node's
+come from [`@gqqql/execution`](https://github.com/kitten/gqqql/blob/main/packages/execution/README.md); `Document` and `Operation`
+from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md), and `ValidationRule` from
+[`@gqqql/validation`](https://github.com/kitten/gqqql/blob/main/packages/validation/README.md). `RequestListener` is Node's
 `node:http` type. The following signature-supporting types are not separately
 exported:
 
@@ -398,7 +398,7 @@ type IntrospectionMode = 'bounded' | 'manifest' | 'deny';
 type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 ```
 
-`ParserLimits` comes from [`@gqqql/query-parser`](../query-parser/README.md).
+`ParserLimits` comes from [`@gqqql/query-parser`](https://github.com/kitten/gqqql/blob/main/packages/query-parser/README.md).
 
 | `limits` field | Default / measure |
 |---|---|
@@ -431,7 +431,7 @@ Bounded introspection defaults to depth 15, list depth 3, recurrence 2 and
 `__Type.ofType` recurrence 9. Trusted registries skip open-text demand ceilings
 but retain transport limits, deadlines, masking and field-input policies.
 Schema pagination, bulk-ID and cost metadata is documented by
-[`@gqqql/schema`](../schema/README.md).
+[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
 ### `markSafeError<ErrorValue extends { readonly message: string; }>(error: ErrorValue): ErrorValue`
 
@@ -439,7 +439,7 @@ Schema pagination, bulk-ID and cost metadata is documented by
 export { markSafeError } from '@gqqql/errors';
 ```
 
-Re-exported from [`@gqqql/errors`](../errors/README.md).
+Re-exported from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
 
 ### `interface RunnerOptions`
 

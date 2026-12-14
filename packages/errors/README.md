@@ -16,11 +16,11 @@ console.log(formatError(error));
 
 ## Implementation
 
-[LLP 0003](../../llp/0003-package-architecture.explainer.md#error-records) defines error records. Syntax locations are derived when formatting; ordinary validation/execution diagnostics use coordinates when available. Formatting moves `coordinate` into `extensions.coordinate` and retains causes outside the wire object. [LLP 0018](../../llp/0018-runner-security.guide.md) describes runner masking and safe errors.
+[LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md#error-records) defines error records. Syntax locations are derived when formatting; ordinary validation/execution diagnostics use coordinates when available. Formatting moves `coordinate` into `extensions.coordinate` and retains causes outside the wire object. [LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md) describes runner masking and safe errors.
 
 ## API Reference
 
-Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/errors/src/index.ts); internal helpers are marked below.
 
 ### `formatError(error: ErrorRecord): ResponseError`
 

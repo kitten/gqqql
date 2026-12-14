@@ -28,17 +28,17 @@ are supplied by execution. Enum values use their declared names.
 
 Plans assume a validated schema; argument plans also assume executable
 validation has checked argument names, uniqueness and variable types. See
-[LLP 0009](../../llp/0009-execution.guide.md#field-plans) for coercion and hooks.
+[LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md#field-plans) for coercion and hooks.
 
 ## API Reference
 
 Declarations and supporting aliases are available through the
-[source entrypoint](src/index.ts).
+[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/values/src/index.ts).
 
 Import from `@gqqql/values` unless marked internal. `TypeRef`, `Value`, `ConstValue`,
 `InputValueDefinition`, `VariableDefinition`, `Argument` and `ScalarType` come
-from [`@gqqql/ast`](../ast/README.md); `Schema` and `Enum` come from
-[`@gqqql/schema`](../schema/README.md).
+from [`@gqqql/ast`](https://github.com/kitten/gqqql/blob/main/packages/ast/README.md); `Schema` and `Enum` come from
+[`@gqqql/schema`](https://github.com/kitten/gqqql/blob/main/packages/schema/README.md).
 
 ### `compileInputCoercion(schema: Schema, type: TypeRef, options?: CoercionOptions): InputCoercionPlan`
 
@@ -92,7 +92,7 @@ Discriminated success/failure union returned by coercion evaluations.
 export type { ErrorRecord } from '@gqqql/errors';
 ```
 
-Re-exported from [`@gqqql/errors`](../errors/README.md).
+Re-exported from [`@gqqql/errors`](https://github.com/kitten/gqqql/blob/main/packages/errors/README.md).
 
 ### `ValueMap`
 

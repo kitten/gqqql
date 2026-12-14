@@ -23,11 +23,11 @@ console.log(names); // ['hello']
 
 ## Implementation
 
-Traversal follows AST child properties and array indices in order. `compose` shares a walk while preserving each visitor’s independent skip/break state. Folders run after children and copy only changed branches. See [LLP 0006](../../llp/0006-query-parser.guide.md#design-notes) and [LLP 0008](../../llp/0008-validation.guide.md#design-notes).
+Traversal follows AST child properties and array indices in order. `compose` shares a walk while preserving each visitor’s independent skip/break state. Folders run after children and copy only changed branches. See [LLP 0006](https://github.com/kitten/gqqql/blob/main/llp/0006-query-parser.guide.md#design-notes) and [LLP 0008](https://github.com/kitten/gqqql/blob/main/llp/0008-validation.guide.md#design-notes).
 
 ## API Reference
 
-Exports come from the [package entrypoint](src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/visitor/src/index.ts); internal helpers are marked below.
 
 ### `Break`
 

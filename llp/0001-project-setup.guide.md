@@ -173,6 +173,8 @@ Include a standalone TypeScript usage example with imports in each package
 README and the root README. The [export check](../verification/export-consumers.mjs)
 typechecks each import-bearing TypeScript block as a separate strict NodeNext
 consumer against built declarations. Keep signature excerpts separate.
+Link from package READMEs to repository files with full URLs so readers
+outside the checkout can open the source, related packages and LLPs.
 
 The [builder consumers](../verification/builder-consumers.mjs) exercise both
 builder entries against built declarations and fresh ESM/CJS processes, including

@@ -84,5 +84,5 @@ Shim directive metadata views are lazy; structural AST rewriting is unsupported.
   `SubscriptionFieldBuilder` describe field callbacks. `FieldPolicy` types
   field limits against the field's arguments.
 
-The governing API and guarantees are in [LLP 0019](../../llp/0019-code-first-builder.guide.md);
-package boundaries follow [LLP 0003](../../llp/0003-package-architecture.explainer.md).
+The governing API and guarantees are in [LLP 0019](https://github.com/kitten/gqqql/blob/main/llp/0019-code-first-builder.guide.md);
+package boundaries follow [LLP 0003](https://github.com/kitten/gqqql/blob/main/llp/0003-package-architecture.explainer.md).

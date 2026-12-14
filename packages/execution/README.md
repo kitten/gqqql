@@ -45,9 +45,9 @@ requires the incremental profile and validates by default.
 `subscribe` streams ordinary results. Native runner security
 limits and error masking belong to `@gqqql/runtime/runner`.
 
-The contracts are recorded in [LLP 0009](../../llp/0009-execution.guide.md),
-[LLP 0010](../../llp/0010-incremental-delivery.guide.md) and
-[LLP 0018](../../llp/0018-runner-security.guide.md).
+The contracts are recorded in [LLP 0009](https://github.com/kitten/gqqql/blob/main/llp/0009-execution.guide.md),
+[LLP 0010](https://github.com/kitten/gqqql/blob/main/llp/0010-incremental-delivery.guide.md) and
+[LLP 0018](https://github.com/kitten/gqqql/blob/main/llp/0018-runner-security.guide.md).
 
 ## API Reference
 
@@ -57,7 +57,7 @@ come from `@gqqql/execution/internal`; integration symbol keys and option types
 have one owner there.
 
 Declarations and supporting aliases are available through the
-[source entrypoint](src/index.ts).
+[source entrypoint](https://github.com/kitten/gqqql/blob/main/packages/execution/src/index.ts).
 
 ### `execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult>`
 
@@ -246,7 +246,7 @@ Return a lazy value from a resolver. Pass a batch function or a handle from
 
 ### Resolver types
 
-Use the [resolver declarations](src/resolvers.ts) for the generic signatures.
+Use the [resolver declarations](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolvers.ts) for the generic signatures.
 A `PlainFieldResolver` receives the parent, coerced arguments and context.
 A `FieldResolver` also receives the field view. A `BatchResolver` receives the
 field view, ordered parents and context. Return one result or `FieldFailure`
@@ -259,7 +259,7 @@ or `FieldFailure` per key. Use `orderResults` to align unordered results.
 Pass `LoaderOptions` to `createLoader` to obtain a `LoaderHandle`. A
 `LoaderSource` accepts either a batch function or a handle. Create `LazyValue`
 records through `lazy` or the handle's `load` method.
-See the [loader declarations](src/resolver-values.ts) for signatures.
+See the [loader declarations](https://github.com/kitten/gqqql/blob/main/packages/execution/src/resolver-values.ts) for signatures.
 
 ### `type PromiseOrValue`
 
