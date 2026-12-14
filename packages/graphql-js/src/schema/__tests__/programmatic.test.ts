@@ -116,3 +116,9 @@ test('keeps an explicit standard directive annotation on its definition through 
     expect(ownerExtensions(toNativeSchema(schema), '@skip')).toHaveLength(n - 1);
   }
 });
+
+test('keeps extension validation sites when importing application headers', () => {
+  const schema = buildSchema('input Choice { a: Int } type Query { x: Int } extend input Choice @oneOf', { assumeValidSDL: true });
+  const rebuilt = toNativeSchema(new GraphQLSchema(schema.toConfig()));
+  expect(validateSchema(rebuilt).map(issue => issue.code)).toContain('extensionOneOf');
+});

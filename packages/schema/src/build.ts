@@ -233,27 +233,15 @@ const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
 );
 
 // NOTE(@kitten): A graph supplies a complete directive list. SDL and authored config declare additions to the defaults.
-function fromConfig(config: SchemaConfig, profile?: FeatureProfile, surface?: ReturnType<typeof schemaSurface>,
-  extensions?: readonly TypeSystemDefinition[]): Schema {
-  const { roots, description = null } = config;
-  const fixed = surface && roots && !surface.directives.length && description === null;
-  function* definitions() {
-    if (!fixed && (roots || description !== null)) {
-      const names = roots ?? Object.fromEntries(operations
-        .filter(key => config.types.some(type => type.name === defaultRoots[key]))
-        .map(key => [key, defaultRoots[key]]));
-      yield { ...explicitRoot({ roots: names, description }), directives: surface?.directives ?? EMPTY };
-    }
-    yield* config.types;
-    if (config.directives) yield* config.directives;
+export function importSchemaConfig(root: Pick<Schema, 'description' | 'roots' | 'fieldPolicies'>,
+  definitions: Iterable<TypeSystemDefinition>, surface: ReturnType<typeof schemaSurface>, mode: 'flat' | 'grouped'): Schema {
+  function* explicit() {
+    yield { ...explicitRoot(root), directives: surface.directives };
+    yield* definitions;
   }
-  return buildSchemaFromDefinitions(definitions(), profile, config.fieldPolicies, surface ? !!surface.project : true,
-    fixed ? { roots, description } : undefined, surface ? 'exact' : undefined, extensions);
-}
-
-export function importSchemaConfig(config: SchemaConfig, directives: TypeSystemDefinition['directives'],
-  extensions: readonly TypeSystemDefinition[]): Schema {
-  return fromConfig(config, undefined, { project: true, directives }, extensions);
+  const fixed = root.description === null && !surface.directives.length;
+  return buildSchemaFromDefinitions(fixed ? definitions : explicit(), undefined, root.fieldPolicies, !!surface.project,
+    fixed ? root : undefined, mode);
 }
 
 export function schemaFromConfig(config: SchemaConfig): SourceSchema {
@@ -262,7 +250,18 @@ export function schemaFromConfig(config: SchemaConfig): SourceSchema {
 
 /** @internal */
 export function profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureProfile): SourceSchema {
-  return fromConfig(config, profile) as SourceSchema;
+  function* definitions() {
+    const { roots, description = null } = config;
+    if (roots || description !== null) {
+      const names = roots ?? Object.fromEntries(operations
+        .filter(key => config.types.some(type => type.name === defaultRoots[key]))
+        .map(key => [key, defaultRoots[key]]));
+      yield explicitRoot({ roots: names, description });
+    }
+    yield* config.types;
+    if (config.directives) yield* config.directives;
+  }
+  return buildSchemaFromDefinitions(definitions(), profile, config.fieldPolicies, true) as SourceSchema;
 }
 
 // @ref LLP 0007#schema-model
@@ -294,12 +293,13 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
 
 export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>, profile: FeatureProfile | undefined,
   fieldPolicies: Schema['fieldPolicies'], project: boolean, native?: Pick<Schema, 'description' | 'roots'>,
-  base?: Schema | 'exact', extensions?: readonly TypeSystemDefinition[]): Schema {
+  base?: Schema | 'flat' | 'grouped'): Schema {
+  const exact = typeof base === 'string';
   const facts: DefinitionFacts = { project, fixedRoots: native !== undefined };
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
   const buildErrors: SchemaError[] = [];
-  if (base && base !== 'exact') {
+  if (base && !exact) {
     const duplicates = definitionFacts(base)?.importedDuplicates;
     if (duplicates) {
       facts.importedDuplicates = duplicates;
@@ -333,7 +333,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
         : { code: 'typeNamesUnique', message: 'Duplicate type ' + node.name + '.', coordinate: node.name };
       buildErrors.push(issue);
       // NOTE(@kitten): Replaying a discarded graph record could promote it to the declaration of an implicit built-in.
-      if (base === 'exact') (facts.importedDuplicates ??= []).push(issue);
+      if (exact) (facts.importedDuplicates ??= []).push(issue);
       else (facts.duplicates ??= []).push(node);
       continue;
     }
@@ -343,7 +343,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
     }
     const standard = standardDirectives.get(node.name);
     // NOTE(@kitten): Only a flattened graph needs applications inferred as extensions.
-    if (base === 'exact' && standard && matches(standard, node, extensions === undefined)) {
+    if (exact && standard && matches(standard, node, base === 'flat')) {
       directiveDefinitions.set(node.name, standard);
       for (const use of node.directives) groupExtension(facts, {
         kind: Kind.DirectiveDefinition, extension: true, description: null, name: node.name, directives: [use],
@@ -355,7 +355,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
     }
   }
 
-  if (base === 'exact') {
+  if (exact) {
     for (const [name, standard] of standardTypes) {
       const node = typeDefinitions.get(name);
       if (!node) continue;
@@ -371,14 +371,13 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       report('typeNameNotBuiltin', 'A built-in scalar name is reserved.', scalar.name);
     } else typeDefinitions.set(scalar.name, scalar);
   }
-  if (base !== 'exact') {
+  if (!exact) {
     for (const [name, node] of standardDirectives) {
       if (!directiveDefinitions.has(name) && (base ? base.directives.has(name) : enabled(name, profile))) {
         directiveDefinitions.set(name, node);
       }
     }
   }
-  if (extensions) for (const node of extensions) groupExtension(facts, node);
   let mergedSchema = facts.schema;
   for (const [key, group] of facts.groups ?? EMPTY) {
     if (!key) {
@@ -498,11 +497,12 @@ export function schemaForUse(schema: Schema, check = true): Schema {
     const name = schema.roots[operation];
     if (name !== undefined) roots[operation] = name;
   }
-  const graph = fromConfig({
-    description: schema.description, roots, fieldPolicies: fieldPolicyDeclarations(schema),
-    types: Array.from(schema.types.values(), node => projectDefinition(node)),
-    directives: Array.from(schema.directives.values(), node => projectDefinition(node)),
-  }, undefined, schemaSurface(schema));
+  function* projected() {
+    for (const node of schema.types.values()) yield projectDefinition(node);
+    for (const node of schema.directives.values()) yield projectDefinition(node);
+  }
+  const graph = importSchemaConfig({ description: schema.description, roots, fieldPolicies: fieldPolicyDeclarations(schema) },
+    projected(), schemaSurface(schema), 'flat');
   if (check) admission(schema, graph);
   return graph;
 }
@@ -526,10 +526,8 @@ function directiveSelection(schema: Schema, directives: Schema['directives'], pr
 
 export function selectDirectives(schema: Schema, names: readonly string[]): Schema {
   schema = schemaForUse(schema);
-  if (names.length === schema.directives.size) {
-    const keys = schema.directives.keys();
-    if (names.every(name => name === keys.next().value)) return schema;
-  }
+  const keys = schema.directives.keys();
+  if (names.length === schema.directives.size && names.every(name => name === keys.next().value)) return schema;
   const directives = new Map<string, Directive>();
   for (const name of names) {
     const directive = schema.directives.get(name);

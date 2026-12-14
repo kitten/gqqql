@@ -1,5 +1,5 @@
 import {
-  EMPTY, Kind, type Directive, type DirectiveDefinition, type FieldDefinition, type InputValueDefinition,
+  EMPTY, Kind, type Directive, type FieldDefinition, type InputValueDefinition,
   type ConstValue, type StringValue, type TypeRef, type TypeSystemDefinition,
 } from '@gqqql/ast';
 import type { Schema, TypeDefinition } from '@gqqql/schema';
@@ -127,34 +127,37 @@ function definition(type: GraphQLNamedType, extension?: TypeDefinition['directiv
 
 // @ref LLP 0011#shapes-at-the-boundary-decided
 export function programmaticSchema(schema: GraphQLSchema, roots: Schema['roots']): Schema {
-  const extensions: TypeSystemDefinition[] = [];
+  return importSchemaConfig({ roots, description: schema.description ?? null }, definitions(schema),
+    { project: true, directives: applications(schema) }, 'grouped');
+}
+
+function* definitions(schema: GraphQLSchema): Iterable<TypeSystemDefinition> {
   for (const node of schema.extensionASTNodes) {
     const directives = applied(node);
-    if (directives?.length) extensions.push({ kind: Kind.Schema, extension: true, description: null, directives, operations: EMPTY });
+    if (directives?.length) yield { kind: Kind.Schema, extension: true, description: null, directives, operations: EMPTY };
   }
-  const types = Object.values(schema.getTypeMap()).map(type => {
+  for (const type of Object.values(schema.getTypeMap())) {
+    yield definition(type);
     for (const node of type.extensionASTNodes) {
       const directives = applied(node);
-      if (directives?.length) extensions.push(definition(type, directives));
+      if (directives?.length) yield definition(type, directives);
     }
-    return definition(type);
-  });
-  const directives = schema.getDirectives().map((directive, index, list): DirectiveDefinition => {
+  }
+  const list = schema.getDirectives();
+  for (const [index, directive] of list.entries()) {
     const name = directive.name;
-    if (specifiedDirectives.includes(directive)) return standardDirectives.get(name)!;
-    const nodes = directive.extensionASTNodes;
-    if (nodes.length && list.findIndex(item => item.name === name) === index) for (const node of nodes) {
-      const directives = applied(node);
-      if (directives?.length) extensions.push({
-        kind: Kind.DirectiveDefinition, name, description: null, extension: true, directives,
-        locations: EMPTY, repeatable: false, arguments: EMPTY,
-      });
-    }
-    return {
+    yield specifiedDirectives.includes(directive) ? standardDirectives.get(name)! : {
       kind: Kind.DirectiveDefinition, name, description: description(directive.description), extension: false,
       directives: deprecated(directive), locations: directive.locations, repeatable: directive.isRepeatable,
       arguments: directive.args.map(input),
     };
-  });
-  return importSchemaConfig({ roots, description: schema.description, types, directives }, applications(schema), extensions);
+    const nodes = directive.extensionASTNodes;
+    if (nodes.length && list.findIndex(item => item.name === name) === index) for (const node of nodes) {
+      const directives = applied(node);
+      if (directives?.length) yield {
+        kind: Kind.DirectiveDefinition, name, description: null, extension: true, directives,
+        locations: EMPTY, repeatable: false, arguments: EMPTY,
+      };
+    }
+  }
 }
