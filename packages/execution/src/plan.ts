@@ -180,14 +180,17 @@ interface IncrementalSelection {
   readonly deferred: readonly DeferredSelection[];
 }
 
-function cachedDirectFields(compiled: readonly CompiledSelection[] | undefined): FieldPlan[] | undefined {
-  if (!compiled) return;
-  const fields: FieldPlan[] = [];
-  for (const item of compiled) {
-    if (!('field' in item)) return;
-    fields.push(item.field);
+class DirectSchedule extends WeakMap<SelectionSet, readonly CompiledSelection[]> {
+  constructor(set: SelectionSet, readonly fields: readonly FieldPlan[]) {
+    super();
+    this.set(set, []);
   }
-  return fields;
+
+  override get(set: SelectionSet): readonly CompiledSelection[] | undefined {
+    let items = super.get(set);
+    if (items?.length === 0) this.set(set, items = this.fields.map(field => ({ field, directives: field.node.directives })));
+    return items;
+  }
 }
 
 function collect(
@@ -207,8 +210,8 @@ function collect(
   const local = scope instanceof RequestScope ? scope : undefined;
   if (!bindings && scope.sets.length === 1) {
     const concrete = local ? local.compiled : scope.concrete;
-    const cached = cachedDirectFields(concrete?.get(type)?.get(scope.sets[0]));
-    if (cached) return cached;
+    const scheduled = concrete?.get(type);
+    if (scheduled instanceof DirectSchedule) return scheduled.fields;
   }
   const entries = bindings && entriesFor(bindings, scope);
   const fields: FieldPlan[] = [];
@@ -334,13 +337,11 @@ export function directScopeFields(
     if (prepared) return prepared.length === set.selections.length ? prepared : undefined;
   }
   const concrete = scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
-  let sets = concrete.get(type);
-  const cached = cachedDirectFields(sets?.get(set));
-  if (cached) return cached;
+  const scheduled = concrete.get(type);
+  if (scheduled instanceof DirectSchedule) return scheduled.fields;
   const fields = collect(operation, scope, type, EMPTY_VALUES);
   if (fields.length !== set.selections.length) return;
-  if (!sets) concrete.set(type, sets = new WeakMap());
-  sets.set(set, fields.map(field => ({ field, directives: field.node.directives })));
+  concrete.set(type, new DirectSchedule(set, fields));
   return fields;
 }
 
@@ -364,14 +365,12 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
     concrete = recipeCompiledScope(operation, scope);
   } else concrete = scope.concrete;
   const type = operation.rootType;
-  let sets = concrete.get(type);
-  const cached = sets?.get(set)?.[0];
-  if (cached && 'field' in cached) return cached.field;
+  const scheduled = concrete.get(type);
+  if (scheduled instanceof DirectSchedule) return scheduled.fields[0];
   const definition = getField(operation.schema, type, node.name);
   if (!definition) return;
   const field = fieldPlan(operation, type, node, definition);
-  if (!sets) concrete.set(type, sets = new WeakMap());
-  sets.set(set, [{ field, directives: node.directives }]);
+  concrete.set(type, new DirectSchedule(set, [field]));
   return field;
 }
 

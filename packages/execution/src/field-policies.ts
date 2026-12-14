@@ -4,7 +4,7 @@ import type { ErrorRecord } from '@gqqql/errors';
 import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
 import type { Coercion } from './engine';
-import { collectFields, FragmentArgumentError, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, FragmentArgumentError, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 
 
 function inputIssue(message: string): ErrorRecord {
@@ -24,10 +24,12 @@ export function prepareFieldPolicies(
   operation: OperationPlan, variables: ValueMap, coercion: Coercion, ceiling: number,
 ): Coercion | ErrorRecord {
   const policies = operation.schema.fieldPolicies;
-  const applied = new WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>>();
+  let applied: WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>> | undefined;
+  let rootFields: readonly FieldPlan[] | undefined;
 
   function check(field: FieldPlan): AppliedField {
     const bound = scopedVariables(operation, field, variables);
+    applied ??= new WeakMap();
     let definitions = applied.get(field.node);
     if (!definitions) applied.set(field.node, definitions = new WeakMap());
     let bindings = definitions.get(field.definition);
@@ -84,7 +86,11 @@ export function prepareFieldPolicies(
         if (types.has(concrete)) continue;
         types.add(concrete);
       }
-      for (const field of collectFields(operation, scope, concrete, variables)) {
+      const root = scope === operation.root && concrete === operation.rootType;
+      const single = root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
+      const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
+      if (root) rootFields = fields;
+      for (const field of fields) {
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
@@ -117,8 +123,9 @@ export function prepareFieldPolicies(
     return cause.error;
   }
 
+  if (!applied) return { ...coercion, rootFields };
   return {
-    ...coercion,
+    ...coercion, rootFields,
     arguments(field) {
       const policy = field.coordinate && policies?.[field.coordinate];
       return policy && (policy.pagination || policy.bulkIds) ? check(field).result : coercion.arguments(field);

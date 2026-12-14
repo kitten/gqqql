@@ -123,7 +123,12 @@ Track and merge only the keys selected more than once. Reuse field plans
 already compiled for the same concrete type. Look up a single unconditional
 root field directly. Use the collector for wide roots and projected child
 groups. Cache direct schedules only for directive-free, known fields with
-distinct response keys. Reuse the complete group on breadth fallback.
+distinct response keys. Reuse the field array on breadth fallback and
+materialise selection wrappers only for public scope inspection.
+When the input-policy walk collects the ordinary query or mutation root,
+reuse that group within the same request and bindings. Charge every selected
+occurrence under LLP 0018 before dispatch. Leave strict subscription collection
+and incremental partitioning separate and release speculative abstract groups.
 
 Coerce request variables directly for built-in scalars and fall back to the
 input compiler for enums, lists, input objects, custom scalars and unknown
@@ -254,7 +259,10 @@ order when synchronous loader groups produce errors. Independent pending values
 retain ordinary settlement semantics.
 
 Keep order and memo state on the existing lazily allocated loader queue,
-preserving the loader-free Engine layout. Allocate the memo privately on first
+preserving the loader-free Engine layout. Detach only the pending wave at flush.
+Keep fresh destinations in request order as each joins its key, including
+duplicates. Subscribers to an earlier pending batch stay with that batch.
+Allocate the memo privately on first
 configured use in each Engine. Use the existing serial cursor increment as the logical epoch change immediately
 before the next mutation root, after the prior root's descendants settle. An
 out-of-epoch memo is logically empty; check the queue's cacheEpoch before every

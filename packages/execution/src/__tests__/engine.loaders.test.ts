@@ -135,6 +135,21 @@ it('settles per-key promises before projection and shares pending results across
   expect(batch).toHaveBeenCalledTimes(1);
 });
 
+it('keeps fresh aliases separate from settled hits and earlier pending keys in the same wave', async () => {
+  const batch = vi.fn((keys: readonly string[]) => keys.map(key =>
+    key === 'pending' ? Promise.resolve(1) : key === 'cached' ? 2 : 3));
+  const loader = createLoader({ batch });
+  const result = await execute({
+    schema, root: { node },
+    document: parse('{ node { pending: value cached: value child { fresh: value pending: value cached: value again: value } } }'),
+    resolvers: { 'Node.value': (_, __, ___, { responseKey }) => loader.load(responseKey === 'again' ? 'fresh' : responseKey) },
+  });
+  expect(batch.mock.calls.map(([keys]) => keys)).toEqual([['pending', 'cached'], ['fresh']]);
+  expect(result).toEqual({ data: { node: {
+    pending: 1, cached: 2, child: { fresh: 3, pending: 1, cached: 2, again: 3 },
+  } } });
+});
+
 it('coerces batch arguments once and applies scalar result hooks after each lazy projection/cache hit', () => {
   const batch = vi.fn((keys: readonly string[]) => keys.map(() => ({ value: 3 })));
   const loader = createLoader({ batch });

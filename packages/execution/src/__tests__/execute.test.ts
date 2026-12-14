@@ -5,7 +5,8 @@ import { parse } from '@gqqql/query-parser';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from '../index';
-import { collectFields, collectIncrementalFields } from '../plan';
+import { collectFields, collectIncrementalFields, directScopeFields } from '../plan';
+import { operationCost } from '../integration';
 
 const schema = buildTestSchema(`
   type Query { items: [Item], item: Item }
@@ -105,6 +106,29 @@ it('keeps the public plan and lazily exposed scope view on their original shapes
   expect(views[0].concrete).toBeInstanceOf(WeakMap);
   expect(info[0].path()).toEqual(['a', 'nested']);
   expect(info[1].path()).toEqual(['b', 'nested']);
+});
+
+it('reuses a direct group on fallback while keeping the public selection records', () => {
+  const operation = plan(schema, parse('{ a: item { id } b: item { id } }'));
+  const { root, rootType } = operation;
+  const direct = directScopeFields(operation, root, rootType)!;
+  expect(collectFields(operation, root, rootType, {})).toBe(direct);
+  const sets = root.concrete.get(rootType)!;
+  expect(sets.get(root.sets[0])).toEqual(direct.map(field => ({ field, directives: [] })));
+  expect(collectFields(operation, root, rootType, {})).toBe(direct);
+});
+
+it('uses the costed root group once and charges every selected alias before a mutation writes', () => {
+  const schema = buildTestSchema('type Query { value: Int } type Mutation { write: Int }');
+  const document = parse('mutation($last: Boolean!) { a: write b: write @include(if: $last) }');
+  const write = vi.fn(() => 1);
+  const request = { schema, document, plainResolvers: { 'Mutation.write': write }, [operationCost]: 1 };
+  expect(execute({ ...request, variables: { last: true } })).toMatchObject({
+    errors: [{ extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } }],
+  });
+  expect(write).not.toHaveBeenCalled();
+  expect(execute({ ...request, variables: { last: false } })).toEqual({ data: { a: 1 } });
+  expect(write).toHaveBeenCalledOnce();
 });
 
 it('shares field metadata only for the same schema and concrete field', () => {
