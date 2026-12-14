@@ -79,8 +79,10 @@ export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLoc
       line++;
       column = 1;
     } else {
-      const next = source.charCodeAt(index + 1);
-      if (character >= 0xd800 && character <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) index++;
+      if (character >= 0xd800 && character <= 0xdbff) {
+        const next = source.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) index++;
+      }
       column++;
     }
   }
@@ -88,10 +90,10 @@ export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLoc
 }
 
 export function formatError(error: ErrorRecord): ResponseError {
-  const { message, path, coordinate, extensions } = error;
+  const { message, path, coordinate, extensions, locations } = error;
   const response: ResponseError = {
     message,
-    ...(error.locations !== undefined ? { locations: error.locations }
+    ...(locations !== undefined ? { locations }
       : hasSyntaxLocation(error) && typeof message === 'string' && { locations: [syntaxLocation(error)] }),
     ...(path !== undefined && { path }),
     ...(coordinate !== undefined
