@@ -471,3 +471,15 @@ it('keeps nested input failure paths independent when a plan is reused', () => {
   expect(shallow).toMatchObject({ ok: false, error: { extensions: { inputPath: tail } } });
   expect(JSON.parse(JSON.stringify(deep)).error.extensions.inputPath).toEqual([...Array(128).fill('next'), ...tail]);
 });
+
+it('releases active input ancestors after cycles and throwing getters', () => {
+  const plan = compileInputCoercion(schema, parseType('Group'));
+  const cycle: { next?: object } = {};
+  cycle.next = cycle;
+  expect(plan.coerceInput(cycle)).toMatchObject({ ok: false, error: { extensions: { inputPath: ['next'] } } });
+  let throws = true;
+  const input = { get next() { if (throws) throw new Error('read failed'); return null; } };
+  expect(() => plan.coerceInput(input)).toThrow('read failed');
+  throws = false;
+  expect(plan.coerceInput(input)).toMatchObject({ ok: true, value: { next: null } });
+});

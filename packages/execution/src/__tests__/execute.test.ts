@@ -1831,3 +1831,24 @@ it('leaves unreachable nested inputs uncompiled for repeated aliases', async () 
   const document = parse('{ a:f b:f c:f(arg: {}) }');
   expect(await execute({ schema, document, validate: true, root: { f: 7 } })).toEqual({ data: { a: 7, b: 7, c: 7 } });
 });
+
+it('coerces singleton lists and deep defaults without compiling omitted alias slots recursively', async () => {
+  const count = 7000;
+  const list = '['.repeat(count) + 'Int' + ']'.repeat(count);
+  const inputs = Array.from({ length: count }, (_, i) => 'input I' + i + ' { next: I' + (i + 1) + ' = {} }');
+  const schema = buildTestSchema('type Query { f(arg: ' + list + ', obj: I0): Int } input I' + count + ' { n: Int = 7 } ' + inputs.join(' '));
+  const document = parse('{ a:f b:f c:f(arg: 3 obj: {}) }');
+  const result = await execute({
+    schema, document, validate: true, plainResolvers: { 'Query.f': (_, args) => {
+      if (!args.arg) return 0;
+      let n = args.arg;
+      let node = args.obj;
+      for (let i = 0; i < count; i++) {
+        n = (n as unknown[])[0]!;
+        node = (node as { next: unknown }).next;
+      }
+      return Number(n) + (node as { n: number }).n;
+    } },
+  });
+  expect(result).toEqual({ data: { a: 0, b: 0, c: 10 } });
+});

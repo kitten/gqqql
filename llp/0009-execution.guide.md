@@ -147,7 +147,8 @@ raw input coercers. Check the input type and read only own properties.
 An omitted value takes the slot default or the list item’s null coercion.
 Compile the list item position into its coercer so a missing variable
 becomes null there without a separate variable lookup by the list loop.
-Compile nested input field slots only when coercion reaches their object.
+Compile nested slots only when coercion reaches their object or list.
+Resume composite coercion and omitted defaults on an explicit stack.
 Omitting an argument must not walk the input type graph.
 Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.
