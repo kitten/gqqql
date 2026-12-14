@@ -1,7 +1,7 @@
 // @ref LLP 0016#shape
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
-import { getOperation, isRequestProblem, plan } from '@gqqql/execution';
+import { getOperation, isRequestProblem } from '@gqqql/execution';
 import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, operationCost, operationDeadline, subscriptionEventDeadline, subscribeWithEventSchema, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
@@ -9,7 +9,7 @@ import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { inputPlan } from '@gqqql/values/internal';
 import { standardValidationHit } from './document';
-import { HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
+import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
 import { maskResult } from './masking';
@@ -193,7 +193,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = trusted ? 'request' : 'parse';
       const document = readDocument(parameters.documentKey);
       phase = 'operation';
+      const start = onPhase ? performance.now() : 0;
       operation = getOperation(document, parameters.operationName);
+      const selection = onPhase ? performance.now() - start : 0;
       if (operation.operation === 'subscription') {
         return { phase, operation, result: errorResult('Subscriptions require a streaming transport.') };
       }
@@ -206,7 +208,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = 'input';
       const expires = deadlineAt(operation);
       if (incremental && expires !== undefined) deadline = new ExecutionDeadline(host.signal, expires);
-      if (onPhase) measured('plan', () => plan(active, document, parameters.operationName));
+      if (onPhase) callHost(() => onPhase('plan', selection));
       const execution = executionRequest(active, document, parameters, host.context, host.signal, deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
@@ -290,7 +292,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = trusted ? 'request' : 'parse';
       const document = readDocument(parameters.documentKey);
       phase = 'operation';
+      const start = onPhase ? performance.now() : 0;
       operation = getOperation(document, parameters.operationName);
+      const selection = onPhase ? performance.now() - start : 0;
       if (operation.operation === 'mutation' && method !== 'POST') {
         const result = errorResult('A mutation requires POST.');
         return formatResult
@@ -321,7 +325,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       phase = 'input';
       const expires = deadlineAt(operation);
       if (expires !== undefined && (context || incremental)) deadline = new ExecutionDeadline(signal, expires);
-      if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
+      if (onPhase) callHost(() => onPhase('plan', selection));
       const produceContext = async () => context!(fetchRequest ? await fetchRequest() : request as Request);
       const value = context && await (deadline ? deadline.wait(produceContext()) : produceContext());
       const execution = executionRequest(activeSchema, document, parameters, value, signal, deadline ?? expires);

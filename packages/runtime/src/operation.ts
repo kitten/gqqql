@@ -20,7 +20,7 @@ export class HostCallbackFailure {
   constructor(readonly cause: unknown) {}
 }
 
-function callHost<T>(call: () => T): T {
+export function callHost<T>(call: () => T): T {
   try {
     return call();
   } catch (cause) {

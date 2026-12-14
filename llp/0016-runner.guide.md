@@ -79,7 +79,10 @@ helpers do not construct runners.
 - Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
-  serialise. There is no per-field hook (LLP 0005).
+  serialise. Time operation selection for `plan`. Report it after admission
+  and deadline setup, before context creation. Include actual schedule
+  construction or recipe binding in `execute`. Never build an extra plan
+  for observation (LLP 0005).
 - Subscriptions use graphql-sse's distinct connections mode, one SSE response
   per operation with `next` and `complete` events. The core yields event streams. Evidence:
   [transport references](references.md#graphql-over-http-and-related).

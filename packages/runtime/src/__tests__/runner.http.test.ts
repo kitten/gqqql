@@ -261,6 +261,29 @@ test('reuses the document with fresh request context and scalar values', async (
   }
 });
 
+test('reports selection once after validation and before context on warm, decoded and SSE requests', async () => {
+  const phases: string[] = [];
+  const run = createRunner({
+    schema,
+    context() { phases.push('context'); },
+    root: { greeting: 'Hello' },
+    onPhase(phase) { phases.push(phase); },
+    subscribeResolvers: { 'Subscription.greeting': async function* () { yield { greeting: 'Hello' }; } },
+  });
+  const body = { query: '{ greeting }' };
+  for (let i = 0; i < 6; i++) {
+    expect((await run.runOperation(body, { context: undefined })).result).toEqual({ data: { greeting: 'Hello' } });
+    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'execute']);
+  }
+  await run.runOperation({ query: '{ unknown }' }, { context: undefined });
+  expect(phases.splice(0)).toEqual(['parse', 'validate']);
+  for (const request of [post(body), post({ query: 'subscription { greeting }' }, 'text/event-stream')]) {
+    const response = await run(request);
+    expect(await response.text()).toContain('Hello');
+    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'context', 'execute', 'serialise']);
+  }
+});
+
 test('HEAD describes a GET response without a body and cannot execute a mutation', async () => {
   const change = vi.fn(() => 'changed');
   const run = createRunner({ schema, root: { greeting: 'Hi' }, resolvers: { 'Mutation.change': change } });

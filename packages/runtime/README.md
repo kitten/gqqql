@@ -330,7 +330,7 @@ phase and response helpers do not construct runners.
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 ```
 
-The `onPhase` callback labels parse, validate, plan, execute and serialise durations. Streaming timings cover setup/initial delivery, not the full consumer-driven stream.
+The `onPhase` callback labels parse, validate, plan, execute and serialise durations. Plan measures operation selection. Execute includes schedule construction or recipe binding. Streaming timings cover setup/initial delivery, not the full consumer-driven stream.
 
 ### `type FetchHandler`
 
