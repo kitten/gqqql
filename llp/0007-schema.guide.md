@@ -45,17 +45,15 @@ schema definitions. It cannot retain a query's variable type nodes
 
 - Name-keyed type map; each type a discriminated union by `kind`.
 - Field and argument maps per type, plus arrays in definition order (order
-  preserved for declared entries). Empty name indexes share one frozen map view.
+  preserved for declared entries). Empty name indexes share one readonly Map.
 - `TypeRef` chains (`named | list | nonNull`) resolved through the schema;
   input and output positions typed separately.
 - Possible-type sets and interface implementation sets computed once at build.
 - Schema objects are readonly after build; `extendSchema` returns a new one.
-  Typed builder schemas rely on caller non-mutation; SDL/config schemas are frozen.
-  Copy caller-owned SDL deeply, including children of frozen containers. The
-  normalized document reuses frozen source subtrees when applying extensions.
-  Finalized built-in metadata shares deeply frozen copies keyed only by private
-  original definitions. Extended or caller-defined entries are finalized separately;
-  type, directive and possible-type indexes remain local to each schema.
+  Borrow readonly SDL, config and builder inputs, including children of
+  shallow-frozen containers. Callers must leave inputs, records and indexes
+  unchanged. Build fresh indexes where the graph changes. Share finalized
+  private built-ins and finalize extended or redeclared entries separately.
   Decided: there is no resolver middleware or mutation hook. Wrapping
   resolvers is possible only through the shim's graphql-js objects (LLP 0011).
 - Default schema validation caches its result by schema identity. Filtered
@@ -108,10 +106,6 @@ Preserve explicit error locations/paths; new builder errors name coordinates.
 No standalone scalar/literal value caches or defensive scalar-result copies belong
 in construction. Scalar results are assumed immutable.
 
-Public SDL/config construction retains its defensive ownership behavior and
-normalized source reuse. Builder readonly contracts do not add a new defensive
-copying protocol to that path.
-
 ## Schema pointer
 
 A stateful pointer created from a root operation type or fragment type
@@ -153,7 +147,7 @@ keeps an explicit query keyword where shorthand would begin an SDL body.
 ## Schema validation
 
 `validateSchema(schema)` returns the shared empty result for type-checked builder
-schemas. For untyped inputs, it returns a frozen array of coordinate-based
+schemas. For untyped inputs, it returns a readonly array of coordinate-based
 `SchemaError` records. A weak cache keyed by immutable schema identity holds
 the default result, including failures. An optional list of rule names limits
 the checks. `schemaValidationRules` lists the accepted names. Filtered runs

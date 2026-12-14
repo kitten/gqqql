@@ -27,7 +27,6 @@ import {
   nameIndex,
   nativeFieldRecord,
   nativeObjectRecord,
-  readonlyIndex,
   definitionViewsKey,
   markTypedSchema,
   schemaValidationRequired,
@@ -70,7 +69,7 @@ function schemaVariant(schema: Schema, changes: object): Schema {
   }
   const variant = Object.defineProperties({}, descriptors) as Schema;
   if (!schemaValidationRequired(schema)) markTypedSchema(variant);
-  return definitionViewsKey in schema ? variant : Object.freeze(variant);
+  return variant;
 }
 
 export function schemaProfile(schema: Schema): FeatureProfile | undefined {
@@ -107,22 +106,6 @@ function assertProfileDirectives(input: SchemaDocument, profile: FeatureProfile)
     }
     for (const directive of node.directives) assertProfileDirective(profile, directive.name);
   }
-}
-
-function immutableCopy<T>(value: T, mode?: 'reuse'): T {
-  if (value === null || typeof value !== 'object') return value;
-  if (mode) {
-    if (Object.isFrozen(value)) return value;
-  }
-  if (Array.isArray(value))
-    return (
-      value.length ? Object.freeze(value.map((child) => immutableCopy(child, mode))) : EMPTY
-    ) as T;
-  return Object.freeze(
-    Object.fromEntries(
-      Object.entries(value).map(([key, child]) => [key, immutableCopy(child, mode)]),
-    ),
-  ) as T;
 }
 
 function itemNames(type: TypeDefinition): readonly string[] {
@@ -173,43 +156,43 @@ function mergeType(base: TypeDefinition, extension: TypeDefinition): TypeDefinit
 }
 
 function fieldRecord(field: FieldDefinition): Field {
-  return Object.freeze(nativeFieldRecord(field.name, field.description, field.type, field.arguments, field.directives));
+  return nativeFieldRecord(field.name, field.description, field.type, field.arguments, field.directives);
 }
 
 function finalizeType(type: TypeDefinition): NamedType {
   switch (type.kind) {
     case Kind.ObjectType:
     case Kind.InterfaceType: {
-      const fields = Object.freeze(type.fields.map(fieldRecord));
-      return Object.freeze(nativeObjectRecord(type.kind, type.name, type.description, type.extension, type.interfaces, fields, type.directives));
+      const fields = type.fields.map(fieldRecord);
+      return nativeObjectRecord(type.kind, type.name, type.description, type.extension, type.interfaces, fields, type.directives);
     }
     case Kind.InputObjectType:
-      return Object.freeze({
+      return {
         ...type,
         fieldMap: nameIndex(type.fields),
         isOneOf: type.directives.some((directive) => directive.name === 'oneOf'),
-      });
+      };
     case Kind.EnumType:
-      return Object.freeze({ ...type, valueMap: nameIndex(type.values) });
+      return { ...type, valueMap: nameIndex(type.values) };
     default:
       return type;
   }
 }
 
 function finalizeDirective(node: DirectiveDefinition, builtin: boolean): Directive {
-  return Object.freeze({ ...node, builtin, argumentMap: nameIndex(node.arguments) });
+  return { ...node, builtin, argumentMap: nameIndex(node.arguments) };
 }
 
 const finalizedBuiltinTypes = new Map<TypeDefinition, NamedType>(
   [...new Set([...builtinScalars, ...introspectionTypes, ...ordinaryIntrospection])].map((type) => [
     type,
-    finalizeType(immutableCopy(type)),
+    finalizeType(type),
   ]),
 );
 const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
   [...builtinDirectives, ...incrementalDirectiveDefinitions].map((directive) => [
     directive,
-    finalizeDirective(immutableCopy(directive), true),
+    finalizeDirective(directive, true),
   ]),
 );
 
@@ -271,7 +254,7 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
 function buildSchemaFromDefinitions(definitions: readonly TypeSystemDefinition[], profile?: FeatureProfile,
   fieldPolicies?: Schema['fieldPolicies'], sourceInput?: SchemaDocument, sourceFacts?: readonly TypeSystemDefinition[], previous?: Schema): Schema {
   if (profile && (!profile.oneOf || !profile.incrementalDelivery)) assertProfileDirectives({kind:Kind.SchemaDocument,definitions}, profile);
-  const source = sourceInput ? immutableCopy(sourceInput) : undefined;
+  const source = sourceInput;
   const sourceNodes = source?.definitions ?? definitions;
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
@@ -283,7 +266,7 @@ function buildSchemaFromDefinitions(definitions: readonly TypeSystemDefinition[]
   }
   const buildErrors: SchemaError[] = [];
   const report = (code: string, message: string, coordinate?: string) => {
-    buildErrors.push(Object.freeze({ code, message, ...(coordinate === undefined ? {} : { coordinate }) }));
+    buildErrors.push({ code, message, ...(coordinate === undefined ? {} : { coordinate }) });
   };
 
   // NOTE(@kitten): Reserve forward extension targets in the same pass.
@@ -389,7 +372,7 @@ function buildSchemaFromDefinitions(definitions: readonly TypeSystemDefinition[]
       ...typeDefinitions.values(),
       ...directiveDefinitions.values(),
     ];
-  const document = sourceInput ? immutableCopy<SchemaDocument>({kind:Kind.SchemaDocument,definitions:normalized}, 'reuse') : undefined;
+  const document = sourceInput ? { kind: Kind.SchemaDocument, definitions: normalized } as const : undefined;
 
   return finishSchema(
     source,
@@ -427,11 +410,11 @@ function finishSchema(
     else if (node.kind !== Kind.Schema) types.set(node.name, finalizeType(node));
   }
   for (const type of [...implicitScalars, ...(profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes)]) {
-    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type) ?? finalizeType(nativeDefinitions ? type : immutableCopy(type)));
+    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type) ?? finalizeType(type));
   }
   for (const directive of implicitDirectives) {
     if (!directives.has(directive.name)) directives.set(directive.name, finalizedBuiltinDirectives.get(directive) ??
-      (nativeDefinitions && 'argumentMap' in directive ? directive as Directive : finalizeDirective(nativeDefinitions ? directive : immutableCopy(directive), true)));
+      (nativeDefinitions && 'argumentMap' in directive ? directive as Directive : finalizeDirective(directive, true)));
   }
 
   const implementations = new Map<string, (ObjectType | Interface)[]>();
@@ -474,12 +457,7 @@ function finishSchema(
     return schema;
   }
   Object.assign(schema, {source:source!,document:document!});
-  Object.freeze(roots); Object.freeze(buildErrors);
-  schema.types = readonlyIndex(types); schema.directives = readonlyIndex(directives);
-  schema.possibleTypes = readonlyIndex(possible); schema.interfaceImplementations = readonlyIndex(implementations);
-  for (const members of possible.values()) Object.freeze(members);
-  for (const children of implementations.values()) Object.freeze(children);
-  return Object.freeze(schema);
+  return schema;
 }
 
 const incrementalSchemas = new WeakMap<Schema, Schema>();
@@ -497,7 +475,7 @@ export function withIncrementalDirectives(schema: Schema): Schema {
     }
     variant = schemaVariant(schema, {
       [profileKey]: resolveFeatures({ incrementalDelivery: true }),
-      directives: definitionViewsKey in schema ? directives : readonlyIndex(directives),
+      directives,
     });
     incrementalSchemas.set(schema, variant);
     incrementalSchemas.set(variant, variant);
@@ -521,7 +499,7 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
         [fragmentArgumentsOption]: profile.fragmentArguments,
         oneOf: profile.oneOf,
       }),
-      directives: definitionViewsKey in schema ? directives : readonlyIndex(directives),
+      directives,
     });
     subscriptionSchemas.set(schema, variant);
   }

@@ -172,7 +172,7 @@ export interface Schema {
 
 Readonly schema metadata and indexes. Native code-first schemas omit source and
 document; untyped SDL/config/introspection builders return SourceSchema, whose
-source and document are required. Typed builder data relies on caller non-mutation.
+source and document are required. Treat inputs, nested values and returned indexes as readonly. Construction borrows them without defensive copying or freezing.
 
 - `types`: named type metadata indexed by name.
 - `directives`: directive metadata indexed by name.

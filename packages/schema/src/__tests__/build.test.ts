@@ -1,4 +1,4 @@
-import { EMPTY, Kind, resolveFeatures } from '@gqqql/ast';
+import { Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
@@ -33,8 +33,7 @@ it('§3.1 resolves forward references and extends types in document order', () =
   expect(root?.fields.map(field => field.name)).toEqual(['a', 'b', 'c']);
   expect(root?.fieldMap.get('b')?.type).toEqual(typeRef('Other'));
   expect(schema.types.get('Other')?.kind).toBe(Kind.ObjectType);
-  expect(Object.isFrozen(root?.fields)).toBe(true);
-  expect(root?.fieldMap).not.toHaveProperty('set');
+  expect(root?.fieldMap).toBeInstanceOf(Map);
 
   const extended = extendSchema(schema, parseSchemaExtension('extend type Other { id: ID! }'));
   const other = extended.types.get('Other');
@@ -43,22 +42,18 @@ it('§3.1 resolves forward references and extends types in document order', () =
   expect(printSchema(extended)).toContain('id: ID!');
 });
 
-it('copies children of shallow-frozen caller definitions before sharing owned SDL', () => {
+it('borrows children of shallow-frozen SDL definitions without freezing them', () => {
   const input = parseSchema('scalar Other type Query { scaled(n: Int = 2): Int }');
   const caller = Object.freeze(input.definitions[1]);
   if (caller.kind !== Kind.ObjectType) throw new Error('Expected Query.');
   const schema = schemaFromSDL(input);
-  Object.assign(caller.fields[0].arguments[0].defaultValue!, { value: '9' });
-  Object.assign(caller.fields[0], { name: 'changed' });
-  const copied = schema.source.definitions[1];
-  expect(copied).not.toBe(caller);
-  expect(schema.document.definitions[1]).toBe(copied);
-  expect(rootType(schema, 'query')!.fields[0]).toMatchObject({
-    name: 'scaled', arguments: [{ defaultValue: { value: '2' } }],
-  });
+  const field = rootType(schema, 'query')!.fields[0];
+  expect(field.arguments).toBe(caller.fields[0].arguments);
+  expect(field.type).toBe(caller.fields[0].type);
+  expect(Object.isFrozen(field.arguments[0].defaultValue)).toBe(false);
 });
 
-it('freezes merged schema definitions, implicit roots and extended built-ins', () => {
+it('retains implicit roots and applications when merging borrowed extensions', () => {
   const schema = schemaFromSDL(parseSchemaExtension(
     'directive @tag on SCHEMA | SCALAR | DIRECTIVE_DEFINITION ' +
     'type Query { a: Int } interface I { a: Int } scalar S enum E { A } ' +
@@ -68,27 +63,19 @@ it('freezes merged schema definitions, implicit roots and extended built-ins', (
     'extend union U = Other extend scalar Int @tag extend directive @skip @tag',
   ));
   expect(schema.buildErrors).toEqual([]);
-  function checkFrozen(value: unknown): void {
-    if (value === null || typeof value !== 'object') return;
-    expect(Object.isFrozen(value)).toBe(true);
-    if (Array.isArray(value) && !value.length) expect(value).toBe(EMPTY);
-    for (const child of Object.values(value)) checkFrozen(child);
-  }
-  checkFrozen(schema.document);
   expect(schema.roots.query).toBe('Query');
-  checkFrozen(schema.types.get('Int')!.directives);
-  checkFrozen(schema.directives.get('skip')!.arguments);
-  checkFrozen(schema.directives.get('skip')!.directives);
+  expect(schema.types.get('Int')!.directives.map(use => use.name)).toEqual(['tag']);
+  expect(schema.directives.get('skip')!.directives.map(use => use.name)).toEqual(['tag']);
+  expect(schema.directives.get('skip')!.argumentMap.has('if')).toBe(true);
 });
 
-it('shares only private finalized built-ins across independent schema ownership', () => {
+it('shares finalized built-ins while keeping independent schema indexes', () => {
   const input = parseSchema('type Query { value: Int }');
   const first = schemaFromSDL(input);
   const second = schemaFromSDL(input);
   expect(first.types).not.toBe(second.types);
   expect(first.directives).not.toBe(second.directives);
   expect(first.possibleTypes).not.toBe(second.possibleTypes);
-  expect(first.source).not.toBe(second.source);
   expect(first.types.get('Query')).not.toBe(second.types.get('Query'));
   for (const name of ['Int', '__Type', '__DirectiveLocation']) {
     expect(first.types.get(name)).toBe(second.types.get(name));
@@ -96,11 +83,7 @@ it('shares only private finalized built-ins across independent schema ownership'
   expect(first.directives.get('skip')).toBe(second.directives.get('skip'));
   const introspection = first.types.get('__Type');
   if (introspection?.kind !== Kind.ObjectType) throw new Error('Expected __Type.');
-  expect(Object.isFrozen(introspection.fieldMap)).toBe(true);
-  expect(Object.isFrozen(introspection.fields[0].type)).toBe(true);
-  expect(Object.isFrozen(introspection.fields[0].arguments)).toBe(true);
-  expect(introspection.fieldMap).not.toHaveProperty('set');
-
+  expect(introspection.fieldMap).toBeInstanceOf(Map);
   const ordinary = profileSchemaFromSDL(input, resolveFeatures({ oneOf: false }));
   const ordinaryAgain = profileSchemaFromSDL(input, resolveFeatures({ oneOf: false }));
   const ordinaryType = ordinary.types.get('__Type');
@@ -131,11 +114,8 @@ it('shares empty argument indexes and keeps the first entry for duplicate names'
   const [a, b, c] = rootType(schema, 'query')!.fields;
   const empty = a.argumentMap;
   expect(b.argumentMap).toBe(empty);
-  expect(Object.isFrozen(empty)).toBe(true);
-  expect(empty).not.toHaveProperty('set');
-  const { get, entries } = empty;
-  expect(get('x')).toBeUndefined();
-  expect([...entries()]).toEqual([]);
+  expect(empty.get('x')).toBeUndefined();
+  expect([...empty.entries()]).toEqual([]);
   expect([...c.argumentMap.values()]).toEqual(c.arguments.slice(0, 2));
   expect(c.argumentMap.get('x')).toBe(c.arguments[0]);
 });
@@ -150,7 +130,7 @@ it('§3.3.1 preserves an intentional omission when a default-named root is an or
   expect(printSchema(implicit)).not.toContain('schema');
 });
 
-it('builds programmatic configuration without retaining caller-owned arrays', () => {
+it('borrows config values while indexing fields in final records', () => {
   const fields = [
     { kind: Kind.FieldDefinition, name: 'id', description: null, type: typeRef('ID!'), arguments: [], directives: [] },
   ] as const;
@@ -159,7 +139,8 @@ it('builds programmatic configuration without retaining caller-owned arrays', ()
   ] as const;
   const schema = schemaFromConfig({ types, roots: { query: 'Root' }, description: 'Schema docs' });
   expect(schema.description).toBe('Schema docs');
-  expect(rootType(schema, 'query')?.fields).not.toBe(fields);
+  expect(rootType(schema, 'query')?.fields[0].arguments).toBe(fields[0].arguments);
+  expect(rootType(schema, 'query')?.fields[0].type).toBe(fields[0].type);
   expect(rootType(schema, 'query')?.fieldMap.get('id')?.type).toEqual(typeRef('ID!'));
 });
 

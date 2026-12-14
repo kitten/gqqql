@@ -32,12 +32,11 @@ test('selects build and validation errors by rule name', () => {
   expect(validateSchema(schema, schemaValidationRules)).toEqual(validateSchema(schema));
 });
 
-test('caches immutable default results independently for each schema', () => {
+test('caches readonly default results independently for each schema', () => {
   const base = schemaFromConfig({ types: [{ ...query, fields: EMPTY }] });
   const result = validateSchema(base);
   expect(result.map(error => error.code)).toEqual(['fieldsDefined']);
-  expect(Object.isFrozen(result)).toBe(true);
-  expect(Object.isFrozen(result[0])).toBe(true);
+  expect(validateSchema(base)).toBe(result);
   expect(validateSchema(base, ['fieldsDefined'])).not.toBe(result);
 
   const extended = extendSchema(base, {

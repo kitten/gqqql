@@ -111,7 +111,7 @@ const buildCodes = [
 type Family = { run(schema: Schema, selected: ReadonlySet<string> | null, errors: SchemaError[]): void };
 
 function error(code: string, message: string, coordinate?: string): SchemaError {
-  return Object.freeze(coordinate === undefined ? { code, message } : { code, message, coordinate });
+  return coordinate === undefined ? { code, message } : { code, message, coordinate };
 }
 
 function family<const Codes extends readonly string[]>(
@@ -409,7 +409,7 @@ export function validateSchema(schema: Schema, rules?: readonly SchemaValidation
       previous = check;
     }
   }
-  const result = errors.length ? Object.freeze(errors) : EMPTY;
+  const result = errors.length ? errors : EMPTY;
   if (rules === undefined) results.set(schema, result);
   return result;
 }

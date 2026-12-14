@@ -138,36 +138,13 @@ export function typesOverlap(schema: Schema, first: CompositeType, second: Compo
   return left.some(type => right.includes(type));
 }
 
-export function readonlyIndex<K, V>(map: Map<K, V>): ReadonlyMap<K, V> {
-  const index: ReadonlyMap<K, V> = {
-    get size() { return map.size; },
-    get: key => map.get(key),
-    has: key => map.has(key),
-    entries: () => map.entries(),
-    keys: () => map.keys(),
-    values: () => map.values(),
-    forEach(callback, thisArg) {
-      map.forEach((value, key) => callback.call(thisArg, value, key, index));
-    },
-    [Symbol.iterator]: () => map.entries(),
-  };
-  return Object.freeze(index);
-}
-
-const emptyNameIndex = readonlyIndex(new Map<string, never>());
-
-export function nativeNameIndex<T extends { readonly name: string }>(items: readonly T[]): ReadonlyMap<string, T> {
-  if (!items.length) return emptyNameIndex;
-  const index = new Map<string, T>();
-  for (const item of items) if (!index.has(item.name)) index.set(item.name, item);
-  return index;
-}
+const emptyNameIndex = new Map<string, never>();
 
 export function nameIndex<T extends { readonly name: string }>(items: readonly T[]): ReadonlyMap<string, T> {
   if (!items.length) return emptyNameIndex;
   const index = new Map<string, T>();
   for (const item of items) if (!index.has(item.name)) index.set(item.name, item);
-  return readonlyIndex(index);
+  return index;
 }
 
 /** @internal */

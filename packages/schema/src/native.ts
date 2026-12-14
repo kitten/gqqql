@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import { assertProfileDirective, finishNativeSchema } from './build';
 import { scalarNames } from './builtins';
-import { nativeNameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type SchemaError, type TypeDefinition } from './model';
+import { nameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type SchemaError, type TypeDefinition } from './model';
 
 type NamedKind = 'scalar' | 'enum' | 'input' | 'object' | 'interface' | 'union';
 export interface NativeTypeRef {
@@ -129,7 +129,7 @@ export function createNativeFieldTemplate<T extends object>(
   owner.nativeType = type.nativeType;
   owner.nativeDescription = description === undefined ? null : text(description, true);
   owner.nativeArguments = nativeArguments;
-  owner.argumentMap = argumentMap ?? nativeNameIndex(nativeArguments);
+  owner.argumentMap = argumentMap ?? nameIndex(nativeArguments);
   owner.nativeDirectives = nativeDirectives;
   return anchorOwner(owner, ownerAnchor);
 }
@@ -158,7 +158,7 @@ export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
       }
       if (type.kind !== Kind.InputObjectType) for (const name of type.interfaces) interfaces.add(name);
     }
-    const fieldMap = nativeNameIndex(fields);
+    const fieldMap = nameIndex(fields);
     return (first.kind === Kind.InputObjectType
       ? { ...first, description, fields: fields as readonly InputValueDefinition[], fieldMap: fieldMap as ReadonlyMap<string, InputValueDefinition> }
       : { ...first, description, fields: fields as readonly Field[], fieldMap: fieldMap as ReadonlyMap<string, Field>, interfaces: [...interfaces] });
@@ -173,7 +173,7 @@ export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
       if (items.has(value.name)) throw new TypeError('Duplicate enum ' + first.name);
       items.add(value.name); values.push(value);
     }
-    return { ...first, description, values, valueMap: nativeNameIndex(values) };
+    return { ...first, description, values, valueMap: nameIndex(values) };
   }
   throw new TypeError('Duplicate scalar ' + first.name);
 }
@@ -185,15 +185,15 @@ export function createNativeType(kind: TypeDefinition['kind'], name: string, des
     ? [{ kind: Kind.Directive, name: 'oneOf', arguments: EMPTY }] : EMPTY;
   if (kind === Kind.ObjectType || kind === Kind.InterfaceType)
     return nativeObjectRecord(kind, name, nativeDescription, false, names, fields as readonly Field[], directives,
-      fieldMap ? fieldMap as Map<string, Field> : nativeNameIndex(fields as readonly Field[]));
+      fieldMap ? fieldMap as Map<string, Field> : nameIndex(fields as readonly Field[]));
   let native: NamedType;
   if (kind === Kind.InputObjectType)
     native = { kind, name, description: nativeDescription, extension: false, fields: fields as readonly InputValueDefinition[], directives,
-      fieldMap: fieldMap ? fieldMap as Map<string, InputValueDefinition> : nativeNameIndex(fields as readonly InputValueDefinition[]),
+      fieldMap: fieldMap ? fieldMap as Map<string, InputValueDefinition> : nameIndex(fields as readonly InputValueDefinition[]),
       isOneOf: oneOf };
   else if (kind === Kind.EnumType) {
     const values = names.map(name => ({ kind: Kind.EnumValueDefinition, name, description: null, directives: EMPTY }));
-    native = { kind, name, description: nativeDescription, extension: false, values, directives, valueMap: nativeNameIndex(values) };
+    native = { kind, name, description: nativeDescription, extension: false, values, directives, valueMap: nameIndex(values) };
   } else if (kind === Kind.UnionType)
     native = { kind, name, description: nativeDescription, extension: false, members: names, directives };
   else native = { kind: Kind.ScalarType, name, description: nativeDescription, extension: false, directives };
