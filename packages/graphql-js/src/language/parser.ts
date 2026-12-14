@@ -1,8 +1,7 @@
-import { fragmentArgumentsOption, type Node } from '@gqqql/ast';
+import { fragmentArgumentsOption } from '@gqqql/ast';
 import { isSyntaxError } from '@gqqql/errors';
-import { parse as nativeExecutable, parseConstValue as nativeConstValue, parseSchemaCoordinate as nativeCoordinate,
-  parseType as nativeType, parseValue as nativeValue } from '@gqqql/query-parser';
-import { parseWithFragmentArguments as nativeFragmentExecutable } from '@gqqql/query-parser/internal';
+import { ParserLimitError, parse as nativeExecutable, parseSchemaCoordinate as nativeCoordinate } from '@gqqql/query-parser';
+import { parseCounted, parseWithFragmentArguments as nativeFragmentExecutable, parseStandalone as nativeStandalone } from '@gqqql/query-parser/internal';
 import { parseSchemaExtension as nativeSchema } from '@gqqql/schema-parser';
 import type {
   ArgumentNode, ConstArgumentNode, ConstDirectiveNode, ConstValueNode, DefinitionNode, DirectiveNode,
@@ -13,7 +12,7 @@ import type {
 import { OperationTypeNode } from './ast';
 import { toNativeDocument, viewNativeDocument, viewNativeNode } from './conversion';
 import { Kind } from './kinds';
-import { Lexer, type LexerInterface } from './lexer';
+import { checkTokenStart, Lexer, type LexerInterface } from './lexer';
 import { Source, type Location, type Token } from './source';
 import { languageSyntaxError, rethrowSyntaxError } from './syntax';
 import { TokenKind } from './tokenKind';
@@ -43,15 +42,17 @@ function maxTokens(options?: ParseOptions): number {
   return options?.maxLexicalTokens ?? options?.maxTokens ?? Infinity;
 }
 
-function checkTokens(source: Source, options?: ParseOptions): number | undefined {
-  if (maxTokens(options) === Infinity && options?.maxComments === undefined) return undefined;
-  const lexer = new Lexer(source);
-  lexer._maxComments = options?.maxComments;
-  let count = 0;
-  for (let token = lexer.advance(); token.kind !== TokenKind.EOF; token = lexer.advance()) {
-    if (++count > maxTokens(options)) throw languageSyntaxError(source, token.start, 'Document contains too many tokens.');
+function tokenLimitError(source: Source, offset: number, limit: number) {
+  return languageSyntaxError(source, offset, 'Document contains more than ' + limit + ' tokens. Parsing aborted.');
+}
+
+function rethrowLimited(error: unknown, source: Source, limit: number): never {
+  if (error instanceof ParserLimitError) {
+    if (error.limit === 'maxComments') throw languageSyntaxError(source, error.offset, 'Document contains too many comments.');
+    checkTokenStart(source, error.offset);
+    throw tokenLimitError(source, error.offset, limit);
   }
-  return count;
+  return rethrowSyntaxError(error, source);
 }
 
 function readNative<T>(source: Source, read: (text: string) => T, start = 0, end = source.body.length): T {
@@ -66,20 +67,25 @@ export function parse(source: string | Source, options?: ParseOptions): Document
   const input = asSource(source);
   if (options?.lexer) return new Parser(input, options).parseDocument();
   checkSourceLength(input, options);
-  const tokenCount = checkTokens(input, options);
-  const read = (text: string) => {
-    try {
-      return (options?.[fragmentArgumentsOption] ? nativeFragmentExecutable : nativeExecutable)(text);
-    } catch (error) {
-      if (!isSyntaxError(error)) throw error;
-      return toNativeDocument(new Parser(input, options).parseDocument());
+  const limit = maxTokens(options);
+  const limited = limit !== Infinity || options?.maxComments !== undefined;
+  const fragments = options?.[fragmentArgumentsOption] === true;
+  try {
+    if (limited) {
+      const { document, tokenCount } = parseCounted(input.body, fragments, limit, options?.maxComments);
+      return viewNativeDocument(document, tokenCount);
     }
-  };
-  return viewNativeDocument(readNative(input, read), tokenCount);
+    return viewNativeDocument((fragments ? nativeFragmentExecutable : nativeExecutable)(input.body));
+  } catch (error) {
+    if (!isSyntaxError(error)) rethrowLimited(error, input, limit);
+    const parser = new Parser(input, options);
+    const document = toNativeDocument(parser.parseDocument());
+    return viewNativeDocument(document, limited ? parser.tokenCount : undefined);
+  }
 }
 
 function parseStandalone<T extends ValueNode | TypeNode>(
-  source: string | Source, options: ParseOptions | undefined, read: (text: string) => Node, parseNode: (parser: Parser) => T,
+  source: string | Source, options: ParseOptions | undefined, mode: 'value' | 'const' | 'type', parseNode: (parser: Parser) => T,
 ): T {
   if (options?.lexer) {
     const parser = new Parser(source, options);
@@ -90,20 +96,24 @@ function parseStandalone<T extends ValueNode | TypeNode>(
   }
   const input = asSource(source);
   checkSourceLength(input, options);
-  checkTokens(input, options);
-  return viewNativeNode(readNative(input, read)) as T;
+  const limit = maxTokens(options);
+  try {
+    return viewNativeNode(nativeStandalone(input.body, mode, limit, options?.maxComments)) as T;
+  } catch (error) {
+    return rethrowLimited(error, input, limit);
+  }
 }
 
 export function parseValue(source: string | Source, options?: ParseOptions): ValueNode {
-  return parseStandalone(source, options, nativeValue, parser => parser.parseValueLiteral(false));
+  return parseStandalone(source, options, 'value', parser => parser.parseValueLiteral(false));
 }
 
 export function parseConstValue(source: string | Source, options?: ParseOptions): ConstValueNode {
-  return parseStandalone(source, options, nativeConstValue, parser => parser.parseValueLiteral(true));
+  return parseStandalone(source, options, 'const', parser => parser.parseValueLiteral(true));
 }
 
 export function parseType(source: string | Source, options?: ParseOptions): TypeNode {
-  return parseStandalone(source, options, nativeType, parser => parser.parseTypeReference());
+  return parseStandalone(source, options, 'type', parser => parser.parseTypeReference());
 }
 
 export function parseSchemaCoordinate(source: string | Source): SchemaCoordinateNode {
@@ -420,9 +430,9 @@ export class Parser {
 
   advanceLexer(): void {
     const { kind, start } = this._lexer.advance();
-    if (kind !== TokenKind.EOF && kind !== TokenKind.SOF && ++this._tokenCounter > maxTokens(this._options)) {
-      throw languageSyntaxError(this._lexer.source, start, 'Document contains too many tokens.');
-    }
+    if (kind === TokenKind.EOF || kind === TokenKind.SOF) return;
+    const limit = maxTokens(this._options);
+    if (++this._tokenCounter > limit) throw tokenLimitError(this._lexer.source, start, limit);
   }
 
   private readTypeSystemDefinition(): DefinitionNode {

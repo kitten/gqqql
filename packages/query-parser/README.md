@@ -30,32 +30,25 @@ declare class ParserLimitError extends Error {
         code: string;
     };
     readonly locations: SourceLocation[];
-    constructor(limit: keyof ParserLimits, source: string, offset: number);
+    readonly limit: keyof ParserLimits | 'maxComments';
+    readonly offset: number;
+    constructor(limit: keyof ParserLimits | 'maxComments', source: string, offset: number);
 }
 ```
 
-- `limit`: The exceeded `ParserLimits` key.
+- `limit`: The exceeded `ParserLimits` key or the shim comment limit.
 - `offset`: Zero-based UTF-16 code-unit diagnostic position.
 - `extensions.code`: `OPERATION_LIMIT_EXCEEDED`.
-- `locations`: One derived source location.
+- `locations`: One source location derived on first read.
 
 Constructs an `Error` whose message names the exceeded limit.
 
-### `literalLocations(source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments?: boolean): (literal: Value) => SourceLocation | undefined`
+### Shim scanner integration
 
-- `fragmentArguments`: Proposal-grammar switch; defaults to `false`.
-
-Internal helper returning an identity-based literal locator. Source is replayed lazily; unmatched literals return `undefined`. Locations use one-based line and UTF-16 column offsets.
-
-### `literalSpans(source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments: boolean): (literal: Value) => LiteralSpan | undefined`
-
-```ts
-type LiteralSpan = readonly [start: number, next: number];
-```
-
-- `fragmentArguments`: Proposal-grammar switch used to replay the source.
-
-Internal helper returning a lazy identity-based span lookup. A span is `[start, next]` in UTF-16 offsets, with `next` at the parser cursor after the literal; unmatched literals return `undefined`.
+Use `parseCounted` for a shim document with token or comment limits.
+Use `parseStandalone` for a shim value, constant or type. Both internal
+helpers enforce configured limits during parsing. A counted document
+returns the significant token count alongside the native root.
 
 ### `parse(source: string): Document`
 

@@ -37,6 +37,20 @@ test.each([
   );
 });
 
+test('retains the UTF-16 offset and computes the native scalar column on demand', () => {
+  const source = '{ f(x:"😀") }';
+  try {
+    parseBounded(source, { maxSourceCodeUnits: 100, maxTokens: 7, maxSyntaxNesting: 2 }, false);
+    throw new Error('Expected a token limit error.');
+  } catch (error) {
+    if (!(error instanceof ParserLimitError)) throw error;
+    expect(error.limit).toBe('maxTokens');
+    expect(error.offset).toBe(source.indexOf('}'));
+    expect(error.locations).toEqual([{ line: 1, column: 12 }]);
+    expect(error.locations).toBe(error.locations);
+  }
+});
+
 test('ignores delimiters in literals and comments and excludes EOF from the token budget', () => {
   const query = '{ v(s: "([{}])", x: """{()}""") } # ([';
   expect(parseBounded(query, { maxSourceCodeUnits: 100, maxTokens: 11, maxSyntaxNesting: 2 }, false).definitions).toHaveLength(1);

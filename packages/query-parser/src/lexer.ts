@@ -1,7 +1,7 @@
 // @ref LLP 0006#design-notes
 // @ref LLP 0007#sdl-parsing
 import { Kind, type LeafValue, type StringValue } from '@gqqql/ast';
-import { syntaxError, syntaxLocation } from '@gqqql/errors';
+import { syntaxError, syntaxLocation, type SourceLocation } from '@gqqql/errors';
 
 export interface ParserLimits {
   readonly maxSourceCodeUnits: number;
@@ -9,32 +9,40 @@ export interface ParserLimits {
   readonly maxSyntaxNesting: number;
 }
 
+export type ScannerLimits = ParserLimits & { readonly maxComments?: number };
+
 export class ParserLimitError extends Error {
   readonly extensions = { code: 'OPERATION_LIMIT_EXCEEDED' };
-  readonly locations;
+  readonly #source: string;
+  #locations?: SourceLocation[];
 
-  constructor(limit: keyof ParserLimits, source: string, offset: number) {
+  constructor(readonly limit: keyof ScannerLimits, source: string, readonly offset: number) {
     super('GraphQL source exceeds ' + limit + '.');
-    this.locations = [syntaxLocation(syntaxError(source, offset, this.message))];
+    this.#source = source;
+  }
+
+  get locations(): SourceLocation[] {
+    return this.#locations ??= [syntaxLocation(syntaxError(this.#source, this.offset, this.message))];
   }
 }
 
 const state = { source: '', offset: 0, lookahead: 0 };
 let nestingLimit = Infinity;
-let remainingTokens = Infinity;
+let tokenLimit = Infinity;
+let remainingComments = Infinity;
+let tokens = 0;
 let nesting = 0;
 let peakNesting = 0;
 let peakDirectives = 0;
 let boundsUnavailable = false;
 let trackAdmissionBounds = false;
-let initialTokens = 0;
 
 const surrogateCodeUnit = /[\uD800-\uDFFF]/;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
 const quotedText = /[^"\\\r\n]+/y;
 const indentation = / +/y;
 
-export function start(input: string, budget?: ParserLimits, trackBounds = false): void {
+export function start(input: string, budget?: ScannerLimits, trackBounds = false): void {
   if (budget && input.length > budget.maxSourceCodeUnits) {
     throw new ParserLimitError('maxSourceCodeUnits', input, 0);
   }
@@ -45,17 +53,18 @@ export function start(input: string, budget?: ParserLimits, trackBounds = false)
   state.source = input;
   state.offset = 0;
   nestingLimit = budget?.maxSyntaxNesting ?? Infinity;
-  remainingTokens = budget?.maxTokens ?? Infinity;
+  tokenLimit = budget?.maxTokens ?? Infinity;
+  remainingComments = budget?.maxComments ?? Infinity;
+  tokens = 0;
   nesting = peakNesting = peakDirectives = 0;
   boundsUnavailable = false;
   trackAdmissionBounds = trackBounds;
-  if (trackBounds) initialTokens = remainingTokens;
 }
 
 export function finish(): void {
   state.source = '';
   state.offset = 0;
-  nestingLimit = remainingTokens = Infinity;
+  nestingLimit = tokenLimit = remainingComments = Infinity;
   trackAdmissionBounds = false;
 }
 
@@ -67,8 +76,12 @@ export function noteDirectiveGroup(length: number): void {
   if (trackAdmissionBounds && length > peakDirectives) peakDirectives = length;
 }
 
+export function significantTokens(): number {
+  // NOTE(@kitten): A completed document has one terminal lookahead in its admission bound.
+  return tokens - 1;
+}
+
 export function admissionBounds(): number {
-  const tokens = initialTokens - remainingTokens;
   if (boundsUnavailable || tokens > 0x3fff || peakNesting > 0x3ff || peakDirectives > 0x3f) return 0;
   return (tokens << 16) | (peakNesting << 6) | peakDirectives;
 }
@@ -108,7 +121,7 @@ export function skipIgnored(): void {
 
 function advance(cursor: number, code: number): void {
   afterIgnored(cursor, code);
-  if (remainingTokens !== Infinity && --remainingTokens < 0 &&
+  if (tokenLimit !== Infinity && ++tokens > tokenLimit &&
       (state.lookahead || state.offset < state.source.length)) {
     throw new ParserLimitError('maxTokens', state.source, state.offset);
   }
@@ -136,6 +149,7 @@ function afterIgnored(cursor: number, code: number): void {
         }
         continue;
       case 35:
+        if (--remainingComments < 0) throw new ParserLimitError('maxComments', state.source, cursor);
         do {
           cursor++;
           const next = state.source.charCodeAt(cursor);

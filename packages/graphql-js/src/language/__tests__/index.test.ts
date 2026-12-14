@@ -1,6 +1,6 @@
 import { Kind as NativeKind } from '@gqqql/ast';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BREAK, fromNativeDocument, fromNativeNode, getOperationAST, isTypeDefinitionNode, Kind, Lexer, parse, parseConstValue,
   parseSchemaCoordinate, parseType, parseValue, print, Source, toNativeDocument, toNativeNode,
@@ -154,9 +154,48 @@ describe('token-based compatibility', () => {
   it('applies parser limits and attributes syntax errors to the original Source', () => {
     const source = new Source('{\n  field(\n}', 'fixture.graphql');
     expect(() => parse(source)).toThrow(expect.objectContaining({ source, positions: [11] }));
-    expect(() => parse('{ field }', { maxLexicalTokens: 2 })).toThrow(/too many tokens/);
     expect(() => parse('# a\n# b\n{}', { maxComments: 1 })).toThrow(/too many comments/);
     expect(() => parse('{ field }', { maxSourceLength: 4 })).toThrow(/maximum source length/);
+  });
+
+  it('reports the effective token ceiling at the offending lookahead in both parsers', () => {
+    const source = new Source('{ field }');
+    const options = { maxTokens: 8, maxLexicalTokens: 2 };
+    const error = expect.objectContaining({
+      message: 'Syntax Error: Document contains more than 2 tokens. Parsing aborted.',
+      source, positions: [8], locations: [{ line: 1, column: 9 }],
+    });
+    class Extended extends Parser {}
+    expect(() => parse(source, { maxTokens: 2 })).toThrow(error);
+    expect(() => parse(source, options)).toThrow(error);
+    expect(() => new Extended(source, options).parseDocument()).toThrow(error);
+    expect(() => parse('', { ...options, lexer: new Lexer(source) })).toThrow(error);
+    expect(parse('scalar Date { f }', { maxTokens: 5 }).tokenCount).toBe(5);
+  });
+
+  it('counts significant tokens in the successful grammar without a linked-token prepass', () => {
+    const lookahead = vi.spyOn(Lexer.prototype, 'lookahead');
+    try {
+      const source = '\uFEFF # a\r\n{ ...F(n: """#""") } # b';
+      expect(parse(source, { fragmentArguments: true, maxTokens: 9, maxComments: 2 }).tokenCount).toBe(9);
+      expect(parse('{}, # end', { maxComments: 1 }).tokenCount).toBe(2);
+      expect(() => parse(source, { fragmentArguments: true, maxTokens: 3 })).toThrow(/more than 3 tokens/);
+      expect(() => parse(source, { fragmentArguments: true, maxComments: 1 })).toThrow(
+        expect.objectContaining({ positions: [source.lastIndexOf('#')] }),
+      );
+      expect(parseValue('[$v]', { maxTokens: 4 }).kind).toBe(Kind.LIST);
+      expect(() => parseConstValue('[1]', { maxTokens: 2 })).toThrow(expect.objectContaining({ positions: [2] }));
+      expect(() => parseType('[T!]!', { maxLexicalTokens: 4 })).toThrow(expect.objectContaining({ positions: [4] }));
+      expect(() => parseType('T #tail', { maxComments: 0 })).toThrow(/too many comments/);
+      expect(lookahead).not.toHaveBeenCalled();
+    } finally {
+      lookahead.mockRestore();
+    }
+  });
+
+  it('does not count malformed lookahead as a lexical token', () => {
+    expect(() => parse('{ ? }', { maxTokens: 1 })).toThrow(/Unexpected character/);
+    expect(() => parseValue('[12x]', { maxTokens: 1 })).toThrow(expect.objectContaining({ positions: [3] }));
   });
 });
 

@@ -4,14 +4,14 @@ import {
   EMPTY, Kind,
   type Argument, type ConstValue, type Directive, type Document, type ExecutableDefinition,
   type Fragment, type Operation, type OperationKind, type SchemaCoordinate,
-  type Selection, type SelectionSet, type StringValue, type TypeRef, type TypeSystemDefinition, type Value, type VariableDefinition,
+  type Selection, type SelectionSet, type StringValue, type TypeRef, type Value, type VariableDefinition,
 } from '@gqqql/ast';
-import { isSyntaxError, type SourceLocation } from '@gqqql/errors';
+import { isSyntaxError } from '@gqqql/errors';
 import {
   admissionBounds, atEnd, consumeDelimiter, consumePunctuator, eat, eatDelimiter, eatKeyword, expect, expectDelimiter, expectRaw, fail, finish, isNameStart, name, noteDirectiveGroup, numericValue, omitAdmissionBounds, peek, position,
-  rawName, skipIgnored, spread, start, stringValue, take,
+  rawName, significantTokens, skipIgnored, spread, start, stringValue, take,
 } from './lexer';
-import type { ParserLimits } from './lexer';
+import type { ParserLimits, ScannerLimits } from './lexer';
 
 export { ParserLimitError, type ParserLimits } from './lexer';
 
@@ -38,12 +38,11 @@ function readDescription(): StringValue | null {
   return peek() === Punctuator.Quote ? stringValue() : null;
 }
 
-let readValue = readValueUntracked;
 let proposalArguments = false;
 
-function readValueUntracked(constant: true): ConstValue;
-function readValueUntracked(constant: boolean): Value;
-function readValueUntracked(constant: boolean): Value {
+function readValue(constant: true): ConstValue;
+function readValue(constant: boolean): Value;
+function readValue(constant: boolean): Value {
   const code = peek();
   switch (code) {
     case Punctuator.Dollar:
@@ -298,7 +297,7 @@ function readCoordinate(): SchemaCoordinate {
     : { kind: Kind.MemberCoordinate, type, member };
 }
 
-function parseOne<T>(source: string, read: () => T, ignored = true, limits?: ParserLimits, trackBounds = false): T {
+function parseOne<T>(source: string, read: () => T, ignored = true, limits?: ScannerLimits, trackBounds = false): T {
   start(source, limits, trackBounds);
   try {
     if (ignored) skipIgnored();
@@ -356,103 +355,46 @@ export function parseBounded(source: string, limits: ParserLimits, fragmentArgum
   const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
   const read = bounds ? readDocumentWithBounds : readDocument;
   return fragmentArguments
-    ? parseProposed(source, read, limits, bounds)
+    ? parseProposed(source, read, limits, bounds, readDocument)
     : parseOne(source, read, true, limits, bounds);
 }
 
-/** @internal */
-export function literalLocations(
-  source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments = false,
-): (literal: Value) => SourceLocation | undefined {
-  const span = literalSpans(source, document, fragmentArguments);
-  let lines: { starts: number[]; newline: RegExp; nextStart: number } | null | undefined;
-  return literal => {
-    const range = span(literal);
-    if (!range) return;
-    const [offset] = range;
-    if (lines === undefined) {
-      const newline = /\r\n|\r|\n/g;
-      lines = newline.test(source) ? { starts: [0], newline, nextStart: newline.lastIndex } : null;
-    }
-    if (lines === null) return { line: 1, column: offset + 1 };
-    const { starts, newline } = lines;
-    while (lines.nextStart <= offset) {
-      starts.push(lines.nextStart);
-      lines.nextStart = newline.test(source) ? newline.lastIndex : Infinity;
-    }
-    let line = starts.length;
-    if (offset < starts[line - 1]) {
-      let low = 1;
-      while (low < line) {
-        const middle = Math.floor((low + line) / 2);
-        if (starts[middle] <= offset) low = middle + 1;
-        else line = middle;
-      }
-    }
-    return { line, column: offset - starts[line - 1] + 1 };
-  };
-}
-
-type LiteralSpan = readonly [start: number, next: number];
-
-/** @internal */
-export function literalSpans(
-  source: string, document: Document<ExecutableDefinition | TypeSystemDefinition>, fragmentArguments: boolean,
-): (literal: Value) => LiteralSpan | undefined {
-  let spans: WeakMap<object, LiteralSpan> | undefined;
-  return literal => (spans ??= replayOffsets(source, document, fragmentArguments)).get(literal);
-}
-
-function replayOffsets(source: string, document: object, fragmentArguments: boolean): WeakMap<object, LiteralSpan> {
-  const replayed = new WeakMap<object, LiteralSpan>();
-  const offsets = new WeakMap<object, LiteralSpan>();
-  function tracked(constant: true): ConstValue;
-  function tracked(constant: boolean): Value;
-  function tracked(constant: boolean): Value {
-    const offset = position();
-    const value = readValueUntracked(constant);
-    replayed.set(value, [offset, position()]);
-    return value;
-  }
-  let replay: Document;
-  readValue = tracked;
-  try {
-    replay = fragmentArguments ? parseWithFragmentArguments(source) : parse(source);
-  } catch (cause) {
-    if (isSyntaxError(cause)) return offsets;
-    throw cause;
-  } finally {
-    readValue = readValueUntracked;
-  }
-
-  function pair(original: unknown, copy: unknown): boolean {
-    if (original === copy) return true;
-    if (!original || typeof original !== 'object' || !copy || typeof copy !== 'object') return false;
-    const left = original as Record<string, unknown>;
-    const right = copy as Record<string, unknown>;
-    const keys = Object.keys(right);
-    for (const key of keys) {
-      if (!pair(left[key], right[key])) return false;
-    }
-    const offset = replayed.get(copy);
-    if (offset !== undefined) offsets.set(original, offset);
-    return true;
-  }
-  return pair(document, replay) ? offsets : new WeakMap();
-}
-
-function parseProposed(source: string, read: () => Document, limits?: ParserLimits, trackBounds = false): Document {
+function parseProposed<T>(source: string, read: () => T, limits?: ScannerLimits, trackBounds = false, retry = read): T {
   try {
     return parseOne(source, read, true, limits, trackBounds);
   } catch (cause) {
     if (!isSyntaxError(cause) || source.charCodeAt(cause.offset) !== Punctuator.LeftParen) throw cause;
     proposalArguments = true;
     try {
-      return parseOne(source, readDocument, true, limits);
+      return parseOne(source, retry, true, limits);
     } finally {
       proposalArguments = false;
     }
   }
+}
+
+function readCountedDocument() {
+  return { document: readExecutableRoot(), tokenCount: significantTokens() };
+}
+
+function tokenLimits(maxTokens: number, maxComments?: number): ScannerLimits {
+  return { maxTokens, maxComments, maxSourceCodeUnits: Infinity, maxSyntaxNesting: Infinity };
+}
+
+/** @internal */
+export function parseCounted(source: string, fragmentArguments: boolean, maxTokens: number, maxComments?: number) {
+  // NOTE(@kitten): A finite ceiling enables counting even when only comments are limited.
+  const limits = tokenLimits(Math.min(maxTokens, source.length), maxComments);
+  return fragmentArguments
+    ? parseProposed(source, readCountedDocument, limits)
+    : parseOne(source, readCountedDocument, true, limits);
+}
+
+/** @internal */
+export function parseStandalone(source: string, mode: 'value' | 'const' | 'type', maxTokens: number, maxComments?: number): Value | TypeRef {
+  const limits = maxTokens === Infinity && maxComments === undefined ? undefined : tokenLimits(maxTokens, maxComments);
+  const read = mode === 'value' ? readInputValue : mode === 'const' ? readConstValue : readType;
+  return parseOne<Value | TypeRef>(source, read, true, limits);
 }
 
 export function parseValue(source: string): Value {

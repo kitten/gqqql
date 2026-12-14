@@ -43,8 +43,11 @@ Missing optional subtrees use null. Numbers retain their spelling until
 coercion. Syntax errors retain a UTF-16 source offset. Formatting computes
 one-based line and Unicode-scalar column, with CRLF as one terminator.
 The AST carries no source positions.
-Literal diagnostics replay source spans on demand and index line starts as
-needed for repeated lookups. Their columns count UTF-16 code units.
+Count configured shim tokens and comments in the scanner. Exclude ignored
+input and EOF from the public token count. Reset counters on a grammar
+retry. Keep native packed admission bounds conservative by including the
+terminal lookahead. Never replay literals to obtain diagnostics. The shim
+maps supplied offsets to UTF-16 columns (LLP 0011).
 
 The [visitor](../packages/visitor/src/index.ts) composes enter and leave
 callbacks with independent Next, Skip and Break control. Use `visitorsOf`

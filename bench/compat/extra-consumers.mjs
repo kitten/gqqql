@@ -155,7 +155,16 @@ export async function checkMercurius() {
   const server = fastify();
   const fixture = await schemaFixture();
   try {
-    await server.register(mercurius, { schema: fixture.schema, jit: 0, subscription: true });
+    const maxTokens = 1024;
+    await server.register(mercurius, {
+      schema: fixture.schema, jit: 0, subscription: true, graphql: { parseOptions: { maxTokens } },
+    });
+    const prefix = '{ ' + 'greeting '.repeat(maxTokens - 1);
+    const response = await server.inject({ method: 'POST', url: '/graphql', payload: { query: prefix + 'greeting }' } });
+    assert.equal(response.statusCode, 400);
+    const [error] = response.json().errors;
+    assert.equal(error.message, `Syntax Error: Document contains more than ${maxTokens} tokens. Parsing aborted.`);
+    assert.deepEqual(error.locations, [{ line: 1, column: prefix.length + 1 }]);
     const url = await server.listen({ port: 0, host: '127.0.0.1' }) + '/graphql';
     await checkHTTP(url, null);
     await withWebSocketClient(url.replace('http:', 'ws:'), all => checkSubscription(all, fixture));

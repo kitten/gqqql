@@ -1,4 +1,4 @@
-import { literalLocations, parseWithFragmentArguments } from '../internal';
+import { parseWithFragmentArguments } from '../internal';
 import { EMPTY, Kind, type Field } from '@gqqql/ast';
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { expect, it } from 'vitest';
@@ -68,39 +68,6 @@ it('keeps the RFC fragment argument grammar opt-in for each parse', () => {
   });
   expect(fragment.variables[0]).toMatchObject({ name: 'a', defaultValue: { kind: Kind.Int, value: '0' } });
   expect(() => parse(source)).toThrow();
-});
-
-it('locates repeated literals by identity and UTF-16 column in any lookup order', () => {
-  const source = '{\r\na(x:"😀",y:1)\rb(x:2)\nc(x:3) }';
-  const document = parse(source);
-  const [a, b, c] = document.definitions[0].selectionSet.selections as readonly Field[];
-  const locate = literalLocations(source, document);
-  expect(locate(parseValue('1'))).toBeUndefined();
-  expect(locate(b.arguments[0].value)).toEqual({ line: 3, column: 5 });
-  expect(locate(a.arguments[1].value)).toEqual({ line: 2, column: 12 });
-  expect(locate(c.arguments[0].value)).toEqual({ line: 4, column: 5 });
-  expect(locate(a.arguments[0].value)).toEqual({ line: 2, column: 5 });
-  expect(locate(b.arguments[0].value)).toEqual({ line: 3, column: 5 });
-  expect(literalLocations(source.replace('x:2', 'x:9'), document)(b.arguments[0].value)).toBeUndefined();
-
-  const single = '{ f(a:"😀", b:2) }';
-  const flat = parse(single);
-  const [field] = flat.definitions[0].selectionSet.selections as readonly Field[];
-  const onLine = literalLocations(single, flat);
-  expect(onLine(field.arguments[1].value)).toEqual({ line: 1, column: 15 });
-  expect(onLine(field.arguments[0].value)).toEqual({ line: 1, column: 7 });
-  expect(onLine(field.arguments[1].value)).toEqual({ line: 1, column: 15 });
-});
-
-it('replays literal locations with fragment arguments enabled', () => {
-  const source = 'query Q { ...F(a: 7) }\nfragment F($a: Int = 0) on T { f }';
-  const document = parseWithFragmentArguments(source);
-  const [query, fragment] = document.definitions;
-  const spread = query.selectionSet.selections[0];
-  if (spread.kind !== Kind.FragmentSpread) throw new Error('Expected a fragment spread.');
-  const locate = literalLocations(source, document, true);
-  expect(locate(fragment.variables[0].defaultValue!)).toEqual({ line: 2, column: 22 });
-  expect(locate(spread.arguments[0].value)).toEqual({ line: 1, column: 19 });
 });
 
 it('reads constants and nested type references without coercion or float rounding', () => {

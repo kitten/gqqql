@@ -224,7 +224,7 @@ The SDL parser depends only on AST records and syntax errors. Its own lexer
 implements the same names, numbers, ignored characters, Unicode escapes and
 block-string normalization as the executable lexer (LLP 0006). Both modules
 cross-reference this boundary. Specialization keeps request admission counters,
-syntax ceilings, spreads, variable values, literal-position replay and fragment
+syntax ceilings, spreads, variable values and fragment
 argument retries out of schema parsing. Schema validation happens afterwards.
 
 Neither core parser accepts mixed documents or depends on its sibling. The

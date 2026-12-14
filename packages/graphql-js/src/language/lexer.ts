@@ -144,4 +144,13 @@ export class Lexer implements LexerInterface {
   }
 }
 
+// NOTE(@kitten): The native cursor budgets lookahead before validating it.
+export function checkTokenStart(source: Source, offset: number): void {
+  const character = source.body[offset];
+  if (punctuators.has(character) || /[_A-Za-z]/.test(character)) return;
+  const lexer = new Lexer(source);
+  lexer.token = new Token(TokenKind.SOF, offset, offset, 0, 0);
+  lexer.lookahead();
+}
+
 export { Token, TokenKind };
