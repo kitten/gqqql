@@ -1897,3 +1897,23 @@ it('keeps detached abstract resolver metadata and releases synchronous signals b
   expect(await result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
   expect(signals.map(signal => signal.aborted)).toEqual([false, true]);
 });
+
+it.each(['plain', 'rich', 'method'])('skips result coercion after a %s callback aborts', kind => {
+  const schema = buildTestSchema('scalar Token type Query { rows: [Row] } type Row { token: Token }');
+  const document = parse('{ rows { token } }');
+  const coerceResult = vi.fn(() => 'late');
+  const scalars = new Map([['Token', { coerceResult }]]);
+  for (const size of [1, 2, 1]) {
+    const controller = new AbortController();
+    const abort = vi.fn(() => { controller.abort(); return 'ignored'; });
+    const result = execute({
+      schema, document, scalars, signal: controller.signal,
+      root: { rows: Array.from({ length: size }, () => ({ token: abort })) },
+      plainResolvers: kind === 'plain' ? { 'Row.token': abort } : undefined,
+      resolvers: kind === 'rich' ? { 'Row.token': abort } : undefined,
+    });
+    expect(result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+    expect(abort).toHaveBeenCalledOnce();
+    expect(coerceResult).not.toHaveBeenCalled();
+  }
+});

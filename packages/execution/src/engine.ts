@@ -995,6 +995,7 @@ export class Engine<Context> {
             property.call(parent, EMPTY_VALUES, this.context, view);
         } else value = property;
       }
+      if (this.rootPosition.dead) { quiet(value); return; }
       if (step !== true) {
         if (value == null) {
           if (!required) {
@@ -1062,6 +1063,7 @@ export class Engine<Context> {
       if (this.errors !== undefined && !isAlive(position)) continue;
       try {
         const value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
+        if (this.rootPosition.dead) { quiet(value); return; }
         if (value == null ? required : typeof value === 'object' || typeof value === 'function') return [i, value];
         const output = value == null ? null : builtin ? builtin(value)
           : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
@@ -1131,6 +1133,7 @@ export class Engine<Context> {
         } else {
           value = this.metaField(field, parent, valueArgs);
         }
+        if (this.rootPosition.dead) { quiet(value); return; }
         if (timed && this.fieldExpired(position, value)) continue;
         if (!timed && leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);

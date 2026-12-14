@@ -370,8 +370,8 @@ The runner maps that failure to its transport representation (LLP 0016).
 ### Discarded resolver values
 
 Observe cancellation from the first synchronous resolver, including serial
-mutations. After a callback aborts execution, discard its result before registering
-pending work. On event timeout, release any overlapping source pull while
+mutations. After a callback aborts execution, discard its result before invoking
+result coercion or registering pending work. On event timeout, release any overlapping source pull while
 delivering the timeout in order.
 
 When abort, deadline, failed thenable inspection or null propagation discards a resolver result,
