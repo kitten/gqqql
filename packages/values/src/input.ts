@@ -314,6 +314,10 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
+    function unknownField(key: string, variables?: ValueMap) {
+      const issue = failure(`Unknown field of input ${display}.`);
+      return variables === undefined ? issue : atInput(issue, key);
+    }
     const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
     const coerce: Coerce<Step> = function* (raw, variables, slot) {
       let input: ValueMap;
@@ -345,10 +349,10 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           selected = key;
         }
         if (selected === undefined) return oneOfError();
-        if (!fields.has(selected)) return atInput(failure(`Unknown field of input ${display}.`), selected);
+        if (!fields.has(selected)) return unknownField(selected, variables);
       } else {
         for (const key of keys) {
-          if (!fields.has(key)) return atInput(failure(`Unknown field of input ${display}.`), key);
+          if (!fields.has(key)) return unknownField(key, variables);
         }
       }
       slots ??= type.fields.map(field => [field.name, slotStep(field)] as const);

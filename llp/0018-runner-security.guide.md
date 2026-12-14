@@ -418,7 +418,8 @@ do not rewrite their status. For policy rejections use stable
 messages bounded and avoid echoing untrusted source or downstream text.
 A limit rejection names its ceiling and never the offending token. The
 name ceiling bounds the names that validation diagnostics quote. Omit
-unknown operation selectors because those arrive outside the source.
+unknown operation selectors and unknown raw variable keys because those
+arrive outside the source. Retain the path to the containing input.
 A truncation at the validation error budget needs no extra error entry.
 Validation bounds the rejected custom scalar literal that a diagnostic
 quotes (LLP 0008).

@@ -38,6 +38,18 @@ test('does not echo an operation selector supplied outside the parsed source', a
   expect(result).toEqual({ errors: [{ message: 'Unknown operation.' }] });
 });
 
+test('reports the containing input without echoing an unknown variable key', async () => {
+  const schema = buildTestSchema('input I { n: Int } input Pick @oneOf { n: Int } type Query { f(i: I p: Pick): Int }');
+  const runner = createRunner({ schema });
+  for (const [name, type] of [['i', 'I'], ['p', 'Pick']]) {
+    const query = 'query($x:' + type + '){ f(' + name + ':$x) }';
+    const variables = { x: { ['k'.repeat(10000)]: 0 } };
+    const { result } = await runner.runOperation({ query, variables }, host);
+    expect(result).toMatchObject({ errors: [{ extensions: { inputPath: ['x'] } }] });
+    expect(JSON.stringify(result)).not.toContain('kkk');
+  }
+});
+
 function post(query: string, accept = 'application/graphql-response+json'): Request {
   return new Request(endpoint, { method: 'POST', headers: { ...bodyHeaders, Accept: accept }, body: JSON.stringify({ query }) });
 }
