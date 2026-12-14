@@ -254,9 +254,8 @@ export const deliveryProtocolMutants = [
     id: 'http-accept-non-json-body',
     suite: 'http.test.ts',
     file: 'packages/runtime/src/request.ts',
-    find: `  if (!acceptsJSON(request.headers.get('Content-Type') ?? '') ||
-      (encoding !== null && encoding.toLowerCase() !== 'identity')) {`,
-    replace: "  if (encoding !== null && encoding.toLowerCase() !== 'identity') {",
+    find: "acceptsJSON(request.headers.get('Content-Type') ?? '')",
+    replace: "acceptsJSON('application/json')",
   },
   {
     id: 'ws-send-pong-instead-of-ack',
