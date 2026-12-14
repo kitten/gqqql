@@ -222,7 +222,10 @@ record. On structural inputs an authored `@oneOf` still applies even if a
 replacement record omits the derived flag or sets it to false. Construct
 coordinates only for reported failures.
 
-Correctness decided that extension application owns checks against the
+Reserve definitions for the entire batch before applying extensions. Group
+clauses by owner and append to one private draft per owner in clause order.
+Check a clause for duplicates independently of its collisions with earlier
+members. Finalize each owner once. Extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,
 §3.10.2, §3.13.6). Read directive application sites from their owners and
 final type relationships from the effective graph. Check directive definition

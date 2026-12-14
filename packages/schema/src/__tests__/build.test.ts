@@ -425,3 +425,15 @@ it.each(['defer', 'stream'])('uses the same @%s declarations and extension targe
     expect(shim.source).toEqual(direct.source);
   }
 });
+
+it('distinguishes collisions within a clause from collisions with all previous clauses', () => {
+  const graph = schemaFromSDL(parseSchemaExtension(`
+    extend type Query { b: Int b: Int }
+    type Query { a: Int }
+    extend type Query { c: Int }
+    extend type Query { b: Int a: Int }
+  `));
+  expect(validateSchema(graph).map(error => error.code)).toEqual(['extensionItemsUnique', 'extensionItemsNew']);
+  const root = graph.types.get('Query');
+  expect(root?.kind === Kind.ObjectType && root.fields.map(field => field.name)).toEqual(['a', 'b', 'b', 'c', 'b', 'a']);
+});

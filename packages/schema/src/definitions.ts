@@ -4,7 +4,7 @@ import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, int
 import type { Directive, NamedType, Schema, SchemaError, TypeDefinition } from './model';
 
 type Group = {
-  readonly base?: TypeSystemDefinition;
+  base?: TypeSystemDefinition;
   readonly extensions: TypeSystemDefinition[];
 };
 
@@ -44,14 +44,6 @@ export function hasIntrospectionOverride(schema: Schema): boolean {
   const overrides = definitionFacts(schema)?.overrides;
   if (overrides) for (const name of overrides) if (name.startsWith('__')) return true;
   return false;
-}
-
-export function groupExtension(facts: DefinitionFacts, key: string, base: TypeSystemDefinition | undefined,
-  extension: TypeSystemDefinition): void {
-  const groups = facts.groups ??= new Map();
-  let group = groups.get(key);
-  if (!group) groups.set(key, group = { base, extensions: [] });
-  group.extensions.push(extension);
 }
 
 export function attachDefinitions(schema: Schema, facts: DefinitionFacts, profile?: FeatureProfile): void {
