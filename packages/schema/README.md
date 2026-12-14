@@ -297,7 +297,7 @@ Parses a GraphQL type-reference string such as `[Int!]!`; malformed input throws
 
 ### `extendSchema(schema: Schema, extension: SchemaDocument): Schema`
 
-Applies a parsed schema extension, preserving the original schema and its feature profile/policies. Proven native schemas check affected invariants or full-validate the borrowed extension as fallback; invalid results lose proof. Inspect build and validation errors with `validateSchema`.
+Applies a parsed schema extension, preserving the original schema and its feature profile/policies. Proven native schemas check affected invariants or full-validate the borrowed extension as fallback; invalid results lose proof. A later extension can supply a missing definition. Its earlier additions apply in order, and a successful full check restores native proof. Inspect build and validation errors with `validateSchema`.
 
 - `extension`: parsed schema-extension document.
 

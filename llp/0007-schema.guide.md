@@ -146,7 +146,10 @@ nor validateSchema routes those schemas through the full schema validator. Nativ
 record origin alone is not a type proof: SDL, introspection JSON, structural AST
 and structural native schema inputs retain full validation. Known profile variants preserve provenance. For extensions of proven schemas,
 recheck affected invariants where supported; use full validation as the fallback
-and mark only success. Borrow extension ASTs and private data without copying.
+and mark only success. Keep unresolved extensions in their owner groups.
+An invalid descendant of a proven graph may regain proof only after full
+validation of a repair. Track that eligibility privately on the invalid graph.
+Never transfer it to structural copies. Borrow readonly extension ASTs.
 
 Print native declarations directly, deriving root syntax only for output.
 Builder-native schemas have no source or document fields. Retain minimal

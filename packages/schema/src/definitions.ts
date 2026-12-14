@@ -16,6 +16,7 @@ export interface DefinitionFacts {
   groups?: Map<string, Group>;
   duplicates?: TypeSystemDefinition[];
   importedDuplicates?: SchemaError[];
+  repair?: true;
   overrides?: Set<string>;
 }
 

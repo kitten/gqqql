@@ -686,9 +686,9 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
   }
   const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicyDeclarations(schema),
     !!facts.project, facts.fixedRoots && !facts.schema ? schema : undefined, schema);
-  if (proven || foreign) {
-    const errors = validateSchema(result);
-    if (proven && !errors.length) return markTypedSchema(result);
-  }
+  if (proven || facts.repair) {
+    if (!validateSchema(result).length) return markTypedSchema(result);
+    definitionFacts(result)!.repair = true;
+  } else if (foreign) validateSchema(result);
   return result;
 }

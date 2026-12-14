@@ -2,7 +2,7 @@
 import { Kind, resolveFeatures, type ConstValue, type InputValueDefinition } from '@gqqql/ast';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { extendSchema, profileSchemaFromSDL, schemaFromSDL, withSchemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from '../build';
+import { extendSchema, finishBuilderSchema, profileSchemaFromSDL, schemaFromSDL, withSchemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from '../build';
 import { createNativeInputTemplate, createNativeFieldTemplate, createNativeType, bindNativeField, bindNativeInput, createNativeTypeRef,
   profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate } from '../native';
 import { schemaValidationRequired, markTypedSchema, type NamedType } from '../model';
@@ -540,4 +540,31 @@ it('derives structural native indexes from visible fields and checks nested prof
   const rebuilt = graph.types.get('Query');
   expect(rebuilt?.kind === Kind.ObjectType && [...rebuilt.fieldMap.keys()]).toEqual(['a']);
   expect(schemaValidationRequired(graph)).toBe(true);
+});
+
+function nativeQuery() {
+  const query = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('x', createNativeFieldTemplate({}, int))]);
+  return finishBuilderSchema(new Map([['Query', query]]), { query: 'Query' }, profile, null, undefined);
+}
+
+it('retains unresolved extension history through unrelated edits and proves a repaired native graph', () => {
+  const native = nativeQuery();
+  const missing = parseSchemaExtension('extend type Missing { f: Int }');
+  const edit = parseSchemaExtension('extend type Query { u: Int }');
+  const repair = parseSchemaExtension('type Missing { x: Int }');
+  for (const base of [schemaFromSDL(parseSchema('type Query { x: Int }')), native]) {
+    const invalid = extendSchema(base, missing);
+    const edited = extendSchema(invalid, edit);
+    for (const graph of [invalid, edited]) {
+      expect(validateSchema(graph).map(error => error.code)).toEqual(['extensionTargetDefined']);
+      expect(schemaValidationRequired(graph)).toBe(true);
+      const result = extendSchema(graph, repair);
+      const target = result.types.get('Missing');
+      expect(target?.kind === Kind.ObjectType && target.fields.map(field => field.name)).toEqual(['x', 'f']);
+      expect(validateSchema(result)).toEqual([]);
+      expect(schemaValidationRequired(result)).toBe(base !== native);
+      expect(result.source === undefined).toBe(base === native);
+      expect(validateSchema(graph)).toEqual(validateSchema(invalid));
+    }
+  }
 });
