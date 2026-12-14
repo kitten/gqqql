@@ -21,7 +21,7 @@ import {
   getNamedType, scalarHooks, toNativeSchema,
   type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
-import { getVariableValues, InputProjection, variableMetadata, type VariableValues } from './value';
+import { adaptInput, getVariableValues, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
   readonly prev: ResponsePath | undefined;
@@ -252,16 +252,15 @@ interface DocumentRouting {
 }
 
 interface SchemaRouting {
-  readonly inputs: InputProjection;
   readonly fields: Record<string, FieldRouting | undefined>;
   readonly authored: WeakMap<NativeDocument, DocumentRouting>;
 }
 const routingBySchema = new WeakMap<GraphQLSchema, SchemaRouting>();
 
-function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
+function routing(schema: GraphQLSchema): SchemaRouting {
   let result = routingBySchema.get(schema);
   if (!result) {
-    result = { inputs: new InputProjection(native), fields: Object.create(null), authored: new WeakMap() };
+    result = { fields: Object.create(null), authored: new WeakMap() };
     routingBySchema.set(schema, result);
   }
   return result;
@@ -578,8 +577,7 @@ class ExecutionAdapter {
     const definitions = operation.variableDefinitions;
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
     let values: VariableValues | undefined;
-    const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced,
-      this.routes.inputs);
+    const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced);
     return this.variables = {
       get sources() { return read().sources; },
       get coerced() { return read().coerced; },
@@ -666,7 +664,7 @@ class ExecutionAdapter {
     const args = Object.assign(createValueMap(), coerced);
     for (const argument of publicArgs) {
       const name = argument.name;
-      if (Object.hasOwn(args, name)) args[name] = this.routes.inputs.adapt(argument.type, args[name]);
+      if (Object.hasOwn(args, name)) args[name] = adaptInput(argument.type, args[name]);
     }
     return args;
   }
@@ -680,7 +678,7 @@ class ExecutionAdapter {
       const name = argument.name;
       const value = coerced[name];
       if (value === undefined) continue;
-      args[name] = scalar[index] ? value : this.routes.inputs.adapt(argument.type, value);
+      args[name] = scalar[index] ? value : adaptInput(argument.type, value);
     }
     return args;
   }
@@ -712,7 +710,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const parsed = parsedDocument(document);
   const nativeDocument = parsed ?? toNativeDocument(document);
   const native = toNativeSchema(schema);
-  const routes = routing(schema, native);
+  const routes = routing(schema);
   let owner = parsed && routes.authored.get(parsed);
   if (!owner) {
     owner = { operations: new Map() };

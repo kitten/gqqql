@@ -132,13 +132,18 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
   }
 
   function ref(node: TypeRef): GraphQLType {
-    if (node.kind === Kind.NamedType) {
-      const named = type(node.name);
-      if (!named) throw new TypeError(`Unknown schema type "${node.name}".`);
-      return named;
+    let wrappers: TypeRef['kind'][] | undefined;
+    while (node.kind !== Kind.NamedType) {
+      (wrappers ??= []).push(node.kind);
+      node = node.type;
     }
-    if (node.kind === Kind.ListType) return new GraphQLList(ref(node.type));
-    return new GraphQLNonNull(ref(node.type) as GraphQLNullableType);
+    const named = type(node.name);
+    if (!named) throw new TypeError(`Unknown schema type "${node.name}".`);
+    let result: GraphQLType = named;
+    while (wrappers?.length) {
+      result = wrappers.pop() === Kind.ListType ? new GraphQLList(result) : new GraphQLNonNull(result as GraphQLNullableType);
+    }
+    return result;
   }
 
   function deprecation(node: WithDirectives): string | undefined {

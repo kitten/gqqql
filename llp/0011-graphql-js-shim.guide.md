@@ -252,8 +252,8 @@ declaration dependency graphs acyclic at those boundaries.
 
 Coerce inputs natively and give application callbacks a fresh, writable
 outer argument record. Adapt lists and input objects at the boundary.
-Use native input types to identify branches that reach enums, including
-recursive types. Read the current enum mapping only for supplied values.
+Visit only the supplied branches on an explicit stack. Skip scalar
+containers and read the current enum mapping at each supplied enum.
 Rebuild just the changed branches with null-prototype input records.
 Share compatible lists and objects, including in `info.variableValues`.
 Pass opaque scalar values through without inspecting them.
