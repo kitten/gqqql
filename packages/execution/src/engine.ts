@@ -1081,6 +1081,7 @@ export class Engine<Context> {
     for (let i = 0; i < records.length; i++) {
       const { position, source, data } = records[i];
       if (this.errors !== undefined && !isAlive(position)) continue;
+      if (rich && deadline !== undefined && deadlinePassed(deadline)) return [i, undefined];
       let view: LazyPositionResolverView | undefined;
       try {
         let value: unknown;

@@ -186,9 +186,9 @@ Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
 Track signals only when requested. Scope registrations to the executing
-engine and index single-position
-signals by nullable ancestor and track shared signals separately. Remove
-registrations when their work completes or is cancelled. A field failure
+engine. Index single-position signals by nullable ancestor and track
+shared signals separately. Remove registrations when their work completes
+or is cancelled. A field failure
 visits the nulled boundary's signal and list cursor entries and removes
 each from its ancestor sets. Shared signals and unindexed pending tickets
 still require scans. Resume each liveness check at its last live slot,
@@ -356,9 +356,9 @@ source pull per consumer read and serialize pulls. Requested events may
 execute concurrently. Borrow the same readonly request across events.
 Give each event its own response state and absolute deadline, independent
 of setup. Share a delivery's deadline across its stages. Arm timers only
-for suspended work. Deliver results and
-failures in source order. Allow cancellation between deliveries, including
-when the next event has already settled. Release outstanding reads and
+for suspended work. Deliver results and failures in source order.
+Allow cancellation between deliveries, including when the next event
+has already settled. Release outstanding reads and
 cancel active events on unsubscribe. Close the source at most once and
 leave an exhausted iterator alone. Keep internal cancellation callbacks
 non-throwing so each pending operation receives cancellation. Scope ordinary
@@ -373,8 +373,8 @@ The runner maps that failure to its transport representation (LLP 0016).
 
 Observe cancellation from the first synchronous resolver, including serial
 mutations. After a callback aborts execution, discard its result before invoking
-result coercion or registering pending work. On event timeout, release any overlapping source pull while
-delivering the timeout in order.
+result coercion or registering pending work. On event timeout, release any
+overlapping source pull while delivering the timeout in order.
 
 When abort, deadline, failed thenable inspection or null propagation discards a resolver result,
 observe rejections on same-realm native promises already supplied. Scan

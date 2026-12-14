@@ -203,3 +203,28 @@ for (const mode of ['sync', 'async'] as const) {
       .toEqual({ data: { nodes: null }, errors: [{ message: failure.message, path: ['nodes'], extensions: { coordinate: 'Query.nodes' } }] });
   });
 }
+
+it('checks the next callback deadline after null propagation cancels a sibling', () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { wait: Int value: Int! }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const value = vi.fn(() => { throw new Error('failed'); });
+  try {
+    const result = execute({
+      schema, document: parse('{ rows { wait value } }'), root: { rows: [1, 2] },
+      ...{ [operationDeadline]: 10 },
+      resolvers: {
+        'Row.wait': (parent, _args, _context, field) => {
+          if (parent === 2) return 2;
+          field.signal.addEventListener('abort', () => clock.mockReturnValue(10));
+          return new Promise<never>(() => {});
+        },
+        'Row.value': value,
+      },
+    });
+    expect(value).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      data: { rows: [null, null] },
+      errors: [{ path: ['rows', 0, 'value'] }, { path: ['rows', 1, 'value'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally { clock.mockRestore(); }
+});
