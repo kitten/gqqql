@@ -7,6 +7,7 @@ import { syntaxError, syntaxLocation, type SourceLocation } from '@gqqql/errors'
 export interface ParserLimits {
   readonly maxSourceCodeUnits: number;
   readonly maxTokens: number;
+  readonly maxNameCodeUnits?: number;
   readonly maxSyntaxNesting: number;
 }
 
@@ -32,6 +33,7 @@ export class ParserLimitError extends Error {
 
 const state = { source: '', offset: 0, lookahead: 0 };
 let nestingLimit = Infinity;
+let nameLimit = Infinity;
 let tokenLimit = Infinity;
 let remainingComments = Infinity;
 let tokens = 0;
@@ -58,6 +60,7 @@ export function start(input: string, budget?: ScannerLimits, trackBounds = false
   state.offset = 0;
   const limit = budget?.maxSyntaxNesting;
   nestingLimit = limit !== undefined && limit < maxParserNesting ? limit : maxParserNesting;
+  nameLimit = budget?.maxNameCodeUnits ?? Infinity;
   tokenLimit = budget?.maxTokens ?? Infinity;
   remainingComments = budget?.maxComments ?? Infinity;
   tokens = 0;
@@ -69,7 +72,7 @@ export function start(input: string, budget?: ScannerLimits, trackBounds = false
 export function finish(): void {
   state.source = '';
   state.offset = 0;
-  nestingLimit = tokenLimit = remainingComments = Infinity;
+  nestingLimit = nameLimit = tokenLimit = remainingComments = Infinity;
   trackAdmissionBounds = false;
 }
 
@@ -179,6 +182,7 @@ function readName(ignored: boolean): string {
   do {
     code = state.source.charCodeAt(++cursor) | 0;
   } while (isNameStart(code) || isDigit(code));
+  if (cursor - start > nameLimit) throw new ParserLimitError('maxNameCodeUnits', state.source, start);
   if (ignored) advance(cursor, code);
   else state.offset = cursor;
   return state.source.slice(start, cursor);
@@ -197,6 +201,7 @@ export function eatKeyword(keyword: string): boolean {
   const end = state.offset + keyword.length;
   const code = state.source.charCodeAt(end) | 0;
   if (isNameStart(code) || isDigit(code)) return false;
+  if (keyword.length > nameLimit) throw new ParserLimitError('maxNameCodeUnits', state.source, state.offset);
   advance(end, code);
   return true;
 }

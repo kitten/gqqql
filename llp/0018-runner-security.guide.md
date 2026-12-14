@@ -102,7 +102,7 @@ Check exact decoded source length during parsing. A private FIFO hit
 already proves the source passed. Keep this UTF-16 code-unit limit separate
 from transport byte limits and the retained UTF-8 budget. Check length before probing a
 host-supplied cache.
-Use the [public contract](#public-contract) source, token and nesting ceilings.
+Use the [public contract](#public-contract) source, token, name and nesting ceilings.
 Count significant tokens as the shared cursor advances to its next lookahead.
 Ignore whitespace, comments, BOM, commas and end of input. A complete string or
 block string is one token. Bound syntactic nesting by simultaneously
@@ -117,7 +117,20 @@ syntax error. If that lookahead exceeds both budgets, report the token
 ceiling at its position. GraphQL output depth is a separate validation
 measure.
 
-Use a distinct limit rejection from syntax failure. Apply the same token
+Bound every Name token by its UTF-16 length in any grammatical role:
+aliases, field, argument, input field, variable, directive, fragment,
+operation and type names, enum values and keywords. An alias is the response key
+and is serialized once for each completed record, and names are quoted
+in validation diagnostics. One unbounded name would therefore multiply a
+request into output many times its size without spending another
+budget. Compare the scanned length once when the name ends, and report
+the ceiling at the name's first code unit. A name
+is charged as a token when it becomes the lookahead, so the token
+ceiling takes precedence at the same position. The parse itself
+discharges this ceiling. Packed admission bounds carry no name measure,
+and reuse requires the same policy identity ([reuse proof](#reuse-proof)).
+
+Use a distinct limit rejection from syntax failure. Apply the same token, name
 and nesting ceilings in both grammars, including at fragment argument
 openers. Keep the successful bounded parse as the source of reusable
 proof. See LLP 0006 and LLP 0017.
@@ -391,7 +404,7 @@ LLP 0015 and LLP 0016.
 | Check | Native phase and shape | HTTP and WebSocket delivery |
 |---|---|---|
 | Oversized target or body, missing preflight header | Adapter rejection. Fixed message and no GraphQL result. | Plain 414, 413 or 400 respectively. HEAD has no body. |
-| Source, token or syntax nesting ceiling | `parse`. Request error with `errors` and no `data`. Include a location when the parser has one. | 400 for a single HTTP reply. WS operation error. |
+| Source, token, name or syntax nesting ceiling | `parse`. Request error with `errors` and no `data`. Include a location when the parser has one. | 400 for a single HTTP reply. WS operation error. |
 | Document budgets, introspection denial or validation | `validation`. Request error with source locations where available and no `data`. | 422 for a single HTTP reply under the default runner status contract. WS operation error. |
 | Input policy or weighted cost rejection | `input`. Request error with no `data` and no resolver execution. | Default 422 for a single HTTP reply. WS operation error. |
 | Deadline after selection, during input preparation or coercion | `input`. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
@@ -403,6 +416,8 @@ request errors, and protocol-specific completion. Once headers are sent,
 do not rewrite their status. For policy rejections use stable
 `errors[].extensions.code` values from the public contract. Keep public
 messages bounded and avoid echoing untrusted source or downstream text.
+A limit rejection names its ceiling and never the offending token. The
+name ceiling bounds the names that validation diagnostics quote.
 A truncation at the validation error budget needs no extra error entry.
 
 ## Shim boundary
@@ -438,8 +453,9 @@ Record headroom and which defaults reject real operations before adopting them.
 
 Probe below, at and above each budget independently and together so one
 rejection cannot hide another. Include wide operations, repeated fragments,
-merge conflicts, distinct directives, aliases, nested list wrappers and large
-chunked bodies. Measure counts/heap for bounded DAG work and timely cutoff.
+merge conflicts, distinct directives, aliases, names at the name ceiling in
+each grammatical role, nested list wrappers and large chunked bodies.
+Measure counts/heap for bounded DAG work and timely cutoff.
 Test ordinary list depth and deeper overrides, introspection depth and
 `__Type.ofType` recurrence overrides, including undersized overrides.
 Corpus headroom is not a universal safe minimum: wire and resolver bounds
@@ -460,9 +476,9 @@ Standalone validation/execution still check caller-supplied documents.
 
 Include invalid syntax, error-cap documents and valid large single tokens
 below/at/above the source ceiling. Exercise proposal success and limit
-rejection at early and late argument lists. Measure token-only, nesting-only and combined
-ceilings against the same complete parser/source baseline on each supported
-Node runtime; leave the other ceiling infinite for isolated arms.
+rejection at early and late argument lists. Measure token-only, name-only, nesting-only and
+combined ceilings against the same complete parser/source baseline on each
+supported Node runtime; leave the other ceilings infinite for isolated arms.
 
 ### Admission allocations
 
@@ -525,6 +541,7 @@ native AST provenance.
 | Static group | `limits` |
 | Source ceiling | `maxSourceCodeUnits` · 262,144 UTF-16 code units |
 | Lexical ceiling | `maxTokens` · 5,000 significant tokens |
+| Name ceiling | `maxNameCodeUnits` · 256 UTF-16 code units in one Name token |
 | Parser depth | `maxSyntaxNesting` · 128 active grammar constructs, hard ceiling 256 |
 | Output depth | `maxDepth` · 12 fields |
 | List depth | `maxListDepth` · 4 list wrappers |

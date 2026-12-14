@@ -53,6 +53,7 @@ test('reports extreme nesting as a parse limit even when the configured ceiling 
 test.each([
   ['maxSourceCodeUnits', 7, '{ one }', '{ two } ', 'parse'],
   ['maxTokens', 3, '{ one } # ignored', '{ one two }', 'parse'],
+  ['maxNameCodeUnits', 3, '{ two: one }', '{ over: one }', 'parse'],
   ['maxSyntaxNesting', 2, '{ child { value } }', '{ child { child { value } } }', 'parse'],
   ['maxDepth', 2, '{ child { value } }', '{ child { child { value } } }', 'validation'],
   ['maxListDepth', 2, '{ list { list { value } } }', '{ list { deepList } }', 'validation'],
@@ -83,6 +84,7 @@ test.each([
 test.each([
   ['maxSourceCodeUnits', 8, '{ one }', '{ one } ', '{ one }  ', 'parse'],
   ['maxTokens', 4, '{ one }', '{ one two }', '{ one two three }', 'parse'],
+  ['maxNameCodeUnits', 3, '{ ab: one }', '{ abc: one }', '{ abcd: one }', 'parse'],
   ['maxSyntaxNesting', 2, '{ one }', '{ child { value } }', '{ child { child { value } } }', 'parse'],
   ['maxDepth', 2, '{ one }', '{ child { value } }', '{ child { child { value } } }', 'validation'],
   ['maxListDepth', 2, '{ list { value } }', '{ list { list { value } } }', '{ list { deepList } }', 'validation'],
@@ -395,6 +397,73 @@ test('does not trust a cached AST under a different policy or exact source', asy
   parseCache.set('2:' + other, document);
   expect(await ordinary.runOperation({ query: other }, host)).toMatchObject({ result: { data: { one: null } } });
   expect(parseCache.get('2:' + other)).not.toBe(document);
+});
+
+test('bounds each name by default on every sighting without echoing it', async () => {
+  const at = 'a'.repeat(256);
+  const query = `{ one ${at}a: two }`;
+  const rejection = {
+    message: 'GraphQL source exceeds maxNameCodeUnits.', locations: [{ line: 1, column: 7 }], extensions: { code: limitCode },
+  };
+  const run = createRunner({ schema });
+  for (let sighting = 0; sighting < 3; sighting++) {
+    expect(await run.runOperation({ query: `{ ${at}: one }` }, host)).toMatchObject({
+      phase: 'execution', result: { data: { [at]: null } },
+    });
+    expect(await run.runOperation({ query }, host)).toEqual({ phase: 'parse', result: { errors: [rejection] } });
+    expect((await run.runOperation({ query: `{ ${at}a }` }, host)).phase).toBe('parse');
+  }
+  const response = await run(post(query));
+  expect(response.status).toBe(400);
+  expect(JSON.parse(await response.text())).toEqual({ errors: [rejection] });
+  const url = endpoint + '?' + new URLSearchParams({ query });
+  expect((await run(new Request(url, { headers: preflight }))).status).toBe(400);
+});
+
+test('keeps the name ceiling when every other parser ceiling is disabled', async () => {
+  const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
+  const query = `{ ${'a'.repeat(257)}: one }`;
+  expect((await createRunner({ schema, security: { limits } }).runOperation({ query }, host)).phase).toBe('parse');
+  expect((await createRunner({ schema, security: { limits: { ...limits, maxNameCodeUnits: 257 } } }).runOperation({ query }, host)).phase)
+    .toBe('execution');
+  const unbounded = createRunner({ schema, security: { limits: { ...limits, maxNameCodeUnits: Infinity } } });
+  expect((await unbounded.runOperation({ query: `{ ${'a'.repeat(4096)}: one }` }, host)).phase).toBe('execution');
+});
+
+test('does not reuse a host-cached AST admitted under a wider name ceiling', async () => {
+  const parseCache = new Map();
+  const query = `{ ${'a'.repeat(257)}: one }`;
+  const wide = createRunner({ schema, parseCache, security: { limits: { maxNameCodeUnits: Infinity } } });
+  const strict = createRunner({ schema, parseCache });
+  for (let sighting = 0; sighting < 2; sighting++) {
+    expect((await wide.runOperation({ query }, host)).phase).toBe('execution');
+    expect((await strict.runOperation({ query }, host)).phase).toBe('parse');
+  }
+  expect(parseCache.size).toBe(1);
+});
+
+test('reports an over-long name as a WebSocket operation error and exempts registered source', async () => {
+  const query = `{ ${'a'.repeat(257)}: one }`;
+  const terminal = deferredPromise<unknown>();
+  const connection = createWebSocketRunner({ schema })({
+    protocol: graphqlTransportWs,
+    close() { terminal.reject(new Error('Unexpected protocol close')); },
+    send(text) {
+      const frame = JSON.parse(text);
+      if (frame.type !== 'connection_ack') terminal.resolve(frame);
+    },
+  });
+  try {
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+    expect(await terminal.promise).toEqual({ type: 'error', id: '1', payload: [{
+      message: 'GraphQL source exceeds maxNameCodeUnits.', locations: [{ line: 1, column: 3 }], extensions: { code: limitCode },
+    }] });
+  } finally {
+    connection.closed();
+  }
+  const manifest = createRunner({ schema, trustedDocuments: new Map([['long', query]]) });
+  expect((await manifest.runOperation({ documentId: 'long' }, host)).phase).toBe('execution');
 });
 
 test('bounds introspection by mode and always allows typename', async () => {

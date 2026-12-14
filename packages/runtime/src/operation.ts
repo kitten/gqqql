@@ -28,7 +28,7 @@ export function callHost<T>(call: () => T): T {
   }
 }
 
-const unlimited = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
+const unlimited = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxNameCodeUnits: Infinity, maxSyntaxNesting: Infinity };
 
 export function prepareRunner<Context>(options: RunnerOptions<Context>,
   http?: Pick<RunnerOptions<Context>, 'onPhase' | 'validationRules'>) {

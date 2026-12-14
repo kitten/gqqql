@@ -17,7 +17,8 @@ fragment variables and spread arguments in the ordinary readers for one
 parse. Track actual use at those two sites and clear both flags on every
 exit (LLP 0017). Documents that use the proposal carry no standard-grammar
 admission bounds.
-Leave standalone source length and token count unrestricted by default.
+Leave standalone source length, name length and token count unrestricted
+by default. Bounded calls that omit the name ceiling leave names unrestricted.
 Apply the runner's configurable limits only on bounded entry (LLP 0018).
 A limit error is terminal in either grammar.
 Give the runner a plain document root even for trusted or unlimited inputs.
@@ -29,7 +30,9 @@ in place (LLP 0016).
 
 The parser uses recursive descent over a module-local cursor. Parsing is
 synchronous and invokes no application callbacks. Name scanning
-reuses the terminating character when skipping ignored tokens. Cursor
+reuses the terminating character when skipping ignored tokens. Compare each name
+with its length ceiling after scanning or matching a complete keyword,
+before advancing the cursor. Cursor
 advance charges significant tokens. Delimiter consumption charges syntax
 nesting before grammar descent (LLP 0018). Protect every recursive entry
 with the [structural ceiling](../packages/ast/src/internal.ts) of 256 active
