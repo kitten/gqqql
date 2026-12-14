@@ -117,7 +117,7 @@ export const surfaceMutants = [
     id: 'introspection-drop-specified-by',
     suite: 'introspection.test.ts',
     file: 'packages/schema/src/introspection.ts',
-    find: "            stringArgument(record, 'specifiedBy', 'url') ?? null : null;",
+    find: "            stringArgument(record, 'specifiedBy', 'url') : null;",
     replace: '            null : null;',
   },
   {
