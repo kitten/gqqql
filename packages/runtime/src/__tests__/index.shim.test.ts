@@ -1,4 +1,4 @@
-import { buildSchema, GraphQLSchema, toNativeSchema, GraphQLIncludeDirective, experimentalExecuteIncrementally, graphql, parse, validate, wrapSchema } from '@gqqql/graphql-js';
+import { buildSchema, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLIncludeDirective, execute as shimExecute, experimentalExecuteIncrementally, graphql, parse, validate, wrapSchema } from '@gqqql/graphql-js';
 import { expect, test } from 'vitest';
 import { createGraphQL } from '../index';
 
@@ -44,5 +44,26 @@ test('preserves an empty or partial directive selection through import and exten
       const invalid = api.extendSchema(graph, 'directive @tag on DIRECTIVE_DEFINITION extend directive @skip @tag');
       expect(invalid.buildErrors.map(issue => issue.code)).toEqual(['directiveExtensionDefined']);
     }
+  }
+});
+
+test('rejects duplicate cloned @skip definitions before shim or native execution', async () => {
+  const api = createGraphQL();
+  const config = buildSchema('type Query { x: Int }').toConfig();
+  const clone = () => new GraphQLDirective(GraphQLSkipDirective.toConfig());
+  const other = new GraphQLDirective({ name: 'skip', locations: ['FIELD'] });
+  for (const directives of [[clone(), clone()], [clone(), other], [other, clone()]]) {
+    const schema = new GraphQLSchema({ ...config, directives });
+    const root = { x() { throw new Error('Unexpected field execution'); } };
+    const result = await graphql({ schema, rootValue: root, source: '{ x @skip(if: false) }' });
+    expect(result.errors?.map(error => error.message)).toEqual(['Duplicate directive skip.']);
+    expect(result.data).toBeUndefined();
+    const native = toNativeSchema(schema);
+    expect(() => api.createRunner({ schema: native, root })).toThrow('Duplicate directive skip.');
+
+    const source = '{ x @skip(if: true) }';
+    const shimResult = await shimExecute({ schema, document: parse(source), rootValue: root });
+    expect(shimResult).toEqual({ data: {} });
+    expect(await api.execute({ schema: native, document: api.parse(source), root })).toEqual(shimResult);
   }
 });
