@@ -14,46 +14,50 @@ const locations = {
   [Kind.DirectiveDefinition]: 'DIRECTIVE_DEFINITION',
 } as const;
 
-function* directiveSites(node: TypeSystemDefinition, childrenFirst = false): Iterable<{
+export interface DirectiveSite {
   readonly directives: readonly DirectiveUse<ConstValue>[];
   readonly location: string;
-  readonly coordinate?: string;
-}> {
-  const coordinate = node.kind === Kind.Schema ? undefined
-    : node.kind === Kind.DirectiveDefinition ? '@' + node.name : node.name;
-  const own = node.directives.length && { directives: node.directives, location: locations[node.kind], coordinate };
-  if (own && !childrenFirst) yield own;
+  readonly node: TypeSystemDefinition;
+  readonly member?: string;
+  readonly argument?: string;
+}
+
+export function siteCoordinate({ node, member, argument }: DirectiveSite): string | undefined {
+  if (node.kind === Kind.Schema) return;
+  const owner = node.kind === Kind.DirectiveDefinition ? '@' + node.name : node.name;
+  const coordinate = member === undefined ? owner : owner + '.' + member;
+  return argument === undefined ? coordinate : coordinate + '(' + argument + ':)';
+}
+
+function* directiveSites(node: TypeSystemDefinition): Iterable<DirectiveSite> {
+  if (node.directives.length) yield { directives: node.directives, location: locations[node.kind], node };
   switch (node.kind) {
     case Kind.DirectiveDefinition:
       for (const arg of node.arguments) {
-        if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', coordinate: coordinate + '(' + arg.name + ':)' };
+        if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', node, argument: arg.name };
       }
       break;
     case Kind.ObjectType:
     case Kind.InterfaceType:
       for (const field of node.fields) {
         if (!field.directives.length && !field.arguments.length) continue;
-        const member = node.name + '.' + field.name;
-        const site = field.directives.length && { directives: field.directives, location: 'FIELD_DEFINITION', coordinate: member };
-        if (site && !childrenFirst) yield site;
+        if (field.directives.length) yield { directives: field.directives, location: 'FIELD_DEFINITION', node, member: field.name };
         for (const arg of field.arguments) {
-          if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', coordinate: member + '(' + arg.name + ':)' };
+          if (arg.directives.length) yield { directives: arg.directives, location: 'ARGUMENT_DEFINITION', node, member: field.name, argument: arg.name };
         }
-        if (site && childrenFirst) yield site;
       }
       break;
     case Kind.EnumType:
       for (const value of node.values) {
-        if (value.directives.length) yield { directives: value.directives, location: 'ENUM_VALUE', coordinate: node.name + '.' + value.name };
+        if (value.directives.length) yield { directives: value.directives, location: 'ENUM_VALUE', node, member: value.name };
       }
       break;
     case Kind.InputObjectType:
       for (const field of node.fields) {
-        if (field.directives.length) yield { directives: field.directives, location: 'INPUT_FIELD_DEFINITION', coordinate: node.name + '.' + field.name };
+        if (field.directives.length) yield { directives: field.directives, location: 'INPUT_FIELD_DEFINITION', node, member: field.name };
       }
       break;
   }
-  if (own && childrenFirst) yield own;
 }
 
 export function* schemaDirectiveSites(schema: Schema) {
@@ -72,8 +76,8 @@ export function directiveArgumentsFit(schema: Schema, definition: Directive, use
 
 type Definition = NamedType | DirectiveDefinition;
 
-export function* appliedNames(node: TypeSystemDefinition, childrenFirst = false): Iterable<string> {
-  for (const site of directiveSites(node, childrenFirst)) {
+export function* appliedNames(node: TypeSystemDefinition): Iterable<string> {
+  for (const site of directiveSites(node)) {
     for (const use of site.directives) yield use.name;
   }
 }

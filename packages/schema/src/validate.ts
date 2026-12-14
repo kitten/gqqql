@@ -1,8 +1,8 @@
 // @ref LLP 0007#schema-validation
-import { EMPTY, Kind, type ConstValue, type Directive as DirectiveUse, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
 import { inputType, outputType, schemaValidationRequired, sourceDefinitions, schemaDocumentDefinitions, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
-import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites } from './validation-directives';
+import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites, siteCoordinate, type DirectiveSite } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
 type Report = (message: string, coordinate?: string) => void;
@@ -34,9 +34,9 @@ function duplicateNames(names: readonly (string | { readonly name: string })[], 
   }
 }
 
-function checkRepeatedDirectives(schema: Schema, uses: readonly DirectiveUse<ConstValue>[], coordinate: string | undefined, report: Report): void {
-  duplicateNames(uses, name => {
-    if (schema.directives.get(name)?.repeatable === false) report('@' + name + ' is not repeatable.', coordinate);
+function checkRepeatedDirectives(schema: Schema, site: DirectiveSite, report: Report): void {
+  duplicateNames(site.directives, name => {
+    if (schema.directives.get(name)?.repeatable === false) report('@' + name + ' is not repeatable.', siteCoordinate(site));
   });
 }
 
@@ -354,19 +354,20 @@ const checks = {
   },
   ...family(['directivesDefined', 'directiveLocationsValid', 'directiveNotRepeated', 'appliedDirectiveArguments'], (schema, reports) => {
     const { directivesDefined, directiveLocationsValid, directiveNotRepeated, appliedDirectiveArguments } = reports;
-    for (const { coordinate, directives, location } of schemaDirectiveSites(schema)) {
-      if (directiveNotRepeated && directives.length > 1) checkRepeatedDirectives(schema, directives, coordinate, directiveNotRepeated);
+    for (const site of schemaDirectiveSites(schema)) {
+      const { directives, location } = site;
+      if (directiveNotRepeated && directives.length > 1) checkRepeatedDirectives(schema, site, directiveNotRepeated);
       for (const use of directives) {
         const definition = schema.directives.get(use.name);
         if (!definition) {
-          directivesDefined?.('Undefined directive @' + use.name + '.', coordinate);
+          directivesDefined?.('Undefined directive @' + use.name + '.', siteCoordinate(site));
           continue;
         }
         if (directiveLocationsValid && !definition.locations.includes(location)) {
-          directiveLocationsValid('@' + use.name + ' cannot be applied at ' + location + '.', coordinate);
+          directiveLocationsValid('@' + use.name + ' cannot be applied at ' + location + '.', siteCoordinate(site));
         }
         if (appliedDirectiveArguments && !directiveArgumentsFit(schema, definition, use)) {
-          appliedDirectiveArguments('Invalid arguments for @' + use.name + '.', coordinate);
+          appliedDirectiveArguments('Invalid arguments for @' + use.name + '.', siteCoordinate(site));
         }
       }
     }
