@@ -1,11 +1,9 @@
 import { EMPTY, Kind, type ObjectValue, type Value } from '@gqqql/ast';
 import { inputType, type InputObject } from '@gqqql/schema/internal';
-import { nullable, supplied, singletonType, type Frame, type InputPosition, type RuleContext, on } from './context';
+import { duplicateSupplied, findSupplied, nullable, type Frame, type InputPosition, type RuleContext, on } from './context';
 
 function inputObject(context: RuleContext): InputObject | undefined {
-  const expected = context.frame.input;
-  if (!expected) return;
-  const type = inputType(context.schema, singletonType(expected.type));
+  const type = context.frame.objectType;
   if (type?.kind === Kind.InputObjectType) return type;
 }
 
@@ -14,7 +12,7 @@ function missingFields(frame: Frame, value: ObjectValue, type: InputObject) {
   let missing: string[] | undefined;
   for (const field of type.fields) {
     if (field.type.kind !== Kind.NonNullType || field.defaultValue !== null) continue;
-    if (value.fields.length > 1 ? supplied(frame, value.fields).has(field.name) : value.fields[0]?.name === field.name) continue;
+    if (findSupplied(frame, value.fields, field.name)) continue;
     (missing ??= []).push(field.name);
   }
   return frame.missing = missing ?? EMPTY;
@@ -25,20 +23,23 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
   const type = nullable(position.type);
   if (type.kind === Kind.ListType && node.kind === Kind.List) return true;
 
-  // NOTE(@kitten): Unwrap each singleton list layer.
-  const named = inputType(context.schema, singletonType(type));
+  const named = node.kind === Kind.Object ? context.frame.objectType : inputType(context.schema, type);
   if (!named) return true;
   if (named.kind === Kind.EnumType) return node.kind === Kind.Enum && named.valueMap.has(node.value);
   if (named.kind === Kind.InputObjectType) {
     if (node.kind !== Kind.Object) return false;
-    if (node.fields.some(field => !named.fieldMap.has(field.name)) || missingFields(context.frame, node, named).length) return false;
+    for (const field of node.fields) if (!named.fieldMap.has(field.name)) return false;
+    if (missingFields(context.frame, node, named).length) return false;
     if (!named.isOneOf) return true;
     return node.fields.length === 1 && node.fields[0].value.kind !== Kind.Null;
   }
 
   switch (named.name) {
-    case 'Int':
-      return node.kind === Kind.Int && Number(node.value) >= -2147483648 && Number(node.value) <= 2147483647;
+    case 'Int': {
+      if (node.kind !== Kind.Int) return false;
+      const value = Number(node.value);
+      return value >= -2147483648 && value <= 2147483647;
+    }
     case 'Float':
       return (node.kind === Kind.Int || node.kind === Kind.Float) && Number.isFinite(Number(node.value));
     case 'String': return node.kind === Kind.String;
@@ -70,9 +71,8 @@ export const inputObjectFieldNames = on([Kind.Object], context => node => {
 
 export const inputObjectFieldUniqueness = on([Kind.Object], context => node => {
   if (node.fields.length < 2) return;
-  supplied(context.frame, node.fields);
   const type = inputObject(context);
-  for (const name of context.frame.duplicates ?? EMPTY) {
+  for (const name of duplicateSupplied(context.frame, node.fields)) {
     const coordinate = type && (type.fieldMap.has(name) ? type.name + '.' + name : type.name);
     context.report('Duplicate input field ' + name + '.', coordinate);
   }

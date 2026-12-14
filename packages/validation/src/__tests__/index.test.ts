@@ -482,3 +482,16 @@ it('retains field and directive coordinates through document-exit variable check
     ]);
   }
 });
+
+it.each([8, 9])('checks late alias collisions and first arguments at width %i', width => {
+  const fields = Array.from({ length: width - 1 }, (_, i) => 'f' + i + ': items').join(' ');
+  const document = parse('{ ' + fields + ' f1: value(arg: 1) }');
+  expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toHaveLength(1);
+  const args = 'arg: null ' + 'arg: 1 '.repeat(width - 1);
+  const checks = [specifiedRules.requiredArguments, specifiedRules.argumentUniqueness];
+  const issues = validate(schema, parse('{ value(' + args + ') value(arg: 1) }'), { rules: checks });
+  expect(issues.map(issue => issue.message)).toEqual([
+    'Required argument arg must have a non-null value.',
+    ...Array<string>(width - 1).fill('Duplicate argument name arg.'),
+  ]);
+});

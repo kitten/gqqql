@@ -1,10 +1,10 @@
 // @ref LLP 0008#design-notes
 import {
-  Kind, type Argument, type ConstValue, type Document, type ExecutableDefinition,
+  EMPTY, Kind, type Argument, type ConstValue, type Document, type ExecutableDefinition,
   type Fragment, type InputValueDefinition, type Node, type TypeRef, type TypeSystemDefinition, type Value,
 } from '@gqqql/ast';
 import {
-  createSchemaPointer, inputType, type Directive,
+  createSchemaPointer, inputType, type Directive, type InputType,
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
@@ -25,6 +25,8 @@ export interface Frame extends AdmissionFrame {
   owner?: string;
   /** @internal */
   item?: number;
+  /** @internal */
+  objectType?: InputType;
   /** @internal */
   supplied?: Map<string, Value>;
   /** @internal */
@@ -104,7 +106,9 @@ class ListItem implements InputPosition {
   get coordinate() { return this.#parent.coordinate; }
 }
 
-export function supplied(frame: Frame, items: readonly Pick<Argument, 'name' | 'value'>[]) {
+type Supplied = readonly Pick<Argument, 'name' | 'value'>[];
+
+function supplied(frame: Frame, items: Supplied) {
   if (frame.supplied) return frame.supplied;
   const values = frame.supplied = new Map<string, Value>();
   for (const { name, value } of items) {
@@ -112,6 +116,27 @@ export function supplied(frame: Frame, items: readonly Pick<Argument, 'name' | '
     else values.set(name, value);
   }
   return values;
+}
+
+export function findSupplied(frame: Frame, items: Supplied, name: string) {
+  if (items.length > 8) return supplied(frame, items).get(name);
+  for (let i = 0; i < items.length; i++) if (items[i].name === name) return items[i].value;
+}
+
+export function duplicateSupplied(frame: Frame, items: Supplied) {
+  if (items.length > 8) supplied(frame, items);
+  else if (!frame.duplicates) {
+    for (let i = 1; i < items.length; i++) {
+      const name = items[i].name;
+      for (let j = 0; j < i; j++) {
+        if (items[j].name === name) {
+          (frame.duplicates ??= []).push(name);
+          break;
+        }
+      }
+    }
+  }
+  return frame.duplicates ?? EMPTY;
 }
 
 export function frameOwner(frame: Readonly<Frame> | undefined): string | undefined {
@@ -207,9 +232,7 @@ export function createContext(
   }
 
   function objectFieldInput(node: Extract<Node, { kind: typeof Kind.ObjectField }>, parent: Frame | undefined): InputPosition | undefined {
-    const position = parent?.input;
-    if (!position) return;
-    const type = inputType(schema, singletonType(position.type));
+    const type = parent?.objectType;
     if (type?.kind !== Kind.InputObjectType) return;
     const field = type.fieldMap.get(node.name);
     if (field) return new Position(field, type.name, type.isOneOf);
@@ -234,14 +257,14 @@ export function createContext(
       if (frame) {
         frame.node = node;
         frame.parentType = parentType;
-        frame.field = frame.directive = frame.input = undefined;
+        frame.field = frame.directive = frame.input = frame.objectType = undefined;
         frame.item = frame.supplied = frame.duplicates = frame.missing = undefined;
         frame.admissionParent = undefined;
       } else if (external) {
         frame = { node, parentType };
       } else {
         frame = {
-          node, parentType, field: undefined, directive: undefined, input: undefined,
+          node, parentType, field: undefined, directive: undefined, input: undefined, objectType: undefined,
           item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
           admissionDepth: 0, admissionLists: 0, admissionRepeats: 0,
           admissionIntrospection: false, admissionParent: undefined,
@@ -310,6 +333,7 @@ export function createContext(
               (previous?.node.kind === Kind.VariableDefinition && previous.node.defaultValue === node)) {
             frame.input = previous.input;
           }
+          if (node.kind === Kind.Object && frame.input) frame.objectType = inputType(schema, frame.input.type);
       }
       frames.push(frame);
       return Next;
@@ -340,12 +364,4 @@ export function createContext(
 
 export function nullable(type: TypeRef): Exclude<TypeRef, { kind: typeof Kind.NonNullType }> {
   return type.kind === Kind.NonNullType ? type.type : type;
-}
-
-export function singletonType(type: TypeRef): TypeRef {
-  while (true) {
-    const inner = nullable(type);
-    if (inner.kind !== Kind.ListType) return type;
-    type = inner.type;
-  }
 }

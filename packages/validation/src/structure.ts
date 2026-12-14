@@ -1,6 +1,6 @@
 import { EMPTY, Kind, type Node, type SelectionSet } from '@gqqql/ast';
 import { isCompositeType, rootType, possibleTypes, unwrapType } from '@gqqql/schema/internal';
-import { frameOwner, supplied, reportLeafShape, reportUnknownField, on } from './context';
+import { duplicateSupplied, findSupplied, frameOwner, reportLeafShape, reportUnknownField, on } from './context';
 
 export const executableDefinitions = on([Kind.Document], context => () => {
   if (context.executableDocument !== context.document) context.report('A request document may contain only executable definitions.');
@@ -97,8 +97,7 @@ export const argumentNames = on([Kind.Argument], context => node => {
 
 export const argumentUniqueness = on([Kind.Field, Kind.Directive, Kind.FragmentSpread], context => node => {
   if (node.arguments.length < 2) return;
-  supplied(context.frame, node.arguments);
-  for (const name of context.frame.duplicates ?? EMPTY) {
+  for (const name of duplicateSupplied(context.frame, node.arguments)) {
     context.report('Duplicate argument name ' + name + '.', frameOwner(context.frame));
   }
 });
@@ -109,8 +108,7 @@ export const requiredArguments = on([Kind.Field, Kind.Directive, Kind.FragmentSp
   const args = node.arguments;
   for (const arg of definitions ?? EMPTY) {
     if (arg.type.kind !== Kind.NonNullType || arg.defaultValue !== null) continue;
-    const value = args.length > 1 ? supplied(context.frame, args).get(arg.name)
-      : args[0]?.name === arg.name ? args[0].value : undefined;
+    const value = findSupplied(context.frame, args, arg.name);
     if (value && value.kind !== Kind.Null) continue;
     if (node.kind === Kind.FragmentSpread) {
       context.report('Required argument ' + arg.name + ' on fragment ' + node.name + ' must have a non-null value.');
