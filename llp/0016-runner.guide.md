@@ -161,13 +161,14 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   and 8 MiB (8,388,608 bytes) of UTF-8 source in total. Both caps are fixed.
   On a miss, parse before eviction. Syntax and parser-limit failures leave
   the FIFO untouched. Serve a source larger than the byte cap uncached,
-  preserving resident entries. Otherwise freeze the first parser tree in
-  place with an iterative walk so raising the parser nesting limit cannot
-  exhaust a second call stack. Evict oldest entries until it fits both caps. Subtract each
+  preserving resident entries. Otherwise retain the first parser tree in
+  place. Treat the document as readonly. Only in development, freeze it
+  iteratively to catch accidental writes without another recursive descent.
+  Evict oldest entries until it fits both caps. Subtract each
   stored charge on eviction. A hit returns the same tree without refreshing
   its position or charging again. Keep registration independent of FIFO
   residency (LLP 0015). A supplied HTTP parse cache
-  receives immutable parsed ASTs on the first successful parse and controls
+  receives readonly parsed ASTs on the first successful parse and controls
   eviction. Prefix its exact-source key with the effective profile bit mask
   and `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
   delivery. Require an exact source and runner-policy parser proof before

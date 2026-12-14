@@ -23,6 +23,8 @@ export function checkScalarDocument(
   return { issues, scalars: literals.scalars };
 }
 
+const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
+
 function freezeTree(root: Document): void {
   const pending: object[] = [root];
   while (pending.length) {
@@ -66,7 +68,7 @@ export class CachedDocument extends Parsed {
     this.#source = source;
     this.#policy = policy;
     this.#bytes = bytes;
-    freezeTree(document);
+    if (development) freezeTree(document);
   }
 
   static createParseFIFO(parse: (source: string) => Document, policy: ResolvedSecurity): (source: string) => Document {

@@ -320,8 +320,9 @@ host-side cause boundary.
 Apply both FIFO caps in LLP 0016. Rejecting a parse or bypassing the cache
 for an oversized source leaves no reusable proof and evicts nothing.
 Give the first cacheable parse a private proof of exact source, effective
-parser profile and normalized policy identity. Freeze that same tree deeply
-before exposing it. Its packed lexical bounds, when present, stay on the
+parser profile and normalized policy identity. Require hosts to respect the
+readonly document contract. Freeze the tree only in development (LLP 0016).
+Its packed lexical bounds, when present, stay on the
 parser root. Reuse it without reparsing or retaining encoded source. A host cache lookup can only
 reuse an AST if its private proof matches all three. Reparse supplied
 source on a missing or foreign proof. Tokens and source lengths cannot be

@@ -22,7 +22,7 @@ grammar with source-length, token and syntax-nesting ceilings. A limit
 error is terminal and cannot trigger the proposal retry (LLP 0018).
 Give the runner a plain document root even for trusted or unlimited inputs.
 Keep the direct-execution sighting slot on standalone parses only (LLP 0009).
-Preserve packed admission bounds when the runner freezes the first parse
+Preserve packed admission bounds when the runner stamps the first parse
 in place (LLP 0016).
 
 ## Design notes

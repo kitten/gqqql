@@ -279,7 +279,7 @@ test('delivers incremental results before complete', async () => {
   });
 });
 
-test('reuses the first frozen parse across WebSocket operations', async () => {
+test('reuses the first parse across WebSocket operations', async () => {
   const documents = new Set<object>();
   await withSocket({ validationRules: [context => { documents.add(context.document); return {}; }] }, async client => {
     const { send, read } = wire(client);
@@ -292,7 +292,7 @@ test('reuses the first frozen parse across WebSocket operations', async () => {
     }
   });
   expect(documents.size).toBe(1);
-  expect(Object.isFrozen([...documents][0])).toBe(true);
+  expect(Object.isFrozen([...documents][0])).toBe(process.env.NODE_ENV === 'development');
 });
 
 test('validates a cached document separately for incremental queries and subscriptions', async () => {

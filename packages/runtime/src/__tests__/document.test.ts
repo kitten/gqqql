@@ -32,8 +32,8 @@ test('a successful standard stamp is reused only for the exact schema', async ()
   expect((await run.runOperation(input, host)).phase).toBe('execution');
   expect(validate).toHaveBeenCalledTimes(1);
   const document = parseCache.values().next().value!;
-  expect(Object.isFrozen(document)).toBe(true);
-  expect(Object.isFrozen(document.definitions[0])).toBe(true);
+  expect(Object.isFrozen(document)).toBe(process.env.NODE_ENV === 'development');
+  expect(Object.isFrozen(document.definitions[0])).toBe(process.env.NODE_ENV === 'development');
 
   const replacement = buildTestSchema('type Query { other: String }');
   const changed = createRunner({ schema: replacement, parseCache });
@@ -42,17 +42,16 @@ test('a successful standard stamp is reused only for the exact schema', async ()
   expect(vi.mocked(validate).mock.lastCall?.[1]).not.toBe(document);
 });
 
-test('the default FIFO freezes and stamps the first AST', async () => {
+test('the default FIFO stamps the first AST', async () => {
   const run = createRunner({ schema });
   const first = await run.runOperation(input, host);
   expect(first.phase).toBe('execution');
-  expect(Reflect.set(first.operation!.selectionSet.selections[0], 'name', 'unrecognised')).toBe(false);
   const second = await run.runOperation(input, host);
   const third = await run.runOperation(input, host);
   expect(second.phase).toBe('execution');
   expect(third.operation).toBe(second.operation);
   expect(second.operation).toBe(first.operation);
-  expect(Object.isFrozen(second.operation!.selectionSet.selections[0])).toBe(true);
+  expect(Object.isFrozen(second.operation!.selectionSet.selections[0])).toBe(process.env.NODE_ENV === 'development');
   expect(validate).toHaveBeenCalledTimes(1);
 });
 
@@ -101,8 +100,8 @@ test('stamps the parser root in place, preserving bounds and rejecting borrowed 
   expect(read(query)).toBe(document);
   expect(parser).toHaveBeenCalledOnce();
   expect(admissionBoundsOf(document)).toBeDefined();
-  expect(Object.isFrozen(document)).toBe(true);
-  expect(Object.isFrozen(document.definitions)).toBe(true);
+  expect(Object.isFrozen(document)).toBe(process.env.NODE_ENV === 'development');
+  expect(Object.isFrozen(document.definitions)).toBe(process.env.NODE_ENV === 'development');
   expect(CachedDocument.provenDocument(document, query, policy)).toBe(true);
   expect(CachedDocument.provenDocument({ ...document }, query, policy)).toBe(false);
   expect(CachedDocument.provenDocument(Object.create(document), query, policy)).toBe(false);
@@ -216,7 +215,13 @@ test('eviction and oversized bypass never revoke registration or replay admissio
   expect(rule).not.toHaveBeenCalled();
 });
 
-test('freezes deep parser output without another recursive descent', () => {
+test.each(['production', 'development'])('guards deep parser output only in development (%s)', async mode => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const { CachedDocument } = await import('../document').finally(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
   const document = parse(query);
   const operation = document.definitions[0];
   let selectionSet = operation.selectionSet;
@@ -228,5 +233,5 @@ test('freezes deep parser output without another recursive descent', () => {
   const root = { ...document, definitions: [{ ...operation, selectionSet }] };
   const read = CachedDocument.createParseFIFO(() => root, policy);
   expect(read(query)).toBe(root);
-  expect(Object.isFrozen(leaf)).toBe(true);
+  expect(Object.isFrozen(leaf)).toBe(mode === 'development');
 });

@@ -71,7 +71,7 @@ and shim execution on their existing request-local route. Check standard
 validation before admitting a direct plan. When the request already ran the
 same standard validation, use that result. Never suppress per-request rules
 or literal hooks. The HTTP runner uses the
-same WeakMap after matching standard-validation stamp hits on its frozen
+same WeakMap after matching standard-validation stamp hits on its readonly
 default FIFO documents (LLP 0016 and LLP 0018).
 
 Choose shared or ordinary planning at operation entry. On a miss, use

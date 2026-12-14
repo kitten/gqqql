@@ -99,7 +99,7 @@ test('reuses the first parse of exact source in the shared FIFO without refreshi
   expect((await run.runOperation({ query: '{' }, host)).phase).toBe('parse');
   expect((await run(request())).status).toBe(200);
   expect(rule.mock.lastCall?.[0].document).toBe(firstDocument);
-  expect(Object.isFrozen(firstDocument.definitions[0])).toBe(true);
+  expect(Object.isFrozen(firstDocument.definitions[0])).toBe(process.env.NODE_ENV === 'development');
 
   const differentText = { query: '  { failure }' };
   await run.runOperation(differentText, host);

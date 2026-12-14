@@ -243,7 +243,8 @@ console.log(await handle.runOperation({ query: '{ hello }' }, { context: undefin
 
 Fetch and Node adapters share admission and encoding. The default runner owns
 an exact-source FIFO of up to 256 documents and 8 MiB of UTF-8 source.
-The first admitted parse is frozen in place. Hits preserve insertion order.
+Treat all returned nodes as readonly. The runner freezes the first admitted
+parse only in development. Hits preserve insertion order.
 Eligible documents can reuse validation and structural plans. Transport streams honor cancellation and backpressure.
 Native security defaults bound input and document work, introspection and
 execution time, and mask errors. Standalone response encoders do not apply
