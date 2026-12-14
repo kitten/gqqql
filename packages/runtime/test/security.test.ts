@@ -2,14 +2,15 @@ import { buildTestSchema } from './schema-helper';
 // @ref LLP 0018#admission-pipeline
 import { responseErrorCause } from '@gqqql/errors';
 import { parse } from '@gqqql/query-parser';
-import { schemaFromSDL } from '@gqqql/schema';
-import { parseSchema } from '@gqqql/schema-parser';
+import { extendSchema, schemaFromSDL } from '@gqqql/schema';
+import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { once } from 'node:events';
 import { createServer, request as nodeRequest } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../src/runner';
 import { createNodeHandler } from '../src/node';
+import { createGraphQL } from '../src/index';
 import { createWebSocketRunner, graphqlTransportWs } from '../src/websocket';
 
 const schema = buildTestSchema(`
@@ -970,4 +971,40 @@ test('rejects an oversized Fetch POST body before a media rejection', async () =
   for (const headers of [{ 'Content-Type': 'text/plain' }, { ...bodyHeaders, Accept: 'image/png' }]) {
     expect((await run(new Request(endpoint, { method: 'POST', headers, body: '123456789' }))).status).toBe(413);
   }
+});
+
+test('profile binding never promotes inherited field policies to explicit overrides', () => {
+  const source = 'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
+  const base = schemaFromSDL(parseSchema(source), {
+    fieldPolicies: { 'A.x': { costWeight: 1 }, 'B.x': { costWeight: 2 } },
+  });
+  const before = { ...base.fieldPolicies };
+  for (const api of [createGraphQL(), createGraphQL({ features: { incrementalDelivery: true } })]) {
+    expect(() => api.extendSchema(base, 'extend type Item implements B'))
+      .toThrow('Multiple interface field policies apply to Item.x.');
+  }
+  expect(base.fieldPolicies).toEqual(before);
+});
+
+test('extended policy weights enforce the same cost before I/O after profile binding', async () => {
+  const base = schemaFromSDL(parseSchema('interface A { x:Int } type Item implements A { x:Int } type Query { item:Item }'),
+    { fieldPolicies: { 'A.x': { costWeight: 2 } } });
+  const extended = extendSchema(base, parseSchemaExtension('type Other implements A { x:Int }'));
+  const load = vi.fn(() => 7);
+  const options = { schema: extended, root: { item: {} }, plainResolvers: { 'Item.x': load } };
+  const api = createGraphQL({ features: { incrementalDelivery: true } });
+  for (const makeRunner of [createRunner, api.createRunner]) {
+    const rejected = makeRunner({ ...options, security: { limits: { maxOperationCost: 2 } } });
+    expect(await rejected.runOperation({ query: '{item{x}}' }, host)).toMatchObject({
+      phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+    });
+    expect(load).not.toHaveBeenCalled();
+    const accepted = makeRunner({ ...options, security: { limits: { maxOperationCost: 3 } } });
+    expect(await accepted.runOperation({ query: '{item{x}}' }, host)).toMatchObject({
+      phase: 'execution', result: { data: { item: { x: 7 } } },
+    });
+    expect(load).toHaveBeenCalledOnce();
+    load.mockClear();
+  }
+  expect(Object.keys(base.fieldPolicies!)).toEqual(['A.x', 'Item.x']);
 });

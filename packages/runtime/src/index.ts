@@ -10,7 +10,7 @@ import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
 } from '@gqqql/schema';
-import { schemaDefinition, sourceDefinitions } from '@gqqql/schema/internal';
+import { fieldPolicyDeclarations, schemaDefinition, sourceDefinitions } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
@@ -31,7 +31,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       const definitions = sourceDefinitions(schema);
       const root = definitions.some(node => node.kind === Kind.Schema) ? undefined : schemaDefinition(schema);
       bound = profileSchemaFromSDL(schema.source ?? { kind: Kind.SchemaDocument,
-        definitions: root ? [root, ...definitions] : definitions }, features, schema.fieldPolicies);
+        definitions: root ? [root, ...definitions] : definitions }, features, fieldPolicyDeclarations(schema));
       imports.set(schema, bound);
     }
     return bound;

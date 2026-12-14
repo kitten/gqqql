@@ -219,7 +219,10 @@ input preparation. Coerce variables and apply request-dependent input
 policy with request-local state. Declare pagination and bulk-ID policies
 against schema field coordinates at schema construction. Check declaration
 coordinates, argument types and bounds once. A page declaration names the
-integer size argument. Preserve GraphQL coercion and its declared defaults.
+integer size argument. Keep explicit declarations separate from inherited effective
+policies. Recompute inheritance on extension and profile binding without mutating
+the base schema or treating an inherited policy as an explicit override.
+Preserve GraphQL coercion and its declared defaults.
 Apply a service default of 20 to a page size absent or null after coercion.
 Clamp a nonnegative effective page size to 100 before invoking the
 resolver. An explicit zero size stays zero and a negative size is an input
