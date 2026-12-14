@@ -220,5 +220,6 @@ export function fromResponseError(error: ResponseError, cause = responseErrorCau
   const extensions = error.extensions && Object.assign(Object.create(null), error.extensions);
   const originalError = cause instanceof Error ? cause
     : cause !== undefined || error.path !== undefined ? new Error(error.message, { cause }) : undefined;
-  return wrapError(error.message, { path: error.path, extensions, cause, originalError }, error.locations);
+  const path = error.path && cause instanceof GraphQLError ? cause.path ?? error.path : error.path;
+  return wrapError(error.message, { path, extensions, cause, originalError }, error.locations);
 }

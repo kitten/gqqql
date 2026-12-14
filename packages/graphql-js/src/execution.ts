@@ -1,4 +1,4 @@
-import { defaultMethod, preparedVariables } from '@gqqql/execution/internal';
+import { defaultMethod, preparedVariables, returnedErrors } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind, type Field as NativeField, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
@@ -152,9 +152,11 @@ function adaptedResult(
 ): unknown {
   if (type instanceof GraphQLNonNull) return adaptedResult(type.ofType, value, context, info, check);
   if (value == null) return value;
-  if (type instanceof GraphQLEnumType) return map(value, result => result == null ? result : type.serialize(result));
+  if (type instanceof GraphQLEnumType) {
+    return map(value, result => result == null || result instanceof Error ? result : type.serialize(result));
+  }
   if (type instanceof GraphQLObjectType && check) {
-    return map(value, object => object == null ? object : map(check(object, context, info()), matches => {
+    return map(value, object => object == null || object instanceof Error ? object : map(check(object, context, info()), matches => {
       if (!matches) throw new GraphQLError('Expected value to resolve to type "' + type.name + '".');
       return object;
     }));
@@ -168,7 +170,7 @@ function adaptedResult(
       }
     };
     return map(value, entries => {
-      if (entries === null || typeof entries !== 'object') return entries;
+      if (entries === null || typeof entries !== 'object' || entries instanceof Error) return entries;
       if (Symbol.asyncIterator in entries && typeof entries[Symbol.asyncIterator] === 'function') {
         return {
           [Symbol.asyncIterator]() {
@@ -737,6 +739,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         plainResolvers: binding?.plainResolvers,
         resolvers: binding?.resolvers,
         [defaultMethod]: adaptMethod,
+        [returnedErrors]: true,
         [preparedVariables]: onPrepared,
       } as ExecutionRequest<ExecutionAdapter>,
     };
@@ -765,6 +768,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       resolvers, subscribeResolvers, abstractResolvers,
       validate: false,
       [defaultMethod]: adaptMethod,
+      [returnedErrors]: true,
       [preparedVariables]: onPrepared,
     } as ExecutionRequest<ExecutionAdapter>,
   };

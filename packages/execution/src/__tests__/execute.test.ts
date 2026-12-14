@@ -1751,3 +1751,32 @@ it('keeps OneOf post-coercion checks when a validated scalar returns null', () =
   });
   expect(read).not.toHaveBeenCalled();
 });
+
+it('keeps returned Errors as ordinary native object, list and scalar values', async () => {
+  const schema = buildTestSchema('scalar Domain type Query { item: Thing items: [Thing] raw: Domain } type Thing { message: String }');
+  const value = new Error('ordinary');
+  const root = { item: value, items: [value, Promise.resolve(value)], raw: value };
+  const document = parse('{ item { message } }');
+  for (let index = 0; index < 3; index++) {
+    expect(await execute({ schema, root, document })).toEqual({ data: { item: { message: 'ordinary' } } });
+  }
+  const coerceResult = vi.fn((actual: unknown) => actual === value ? 'same' : 'other');
+  expect(await execute({
+    schema, root, document: parse('{ items { message } raw }'), scalars: new Map([['Domain', { coerceResult }]]),
+  })).toEqual({ data: { items: [{ message: 'ordinary' }, { message: 'ordinary' }], raw: 'same' } });
+  expect(coerceResult).toHaveBeenCalledTimes(1);
+});
+
+it('opens native subscription sources without inspecting their prototype', async () => {
+  const getPrototypeOf = vi.fn(() => { throw new Error('unexpected prototype lookup'); });
+  const source = new Proxy({
+    async *[Symbol.asyncIterator]() { yield { item: Object.assign(new Error('ordinary'), { id: 7 }) }; },
+  }, { getPrototypeOf });
+  const result = await subscribe({
+    schema, document: parse('subscription { item { id } }'), subscribeResolvers: { 'Subscription.item': () => source },
+  });
+  if (!('next' in result)) throw new Error('Expected a subscription.');
+  expect((await result.next()).value).toEqual({ data: { item: { id: '7' } } });
+  await result.return?.();
+  expect(getPrototypeOf).not.toHaveBeenCalled();
+});

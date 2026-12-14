@@ -110,7 +110,12 @@ need to preserve their identities.
   parent types alongside native response keys so `info.path` includes
   ancestors across deferred work and streamed list items. The shim processes
   subscription pulls in source order with a fresh path table for each
-  event.
+  event. A resolver result, awaited value, list item or subscription source
+  that is an `Error` is that field's error, as in GraphQL.js. The value
+  becomes `originalError` and its descendants never run. The shim requests
+  this from the native engine at every completion path, including projected
+  property data. Check iterable errors before list adaptation so the
+  iterator, type checks and serialization never run for that value.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
@@ -268,7 +273,9 @@ can retain its view after execution or a later subscription event.
 ### Subscription boundary
 
 `subscribe` adapts native source opening and serial event pulls.
-Event-local path state stays with the event.
+Event-local path state stays with the event. Retain pathless native
+setup errors for returned errors as for thrown source failures. Event
+field failures carry their response path.
 
 ## Verification and completion
 

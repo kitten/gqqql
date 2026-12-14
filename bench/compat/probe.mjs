@@ -74,6 +74,20 @@ async function probe(name, run) {
   }
 }
 
+await probe('Returned errors in a projected object list', async () => {
+  const schema = graphql.buildSchema('type Query { rows: [Row] } type Row { message: String }');
+  const denied = new Error('denied');
+  const result = await graphql.execute({
+    schema, document: graphql.parse('{ items: rows { message } }'),
+    rootValue: { rows: [{ message: 'kept' }, denied] },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(result.data)), { items: [{ message: 'kept' }, null] });
+  assert.equal(result.errors.length, 1);
+  assert.equal(result.errors[0].message, 'denied');
+  assert.deepEqual(result.errors[0].path, ['items', 1]);
+  assert.equal(result.errors[0].originalError, denied);
+});
+
 if (expected === '@gqqql/graphql-js') {
   await probe('Workspace runtime profile at the shim boundary', async () => {
     const esm = await import('@gqqql/runtime');

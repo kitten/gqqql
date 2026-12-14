@@ -1,6 +1,7 @@
 import { Kind } from '@gqqql/ast';
 import { depthPlan } from './depth-plan';
 import type { Coercion } from './engine';
+import { returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import type { FieldPlan, OperationPlan } from './plan';
 import { bail, canProjectArrays, project } from './projector';
 import type { ResolverOptions } from './resolvers';
@@ -30,7 +31,8 @@ export function tryDepthCompletion<Context>(
             batchResolvers && Object.hasOwn(batchResolvers, coordinate)) return;
       }
     }
-    const result = project(program.output, value, coercion);
+    const result = project(program.output, value, coercion,
+      (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true);
     return result === bail ? undefined : result;
   } catch {
     return undefined;
