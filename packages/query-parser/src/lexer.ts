@@ -201,6 +201,7 @@ export function eatKeyword(keyword: string): boolean {
   const end = state.offset + keyword.length;
   const code = state.source.charCodeAt(end) | 0;
   if (isNameStart(code) || isDigit(code)) return false;
+  if (keyword.length > nameLimit) throw new ParserLimitError('maxNameCodeUnits', state.source, state.offset);
   advance(end, code);
   return true;
 }

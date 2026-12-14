@@ -174,6 +174,19 @@ test.each([
   );
 });
 
+test.each([
+  ['fragment', '# 🚀\r\n  fragment F on T { v }', 8, 2, 3],
+  ['on', '{ ... on T { v } }', 6, 1, 7],
+] as const)('checks %s before advancing past the keyword', (keyword, source, offset, line, column) => {
+  for (const fragments of [false, true]) {
+    const limits = { ...nameLimits, maxNameCodeUnits: keyword.length - 1 };
+    expect(() => parseBounded(source, limits, fragments)).toThrow(
+      expect.objectContaining({ limit: 'maxNameCodeUnits', offset, locations: [{ line, column }] }),
+    );
+    expect(parseBounded(source, { ...limits, maxNameCodeUnits: keyword.length }, fragments).definitions).toHaveLength(1);
+  }
+});
+
 test('checks names before and after a spread argument list', () => {
   const tail = ' fragment F($n: Int) on Query { one }';
   expect(() => parseBounded('{ toolonger ...F(n: 1) }' + tail, nameLimits, true)).toThrow(

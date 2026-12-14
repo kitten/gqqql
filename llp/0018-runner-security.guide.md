@@ -119,11 +119,12 @@ measure.
 
 Bound every Name token by its UTF-16 length in any grammatical role:
 aliases, field, argument, input field, variable, directive, fragment,
-operation and type names, and enum values. An alias is the response key
+operation and type names, enum values and keywords. An alias is the response key
 and is serialized once for each completed record, and names are quoted
 in validation diagnostics. One unbounded name would therefore multiply a
 request into output many times its size without spending another
-budget. Compare the scanned length once when the name ends, and report the ceiling at the name's first code unit. A name
+budget. Compare the scanned length once when the name ends, and report
+the ceiling at the name's first code unit. A name
 is charged as a token when it becomes the lookahead, so the token
 ceiling takes precedence at the same position. The parse itself
 discharges this ceiling. Packed admission bounds carry no name measure,

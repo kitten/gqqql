@@ -30,7 +30,9 @@ in place (LLP 0016).
 
 The parser uses recursive descent over a module-local cursor. Parsing is
 synchronous and invokes no application callbacks. Name scanning
-reuses the terminating character when skipping ignored tokens. Compare each name with its length ceiling after the scan loop. Cursor
+reuses the terminating character when skipping ignored tokens. Compare each name
+with its length ceiling after scanning or matching a complete keyword,
+before advancing the cursor. Cursor
 advance charges significant tokens. Delimiter consumption charges syntax
 nesting before grammar descent (LLP 0018). Protect every recursive entry
 with the [structural ceiling](../packages/ast/src/internal.ts) of 256 active
