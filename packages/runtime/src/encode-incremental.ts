@@ -43,7 +43,6 @@ function interruptibleSource<T>(source: AsyncIterable<T>): CloseableIterator<T> 
 
 const encoder = new TextEncoder();
 const headers = '\r\nContent-Type: application/json; charset=utf-8\r\n\r\n';
-const closing = encoder.encode('--\r\n');
 
 export function encodeMultipart(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
@@ -91,7 +90,7 @@ export function encodeFrames(
           if (stopped) return done;
           if (result.done) {
             stopped = true;
-            return started ? { value: closing.slice(), done: false } as const : done;
+            return started ? { value: encoder.encode('--\r\n'), done: false } as const : done;
           }
           const payload = result.value;
           last = delimiter !== undefined && (!('hasNext' in payload) || !payload.hasNext);
