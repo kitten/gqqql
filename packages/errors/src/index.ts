@@ -94,7 +94,7 @@ export function formatError(error: ErrorRecord): ResponseError {
   const response: ResponseError = {
     message,
     ...(locations !== undefined ? { locations }
-      : hasSyntaxLocation(error) && typeof message === 'string' && { locations: [syntaxLocation(error)] }),
+      : hasSyntaxLocation(error) && { locations: [syntaxLocation(error)] }),
     ...(path !== undefined && { path }),
     ...(coordinate !== undefined
       ? { extensions: { ...extensions, coordinate } }
