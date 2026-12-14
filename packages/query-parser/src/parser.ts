@@ -360,7 +360,7 @@ function readCountedDocument() {
 }
 
 function tokenLimits(maxTokens: number, maxComments?: number): ScannerLimits {
-  return { maxTokens, maxComments, maxSourceCodeUnits: Infinity, maxNameCodeUnits: Infinity };
+  return { maxTokens, maxComments, maxSourceCodeUnits: Infinity };
 }
 
 /** @internal */

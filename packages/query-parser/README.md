@@ -98,18 +98,18 @@ Internal entry returning a native document. It accepts ordinary syntax, fragment
 
 ### `interface ParserLimits`
 
-Required ceilings for the bounded parser. `Infinity` disables an individual ceiling.
+Ceilings for the bounded parser. `Infinity` disables an individual ceiling.
 
 ```ts
 interface ParserLimits {
     readonly maxSourceCodeUnits: number;
     readonly maxTokens: number;
-    readonly maxNameCodeUnits: number;
+    readonly maxNameCodeUnits?: number;
     readonly maxSyntaxNesting: number;
 }
 ```
 
 - `maxSourceCodeUnits`: Maximum source length in UTF-16 code units.
 - `maxTokens`: Maximum significant token count.
-- `maxNameCodeUnits`: Maximum length of one Name token in UTF-16 code units.
+- `maxNameCodeUnits`: Maximum length of one Name token in UTF-16 code units. Omit for no limit.
 - `maxSyntaxNesting`: Maximum simultaneously active syntax nesting. The bounded parser enforces a ceiling of 256 even for `Infinity`.

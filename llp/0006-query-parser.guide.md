@@ -17,7 +17,8 @@ fragment variables and spread arguments in the ordinary readers for one
 parse. Track actual use at those two sites and clear both flags on every
 exit (LLP 0017). Documents that use the proposal carry no standard-grammar
 admission bounds.
-Leave standalone source length, name length and token count unrestricted by default.
+Leave standalone source length, name length and token count unrestricted
+by default. Bounded calls that omit the name ceiling leave names unrestricted.
 Apply the runner's configurable limits only on bounded entry (LLP 0018).
 A limit error is terminal in either grammar.
 Give the runner a plain document root even for trusted or unlimited inputs.

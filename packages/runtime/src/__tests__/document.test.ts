@@ -209,7 +209,7 @@ test('evicts as many oldest entries as needed without refreshing hits or leaving
 });
 
 test('leaves a full cache untouched after syntax, Unicode or parser-limit rejection', () => {
-  const limits = { maxSourceCodeUnits: limit, maxTokens: 3, maxNameCodeUnits: Infinity, maxSyntaxNesting: 1 };
+  const limits = { maxSourceCodeUnits: limit, maxTokens: 3, maxSyntaxNesting: 1 };
   const read = CachedDocument.createParseFIFO(source => parseBounded(source, limits, false), policy);
   const full = padded('ok', limit);
   const first = read(full);
@@ -220,7 +220,7 @@ test('leaves a full cache untouched after syntax, Unicode or parser-limit reject
 });
 
 test('unlimited and trusted runner parses retain document identity', () => {
-  const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxNameCodeUnits: Infinity, maxSyntaxNesting: Infinity };
+  const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
   const open = prepareRunner({ schema, security: { limits } });
   const trusted = prepareRunner({ schema, trustedDocuments: new Map([['safe', query]]) });
   for (const [read, key] of [[open.readDocument, query], [trusted.readDocument, 'safe']] as const) {

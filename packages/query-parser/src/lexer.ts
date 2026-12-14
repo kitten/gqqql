@@ -7,7 +7,7 @@ import { syntaxError, syntaxLocation, type SourceLocation } from '@gqqql/errors'
 export interface ParserLimits {
   readonly maxSourceCodeUnits: number;
   readonly maxTokens: number;
-  readonly maxNameCodeUnits: number;
+  readonly maxNameCodeUnits?: number;
   readonly maxSyntaxNesting: number;
 }
 
