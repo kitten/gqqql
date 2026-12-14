@@ -341,7 +341,6 @@ export class Engine<Context> {
   protected lazyQueue: LoaderQueue<Context> | undefined;
   private errors: ErrorRecord[] | undefined;
   private readonly context: Context;
-  private cancellation?: StreamCancellation;
   private readonly recipe: RecipeResolverViews | undefined;
   protected readonly rootPosition: Position;
   private readonly result: { data: Data | null };
@@ -357,6 +356,7 @@ export class Engine<Context> {
     private readonly options: ResolverOptions<Context> & DeadlineOptions,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
+    private readonly cancellation?: StreamCancellation,
     private readonly delivery?: IncrementalDelivery<Context>,
     private readonly basePath?: ResponsePath,
     private readonly baseBoundary?: ResponsePath,
@@ -367,7 +367,6 @@ export class Engine<Context> {
     }
     this.context = options.context as Context;
     this.returnedErrors = (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
-    this.cancellation = delivery?.cancellation;
     this.recipe = recipeResolverViews(plan);
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
@@ -406,8 +405,7 @@ export class Engine<Context> {
     return this.start();
   }
 
-  runSubscriptionEvent(source: unknown, fields: CollectedFields, cancellation?: StreamCancellation): PromiseOrValue<ExecutionResult> {
-    if (cancellation) this.cancellation = cancellation;
+  runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
     this.fields = fields;
     return this.run(source);
   }

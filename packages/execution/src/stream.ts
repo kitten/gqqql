@@ -15,8 +15,11 @@ interface Cancellable { abort(): void }
 export class StreamCancellation {
   private active?: Set<Cancellable>;
   private controller?: AbortController;
-  aborted = false;
-  reason?: unknown;
+  #aborted = false;
+  #reason?: unknown;
+
+  get aborted(): boolean { return this.#aborted; }
+  get reason(): unknown { return this.#reason; }
 
   get signal(): AbortSignal {
     if (!this.controller) {
@@ -36,11 +39,13 @@ export class StreamCancellation {
   }
 
   abort(reason?: unknown): void {
-    this.aborted = true;
-    this.reason = reason;
-    this.controller?.abort(reason);
-    if (this.active) for (const work of this.active) work.abort();
+    if (this.#aborted) return;
+    this.#aborted = true;
+    this.#reason = reason;
+    const active = this.active;
     this.active = undefined;
+    this.controller?.abort(reason);
+    if (active) for (const work of active) work.abort();
   }
 }
 

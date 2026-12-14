@@ -324,7 +324,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
           const fields = collected ??= new Map();
           return inlineEvents
             ? new IncrementalDelivery(operation, options, variables, coercion, true, cancellation).runSubscriptionEvent(event, fields)
-            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(event, fields, cancellation);
+            : new Engine(operation, options, variables, coercion, cancellation).runSubscriptionEvent(event, fields);
         },
       };
     } catch (cause) {

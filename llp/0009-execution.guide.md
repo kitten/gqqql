@@ -386,7 +386,8 @@ execute concurrently with separate response state. Deliver results and
 failures in source order. Allow cancellation between deliveries, including
 when the next event has already settled. Release outstanding reads and
 cancel active events on unsubscribe. Close the source at most once and
-leave an exhausted iterator alone.
+leave an exhausted iterator alone. Keep internal cancellation callbacks
+non-throwing so each pending operation receives cancellation.
 
 A source-open failure is a request error without data or a response path.
 A rejected pull surfaces the original cause, even if iterator cleanup fails.

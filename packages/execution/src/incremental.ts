@@ -137,7 +137,7 @@ export class IncrementalDelivery<Context> {
   }
 
   private engine(basePath?: ResponsePath, boundary?: ResponsePath): Engine<Context> {
-    return new Engine(this.plan, this.options, this.variables, this.coercion, this, basePath, boundary);
+    return new Engine(this.plan, this.options, this.variables, this.coercion, this.cancellation, this, basePath, boundary);
   }
 
   run(root: unknown): PromiseOrValue<GraphQLResult | AsyncIterableIterator<IncrementalPayload>> {
