@@ -1,10 +1,10 @@
 /*
  * LLP 0016 and LLP 0018. Models Spec §5 admission in document.ts,
- * admission.ts and operation.ts. Three requests probe one retained parent.
- * An unrelated owner uses separate evidence outside this projection.
+ * admission.ts, operation.ts and validate.ts. Three requests probe one
+ * retained parent. Unrelated owners use separate evidence.
  */
 type Probe = 'standard' | 'A' | 'B' | 'AB' | 'newB' | 'invalid' | 'errorB' | 'cutoff'
-  | 'source' | 'profile' | 'policy' | 'schema' | 'hooks' | 'operation' | 'evicted' | 'foreign';
+  | 'literal' | 'rejected' | 'source' | 'profile' | 'policy' | 'schema' | 'hooks' | 'operation' | 'evicted' | 'foreign';
 
 let step = 0;
 let attempted = false;
@@ -15,11 +15,20 @@ let source = false;
 let profile = false;
 let policy = false;
 let schema = false;
-let hooks = false;
 let operation = false;
 let owned = false;
 let applicable = false;
 let evicted = false;
+
+/* Zero is unbound. Implementations 1 and 2 bind the same typed occurrence. */
+let binding = 0;
+let expectedBinding = 0;
+let priorBinding = 0;
+let hooks = 0;
+let needsBinding = false;
+let bindingHit = false;
+let bindingRan = false;
+let bindingSucceeded = false;
 
 /* Positions represent standard, A, B and a fresh function also named B. */
 const empty = [false, false, false, false];
@@ -76,29 +85,42 @@ export const request = (probe: Probe) => {
   profile = probe !== 'profile';
   policy = probe !== 'policy';
   schema = probe !== 'schema';
-  hooks = probe !== 'hooks';
+  hooks = probe === 'hooks' ? 2 : 1;
   operation = probe !== 'operation';
   evicted = probe === 'evicted';
   owned = probe !== 'foreign' && !evicted;
   parserHit = owned && source && profile && policy;
-  applicable = parserHit && schema && hooks;
+  applicable = parserHit && schema;
 
   const both = probe === 'AB' || probe === 'errorB' || probe === 'cutoff';
-  required = [true, both || probe === 'A', both || probe === 'B', probe === 'newB'];
+  const ruleA = both || probe === 'A' || probe === 'hooks' || probe === 'rejected';
+  required = [true, ruleA, both || probe === 'B', probe === 'newB'];
   previous = completed;
   const missing = required.map((need, i) => need && !(applicable && previous[i]));
   stampHit = applicable && !missing.some(work => work);
-  recipeHit = stampHit && operation;
   ran = missing;
+
+  needsBinding = probe !== 'standard' && probe !== 'operation';
+  priorBinding = binding;
+  const available = applicable && priorBinding === hooks;
+  bindingHit = needsBinding && available;
+  bindingRan = needsBinding && !available;
+  bindingSucceeded = probe !== 'rejected' && probe !== 'cutoff';
+  recipeHit = stampHit && !needsBinding && operation;
 
   /* A cutoff interrupts all pending work. An error belongs to one rule. */
   successful = probe === 'cutoff' ? empty : [probe !== 'invalid', true, probe !== 'errorB', true];
-  accepted = ran.every((work, i) => !work || successful[i]);
+  const passed = ran.every((work, i) => !work || successful[i]) && (!bindingRan || bindingSucceeded);
+  accepted = passed;
+  binding = evicted ? 0 : applicable && bindingRan && passed ? hooks : priorBinding;
   completed = evicted ? empty : previous.map((pass, i) =>
     pass || applicable && ran[i] && successful[i]);
 
   /* Reference history uses requirements and outcomes independently
    * of the chosen schedule, admission decision and stamp. */
+  const staticSuccess = required.every((need, i) => !need || previous[i] || successful[i]);
+  expectedBinding = evicted ? 0 :
+    applicable && needsBinding && bindingSucceeded && staticSuccess ? hooks : expectedBinding;
   expected = evicted ? empty : expected.map((pass, i) =>
     pass || applicable && required[i] && successful[i]);
 };
@@ -107,16 +129,22 @@ export const request = (probe: Probe) => {
 export const finished = () => attempted && (step === 0 || step === 3);
 
 export const exactParserProof = () => parserHit === (owned && source && profile && policy);
-export const exactOwner = () => applicable === (parserHit && schema && hooks);
+export const exactOwner = () => applicable === (parserHit && schema);
 export const exactValidationStamp = () => stampHit ===
   (applicable && required.every((need, i) => !need || previous[i]));
-export const exactRecipe = () => recipeHit === (stampHit && operation);
+export const exactRecipe = () => recipeHit === (stampHit && !needsBinding && operation);
+export const exactBinding = () => bindingHit ===
+  (needsBinding && applicable && priorBinding === hooks);
+export const onlyMissingBinding = () => bindingRan ===
+  (needsBinding && !(applicable && priorBinding === hooks));
+export const successfulBindings = () => binding === expectedBinding;
 export const onlyMissing = () => ran.every((work, i) =>
   work === (required[i] && !(applicable && previous[i])));
 
 export const permanentPasses = () => completed === expected;
 export const completeAdmission = () => step === 0 || accepted ===
-  required.every((need, i) => !need || applicable && previous[i] || successful[i]);
+  (required.every((need, i) => !need || applicable && previous[i] || successful[i]) &&
+    (!needsBinding || applicable && priorBinding === hooks || bindingSucceeded));
 
 export const safeBoundSkip = () => !boundSkipped || boundOwned && !boundUsesSpreads && expanded <= 2;
 export const exactSchemaValidation = () => !schemaAttempt ||
