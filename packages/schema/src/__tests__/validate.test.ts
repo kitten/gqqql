@@ -22,6 +22,13 @@ const query: ObjectType = {
   }],
 };
 
+test.each([7, 8, 9])('reports every repeated field in encounter order for %i fields', size => {
+  const names = ['a', 'b', ...Array.from({ length: size - 5 }, (_, i) => 'f' + i), 'b', 'a', 'b'];
+  const schema = schemaFromSDL(parseSchemaExtension('type Query { ' + names.map(name => name + ': Int').join(' ') + ' }'));
+  const errors = validateSchema(schema, ['fieldNamesUnique']);
+  expect(errors.map(error => error.coordinate)).toEqual(['Query.b', 'Query.a', 'Query.b']);
+});
+
 test('selects build and validation errors by rule name', () => {
   const schema = schemaFromConfig({ types: [query, query], roots: {} });
   expect(validateSchema(schema, [])).toEqual([]);
