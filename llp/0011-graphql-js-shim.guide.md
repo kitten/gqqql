@@ -143,7 +143,8 @@ and replacement subsets. Include the shim’s field check for composite parents.
 Keep completed checks on parser-produced views only, scoped by schema,
 suggestion mode and empty-selection mode. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
-an interrupted traversal or an edit into a pass. Leave scalar literal checks
+an interrupted traversal or an edit into a pass. Propagate skip and break
+through nested parallel visitors and type-info wrappers. Leave scalar literal checks
 live for mutable implementations. Keep variable-dependent checks at execution.
 A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.

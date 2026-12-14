@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import {
-  BREAK, FieldsOnCorrectTypeRule, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate,
-  type ValidationRule,
+  BREAK, FieldsOnCorrectTypeRule, GraphQLError, type GraphQLScalarType, buildSchema, parse, specifiedRules, validate, visitInParallel,
+  TypeInfo, type ValidationRule, visitWithTypeInfo,
 } from '../index';
 
 test('reuses completed rules across copied lists and subsets on the same parsed view and schema', () => {
@@ -77,4 +77,20 @@ test('observes a changed scalar implementation behind an existing shim adapter',
   expect(validate(schema, document)).toEqual([]);
   scalar.parseLiteral = () => undefined;
   expect(validate(schema, document, [...specifiedRules])).toHaveLength(1);
+});
+
+test.each([BREAK, false])('never admits a nested interruption (%s) as a completed rule', signal => {
+  const schema = buildSchema('type Query { value: Int }');
+  const doc = parse('{ value }');
+  const independent = vi.fn(() => ({}));
+  let attempts = 0;
+  const rule: ValidationRule = context => visitInParallel([visitWithTypeInfo(new TypeInfo(schema), visitInParallel([{
+    Field() {
+      if (++attempts === 1) return signal;
+      context.reportError(new GraphQLError('rejected'));
+    },
+  }]))]);
+  expect(validate(schema, doc, [rule, independent])).toEqual([]);
+  expect(validate(schema, doc, [independent, rule])[0]?.message).toBe('rejected');
+  expect(independent).toHaveBeenCalledOnce();
 });

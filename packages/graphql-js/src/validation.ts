@@ -12,7 +12,7 @@ import {
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
   Lexer, Location, type FieldNode, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
-import { parallel } from './language/visitor';
+import { interrupted, parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
 import { nativeDocumentSource, nativeDocumentView, validationPasses, viewNativeNode } from './language/conversion';
 import { Parser } from './language/parser';
@@ -144,6 +144,7 @@ export class TypeInfo {
 
 export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTVisitor {
   return {
+    get [interrupted]() { return visitor[interrupted]; },
     enter(node, key, parent, path, ancestors) {
       typeInfo.enter(node);
       const update = getEnterLeaveForKind(visitor, node.kind).enter?.call(visitor, node, key, parent, path, ancestors);

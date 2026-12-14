@@ -19,7 +19,10 @@ type KindVisitor = {
   readonly [N in ASTNode as N['kind']]?: ASTVisitFn<N> | EnterLeaveVisitor<N>;
 };
 
-export type ASTVisitor = EnterLeaveVisitor<ASTNode> | KindVisitor;
+export type ASTVisitor = (EnterLeaveVisitor<ASTNode> | KindVisitor) & {
+  /** @internal */
+  readonly [interrupted]?: boolean;
+};
 
 type ReducedField<T, R> = T extends ASTNode ? R : T extends readonly ASTNode[] ? readonly R[] : T;
 export type ASTReducer<R> = {
@@ -115,6 +118,8 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
   }
 }
 
+export const interrupted = Symbol();
+
 export function visitInParallel(visitors: readonly ASTVisitor[]): ASTVisitor {
   return parallel(visitors);
 }
@@ -123,10 +128,14 @@ export function parallel(
   visitors: readonly ASTVisitor[], track?: { current: number; interrupt(): void; edited: boolean },
 ): ASTVisitor {
   const skipDepth = visitors.map(() => Infinity);
+  let partial = false;
   function run(phase: 'enter' | 'leave'): ASTVisitFn<ASTNode> {
     return (...args) => {
       const [node, , , path] = args;
-      if (!path.length && phase === 'enter') skipDepth.fill(Infinity);
+      if (!path.length && phase === 'enter') {
+        skipDepth.fill(Infinity);
+        partial = false;
+      }
       for (let index = 0; index < visitors.length; index++) {
         const depth = skipDepth[index];
         if (depth < path.length) continue;
@@ -135,15 +144,18 @@ export function parallel(
         if (track) track.current = index;
         const visitor = visitors[index];
         const result = getEnterLeaveForKind(visitor, node.kind)[phase]?.apply(visitor, args);
-        if (result === undefined || (phase === 'leave' && result === false)) continue;
-        if (result !== BREAK && result !== false) {
+        const stopped = result === BREAK || (phase === 'enter' && result === false);
+        if (stopped || visitor[interrupted]) {
+          partial = true;
+          track?.interrupt();
+        }
+        if (stopped) skipDepth[index] = result === BREAK ? -1 : path.length;
+        else if (result !== undefined && result !== false) {
           if (track) track.edited = true;
           return result;
         }
-        track?.interrupt();
-        skipDepth[index] = result === BREAK ? -1 : path.length;
       }
     };
   }
-  return { enter: run('enter'), leave: run('leave') };
+  return { enter: run('enter'), leave: run('leave'), get [interrupted]() { return partial; } };
 }
