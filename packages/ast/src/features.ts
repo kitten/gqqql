@@ -1,4 +1,4 @@
-import type { Document, ExecutableDefinition, TypeSystemDefinition } from './index';
+import type { Document, ExecutableDefinition, SelectionSet, TypeSystemDefinition } from './index';
 import { Kind } from './kind';
 import { ParsedRoot } from './internal';
 
@@ -33,18 +33,31 @@ export function resolveFeatures(settings?: FeatureSettings): FeatureProfile {
 type FeatureDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
 function usesFeature(document: FeatureDocument, feature: 'fragmentArguments' | 'incrementalDelivery'): boolean {
-  const pending = [];
+  let pending: SelectionSet[] | undefined;
   for (const definition of document.definitions) {
     if (definition.kind !== Kind.Operation && definition.kind !== Kind.Fragment) continue;
     if (feature === 'fragmentArguments' && definition.kind === Kind.Fragment && definition.variables.length) return true;
-    pending.push(definition.selectionSet);
-  }
-  while (pending.length) {
-    for (const selection of pending.pop()!.selections) {
-      if (feature === 'fragmentArguments') {
-        if (selection.kind === Kind.FragmentSpread && selection.arguments.length) return true;
-      } else if (selection.directives.some(directive => directive.name === 'defer' || directive.name === 'stream')) return true;
-      if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) pending.push(selection.selectionSet);
+    let current: SelectionSet | undefined = definition.selectionSet;
+    while (current) {
+      const selections: SelectionSet['selections'] = current.selections;
+      current = undefined;
+      for (let i = 0; i < selections.length; i++) {
+        const selection = selections[i];
+        if (feature === 'fragmentArguments') {
+          if (selection.kind === Kind.FragmentSpread && selection.arguments.length) return true;
+        } else {
+          const directives = selection.directives;
+          for (let j = 0; j < directives.length; j++) {
+            const name = directives[j].name;
+            if (name === 'defer' || name === 'stream') return true;
+          }
+        }
+        if (selection.kind !== Kind.FragmentSpread && selection.selectionSet) {
+          if (current) (pending ??= []).push(current);
+          current = selection.selectionSet;
+        }
+      }
+      current ??= pending?.pop();
     }
   }
   return false;

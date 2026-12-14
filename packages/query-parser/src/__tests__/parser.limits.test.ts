@@ -1,5 +1,5 @@
 // @ref LLP 0018#parser
-import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast';
+import { Kind, type SelectionSet, requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/ast';
 import { ParsedRoot } from '@gqqql/ast/internal';
 import { expect, test } from 'vitest';
 import { parseBounded, parseCounted, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
@@ -206,4 +206,18 @@ test('a bounded parse leaves standalone entry points without a name ceiling', ()
   expect(parse(`{ ${name}: ${name} }`).definitions).toHaveLength(1);
   expect(parseWithFragmentArguments(`{ ...${name}(${name}: 1) }`).definitions).toHaveLength(1);
   expect(parseSchemaCoordinate(`${name}.${name}(${name}:)`)).toMatchObject({ type: name, member: name, argument: name });
+});
+
+test('scans deferred siblings and deep imported selections independently of parser facts', () => {
+  const document = parseWithFragmentArguments('{ a { ...F(n: 1) @other @defer } b { c } }');
+  const operation = document.definitions[0];
+  let selectionSet: SelectionSet = operation.selectionSet;
+  for (let i = 0; i < 20_000; i++) {
+    selectionSet = { kind: Kind.SelectionSet, selections: [
+      { kind: Kind.Field, name: 'a', alias: null, arguments: [], directives: [], selectionSet },
+    ] };
+  }
+  const imported = { ...document, definitions: [{ ...operation, selectionSet }] };
+  expect(requiresFragmentArguments(imported)).toBe(true);
+  expect(requiresIncrementalDelivery(imported)).toBe(true);
 });
