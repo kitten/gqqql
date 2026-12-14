@@ -414,3 +414,16 @@ it.each(rejections)('bounds nested and wide rejected literals when the hook %s',
     expect(rejectLiteral(literal, hook)).toEqual([prefix + expected + truncated + '.']);
   }
 });
+
+it('escapes only the visible string prefix and keeps paired code units together', () => {
+  const [, hook, prefix] = rejections[0];
+  const long = 'x'.repeat(100_000);
+  for (const [literal, visible] of [
+    ['"' + '\\n'.repeat(100_000) + '"', '"' + '\\n'.repeat(511) + '\\'],
+    ['"""' + 'a'.repeat(1020) + '\\"""' + long + '"""', '"""' + 'a'.repeat(1020) + '\\'],
+    ['"""' + 'a'.repeat(1020) + '😀' + long + '"""', '"""' + 'a'.repeat(1020)],
+    ['"""\n' + long + '\n  last"""', '"""\n' + 'x'.repeat(1020)],
+  ]) {
+    expect(rejectLiteral(literal, hook)).toEqual([prefix + visible + truncated + '.']);
+  }
+});

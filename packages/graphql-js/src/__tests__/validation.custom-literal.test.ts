@@ -152,7 +152,7 @@ test('shares opaque literal results only within the combined request', async () 
 test('truncates the rendering of an oversized rejected literal', () => {
   const literal = '['.repeat(120) + '"""' + 'a\n'.repeat(60_000) + '"""' + ']'.repeat(120);
   const source = 'query Q($value: Token = ' + literal + ') { single(value: $value) }';
-  const rendering = print(parseValue(literal)).slice(0, 1024);
+  const rendering = literal.slice(0, 1024);
   for (const throws of [true, false]) {
     const schema = buildSchema(sdl);
     const token = schema.getType('Token') as GraphQLScalarType;
