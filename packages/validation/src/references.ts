@@ -20,7 +20,7 @@ interface Usage {
 type Analyzed = RuleContext & { references?: ReturnType<typeof references> };
 
 function references(context: RuleContext) {
-  let shared: Map<Fragment, readonly Usage[]> | undefined;
+  let shared: { root: Fragment; uses: readonly Usage[] } | undefined;
   function add(definition: ExecutableDefinition): References {
     let found = graph.facts?.get(definition);
     if (!found) {
@@ -58,10 +58,8 @@ function references(context: RuleContext) {
     if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) return reachable(operation);
     const fragment = context.fragments.get(entry.spreads[0]);
     if (!fragment) return EMPTY;
-    const cache = shared ??= new Map();
-    let uses = cache.get(fragment);
-    if (!uses) cache.set(fragment, uses = [...reachable(fragment)]);
-    return uses;
+    if (shared?.root !== fragment) shared = { root: fragment, uses: [...reachable(fragment)] };
+    return shared.uses;
   }
   const graph = {
     add, addSpreads, usages, facts: undefined as Map<ExecutableDefinition, References> | undefined, admitted: undefined as AdmittedSpreads | undefined,

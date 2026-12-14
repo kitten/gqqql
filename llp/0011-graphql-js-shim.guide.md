@@ -213,7 +213,9 @@ one for each direct rule invocation. A field-pair comparison costs two
 units and is charged before a memo can skip it. One unit is charged for
 each scope and each of its selections when collecting fields, including
 spreads checked for reuse. Charge each response name scanned across a
-pair of child scopes. Fragment argument checks also charge for binding
+pair of child scopes. Reserve argument slots, object members and list
+items before comparing them. Index reordered members on the first mismatch.
+Fragment argument checks also charge for binding
 entries, ancestor steps, outgoing edges in reachability analysis and
 names scanned to establish dependencies between paired scopes. When
 building a spread key, charge each argument, object field and list item

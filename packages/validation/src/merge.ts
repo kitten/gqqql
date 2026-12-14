@@ -70,21 +70,28 @@ interface Occurrence {
 function sameNamedValues(
   left: readonly { readonly name: string; readonly value: Value }[],
   right: readonly { readonly name: string; readonly value: Value }[],
-  leftLocals?: Locals, rightLocals?: Locals,
+  spend?: RuleContext['flattenFields'], leftLocals?: Locals, rightLocals?: Locals,
 ): boolean {
   if (left === right && leftLocals === rightLocals) return true;
   if (left.length !== right.length) return false;
+  if (left.length) spend?.(left.length);
+  let byName: Map<string, Value> | undefined;
   for (let index = 0; index < left.length; index++) {
     const item = left[index];
-    const other = right[index].name === item.name
-      ? right[index]
-      : right.find(candidate => candidate.name === item.name);
-    if (!other || !sameValue(item.value, other.value, leftLocals, rightLocals)) return false;
+    let other: Value | undefined = right[index].value;
+    if (item.name !== right[index].name) {
+      if (!byName) {
+        byName = new Map();
+        for (let i = right.length - 1; i >= 0; i--) byName.set(right[i].name, right[i].value);
+      }
+      other = byName.get(item.name);
+    }
+    if (!other || !sameValue(item.value, other, spend, leftLocals, rightLocals)) return false;
   }
   return true;
 }
 
-function sameValue(left: Value, right: Value, leftLocals?: Locals, rightLocals?: Locals): boolean {
+function sameValue(left: Value, right: Value, spend?: RuleContext['flattenFields'], leftLocals?: Locals, rightLocals?: Locals): boolean {
   if (left === right && leftLocals === rightLocals) return true;
   switch (left.kind) {
     case Kind.Null:
@@ -92,10 +99,11 @@ function sameValue(left: Value, right: Value, leftLocals?: Locals, rightLocals?:
     case Kind.Variable:
       return right.kind === Kind.Variable && (leftLocals?.get(left.name) ?? left.name) === (rightLocals?.get(right.name) ?? right.name);
     case Kind.List:
-      return right.kind === Kind.List && left.items.length === right.items.length &&
-        left.items.every((value, index) => sameValue(value, right.items[index], leftLocals, rightLocals));
+      if (right.kind !== Kind.List || left.items.length !== right.items.length) return false;
+      spend?.(left.items.length);
+      return left.items.every((value, index) => sameValue(value, right.items[index], spend, leftLocals, rightLocals));
     case Kind.Object:
-      return right.kind === Kind.Object && sameNamedValues(left.fields, right.fields, leftLocals, rightLocals);
+      return right.kind === Kind.Object && sameNamedValues(left.fields, right.fields, spend, leftLocals, rightLocals);
     default:
       return right.kind === left.kind && left.value === right.value;
   }
@@ -195,9 +203,9 @@ function mutuallyExclusive(left: Occurrence, right: Occurrence): boolean {
   return left.parent?.kind === Kind.ObjectType && right.parent?.kind === Kind.ObjectType && left.parent !== right.parent;
 }
 
-function fieldConflict(left: Occurrence, right: Occurrence, a?: Locals, b?: Locals): string | undefined {
+function fieldConflict(left: Occurrence, right: Occurrence, spend?: RuleContext['flattenFields'], a?: Locals, b?: Locals): string | undefined {
   if (left.field.name !== right.field.name) return '"' + left.field.name + '" and "' + right.field.name + '" are different fields';
-  if (!sameNamedValues(left.field.arguments, right.field.arguments, a, b)) return 'they have different arguments';
+  if (!sameNamedValues(left.field.arguments, right.field.arguments, spend, a, b)) return 'they have different arguments';
 }
 
 function reportConflict(
@@ -317,7 +325,7 @@ function compareScopes(
     compared.set(right.id, exclusive ? Comparison.ShapeOnly : Comparison.Full);
 
     const conflict = previous === undefined && !compatibleTypes(schema, left.type, right.type) ? shapeConflict :
-      !exclusive && fieldConflict(left, right);
+      !exclusive && fieldConflict(left, right, spend);
     if (conflict) {
       if (conflict === shapeConflict) compared.set(right.id, Comparison.Full);
       reportConflict(report, name, conflict, left, right);
@@ -618,7 +626,7 @@ function checkScopedFieldMerging(
     const right = b.occurrence;
     const exclusive = inherited || mutuallyExclusive(left, right);
     const conflict = !compatibleTypes(schema, left.type, right.type) ? shapeConflict :
-      !exclusive && fieldConflict(left, right, a.binding.locals, b.binding.locals);
+      !exclusive && fieldConflict(left, right, spend, a.binding.locals, b.binding.locals);
     if (conflict) {
       reportConflict(report, name, conflict, left, right);
       return false;

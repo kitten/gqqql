@@ -23,6 +23,7 @@ test('admission shares ordered spread facts without changing bounded reference d
   for (const source of [
     'query Q { ...A ...A } fragment A on Query { value(n: $a) ...B ...Missing } fragment B on Query { other: value(n: $b) } fragment Unused on Query { value }',
     'query Q { ...A } fragment A on Query { ...B ...B } fragment B on Query { ...A value(n: $n) }',
+    'query A { ...L } query B($a: Int) { ...R } query C { ...L } fragment L on Query { ...T } fragment R on Query { ...T } fragment T on Query { value(n: $a) }',
     'query Q($a: Int) { ...A ...A } query R { ...A } fragment A on Query { value(n: $a) }',
   ]) {
     const document = parse(source);

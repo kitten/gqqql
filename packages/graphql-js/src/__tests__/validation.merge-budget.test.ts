@@ -254,3 +254,12 @@ test('charges the argument tree each time a nested spread key is built', () => {
   expect(check(1)).toEqual([]);
   expect(check(500)).toEqual(aborted);
 });
+
+test('charges repeated nested argument work including reordered object fields', () => {
+  const rules = [OverlappingFieldsCanBeMergedRule];
+  const a = 'v(n: {a: [1 2 3 4] b: 5}) ';
+  const b = 'v(n: {b: 5 a: [1 2 3 4]}) ';
+  expect(validate(schema, parse('{' + a + b + '}'), rules)).toEqual([]);
+  expect(validate(schema, parse('{' + a + b.replace('4', '6') + '}'), rules)).toHaveLength(1);
+  expect(json(validate(schema, parse('{' + (a + b).repeat(190) + '}'), rules))).toEqual(aborted);
+});

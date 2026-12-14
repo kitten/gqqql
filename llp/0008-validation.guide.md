@@ -74,6 +74,8 @@ then report unused fragments in definition order. Compute per-operation
 closures only when variable checks need them. With no variable uses, report
 unused definitions directly and skip reachability. Resolve each operation's
 variable definitions and reachable usages once for the selected checks.
+Retain at most the most recent shared root's usage sequence. Distinct
+forwarding fragments can all reach the same large tail.
 Keep fragment-local bindings separate. Bound pending diagnostics by the
 error cap and format them only at their reporting hook.
 Leave fragment-name uniqueness, unused-fragment and fragment-cycle rules
