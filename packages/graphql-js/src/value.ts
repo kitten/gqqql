@@ -108,9 +108,9 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   }
 }
 
-type Projection = { parent?: Projection; index: number; item?: unknown } & (
-  | { keys: string[]; type: GraphQLInputObjectType; input: ObjMap; copy?: Record<string, unknown> }
-  | { keys?: undefined; type: GraphQLInputType; input: unknown[]; copy?: unknown[] }
+type Projection = { readonly parent?: Projection; index: number; item?: unknown } & (
+  | { readonly keys: readonly string[]; readonly type: GraphQLInputObjectType; readonly input: ObjMap; copy?: Record<string, unknown> }
+  | { readonly keys?: undefined; readonly type: GraphQLInputType; readonly input: readonly unknown[]; copy?: unknown[] }
 );
 
 // @ref LLP 0011#variable-and-argument-adaptation

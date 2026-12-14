@@ -256,9 +256,9 @@ declaration dependency graphs acyclic at those boundaries.
 Coerce inputs natively and give application callbacks a fresh, writable
 outer argument record. Adapt lists and input objects at the boundary.
 Bound call-stack use independently of input depth. Visit only supplied
-branches and skip any subtree known to contain no enums. Never inspect
-omitted fields to establish that fact. Read the current mapping at each
-supplied enum.
+branches. Skip scalars and lists of scalars, including nested lists.
+Never inspect omitted fields to determine enum reachability. Read the
+current mapping at each supplied enum.
 Keep shared native defaults shared during one projection. Discard the
 traversal map before the callback so the next alias sees live enum values.
 Rebuild just the changed branches with null-prototype input records.
