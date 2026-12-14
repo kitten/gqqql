@@ -169,6 +169,11 @@ Reject test and benchmark artifacts in both tarball paths and source map inputs.
 Declaration imports require the corresponding declaration format; a runtime file
 does not substitute for a missing declaration. Check relative side-effect imports
 as well as imports, re-exports and require calls.
+Include a standalone TypeScript usage example with imports in each package
+README and the root README. The [export check](../verification/export-consumers.mjs)
+typechecks each import-bearing TypeScript block as a separate strict NodeNext
+consumer against built declarations. Keep signature excerpts separate.
+
 The [builder consumers](../verification/builder-consumers.mjs) exercise both
 builder entries against built declarations and fresh ESM/CJS processes, including
 runner imports with and without the builder under an SDL-parser rejection hook.
