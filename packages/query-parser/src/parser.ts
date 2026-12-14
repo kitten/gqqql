@@ -12,8 +12,6 @@ import {
 } from './lexer';
 import type { ParserLimits, ScannerLimits } from './lexer';
 
-export { ParserLimitError, type ParserLimits } from './lexer';
-
 const enum Punctuator {
   Bang = 33,
   Quote = 34,
@@ -186,17 +184,12 @@ function readDefinition(): ExecutableDefinition {
   const description = readDescription();
   if (peek() === lowerF && eatKeyword('fragment')) return readFragment(description);
   const startKeyword = position();
-  return readExecutableDefinition(name(), description, startKeyword);
-}
-
-function readExecutableDefinition(keyword: string, description: StringValue | null, startKeyword: number): ExecutableDefinition {
+  const keyword = name();
   switch (keyword) {
     case 'query':
     case 'mutation':
     case 'subscription':
       return readOperation(keyword, description);
-    case 'fragment':
-      return readFragment(description);
     default:
       return fail('an executable definition', startKeyword);
   }
@@ -247,7 +240,7 @@ function readSelection(): Selection {
   let alias = null;
   let code = peek();
   if (code === Punctuator.Colon) {
-    expect(Punctuator.Colon);
+    consumePunctuator();
     alias = field;
     field = name();
     code = peek();
@@ -262,13 +255,18 @@ function readSelection(): Selection {
     directives = readDirectives(false);
     code = peek();
   }
+  let selectionSet = null;
+  if (code === Punctuator.LeftBrace) {
+    consumeDelimiter(1);
+    selectionSet = readSelections();
+  }
   return {
     kind: Kind.Field,
     name: field,
     alias,
     arguments: args,
     directives,
-    selectionSet: code === Punctuator.LeftBrace ? readSelectionSet() : null,
+    selectionSet,
   };
 }
 

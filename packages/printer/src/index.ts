@@ -213,7 +213,6 @@ function render(node: Node, indent: string): string {
         case Kind.InputObjectType:
           return prefix + 'input ' + node.name + suffix + body(node.fields, indent);
       }
-      break;
     }
     case Kind.FieldDefinition:
       return description(node.description, indent) + node.name + parens(node.arguments, indent) +
