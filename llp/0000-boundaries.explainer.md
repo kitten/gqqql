@@ -39,8 +39,8 @@ does it cleanly rather than through special cases:
   its offset when the error is reported, not when the error is created.
 - Data nobody needs is not carried. The AST has no positions. Use schema
   coordinates (Spec §2.14) for ordinary validation and execution errors.
-  With request source available, recover custom-scalar literal locations
-  only on error (LLP 0008).
+  Keep explicit locations. Never replay a request to infer missing
+  positions for a validation error (LLP 0008).
 - Redundant features are dropped entirely, not made optional. For example,
   there are no "did you mean" suggestions in error messages.
 

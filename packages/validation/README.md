@@ -162,6 +162,7 @@ export interface ValidationOptions {
   readonly maxErrors?: number;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
   readonly literalCoercion?: ReturnType<typeof prepareLiteralCoercion>['check'];
+  readonly maskLiteralErrors?: boolean;
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   readonly compareFields?: () => void;
   readonly admission?: AdmissionPolicy;
@@ -175,7 +176,8 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
 - `scalars`: scalar hooks keyed by scalar name.
 - `literalCoercion`: internal prepared literal checker.
-- `literalError`: internal source-backed literal error enrichment hook.
+- `literalError`: internal hook for supplied literal nodes.
+- `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
 - `admission`: internal runner admission policy.
 - `[standardGrammar]`: internal symbol-keyed marker for a standard-grammar document.
 

@@ -1,6 +1,6 @@
 import { ruleCompletion, standardGrammar } from './integration';
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type StringValue, type TypeSystemDefinition, type Value } from '@gqqql/ast';
+import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import { print } from '@gqqql/printer';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
@@ -38,6 +38,8 @@ export interface ValidationOptions {
   /** @internal */
   readonly literalCoercion?: ReturnType<typeof prepareLiteralCoercion>['check'];
   /** @internal */
+  readonly maskLiteralErrors?: boolean;
+  /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   /** @internal */
   readonly compareFields?: () => void;
@@ -49,36 +51,6 @@ export interface ValidationOptions {
   readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
   /** @internal */
   readonly [standardGrammar]?: true;
-}
-
-function printLiteralString({ value, block }: StringValue): string {
-  if (!block) {
-    return JSON.stringify(value).replace(/\\\\|\\u[\da-f]{4}|[\u007f-\u009f]/g, escape =>
-      escape === '\\\\' ? escape : escape.length === 1
-        ? '\\u' + escape.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase()
-        : '\\u' + escape.slice(2).toUpperCase(),
-    );
-  }
-  const singleLine = !value.includes('\n');
-  const multiline = !singleLine || value.length > 70 || /["\\]$/.test(value);
-  const leadingBreak = !singleLine || (multiline && !/^[ \t]/.test(value));
-  return '"""' + (leadingBreak ? '\n' : '') + value.replaceAll('"""', '\\"""') +
-    (multiline ? '\n' : '') + '"""';
-}
-
-function printScalarLiteral(literal: Value): string {
-  let parts: string[];
-  const object = literal.kind === Kind.Object;
-  if (object) parts = literal.fields.map(field => field.name + ': ' + printScalarLiteral(field.value));
-  else if (literal.kind === Kind.List) parts = literal.items.map(printScalarLiteral);
-  else return literal.kind === Kind.String ? printLiteralString(literal) : print(literal);
-  const inline = parts.join(', ');
-  const open = object ? '{' : '[';
-  const close = object ? '}' : ']';
-  if (!inline) return object ? '{  }' : '[]';
-  const padding = object ? ' ' : '';
-  if (inline.length + 2 + 2 * padding.length <= 80) return open + padding + inline + padding + close;
-  return open + '\n  ' + parts.join('\n').replaceAll('\n', '\n  ') + '\n' + close;
 }
 
 function causeMessage(cause: unknown): string {
@@ -164,11 +136,13 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const checkScalarLiteral = coerceLiteral && ((name: string, literal: Value) => {
     const result = coerceLiteral(name, literal);
     if (!result || result.ok) return;
+    if (options?.maskLiteralErrors && 'cause' in result.error) return report(result.error);
     const { cause } = result.error;
+    const coordinate = context.frame.input?.coordinate ?? name;
     const message = 'Expected value of type "' + name + '"' +
       (cause == null ? ', found' : ', but encountered error "' + causeMessage(cause) + '"; found') +
-      ': ' + printScalarLiteral(literal) + '.';
-    const issue = cause === undefined ? { message } : { message, cause };
+      ': ' + print(literal) + '.';
+    const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
     report(options?.literalError?.(issue, literal) ?? issue);
   });
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {

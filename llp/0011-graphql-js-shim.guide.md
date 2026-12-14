@@ -9,7 +9,7 @@
 ## Scope (decided)
 
 Include `MaxIntrospectionDepthRule` in `specifiedRules` with the list
-depth semantics and error shape of the pinned GraphQL.js 17.1.0. Respect
+depth semantics and rejection message of the pinned GraphQL.js 17.1.0. Respect
 explicit rule replacement. Native runner security ceilings and masking
 do not apply to the shim (LLP 0018).
 
@@ -46,6 +46,9 @@ do not apply to the shim (LLP 0018).
 
 ### Unsupported usage
 
+- Do not require synthetic literal or introspection field locations,
+  exact whitespace or escape spelling in rejection messages.
+
 - Do not depend on reuse across nondefault validation modes or custom
   parallel composites. Recheck these visitors because inner traversal
   control can hide an incomplete pass.
@@ -73,11 +76,16 @@ need to preserve their identities.
   The shim copies existing hooks through `extendSchema` for
   Mercurius and shares public introspection type identities for Yoga's
   Tools executor.
-- Errors: `GraphQLError` views over error records. Recover locations for
-  syntax errors and rejecting custom scalar literals in parsed source.
-  Respect `noLocation` for literal diagnostics. Other validation and
-  execution errors omit locations. Parser adapters provide
-  `source` and `positions`. The shim's `execute` and
+- Errors: preserve supplied nodes, paths, causes and locations. For syntax
+  and limit errors, provide `source` and `positions`. Lazily index UTF-16
+  line starts on each Source. Share the index across lookups and excerpts,
+  treating CRLF as one terminator. Apply the Source origin to printed
+  excerpts. Use schema coordinates when a document has no positions.
+  Keep message, extensions, stack and locations writable for hosts.
+  Use `maxLexicalTokens` before `maxTokens`. Mercurius recognizes the v17
+  error `Syntax Error: Document contains more than N tokens. Parsing aborted.`
+  with the effective limit in place of N. Keep the same wording for
+  native parsing and custom lexers. The shim's `execute` and
   `subscribe` return results carrying `GraphQLError`s, which is the contract
   envelop's result-processing plugins (`useMaskedErrors`,
   `usePayloadFormatter`) rely on. Field failures with primitive causes
@@ -164,9 +172,8 @@ for mixed custom visitors and caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
 Keep errors deterministic within the configured budget.
-ValuesOfCorrectType uses configured constant scalar coercion and reports
-the compatibility diagnostic with a located literal node so hosts can
-rebuild the error. Preserve an explicitly thrown
+Use configured constant scalar coercion for ValuesOfCorrectType. Preserve
+a supplied located literal node so hosts can rebuild the error. Keep an explicitly thrown
 `GraphQLError`. The combined `graphql` and `graphqlSync` entries hand
 successful coercions to execution. Separate host calls to `validate` and
 `execute` carry no shared coerced values.

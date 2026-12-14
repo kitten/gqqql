@@ -5,7 +5,8 @@ import { executeValidated } from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
 import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
-import { CachedDocument, scalarValidation } from './document';
+import { prepareLiteralCoercion } from '@gqqql/values/internal';
+import { CachedDocument } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
 import type { RunnerOptions, RunnerPhase } from './runner';
 import { resolveSecurity } from './security';
@@ -89,8 +90,9 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const readDocument = onPhase ? (source: string) => measured('parse', () => read(source)) : read;
 
   function validate(schema: Schema, document: Document, parameters: OperationParameters) {
-    const literals = options.scalars?.size ? scalarValidation(schema, document, parameters.documentKey, options.scalars) : undefined;
-    const issues = CachedDocument.validateStandard(schema, document, security, allowRecipe, extraRules, literals);
+    const literals = options.scalars?.size ? prepareLiteralCoercion(options.scalars) : undefined;
+    const issues = CachedDocument.validateStandard(schema, document, security, allowRecipe, extraRules,
+      literals && { literalCoercion: literals.check, maskLiteralErrors: security.maskErrors && !options.formatResult });
     if (literals) parameters[preparedScalars] = literals.scalars;
     return issues;
   }

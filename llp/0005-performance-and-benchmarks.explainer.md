@@ -66,8 +66,9 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
   Paths also identify staged announcements/invalidation. Native plain
   resolvers take three arguments; rich resolvers use field views; shim metadata
   uses lazy accessors (LLP 0003, LLP 0006, LLP 0009, LLP 0011).
-- Recover source-backed custom-literal locations only on error. Ordinary
-  diagnostics use coordinates; native records omit stacks but retain causes.
+- Use coordinates for validation diagnostics. Skip printing rejected
+  literals when masking discards the diagnostic. Keep causes on native
+  records and omit stacks.
   Omit suggestions, lexer/location/name wrappers and AST positions
   (LLP 0003, LLP 0008).
 - Do not collect errors under already-null positions. Resolve abstract groups

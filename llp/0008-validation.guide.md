@@ -174,8 +174,10 @@ literals. Hook-backed validation is covered by separate native and shim tests.
 Pass successful constant coercions from validation to execution within the
 same request. Keep the coercions out of document stamps and schema stores.
 An independent validation or execution call has its own coercion lifetime.
-On rejection, recover the literal's line and column by replaying source
-when available. Validation of a native AST alone has no source location.
+On rejection, use the input coordinate or the scalar type for an
+unattributed default. Derive coordinates on demand and use the ordinary
+printer for visible literals. Preserve supplied locations. Never replay
+source to locate an input.
 
 ## Verification and completion
 

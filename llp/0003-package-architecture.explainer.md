@@ -53,7 +53,7 @@ lowest first: `ast`; `errors`; `query-parser`, `schema-parser`, `printer`,
 syntax errors, never on one another. Schema's public `typeRef` helper uses
 executable type parsing; introspection default values use SDL constant parsing.
 
-Typed `/internal` subpaths own parser admission/replay, variable argument
+Typed `/internal` subpaths own parser admission and scanner limits, variable argument
 recipes, execution integration and deadline contracts. Consumers import those
 contracts rather than restating registry-symbol types or attaching hidden
 methods to public functions. The AST internal entry owns executable-root
@@ -153,9 +153,7 @@ Decided: native AST nodes use plain records:
   Selections, arguments, directives and variable definitions are always
   present, using shared frozen empty arrays.
 - Nodes carry no positions. The parser records offsets on syntax
-  errors and replays value positions for custom-scalar validation errors
-  when the request source is available. Native nodes carry no lexer or
-  source objects.
+  and limit errors. Keep lexer and source objects off native nodes.
 - Keep dynamic planning and validation-rule indices within their execution
   and validation lifetimes. Reuse only the bounded structural plan for an
   eligible Document (LLP 0009).
@@ -167,14 +165,14 @@ a separate opt-in export (LLP 0011). LLP 0013 covers shim benchmarks.
 ## Error records
 
 Errors inside gqqql are plain records (message; a source offset for
-syntax errors or explicit locations for source-backed custom literal errors;
+syntax errors or explicit locations supplied by the caller;
 path; the schema coordinate (Spec §2.14) of the
 element involved, where there is one; extensions; and the cause for a thrown
 resolver error). They are
 collected in a context and returned as data. Formatting a syntax error computes its line and column
 (LLP 0000). The shim provides `GraphQLError`. Tie-breaker: performance.
 
-Other validation and execution errors omit `locations`. Spec §7.1.6 makes them
+Validation and execution errors without supplied positions omit `locations`. Spec §7.1.6 makes them
 a SHOULD for errors tied to a point in the document, so this is a conscious,
 maintainer-approved departure at SHOULD level (LLP 0000). A field
 error keeps its response `path`, including when no schema coordinate

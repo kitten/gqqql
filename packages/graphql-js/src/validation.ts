@@ -1,6 +1,5 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { fragmentArgumentsOption, Kind as NativeKind, type SelectionSet } from '@gqqql/ast';
-import { literalSpans } from '@gqqql/query-parser/internal';
+import { Kind as NativeKind, type SelectionSet } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { prepareLiteralCoercion } from '@gqqql/values/internal';
@@ -10,12 +9,11 @@ import { GraphQLError, fromErrorRecord } from './error';
 import {
   getEnterLeaveForKind, visit, toNativeDocument, type ASTNode, type ASTVisitor,
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
-  Lexer, Location, type FieldNode, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
+  type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
 import { composite, parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
-import { nativeDocumentSource, nativeDocumentView, validationPasses, viewNativeNode } from './language/conversion';
-import { Parser } from './language/parser';
+import { nativeDocumentView, validationPasses, viewNativeNode } from './language/conversion';
 import { literalValidation, scalarHooks } from './schema/scalar-hooks';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, getNamedType, getNullableType,
@@ -322,14 +320,6 @@ const additional = [
   nativeRules.directivesAreInValidLocations, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
 ];
 
-class LocatedFieldsParser extends Parser {
-  override parseField(): FieldNode {
-    const start = this._lexer.token;
-    const field = super.parseField();
-    return { ...field, loc: new Location(start, this._lexer.lastToken, this._lexer.source) };
-  }
-}
-
 function hasSchemaIntrospection(set: SelectionSet): boolean {
   for (const node of set.selections) {
     if (node.kind === NativeKind.FragmentSpread) continue;
@@ -340,31 +330,6 @@ function hasSchemaIntrospection(set: SelectionSet): boolean {
 }
 
 export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisitor {
-  let locations: FieldNode[] | undefined;
-  function located(root: FieldNode): FieldNode {
-    if (root.loc) return root;
-    const document = context.getDocument();
-    const source = nativeDocumentSource(document);
-    if (!source) return root;
-    if (!locations) {
-      locations = [];
-      try {
-        const parser = new LocatedFieldsParser(source, { [fragmentArgumentsOption]: true });
-        visit(parser.parseDocument(), { Field: node => { locations!.push(node); } });
-      } catch {
-        return root;
-      }
-    }
-    let ordinal = 0;
-    let found = false;
-    visit(document, { Field(node) {
-      if (node === root) found = true;
-      else if (!found) ordinal++;
-    } });
-    const candidate = locations[ordinal];
-    return found && candidate?.name.value === root.name.value && candidate.alias?.value === root.alias?.value ? candidate : root;
-  }
-
   return {
     Field(root) {
       if (root.name.value !== '__schema' && root.name.value !== '__type') return;
@@ -386,7 +351,10 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
             case 'possibleTypes':
             case 'inputFields':
               if (++depth >= 3) {
-                context.reportError(new GraphQLError('Maximum introspection depth exceeded', { nodes: [located(root)] }));
+                const parent = context.getParentType();
+                context.reportError(new GraphQLError('Maximum introspection depth exceeded', {
+                  nodes: root, extensions: parent && { coordinate: parent.name + '.' + root.name.value },
+                }));
                 return false;
               }
           }
@@ -450,26 +418,20 @@ export function validate(
   }
   const hooks = native.includes(nativeRules.valuesOfCorrectType) && scalarHooks(schema);
   const literals = options?.[literalValidation] ?? (hooks && hooks.size ? prepareLiteralCoercion(hooks) : undefined);
-  const source = literals && nativeDocumentSource(documentAST);
-  const spanOf = source && literalSpans(source.body, document, true);
   const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
     maxErrors: nativeLimit,
     literalCoercion: literals?.check,
-    literalError: source && spanOf && ((issue, literal) => {
+    literalError: literals && !nativeDocumentView(documentAST) ? (issue, literal) => {
       if (issue.cause instanceof GraphQLError) return issue;
-      const span = spanOf(literal);
-      if (!span) return issue;
-      const [start, next] = span;
-      const lexer = new Lexer(source);
-      while (lexer.token.start < start) lexer.advance();
-      const first = lexer.token;
-      while (lexer.lookahead().start < next) lexer.advance();
-      const node = { ...viewNativeNode(literal), loc: new Location(first, lexer.token, source) };
-      const cause = new GraphQLError(issue.message, { nodes: node, cause: issue.cause });
+      const node = viewNativeNode(literal);
+      if (!node.loc) return issue;
+      const cause = new GraphQLError(issue.message, {
+        nodes: node, cause: issue.cause, extensions: { coordinate: issue.coordinate },
+      });
       return { message: issue.message, cause };
-    }),
+    } : undefined,
   });
   if (passed && native.length && !records.length) {
     for (const rule of rules) {

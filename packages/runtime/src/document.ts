@@ -1,30 +1,12 @@
 // @ref LLP 0016#decisions
 import { EMPTY, type Document } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { literalLocations } from '@gqqql/query-parser/internal';
-import { schemaProfile, type Schema } from '@gqqql/schema/internal';
-import { type ScalarHooks } from '@gqqql/values';
-import { prepareLiteralCoercion } from '@gqqql/values/internal';
+import type { Schema } from '@gqqql/schema/internal';
 import { specifiedRules, validate, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
 import { ruleCompletion } from '@gqqql/validation/internal';
 import type { ResolvedSecurity } from './security';
 
 const scalarRules = [specifiedRules.valuesOfCorrectType];
-
-export function scalarValidation(
-  schema: Schema, document: Document, source: string, hooks: ReadonlyMap<string, ScalarHooks>,
-) {
-  const literals = prepareLiteralCoercion(hooks);
-  const locationOf = literalLocations(source, document, schemaProfile(schema)?.fragmentArguments);
-  return {
-    get scalars() { return literals.scalars; },
-    literalCoercion: literals.check,
-    literalError(issue, literal) {
-      const location = locationOf(literal);
-      return location ? { ...issue, locations: [location] } : issue;
-    },
-  } satisfies ValidationOptions;
-}
 
 const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
 

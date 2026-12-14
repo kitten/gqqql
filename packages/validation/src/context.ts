@@ -61,13 +61,31 @@ export type ValidationRule = (context: RuleContext) => Visitor;
 
 export { configured, on, onDocumentEnd, type BuiltInRule } from './rules';
 
-export function namedArgument(args: ReadonlyMap<string, InputValueDefinition>, argument: Argument, owner: string | undefined) {
-  const input = args.get(argument.name);
-  return input === undefined ? undefined : {
-    type: input.type,
-    defaultValue: input.defaultValue,
-    coordinate: owner === undefined ? undefined : owner + '(' + input.name + ':)',
-  };
+class Position implements InputPosition {
+  readonly type: TypeRef;
+  readonly defaultValue: ConstValue | null;
+  readonly #owner: Frame | string;
+  readonly #name: string;
+  constructor(input: InputValueDefinition, owner: Frame | string, readonly oneOf?: boolean) {
+    this.type = input.type;
+    this.defaultValue = input.defaultValue;
+    this.#owner = owner;
+    this.#name = input.name;
+  }
+  get coordinate() {
+    if (typeof this.#owner === 'string') return this.#owner + '.' + this.#name;
+    const owner = frameOwner(this.#owner);
+    if (owner !== undefined) return owner + '(' + this.#name + ':)';
+  }
+}
+
+class ListItem implements InputPosition {
+  readonly defaultValue = null;
+  readonly #parent: InputPosition;
+  constructor(readonly type: TypeRef, parent: InputPosition) {
+    this.#parent = parent instanceof ListItem ? parent.#parent : parent;
+  }
+  get coordinate() { return this.#parent.coordinate; }
 }
 
 export function supplied(frame: Frame, items: readonly Pick<Argument, 'name' | 'value'>[]) {
@@ -162,9 +180,8 @@ export function createContext(
   };
 
   function argumentInput(node: Argument, parent: Frame | undefined): InputPosition | undefined {
-    if (parent?.field) return namedArgument(parent.field.argumentMap, node, frameOwner(parent));
-    if (parent?.directive) return namedArgument(parent.directive.argumentMap, node, frameOwner(parent));
-    return undefined;
+    const input = (parent?.field ?? parent?.directive)?.argumentMap.get(node.name);
+    if (input) return new Position(input, parent!);
   }
 
   function objectFieldInput(node: Extract<Node, { kind: typeof Kind.ObjectField }>, parent: Frame | undefined): InputPosition | undefined {
@@ -173,10 +190,7 @@ export function createContext(
     const type = inputType(schema, singletonType(position.type));
     if (type?.kind !== Kind.InputObjectType) return;
     const field = type.fieldMap.get(node.name);
-    if (field) return {
-      type: field.type, defaultValue: field.defaultValue, coordinate: type.name + '.' + field.name,
-      oneOf: type.isOneOf,
-    };
+    if (field) return new Position(field, type.name, type.isOneOf);
   }
 
   const findArgumentInput = fragmentArguments
@@ -256,9 +270,7 @@ export function createContext(
         default:
           if (previous?.node.kind === Kind.List && previous.input) {
             const type = nullable(previous.input.type);
-            if (type.kind === Kind.ListType) frame.input = {
-              type: type.type, defaultValue: null, coordinate: previous.input.coordinate,
-            };
+            if (type.kind === Kind.ListType) frame.input = new ListItem(type.type, previous.input);
           } else if (previous?.node.kind === Kind.Argument || previous?.node.kind === Kind.ObjectField ||
               (previous?.node.kind === Kind.VariableDefinition && previous.node.defaultValue === node)) {
             frame.input = previous.input;

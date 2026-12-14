@@ -7,7 +7,6 @@ import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateN
 import type { GraphQLSchema } from '../schema/index';
 import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
-import type { Source } from './source';
 
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
@@ -117,11 +116,6 @@ const nativeByView = new WeakMap<ASTNode, Node | ParsedView>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
-const literalSource = Symbol('literal source');
-
-export function nativeDocumentSource(document: DocumentNode): Source | undefined {
-  return (document as DocumentNode & { readonly [literalSource]?: Source })[literalSource];
-}
 
 export function nativeVariableDefinitions(nodes: readonly VariableDefinitionNode[]): readonly NativeVariable[] | undefined {
   return nativeVariableLists.get(nodes);
@@ -200,7 +194,7 @@ export function viewKind(native: Node) {
   return 'extension' in native && native.extension ? extensions[native.kind] : nativeKinds[native.kind];
 }
 
-function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number, documentSource?: Source): ASTNode {
+function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number): ASTNode {
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
   if (existing) return existing;
@@ -227,7 +221,6 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
     }
   }
   if (tokenCount !== undefined) node.tokenCount = tokenCount;
-  if (documentSource) Object.defineProperty(node, literalSource, { value: documentSource });
   const result = node as unknown as ASTNode;
   if (lazy) {
     Object.freeze(result);
@@ -314,7 +307,9 @@ export function toNativeNode(node: ASTNode): Node | string {
     if (value === undefined && defaults && Object.hasOwn(defaults, nativeKey)) continue;
     result[nativeKey] = toField(value, shape);
   }
-  return result as unknown as Node;
+  const native = result as unknown as Node;
+  if (node.loc) viewByNative.set(native, node);
+  return native;
 }
 
 export function fromNativeDocument(native: NativeDocument | SchemaDocument): DocumentNode {
@@ -364,8 +359,8 @@ export function snapshotExecutableDocument(document: DocumentNode): NativeDocume
   return freezeSnapshot(toNativeDocument(document)) as NativeDocument;
 }
 
-export function viewNativeDocument(document: NativeDocument, tokenCount?: number, documentSource?: Source): DocumentNode {
-  return fromNative(document, true, undefined, tokenCount, documentSource) as DocumentNode;
+export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {
+  return fromNative(document, true, undefined, tokenCount) as DocumentNode;
 }
 
 export function viewNativeNode(native: Node): ASTNode {

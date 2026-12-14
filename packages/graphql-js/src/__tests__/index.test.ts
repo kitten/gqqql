@@ -22,7 +22,8 @@ test('applies the pinned introspection depth rule by default and supports explic
   `;
   const schema = buildSchema(sdl);
   const document = parse(query);
-  const expected = stock.validate(stock.buildSchema(sdl), stock.parse(query)).map(error => error.toJSON());
+  const expected = stock.validate(stock.buildSchema(sdl), stock.parse(query)).map(({ message }) =>
+    ({ message, extensions: { coordinate: 'Query.__schema' } }));
   expect(expected).toHaveLength(1);
   expect(specifiedRules.at(-1)).toBe(MaxIntrospectionDepthRule);
   expect(validate(schema, document).map(error => error.toJSON())).toEqual(expected);

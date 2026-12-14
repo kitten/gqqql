@@ -288,7 +288,8 @@ Classify errors where they enter the runner. Engine-controlled syntax,
 validation and input diagnostics can be sent to clients. An unexpected
 resolver, scalar hook, context or downstream failure gets a generic
 message when masking is enabled. For example, an invalid scalar literal
-retains its validation phase and locations. A thrown unmarked hook error
+retains its validation phase. Keep supplied locations and use coordinates
+for ordinary rejection. A thrown unmarked hook error
 can supply a cause to the host. Use the generic `Invalid GraphQL input.`
 message for unmarked scalar failures in validation or input coercion.
 Treat application-supplied errors as exposable only when
@@ -371,8 +372,9 @@ A truncation at the validation error budget needs no extra error entry.
 
 Add `MaxIntrospectionDepthRule` to the shim's `specifiedRules` at the
 pinned GraphQL.js 17.1.0 position, with that rule's traversal semantics,
-message and locations. Preserve explicit rule replacement and parser and
-validation options, including their current defaults and error shape.
+message and any supplied field location. Use the introspection coordinate
+when available. Preserve explicit rule replacement and parser and
+validation options, including their current defaults.
 Check parser-owned native documents for schema introspection fields when
 a copied rule list leaves the depth rule as its sole shim visitor. When
 neither field is present, omit the public AST traversal.

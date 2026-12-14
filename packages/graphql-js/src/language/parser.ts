@@ -75,7 +75,7 @@ export function parse(source: string | Source, options?: ParseOptions): Document
       return toNativeDocument(new Parser(input, options).parseDocument());
     }
   };
-  return viewNativeDocument(readNative(input, read), tokenCount, options?.noLocation ? undefined : input);
+  return viewNativeDocument(readNative(input, read), tokenCount);
 }
 
 function parseStandalone<T extends ValueNode | TypeNode>(

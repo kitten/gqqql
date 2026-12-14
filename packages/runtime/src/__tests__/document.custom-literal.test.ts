@@ -13,14 +13,14 @@ const schema = buildTestSchema(`
 `);
 
 const invalid = [
-  ['inline', '{\r\n  single(value: "bad")\r\n}', { line: 2, column: 17 }],
-  ['nested object', '{ boxed(value: {item: "bad"}) }', { line: 1, column: 23 }],
-  ['list item', '{\n  boxed(value: {list: ["ok",\n    "bad"]})\n}', { line: 3, column: 5 }],
-  ['list singleton', '{ list(value: "bad") }', { line: 1, column: 15 }],
-  ['variable default', 'query Q($value: Token = "bad") { single(value: $value) }', { line: 1, column: 25 }],
+  ['inline', '{\r\n  single(value: "bad")\r\n}', 'Query.single(value:)'],
+  ['nested object', '{ boxed(value: {item: "bad"}) }', 'Box.item'],
+  ['list item', '{\n  boxed(value: {list: ["ok",\n    "bad"]})\n}', 'Box.list'],
+  ['list singleton', '{ list(value: "bad") }', 'Query.list(value:)'],
+  ['variable default', 'query Q($value: Token = "bad") { single(value: $value) }', 'Token'],
 ] as const;
 
-for (const [label, query, location] of invalid) {
+for (const [label, query, coordinate] of invalid) {
   test('rejects an invalid custom scalar ' + label + ' before native execution', async () => {
     const coerceLiteral = vi.fn(node => {
       if (node.kind === Kind.String && node.value === 'ok') return 'ok';
@@ -32,16 +32,16 @@ for (const [label, query, location] of invalid) {
     const message = 'Expected value of type "Token", but encountered error "Token rejected"; found: "bad".';
     const document = parse(query);
     expect(validate(schema, document, { scalars })[0]?.message).toBe(message);
-    expect(await execute({ schema, document, validate: true, scalars, resolvers })).toEqual({ errors: [{ message }] });
+    expect(await execute({ schema, document, validate: true, scalars, resolvers })).toEqual({ errors: [{ message, extensions: { coordinate } }] });
     const runner = createRunner({ schema, scalars, resolvers });
     expect(await runner.runOperation({ query }, { context: undefined })).toMatchObject({
-      phase: 'validation', result: { errors: [{ message: 'Invalid GraphQL input.', locations: [location] }] },
+      phase: 'validation', result: { errors: [{ message: 'Invalid GraphQL input.' }] },
     });
     expect(resolve).not.toHaveBeenCalled();
   });
 }
 
-test('native Fetch reports undefined coercion as a validation error with its location', async () => {
+test('native Fetch reports undefined coercion as a validation error with its coordinate', async () => {
   const runner = createRunner({ schema, scalars: new Map([['Token', { coerceLiteral: () => undefined }]]) });
   const response = await runner(new Request('http://localhost/graphql', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -50,8 +50,25 @@ test('native Fetch reports undefined coercion as a validation error with its loc
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({ errors: [{
     message: 'Expected value of type "Token", found: "bad".',
-    locations: [{ line: 1, column: 17 }],
+    extensions: { coordinate: 'Query.single(value:)' },
   }] });
+});
+
+test('avoids reading private scalar details for masked failures and preserves formatter access', async () => {
+  const read = vi.fn(() => 'private');
+  const cause = Object.defineProperty({}, 'message', { get: read });
+  const scalars = new Map([['Token', { coerceLiteral() { throw cause; } }]]);
+  const request = { query: '{ single(value: "' + 'x'.repeat(5000) + '") }' };
+  const host = { context: undefined };
+  const masked = await createRunner({ schema, scalars }).runOperation(request, host);
+  expect(masked.result.errors?.[0].message).toBe('Invalid GraphQL input.');
+  expect(read).not.toHaveBeenCalled();
+  const runner = createRunner({ schema, scalars, formatResult({ result }) {
+    expect(result.errors?.[0].message).toContain('private');
+    return result;
+  } });
+  expect((await runner.runOperation(request, host)).result.errors?.[0].message).toBe('Invalid GraphQL input.');
+  expect(read).toHaveBeenCalled();
 });
 
 test('hands off literal results once per request even when the parsed document is already warm', async () => {

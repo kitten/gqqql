@@ -188,7 +188,7 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   incremental, and trusted-ID execution on ordinary planning.
   For ordinary operations with scalar hooks, validate constant literals per
   request independently of static passes. Carry successful coercions into execution and
-  recover source locations for rejecting literals. WebSocket uses the same
+  report input coordinates for rejecting literals. WebSocket uses the same
   policy on its bounded parse FIFO. Trusted sources check scalar hooks at
   admission. See LLP 0008 and the retention boundary in LLP 0005.
 - `createNodeHandler(handle)` in `@gqqql/runtime/node` takes the same Fetch
