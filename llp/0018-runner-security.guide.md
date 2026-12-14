@@ -158,7 +158,8 @@ label in one `pending` entry for each live position its directive reaches,
 so label size multiplies with result size while the directive ceilings
 count only authored occurrences. Measure the decoded string value of a
 quoted or block string in UTF-16 code units. Cover the source document,
-including definitions and unused fragments. Run the check in the standard
+including disabled directives, unselected operations and unused fragments.
+Check length before looking up label uniqueness in the standard
 incremental rule on every standard validation of client-authored source.
 Parser bounds carry no string lengths and cannot discharge it. Carry the
 ceiling apart from the admission walk so that an otherwise unlimited policy

@@ -1158,6 +1158,24 @@ describe('incremental label ceiling', () => {
     expect(validate(incremental, parse(documents.stream('a'.repeat(257))))).toEqual([]);
   });
 
+  test.each(['stream', 'inline defer'] as const)('checks inactive and unreachable %s labels', async directive => {
+    const run = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
+    const selection = documents[directive]('abcd\\u0065');
+    for (const query of [
+      'query Selected ' + selection.replace('label:', 'if: false, label:'),
+      'query Selected { one } query Other ' + selection,
+      'query Selected { one } fragment Unused on Query ' + selection,
+    ]) {
+      expect(await run.runOperation({ query, operationName: 'Selected' }, host)).toMatchObject(rejection);
+    }
+  });
+
+  test('leaves application directives outside the incremental profile alone', async () => {
+    const ordinary = schemaFromSDL(parseSchema('directive @stream(label: String) on FIELD type Query { one: Int }'));
+    const run = createRunner({ schema: ordinary, security: { limits: { [name]: 4 } } });
+    expect((await run.runOperation({ query: '{ one @stream(label: "abcde") }' }, host)).phase).toBe('execution');
+  });
+
   test('holds across parse caches, validation routes and policies without other static ceilings', async () => {
     const parseCache = new Map();
     const lax = createRunner({ schema: incremental, parseCache });
