@@ -151,5 +151,5 @@ contracts and supported boundaries.
 ## License
 
 [MIT](LICENSE.md). Package-specific notices accompany the
-[shim](packages/graphql-js/LICENSE.md), [query parser](packages/query-parser/LICENSE.md)
-and [conformance reports](verification/reports/LICENSE.md).
+[shim](packages/graphql-js/LICENSE.md), [query parser](packages/query-parser/LICENSE.md),
+[schema parser](packages/schema-parser/LICENSE.md) and [conformance reports](verification/reports/LICENSE.md).
