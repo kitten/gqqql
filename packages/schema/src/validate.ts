@@ -173,13 +173,14 @@ const typeChecks = {
         if (report.argNameReserved && reserved(arg.name)) {
           report.argNameReserved('Argument names cannot begin with "__".', argumentSite(owner, field, arg.name));
         }
-        if (report.argInputType && !inputType(schema, arg.type)) {
+        const input = (report.argInputType || (report.argDefaultCompatible && arg.defaultValue !== null)) && inputType(schema, arg.type);
+        if (report.argInputType && !input) {
           report.argInputType('An argument must accept a defined input type.', argumentSite(owner, field, arg.name));
         }
         if (report.requiredArgNotDeprecated && isRequired(arg) && deprecated(arg)) {
           report.requiredArgNotDeprecated('A required argument cannot be deprecated.', argumentSite(owner, field, arg.name));
         }
-        if (report.argDefaultCompatible && arg.defaultValue !== null && inputType(schema, arg.type) && !acceptsConstant(schema, arg.type, arg.defaultValue)) {
+        if (report.argDefaultCompatible && arg.defaultValue !== null && input && !acceptsConstant(schema, arg.type, arg.defaultValue)) {
           report.argDefaultCompatible('The argument default is incompatible with its type.', argumentSite(owner, field, arg.name));
         }
       }

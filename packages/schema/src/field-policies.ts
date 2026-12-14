@@ -18,10 +18,10 @@ export function setFieldPolicies(schema: Schema, input: Policies, previous?: Sch
   Object.defineProperty(schema, 'fieldPolicies', { value, enumerable: true });
 }
 
-function checkLimit(value: number | undefined, name: string): void {
+function checkLimit(value: number | undefined, coordinate: string, name: string): void {
   if (value === undefined) return;
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
-    throw new RangeError(name + ' must be a positive safe integer or Infinity.');
+    throw new RangeError(coordinate + ' ' + name + ' must be a positive safe integer or Infinity.');
   }
 }
 
@@ -39,8 +39,8 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
       if (arg?.kind !== Kind.NamedType || arg.name !== 'Int') {
         throw new TypeError(coordinate + ' pagination requires an Int size argument.');
       }
-      checkLimit(value.pagination.defaultSize, coordinate + ' defaultSize');
-      checkLimit(value.pagination.maxSize, coordinate + ' maxSize');
+      checkLimit(value.pagination.defaultSize, coordinate, 'defaultSize');
+      checkLimit(value.pagination.maxSize, coordinate, 'maxSize');
     }
     if (value.bulkIds !== undefined) {
       const { argument } = value.bulkIds;
@@ -51,10 +51,10 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
           unwrapType(item) !== 'ID') {
         throw new TypeError(coordinate + ' bulkIds requires an ID list argument.');
       }
-      checkLimit(value.bulkIds.maxIds, coordinate + ' maxIds');
+      checkLimit(value.bulkIds.maxIds, coordinate, 'maxIds');
     }
     if (value.costWeight !== undefined) {
-      checkLimit(value.costWeight, coordinate + ' costWeight');
+      checkLimit(value.costWeight, coordinate, 'costWeight');
       if (value.costWeight === Infinity) throw new RangeError(coordinate + ' costWeight must be finite.');
     }
     policies[coordinate] = value;
@@ -66,7 +66,7 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
 
 function inheritPolicies(types: ReadonlyMap<string, NamedType>, policies: Record<string, FieldPolicy>): void {
   for (const type of types.values()) {
-    if (type.kind !== Kind.ObjectType) continue;
+    if (type.kind !== Kind.ObjectType || !type.interfaces.length) continue;
     for (const field of type.fields) {
       const coordinate = type.name + '.' + field.name;
       if (policies[coordinate]) continue;

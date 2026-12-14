@@ -28,7 +28,7 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
   }
   if (named.kind === Kind.InputObjectType) {
     if (value.kind !== Kind.Object) return false;
-    if (hasDirective(named, 'oneOf') &&
+    if (named.isOneOf &&
         (value.fields.length !== 1 || value.fields[0]?.value.kind === Kind.Null || value.fields[0] === undefined)) return false;
     const seen = new Set<string>();
     for (const entry of value.fields) {
@@ -61,7 +61,7 @@ export function* uninhabitableInputs(schema: Schema, types = schema.types): Iter
   const ready: InputObject[] = [];
   for (const type of types.values()) {
     if (type.kind !== Kind.InputObjectType) continue;
-    const oneOf = hasDirective(type, 'oneOf');
+    const oneOf = type.isOneOf;
     let dependencies = 0;
     let hasLeaf = false;
     for (const field of type.fields) {

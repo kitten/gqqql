@@ -108,17 +108,17 @@ function* referencedTypes(node: Definition): Iterable<string> {
 }
 
 export function directiveReachability(schema: Schema, includeExtensions: boolean) {
-  const definitions = new Map<string, DirectiveDefinition>();
-  if (includeExtensions) {
-    for (const [name, node] of schema.directives) definitions.set(name, node);
-  } else {
+  let definitions: ReadonlyMap<string, DirectiveDefinition> = schema.directives;
+  if (!includeExtensions) {
+    const declared = new Map<string, DirectiveDefinition>();
+    definitions = declared;
     for (const node of declarations(schema)) {
       if (node.kind === Kind.DirectiveDefinition && !definitions.has(node.name)) {
-        definitions.set(node.name, node);
+        declared.set(node.name, node);
       }
     }
     for (const [name, node] of standardDirectives) {
-      if (schema.directives.has(name) && !definitions.has(name)) definitions.set(name, node);
+      if (schema.directives.has(name) && !definitions.has(name)) declared.set(name, node);
     }
   }
   const adjacency = new Map<Definition, readonly Definition[]>();

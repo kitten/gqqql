@@ -139,44 +139,27 @@ export function bindNativeField(name: string, template: NativeFieldTemplate): Fi
     template.nativeDirectives, template.argumentMap);
 }
 export function mergeNativeTypes(types: readonly NamedType[]): NamedType {
-  if (!types.length) throw new TypeError('Native type merging requires definitions.');
-  const native = types;
-  if (native.length === 1) return types[0];
-  const first = native[0];
-  if (native.some(type => type.name !== first.name || type.kind !== first.kind)) throw new TypeError('Conflicting native type definitions.');
-  const description = native.find(type => type.description !== null)?.description ?? null;
-  const items = new Set<string>();
-  if (first.kind === Kind.ObjectType || first.kind === Kind.InterfaceType || first.kind === Kind.InputObjectType) {
-    const fields: (Field | InputValueDefinition)[] = [];
-    const interfaces = new Set<string>();
-    for (const type of native) {
-      if (type.kind !== Kind.ObjectType && type.kind !== Kind.InterfaceType && type.kind !== Kind.InputObjectType) continue;
-      if (type.kind === Kind.InputObjectType && first.kind === Kind.InputObjectType && type.isOneOf !== first.isOneOf)
+  const first = types[0];
+  if (!('fields' in first)) throw new TypeError('Expected field definitions.');
+  let description = first.description;
+  const fieldMap = new Map<string, Field | InputValueDefinition>();
+  const interfaces = new Set<string>();
+  for (const type of types) {
+    if (!('fields' in type) || type.kind !== first.kind) throw new TypeError('Conflicting native type definitions.');
+    description ??= type.description;
+    if (type.kind === Kind.InputObjectType) {
+      if (first.kind === Kind.InputObjectType && type.isOneOf !== first.isOneOf)
         throw new TypeError('Conflicting OneOf definitions');
-      for (const field of type.fields) {
-        if (items.has(field.name)) throw new TypeError('Duplicate field ' + first.name + '.' + field.name);
-        items.add(field.name); fields.push(field);
-      }
-      if (type.kind !== Kind.InputObjectType) for (const name of type.interfaces) interfaces.add(name);
+    } else for (const name of type.interfaces) interfaces.add(name);
+    for (const field of type.fields) {
+      if (fieldMap.has(field.name)) throw new TypeError('Duplicate field ' + first.name + '.' + field.name);
+      fieldMap.set(field.name, field);
     }
-    const fieldMap = nameIndex(fields);
-    return (first.kind === Kind.InputObjectType
-      ? { ...first, description, fields: fields as readonly InputValueDefinition[], fieldMap: fieldMap as ReadonlyMap<string, InputValueDefinition> }
-      : { ...first, description, fields: fields as readonly Field[], fieldMap: fieldMap as ReadonlyMap<string, Field>, interfaces: [...interfaces] });
   }
-  if (first.kind === Kind.UnionType) {
-    for (const type of native) if (type.kind === Kind.UnionType) for (const member of type.members) items.add(member);
-    return { ...first, description, members: [...items] };
-  }
-  if (first.kind === Kind.EnumType) {
-    const values: typeof first.values[number][] = [];
-    for (const type of native) if (type.kind === Kind.EnumType) for (const value of type.values) {
-      if (items.has(value.name)) throw new TypeError('Duplicate enum ' + first.name);
-      items.add(value.name); values.push(value);
-    }
-    return { ...first, description, values, valueMap: nameIndex(values) };
-  }
-  throw new TypeError('Duplicate scalar ' + first.name);
+  const fields = [...fieldMap.values()];
+  return (first.kind === Kind.InputObjectType
+    ? { ...first, description, fields: fields as readonly InputValueDefinition[], fieldMap: fieldMap as ReadonlyMap<string, InputValueDefinition> }
+    : { ...first, description, fields: fields as readonly Field[], fieldMap: fieldMap as ReadonlyMap<string, Field>, interfaces: [...interfaces] });
 }
 export function createNativeType(kind: TypeDefinition['kind'], name: string, description?: string,
   names: readonly string[] = EMPTY, fields: readonly (Field | InputValueDefinition)[] = EMPTY, oneOf = false,

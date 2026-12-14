@@ -83,7 +83,6 @@ type Definition = Partial<Fragment> & {
   readonly fragments?: readonly Fragment[];
 };
 const builtins = new Set(['String', 'ID', 'Int', 'Float', 'Boolean']);
-const rootRoles = ['query', 'mutation', 'subscription'] as const;
 function invalidName(name: string): never {
   throw new TypeError('Invalid schema name: ' + name);
 }
@@ -164,8 +163,7 @@ function makeField(mode: string, profile: FeatureProfile, typeOverride: Ref | un
   if (!type) throw new TypeError('Field requires a type');
   const resolve = options.resolve, subscribe = options.subscribe, plainResolver = options.plainResolver;
   const use = options.nonNull === true ? nonNull(type) : type;
-  const result: any = { [fieldTag]: true, profile, mode: mode === 'field' ? (resolve ? 'resolve' : 'default') : mode,
-    type: use };
+  const result: any = { [fieldTag]: true, profile, mode, type: use };
   compileUse(result, use);
   const policies = options.fieldPolicies;
   if (policies) result.fieldPolicies = policies;
@@ -233,24 +231,19 @@ function mergeDefinitions(prior: Definition, added: Definition): Definition {
 function compileSchema(profile: FeatureProfile, config: any): any {
   if (ownerTag in config) throw new TypeError('Expected schema configuration, not a finished builder value');
   const groups = new Map<string, Definition>();
-  const definitions: Definition[] = [config.query];
-  if (config.mutation) definitions.push(config.mutation);
-  if (config.subscription) definitions.push(config.subscription);
-  definitions.push(...config.types);
-  for (const d of definitions) {
+  function add(d: Definition) {
     if (!d || d[definitionTag] !== true || d[ownerTag] !== d) throw new TypeError('Expected an original builder definition');
     if (d.profile !== profile && !sameProfile(d.profile, profile)) throw new TypeError('Cannot combine builder feature profiles');
     const prior = groups.get(d.ref.name);
     if (prior && prior.ref !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
     groups.set(d.ref.name, prior && prior !== d ? mergeDefinitions(prior, d) : d);
   }
-  const rootNames: Partial<Record<OperationKind, string>> = {};
-  for (const role of rootRoles) {
-    const d = config[role] as Definition | undefined;
-    if (d) {
-      rootNames[role] = d.ref.name;
-    }
-  }
+  const { query, mutation, subscription } = config;
+  add(query);
+  const rootNames: Partial<Record<OperationKind, string>> = { query: query.ref.name };
+  if (mutation) { add(mutation); rootNames.mutation = mutation.ref.name; }
+  if (subscription) { add(subscription); rootNames.subscription = subscription.ref.name; }
+  for (const type of config.types) add(type);
   const types = new Map<string, NamedType>(), registries: Record<string, Record<string, unknown>> = {};
   let policies: Record<string, any> | undefined, scalars: Map<string, unknown> | undefined;
   let literalDefaults: InputValueDefinition[] | undefined;
@@ -329,9 +322,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
   if (ownerTag in config) throw new TypeError('Expected type configuration, not a finished builder value');
   const { profile, scalars } = tools;
   const previous = definitionTag in reference ? reference : undefined;
-  if (previous && previous[ownerTag] !== previous) throw new TypeError('Expected an original builder definition');
-  const r = previous ? previous.ref : reference as Ref;
-  if (!previous && (!r || r[refTag] !== true || r[ownerTag] !== r)) throw new TypeError('Expected a builder ref');
+  const r = getRef(reference);
   if (previous && previous.profile !== profile && !sameProfile(previous.profile, profile))
     throw new TypeError('Cannot combine builder feature profiles');
   if (previous && (previous.fragments ? previous.fragments[0] : previous).role !== role)
@@ -342,16 +333,14 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
   let names: readonly string[] = EMPTY;
   if (role === 'union' || interfaces) {
     const values = role === 'union' ? config.types ?? EMPTY : interfaces;
-    const dependencies = (values as readonly (Ref | Definition)[]).map(getRef);
-    if (role === 'union') {
-      const memberNames = new Set<string>();
-      for (const member of dependencies) {
-        if (memberNames.has(member.name)) throw new TypeError('Duplicate union member ' + member.name);
-        memberNames.add(member.name);
-      }
+    const memberNames = role === 'union' ? new Set<string>() : undefined;
+    for (const value of values) {
+      const member = getRef(value);
+      if (memberNames?.has(member.name)) throw new TypeError('Duplicate union member ' + member.name);
+      memberNames?.add(member.name);
+      refs.add(member);
     }
-    for (const value of dependencies) refs.add(value);
-    names = (role === 'union' ? dependencies : [...new Set(dependencies)]).map(value => value.name);
+    names = Array.from(refs, value => value.name);
   }
   if (role === 'enum') {
     names = config.values ?? EMPTY;
