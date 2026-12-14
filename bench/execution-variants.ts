@@ -14,7 +14,6 @@ const { compileQuery, isCompiledQuery }: typeof import('graphql-jit') = require(
 export function native(
   workload: ExecutionWorkload, asyncMode: boolean, batch: boolean,
   onLoad?: (ids: readonly number[]) => void,
-  api = { execute, lazy },
 ): () => ReturnType<typeof execute> {
   const schema = schemaFromSDL(parseSchema(workload.sdl));
   const document = parse(workload.query);
@@ -33,12 +32,12 @@ export function native(
     const read = (ids: readonly number[]) => ids.map(id => id * 2 + 1);
     const load = onLoad ? (ids: readonly number[]) => { onLoad(ids); return read(ids); } : read;
     const loader = asyncMode ? async (ids: readonly number[]) => load(ids) : load;
-    const resolve = (parent: unknown) => api.lazy(loader, (parent as { id: number }).id);
+    const resolve = (parent: unknown) => lazy(loader, (parent as { id: number }).id);
     if (batch) batchResolvers[workload.lazyField] = (_field, parents) => parents.map(resolve);
     else resolvers[workload.lazyField] = resolve;
   }
   const request = { schema, document, root: workload.root, variables: workload.variables, resolvers, batchResolvers };
-  return () => api.execute(request);
+  return () => execute(request);
 }
 
 function baseline<Schema extends { getTypeMap(): unknown }>(
