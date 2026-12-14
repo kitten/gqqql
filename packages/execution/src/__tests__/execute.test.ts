@@ -1880,3 +1880,20 @@ it.each([undefined, 10])('starts each event independently of setup with budget %
     expect((await stream.next()).done).toBe(true);
   } finally { clock.mockRestore(); }
 });
+
+it('keeps detached abstract resolver metadata and releases synchronous signals before cancellation', async () => {
+  const schema = buildTestSchema('type Query { rows: [Node] } interface Node { id: Int } type Row implements Node { id: Int }');
+  const controller = new AbortController();
+  const signals: AbortSignal[] = [];
+  const result = execute({
+    schema, document: parse('{ rows { id } }'), root: { rows: [{}, {}] }, signal: controller.signal,
+    abstractResolvers: { Node: (_value, _context, { path, signalAt }) => {
+      expect(path()).toEqual(['rows', signals.length]);
+      signals.push(signalAt(0));
+      return signals.length === 1 ? 'Row' : new Promise<never>(() => {});
+    } },
+  });
+  controller.abort();
+  expect(await result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  expect(signals.map(signal => signal.aborted)).toEqual([false, true]);
+});

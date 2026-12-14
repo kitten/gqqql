@@ -292,7 +292,7 @@ interface ResolverState {
   signals?: SignalScopes;
 }
 
-class PositionResolverView implements ResolverField {
+class ResolverPosition {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
   readonly #state: ResolverState;
@@ -321,15 +321,14 @@ class PositionResolverView implements ResolverField {
   get streamSuppressed() { return this.#plan.streamSuppressed; }
   get args() { return this.#args; }
   get variables() { return this.#state.variables; }
-  get signal() { return this.signalAt(0); }
 
-  path(index = 0): ResponsePath {
+  protected readPath(index = 0): ResponsePath {
     const position = index === 0 ? this.#position : [this.#position][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     return fullPath(position, this.#state.basePath);
   }
 
-  signalAt(index: number): AbortSignal {
+  protected readSignal(index: number): AbortSignal {
     if (index === 0) return this.#signal ??= this.#createSignal(this.#position);
     if (index === -1) return this.#batchSignal ??= this.#createSignal(this.#position);
     const position = [this.#position][index];
@@ -343,6 +342,21 @@ class PositionResolverView implements ResolverField {
   #createSignal(position: Position): AbortSignal {
     return signalFor([position], position.ownedSignals ??= [], this.#state, position);
   }
+}
+
+class PositionResolverView extends ResolverPosition implements ResolverField {
+  get signal() { return this.signalAt(0); }
+  path(index = 0) { return this.readPath(index); }
+  signalAt(index: number) { return this.readSignal(index); }
+}
+
+class AbstractResolverView extends ResolverPosition implements ResolverField {
+  #path?: ResolverField['path'];
+  #signalAt?: ResolverField['signalAt'];
+
+  get signal() { return this.readSignal(0); }
+  get path() { return this.#path ??= this.readPath.bind(this); }
+  get signalAt() { return this.#signalAt ??= this.readSignal.bind(this); }
 }
 
 function createPosition(
@@ -1270,20 +1284,24 @@ export class Engine<Context> {
       this.settleAbstractName(position, value, field, abstractName, name);
       return;
     }
-    const abstractSignals: SignalScope[] = [];
-    const named = resolve(value, this.context, this.resolverField(field, args, [position], abstractSignals));
-    this.settle(named, [position], name => {
-      this.releaseSignals(abstractSignals);
-      this.completeAbstract(position, value, field, abstractName, name);
-    }, cause => {
-      this.releaseSignals(abstractSignals);
-      this.fail(position, field, cause);
-    });
+    const name = resolve(value, this.context, new AbstractResolverView(field, args, this.resolverState(), position));
+    this.settleAbstractName(position, value, field, abstractName, name);
   }
 
-  private settleAbstractName(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
-    this.settle(name, [position], name => this.completeAbstract(position, value, field, abstractName, name),
-      cause => this.fail(position, field, cause));
+  private settleAbstractName(position: Position, value: unknown, field: FieldPlan, abstractName: string, named: unknown): void {
+    if (!pending(named)) {
+      if (this.deadline !== undefined && this.fieldExpired(position, named)) return;
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.completeAbstract(position, value, field, abstractName, named);
+      return;
+    }
+    this.settlePending(named, [position], name => {
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.completeAbstract(position, value, field, abstractName, name);
+    }, cause => {
+      if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
+      this.fail(position, field, cause);
+    });
   }
 
   private abstractObject(position: Position, field: FieldPlan, abstractName: string, name: unknown): ObjectType | undefined {
