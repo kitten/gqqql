@@ -67,3 +67,13 @@ test('only CI restores build artifacts and only main pushes save them', () => {
   assert.match(ci, /actions\/cache\/restore@/);
   assert.match(ci, /actions\/cache\/save@[^\n]*\n\s+if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
 });
+
+test('workflows pin external actions to commits with release tags', () => {
+  const workflows = join(root, '.github/workflows');
+  for (const file of readdirSync(workflows).filter(name => /\.ya?ml$/.test(name))) {
+    const source = readFileSync(join(workflows, file), 'utf8');
+    for (const [, action] of source.matchAll(/^\s*(?:-\s+)?uses:\s*(.+)$/gm)) {
+      if (!action.startsWith('./')) assert.match(action, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, file + ': ' + action);
+    }
+  }
+});
