@@ -1665,3 +1665,16 @@ test('keeps aliased resolver paths within their concrete parent scopes', () => {
     }
   }
 });
+
+test('keeps aliased introspection in fragments live after a capped native traversal', () => {
+  const schema = buildSchema('type Query { id: Int }');
+  const document = parse(`
+    { missing another ...Probe }
+    fragment Probe on Query {
+      meta: __type(name: "Query") { fields { type { fields { type { fields { name } } } } } }
+    }
+  `);
+  const rules = [FieldsOnCorrectTypeRule, MaxIntrospectionDepthRule];
+  expect(validate(schema, document, rules, { maxErrors: 1 })[1].message).toContain('limit reached');
+  expect(validate(schema, document, rules).map(error => error.message)).toContain('Maximum introspection depth exceeded');
+});

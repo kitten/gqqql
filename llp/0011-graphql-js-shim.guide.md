@@ -186,14 +186,14 @@ Keep completed checks only on the parser-owned document view, scoped by schema
 and rule identity under the default validation modes. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
 an interrupted traversal or an edit into a pass. Exclude parallel composites
-even through type-info wrappers. Leave scalar literal checks
-live for mutable implementations. Keep variable-dependent checks at execution.
+even through type-info wrappers. Reuse ValuesOfCorrectType only when the document
+check called no custom scalar literal hook. Observe current hooks on every
+validation that depends on them. Keep variable-dependent checks at execution.
 A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.
-When a copied rule list leaves only the introspection depth visitor at
-the shim boundary, check a parser-owned native AST for `__schema` or
-`__type` before materializing the visitor's public AST views. Skip the
-visitor if the document has neither field. Preserve the usual visitation
+When only the introspection depth visitor remains at the shim boundary,
+skip it if the completed native traversal of a parser-owned document
+found neither `__schema` nor `__type`. Preserve the usual visitation
 for mixed custom visitors and caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.

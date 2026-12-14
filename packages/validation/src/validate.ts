@@ -53,6 +53,8 @@ export interface ValidationOptions {
   /** @internal */
   readonly [inputPlan]?: InputPlan;
   /** @internal */
+  readonly onTraversal?: (checkedCustomLiteral: boolean, schemaIntrospection: boolean) => void;
+  /** @internal */
   readonly maskLiteralErrors?: boolean | ((cause: unknown, reported: number) => boolean);
   /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
@@ -159,10 +161,14 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     issues.push(error);
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
+  const onTraversal = options?.onTraversal;
+  let checkedCustomLiteral = false;
+  let schemaIntrospection = false;
   const scalars = options?.scalars;
   const checkScalarLiteral = scalars?.size ? (name: string, literal: Value, frames: readonly Frame[], depth: number) => {
     const result = checkLiteral(name, scalars.get(name), literal);
     if (!result) return;
+    checkedCustomLiteral = true;
     if (result.ok) {
       const inputs = options?.[inputPlan];
       const slot = inputs && inputSlot(inputs, frames, depth - 2);
@@ -216,6 +222,9 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     const references = recordReferences(context, !fragmentArguments && operations > 1, !context.fragments.size, admission?.summaries);
     function start(node: Node) {
       enter.enter(node, defaultVisitInfo);
+      if (onTraversal && node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {
+        schemaIntrospection = true;
+      }
       if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
       if (context.merging === true && node.kind === Kind.SelectionSet && (context.fragments.size || mayMergeFields(node))) {
         context.merging = createMerging(context);
@@ -242,6 +251,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
       finish(node);
       leave.leave(node, defaultVisitInfo);
     } });
+    if (!external) onTraversal?.(checkedCustomLiteral, schemaIntrospection);
     if (proof && !limit) {
       if (standard && !standardFailed) proof.standard = true;
       if (pending) for (const rule of pending) {

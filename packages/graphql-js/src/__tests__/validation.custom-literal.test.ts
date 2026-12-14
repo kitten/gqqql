@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { buildSchema, executeSync, GraphQLError, graphql, graphqlSync, GraphQLScalarType, Kind, Lexer, parse, parseValue, print, Source, validate, ValuesOfCorrectTypeRule } from '../index';
 import { parse as parseLocated } from 'graphql';
+import { validationPasses } from '../language/conversion';
 import { Parser } from '../language/parser';
 
 const sdl = 'scalar Token\ninput Box { list: [Token!] }\ntype Query { single(value: Token): String, boxed(value: Box): String }';
@@ -195,4 +196,19 @@ test('truncates the rendering of an oversized rejected literal', () => {
     expect(validate(schema, parse(source)).map(issue => issue.toJSON())).toEqual([error]);
     expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source })))).toEqual({ errors: [error] });
   }
+});
+
+test('retains only document checks independent of live custom literal hooks', () => {
+  const schema = buildSchema(sdl);
+  const token = schema.getType('Token') as GraphQLScalarType;
+  token.parseLiteral = () => 'ok';
+  for (const source of ['{ single }', 'query ($v: Token) { single(value: $v) }']) {
+    const document = parse(source);
+    expect(validate(schema, document)).toEqual([]);
+    expect(validationPasses(document, schema)?.has(ValuesOfCorrectTypeRule)).toBe(true);
+  }
+  const documents = fixtures.map(([, source]) => parse(source));
+  for (const document of documents) expect(validate(schema, document)).toEqual([]);
+  token.parseLiteral = () => undefined;
+  for (const document of documents) expect(validate(schema, document).length).toBeGreaterThan(0);
 });
