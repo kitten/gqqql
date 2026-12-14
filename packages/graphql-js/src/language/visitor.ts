@@ -58,7 +58,10 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
   function walk(value: ASTNode | readonly ASTNode[], key?: Key, parent?: Parent): unknown {
     if (key !== undefined) path.push(key);
     try {
-      if (!isNode(value)) return walkArray(value, parent);
+      if (!isNode(value)) {
+        if (!Array.isArray(value)) throw new TypeError('Invalid AST child at ' + key);
+        return walkArray(value, parent);
+      }
       const enter = getEnterLeaveForKind(visitor, value.kind).enter;
       const entered = enter?.call(visitor, value, key, parent, path, ancestors);
       if (entered === BREAK) {
@@ -66,8 +69,8 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
         return value;
       }
       if (entered === false) return value;
+      if (entered !== undefined && !isNode(entered)) return entered;
       const node = entered === undefined ? value : entered;
-      if (!isNode(node)) return node;
       const edited = walkChildren(node, parent);
       if (stopped) return edited;
       const leave = getEnterLeaveForKind(visitor, node.kind).leave;
@@ -106,8 +109,7 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
       for (const field of fields) {
         const child = record[field];
         if (child == null) continue;
-        if (!isNode(child) && !Array.isArray(child)) throw new TypeError('Invalid AST child at ' + field);
-        const updated = walk(child, field, node);
+        const updated = walk(child as ASTNode | readonly ASTNode[], field, node);
         if (updated !== child) (changed ??= { ...node })[field] = updated;
         if (stopped) break;
       }

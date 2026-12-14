@@ -378,7 +378,7 @@ const groupedSpecifiedRules = [groupBuiltInRules(specifiedAdapters)];
 
 export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   Field(node) {
-    if (node.kind === 'Field' && (node.name.value === '__schema' || node.name.value === '__type')) {
+    if (node.name.value === '__schema' || node.name.value === '__type') {
       context.reportError(new GraphQLError('GraphQL introspection is disabled.', { nodes: node }));
     }
   },
@@ -393,9 +393,8 @@ export function validate(
   options?: ValidationOptions,
 ): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
-  const validLimit = max === Infinity || (Number.isSafeInteger(max) && max >= 0);
-  const nativeLimit = validLimit && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
-  const known = validLimit && rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
+  if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) throw new RangeError('maxErrors must be a non-negative integer.');
+  const known = rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
     ? validationPasses(documentAST, schema) : undefined;
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];
@@ -406,10 +405,10 @@ export function validate(
     if (implementation) native.push(implementation);
     else custom.push(rule);
   }
-  if (validLimit && !native.length && !custom.length) return [];
-  const document = toNativeDocument(documentAST);
-  if (custom.length === 1 && custom[0] === MaxIntrospectionDepthRule && parsedDocument(documentAST) &&
-    !document.definitions.some(definition =>
+  if (!native.length && !custom.length) return [];
+  const parsed = parsedDocument(documentAST);
+  if (custom.length === 1 && custom[0] === MaxIntrospectionDepthRule && parsed &&
+    !parsed.definitions.some(definition =>
       (definition.kind === NativeKind.Operation || definition.kind === NativeKind.Fragment) &&
       hasSchemaIntrospection(definition.selectionSet))) {
     passed?.add(MaxIntrospectionDepthRule);
@@ -418,13 +417,14 @@ export function validate(
   const plan = options?.[inputPlan];
   const hooks = native.includes(nativeRules.valuesOfCorrectType) ? plan?.scalars ?? scalarHooks(schema) : undefined;
   const scalars = hooks?.size ? hooks : undefined;
-  const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
+  const document = native.length ? parsed ?? toNativeDocument(documentAST) : undefined;
+  const records = document ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
-    maxErrors: nativeLimit,
+    maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,
-    literalError: scalars && !parsedDocument(documentAST) ? (issue, literal) => {
+    literalError: scalars && !parsed ? (issue, literal) => {
       if (issue.cause instanceof GraphQLError) return issue;
       const node = viewNativeNode(literal);
       if (!node.loc) return issue;
@@ -433,8 +433,8 @@ export function validate(
       });
       return { message: issue.message, cause };
     } : undefined,
-  });
-  if (passed && native.length && !records.length) {
+  }) : [];
+  if (passed && document && !records.length) {
     for (const rule of rules) {
       if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !scalars)) passed.add(rule);
     }

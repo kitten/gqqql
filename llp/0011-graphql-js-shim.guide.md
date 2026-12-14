@@ -155,7 +155,8 @@ need to preserve their identities.
 
 ### Dispatch for specified validation rules
 
-Resolve each rule by function identity. Reuse the standard kind index when
+Resolve each rule by function identity. Skip native conversion when only
+custom visitors remain. Reuse the standard kind index when
 the native adapters match in order, including copied arrays with extra
 visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.

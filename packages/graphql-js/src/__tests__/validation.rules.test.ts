@@ -96,3 +96,18 @@ test.each([BREAK, false])('never admits a nested interruption (%s) as a complete
   expect(validate(schema, doc, [independent, rule])[0]?.message).toBe('rejected');
   expect(independent).toHaveBeenCalledOnce();
 });
+
+test('runs custom-only rules without converting a foreign document', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const document = { ...parse('{ value }') };
+  const convert = vi.spyOn(document.definitions, 'map');
+  const field = vi.fn(() => undefined);
+  try {
+    expect(validate(schema, document, [() => ({ Field: field })])).toEqual([]);
+    expect(field).toHaveBeenCalledOnce();
+    expect(convert).not.toHaveBeenCalled();
+    expect(() => validate(schema, document, [], { maxErrors: -1 })).toThrow(RangeError);
+  } finally {
+    convert.mockRestore();
+  }
+});
