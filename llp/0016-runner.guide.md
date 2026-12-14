@@ -162,7 +162,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   On a miss, parse before eviction. Syntax and parser-limit failures leave
   the FIFO untouched. Serve a source larger than the byte cap uncached,
   preserving resident entries. Otherwise freeze the first parser tree in
-  place and evict oldest entries until it fits both caps. Subtract each
+  place with an iterative walk so raising the parser nesting limit cannot
+  exhaust a second call stack. Evict oldest entries until it fits both caps. Subtract each
   stored charge on eviction. A hit returns the same tree without refreshing
   its position or charging again. Keep registration independent of FIFO
   residency (LLP 0015). A supplied HTTP parse cache

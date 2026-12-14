@@ -215,3 +215,18 @@ test('eviction and oversized bypass never revoke registration or replay admissio
   expect(await operation('small')).not.toBe(small);
   expect(rule).not.toHaveBeenCalled();
 });
+
+test('freezes deep parser output without another recursive descent', () => {
+  const document = parse(query);
+  const operation = document.definitions[0];
+  let selectionSet = operation.selectionSet;
+  const leaf = selectionSet.selections[0];
+  if (!('selectionSet' in leaf)) throw new Error('Expected a field');
+  for (let depth = 0; depth < 10_000; depth++) {
+    selectionSet = { ...selectionSet, selections: [{ ...leaf, selectionSet }] };
+  }
+  const root = { ...document, definitions: [{ ...operation, selectionSet }] };
+  const read = CachedDocument.createParseFIFO(() => root, policy);
+  expect(read(query)).toBe(root);
+  expect(Object.isFrozen(leaf)).toBe(true);
+});

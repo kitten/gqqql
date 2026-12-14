@@ -23,14 +23,15 @@ export function checkScalarDocument(
   return { issues, scalars: literals.scalars };
 }
 
-function freezeTree(value: unknown): void {
-  if (value === null || typeof value !== 'object' || value === EMPTY) return;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) freezeTree(value[i]);
-  } else {
-    for (const key in value) if (Object.hasOwn(value, key)) freezeTree((value as Record<string, unknown>)[key]);
+function freezeTree(root: Document): void {
+  const pending: object[] = [root];
+  while (pending.length) {
+    const node = pending.pop()!;
+    for (const child of Array.isArray(node) ? node : Object.values(node)) {
+      if (child !== null && typeof child === 'object' && child !== EMPTY) pending.push(child);
+    }
+    Object.freeze(node);
   }
-  Object.freeze(value);
 }
 
 const maxBytes = 8 * 1024 * 1024;
