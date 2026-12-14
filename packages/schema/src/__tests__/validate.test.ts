@@ -76,3 +76,15 @@ test('applies the selected OneOf field rules only to marked input objects', () =
   const disabled = profileSchemaFromSDL(parseSchemaExtension(source), resolveFeatures({ oneOf: false }));
   expect(validateSchema(disabled, rules)).toEqual([]);
 });
+
+test('runs selected input-field checks independently of the full result', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    type Query { q: Int }
+    input I @oneOf { __a: Int! @deprecated b: Query c: Int = "wrong" }
+  `));
+  const rules = ['inputFieldNameReserved', 'inputFieldInputType', 'requiredInputFieldNotDeprecated',
+    'inputFieldDefaultCompatible', 'oneOfFieldNullable', 'oneOfFieldNoDefault'] as const;
+  for (const rule of rules) expect(validateSchema(schema, [rule]).map(issue => issue.code)).toEqual([rule]);
+  expect(validateSchema(schema).map(issue => issue.code)).toEqual(rules);
+  expect(validateSchema(schema, [])).toEqual([]);
+});

@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type ConstValue, type Directive as DirectiveUse, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
-import { inputType, outputType, schemaValidationRequired, sourceDefinitions, schemaDocumentDefinitions, type InputObject, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { inputType, outputType, schemaValidationRequired, sourceDefinitions, schemaDocumentDefinitions, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -22,21 +22,6 @@ function* implementers(schema: Schema): Iterable<Implementer> {
       if (type?.kind === Kind.ObjectType || type?.kind === Kind.InterfaceType) yield type;
     }
   }
-}
-
-const oneOf = (type: InputObject): boolean => hasDirective(type, 'oneOf');
-
-function inputFieldRule(
-  message: string, invalid: (field: InputValueDefinition, schema: Schema) => boolean, appliesTo?: (type: InputObject) => boolean,
-): Check {
-  return (schema, report) => {
-    for (const type of schema.types.values()) {
-      if (type.kind !== Kind.InputObjectType || (appliesTo && !appliesTo(type))) continue;
-      for (const field of type.fields) {
-        if (invalid(field, schema)) report(message, type.name + '.' + field.name);
-      }
-    }
-  };
 }
 
 function duplicateNames(names: readonly (string | { readonly name: string })[], report: (name: string) => void): void {
@@ -297,18 +282,33 @@ const checks = {
   inputFieldsDefined: requireMembers('An input object must define at least one field.',
     type => type.kind === Kind.InputObjectType ? type.fields.length : undefined),
   inputFieldNamesUnique: uniqueMembers('input field', node => node.kind === Kind.InputObjectType ? node.fields : undefined),
-  inputFieldNameReserved: inputFieldRule('Input field names cannot begin with "__".', field => reserved(field.name)),
-  inputFieldInputType: inputFieldRule('An input field must accept a defined input type.',
-    (field, schema) => !inputType(schema, field.type)),
-  requiredInputFieldNotDeprecated: inputFieldRule('A required input field cannot be deprecated.',
-    field => isRequired(field) && deprecated(field)),
-  inputFieldDefaultCompatible: inputFieldRule('The input field default is incompatible with its type.',
-    (field, schema) => field.defaultValue !== null && inputType(schema, field.type) !== undefined &&
-      !acceptsConstant(schema, field.type, field.defaultValue)),
-  oneOfFieldNullable: inputFieldRule('A OneOf field must be nullable.',
-    field => field.type.kind === Kind.NonNullType, oneOf),
-  oneOfFieldNoDefault: inputFieldRule('A OneOf field cannot have a default.',
-    field => field.defaultValue !== null, oneOf),
+  ...family([
+    'inputFieldNameReserved', 'inputFieldInputType', 'requiredInputFieldNotDeprecated',
+    'inputFieldDefaultCompatible', 'oneOfFieldNullable', 'oneOfFieldNoDefault',
+  ], (schema, report) => {
+    for (const type of schema.types.values()) {
+      if (type.kind !== Kind.InputObjectType) continue;
+      for (const field of type.fields) {
+        if (report.inputFieldNameReserved && reserved(field.name)) {
+          report.inputFieldNameReserved('Input field names cannot begin with "__".', type.name + '.' + field.name);
+        }
+        if (report.inputFieldInputType || (report.inputFieldDefaultCompatible && field.defaultValue !== null)) {
+          if (!inputType(schema, field.type)) {
+            report.inputFieldInputType?.('An input field must accept a defined input type.', type.name + '.' + field.name);
+          } else if (report.inputFieldDefaultCompatible && field.defaultValue !== null && !acceptsConstant(schema, field.type, field.defaultValue)) {
+            report.inputFieldDefaultCompatible('The input field default is incompatible with its type.', type.name + '.' + field.name);
+          }
+        }
+        if (report.requiredInputFieldNotDeprecated && isRequired(field) && deprecated(field)) {
+          report.requiredInputFieldNotDeprecated('A required input field cannot be deprecated.', type.name + '.' + field.name);
+        }
+        if (type.isOneOf) {
+          if (field.type.kind === Kind.NonNullType) report.oneOfFieldNullable?.('A OneOf field must be nullable.', type.name + '.' + field.name);
+          if (field.defaultValue !== null) report.oneOfFieldNoDefault?.('A OneOf field cannot have a default.', type.name + '.' + field.name);
+        }
+      }
+    }
+  }),
   inputObjectUnbreakableCycle(schema, report) {
     for (const type of uninhabitableInputs(schema)) report('An input object must admit a finite value.', type.name);
   },
