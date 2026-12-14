@@ -16,12 +16,19 @@ sets the measurement requirements. Keep correctness corpora and negative
 controls in `bench/differential/` under LLP 0004; workspace-built consumer probes remain
 under `bench/compat/` under LLP 0011. Neither is disposable timing scaffolding.
 
-The schema matrix measures construction from prepared SDL, shim introspection
+The schema matrix measures construction and extension from prepared SDL, shim introspection
 and full or filtered validation over interface implementations with argument and
 directive checks. The document validation matrix covers shared fragment tails
-with and without variables, and default, full and partial configured rule lists.
-Prepare schemas and documents outside those clocks. The runtime matrix covers
-decoded, Fetch and WebSocket operations with repeated or rotating sources.
+with and without variables, wide argument and leaf sets, default, full and
+partial configured rule lists, and completed checks on copied or extended shim rule lists. Prepare
+schemas and documents outside those clocks. Execution varies abstract type
+distribution and sibling counts for nested deferred groups. Compare 192
+root aliases with and without a repeated key. Measure list coercion separately
+using a prepared literal and 192 supplied variables. The runtime matrix
+covers decoded, Fetch and WebSocket operations with repeated or rotating
+sources, phase observers, output hooks and additional rules. Assert the transformed
+custom scalar output before timing its hook. Time registration
+of a multi-operation trusted document separately from serving requests.
 The parser/printer matrix includes multiline block values.
 
 The core replaces overlapping tuning matrices, cold-start/stage attribution,
@@ -34,6 +41,13 @@ For response-record changes, measure Wide and both Flat 50,000 rows. Defaults
 exercise projection; callbacks exercise breadth completion. Check prototypes
 and descriptors separately from response hashes. Use `deep-narrow` for a
 concrete callback chain and the tree-in-list row for broad/deep completion.
+
+For argument binding and shim adaptation changes, run the direct
+`mixed-192` and `flat50000-callbacks` fixtures in both `hot` and `cold`
+modes. The first uses 192 aliases with shared input objects, per-alias
+variables, mixed lists and defaults. The second calls two argumentless
+scalar resolvers on each of 50,000 rows. Keep callback metadata and
+writable argument records available even if these resolvers ignore them.
 
 ## Shim performance parity gate
 

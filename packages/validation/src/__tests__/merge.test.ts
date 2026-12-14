@@ -41,6 +41,22 @@ describe('Spec §5.3.2', () => {
     }
   });
 
+  it('materializes distinct leaf keys when a parent pair or a spread needs them', () => {
+    const leaves = 'x: name a: name b: label c: count';
+    for (const source of [
+      '{ box { ' + leaves + ' } box { x: label } }',
+      '{ box { x: label ...Fields } } fragment Fields on Box { ' + leaves + ' }',
+    ]) {
+      let pairs = 0;
+      const issues = validate(schema, parse(source), {
+        rules: [specifiedRules.fieldSelectionMerging], compareFields: () => pairs++,
+      });
+      expect(issues).toHaveLength(1);
+      expect(issues[0].message).toContain('Fields with response name "x" conflict');
+      expect(pairs).toBe(source.includes('...') ? 1 : 2);
+    }
+  });
+
   it('reports field shape before descendant and argument diagnostics', () => {
     const document = parse('{ box { count { name } missing child(extra: 1) } }');
     const errors = validate(schema, document, { rules: Object.values(specifiedRules) });

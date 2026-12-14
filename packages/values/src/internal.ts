@@ -1,2 +1,3 @@
-export { inputPlan, InputPlan, type InputSlot, compileArgumentCoercion, compileVariableArguments, coerceVariableArguments, coerceVariablesDirect as coerceVariables } from './input';
+export { inputPlan, InputPlan, type InputSlot, compileArgumentCoercion, compileFieldInputs, compileVariableArguments, coerceVariableArguments, coerceVariablesDirect as coerceVariables } from './input';
 export { builtinPropertyResultCoercers, checkLiteral, isConstant } from './scalars';
+export { map as createValueMap } from './result';

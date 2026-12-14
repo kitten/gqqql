@@ -16,10 +16,12 @@ import { visitFragmentSpreads } from './language/spreads';
 import { parsedDocument, validationPasses, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, getNamedType, getNullableType,
-  isInputType, isOutputType, isCompositeType, scalarHooks, toNativeSchema,
+  isInputType, isOutputType, isCompositeType,
   type GraphQLArgument, type GraphQLCompositeType, type GraphQLDirective, type GraphQLEnumValue,
-  type GraphQLField, type GraphQLInputType, type GraphQLOutputType, type GraphQLSchema, type GraphQLType,
-} from './schema/index';
+  type GraphQLField, type GraphQLInputType, type GraphQLOutputType, type GraphQLType,
+} from './schema/types';
+import { scalarHooks } from './schema/scalar-hooks';
+import { toNativeSchema, type GraphQLSchema } from './schema/schema';
 import { typeFromAST } from './value';
 
 export interface FragmentSignature {

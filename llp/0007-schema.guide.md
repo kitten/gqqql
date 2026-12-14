@@ -52,6 +52,8 @@ schema definitions. It cannot retain a query's variable type nodes
 - `TypeRef` chains (`named | list | nonNull`) resolved through the schema;
   input and output positions typed separately.
 - Possible-type sets and interface implementation sets computed once at build.
+  Share the large possible-type membership index with execution. Check the
+  first member directly and use array lookup for small or unindexed lists.
 - Schema objects are readonly after build; `extendSchema` returns a new one.
   Borrow readonly SDL, config and builder inputs, including children of
   shallow-frozen containers. Callers must leave inputs, records and indexes

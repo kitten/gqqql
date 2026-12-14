@@ -1,3 +1,5 @@
+import * as shim from '@gqqql/graphql-js';
+import { createGraphQL } from '@gqqql/runtime';
 import { serialize } from '@gqqql/runtime/response';
 import { bench, describe, expect } from 'vitest';
 import { executionWorkloads, lazySize } from './execution-workloads.js';
@@ -34,4 +36,57 @@ for (const workload of executionWorkloads) {
   describe('execute ' + workload.name, () => {
     for (const { name, run } of cases) bench(name, run, matrixOptions);
   });
+}
+
+describe('wide root field collection', () => {
+  const schema = shim.buildSchema('type Query { value: Int! }');
+  const fields = Array.from({ length: 192 }, (_, i) => 'r' + i + ': value');
+  const expected = { data: Object.fromEntries(fields.map((_, i) => ['r' + i, 7])) };
+  for (const duplicate of [false, true]) {
+    const document = shim.parse('{' + fields.join(' ') + (duplicate ? ' r0: value' : '') + '}');
+    const request = { schema, document, rootValue: { value: 7 } };
+    expect(shim.validate(schema, document)).toEqual([]);
+    expect(shim.executeSync(request)).toEqual(expected);
+    bench(duplicate ? '192 aliases plus a repeated key' : '192 aliases', () => { shim.executeSync(request); }, matrixOptions);
+  }
+});
+
+const ordinary = createGraphQL();
+for (const size of [8, 512]) {
+  const types = Array.from({ length: size }, (_, i) => 'type T' + i + ' implements Node { id: Int! }');
+  const schema = ordinary.schemaFromSDL('interface Node { id: Int! } type Query { items: [Node!]! } ' + types.join(' '));
+  const document = ordinary.parse('{items{id}}');
+  expect(ordinary.validate(schema, document)).toEqual([]);
+  for (const mix of ['first', 'mixed', 'last']) {
+    const items = Array.from({ length: 4096 }, (_, id) => ({
+      id, __typename: 'T' + (mix === 'first' ? 0 : mix === 'last' ? size - 1 : id % size),
+    }));
+    const request = { schema, document, root: { items } };
+    const label = 'abstract list, ' + size + ' possible types, ' + mix;
+    const run = () => ordinary.execute(request);
+    await preflight(label, run, { data: { items: items.map(({ id }) => ({ id })) } }, false);
+    bench(label, () => { run(); }, matrixOptions);
+  }
+}
+
+const incremental = createGraphQL({ features: { incrementalDelivery: true } });
+for (const count of [1, 512]) {
+  const schema = incremental.schemaFromSDL('type Query { rows: [Row!]! } type Row { id:Int a:Int b:Int }');
+  const document = incremental.parse('{rows{id ... @defer {a ... @defer {b}}}}');
+  const rows = Array.from({ length: count }, (_, id) => ({ id, a: id + 1, b: id + 2 }));
+  const request = { schema, document, root: { rows }, validate: false };
+  expect(incremental.validate(schema, document)).toEqual([]);
+  const run = async () => {
+    const stream = await incremental.executeIncrementally(request);
+    if (!('next' in stream)) throw new Error('Expected deferred rows.');
+    const patches = [];
+    for await (const payload of stream) if (payload.incremental) patches.push(...payload.incremental);
+    return patches;
+  };
+  const label = 'nested defer across ' + count + ' rows';
+  await preflight(label, run, [
+    ...rows.map(({ id, a }) => ({ id: String(id), data: { a } })),
+    ...rows.map(({ id, b }) => ({ id: String(count + id), data: { b } })),
+  ], true);
+  bench(label, async () => { await run(); }, matrixOptions);
 }

@@ -103,7 +103,7 @@ export class IncrementalDelivery<Context> {
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
-  private announcementsPending = false;
+  private readonly unannounced: Work[] = [];
   private closed = false;
   private readonly deadline: ExecutionDeadline | undefined;
 
@@ -287,8 +287,9 @@ export class IncrementalDelivery<Context> {
   private add(path: ResponsePath, label: string | undefined, alive: () => boolean,
     advance: Work['advance'], timeout: Work['timeout'], cursor?: ListCursor): void {
     const id = String(this.nextId++);
-    this.work.set(id, { id, path, label, alive, advance, timeout, cursor, announced: false });
-    this.announcementsPending = true;
+    const work = { id, path, label, alive, advance, timeout, cursor, announced: false };
+    this.work.set(id, work);
+    this.unannounced.push(work);
   }
 
   private remove(id: string, work: Work): void {
@@ -297,10 +298,10 @@ export class IncrementalDelivery<Context> {
   }
 
   private changes(completed: CompletedResult[], invalidate?: ResponsePath): PendingResult[] | undefined {
-    if (!this.announcementsPending && !invalidate) return;
-    this.announcementsPending = false;
+    if (!this.unannounced.length && !invalidate) return;
     let pending: PendingResult[] | undefined;
-    for (const [id, work] of this.work) {
+    for (const work of invalidate ? this.work.values() : this.unannounced) {
+      const { id } = work;
       if (!work.alive() || (invalidate && byPath(invalidate, work.path))) {
         this.remove(id, work);
         if (work.announced) completed.push({ id });
@@ -310,6 +311,7 @@ export class IncrementalDelivery<Context> {
         (pending ??= []).push({ id, path, ...(label !== undefined && { label }) });
       }
     }
+    this.unannounced.length = 0;
     return pending;
   }
 
@@ -462,5 +464,6 @@ export class IncrementalDelivery<Context> {
     this.controller.abort(this.options.signal?.reason);
     for (const source of this.sources) this.release(source);
     this.work.clear();
+    this.unannounced.length = 0;
   };
 }

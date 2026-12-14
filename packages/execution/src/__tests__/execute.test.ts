@@ -253,6 +253,24 @@ it('keeps wide root schedules ordered and reads argument variables and resolvers
   }
 });
 
+it('dispatches each merged wide root key once before and after recipe admission', async () => {
+  const names = ['__proto__', ...Array.from({ length: 16 }, (_, i) => 'q' + i)];
+  const document = parse('{' + names.map(name => name + ': item { id }').join(' ') + ' q0: item { label } }');
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const seen: string[] = [];
+    const result = await execute({
+      schema, document, resolvers: { 'Query.item': (_, __, ___, field) => {
+        seen.push(field.responseKey);
+        return Promise.resolve({ id: String(attempt), label: 'extra' });
+      } },
+    });
+    expect(seen).toEqual(names);
+    expect(Object.keys(result.data!)).toEqual(names);
+    expect(result.data!.q0).toEqual({ id: String(attempt), label: 'extra' });
+    expect(result.data!.__proto__).toEqual({ id: String(attempt) });
+  }
+});
+
 it('reevaluates directives and merges repeated response keys at a wide root', () => {
   const fields = Array.from({ length: 16 }, (_, index) => 'row' + index + ': item { id }');
   const document = parse('query($show: Boolean!) { ' + fields.join(' ') +
@@ -1779,4 +1797,37 @@ it('opens native subscription sources without inspecting their prototype', async
   expect((await result.next()).value).toEqual({ data: { item: { id: '7' } } });
   await result.return?.();
   expect(getPrototypeOf).not.toHaveBeenCalled();
+});
+
+it.each([8, 9])('binds %i arguments independently for aliases across requests', async count => {
+  const names = Array.from({ length: count }, (_, i) => 'n' + i);
+  const schema = buildTestSchema('type Query { echo(' + names.map(n => n + ':Int = 7').join(' ') + '): Int }');
+  const fixed = names.slice(1).map(n => n + ':1').join(' ');
+  const document = parse('query($x:Int){ a:echo(n0:3 ' + fixed + ') b:echo(' + fixed + ' n0:$x) }');
+  for (const x of [4, undefined, null, 6]) {
+    const variables = x === undefined ? {} : { x };
+    const result = await execute({ schema, document, variables, plainResolvers: { 'Query.echo': (_, args) => args.n0 } });
+    expect(result).toEqual({ data: { a: 3, b: x === undefined ? 7 : x } });
+  }
+});
+
+it('uses the current custom scalar input hook for every alias', async () => {
+  const schema = buildTestSchema('scalar Token type Query { echo(input: Token): String }');
+  const document = parse('{ a:echo(input:"a") b:echo(input:"b") }');
+  for (const prefix of ['first', 'next', 'last']) {
+    const result = await execute({
+      schema, document,
+      scalars: new Map([['Token', { coerceLiteral: node => prefix + (node.kind === Kind.String ? node.value : '') }]]),
+      plainResolvers: { 'Query.echo': (_, args) => args.input },
+    });
+    expect(result).toEqual({ data: { a: prefix + 'a', b: prefix + 'b' } });
+  }
+});
+
+it('leaves unreachable nested inputs uncompiled for repeated aliases', async () => {
+  const inputs = Array.from({ length: 1500 }, (_, i) => 'input I' + i + ' { next: ' +
+    (i === 1499 ? 'Int' : 'I' + (i + 1)) + ' }');
+  const schema = buildTestSchema('type Query { f(arg: I0): Int }\n' + inputs.join('\n'));
+  const document = parse('{ a:f b:f c:f(arg: {}) }');
+  expect(await execute({ schema, document, validate: true, root: { f: 7 } })).toEqual({ data: { a: 7, b: 7, c: 7 } });
 });

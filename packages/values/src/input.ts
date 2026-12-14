@@ -152,10 +152,7 @@ function compileList(item: Coerce): Coerce {
     const values: unknown[] = [];
     for (let index = 0; index < items.length; index++) {
       const value: unknown = items[index];
-      const literal = value as Value | undefined;
-      const omitted = value === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
-        own(variables, literal.name) === undefined);
-      const result = omitted ? item(null) : item(value, variables, slot?.children?.[index]);
+      const result = value === undefined ? item(null) : item(value, variables, slot?.children?.[index]);
       if (!result.ok) return atInput(result, index);
       values.push(result.value);
     }
@@ -253,6 +250,28 @@ export function compileArgumentCoercion(
   return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
 }
 
+export function compileFieldInputs(schema: Schema, definitions: readonly Definition[]) {
+  const compiler = createInputCompiler(schema, {});
+  const slots = definitions.map(definition => compiler.compileSlot(definition));
+  return (args: readonly Argument[], variables: ValueMap): CoercionResult<ValueMap> => {
+    const values = map();
+    for (let index = 0; index < slots.length; index++) {
+      const name = definitions[index].name;
+      let literal: Value | undefined;
+      for (let i = args.length - 1; i >= 0; i--) {
+        if (args[i].name === name) {
+          literal = args[i].value;
+          break;
+        }
+      }
+      const result = slots[index](literal, variables);
+      if (!result.ok) return atInput(result, name);
+      if (result.value !== undefined) values[name] = result.value;
+    }
+    return success(values);
+  };
+}
+
 const defaultCompilers = new WeakMap<Schema, ReturnType<typeof inputCompiler>>();
 
 export function createInputCompiler(schema: Schema, options: CoercionOptions) {
@@ -269,6 +288,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const existing = objects.get(type);
     if (existing !== undefined) return existing;
 
+    let slots: readonly (readonly [string, Coerce])[] | undefined;
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
@@ -309,6 +329,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           if (!fields.has(key)) return atInput(failure(`Unknown field of input ${display}.`), key);
         }
       }
+      slots ??= type.fields.map(field => [field.name, compileSlot(field)] as const);
       const values = map();
       for (let index = 0; index < slots.length; index++) {
         const [name, field] = slots[index];
@@ -322,16 +343,15 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       return success(values);
     };
     objects.set(type, coerce);
-    const slots = type.fields.map(field => [field.name, compileSlot(field)] as const);
     return coerce;
   }
 
-  function compileType(type: TypeRef): Coerce {
+  function compileType(type: TypeRef, listItem = false): Coerce {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
     let nonNull: Coerce;
     if (nullable.kind === Kind.ListType) {
-      nonNull = compileList(compileType(nullable.type));
+      nonNull = compileList(compileType(nullable.type, true));
     } else {
       const name = nullable.name;
       const named = inputType(schema, nullable);
@@ -358,7 +378,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (variables !== undefined && literal?.kind === Kind.Variable) {
         const value = own(variables, literal.name);
         if (required && value == null) return nullError();
-        return success(value);
+        return listItem && value === undefined ? nil : success(value);
       }
       if (raw === undefined) return required ? nullError() : absent;
       if (raw === null || (variables !== undefined && (raw as Value).kind === Kind.Null)) {

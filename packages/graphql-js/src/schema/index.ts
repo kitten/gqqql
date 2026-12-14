@@ -191,4 +191,4 @@ export function assertValidSchema(schema: GraphQLSchema): void {
 }
 
 export { getIntrospectionQuery, lexicographicSortSchema } from './utilities';
-export { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './meta-fields';
+export { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './schema';

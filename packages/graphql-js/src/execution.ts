@@ -8,7 +8,7 @@ import {
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
 import type { ValueMap } from '@gqqql/values';
-import { inputPlan, type InputPlan } from '@gqqql/values/internal';
+import { createValueMap, inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
@@ -399,8 +399,10 @@ function bindResolvers(
       subscribe: isSource ? definition.subscribe ?? subscribeFallback : undefined,
     };
     if (binding.hook || binding.check || route.enumOutput || route.composite && !concrete) {
-      const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
-        resolve.resolve(source, args, field, binding);
+      const hook = binding.hook;
+      const bound: FieldResolver<ExecutionAdapter> = hook && !route.composite && !route.enumOutput
+        ? (source, args, resolve, field) => resolve.resolveScalar(source, args, field, route, definition, hook)
+        : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
     }
     if (isSource) {
@@ -588,12 +590,22 @@ class ExecutionAdapter {
     };
   }
 
+  resolveScalar(
+    source: unknown, coerced: ValueMap, field: ResolverField, route: FieldRouting, definition: GraphQLField,
+    hook: GraphQLFieldResolver<unknown, unknown>,
+  ): unknown {
+    const type = definition.type;
+    const args = field.definition.arguments.length ? this.adaptArguments(definition.args, coerced, field)
+      : createValueMap();
+    return hook(source, args, this.contextValue, this.info(field, route.parent, type, undefined));
+  }
+
   resolveScalarRoot(
     source: unknown, root: ScalarRoot, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
     field?: ResolverField,
   ): unknown {
     const info = new LazyResolverInfo(this, field ?? root, root.route.parent, definition.type);
-    return hook(source, Object.create(null), this.contextValue, info);
+    return hook(source, createValueMap(), this.contextValue, info);
   }
 
   info(
@@ -627,7 +639,7 @@ class ExecutionAdapter {
     }
 
     const nativeArgs = field.definition.arguments;
-    const argsMap = nativeArgs.length ? this.adaptArguments(definition.args, coerced, field) : Object.create(null);
+    const argsMap = nativeArgs.length ? this.adaptArguments(definition.args, coerced, field) : createValueMap();
     const resolverInfo = this.info(field, parent, type, path);
     const value: unknown = resolver ? resolver(source, argsMap, this.contextValue, resolverInfo)
       : callback.call(source, argsMap, this.contextValue, resolverInfo);
@@ -655,7 +667,7 @@ class ExecutionAdapter {
       }
       if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
     }
-    const args = Object.assign(Object.create(null), coerced);
+    const args = Object.assign(createValueMap(), coerced);
     for (const argument of publicArgs) {
       const name = argument.name;
       if (Object.hasOwn(args, name)) args[name] = this.routes.inputs.adapt(argument.type, args[name]);
@@ -666,7 +678,7 @@ class ExecutionAdapter {
   private writeArguments(
     publicArgs: GraphQLField['args'], coerced: ValueMap, scalar: readonly boolean[],
   ): Record<string, unknown> {
-    const args = Object.setPrototypeOf({}, null);
+    const args = createValueMap();
     for (let index = 0; index < publicArgs.length; index++) {
       const argument = publicArgs[index];
       const name = argument.name;

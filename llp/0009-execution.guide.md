@@ -39,6 +39,9 @@ Create a plain children scope with its concrete map only when resolver
 metadata exposes it, and retain that view's identity within the request.
 Keep the public `plan()` scope layout unchanged.
 
+Use schema membership checks for abstract completion and fragment conditions
+so both can use the existing possible-type index (LLP 0007).
+
 Reuse schema-owned return type, coordinate and nullability facts for each
 concrete field. Keep the cache weakly tied to schema identity and do not
 store AST nodes or request state in it. Materialise those facts as direct
@@ -82,7 +85,7 @@ Choose shared or ordinary planning at operation entry. On a miss, use
 the ordinary collector and executor without plan-specific dispatch
 checks. Both routes use the same field completion.
 
-Retain only fixed-inclusion field groups by selection scope and concrete
+Retain only fixed projection instructions, fixed-inclusion field groups by selection scope and concrete
 type, their scope index, schema field metadata, a fixed-root scheduler flag,
 and one readonly descriptor per prepared field. Bind callbacks from the
 current request's resolver registries once for each grouped field dispatch,
@@ -109,7 +112,12 @@ authored definition or selection, capped at 32 KiB. Charge the fragment
 index, scope and concrete-type entries, descriptors and retained pointer
 lists. Charge 96 bytes for the optional argument index, 64 bytes per
 field entry and 64 bytes per binding. Charge each field's prepared dispatch
-descriptor eight bytes, within the same structural cap. Leave oversize plans
+descriptor eight bytes, within the same structural cap. Reserve 16 bytes
+for the projection slot and budget. On first eligible root projection, retain
+its static program if the remaining budget covers 128 bytes of fixed storage,
+48 per output, 96 per instruction including its coordinate entry and two per
+response-key code unit. Remember an unsupported shape. Recheck all current
+resolver registries and array eligibility on each attempt. Leave oversize plans
 request-local and skip argument recipes that do not fit. These are accounting units,
 not exact heap byte sizes. The weak document key cannot keep the AST
 alive. Retain no per-request data in the plan. Keep plan construction in
@@ -120,8 +128,10 @@ scoped bindings. Append plans in first-seen response-key order. Scan the
 ordered plans for matching keys until a ninth distinct key needs an index.
 Track and merge only the keys selected more than once. Reuse field plans
 already compiled for the same concrete type. Look up a single unconditional
-root field directly. Use the collector for wide roots and projected child
-groups. Cache direct schedules only for directive-free, known fields with
+root field directly. Dispatch multi-field roots through the ordinary
+record path, including roots with repeated keys. Collect them once per
+dispatch without constructing a separate direct schedule. Cache direct
+child schedules for projection only for directive-free, known fields with
 distinct response keys. Reuse the field array on breadth fallback and
 materialise selection wrappers only for public scope inspection.
 When the input-policy walk collects the ordinary query or mutation root,
@@ -135,11 +145,21 @@ input compiler for enums, lists, input objects, custom scalars and unknown
 types. Bind direct references to already coerced variables before compiling
 raw input coercers. Check the input type and read only own properties.
 An omitted value takes the slot default or the list item’s null coercion.
+Compile the list item position into its coercer so a missing variable
+becomes null there without a separate variable lookup by the list loop.
+Compile nested input field slots only when coercion reaches their object.
+Omitting an argument must not walk the input type graph.
 Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.
 Pass current variables to hook-dependent children of a mixed literal even
 when the child itself is constant. Evaluate omitted defaults lazily.
 Keep leaf programs local to execution or delivery.
+For consecutive uses of one field definition without scalar hooks or
+fragment arguments, compile its input slots once per run of aliases.
+Limit the reverse lookup to eight supplied and eight declared arguments.
+Read the last supplied occurrence on unchecked documents, apply defaults
+and errors in definition order and return a fresh record per alias. Keep
+the ordinary binder for wider fields and scoped or hook-dependent inputs.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`

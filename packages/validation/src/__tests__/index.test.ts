@@ -26,6 +26,18 @@ it('uses the imported graph for variables and fragment pointers', () => {
   expect(validate(schema, parse('{ value(arg: 1) }'))).toEqual([]);
 });
 
+it('shares wide argument lookups while keeping the first duplicate and configured rule order', () => {
+  const names = Array.from({ length: 16 }, (_, i) => 'n' + i);
+  const schema = schemaFromSDL(parseSchema('type Query { f(' + names.map(n => n + ':Int!').join(' ') + '): Int }'));
+  const document = parse('{f(n0:null ' + names.slice(0, -1).map(n => n + ':1').join(' ') + ')}');
+  const duplicate = 'Duplicate argument name n0.';
+  const required = ['n0', 'n15'].map(name => 'Required argument ' + name + ' must have a non-null value.');
+  expect(validate(schema, document).map(issue => issue.message)).toEqual([duplicate, ...required, 'Literal cannot be coerced to its input type.']);
+  const rules = [specifiedRules.requiredArguments, specifiedRules.argumentUniqueness];
+  expect(validate(schema, document, { rules }).map(issue => issue.message)).toEqual([...required, duplicate]);
+  expect(validate(schema, document, { maxErrors: 1 })[0].message).toBe(duplicate);
+});
+
 it('reports unknown spreads in the fragment-free schedule', () => {
   const document = parse('{ item { ...Missing } }');
   expect(validate(schema, document).map(issue => issue.message)).toContain('Unknown fragment Missing.');

@@ -123,6 +123,16 @@ export function indexPossibleTypes(types: readonly Object[]): void {
   if (types.length >= minimumMembershipSize) membershipSets.set(types, new Set(types));
 }
 
+export function hasPossibleType(types: readonly Object[] | undefined, type: Object): boolean {
+  if (!types) return false;
+  if (types[0] === type) return true;
+  if (types.length >= minimumMembershipSize) {
+    const members = membershipSets.get(types);
+    if (members) return members.has(type);
+  }
+  return types.includes(type, 1);
+}
+
 export function typesOverlap(schema: Schema, first: CompositeType, second: CompositeType): boolean {
   if (first === second) return true;
   const left = possibleTypes(schema, first.name);

@@ -56,6 +56,7 @@ interface Scope {
   readonly home: Fragment | undefined;
   fields?: ResponseGroups;
   shared?: SpreadIndex;
+  leaves?: { start: number; fields: readonly Field[]; parent?: CompositeType; types: (TypeRef | undefined)[] };
 }
 
 interface Occurrence {
@@ -120,11 +121,24 @@ interface SpreadIndex {
   checked?: SpreadIndex;
 }
 
+function directFields(scope: Scope): ResponseGroups {
+  const leaves = scope.leaves;
+  if (leaves) {
+    scope.leaves = undefined;
+    const { start, fields, parent, types } = leaves;
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i];
+      scope.direct.set(field.alias ?? field.name, { id: start + i, field, parent, type: types[i], children: undefined });
+    }
+  }
+  return scope.direct;
+}
+
 function collectFields(
   scope: Scope, fragments: ReadonlyMap<string, Scope>, root: SpreadIndex, visited: Uint32Array,
   spend?: (work: number) => void,
 ): ResponseGroups {
-  if (scope.spreads.length === 0) return scope.direct;
+  if (scope.spreads.length === 0) return directFields(scope);
   if (scope.fields) return scope.fields;
   spend?.(1 + scope.selections);
   let shared: SpreadIndex | undefined;
@@ -149,7 +163,7 @@ function collectFields(
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index];
     if (index) spend?.(1 + current.selections);
-    for (const [name, fields] of current.direct) {
+    for (const [name, fields] of directFields(current)) {
       addGroup(groups, name, fields);
     }
     for (const spread of current.spreads) {
@@ -246,6 +260,11 @@ export function createMerging(context: RuleContext) {
       } else if (node.kind === Kind.Field) {
         const { field, parentType } = context.frame;
         const parent = isCompositeType(parentType) ? parentType : undefined;
+        if (scope.leaves) {
+          scope.leaves.parent = parent;
+          scope.leaves.types.push(field?.type);
+          return;
+        }
         const children = node.selectionSet ? addScope(node.selectionSet, scope.home) : undefined;
         addGroup(scope.direct, node.alias ?? node.name, {
           id: nextId++, field: node, parent, type: field?.type, children,
@@ -259,6 +278,11 @@ export function createMerging(context: RuleContext) {
           if (!targets) edges.set(scope.home.name, targets = new Set());
           targets.add(node.name);
         }
+      }
+      if (!edges && node.kind === Kind.SelectionSet && active && node.selections.length >= 4 &&
+          node.selections.every((item): item is Field => item.kind === Kind.Field && !item.selectionSet) && !mayMergeFields(node)) {
+        active.leaves = { start: nextId, fields: node.selections, types: [] };
+        nextId += node.selections.length;
       }
     },
     leave(node: Node) {
@@ -304,6 +328,7 @@ function compareScopes(
 
   const visited = new Uint32Array(Math.ceil(scopes.length / 32));
   for (const scope of scopes) {
+    if (scope.leaves) continue;
     const groups = collectFields(scope, fragments, spreadIndex, visited, spend);
     if (scope.shared) {
       if (scope.shared.checked === spreadIndex) continue;

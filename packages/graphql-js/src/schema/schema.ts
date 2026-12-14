@@ -1,9 +1,8 @@
 import { type OperationKind } from '@gqqql/ast';
-import type { Schema } from '@gqqql/schema';
+import { introspectSchema, introspectType, type Schema } from '@gqqql/schema';
 import { schemaForUse, selectDirectives, validateSchema } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
 import { foundation, GraphQLString, specifiedDirectives } from './builtins';
-import { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './meta-fields';
 import {
   getNamedType, GraphQLNonNull, isInterfaceType, isObjectType, isScalarType, type Extensions, type GraphQLAbstractType, type GraphQLCompositeType, type GraphQLDirective, type GraphQLField,
   type GraphQLInterfaceType, type GraphQLNamedType, type GraphQLObjectType,
@@ -218,3 +217,25 @@ export function doTypesOverlap(schema: GraphQLSchema, first: GraphQLObjectType |
   if (isObjectType(second)) return schema.isSubType(first, second);
   return schema.getPossibleTypes(first).some(type => schema.isSubType(second, type));
 }
+
+function introspectionType(name: string) {
+  return programmaticIntrospection()[name] as GraphQLObjectType;
+}
+
+let schemaType: GraphQLField['type'] | undefined;
+
+export const SchemaMetaFieldDef: GraphQLField = {
+  name: '__schema', get type() { return schemaType ??= new GraphQLNonNull(introspectionType('__Schema')); }, args: [],
+  extensions: Object.create(null), resolve: (_source, _args, _context, info) =>
+    introspectSchema(toNativeSchema(info.schema)),
+};
+export const TypeMetaFieldDef: GraphQLField = {
+  name: '__type', get type() { return introspectionType('__Type'); },
+  args: [{ name: 'name', type: new GraphQLNonNull(GraphQLString), defaultValue: undefined, extensions: Object.create(null) }],
+  extensions: Object.create(null), resolve: (_source, args, _context, info) =>
+    introspectType(toNativeSchema(info.schema), args.name),
+};
+export const TypeNameMetaFieldDef: GraphQLField = {
+  name: '__typename', type: new GraphQLNonNull(GraphQLString), args: [],
+  extensions: Object.create(null), resolve: (_source, _args, _context, info) => info.parentType.name,
+};

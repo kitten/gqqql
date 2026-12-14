@@ -3,10 +3,10 @@ import { defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from 
 import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
-import { introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
+import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
-import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, wideRootSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
@@ -432,7 +432,7 @@ export class Engine<Context> {
       if (field) {
         this.resolveField(field, [root]);
       } else {
-        const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : this.coercion.rootFields ?? wideRootSchedule(this.plan);
+        const fields = this.delivery || this.plan.operation.operation !== 'query' ? undefined : this.coercion.rootFields;
         const records = [root];
         if (fields) {
           for (const planned of fields) this.resolveField(planned, records, true);
@@ -1463,7 +1463,7 @@ export class Engine<Context> {
   private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
     if (this.errors !== undefined && !isAlive(position)) return;
     const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
-    if (object?.kind !== Kind.ObjectType || !this.plan.schema.possibleTypes.get(abstractName)?.includes(object)) {
+    if (object?.kind !== Kind.ObjectType || !hasPossibleType(this.plan.schema.possibleTypes.get(abstractName), object)) {
       this.fail(position, field, 'Abstract type ' + abstractName + ' must resolve to one of its possible object types.');
       return;
     }

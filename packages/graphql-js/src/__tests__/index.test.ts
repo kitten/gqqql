@@ -970,6 +970,51 @@ test('checks streamed object types as items are pulled', async () => {
   await result.subsequentResults.return();
 });
 
+test('passes fresh scalar arguments, hooks and lazy paths across list executions', () => {
+  const schema = buildSchema('type Query { rows: [Row!]! } type Row { id: Int! }');
+  const document = parse('{ list: rows { key: id } }');
+  const rootValue = { rows: [{ id: 1 }, { id: 2 }] };
+  const id = (schema.getType('Row') as GraphQLObjectType).getFields().id;
+  const saved: GraphQLResolveInfo[] = [];
+  for (const offset of [1, 10]) {
+    id.resolve = (row, args, context, info) => {
+      expect(context).toBe(offset);
+      expect(Object.getPrototypeOf(args)).toBeNull();
+      expect(Object.hasOwn(args, 'seen')).toBe(false);
+      Object.assign(args, { seen: true });
+      saved.push(info);
+      return row.id + offset;
+    };
+    expect(executeSync({ schema, document, rootValue, contextValue: offset })).toEqual({
+      data: { list: [{ key: 1 + offset }, { key: 2 + offset }] },
+    });
+  }
+  expect(new Set(saved).size).toBe(4);
+  for (const [index, info] of saved.entries()) {
+    expect(responsePathAsArray(info.path)).toEqual(['list', index % 2, 'key']);
+    expect(info.path.typename).toBe('Row');
+    expect(info.path.prev?.prev?.typename).toBe('Query');
+    expect(info.fieldNodes[0].alias?.value).toBe('key');
+  }
+});
+
+test('keeps mixed literals and variable defaults independent across aliases and requests', () => {
+  const schema = buildSchema('type Query { sum(xs: [Int!]!, n: Int! = 3): Int! }');
+  const document = parse('query($x: Int!, $n: Int) { a: sum(xs: [1, $x]) b: sum(n: $n, xs: [$x, 2]) }');
+  const sum = schema.getQueryType()!.getFields().sum;
+  for (const [offset, variableValues] of [{ x: 4, n: 8 }, { x: 7 }, { x: 2, n: 0 }].entries()) {
+    const { x, n } = variableValues;
+    sum.resolve = (_, args, _context, info) => {
+      expect(info.path.typename).toBe('Query');
+      expect(info.path.key).toBe(info.fieldNodes[0].alias?.value);
+      return args.xs[0] + args.xs[1] + args.n + offset;
+    };
+    expect(executeSync({ schema, document, variableValues })).toEqual({
+      data: { a: 1 + x + 3 + offset, b: x + 2 + (n ?? 3) + offset },
+    });
+  }
+});
+
 test('retains foreign resolver metadata across replacement documents', () => {
   const schema = buildSchema('type Query { field(n: Int): Int }');
   const document = structuredClone(parse('query Original($n: Int) { ...Fields } fragment Fields on Query { field(n: $n) }'));
