@@ -74,7 +74,7 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 - Do not collect errors under already-null positions. Resolve abstract groups
   for the concrete type, constructing them on first use unless a recipe
   supplies them (LLP 0009).
-- Cache default schema validation by identity (LLP 0007). Owned ASTs may retain
+- Cache default schema validation by owned graph identity (LLP 0007). Owned ASTs may retain
   completed static checks; eligible repeated documents share fixed
   plans/bindings. Request values and dynamic planning remain local
   (LLP 0008, LLP 0009, LLP 0016).

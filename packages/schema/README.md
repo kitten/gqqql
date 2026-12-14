@@ -21,12 +21,12 @@ console.log(printSchema(schema));
 
 Schemas are plain immutable records with name-keyed indexes and ordered
 metadata arrays. Builders collect schema errors; `validateSchema` reports them
-alongside semantic checks. Default validation is cached by schema identity;
-filtered validation is independent. Extension returns a new schema. The
+alongside semantic checks. Reuse default validation on owned schemas only.
+Run filtered checks independently. Extension returns a new schema. The
 stateful schema pointer belongs to one traversal. Keep the original schema
 when extending its authored declarations. A structural copy supplies only
-the visible graph. Imports treat effective records as definitions, rebuild
-indexes and built-in applications, and discard the original feature profile,
+the visible graph. Each import treats effective records as definitions, rebuilds
+indexes and built-in applications, and discards the original feature profile,
 extension boundaries and validation proof. The receiving runtime checks
 its own feature profile after structural admission.
 
@@ -327,11 +327,11 @@ Currently annotated `@internal`. Returns the profile bound to a schema, or `unde
 
 ### `withIncrementalDirectives(schema: Schema): Schema`
 
-Currently exported through an `@internal` re-export. Returns a cached schema variant with incremental directives. A profile that explicitly disables incremental delivery causes a `TypeError`; an already-enabled schema is returned unchanged.
+Currently exported through an `@internal` re-export. Returns a variant with incremental directives. Only owned schemas reuse a cached variant. A profile that explicitly disables incremental delivery causes a `TypeError`; an already-enabled schema is returned unchanged.
 
 ### `withoutIncrementalDirectives(schema: Schema): Schema`
 
-Currently annotated `@internal`. Returns a cached variant without incremental directives for subscription execution, or the original schema when no enabled profile needs changing.
+Currently annotated `@internal`. Returns the subscription view without incremental directives. Reuse an owned graph if its profile already disables them. Rebuild structural inputs at entry.
 
 ### `profileSchemaFromIntrospection(result: IntrospectionResult, profile?: FeatureProfile): Schema`
 
@@ -549,7 +549,7 @@ Readonly list of accepted schema-validation rule names, including schema-build d
 
 ### `validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[]`
 
-Returns readonly native schema errors. Omitted `rules` runs all checks and caches the result by schema identity; an explicit selection runs separately without replacing the default cache.
+Returns readonly native schema errors. Omit `rules` to reuse the default result for an owned schema. Structural inputs are rebuilt on each call. An explicit selection runs separately without replacing the default result.
 
 - `rules`: optional subset of names from `schemaValidationRules`.
 

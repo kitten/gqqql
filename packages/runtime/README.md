@@ -26,9 +26,10 @@ console.log(JSON.stringify(result)); // {"data":{"hello":"world"}}
 ## Implementation
 
 Each facade binds one readonly feature profile. Schemas built through the
-facade retain it; an unbound native schema is imported once per facade from
-its source. An already-bound schema with different feature values causes a
-`TypeError`. Equivalent profiles are accepted across module formats.
+facade retain it. Bind an owned unbound schema once per facade using its
+graph, without reading the optional source. Rebuild structural inputs on
+each import. An already-bound schema with different feature values causes
+a `TypeError`. Equivalent profiles are accepted across module formats.
 
 Fragment arguments and incremental delivery are disabled by default; OneOf
 is enabled. The facade's ordinary `execute` inlines incremental directives
