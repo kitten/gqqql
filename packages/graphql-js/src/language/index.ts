@@ -1,7 +1,7 @@
 import { Kind as NativeKind, type Operation as NativeOperation } from '@gqqql/ast';
 import { print as printNative } from '@gqqql/printer';
 import type { ASTNode, DocumentNode, OperationDefinitionNode } from './ast';
-import { toNativeDocument, toNativeNode, viewNativeNode } from './conversion';
+import { parsedDocument, toNativeNode, viewNativeNode } from './conversion';
 import { Kind } from './kinds';
 import { isPunctuatorTokenKind, Lexer } from './lexer';
 import { Source } from './source';
@@ -51,18 +51,20 @@ export function stripIgnoredCharacters(source: string | Source): string {
 export function getOperationAST(
   document: DocumentNode, operationName?: string | null,
 ): OperationDefinitionNode | null {
-  const native = toNativeDocument(document);
-  let selected: NativeOperation | undefined;
-  for (const definition of native.definitions) {
-    if (definition.kind !== NativeKind.Operation) continue;
+  const definitions = parsedDocument(document)?.definitions ?? document.definitions;
+  let selected: NativeOperation | OperationDefinitionNode | undefined;
+  for (const definition of definitions) {
+    if (definition.kind !== NativeKind.Operation && definition.kind !== Kind.OPERATION_DEFINITION) continue;
     if (operationName != null) {
-      if (definition.name === operationName) return viewNativeNode(definition) as OperationDefinitionNode;
-    } else {
-      if (selected) return null;
+      const name = definition.kind === NativeKind.Operation ? definition.name : definition.name?.value;
+      if (name !== operationName) continue;
       selected = definition;
+      break;
     }
+    if (selected) return null;
+    selected = definition;
   }
-  return selected ? viewNativeNode(selected) as OperationDefinitionNode : null;
+  return selected?.kind === NativeKind.Operation ? viewNativeNode(selected) as OperationDefinitionNode : selected ?? null;
 }
 
 export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {

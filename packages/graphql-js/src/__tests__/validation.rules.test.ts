@@ -32,7 +32,7 @@ test('reuses completed rules across copied lists and subsets on the same documen
   validate(schema, replacement, [a]);
   expect(a).toHaveBeenCalledTimes(6);
   validate(schema, replacement, [a]);
-  expect(a).toHaveBeenCalledTimes(6);
+  expect(a).toHaveBeenCalledTimes(7);
 });
 
 test('keeps independent completed custom checks on invalid inputs and retries failures', () => {

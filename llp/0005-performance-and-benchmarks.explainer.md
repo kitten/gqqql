@@ -34,7 +34,7 @@ request or delivery. Retained state is limited to schema-owned facts, the
 runner's bounded parse FIFO or host cache (LLP 0016), successful checks on
 admitted documents, the bounded document-keyed structural plan (LLP 0009)
 and the shim’s schema/document-owned operation routing (LLP 0011).
-Keep rule completion on the existing parser root or shim document view. Hold
+Keep rule completion on the existing parser root or parser-owned shim view. Hold
 schemas and rule functions weakly. Never retain a rule array, input values
 or validation context as proof.
 Schema ownership is weak where the plan requires it; document-keyed plans

@@ -159,7 +159,7 @@ the native adapters match in order, including copied arrays with extra
 visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.
 
-Keep completed checks on the handed-over document, scoped by schema
+Keep completed checks only on the parser-owned document view, scoped by schema
 and rule identity under the default validation modes. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
 an interrupted traversal or an edit into a pass. Exclude parallel composites
@@ -218,7 +218,7 @@ fixed-shape adapter state. Centralise thenable classification in the shim's
 ### Resolver routing by coordinate
 
 Treat every document as readonly after handoff. Convert a foreign document
-once by identity. Keep the original operation, field and fragment nodes
+per call. Retain conversions, routes and checks only for parser-owned roots. Keep the original operation, field and fragment nodes
 for resolver metadata, including supplied locations and extensions.
 Preserve the parser's lazy views on mixed documents. A replacement returned
 by a visitor has its own conversion and checks. Neither conversion nor

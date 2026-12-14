@@ -15,7 +15,7 @@ import {
   getOperationAST, toNativeDocument, type DocumentNode, type NativeDocument,
   type FieldNode, type FragmentDefinitionNode, type OperationDefinitionNode,
 } from './language/index';
-import { viewNativeNode } from './language/conversion';
+import { parsedDocument, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
   getNamedType, scalarHooks, toNativeSchema,
@@ -696,11 +696,15 @@ class ExecutionAdapter {
 function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental' = 'execute'): Adapted {
   const { schema, document, contextValue, rootValue, variableValues } = args;
   const abortSignal = args.abortSignal ?? undefined;
-  const nativeDocument = toNativeDocument(document);
+  const parsed = parsedDocument(document);
+  const nativeDocument = parsed ?? toNativeDocument(document);
   const native = toNativeSchema(schema);
   const routes = routing(schema, native);
-  let owner = routes.authored.get(nativeDocument);
-  if (!owner) routes.authored.set(nativeDocument, owner = { operations: new Map() });
+  let owner = parsed && routes.authored.get(parsed);
+  if (!owner) {
+    owner = { operations: new Map() };
+    if (parsed) routes.authored.set(parsed, owner);
+  }
   const nativeSchema = mode === 'incremental'
     ? owner.incremental ??= compatibilitySchema(native, nativeDocument, true)
     : owner.ordinary ??= compatibilitySchema(native, nativeDocument);

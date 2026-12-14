@@ -13,7 +13,7 @@ import {
 } from './language/index';
 import { composite, parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
-import { isParsedDocument, validationPasses, viewNativeNode } from './language/conversion';
+import { parsedDocument, validationPasses, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, getNamedType, getNullableType,
   isInputType, isOutputType, isCompositeType, scalarHooks, toNativeSchema,
@@ -408,7 +408,7 @@ export function validate(
   }
   if (validLimit && !native.length && !custom.length) return [];
   const document = toNativeDocument(documentAST);
-  if (custom.length === 1 && custom[0] === MaxIntrospectionDepthRule && isParsedDocument(documentAST) &&
+  if (custom.length === 1 && custom[0] === MaxIntrospectionDepthRule && parsedDocument(documentAST) &&
     !document.definitions.some(definition =>
       (definition.kind === NativeKind.Operation || definition.kind === NativeKind.Fragment) &&
       hasSchemaIntrospection(definition.selectionSet))) {
@@ -424,7 +424,7 @@ export function validate(
     maxErrors: nativeLimit,
     scalars,
     [inputPlan]: plan,
-    literalError: scalars && !isParsedDocument(documentAST) ? (issue, literal) => {
+    literalError: scalars && !parsedDocument(documentAST) ? (issue, literal) => {
       if (issue.cause instanceof GraphQLError) return issue;
       const node = viewNativeNode(literal);
       if (!node.loc) return issue;

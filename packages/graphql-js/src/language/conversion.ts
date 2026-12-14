@@ -109,7 +109,7 @@ export function isNode(value: unknown): value is ASTNode {
 
 class DocumentView {
   passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule>>;
-  constructor(readonly native: NativeDocument, readonly parsed: boolean) {}
+  constructor(readonly native: NativeDocument) {}
 }
 
 const nativeByView = new WeakMap<ASTNode, Node | DocumentView>();
@@ -224,7 +224,7 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   const result = node as unknown as ASTNode;
   if (lazy) {
     Object.freeze(result);
-    nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native, true) : native);
+    nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native) : native);
     views.set(native, result);
   }
   return result;
@@ -339,21 +339,14 @@ export function viewParsedDocument(document: DocumentNode, tokenCount?: number):
   return viewNativeDocument(convertDocument(document, toNativeNode), tokenCount);
 }
 
-function documentView(document: DocumentNode): DocumentView {
-  const original = nativeByView.get(document);
-  if (original instanceof DocumentView) return original;
-  const owner = new DocumentView(convertDocument(document, convertForeignNode), false);
-  nativeByView.set(document, owner);
-  return owner;
-}
-
-export function isParsedDocument(document: DocumentNode): boolean {
-  const original = nativeByView.get(document);
-  return original instanceof DocumentView && original.parsed;
+export function parsedDocument(document: DocumentNode): NativeDocument | undefined {
+  const view = nativeByView.get(document);
+  if (view instanceof DocumentView) return view.native;
 }
 
 export function validationPasses(document: DocumentNode, schema: GraphQLSchema) {
-  const owner = documentView(document);
+  const owner = nativeByView.get(document);
+  if (!(owner instanceof DocumentView)) return;
   const passes = owner.passes ??= new WeakMap();
   let rules = passes.get(schema);
   if (!rules) passes.set(schema, rules = new WeakSet());
@@ -361,7 +354,7 @@ export function validationPasses(document: DocumentNode, schema: GraphQLSchema) 
 }
 
 export function toNativeDocument(document: DocumentNode): NativeDocument {
-  return documentView(document).native;
+  return parsedDocument(document) ?? convertDocument(document, convertForeignNode);
 }
 
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number): DocumentNode {

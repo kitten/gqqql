@@ -69,7 +69,7 @@ test('uses independent conversions for visitor replacements and keeps original r
   expect(infos[2].fieldNodes[0].arguments?.[0].value).toMatchObject({ kind: Kind.INT, value: '5' });
 });
 
-test('converts a foreign document once across validation, public conversion and execution', () => {
+test('keeps foreign conversions local to each call and exposes original resolver nodes', () => {
   const schema = buildSchema('type Query { first: Int! }');
   const read = vi.fn(() => 'first');
   const field = { kind: Kind.FIELD, name: { kind: Kind.NAME, get value() { return read(); } } } as const;
@@ -83,7 +83,8 @@ test('converts a foreign document once across validation, public conversion and 
   } as const;
   expect(validate(schema, document, [FieldsOnCorrectTypeRule])).toEqual([]);
   const native = toNativeDocument(document);
-  expect(toNativeNode(document)).toBe(native);
+  expect(toNativeNode(document)).not.toBe(native);
+  read.mockClear();
   const infos: GraphQLResolveInfo[] = [];
   schema.getQueryType()!.getFields().first.resolve = (_, __, ___, info) => { infos.push(info); return 1; };
   for (let i = 0; i < 3; i++) {
@@ -91,7 +92,7 @@ test('converts a foreign document once across validation, public conversion and 
     expect(infos[i].operation).toBe(document.definitions[0]);
     expect(infos[i].fieldNodes[0]).toBe(field);
   }
-  expect(read).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledTimes(3);
 });
 
 test('preserves supplied locations and extension metadata on merged foreign fields', () => {
