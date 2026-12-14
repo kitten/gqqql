@@ -218,6 +218,12 @@ Event-local path state stays with the event.
 ## Verification and completion
 
 Use the workspace-built consumer checks and shim scoreboard (LLP 0013) for observable
-compatibility and throughput. The
+compatibility and throughput. Run the pinned consumer fixture against the
+baseline and the shim. Exercise Apollo cache hints, Envelop response caching
+and OneOf, Yoga’s local usage-report hash, GraphQL Tools directive readers
+and Mercurius config reconstruction and extension. Exercise both SDL and
+source-free shim schemas. Keep reporting local to the fixture. Test the
+Mercurius directive round trip independently of its legacy incremental
+transport, which the shim does not provide. The
 [package differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
 records the supported boundary.

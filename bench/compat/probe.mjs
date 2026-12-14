@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { directiveConsumers } from './directive-consumers.mjs';
 import { checkGraphQLHTTP, checkGraphQLTools, checkGraphQLWS, checkMercurius } from './extra-consumers.mjs';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -27,7 +28,10 @@ const { manifest, directory } = manifestFor(fileURLToPath(graphqlURL), expected)
 assert.equal(manifestFor(graphqlCJS, expected).directory, directory);
 console.log('Resolved GraphQL:', manifest.name + '@' + manifest.version);
 
-const packages = ['graphql-yoga', '@envelop/core', '@apollo/server', '@graphql-tools/schema', 'graphql-http', 'graphql-ws', 'mercurius'];
+const packages = [
+  'graphql-yoga', '@envelop/core', '@apollo/server', '@graphql-tools/schema', 'graphql-http', 'graphql-ws', 'mercurius',
+  '@envelop/extended-validation', '@envelop/response-cache', '@graphql-yoga/plugin-apollo-usage-report', '@graphql-tools/utils',
+];
 const seen = new Set();
 function check(name, resolveFrom) {
   const paths = createRequire(resolveFrom).resolve.paths(name + "/package.json");
@@ -101,6 +105,8 @@ await probe('GraphQL Tools document compaction contract', () => {
   const source = 'query Greeting { # ignored\n greeting, __typename }';
   assert.equal(graphql.stripIgnoredCharacters(source), 'query Greeting{greeting __typename}');
 });
+
+for (const [name, run] of directiveConsumers(expected === '@gqqql/graphql-js')) await probe(name, run);
 
 await probe('Yoga HTTP queries, mutations, masking, introspection, subscriptions and incremental delivery', checkYoga);
 await probe('Envelop HTTP engine, masking, formatting and streaming', checkEnvelop);

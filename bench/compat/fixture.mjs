@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 const assets = [
   ['bench/compat/probe.mjs', ['probe.mjs']],
+  ['bench/compat/directive-consumers.mjs', ['directive-consumers.mjs']],
   ['bench/compat/server-requests.mjs', ['server-requests.mjs']],
   ['bench/compat/extra-consumers.mjs', ['extra-consumers.mjs']],
   ['bench/compat/argument-workloads.mjs', ['argument-workloads.mjs', 'bench/compat/argument-workloads.mjs']],

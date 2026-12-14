@@ -34,7 +34,12 @@ function run(command, args, cwd = fixture, env = process.env) {
 const dependencies = {
   '@apollo/server': '5.5.2',
   '@envelop/core': '6.0.1',
+  '@envelop/extended-validation': '8.0.2',
+  '@envelop/response-cache': '10.0.1',
+  '@graphql-hive/logger': '1.2.0',
   '@graphql-tools/schema': '11.0.10',
+  '@graphql-tools/utils': '13.2.3',
+  '@graphql-yoga/plugin-apollo-usage-report': '1.1.1',
   fastify: '5.12.8',
   'graphql-http': '1.23.1',
   'graphql-ws': '6.4.3',
@@ -44,7 +49,10 @@ const dependencies = {
   'graphql-yoga': bench['graphql-yoga'],
   vitest: bench.vitest,
 };
-const overrides = {};
+const overrides = {
+  '@envelop/on-resolve': '8.0.1',
+  '@graphql-yoga/plugin-apollo-inline-trace': '4.1.1',
+};
 if (prepareMercurius) {
   dependencies.autocannon = '8.0.0';
   overrides['graphql-jit'] = bench['graphql-jit'];
@@ -60,6 +68,7 @@ if (mode === 'shim') {
   }
   overrides.graphql = workspace('@gqqql/graphql-js');
   dependencies['@gqqql/runtime'] = workspace('@gqqql/runtime');
+  dependencies['@gqqql/schema'] = workspace('@gqqql/schema');
 }
 
 writeFileSync(join(fixture, 'package.json'), JSON.stringify({
