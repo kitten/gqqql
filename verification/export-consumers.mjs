@@ -38,7 +38,7 @@ try {
   writeFileSync(join(directory, 'consumer.cjs'), entries.map(entry => `require(${JSON.stringify(entry)});`).join('\n'));
   for (const file of ['consumer.mjs', 'consumer.cjs']) execFileSync(process.execPath, [join(directory, file)], { stdio: 'pipe' });
   assert.equal(packages, 13);
-  assert.equal(entries.length, 42);
+  assert.equal(entries.length, 43);
   console.log(`All-export consumers passed: ${packages} packages, ${entries.length} export paths, ${entries.length * 2} runtime imports and 2 strict NodeNext consumers covering both formats without source conditions.`);
 } catch (error) {
   if (error.stdout) process.stderr.write(error.stdout);
