@@ -44,11 +44,13 @@ export function project(output: Output, value: unknown, coercion: Coercion, retu
         returnedErrors && value instanceof Error) return bail;
     if (kind === OutputKind.List) {
       if (!Array.isArray(value) || !(Symbol.iterator in value) || value[Symbol.iterator] !== arrayIterator) return bail;
-      const results: unknown[] = [];
-      for (const entry of value) {
-        const result = project(output.item, entry, coercion, returnedErrors);
+      const length = value.length;
+      if (!Number.isSafeInteger(length) || length < 0) return bail;
+      const results = new Array<unknown>(Math.min(length, 65536));
+      for (let i = 0; i < length; i++) {
+        const result = project(output.item, value[i], coercion, returnedErrors);
         if (result === bail) return bail;
-        results.push(result);
+        results[i] = result;
       }
       return results;
     }
