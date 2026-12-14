@@ -302,7 +302,9 @@ it directly. No .then/PromiseLike method is exposed. Import lazy, createLoader,
 orderResults and core loader types from execution when needed outside Builder.
 
 The executor deduplicates each flush and caches successful configured-loader rows
-within one Engine scope. Fresh deferred/stream payloads and subscription events
+within one Engine scope. Detach pending work at each flush without
+resetting the epoch, memo or destination order (LLP 0009).
+Fresh deferred/stream payloads and subscription events
 use fresh scopes; serial mutation roots advance epochs after prior descendants
 settle. Cache no failures, cancellations or timeouts. Keep sync completion free of
 mandatory microtask hops. Preserve native coercion, projection failure isolation,

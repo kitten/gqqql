@@ -86,6 +86,12 @@ The synthetic deep-tree HTTP fixture sets its depth, list-depth and
 self-reference limits to 64; ordinary runtime security defaults still apply
 to every other fixture.
 
+For runner instrumentation, compare the same decoded requests with and
+without an observer. Separate registration, first use, validation hits,
+recipe admission and warm execution. Include unique text, disabled caching,
+a host cache and trusted IDs. Check that timing observes the selected
+operation and does not build a second plan.
+
 For recipe retention changes, compare unique source, a seeded pool larger
 than 256 and repeated text warmed through admission; sample retained heap
 before/after collection and admission (LLP 0009). Do not infer allocation

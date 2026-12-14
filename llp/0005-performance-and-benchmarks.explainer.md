@@ -137,4 +137,5 @@ Use the maintained workloads and workspace-built comparison commands in
 ## Instrumentation
 
 Decided: phase-level only (parse, validate, plan, execute, serialise). There
-is no per-field or per-level hook in the executor. Tie-breaker: performance.
+is no per-field or per-level hook in the executor. Measure the selected
+operation once and charge schedule construction to execution (LLP 0016). Tie-breaker: performance.
