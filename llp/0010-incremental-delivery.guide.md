@@ -92,8 +92,8 @@ Cancellation must release blocked reads and queued demand. Preserve the
 delivery lifetime and abort reason of resolver signals, including signals
 first accessed after stage detachment. Materialize signals only on demand.
 Detached items receive the coerced arguments captured at the original field.
-It rotates a stream to the back of the pending queue after each item. Group
-overlaps inline at that response position to preserve merged field semantics.
+Rotate a stream to the back of the pending queue after each item. Inline
+overlapping groups at that position to preserve merged field semantics.
 Inline nested mutation work to preserve serial root completion.
 
 Later stages reuse selection partitions by scope and resolved concrete type

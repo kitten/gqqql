@@ -267,7 +267,7 @@ it('discards deferred groups and closes a stream under a nulled object', async (
   expect(bio).not.toHaveBeenCalled();
 });
 
-it('can return while an asynchronous source pull is blocked', async () => {
+it('releases blocked and queued reads on return without pulling ahead', async () => {
   let start!: () => void;
   const started = new Promise<void>(resolve => { start = resolve; });
   let release!: (value: IteratorResult<number>) => void;
@@ -286,9 +286,12 @@ it('can return while an asynchronous source pull is blocked', async () => {
   expect((await output.next()).value).toMatchObject({ data: { strict: [] }, hasNext: true });
   expect(next).not.toHaveBeenCalled();
   const payload = output.next();
+  const queued = output.next();
   await started;
   expect(await output.return!()).toEqual({ done: true, value: undefined });
   expect(await payload).toEqual({ done: true, value: undefined });
+  expect(await queued).toEqual({ done: true, value: undefined });
+  expect(next).toHaveBeenCalledOnce();
   expect(signal?.aborted).toBe(true);
   expect(close).toHaveBeenCalledTimes(1);
   release({ done: false, value: 1 });
@@ -339,13 +342,20 @@ it('completes a failed deferred group and prunes announced work at its null boun
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-it('classifies a later iterator failure as a terminal error without retracting streamed data', async () => {
+it.each(['next', 'then', 'second then'])('reports a later iterator %s failure without retracting streamed data', async site => {
   const returned = vi.fn(() => ({ done: true, value: undefined }));
   let pulls = 0;
   const source = { [Symbol.iterator]: () => ({
     next() {
       if (pulls++ === 0) return { done: false, value: 1 };
-      throw new Error('source failed after initial item');
+      const cause = new Error('source failed after initial item');
+      if (site === 'next') throw cause;
+      let inspected = false;
+      return { done: false, value: 2, get then() {
+        if (site === 'then' || inspected) throw cause;
+        inspected = true;
+        return undefined;
+      } };
     },
     return: returned,
   }) };
@@ -378,29 +388,13 @@ it('preserves the delivery lifetime for signals first observed after a stage det
   expect((await output.next()).done).toBe(true);
 });
 
-it('queues overlapping reads and releases every reader when a stream is returned', async () => {
-  let start!: () => void;
-  const started = new Promise<void>(resolve => { start = resolve; });
-  const next = vi.fn(() => { start(); return new Promise<never>(() => {}); });
-  const close = vi.fn(async () => ({ done: true as const, value: undefined }));
-  const output = stream(await executeIncrementally({
-    schema, document: parse('{ loose @stream }'),
-    root: { loose: { [Symbol.asyncIterator]: () => ({ next, return: close }) } },
-  }));
-  const reads = [output.next(), output.next(), output.next()];
-  await started;
-  await output.return!();
-  expect((await Promise.all(reads)).map(result => result.done)).toEqual([false, true, true]);
-  expect(next).toHaveBeenCalledOnce();
-  expect(close).toHaveBeenCalledOnce();
-});
-
-it('keeps suspended stages from writing their deadline into the caller request', async () => {
+it('keeps a numeric deadline on a frozen caller request when a stage suspends', async () => {
   const request = Object.freeze({
     schema, document: parse('{ health ... @defer { loose } }'),
     root: { health: 'ok', loose: Promise.resolve([1]) },
     [operationDeadline]: performance.now() + 1000,
   });
   const [, patch] = await payloads(await executeIncrementally(request));
+  expect(typeof request[operationDeadline]).toBe('number');
   expect(patch).toEqual({ hasNext: false, incremental: [{ id: '0', data: { loose: [1] } }], completed: [{ id: '0' }] });
 });

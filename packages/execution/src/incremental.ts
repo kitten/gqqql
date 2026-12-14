@@ -107,7 +107,7 @@ export class IncrementalDelivery<Context> {
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
   private readonly unannounced: Work[] = [];
-  private interrupt?: () => void;
+  private interrupt?: (result: typeof end) => void;
   private readonly deadline: ExecutionDeadline | undefined;
 
   constructor(
@@ -365,7 +365,7 @@ export class IncrementalDelivery<Context> {
       return result;
     }
 
-    let initial: IncrementalPayload | undefined = Object.assign(result, { pending: announcements, hasNext: true as const });
+    let initial: IncrementalPayload | undefined = { ...result, pending: announcements, hasNext: true };
     let queued: Promise<unknown> = Promise.resolve();
     const nextPayload = (): PromiseOrValue<IteratorResult<IncrementalPayload>> => {
       if (this.cancellation.aborted) return end;
@@ -386,7 +386,7 @@ export class IncrementalDelivery<Context> {
       if (!pending(outcome)) return this.publish(work, outcome);
       return new Promise((resolve, reject) => {
         if (this.cancellation.aborted) resolve(end);
-        else this.interrupt = () => resolve(end);
+        else this.interrupt = resolve;
         Promise.resolve(outcome).then(
           result => this.publish(work, result),
           cause => this.failed(work, cause),
@@ -471,7 +471,7 @@ export class IncrementalDelivery<Context> {
     if (this.parent) this.parent.delete(this);
     else this.options.signal?.removeEventListener('abort', this.abort);
     this.cancellation.abort(this.parent?.reason ?? this.options.signal?.reason);
-    this.interrupt?.();
+    this.interrupt?.(end);
     this.interrupt = undefined;
     for (const source of this.sources) this.release(source);
     this.work.clear();
