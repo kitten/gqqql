@@ -20,7 +20,7 @@ import {
 } from './builtins';
 import { fieldPolicyDeclarations, setFieldPolicies } from './field-policies';
 import {
-  attachDefinitions, attachProjections, declarationSites, definitionFacts, groupExtension, isImplicit, markImplicit, schemaDefinition,
+  attachDefinitions, declarationSites, definitionFacts, groupExtension, isImplicit, markImplicit, schemaDefinition,
   type DefinitionFacts,
 } from './definitions';
 import { reuseSchemaValidation, validateSchema } from './validate';
@@ -64,14 +64,14 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
   }
   const variant = schemaVariant(schema, { [profileKey]: profile });
   reuseSchemaValidation(schema, variant);
-  return variant;
+  return schemaValidationRequired(schema) ? variant : markTypedSchema(variant);
 }
 
-function schemaVariant(schema: Schema, changes: Partial<ProfiledSchema>): Schema {
-  const variant = { ...schema, ...changes };
+function schemaVariant(schema: Schema, changes: Partial<ProfiledSchema>, facts = definitionFacts(schema)): Schema {
+  const { description, roots, types, directives, possibleTypes, interfaceImplementations, buildErrors } = schema;
+  const variant = { description, roots, types, directives, possibleTypes, interfaceImplementations, buildErrors, ...changes };
   if (schema.fieldPolicies) setFieldPolicies(variant, fieldPolicyDeclarations(schema)!, schema);
-  if (definitionFacts(schema)?.project) attachProjections(variant);
-  if (!schemaValidationRequired(schema)) markTypedSchema(variant);
+  if (facts) attachDefinitions(variant, facts);
   return variant;
 }
 
@@ -512,10 +512,9 @@ export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
       directives.set(definition.name, current);
     }
   }
-  const variant = schemaVariant(schema, { [profileKey]: profile, directives, types, possibleTypes,
-    buildErrors: errors ?? schema.buildErrors });
-  if (groups) attachDefinitions(variant, { ...facts, groups });
-  return variant;
+  return schemaVariant(schema, {
+    [profileKey]: profile, directives, types, possibleTypes, buildErrors: errors ?? schema.buildErrors,
+  }, groups ? { ...facts, groups } : facts);
 }
 
 const incrementalSchemas = new WeakMap<Schema, Schema>();
@@ -527,16 +526,8 @@ export function withIncrementalDirectives(schema: Schema): Schema {
   if (profile) throw new TypeError('Incremental delivery is disabled.');
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
-    const directives = new Map(schema.directives);
-    for (const definition of incrementalDirectiveDefinitions) {
-      directives.set(definition.name, finalizedBuiltinDirectives.get(definition)!);
-    }
-    variant = schemaVariant(schema, {
-      [profileKey]: resolveFeatures({ incrementalDelivery: true }),
-      directives,
-    });
+    variant = bindSchemaProfile(schema, resolveFeatures({ incrementalDelivery: true }));
     incrementalSchemas.set(schema, variant);
-    incrementalSchemas.set(variant, variant);
   }
   return variant;
 }
@@ -559,6 +550,10 @@ export function withoutIncrementalDirectives(schema: Schema): Schema {
       }),
       directives,
     });
+    if (!schemaValidationRequired(schema) && incrementalDirectiveDefinitions.every(({ name }) => {
+      const directive = schema.directives.get(name);
+      return directive && isImplicit(directive);
+    })) markTypedSchema(variant);
     subscriptionSchemas.set(schema, variant);
   }
   return variant;

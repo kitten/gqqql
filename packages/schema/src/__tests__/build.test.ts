@@ -7,7 +7,7 @@ import { fieldPolicyDeclarations } from '../field-policies';
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
-  type IntrospectionObject, type IntrospectionValue, type SchemaConfig,
+  type IntrospectionObject, type IntrospectionValue, type SchemaConfig, validateSchema,
 } from '../index';
 
 function object(value: IntrospectionValue | undefined): IntrospectionObject {
@@ -334,4 +334,23 @@ it('keeps a borrowed implicit scalar explicit when it is redeclared through conf
     expect(() => profileSchemaFromSDL(schema.source, resolveFeatures())).toThrow('@stream directive is disabled');
   }
   expect(donor.source.definitions.filter(node => node.kind === Kind.ScalarType).map(node => node.extension)).toEqual([true]);
+});
+
+it.each(['defer', 'stream'])('uses the same @%s declarations and extension targets for shim and runtime binding', name => {
+  const profile = resolveFeatures({ incrementalDelivery: true });
+  for (const declaration of ['', 'directive @' + name + ' @missing on FIELD']) {
+    const input = parseSchemaExtension(`
+      type Query { q: Int }
+      directive @tag on DIRECTIVE_DEFINITION
+      ${declaration}
+      extend directive @${name} @tag
+    `);
+    const base = schemaFromSDL(input);
+    const shim = withIncrementalDirectives(base);
+    expect(withIncrementalDirectives(base)).toBe(shim);
+    const direct = profileSchemaFromSDL(input, profile);
+    expect(shim.directives.get(name)).toEqual(direct.directives.get(name));
+    expect(validateSchema(shim)).toEqual(validateSchema(direct));
+    expect(shim.source).toEqual(direct.source);
+  }
 });

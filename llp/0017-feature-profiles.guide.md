@@ -73,8 +73,11 @@ effective profile.
 For an unbound shim schema, ordinary fragment-argument execution uses a
 fragment-aware view of the existing schema. It preserves explicit directive
 definitions without enabling staged execution. Explicit staged execution uses
-a separate profile. The shim does not overlay a profile already bound by the
-host. Correctness decides this boundary.
+the same incremental binding as native imports. Preserve authored definitions
+and newly resolved extension applications. Strip incremental directives only
+for ordinary request and subscription views. Transfer typed proof to such a
+view only when both removed definitions were implicit. The shim does not
+overlay a profile already bound by the host. Correctness decides this boundary.
 
 The native and bound `execute` entries select inline incremental completion
 for every enabled-profile request, including documents without incremental

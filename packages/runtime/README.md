@@ -307,8 +307,8 @@ selects modern JSON; unsupported negotiation returns 406. HEAD suppresses the
 body after processing a query. The formatter runs before masking and serialization.
 
 Set `validateSchema: false` only when CI validates the deployed schema and feature
-profile. HTTP skips validation of the ordinary schema variant without incremental
-directives; WebSocket skips validation of the active schema. Native builders
+profile. HTTP and WebSocket both validate the active schema by default,
+including incremental directive definitions and extensions. Native builders
 normally collect schema errors for validation; skipping the pass also skips
 reporting those errors at runner startup. Parsing, building, feature binding,
 policy resolution and trusted registration can still throw. Invalid schemas can

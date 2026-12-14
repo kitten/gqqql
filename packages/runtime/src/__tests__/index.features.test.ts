@@ -373,3 +373,14 @@ test('retains unresolved introspection extensions when replacing the OneOf intro
   expect(off.validateSchema(off.extendSchema(base, 'extend type Query { y: Int }'))).toEqual(expected);
   expect(validateSchema(base)).toEqual(expected);
 });
+
+test('ignores enumerable inspection getters on structural imports', () => {
+  const schema = {
+    ...schemaFromSDL(ordinary.parseSchema('type Query { value: Int }')),
+    get source(): never { throw new Error('read source'); },
+    get document(): never { throw new Error('read document'); },
+  };
+  for (const api of [ordinary, createGraphQL({ features: { oneOf: false, incrementalDelivery: true } })]) {
+    expect(api.validateSchema(schema)).toEqual([]);
+  }
+});

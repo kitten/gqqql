@@ -1,6 +1,8 @@
 // @ref LLP 0016#shape
 import { afterEach, expect, test, vi } from 'vitest';
 import * as schemaInternal from '@gqqql/schema/internal';
+import { parseSchemaExtension } from '@gqqql/schema-parser';
+import { createGraphQL } from '../index';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { createRunner } from '../runner';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
@@ -28,13 +30,13 @@ for (const [name, create] of [['HTTP', createRunner], ['WebSocket', createWebSoc
   });
 }
 
-test('HTTP validates its ordinary variant and WebSocket validates the active schema', () => {
+test('HTTP and WebSocket both validate the active schema before deriving subscription views', () => {
   const active = withIncrementalDirectives(buildTestSchema('type Query { value: Int }'));
   const ordinary = schemaInternal.withoutIncrementalDirectives(active);
   expect(ordinary).not.toBe(active);
   const spy = vi.spyOn(schemaInternal, 'validateSchema');
   createRunner({ schema: active });
-  expect(spy).toHaveBeenLastCalledWith(ordinary);
+  expect(spy).toHaveBeenLastCalledWith(active);
   createWebSocketRunner({ schema: active });
   expect(spy).toHaveBeenLastCalledWith(active);
   spy.mockClear();
@@ -65,4 +67,12 @@ test('skipping startup validation preserves WebSocket document validation and se
   } finally {
     connection.closed();
   }
+});
+
+test.each(['defer', 'stream'])('checks active @%s extension applications on both transports', name => {
+  const api = createGraphQL({ features: { incrementalDelivery: true } });
+  const schema = api.schemaFromSDL(parseSchemaExtension('type Query { q: Int } extend directive @' + name + ' @missing'));
+  expect(() => api.createRunner({ schema })).toThrow('Undefined directive @missing');
+  expect(() => api.createWebSocketRunner({ schema })).toThrow('Undefined directive @missing');
+  expect(() => api.createRunner({ schema, validateSchema: false })).not.toThrow();
 });

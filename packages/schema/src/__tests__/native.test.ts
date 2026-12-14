@@ -489,3 +489,18 @@ it('treats built-ins supplied to structural native construction as declarations'
     expect(reserved).toEqual(['Int', '__Type']);
   }
 });
+
+it.each(['defer', 'stream'])('drops proof when removing an authored @%s used by the graph', name => {
+  const query = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('x', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({ types: [query], roots: { query: 'Query' } },
+    resolveFeatures({ incrementalDelivery: true })));
+  expect(schemaValidationRequired(withoutIncrementalDirectives(base))).toBe(false);
+  const extended = extendSchema(base, parseSchemaExtension(
+    'directive @' + name + ' on FIELD_DEFINITION extend type Query { field: Int @' + name + ' }',
+  ));
+  expect(schemaValidationRequired(extended)).toBe(false);
+  const ordinary = withoutIncrementalDirectives(extended);
+  expect(schemaValidationRequired(ordinary)).toBe(true);
+  expect(validateSchema(ordinary)).toContainEqual(expect.objectContaining({ code: 'directivesDefined', coordinate: 'Query.field' }));
+  expect(validateSchema(extended)).toEqual([]);
+});

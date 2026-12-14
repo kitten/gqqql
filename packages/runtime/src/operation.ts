@@ -35,11 +35,11 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>, active: 
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
   const parseQuery = profile?.fragmentArguments ? parseWithFragmentArguments : parse;
-  const schema = withoutIncrementalDirectives(active);
-  if (options.validateSchema !== false && schemaValidationRequired(http ? schema : active)) {
-    const errors = validateSchema(http ? schema : active);
+  if (options.validateSchema !== false && schemaValidationRequired(active)) {
+    const errors = validateSchema(active);
     if (errors.length) throw new TypeError('Invalid GraphQL schema: ' + errors[0].message);
   }
+  const schema = withoutIncrementalDirectives(active);
   const security = resolveSecurity(schema, options.security, options.trustedDocuments !== undefined);
 
   const configured = http ?? options;
