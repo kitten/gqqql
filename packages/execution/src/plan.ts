@@ -193,7 +193,7 @@ class DirectSchedule extends WeakMap<SelectionSet, readonly CompiledSelection[]>
   }
 }
 
-function collect(
+export function collectFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: ValueMap,
   requireKnownFields = false,
   deferred?: DeferredSelection[],
@@ -333,7 +333,7 @@ export function directScopeFields(
   const concrete = scope instanceof RecipeScope ? recipeCompiledScope(operation, scope) : scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields;
-  const fields = collect(operation, scope, type, EMPTY_VALUES);
+  const fields = collectFields(operation, scope, type, EMPTY_VALUES);
   if (fields.length !== set.selections.length) return;
   concrete.set(type, new DirectSchedule(set, fields));
   return fields;
@@ -368,27 +368,20 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
   return field;
 }
 
-export function collectFields(
-  operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
-  requireKnownFields = false,
-): readonly FieldPlan[] {
-  return collect(operation, scope, type, variables, requireKnownFields);
-}
-
 export function collectIncrementalFields(
   operation: OperationPlan, scope: SelectionScope, type: ObjectType, variables: Readonly<Record<string, unknown>>,
 ): IncrementalSelection {
   const deferred: DeferredSelection[] = [];
-  const fields = collect(operation, scope, type, variables, false, deferred);
+  const fields = collectFields(operation, scope, type, variables, false, deferred);
   if (deferred.length === 0) return { fields, deferred };
   const keys = new Set(fields.map(field => field.responseKey));
   const remaining: DeferredSelection[] = [];
   for (const selection of deferred) {
-    const group = collect(operation, selection.scope, type, variables);
+    const group = collectFields(operation, selection.scope, type, variables);
     if (!group.length) continue;
     for (const { responseKey: key } of group) {
       if (keys.has(key)) {
-        return { fields: collect(operation, scope, type, variables, false, undefined, true), deferred: [] };
+        return { fields: collectFields(operation, scope, type, variables, false, undefined, true), deferred: [] };
       }
       keys.add(key);
     }

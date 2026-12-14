@@ -21,15 +21,6 @@ import { isSourceStream, responseStream } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
 import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
 
-export { getOperation, isRequestProblem, plan, type FieldPlan, type OperationPlan, type RequestProblem } from './plan';
-export { createLoader, fieldFailure, lazy, orderResults, type AbstractResolver, type Arguments, type BatchResolver, type FieldFailure, type FieldResolver, type LazyValue,
-  type Loader, type LoaderHandle, type LoaderOptions, type LoaderSource, type ObjectLoader, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath } from './resolvers';
-export type {
-  CompletedResult, DeferredResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPath,
-  IncrementalPayload, InitialIncrementalPayload, PendingResult, RequestError, ResponseData, StreamedResult,
-  SubsequentIncrementalPayload,
-} from './response';
-
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
   readonly schema: Schema;
   readonly document: ValidationDocument;
@@ -140,9 +131,8 @@ function bindPlainRoot(operation: OperationPlan, scalars: ExecutionRequest<unkno
   const { coordinate, responseKey } = field;
   let coerce: LeafResultCoercionPlan | undefined;
   const builtin = leaf.kind === Kind.ScalarType ? primitiveCoercers.get(leaf.name) : undefined;
-  const empty = { ok: true, value: EMPTY_VALUES } as const;
   const defaultCoercion: Coercion = {
-    arguments: () => empty,
+    arguments: () => emptyArguments,
     leaf(_type, value) {
       if (builtin) return builtin(value);
       const result = (coerce ??= compileLeafResultCoercion(leaf, scalars && { scalars })).coerce(value);

@@ -38,7 +38,7 @@ export class RecipeScope implements SelectionScope {
 }
 
 type RecipeIndex = WeakMap<SelectionSet, RecipeScope[]>;
-export type OperationRecipe = (sets: readonly SelectionSet[]) => RecipeScope | undefined;
+type OperationRecipe = (sets: readonly SelectionSet[]) => RecipeScope | undefined;
 
 export const recipeKey = Symbol('operation recipe');
 interface RecipeState {
@@ -235,7 +235,6 @@ export function buildOperationRecipe(
   const visited = new Map<SelectionScope, Set<ObjectType>>();
   const setsSeen = new Set<SelectionSet>();
   const inspection: SelectionSet[] = [];
-  let hasFixed = false;
   while (queue.length) {
     const { scope, type } = queue.pop()!;
     remaining -= 96 + scope.sets.length * 8;
@@ -284,9 +283,8 @@ export function buildOperationRecipe(
       }
     }
     bake(scope).groups.push({ type, fields });
-    hasFixed = true;
   }
-  if (!hasFixed) return;
+  if (!scopes.size) return;
   let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
   if (operation.operation.variables.length) for (const scope of scopes.values()) {
     for (const group of scope.groups) for (const field of group.fields) {

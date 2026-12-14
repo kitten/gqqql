@@ -18,7 +18,7 @@ type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
 type Selection = ReturnType<typeof collectIncrementalFields>;
 
-export class ListCursor {
+class ListCursor {
   done = false;
 
   constructor(

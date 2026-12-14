@@ -46,7 +46,7 @@ function compile(
   }
 }
 
-export interface DepthPlan {
+interface DepthPlan {
   readonly output: Output;
   readonly coordinates: ReadonlySet<string>;
 }

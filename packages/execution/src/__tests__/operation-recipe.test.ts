@@ -6,7 +6,7 @@ import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, fieldFailure, lazy, type BatchResolver, type ExecutionRequest } from '../index';
+import { execute, fieldFailure, lazy, type BatchResolver } from '../index';
 import { findOperationRecipe } from '../operation-recipe';
 
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');

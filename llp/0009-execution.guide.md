@@ -356,9 +356,8 @@ into the result and releases its root write target. Error records expose
 paths and coordinates where applicable. See LLP 0003 for error causes and
 the source-location boundary.
 
-Use null-prototype records for response names, the released response
-sentinel and scoped input bindings. Store aliases as ordered own data
-properties, including `__proto__` and names present on `Object.prototype`.
+Use null-prototype records for response names and scoped input bindings.
+Store aliases as ordered own data properties, including `__proto__` and names present on `Object.prototype`.
 Allocate response and coerced-input records with an empty leading
 spread followed by `__proto__: null`. This keeps the prototype null from
 creation, and lets V8 clone a fast-property map. Keep fixed-shape scheduler

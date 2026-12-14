@@ -1969,7 +1969,7 @@ interface PreparedWave extends Work {
   readonly fields: readonly FieldPlan[];
 }
 
-export class DirectRecipeEngine<Context> extends Engine<Context> {
+class DirectRecipeEngine<Context> extends Engine<Context> {
   protected override fieldsFor(scope: SelectionScope, type: ObjectType): readonly FieldPlan[] {
     return (scope instanceof RecipeScope ? scope.fields(type) : undefined) ?? super.fieldsFor(scope, type);
   }

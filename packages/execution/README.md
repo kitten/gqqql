@@ -58,9 +58,6 @@ have one owner there.
 Declarations and supporting aliases are available through the
 [source entrypoint](src/index.ts).
 
-All exports below are available from `@gqqql/execution`. Signatures use native
-AST, schema, value and error types from the corresponding `@gqqql/*` packages.
-
 ### `execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult>`
 
 Runs the selected query or mutation. Returns a result immediately for synchronous work or a promise-like result for asynchronous work. Request failures omit `data`; field failures retain the GraphQL response path. Set `request.validate` to validate before execution.
@@ -193,9 +190,9 @@ export declare class ExecutionDeadline {
 ```
 
 - Constructor `parent`: Parent cancellation signal.
-- Constructor `end`: Exclusive token end offset.
+- Constructor `end`: Absolute deadline on the `performance.now()` clock.
 - `signal`: Cancellation signal for active work.
-- `activeSignal`: active signal: AbortSignal | undefined.
+- `activeSignal`: Returns the composed signal if already created.
 - `expired`: Checks elapsed monotonic time or the timeout signal reason.
 - `expire`: Aborts the active deadline signal with the timeout marker.
 - `watch`: Arms deadline monitoring and returns the composed abort signal.
@@ -240,68 +237,26 @@ Wraps a cause as a field-failure value, including failures returned in a batch r
 
 - `cause`: Original thrown value or field failure cause.
 
-### `lazy<Key, Context = unknown>(loader: Loader<Key, Context>, key: Key): LazyValue<Key, Context>`
+### `lazy(loader, key, select?)`
 
-Returns a lazy keyed value. The executor batches keys for the loader and supplies context and an abort signal when resolving that work.
+Return a lazy value from a resolver. Pass a batch function or a handle from
+`createLoader({ batch, cacheKey?, cache? })`. A handle also exposes
+`load(key, select?)`. The optional selector receives the resolved value.
 
-- `loader`: Batch loader used to resolve the key.
-- `key`: Key scheduled through the loader.
+### Resolver types
 
-### `type AbstractResolver`
+Use the [resolver declarations](src/resolvers.ts) for the generic signatures.
+A `PlainFieldResolver` receives the parent, coerced arguments and context.
+A `FieldResolver` also receives the field view. A `BatchResolver` receives the
+field view, ordered parents and context. Return one result or `FieldFailure`
+per parent. An `AbstractResolver` selects the concrete object type name.
 
-Selects the concrete object type name for an interface or union result.
+### Loader types
 
-```ts
-export type AbstractResolver<Context = unknown, TArgs extends object = Record<string, unknown>> = (value: unknown, context: Context, field: ResolverField<TArgs>) => PromiseOrValue<string | null | undefined>;
-```
-
-### `type BatchResolver`
-
-Resolver receiving one rich field view, a batch of parent values and context; returns one result per parent in the same order.
-
-```ts
-export type BatchResolver<Context = unknown, TArgs extends object = Record<string, unknown>> = (field: ResolverField<TArgs>, parents: readonly unknown[], context: Context) => PromiseOrValue<readonly unknown[]>;
-```
-
-### `type FieldResolver`
-
-Rich field resolver receiving parent value, coerced arguments, context and a native field view.
-
-```ts
-export type FieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>> = (parent: unknown, args: Arguments<TArgs>, context: Context, field: ResolverField<TArgs>) => unknown;
-```
-
-### `interface LazyValue`
-
-Tagged keyed value consumed by the executor together with its loader.
-
-```ts
-export interface LazyValue<Key, Context = unknown> {
-    readonly [lazyTag]: true;
-    readonly loader: Loader<Key, Context>;
-    readonly key: Key;
-}
-```
-
-- `[lazyTag]`: Internal tag distinguishing lazy values from ordinary results.
-- `loader`: Batch loader that resolves the lazy key.
-- `key`: Lazy loader key or linked response-path component.
-
-### `type Loader`
-
-Batch loader for lazy keys. Receives keys, context and an abort signal and returns ordered values.
-
-```ts
-export type Loader<Key, Context = unknown> = (keys: readonly Key[], context: Context, signal: AbortSignal) => PromiseOrValue<readonly unknown[]>;
-```
-
-### `type PlainFieldResolver`
-
-Field resolver receiving parent value, coerced arguments and context without allocating rich metadata.
-
-```ts
-export type PlainFieldResolver<Context = unknown, TArgs extends object = Record<string, unknown>> = (parent: unknown, args: Arguments<TArgs>, context: Context) => unknown;
-```
+A `Loader` receives ordered keys, context and an abort signal. Return one value
+or `FieldFailure` per key. Use `orderResults` to align unordered results.
+Create `LazyValue` records through `lazy` or a loader handle.
+See the [loader declarations](src/resolver-values.ts) for signatures.
 
 ### `type PromiseOrValue`
 
@@ -341,6 +296,7 @@ export interface ResolverOptions<Context = unknown> {
     readonly plainResolvers?: ResolverRegistry<PlainFieldResolver<Context>>;
     readonly fallbackResolver?: FieldResolver<Context>;
     readonly batchResolvers?: ResolverRegistry<BatchResolver<Context>>;
+    readonly objectLoaders?: Readonly<Record<string, ObjectLoader<Context>>>;
     readonly abstractResolvers?: ResolverRegistry<AbstractResolver<Context>>;
     readonly signal?: AbortSignal;
 }
@@ -351,7 +307,8 @@ export interface ResolverOptions<Context = unknown> {
 - `plainResolvers`: Plain three-argument field resolvers indexed by coordinate.
 - `fallbackResolver`: Fallback rich field resolver for fields without a coordinate-specific hook.
 - `batchResolvers`: Batch field resolvers indexed by coordinate.
-- `abstractResolvers`: Interface/union type resolvers indexed by coordinate.
+- `objectLoaders`: Loaders and key predicates indexed by object type name.
+- `abstractResolvers`: Resolvers indexed by interface or union type name.
 - `signal`: Cancellation signal for active work.
 
 ### `type ResponsePath`
