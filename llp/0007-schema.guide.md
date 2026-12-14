@@ -170,8 +170,9 @@ policies and keep sites distinct for extension validation. Never infer those gro
 construction state. Preserve an unchanged directive selection by identity.
 Carry existing validation across a pure reorder of the same records.
 Invalidate validation results when membership changes and drop the groups
-of removed directives. Keep explicit definition applications on matching standard directive signatures when the
-import supplies extension groups separately.
+of removed directives. Keep explicit definition applications on matching
+standard directive signatures when the import supplies extension groups
+separately.
 Diagnostic or representative output never justifies another construction layer.
 Preserve explicit error locations/paths; new builder errors name coordinates.
 No standalone scalar/literal value caches or defensive scalar-result copies belong
