@@ -205,14 +205,8 @@ function finalizeType(type: TypeDefinition, previous?: NamedType): NamedType {
     case Kind.InterfaceType: {
       const existing = previous?.kind === type.kind ? previous.fields : undefined;
       const fields = new Array<Field>(type.fields.length);
-      const index = type.fields.length ? new Map<string, Field>() : undefined;
-      for (let i = 0; i < type.fields.length; i++) {
-        const field = type.fields[i];
-        const record = existing?.[i] ?? fieldRecord(field);
-        fields[i] = record;
-        if (!index!.has(record.name)) index!.set(record.name, record);
-      }
-      return nativeObjectRecord(type.kind, type.name, type.description, type.extension, type.interfaces, fields, type.directives, index);
+      for (let i = 0; i < type.fields.length; i++) fields[i] = existing?.[i] ?? fieldRecord(type.fields[i]);
+      return nativeObjectRecord(type.kind, type.name, type.description, type.extension, type.interfaces, fields, type.directives);
     }
     case Kind.InputObjectType:
       return {
