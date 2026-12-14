@@ -1,7 +1,6 @@
 // @ref LLP 0007#schema-pointer
 import { Kind, type OperationKind, type SchemaCoordinate } from '@gqqql/ast';
 import { metaFields } from './builtins';
-import { schemaForUse } from './build';
 import {
   isCompositeType, nameIndex, outputType, rootType, type Directive, type Field, type NamedType,
   type OutputType, type Schema, type SchemaError,
@@ -34,7 +33,6 @@ export function createSchemaPointer(
   schema: Schema,
   root: OperationKind | string | { readonly typeCondition: string },
 ): SchemaPointer {
-  schema = schemaForUse(schema);
   const stack: (OutputType | undefined)[] = [];
   let types = cursorTypes.get(schema);
   if (!types) cursorTypes.set(schema, types = new WeakMap());
@@ -107,7 +105,6 @@ function invalidKind(name: string): never {
 }
 
 export function resolveCoordinate(schema: Schema, coordinate: SchemaCoordinate): ResolvedCoordinate | null {
-  schema = schemaForUse(schema);
   switch (coordinate.kind) {
     case Kind.TypeCoordinate:
       return result('type', schema.types.get(coordinate.name), coordinate.name);

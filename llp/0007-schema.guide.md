@@ -157,7 +157,9 @@ in construction. Scalar results are assumed immutable.
 Standalone planning, execution, validation, coercion and lookup APIs accept
 structural schemas without a constructor. Admit them at entry and use the same
 graph throughout. Resolve a caller-supplied parent by name because it may come
-from another graph. Internal traversal uses admitted records directly.
+from another graph. Use the shared `schemaForUse` owner identity check at
+standalone entry. Pass that graph to internal planning, traversal,
+introspection and coercion without rechecking individual fields or records.
 
 Create a stateful pointer from a root operation type or fragment type
 condition. Keep a stack of output types for `selectField`, `selectCondition`,

@@ -1,5 +1,6 @@
 import * as model from './model';
-import { getField as lookupField } from './reference';
+import { createSchemaPointer as pointer, getField as lookupField, resolveCoordinate as resolve } from './reference';
+import * as introspection from './introspection';
 import { schemaForUse } from './build';
 
 export type {
@@ -29,9 +30,13 @@ export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from '.
 export { profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
 /** @internal */
 export { profileSchemaFromIntrospection } from './from-introspection';
-export { createSchemaPointer, resolveCoordinate, type ResolvedCoordinate, type SchemaPointer } from './reference';
+export type { ResolvedCoordinate, SchemaPointer } from './reference';
+export const createSchemaPointer: typeof pointer = (schema, root) => pointer(schemaForUse(schema), root);
+export const resolveCoordinate: typeof resolve = (schema, coordinate) => resolve(schemaForUse(schema), coordinate);
 export { printSchema } from './print';
-export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';
+export type { IntrospectionObject, IntrospectionValue } from './introspection';
+export const introspectSchema: typeof introspection.introspectSchema = schema => introspection.introspectSchema(schemaForUse(schema));
+export const introspectType: typeof introspection.introspectType = (schema, name) => introspection.introspectType(schemaForUse(schema), name);
 export {
   schemaFromIntrospection, type IntrospectionDirective, type IntrospectionField, type IntrospectionInput,
   type IntrospectionNamedType, type IntrospectionResult, type IntrospectionTypeRef,
