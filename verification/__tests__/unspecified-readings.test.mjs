@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { answer } from './adapter.mjs';
-import { readVectors } from './kit-metadata.mjs';
+import { answer } from '../adapter.mjs';
+import { readVectors } from '../kit-metadata.mjs';
 
 const schema = readVectors('schema');
 const schemaReadings = {

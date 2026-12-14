@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
 const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
 const cases = [

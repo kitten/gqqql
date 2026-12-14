@@ -1,12 +1,12 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Field } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import { resolveSecurity } from '../src/security';
+import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
-import { createRunner } from '../src/runner';
-import { createParseFIFO, standardValidationHit, validateStandard } from '../src/document';
+import { createRunner } from '../runner';
+import { createParseFIFO, standardValidationHit, validateStandard } from '../document';
 
 const attempts = vi.hoisted(() => vi.fn());
 vi.mock('@gqqql/execution/internal', async load => {

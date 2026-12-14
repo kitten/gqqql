@@ -1,11 +1,12 @@
-import { buildTestSchema } from './schema-helper';
+import { deferredPromise } from '../../../../verification/helpers/deferred';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#websocket-adapter
 import { once, on } from 'node:events';
 import { createServer } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
-import { createWebSocketRunner, graphqlTransportWs, type WebSocketOptions } from '../src/websocket';
+import { createWebSocketRunner, graphqlTransportWs, type WebSocketOptions } from '../websocket';
 
 const schema = buildTestSchema(`
   type Query { greeting: String! values: [Int!]! }
@@ -99,9 +100,9 @@ test('rejects an operation received before the acknowledgement write starts', as
 });
 
 test('orders result frames after a delivered acknowledgement with pending backpressure', async () => {
-  const ack = Promise.withResolvers<void>();
-  const delivered = Promise.withResolvers<void>();
-  const completed = Promise.withResolvers<void>();
+  const ack = deferredPromise<void>();
+  const delivered = deferredPromise<void>();
+  const completed = deferredPromise<void>();
   const frames: string[] = [];
   const close = vi.fn();
   const greeting = vi.fn(() => 'hello');
@@ -146,9 +147,9 @@ test('orders result frames after a delivered acknowledgement with pending backpr
 });
 
 test('waits for promised result writes before pulling the next event', async () => {
-  const first = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const complete = Promise.withResolvers<void>();
+  const first = deferredPromise<void>();
+  const release = deferredPromise<void>();
+  const complete = deferredPromise<void>();
   const pulls: number[] = [];
   const events: number[] = [];
   const attach = createWebSocketRunner({
@@ -193,7 +194,7 @@ test('waits for promised result writes before pulling the next event', async () 
 });
 
 test('rejects duplicate initialization while acknowledgement is pending', async () => {
-  const ack = Promise.withResolvers<void>();
+  const ack = deferredPromise<void>();
   const close = vi.fn();
   const send = vi.fn(() => ack.promise);
   const connection = createWebSocketRunner({ schema })({ protocol: graphqlTransportWs, send, close });
@@ -298,8 +299,8 @@ test('validates a cached document separately for incremental queries and subscri
 });
 
 test('drops late results when a canceled operation ID is reused', async () => {
-  const { promise: started, resolve: start } = Promise.withResolvers<void>();
-  const { promise: late, resolve: settle } = Promise.withResolvers<string>();
+  const { promise: started, resolve: start } = deferredPromise<void>();
+  const { promise: late, resolve: settle } = deferredPromise<string>();
   const abort = vi.fn();
   let calls = 0;
   await withSocket({

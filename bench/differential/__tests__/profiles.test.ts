@@ -8,7 +8,7 @@ import { test } from 'vitest';
 
 import {
   deliveryCases, deliveryFixture, fragmentFixture, fragmentOptions, profileSDL as sdl, profileSeeds, stagedOptions,
-} from './profile-fixtures';
+} from '../profile-fixtures';
 
 const referenceOptions = { experimentalFragmentArguments: true };
 const fragments = createGraphQL({ features: fragmentOptions });

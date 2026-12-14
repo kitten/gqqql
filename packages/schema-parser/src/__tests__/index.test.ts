@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
-import { parseConstValue, parseSchema, parseSchemaExtension } from './index';
+import { parseConstValue, parseSchema, parseSchemaExtension } from '../index';
 
 test('Spec §3 definitions retain descriptions, directives and member order', () => {
   const { kind, definitions } = parseSchema(`

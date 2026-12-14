@@ -9,7 +9,7 @@ import { validate } from '@gqqql/validation';
 import * as stock from 'graphql';
 import { test } from 'vitest';
 
-import { coerceInput, coerceLiteral, coerceOutput, inputFixture, inputSDL as sdl, inputSeeds } from './input-fixtures';
+import { coerceInput, coerceLiteral, coerceOutput, inputFixture, inputSDL as sdl, inputSeeds } from '../input-fixtures';
 
 interface Result {
   readonly data?: unknown;

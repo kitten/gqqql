@@ -110,7 +110,7 @@ copies the path when it is published. Mutating a notice or its path
 cannot redirect completion or keep a sibling stream alive after
 invalidation. Each stage owns its projected data and error containers.
 Resolver-owned opaque scalar values and original causes retain their
-existing identity. The [shim regression](../packages/graphql-js/src/shim.test.ts)
+existing identity. The [shim regression](../packages/graphql-js/src/__tests__/index.test.ts)
 changes an announced ID and path before observing an ancestor failure.
 Correctness determines the publication boundary.
 
@@ -122,7 +122,7 @@ scan nor a pending array. When a scan is needed it still prunes and
 announces in ledger order. This preserves the publication and cancel
 transitions of [the incremental schedule model](../packages/execution/tla/IncrementalSchedule.tla).
 
-The [differential profile fixtures](../bench/differential/profiles.test.ts)
+The [differential profile fixtures](../bench/differential/__tests__/profiles.test.ts)
 observe that GraphQL.js 17.1 uses implicit append for the contiguous
 stream items in those fixtures. Its patches omit `subPath`. The native
 and shim cases assert an explicit index for each patch. The comparison
@@ -130,7 +130,7 @@ checks placement before joining adjacent items and accepts distinct
 payload batching. The indexed delivery contract stays as described
 above.
 
-The [seeded delivery comparison](../bench/differential/incremental.test.ts)
+The [seeded delivery comparison](../bench/differential/__tests__/incremental.test.ts)
 also verifies pending-ID lifetimes, nested groups, terminal errors and
 pruning, source rejection, and return before or during a blocked pull.
 It checks native and shim frame sequences against each other and applies
@@ -173,4 +173,4 @@ remain separate states even when the wrapper always has a close method.
   pinned graphql-tla defer and stream properties directly. The pinned kit
   has no incremental operation protocol.
 - `pnpm run test` checks runtime demand, payloads, errors and cancellation,
-  and that [urql parses both encoders](../packages/runtime/test/response-encoding.test.ts).
+  and that [urql parses both encoders](../packages/runtime/src/__tests__/response.test.ts).

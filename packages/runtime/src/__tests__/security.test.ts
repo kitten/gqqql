@@ -1,6 +1,8 @@
-import { buildTestSchema } from './schema-helper';
+import { deferredPromise } from '../../../../verification/helpers/deferred';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0018#admission-pipeline
 import { responseErrorCause } from '@gqqql/errors';
+import type { FieldResolver } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { extendSchema, schemaFromSDL } from '@gqqql/schema';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
@@ -8,10 +10,10 @@ import { validate } from '@gqqql/validation';
 import { once } from 'node:events';
 import { createServer, request as nodeRequest } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../src/runner';
-import { createNodeHandler } from '../src/node';
-import { createGraphQL } from '../src/index';
-import { createWebSocketRunner, graphqlTransportWs } from '../src/websocket';
+import { createRunner, markSafeError, type RunnerSecurityPolicy } from '../runner';
+import { createNodeHandler } from '../node';
+import { createGraphQL } from '../index';
+import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 
 const schema = buildTestSchema(`
   directive @tag repeatable on FIELD
@@ -368,7 +370,7 @@ test('masks WebSocket subscription execution errors and bounds each event after 
     },
   });
   const frames: unknown[] = [];
-  const finished = Promise.withResolvers<void>();
+  const finished = deferredPromise<void>();
   const connection = attached({
     protocol: graphqlTransportWs,
     close() { finished.reject(new Error('Unexpected protocol close')); },
@@ -444,7 +446,7 @@ test('clamps declared page sizes and rejects oversized bulk IDs or cost before a
     'Query.bulk': { bulkIds: { argument: 'ids', maxIds: 2 } },
   };
   const policySchema = schemaFromSDL(schema.source, { fieldPolicies });
-  const load = vi.fn(() => []);
+  const load = vi.fn<FieldResolver>(() => []);
   const resolve = vi.fn(() => 1);
   const run = createRunner({ schema: policySchema, resolvers: { 'Query.page': load, 'Query.bulk': resolve, 'Query.one': resolve } });
   for (const [input, effective] of [['', 20], ['(n: 200)', 100], ['(n: 0)', 0]] as const) {
@@ -477,7 +479,7 @@ test('masks an incremental WebSocket patch and retains its response path', async
     resolvers: { 'Item.value': () => { throw new Error('private patch failure'); } },
   });
   const frames: unknown[] = [];
-  const finished = Promise.withResolvers<void>();
+  const finished = deferredPromise<void>();
   const connection = attach({
     protocol: graphqlTransportWs,
     close() { finished.reject(new Error('Unexpected protocol close')); },
@@ -673,7 +675,7 @@ test('input-only policy checks distinguish concrete types when abstract paths re
 test('masks WebSocket validation callback exceptions that resemble syntax diagnostics', async () => {
   const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private rule details' };
   const run = createWebSocketRunner({ schema, validationRules: [() => { throw cause; }] });
-  const terminal = Promise.withResolvers<unknown>();
+  const terminal = deferredPromise<unknown>();
   const connection = run({
     protocol: graphqlTransportWs,
     close() { terminal.reject(new Error('Unexpected protocol close')); },
@@ -717,7 +719,7 @@ test('preserves synchronous siblings at the cutoff and never invokes later resol
 
 test('keeps completed nested fields and reports all still-pending paths exactly once', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const late = Promise.withResolvers<number>();
+  const late = deferredPromise<number>();
   const controls: AbortSignal[] = [];
   const run = createRunner({
     schema, security: { deadlines: { queryMs: 10 } }, root: { one: 1, child: { child: { value: 3 } } },
@@ -743,7 +745,7 @@ test('keeps completed nested fields and reports all still-pending paths exactly 
 test('reports late promise fulfillment as a partial timeout before the timer can fire', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const late = Promise.withResolvers<number>();
+  const late = deferredPromise<number>();
   const run = createRunner({
     schema, security: { deadlines: { queryMs: 10 } }, root: { one: 1 },
     plainResolvers: { 'Query.two': () => late.promise },
@@ -800,8 +802,8 @@ test('classifies shared argument binding at the deadline as input', async () => 
 test('keeps the first partial result and nulls deferred fields even before the first payload', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const { withIncrementalDirectives } = await import('@gqqql/schema');
-  const stalled = Promise.withResolvers<number>();
-  const started = Promise.withResolvers<void>();
+  const stalled = deferredPromise<number>();
+  const started = deferredPromise<void>();
   const lateDefer = vi.fn(() => 3);
   const run = createRunner({
     schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
@@ -830,9 +832,10 @@ test.each(['GET', 'HEAD', 'PUT', 'TRACE'])('counts every framed Node %s body bef
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('Expected a TCP address');
+  const { port } = address;
   function send(body: string, chunked: boolean): Promise<{ status?: number; text: string }> {
     return new Promise((yes, no) => {
-      const request = nodeRequest('http://127.0.0.1:' + address!.port + '/graphql?query=%7B%20one%20%7D', {
+      const request = nodeRequest('http://127.0.0.1:' + port + '/graphql?query=%7B%20one%20%7D', {
         method, headers: { ...preflight, ...(chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': body.length }) },
       }, response => {
         let text = '';
@@ -874,7 +877,7 @@ test('enforces the Fetch body ceiling even when the method is not a GraphQL meth
 test('sends completed deferred fields with a null and path for the late field', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const { withIncrementalDirectives } = await import('@gqqql/schema');
-  const started = Promise.withResolvers<void>();
+  const started = deferredPromise<void>();
   const run = createRunner({
     schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 10 } },
     root: { one: 1, child: {} },
@@ -902,8 +905,8 @@ test('sends completed deferred fields with a null and path for the late field', 
 
 test('canceling a timed incremental reply still aborts its active resolver', async () => {
   const { withIncrementalDirectives } = await import('@gqqql/schema');
-  const started = Promise.withResolvers<void>();
-  const aborted = Promise.withResolvers<void>();
+  const started = deferredPromise<void>();
+  const aborted = deferredPromise<void>();
   const run = createRunner({
     schema: withIncrementalDirectives(schema), security: { deadlines: { queryMs: 1000 } },
     root: { one: 1, child: {} },

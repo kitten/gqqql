@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
-import { buildTestSchema } from '../test/schema-helper';
-import { createLoader, execute, executeIncrementally, plan, subscribe } from './index';
-import { executeValidated } from './internal';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { createLoader, execute, executeIncrementally, plan, subscribe } from '../index';
+import { executeValidated } from '../internal';
 
 const ordinary = buildTestSchema(`
   type Query { values: [Int!]!, viewer: Viewer }

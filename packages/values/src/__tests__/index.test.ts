@@ -1,4 +1,4 @@
-import { coerceVariables } from './internal';
+import { coerceVariables } from '../internal';
 import { Kind } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
 import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
    compileArgumentCoercion, compileInputCoercion, compileLeafResultCoercion, compileVariableCoercion,
   type CoercionOptions, type CoercionResult,
-} from './index';
+} from '../index';
 
 const schema = schemaFromSDL(parseSchema(`
   scalar Opaque

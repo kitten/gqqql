@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { AREAS } from './kit-metadata.mjs';
-import { acceptsKitReport } from './report-gate.mjs';
+import { AREAS } from '../kit-metadata.mjs';
+import { acceptsKitReport } from '../report-gate.mjs';
 
 function readReport(area) {
-  return JSON.parse(readFileSync(new URL(`./reports/${area}.json`, import.meta.url), 'utf8'));
+  return JSON.parse(readFileSync(new URL(`../reports/${area}.json`, import.meta.url), 'utf8'));
 }
 
 it.each(AREAS)('accepts the pinned %s report and rejects missing checks or controls', area => {

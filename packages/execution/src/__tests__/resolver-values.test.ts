@@ -1,8 +1,8 @@
 import { parse } from '@gqqql/query-parser';
-import { buildTestSchema } from '../test/schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { expect, it, vi } from 'vitest';
-import { createLoader, execute, fieldFailure, lazy, orderResults } from './index';
-import { getLazySelect, isFieldFailure, isLazy, loaderConfiguration } from './resolver-values';
+import { createLoader, execute, fieldFailure, lazy, orderResults } from '../index';
+import { getLazySelect, isFieldFailure, isLazy, loaderConfiguration } from '../resolver-values';
 
 const invalidSchema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
 

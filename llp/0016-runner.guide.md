@@ -259,17 +259,17 @@ status, framing and cleanup. Correctness decides those guards.
 
 - The [HTTP checklist](references.md#endpoint-conformance-checklist)
   routes the ordinary HTTP contract to end-to-end tests.
-- [WebSocket contract tests](../packages/runtime/test/websocket.test.ts)
+- [WebSocket contract tests](../packages/runtime/src/__tests__/websocket.test.ts)
   cover handshake, operations, streaming, close codes and cancellation over
   loopback.
-- Test `packages/runtime/test/urql-fetch-source.test.ts` (vitest) sends
+- Test `packages/runtime/src/__tests__/response.urql-fetch-source.test.ts` (vitest) sends
   operations through urql's `makeFetchSource` (exported from
   `@urql/core/internal`) against the runner's Fetch API handler. It checks
   that urql reads every `multipart/mixed` incremental payload and every
   `text/event-stream` subscription event (distinct connections mode) the
   runner sends, and that the results urql assembles equal the runner's
   results.
-- [Node contract tests](../packages/runtime/test/node.test.ts) check
+- [Node contract tests](../packages/runtime/src/__tests__/node.test.ts) check
   Fetch interoperability, exact response bytes, backpressure and disconnect
   cleanup for custom and native handlers.
 - Use [LLP 0013](0013-benchmark-harness.guide.md#workloads) for native

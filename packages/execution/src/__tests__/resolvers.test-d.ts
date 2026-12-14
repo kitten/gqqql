@@ -1,5 +1,5 @@
 import { expectTypeOf } from 'vitest';
-import type { BatchResolver, FieldResolver, PlainFieldResolver } from './index';
+import type { BatchResolver, FieldResolver, PlainFieldResolver } from '../index';
 
 type Inputs = { config: { ids: number[]; limit: number } };
 type Context = { reads: number };

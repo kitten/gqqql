@@ -3,7 +3,7 @@ import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
-import { specifiedRules, validate, type ValidationRule } from './index';
+import { specifiedRules, validate, type ValidationRule } from '../index';
 
 const schema = profileSchemaFromSDL(parseSchema(`
   directive @marker on VARIABLE_DEFINITION

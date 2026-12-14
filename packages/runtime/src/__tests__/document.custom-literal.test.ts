@@ -1,10 +1,10 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { Kind } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { validate } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { createRunner } from '../src/runner';
+import { createRunner } from '../runner';
 
 const schema = buildTestSchema(`
   scalar Token

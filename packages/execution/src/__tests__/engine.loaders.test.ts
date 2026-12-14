@@ -2,8 +2,8 @@ import { Kind } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
-import { buildTestSchema } from '../test/schema-helper';
-import { createLoader, execute, executeIncrementally, fieldFailure, lazy, subscribe, type ExecutionRequest } from './index';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { createLoader, execute, executeIncrementally, fieldFailure, lazy, subscribe, type ExecutionRequest } from '../index';
 
 const schema = buildTestSchema(`
   scalar Amount

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createLoader } from '@gqqql/execution';
-import { createGraphQL } from '../src/index';
+import { createGraphQL } from '../index';
 
 const sdl = `
   type Query { values: [Int!]!, user: User }

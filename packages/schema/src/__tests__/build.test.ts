@@ -2,13 +2,13 @@ import { EMPTY, Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { profileSchemaFromSDL, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from './build';
-import { fieldPolicyDeclarations } from './field-policies';
+import { profileSchemaFromSDL, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
+import { fieldPolicyDeclarations } from '../field-policies';
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
   type IntrospectionObject, type IntrospectionValue, type SchemaConfig,
-} from './index';
+} from '../index';
 
 function object(value: IntrospectionValue | undefined): IntrospectionObject {
   if (value && typeof value === 'object' && 'read' in value) return value;

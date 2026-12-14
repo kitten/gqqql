@@ -80,7 +80,10 @@ parsing. The public schema entry keeps all builders.
 
 [The graph check](../scripts/check-graph.mjs) enforces library layer order
 across manifest dependency sections and declared workspace imports in library
-`src` trees. It does not scan bench or verification imports. The workspace-wide
+`src` trees. Only files under `__tests__` may use declared development
+dependencies and relative imports into [shared test helpers](../verification/helpers/).
+Keep all other relative imports inside the package. The graph check does not
+scan bench or verification imports. The workspace-wide
 GraphQL dependency restriction allows only the shim and bench to depend on
 `graphql`.
 Use the executor's `validate` option or a prevalidated document (Spec §6.1.1).

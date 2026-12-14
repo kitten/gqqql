@@ -1,10 +1,11 @@
-import { buildTestSchema } from '../test/schema-helper';
+import { deferredPromise } from '../../../../verification/helpers/deferred';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { Kind, type ExecutableDefinition, type TypeSystemDefinition } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
-import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from './index';
-import { collectFields, collectIncrementalFields } from './plan';
+import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from '../index';
+import { collectFields, collectIncrementalFields } from '../plan';
 
 const schema = buildTestSchema(`
   type Query { items: [Item], item: Item }
@@ -12,13 +13,6 @@ const schema = buildTestSchema(`
   type Subscription { item: Item }
   type Item { id: ID!, required: Boolean!, label(prefix: String = "!"): String, waiting: String, nested: Item }
 `);
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail; });
-  return { promise, resolve, reject };
-}
 
 it('builds independent plans and collects conditional fields with request variables', () => {
   const document = parse(`
@@ -419,7 +413,7 @@ it('hands a captured plain thenable to breadth and suppresses later scalar hooks
 it('honors cancellation and selected resolver precedence for a plain scalar root', async () => {
   const schema = buildTestSchema('type Query { value: Int other: Int }');
   const controller = new AbortController();
-  const waiting = deferred<number>();
+  const waiting = deferredPromise<number>();
   const plain = vi.fn(() => waiting.promise);
   const request = {
     schema, document: parse('{ value }'), signal: controller.signal,
@@ -450,7 +444,7 @@ it('honors cancellation and selected resolver precedence for a plain scalar root
 
 it('keeps nullable values, indexed errors and live siblings in a resumed plain column', async () => {
   const schema = buildTestSchema('type Query { rows: [Row] } type Row { value: Int other: Int }');
-  const waiting = deferred<number[]>();
+  const waiting = deferredPromise<number[]>();
   const value = vi.fn((parent: unknown) => {
     if (parent === 1) return null;
     if (parent === 2) throw Error('Invalid row');
@@ -790,7 +784,7 @@ it('completes primitive leaf properties alongside pending values', async () => {
     type Query { items: [TokenItem]! }
     type TokenItem { token: Token! }
   `);
-  const later = deferred<string>();
+  const later = deferredPromise<string>();
   const trace: string[] = [];
   const item = (token: unknown) => ({ token });
   const result = execute({
@@ -1043,7 +1037,7 @@ it('ignores inherited setters and read-only properties when writing response ali
 });
 
 it('keeps failed and pending resolver keys in dispatch order', async () => {
-  const pending = deferred<string>();
+  const pending = deferredPromise<string>();
   const order: string[] = [];
   const result = execute({
     schema,
@@ -1228,7 +1222,7 @@ it('dispatches sibling scopes and their concrete types in insertion order', () =
 });
 
 it('dispatches late completions of the same group in a fresh wave', async () => {
-  const late = deferred<{ id: string; label: string }>();
+  const late = deferredPromise<{ id: string; label: string }>();
   const batches: string[][] = [];
   const result = execute({
     schema, document: parse('{ items { label id } }'),
@@ -1248,9 +1242,9 @@ it('dispatches late completions of the same group in a fresh wave', async () => 
 });
 
 it('cancels pending work under a nulled item and keeps errors on live siblings', async () => {
-  const failing = deferred<unknown>();
-  const abandoned = deferred<unknown>();
-  const started = deferred<AbortSignal>();
+  const failing = deferredPromise<unknown>();
+  const abandoned = deferredPromise<unknown>();
+  const started = deferredPromise<AbortSignal>();
   const result = execute({
     schema, document: parse('{ items { waiting required } }'),
     root: { items: [{ id: 1 }, { id: 2 }] },
@@ -1307,8 +1301,8 @@ it('reports an unreadable asynchronous batch result at the affected position', a
 });
 
 it('cancels disjoint pending items in failure order while a shared batch remains live', async () => {
-  const waiting = Array.from({ length: 4 }, () => deferred<string>());
-  const labels = deferred<string[]>();
+  const waiting = Array.from({ length: 4 }, () => deferredPromise<string>());
+  const labels = deferredPromise<string[]>();
   const events: string[] = [];
   const result = execute({
     schema, document: parse('{ items { waiting label required } }'),
@@ -1340,8 +1334,8 @@ it('cancels disjoint pending items in failure order while a shared batch remains
 
 it('dispatches ready descendants and cancels individual positions in a large pending column', async () => {
   const rows = Array.from({ length: 80 }, (_, index) => ({ index }));
-  const waiting = rows.map(() => deferred<string>());
-  const childStarted = deferred<void>();
+  const waiting = rows.map(() => deferredPromise<string>());
+  const childStarted = deferredPromise<void>();
   const events: string[] = [];
   const cancelled = [64, 65, 66];
   const result = execute({
@@ -1386,7 +1380,7 @@ it('dispatches ready descendants and cancels individual positions in a large pen
 it('suppresses default property reads when a pending parent is cancelled', async () => {
   const schema = buildTestSchema('type Query { tag: Int rows: [Row!]! } type Row { value: Int! }');
   const controller = new AbortController();
-  const parent = deferred<object[]>();
+  const parent = deferredPromise<object[]>();
   const read = vi.fn(() => 1);
   const rows = Array.from({ length: 8 }, () => Object.defineProperty({}, 'value', { get: read }));
   const result = execute({
@@ -1402,7 +1396,7 @@ it('suppresses default property reads when a pending parent is cancelled', async
 
 it('aborts a grouped column without waiting for abandoned thenables', async () => {
   const controller = new AbortController();
-  const waiting = Array.from({ length: 80 }, () => deferred<string>());
+  const waiting = Array.from({ length: 80 }, () => deferredPromise<string>());
   let groupedSignal: AbortSignal | undefined;
   const result = execute({
     schema, document: parse('{ items { label } }'), root: { items: waiting.map((_, index) => ({ index })) },
@@ -1423,8 +1417,8 @@ it('aborts a grouped column without waiting for abandoned thenables', async () =
 });
 
 it('finishes a mutation subtree before starting the next root field', async () => {
-  const leaf = deferred<string>();
-  const started = deferred<void>();
+  const leaf = deferredPromise<string>();
+  const started = deferredPromise<void>();
   const second = vi.fn(() => true);
   const result = execute({
     schema, document: parse('mutation { first { label } second }'), root: { first: {} },
@@ -1441,8 +1435,8 @@ it('finishes a mutation subtree before starting the next root field', async () =
 });
 
 it('executes subscription events concurrently and delivers in source order', async () => {
-  const first = deferred<string>();
-  const secondStarted = deferred<void>();
+  const first = deferredPromise<string>();
+  const secondStarted = deferredPromise<void>();
   const stream = await subscribe({
     schema, document: parse('subscription { item { label } }'),
     subscribeResolvers: { 'Subscription.item': async function* (_source, _args, _context, field) {
@@ -1494,9 +1488,9 @@ it('collects subscription fields separately for streams with different variables
 });
 
 it('unsubscribes during a pending pull and aborts the event in flight', async () => {
-  const pulling = deferred<void>();
-  const event = deferred<AbortSignal>();
-  const next = deferred<IteratorResult<unknown>>();
+  const pulling = deferredPromise<void>();
+  const event = deferredPromise<AbortSignal>();
+  const next = deferredPromise<IteratorResult<unknown>>();
   const sourceReturn = vi.fn(async () => ({ done: true, value: undefined }));
   let yielded = false;
   const source: AsyncIterable<unknown> = {
@@ -1519,7 +1513,7 @@ it('unsubscribes during a pending pull and aborts the event in flight', async ()
     subscribeResolvers: { 'Subscription.item': () => source },
     resolvers: { 'Item.label': (_parent, _args, _context, field) => {
       event.resolve(field.signal);
-      return deferred<string>().promise;
+      return deferredPromise<string>().promise;
     } },
   });
   if (!('next' in stream)) throw new Error('Expected a subscription stream');
@@ -1587,7 +1581,7 @@ it('locates errors thrown by plain resolvers', () => {
 });
 
 it('keeps per-object field views bound while sibling resolvers overlap', async () => {
-  const release = deferred<void>();
+  const release = deferredPromise<void>();
   const views: ResolverField[] = [];
   const result = execute({
     schema,
@@ -1617,8 +1611,8 @@ it('settles implicit and hooked abstract names independently and validates possi
   `);
   const document = parse('{ rows { id } }');
   for (const hooked of [false, true]) {
-    const late = deferred<string>();
-    const lateChild = deferred<void>();
+    const late = deferredPromise<string>();
+    const lateChild = deferredPromise<void>();
     const subscribe = vi.fn();
     const thenable: PromiseLike<string> = {
       then(onFulfilled, onRejected) {

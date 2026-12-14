@@ -1,10 +1,11 @@
-import { buildTestSchema } from './schema-helper';
+import { deferredPromise } from '../../../../verification/helpers/deferred';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
-import { createRunner } from '../src/runner';
-import { createNodeHandler } from '../src/node';
+import { createRunner } from '../runner';
+import { createNodeHandler } from '../node';
 
 let server: Server | undefined;
 
@@ -110,7 +111,7 @@ test('can cancel an upload and still send a response', async () => {
 });
 
 test('waits for a blocked write before pulling more response chunks', async () => {
-  const blocked = Promise.withResolvers<void>();
+  const blocked = deferredPromise<void>();
   const chunk = new Uint8Array(128 * 1024);
   let pulls = 0;
   const base = await listen((incoming, outgoing) => {
@@ -136,8 +137,8 @@ test('waits for a blocked write before pulling more response chunks', async () =
 });
 
 test('aborts the request and cancels an idle response stream on disconnect', async () => {
-  const aborted = Promise.withResolvers<unknown>();
-  const canceled = Promise.withResolvers<unknown>();
+  const aborted = deferredPromise<unknown>();
+  const canceled = deferredPromise<unknown>();
   const base = await listen(createNodeHandler(request => {
     request.signal.addEventListener('abort', () => aborted.resolve(request.signal.reason));
     return new Response(new ReadableStream({
@@ -163,9 +164,9 @@ test('aborts the request and cancels an idle response stream on disconnect', asy
 });
 
 test('aborts a partial upload and cancels a response returned after disconnect', async () => {
-  const reading = Promise.withResolvers<void>();
-  const aborted = Promise.withResolvers<unknown>();
-  const canceled = Promise.withResolvers<unknown>();
+  const reading = deferredPromise<void>();
+  const aborted = deferredPromise<unknown>();
+  const canceled = deferredPromise<unknown>();
   const base = await listen(createNodeHandler(async request => {
     request.signal.addEventListener('abort', () => aborted.resolve(request.signal.reason));
     const reader = request.body!.getReader();
@@ -194,7 +195,7 @@ test('aborts a partial upload and cancels a response returned after disconnect',
 });
 
 test('suppresses and cancels HEAD bodies and handles a handler rejection', async () => {
-  const canceled = Promise.withResolvers<void>();
+  const canceled = deferredPromise<void>();
   const base = await listen(createNodeHandler(request => {
     if (request.method === 'HEAD') {
       return new Response(new ReadableStream({ cancel: () => canceled.resolve() }), {
@@ -364,8 +365,8 @@ test('matches Fetch response headers and bytes for JSON, errors, HEAD and all st
 });
 
 test('waits for Node drain before pulling another native SSE frame', async () => {
-  const blocked = Promise.withResolvers<{ pulls: number; needsDrain: boolean }>();
-  const release = Promise.withResolvers<void>();
+  const blocked = deferredPromise<{ pulls: number; needsDrain: boolean }>();
+  const release = deferredPromise<void>();
   let pulls = 0;
   const event = 'x'.repeat(128 * 1024);
   const run = createRunner({
@@ -381,9 +382,9 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
   const base = await listen((incoming, outgoing) => {
     outgoing.cork();
     void release.promise.then(() => outgoing.uncork());
-    const write = outgoing.write.bind(outgoing);
-    outgoing.write = (...args: Parameters<typeof write>) => {
-      const ready = write(...args);
+    const write = outgoing.write;
+    outgoing.write = (...args) => {
+      const ready = Reflect.apply(write, outgoing, args);
       if (!ready) blocked.resolve({ pulls, needsDrain: outgoing.writableNeedDrain });
       return ready;
     };
@@ -402,9 +403,9 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
 });
 
 test('aborts an idle native subscription and closes its source on disconnect', async () => {
-  const pulling = Promise.withResolvers<void>();
-  const aborted = Promise.withResolvers<unknown>();
-  const closed = Promise.withResolvers<void>();
+  const pulling = deferredPromise<void>();
+  const aborted = deferredPromise<unknown>();
+  const closed = deferredPromise<void>();
   let pulls = 0;
   const finish = vi.fn(async () => {
     closed.resolve();
@@ -453,8 +454,8 @@ test('normalizes methods and header whitespace supplied by Node middleware', asy
 });
 
 test('closes a pending incremental list source when a multipart client disconnects', async () => {
-  const pending = Promise.withResolvers<void>();
-  const closed = Promise.withResolvers<void>();
+  const pending = deferredPromise<void>();
+  const closed = deferredPromise<void>();
   let pulls = 0;
   const finish = vi.fn(async () => {
     closed.resolve();
@@ -484,7 +485,7 @@ test('closes a pending incremental list source when a multipart client disconnec
 });
 
 test('cancels a custom Fetch response with the Node write failure', async () => {
-  const canceled = Promise.withResolvers<unknown>();
+  const canceled = deferredPromise<unknown>();
   const failure = new Error('write failed');
   const handler = createNodeHandler(() => new Response(new ReadableStream({
     start(stream) {
@@ -530,8 +531,8 @@ test.each([false, true])('decodes UTF-8 JSON across native upload chunks (paused
 });
 
 test('abandons an incomplete native POST before resolving fields', async () => {
-  const closed = Promise.withResolvers<void>();
-  const started = Promise.withResolvers<void>();
+  const closed = deferredPromise<void>();
+  const started = deferredPromise<void>();
   const greeting = vi.fn(() => 'Olá 🚀');
   const handler = createNodeHandler(createRunner({ schema, resolvers: { 'Query.greeting': greeting } }));
   const base = await listen((incoming, outgoing) => {

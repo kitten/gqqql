@@ -20,6 +20,7 @@ const layerByName = new Map(
   layers.flatMap((names, layer) => names.map(name => [`@gqqql/${name}`, layer])),
 );
 const root = new URL('../', import.meta.url);
+const testHelpers = fileURLToPath(new URL('verification/helpers/', root));
 const directories = readdirSync(new URL('packages/', root), { withFileTypes: true })
   .filter(entry => entry.isDirectory())
   .map(entry => `packages/${entry.name}`);
@@ -37,8 +38,7 @@ function checkImports(directory, files, manifest) {
     if (!file.isFile() || !/\.[cm]?[jt]sx?$/.test(file.name)) continue;
     const path = resolve(file.parentPath, file.name);
     const location = relative(fileURLToPath(root), path).split(sep).join('/');
-    const test = /\.(?:test|test-d|spec|bench)\.[cm]?[jt]sx?$/.test(file.name) ||
-      path.split(sep).includes('__tests__');
+    const test = relative(source, path).split(sep).includes('__tests__');
     const declared = test ? { ...dependencies, ...manifest.devDependencies } : dependencies;
     const text = readFileSync(path, 'utf8');
     if (manifest.name === '@gqqql/builder' && !test) {
@@ -63,8 +63,11 @@ function checkImports(directory, files, manifest) {
     }
     const { importedFiles } = ts.preProcessFile(text, true, true);
     for (const { fileName: specifier } of importedFiles) {
-      if (specifier.startsWith('.') && !resolve(dirname(path), specifier).startsWith(owner + sep)) {
-        errors.push(`${location}: use a declared package dependency for ${specifier}`);
+      if (specifier.startsWith('.')) {
+        const target = resolve(dirname(path), specifier);
+        if (!target.startsWith(owner + sep) && !(test && target.startsWith(testHelpers))) {
+          errors.push(`${location}: use a declared package dependency for ${specifier}`);
+        }
       }
       if (manifest.name === '@gqqql/builder' && !test &&
           (specifier === '@gqqql/schema' || /^@gqqql\/(?:query-parser|schema-parser)(?:\/|$)/.test(specifier))) {

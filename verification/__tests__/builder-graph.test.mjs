@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const cases = [
   ['public schema barrel', "import { schemaFromConfig } from '@gqqql/schema';", false],
   ['SDL parser', "import { parseSchema } from '@gqqql/schema-parser';", false],

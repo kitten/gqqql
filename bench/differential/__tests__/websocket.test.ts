@@ -6,7 +6,7 @@ import * as stock from 'graphql';
 import { makeServer } from 'graphql-ws';
 import { test, vi } from 'vitest';
 
-import { differentialSeeds } from './seeds';
+import { differentialSeeds } from '../seeds';
 
 const sdl = `
   type Query { greeting(who: String!): String! }

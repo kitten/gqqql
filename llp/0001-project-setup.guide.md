@@ -114,7 +114,7 @@ their runtimes still emit independent ESM/CJS graphs with shared protocol symbol
 Only the runtime Node adapter may import Node builtins; the build rejects
 other runtime entrypoints that reach them. The execution projector retains
 its separate checked private chunk (LLP 0009).
-The [entrypoint tests](../verification/build-entries.test.mjs) check shared
+The [entrypoint tests](../verification/__tests__/build-entries.test.mjs) check shared
 runtime state, nominal declaration identity, Node isolation and fatal type
 diagnostics with standalone built consumers.
 The shared `tsconfig.base.json` owns compiler defaults. Root and thin package

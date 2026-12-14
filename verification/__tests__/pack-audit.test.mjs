@@ -1,7 +1,7 @@
 // @ref LLP 0001#packed-package-boundary
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { assertRelativeTargets } from './pack-audit-checks.mjs';
+import { assertRelativeTargets } from '../pack-audit-checks.mjs';
 
 for (const [extension, reference, target] of [
   ['ts', 'js', 'ts'], ['cts', 'cjs', 'cts'], ['mts', 'mjs', 'mts'],

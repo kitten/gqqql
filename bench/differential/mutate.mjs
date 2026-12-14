@@ -16,8 +16,8 @@ const deliveryProtocolOnly = flags.includes('--delivery-protocol');
 const mutations = surfacesOnly ? surfaceMutants : deliveryProtocolOnly ? deliveryProtocolMutants
   : [...mutants, ...surfaceMutants, ...deliveryProtocolMutants];
 const suites = surfacesOnly || deliveryProtocolOnly
-  ? [...new Set(mutations.map(mutant => 'bench/differential/' + mutant.suite))]
-  : ['bench/differential/'];
+  ? [...new Set(mutations.map(mutant => 'bench/differential/__tests__/' + mutant.suite))]
+  : ['bench/differential/__tests__/'];
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'gqqql-differential-mutants-'));
 const checkout = join(directory, 'checkout');

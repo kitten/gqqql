@@ -6,11 +6,11 @@ import {
   Kind, MaxIntrospectionDepthRule, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
   getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
-} from './index';
+} from '../index';
 import { syntaxError as nativeSyntaxError } from '@gqqql/errors';
-import { fromErrorRecord } from './error';
-import { validateExecutionArgs } from './execution';
-import { toNativeSchema, wrapSchema } from './schema/index';
+import { fromErrorRecord } from '../error';
+import { validateExecutionArgs } from '../execution';
+import { toNativeSchema, wrapSchema } from '../schema/index';
 import * as stock from 'graphql';
 
 test('applies the pinned introspection depth rule by default and supports explicit rule replacement', () => {
@@ -1072,8 +1072,8 @@ test.each([false, true])('snapshots hooks from every definition on each executio
   expect(executeSync(request)).toEqual({ data: { b: 3 } });
   expect(reads).toEqual(['b', 'b', 'b']);
   if (editable) {
-    const other = document.definitions[1] as import('./language/ast').OperationDefinitionNode;
-    const field = other.selectionSet.selections[0] as import('./language/ast').FieldNode;
+    const other = document.definitions[1] as import('../language/ast').OperationDefinitionNode;
+    const field = other.selectionSet.selections[0] as import('../language/ast').FieldNode;
     Object.assign(field.name, { value: 'c' });
     expect(executeSync(request)).toEqual({ data: { c: 9 } });
     expect(reads).toEqual(['b', 'b', 'b', 'c']);

@@ -1,10 +1,10 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decisions
 import type { Document } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import { validate } from '@gqqql/validation';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { createRunner } from '../src/runner';
+import { createRunner } from '../runner';
 
 vi.mock('@gqqql/validation', async importOriginal => {
   const original = await importOriginal<typeof import('@gqqql/validation')>();

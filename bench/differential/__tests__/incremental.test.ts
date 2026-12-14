@@ -6,7 +6,7 @@ import { createGraphQL } from '@gqqql/runtime';
 import * as stock from 'graphql';
 import { test } from 'vitest';
 
-import { differentialSeeds } from './seeds';
+import { differentialSeeds } from '../seeds';
 
 const runtime = createGraphQL({ features: { incrementalDelivery: true } });
 const sdl = `

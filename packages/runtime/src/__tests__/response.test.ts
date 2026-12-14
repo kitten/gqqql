@@ -3,7 +3,7 @@ import { makeFetchSource } from '@urql/core/internal';
 import { expect, test } from 'vitest';
 import { toAsyncIterable } from 'wonka';
 import type { IncrementalPayload } from '@gqqql/execution';
-import { encodeEventStream, encodeMultipart } from '../src/response';
+import { encodeEventStream, encodeMultipart } from '../response';
 
 const initialData = {
   viewer: { friends: [{ name: 'Zoë', profile: { handle: 'zoe' } }] },

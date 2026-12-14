@@ -1,8 +1,8 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
-import { createRunner, type FetchHandler } from '../src/runner';
+import { createRunner, type FetchHandler } from '../runner';
 
 const schema = buildTestSchema(`
   type Query { greeting: String echo(text: String!): String }

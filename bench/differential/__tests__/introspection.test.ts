@@ -8,7 +8,7 @@ import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import * as stock from 'graphql';
 import { test } from 'vitest';
-import { differentialSeeds } from './seeds';
+import { differentialSeeds } from '../seeds';
 
 let typeRef = 'kind name';
 for (let depth = 0; depth < 9; depth++) typeRef = `kind name ofType { ${typeRef} }`;

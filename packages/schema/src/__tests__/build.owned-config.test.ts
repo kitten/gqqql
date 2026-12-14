@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { resolveFeatures } from '@gqqql/ast';
 import { parseSchema } from '@gqqql/schema-parser';
-import { profileSchemaFromSDL } from './build';
+import { profileSchemaFromSDL } from '../build';
 
 it.each([
   ['type Query @oneOf {n(arg: Int @defer): Int @stream}', 'defer'],

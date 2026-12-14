@@ -1,9 +1,10 @@
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
-import { buildTestSchema } from '../test/schema-helper';
-import { createLoader, execute } from './index';
-import { operationDeadline } from './deadline';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { createLoader, execute } from '../index';
+import { operationDeadline } from '../deadline';
 
 const wrappers = ['[T]', '[T!]', '[T]!', '[T!]!'] as const;
 const forms = [
@@ -11,13 +12,6 @@ const forms = [
   ['object', 'iterable'], ['interface', 'iterable'], ['union', 'iterable'],
 ] as const;
 const row = { __typename: 'Node', value: 1 };
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
 for (const [kind, source] of forms) {
   it.each(wrappers)(`cuts off ${kind} ${source} children at expiring list %s`, wrapper => {
     const name = kind === 'object' ? 'Node' : kind === 'interface' ? 'Named' : 'Search';
@@ -49,9 +43,9 @@ for (const configured of [false, true]) {
     it.each(wrappers)(`excludes new ${entryMode} item timeouts with objectLoaders=${configured} for %s`, wrapper => {
       const schema = buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Node')} } type Node { value: Int }`);
       const document = parse('{ outside nodes { value } }');
-      const first = deferred<typeof row>();
-      const second = deferred<typeof row>();
-      const outside = deferred<number>();
+      const first = deferredPromise<typeof row>();
+      const second = deferredPromise<typeof row>();
+      const outside = deferredPromise<number>();
       const batch = vi.fn((keys: readonly unknown[]) => keys.map(() => row));
       const loader = createLoader({ batch });
       const value = vi.fn((parent: unknown) => (parent as { value: number }).value);
@@ -87,8 +81,8 @@ it.each(wrappers)('retains captured descendant and outside timeouts before null 
   const schema = buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Named')} }
     interface Named { value: Int } type Node implements Named { value: Int }`);
   const document = parse('{ outside nodes { value } }');
-  const first = deferred<typeof row>();
-  const outside = deferred<number>();
+  const first = deferredPromise<typeof row>();
+  const outside = deferredPromise<number>();
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
   const value = vi.fn(() => 1);
@@ -113,8 +107,8 @@ it.each(wrappers)('retains captured descendant and outside timeouts before null 
 
 it.each([false, true])('observes admitted and cutoff entry rejections with objectLoaders=%s', async configured => {
   const schema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
-  const first = deferred<typeof row>();
-  const second = deferred<typeof row>();
+  const first = deferredPromise<typeof row>();
+  const second = deferredPromise<typeof row>();
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
   const input = [first.promise, second.promise];
@@ -134,7 +128,7 @@ it.each([false, true])('observes admitted and cutoff entry rejections with objec
 
 it.each(wrappers)('cuts off incremental async-list admission before capturing descendants for %s', async wrapper => {
   const schema = withIncrementalDirectives(buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Node')} } type Node { value: Int }`));
-  const outside = deferred<number>();
+  const outside = deferredPromise<number>();
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
   const closed = vi.fn();
@@ -164,8 +158,8 @@ for (const mode of ['sync', 'async'] as const) {
     it.each(wrappers)(`cuts off ${mode} iterator failures before capturing ${entryMode} descendants for %s`, async wrapper => {
       const base = buildTestSchema(`type Query { outside: Int nodes: ${wrapper.replace('T', 'Node')} } type Node { value: Int }`);
       const schema = mode === 'async' ? withIncrementalDirectives(base) : base;
-      const first = deferred<typeof row>();
-      const outside = deferred<number>();
+      const first = deferredPromise<typeof row>();
+      const outside = deferredPromise<number>();
       const batch = vi.fn((keys: readonly unknown[]) => keys.map(() => row));
       const loader = createLoader({ batch });
       const entry = entryMode === 'pending' ? first.promise : loader.load('first');

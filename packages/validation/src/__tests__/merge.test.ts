@@ -2,8 +2,8 @@ import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
-import { specifiedRules, validate } from './index';
-import { checkFieldMerging } from './merge';
+import { specifiedRules, validate } from '../index';
+import { checkFieldMerging } from '../merge';
 
 const schema = schemaFromSDL(parseSchema(`
   type Query { pet: Pet box: Box echo(filter: Filter, nums: [Int!], text: String): String }

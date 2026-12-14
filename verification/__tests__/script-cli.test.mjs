@@ -14,14 +14,14 @@ it.each([
   ['specs.mjs', ['--checker', 'not-a-real-checker', 'Breadth'], 'Usage: node specs.mjs [model-filter]'],
   ['specs.mjs', ['Breadth', '--checker', 'not-a-real-checker'], 'Usage: node specs.mjs [model-filter]'],
 ])('rejects invalid %s arguments %j before verification starts', (file, args, usage) => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL(file, import.meta.url)), ...args], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../' + file, import.meta.url)), ...args], { encoding: 'utf8' });
   expect(result.status).toBe(1);
   expect(result.stderr.trim()).toBe(usage);
   expect(result.stdout).toBe('');
 });
 
 it.each(['--original', '--delivery-protocol-before'])('rejects removed mutation mode %s', flag => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../bench/differential/mutate.mjs', import.meta.url)), 'HEAD', flag], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../bench/differential/mutate.mjs', import.meta.url)), 'HEAD', flag], { encoding: 'utf8' });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('usage: node mutate.mjs [revision] [--surfaces|--delivery-protocol]');
   expect(result.stdout).toBe('');

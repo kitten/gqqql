@@ -5,9 +5,9 @@ import {
   BREAK, fromNativeDocument, fromNativeNode, getOperationAST, isTypeDefinitionNode, Kind, Lexer, parse, parseConstValue,
   parseSchemaCoordinate, parseType, parseValue, print, Source, toNativeDocument, toNativeNode,
   separateOperations, stripIgnoredCharacters, TokenKind, visit, visitInParallel,
-} from './index';
-import { Parser } from './parser';
-import type { FragmentDefinitionNode } from './ast';
+} from '../index';
+import { Parser } from '../parser';
+import type { FragmentDefinitionNode } from '../ast';
 
 it('compacts ignored tokens without merging lexical tokens or altering string values', () => {
   const source = new Source('\uFEFF query Q { # comment\n value(items: [1, 2, "a # , b", "c"])\n ...F }\n' +

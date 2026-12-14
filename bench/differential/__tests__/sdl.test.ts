@@ -8,7 +8,7 @@ import { parseSchemaExtension } from '@gqqql/schema-parser';
 import * as stock from 'graphql';
 import { test } from 'vitest';
 
-import { differentialSeeds } from './seeds';
+import { differentialSeeds } from '../seeds';
 
 const seeds = differentialSeeds(16);
 

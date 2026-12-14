@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { parseDocument } from './mixed-document.mjs';
+import { parseDocument } from '../mixed-document.mjs';
 import { validate, specifiedRules } from '@gqqql/validation';
 import { expect, it } from 'vitest';
-import { answer } from './adapter.mjs';
-import { schemaFor } from './schema-adapter.mjs';
+import { answer } from '../adapter.mjs';
+import { schemaFor } from '../schema-adapter.mjs';
 
 const manifest = import.meta.resolve('@0no-co/graphql-tla/package.json');
 const kit = JSON.parse(readFileSync(new URL('./kit/validate/vectors.json', manifest), 'utf8'));

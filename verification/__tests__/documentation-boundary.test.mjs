@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { commentIssues, markdownIssues } from '../scripts/check-documentation.mjs';
+import { commentIssues, markdownIssues } from '../../scripts/check-documentation.mjs';
 
 test('rejects explicit repository rules and decision headings in support Markdown', () => {
   const markdown = [

@@ -1,6 +1,6 @@
 import { Kind, type Document } from '@gqqql/ast';
 import { describe, expect, test, vi } from 'vitest';
-import { createGraphQL } from './index';
+import { createGraphQL } from '../index';
 
 const sdl = `
   input Choice { number: Int label: String }

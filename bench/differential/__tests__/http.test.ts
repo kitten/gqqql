@@ -9,8 +9,8 @@ import { schemaFromSDL } from '@gqqql/schema';
 import { parseSchema } from '@gqqql/schema-parser';
 import { afterAll, beforeAll, test } from 'vitest';
 
-import { createNodeHandler } from '../../packages/runtime/src/node';
-import { differentialSeeds } from './seeds';
+import { createNodeHandler } from '@gqqql/runtime/node';
+import { differentialSeeds } from '../seeds';
 
 const require = createRequire(import.meta.url);
 const stock: typeof import('graphql') = require('graphql');

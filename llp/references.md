@@ -50,10 +50,10 @@ HTTP framing from Fetch body streams and define the required byte checks.
 
 ### Endpoint conformance checklist
 
-The [Fetch tests](../packages/runtime/test/http.test.ts) exercise media negotiation,
+The [Fetch tests](../packages/runtime/src/__tests__/runner.http.test.ts) exercise media negotiation,
 parameter validation, method/status behavior, framing and errors.
-[Wire tests](../packages/runtime/test/http-wire.test.ts) exercise the mounted Node
-endpoint over loopback. [HTTP validation tests](../verification/http-validation.test.mjs)
+[Wire tests](../packages/runtime/src/__tests__/node.http-wire.test.ts) exercise the mounted Node
+endpoint over loopback. [HTTP validation tests](../verification/__tests__/http-validation.test.mjs)
 exercise validation rule families using pinned negative vectors.
 The [runner guide](0016-runner.guide.md) and
 [security guide](0018-runner-security.guide.md) own the supported scope and limits.
@@ -76,7 +76,7 @@ proposal vectors; its findings remain separately graded under
 [LLP 0010](0010-incremental-delivery.guide.md#execution-and-validation-decisions)
 defines directive defaults, labels, subscription restrictions and indexed
 stream-item placement. The feature remains opt-in. The
-[consumer tests](../packages/runtime/test/response-encoding.test.ts) check encoded
+[consumer tests](../packages/runtime/src/__tests__/response.test.ts) check encoded
 results independently of the executor's payload construction.
 
 ### GraphQL over HTTP and related
@@ -93,4 +93,4 @@ The [shim README](../packages/graphql-js/README.md) lists supported exports,
 import paths and observable differences. [LLP 0011](0011-graphql-js-shim.guide.md)
 governs compatibility. Maintained consumer probes live in
 [bench/compat](../bench/compat/); native Fetch, Node, SSE and WebSocket contract
-tests live in [packages/runtime/test](../packages/runtime/test/).
+tests live in [packages/runtime/src/__tests__](../packages/runtime/src/__tests__/).

@@ -2,7 +2,7 @@ import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { bench, describe } from 'vitest';
-import { specifiedRules, validate } from './index';
+import { specifiedRules, validate } from '@gqqql/validation';
 
 const schema = schemaFromSDL(parseSchema('type Query { node: Node } type Node { id: ID name: String child: Node }'));
 const fragments = Array.from({ length: 20 }, (_, index) =>

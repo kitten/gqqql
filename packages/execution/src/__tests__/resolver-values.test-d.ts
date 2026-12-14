@@ -3,7 +3,7 @@ import {
   createLoader, fieldFailure, lazy, orderResults,
   type Arguments, type BatchResolver, type FieldFailure, type FieldResolver,
   type LazyValue, type Loader, type LoaderHandle, type ObjectLoader, type PlainFieldResolver, type PromiseOrValue,
-} from './index';
+} from '../index';
 
 type Context = { prefix: string };
 type Row = { id: string; name: string };

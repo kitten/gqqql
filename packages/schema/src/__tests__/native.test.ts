@@ -2,10 +2,10 @@
 import { Kind, resolveFeatures, type ConstValue, type InputValueDefinition } from '@gqqql/ast';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { extendSchema, profileSchemaFromSDL, schemaFromSDL, withSchemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
+import { extendSchema, profileSchemaFromSDL, schemaFromSDL, withSchemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from '../build';
 import { createNativeInputTemplate, createNativeFieldTemplate, createNativeType, bindNativeField, bindNativeInput, createNativeTypeRef,
-  profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate } from './native';
-import { schemaValidationRequired, markTypedSchema, schemaDefinition, sourceDefinitions, schemaDocumentDefinitions, type NamedType } from './model';
+  profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate } from '../native';
+import { schemaValidationRequired, markTypedSchema, schemaDefinition, sourceDefinitions, schemaDocumentDefinitions, type NamedType } from '../model';
 
 function nativeSchemaFixture(config: { roots: { query?: string }; description?: string }, profile: Parameters<typeof profileSchemaFromNativeTypes>[1]) {
   const types: NamedType[] = [];
@@ -41,8 +41,8 @@ function nativeSchemaFixture(config: { roots: { query?: string }; description?: 
   };
 }
 
-import { printSchema } from './print';
-import { validateSchema } from './validate';
+import { printSchema } from '../print';
+import { validateSchema } from '../validate';
 
 const profile = resolveFeatures();
 const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');

@@ -1,11 +1,11 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#verification-and-completion
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { createRequest, makeOperation } from '@urql/core';
 import { makeFetchBody, makeFetchOptions, makeFetchSource } from '@urql/core/internal';
 import { expect, test, vi } from 'vitest';
 import { toAsyncIterable } from 'wonka';
-import { createRunner } from '../src/runner';
+import { createRunner } from '../runner';
 
 const url = 'https://example.test/graphql';
 const json = 'application/graphql-response+json';

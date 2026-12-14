@@ -3,7 +3,7 @@ import type { ExecutionArgs as UpstreamExecutionArgs, ExecutionResult as Upstrea
 import {
   GraphQLError, GraphQLObjectType, GraphQLScalarType, GraphQLString, buildSchema, execute, parse, subscribe, validate,
   type ExecutionArgs, type ExecutionResult, type GraphQLFieldResolver, type GraphQLResolveInfo,
-} from './index';
+} from '../index';
 
 type RequestParameters<T> = Pick<T, Extract<keyof T, 'operationName' | 'rootValue' | 'contextValue' | 'variableValues' | 'document'>>;
 expectTypeOf<RequestParameters<UpstreamExecutionArgs>>().toExtend<RequestParameters<ExecutionArgs>>();

@@ -1,20 +1,14 @@
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { parse } from '@gqqql/query-parser';
 import { expect, it, vi } from 'vitest';
-import { buildTestSchema } from '../test/schema-helper';
-import { createLoader, execute, fieldFailure } from './index';
-import { operationDeadline } from './deadline';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { createLoader, execute, fieldFailure } from '../index';
+import { operationDeadline } from '../deadline';
 
 const schema = buildTestSchema('type Query { left: Node right: Node } type Node { value: Int required: Int! child: Node }');
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
 it('keeps a deduplicated batch signal live until all destinations are dead', async () => {
-  const fetch = deferred<readonly number[]>();
-  const failure = deferred<number>();
+  const fetch = deferredPromise<readonly number[]>();
+  const failure = deferredPromise<number>();
   let signal!: AbortSignal;
   const batch = vi.fn((_keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
     signal = shared;
@@ -39,9 +33,9 @@ it('keeps a deduplicated batch signal live until all destinations are dead', asy
 });
 
 it('evicts abandoned pending keys instead of attaching a later live destination to an aborted batch', async () => {
-  const first = deferred<readonly number[]>();
-  const failure = deferred<number>();
-  const right = deferred<object>();
+  const first = deferredPromise<readonly number[]>();
+  const failure = deferredPromise<number>();
+  const right = deferredPromise<object>();
   const signals: AbortSignal[] = [];
   const batch = vi.fn((_keys: readonly string[], _ctx: unknown, signal: AbortSignal) => {
     signals.push(signal);
@@ -99,7 +93,7 @@ it('keeps destination order when an asynchronous batch returns duplicate-key fai
 });
 
 it('aborts a shared batch and suppresses its late result when the execution is cancelled', async () => {
-  const fetch = deferred<readonly number[]>();
+  const fetch = deferredPromise<readonly number[]>();
   const controller = new AbortController();
   let signal!: AbortSignal;
   const loader = createLoader({ batch: (_keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
@@ -119,7 +113,7 @@ it('aborts a shared batch and suppresses its late result when the execution is c
 });
 
 it('does not cache rejected per-key promises for a later live wave', async () => {
-  const right = deferred<object>();
+  const right = deferredPromise<object>();
   let calls = 0;
   const loader = createLoader({ batch: (keys: readonly string[]) => keys.map(() =>
     ++calls === 1 ? Promise.reject(new Error('row rejected')) : 7) });
@@ -136,10 +130,10 @@ it('does not cache rejected per-key promises for a later live wave', async () =>
 });
 
 it('reattaches a live destination to an outstanding row while another key keeps its batch signal live', async () => {
-  const rowA = deferred<number>();
-  const rowB = deferred<number>();
-  const leftFailure = deferred<number>();
-  const child = deferred<object>();
+  const rowA = deferredPromise<number>();
+  const rowB = deferredPromise<number>();
+  const leftFailure = deferredPromise<number>();
+  const child = deferredPromise<object>();
   let calls = 0;
   const loader = createLoader({ batch: (keys: readonly string[]) => {
     calls++;
@@ -179,8 +173,8 @@ it('publishes ready failures across loader identities in global destination orde
 });
 
 it('removes completed destinations from the shared signal while other per-key rows remain pending', async () => {
-  const rowA = deferred<number>();
-  const failure = deferred<number>();
+  const rowA = deferredPromise<number>();
+  const failure = deferredPromise<number>();
   let signal!: AbortSignal;
   const loader = createLoader({ batch: (keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
     signal = shared;
@@ -202,10 +196,10 @@ it('removes completed destinations from the shared signal while other per-key ro
 });
 
 it('aborts a batch when its last live row settles after another row became dead', async () => {
-  const rowA = deferred<number>();
-  const rowB = deferred<number>();
-  const failure = deferred<number>();
-  const child = deferred<object>();
+  const rowA = deferredPromise<number>();
+  const rowB = deferredPromise<number>();
+  const failure = deferredPromise<number>();
+  const child = deferredPromise<object>();
   let signal!: AbortSignal;
   const loader = createLoader({ batch: (keys: readonly string[], _ctx: unknown, shared: AbortSignal) => {
     signal = shared;
@@ -233,10 +227,10 @@ it('aborts a batch when its last live row settles after another row became dead'
 });
 
 it('observes abandoned rows without keeping their operation active', async () => {
-  const outer = deferred<readonly Promise<number>[]>();
-  const row = deferred<number>();
-  const failure = deferred<number>();
-  const right = deferred<object>();
+  const outer = deferredPromise<readonly Promise<number>[]>();
+  const row = deferredPromise<number>();
+  const failure = deferredPromise<number>();
+  const right = deferredPromise<object>();
   const loader = createLoader({ batch: (_keys: readonly string[]) => outer.promise });
   const result = execute({ schema, document: parse('{ left { value required } right { __typename } }'),
     root: { left: {}, right: right.promise },
@@ -254,7 +248,7 @@ it('observes abandoned rows without keeping their operation active', async () =>
 });
 
 it('observes per-key rejections returned by a late outer batch after execution finishes', async () => {
-  const outer = deferred<readonly Promise<number>[]>();
+  const outer = deferredPromise<readonly Promise<number>[]>();
   const controller = new AbortController();
   const loader = createLoader({ batch: (_keys: readonly string[]) => outer.promise });
   const result = execute({ schema, document: parse('{ left { value } }'), root: { left: {} },

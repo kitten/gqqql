@@ -194,7 +194,7 @@ and named lookup omit unreferenced built-in scalars. Reconstruction from
 introspection carries fields, roots, wrapped types, defaults, and the
 built-in metadata the response exposes.
 
-The [seeded introspection suite](../bench/differential/introspection.test.ts)
+The [seeded introspection suite](../bench/differential/__tests__/introspection.test.ts)
 executes the full introspection query with deprecated entries included and
 excluded. Spec §4 makes built-in descriptions optional, and its stable
 ordering guidance follows source declarations. The comparison ignores the
@@ -231,7 +231,7 @@ model's entries for resolution. Spec §2.14 leaves the following cases open.
 | `unspecified.12`–`.13`, `.17` | Built-in scalars are available to coordinate resolution even when unreferenced. A scalar used as a member container produces a resolution error. |
 | `unspecified.18`–`.22` | Implicit built-in directives and their defined arguments resolve. A missing directive argument leaf yields null. |
 
-[Adapter reading tests](../verification/unspecified-readings.test.mjs) submit
+[Adapter reading tests](../verification/__tests__/unspecified-readings.test.mjs) submit
 these vectors separately from the kit's graded verdicts.
 
 ## Verification and completion

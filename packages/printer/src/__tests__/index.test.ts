@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
 import type { Field, Node, SchemaDocument, StringValue } from '@gqqql/ast';
-import { print } from './index';
+import { print } from '../index';
 
 const string = (value: string, block = false): StringValue => ({ kind: Kind.String, value, block });
 const textType = { kind: Kind.NamedType, name: 'String' } as const;

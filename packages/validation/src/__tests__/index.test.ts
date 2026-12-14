@@ -7,7 +7,7 @@ import { Break, Next, Skip } from '@gqqql/visitor';
 import { expect, it } from 'vitest';
 import {
   singletonListVariableUsages, specifiedRules, strictVariableUsages, validate, type ValidationRule,
-} from './index';
+} from '../index';
 
 const schema = schemaFromSDL(parseSchema(
   'type Query { value(arg: Int!): Int items(list: [Int]): Int item: Item } type Item { id: ID name: String }',

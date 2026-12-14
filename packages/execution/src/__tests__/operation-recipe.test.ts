@@ -1,13 +1,13 @@
-import { executeValidated, operationDeadline } from './internal';
-import { buildTestSchema } from '../test/schema-helper';
+import { executeValidated, operationDeadline } from '../internal';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Document, type Operation } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { execute, fieldFailure, lazy, type BatchResolver, type ExecutionRequest } from './index';
-import { findOperationRecipe } from './operation-recipe';
+import { execute, fieldFailure, lazy, type BatchResolver, type ExecutionRequest } from '../index';
+import { findOperationRecipe } from '../operation-recipe';
 
 const schema = buildTestSchema('type Query { row: Row } type Row { one: Int two: Int row: Row }');
 const query = 'query Read($show: Boolean!) { row { one ... @include(if: $show) { one two } row { one } } }';

@@ -4,8 +4,8 @@ import { isSyntaxError } from '@gqqql/errors';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
-import { parseDocument, parseDocumentWithFragmentArguments } from './mixed-document.mjs';
-import { kitRoot } from './kit-metadata.mjs';
+import { parseDocument, parseDocumentWithFragmentArguments } from '../mixed-document.mjs';
+import { kitRoot } from '../kit-metadata.mjs';
 
 const oracle = readFileSync(new URL('specs/Parser.tla', kitRoot), 'utf8');
 const vectors = oracle.split('FragmentArgumentVectors == <<\n')[1].split('\n>>')[0];

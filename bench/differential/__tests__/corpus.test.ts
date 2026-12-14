@@ -8,9 +8,9 @@ import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import * as reference from 'graphql';
 import { test } from 'vitest';
-import { makeExecutionCase, resolverErrorMessages } from './execution';
-import { fixedLanguageSeeds, makeLanguageCase } from './language';
-import { differentialSeeds } from './seeds';
+import { makeExecutionCase, resolverErrorMessages } from '../execution';
+import { fixedLanguageSeeds, makeLanguageCase } from '../language';
+import { differentialSeeds } from '../seeds';
 
 const seededRun = process.env.GQQQL_DIFF_SEED !== undefined || process.env.GQQQL_DIFF_CASES !== undefined;
 const seeds = differentialSeeds(64);

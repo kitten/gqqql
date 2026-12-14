@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { stageFixture } from '../bench/compat/fixture.mjs';
+import { stageFixture } from '../../bench/compat/fixture.mjs';
 
 it.each([false, true])('stages standalone probes and the HTTP driver with their local imports (shim=%s)', shim => {
-  const root = fileURLToPath(new URL('../', import.meta.url));
+  const root = fileURLToPath(new URL('../../', import.meta.url));
   const destination = mkdtempSync(join(tmpdir(), 'gqqql-fixture-test-'));
   try {
     stageFixture(root, destination, shim);

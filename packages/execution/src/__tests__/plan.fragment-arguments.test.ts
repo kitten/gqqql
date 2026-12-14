@@ -3,8 +3,8 @@ import { parseWithFragmentArguments as parse } from '@gqqql/query-parser/interna
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
-import { execute, executeIncrementally, subscribe } from './index';
-import type { Arguments } from './resolvers';
+import { execute, executeIncrementally, subscribe } from '../index';
+import type { Arguments } from '../resolvers';
 
 const schema = profileSchemaFromSDL(parseSchema(`
   scalar Token

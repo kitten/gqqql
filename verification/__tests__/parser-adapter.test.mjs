@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { answer } from './adapter.mjs';
-import { checkCoordinateVector } from './coordinate-parse.mjs';
+import { answer } from '../adapter.mjs';
+import { checkCoordinateVector } from '../coordinate-parse.mjs';
 
 const parseRequest = { type: 'parse', id: 1, source: '\ud800' };
 

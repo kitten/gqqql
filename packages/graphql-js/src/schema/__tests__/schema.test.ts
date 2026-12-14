@@ -3,9 +3,9 @@ import { Kind as NativeKind, resolveFeatures } from '@gqqql/ast';
 import { parseSchema } from '@gqqql/schema-parser';
 import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as validateNativeSchema } from '@gqqql/schema';
 import { profileSchemaFromNativeTypes, sourceDefinitions } from '@gqqql/schema/internal';
-import * as language from '../language';
-import { parse } from '../language';
-import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, isEnumType, isInputObjectType, printSchema, wrapSchema } from './index';
+import * as language from '../../language';
+import { parse } from '../../language';
+import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
 
 test('schema views retain source metadata and directive defaults after extension', () => {
   const base = buildSchema(`

@@ -2,9 +2,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import * as schemaInternal from '@gqqql/schema/internal';
 import { withIncrementalDirectives } from '@gqqql/schema';
-import { createRunner } from '../src/runner';
-import { createWebSocketRunner, graphqlTransportWs } from '../src/websocket';
-import { buildTestSchema } from './schema-helper';
+import { createRunner } from '../runner';
+import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 
 afterEach(() => vi.restoreAllMocks());
 

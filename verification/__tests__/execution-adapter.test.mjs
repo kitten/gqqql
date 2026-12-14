@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { answer } from './adapter.mjs';
-import { executionActor } from './execution-adapter.mjs';
+import { answer } from '../adapter.mjs';
+import { executionActor } from '../execution-adapter.mjs';
 
 it('records source arguments separately from the aliased event field', async () => {
   const request = {

@@ -1,6 +1,6 @@
 import { buildSchema, experimentalExecuteIncrementally, graphql, parse, validate, wrapSchema } from '@gqqql/graphql-js';
 import { expect, test } from 'vitest';
-import { createGraphQL } from './index';
+import { createGraphQL } from '../index';
 
 test('an unbound shim translates fragment argument syntax and a bound schema enforces its own profile', async () => {
   const sdl = 'type Query { echo(n: Int!): Int }';

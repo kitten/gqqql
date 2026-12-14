@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { buildSchema, GraphQLError, graphqlSync, GraphQLScalarType, Kind, parse, validate, ValuesOfCorrectTypeRule } from './index';
+import { buildSchema, GraphQLError, graphqlSync, GraphQLScalarType, Kind, parse, validate, ValuesOfCorrectTypeRule } from '../index';
 
 const sdl = 'scalar Token\ninput Box { list: [Token!] }\ntype Query { single(value: Token): String, boxed(value: Box): String }';
 

@@ -1,10 +1,10 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#verification-and-completion
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { createRunner } from '../src/runner';
-import { createNodeHandler } from '../src/node';
+import { createRunner } from '../runner';
+import { createNodeHandler } from '../node';
 
 const modern = 'application/graphql-response+json';
 const legacy = 'application/json';

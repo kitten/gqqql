@@ -1,10 +1,10 @@
-import { buildTestSchema } from '../test/schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
-import type { IncrementalPayload, SubsequentIncrementalPayload } from './response';
+import type { IncrementalPayload, SubsequentIncrementalPayload } from '../response';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
-import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from './index';
+import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from '../index';
 
 const ordinarySchema = buildTestSchema(`
   type Query { viewer: Person, loose: [Int], strict: [Int!], health: String }

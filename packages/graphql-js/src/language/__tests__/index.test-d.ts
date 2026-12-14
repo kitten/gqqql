@@ -3,7 +3,7 @@ import type { ASTNode as GraphQLASTNode, ASTVisitor as GraphQLASTVisitor, Docume
 import { expectTypeOf } from 'vitest';
 import { Kind, parse, print, visit, type ASTKindToNode, type ASTNode, type ASTVisitor, type ConstDirectiveNode,
   type ConstListValueNode, type ConstObjectFieldNode, type ConstValueNode, type DocumentNode, type ParseOptions,
-  type SchemaDefinitionNode, type SchemaExtensionNode, type SelectionSetNode, type VariableNode } from './index';
+  type SchemaDefinitionNode, type SchemaExtensionNode, type SelectionSetNode, type VariableNode } from '../index';
 
 expectTypeOf<ASTNode>().toExtend<GraphQLASTNode>();
 expectTypeOf<GraphQLASTNode>().toExtend<ASTNode>();
@@ -18,7 +18,7 @@ expectTypeOf<Kind.FIELD>().toEqualTypeOf<'Field'>();
 expectTypeOf(visit(parse('{}'), { Field: node => node.name })).toEqualTypeOf<DocumentNode>();
 
 declare const sourceFile: unique symbol;
-declare module './ast' {
+declare module '../ast' {
   interface ObjectTypeExtensionNode {
     readonly [sourceFile]?: string;
   }

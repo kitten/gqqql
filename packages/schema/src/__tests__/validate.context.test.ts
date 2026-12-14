@@ -1,6 +1,6 @@
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { schemaFromSDL, validateSchema } from './index';
+import { schemaFromSDL, validateSchema } from '../index';
 
 const examples: readonly (readonly [string, string, string | null])[] = [
   ["described schema", "\"\"\"\nA simple GraphQL schema which is well described.\n\"\"\"\nschema {\n  query: Query\n}\n\n\"\"\"\nRoot type for all your query operations\n\"\"\"\ntype Query {\n  \"\"\"\n  Translates a string from a given language into a different language.\n  \"\"\"\n  translate(\n    \"The original language that `text` is provided in.\"\n    fromLanguage: Language\n\n    \"The translated language to be returned.\"\n    toLanguage: Language\n\n    \"The text to be translated.\"\n    text: String\n  ): String\n}\n\n\"\"\"\nThe set of languages supported by `translate`.\n\"\"\"\nenum Language {\n  \"English\"\n  EN\n\n  \"French\"\n  FR\n\n  \"Chinese\"\n  CH\n}", null],

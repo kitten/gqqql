@@ -2,9 +2,9 @@ import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
-import type { AdmissionPolicy } from './admission';
-import { createContext } from './context';
-import { specifiedRules, validate } from './index';
+import type { AdmissionPolicy } from '../admission';
+import { createContext } from '../context';
+import { specifiedRules, validate } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
 function policy(maxExpandedSelections = Infinity): AdmissionPolicy {

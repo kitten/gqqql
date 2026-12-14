@@ -3,7 +3,7 @@ import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
-import { specifiedRules, validate } from './index';
+import { specifiedRules, validate } from '../index';
 
 const schema = profileSchemaFromSDL(parseSchema(`
   input Payload { numbers: [Int!] marker: Int }

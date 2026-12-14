@@ -89,14 +89,14 @@ The checker is the tla-ts CLI; TLC can stand in through graphql-tla's
 - Unit tests written from spec algorithms, per package.
 - Type tests (`*.test-d.ts`) for public types and shim type compatibility.
 - Property tests over generated documents and schemas to go beyond the
-  model checker's bounded fixtures. [Generated execution cases](../verification/generated-execution.test.mjs)
+  model checker's bounded fixtures. [Generated execution cases](../verification/__tests__/generated-execution.test.mjs)
   cover schema and executable round trips, coordinates, invalid extensions
   and selections, and independent expected data and null propagation in
   batch and per-object modes. Test names include the deterministic seed.
 
 ### Seeded differential corpus
 
-The [differential suite](../bench/differential/corpus.test.ts) runs in
+The [differential suite](../bench/differential/__tests__/corpus.test.ts) runs in
 `pnpm run test`. The fixed corpus uses 125 stratified language
 seeds, 64 execution seeds and four dedicated input seeds with 18
 checks each, plus four seeds for opted-in profiles. It uses the GraphQL.js 17.1.0 already pinned in
@@ -136,7 +136,7 @@ one to replay it.
 
 ```sh
 GQQQL_DIFF_SEED=0x81f88d5c GQQQL_DIFF_CASES=12000 \
-  pnpm exec vitest run --project bench bench/differential/corpus.test.ts --maxWorkers=1
+  pnpm exec vitest run --project bench bench/differential/__tests__/corpus.test.ts --maxWorkers=1
 ```
 
 ### Differential mutation coverage

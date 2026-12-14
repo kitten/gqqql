@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const require = createRequire(new URL('../package.json', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(new URL('../../package.json', import.meta.url));
 const turbo = require.resolve('turbo/bin/turbo');
 
 test('restoring a cached build removes chunks from another source version', () => {

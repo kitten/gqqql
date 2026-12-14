@@ -1,4 +1,4 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#decoded-operations
 import { responseErrorCause } from '@gqqql/errors';
 import { once } from 'node:events';
@@ -6,8 +6,8 @@ import { createServer } from 'node:http';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
-import { createRunner, markSafeError, type RunnerOptions } from '../src/runner';
-import { createNodeHandler } from '../src/node';
+import { createRunner, markSafeError, type RunnerOptions } from '../runner';
+import { createNodeHandler } from '../node';
 
 type Formatter<Context> = NonNullable<RunnerOptions<Context>['formatResult']>;
 
@@ -157,6 +157,7 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
   const rule = vi.fn<ValidationRule>(context => ({
     enter(node) {
       if ('name' in node && node.name === 'Denied') context.report('private policy');
+      return 0;
     },
   }));
   const createContext = vi.fn(() => context);
@@ -169,7 +170,8 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
       expect(operation?.name).toBe('Broken');
     }
     if (phase === 'validation') expect(['Denied', null]).toContain(operation?.name);
-    return { ...result, errors: result.errors?.map(error => markSafeError({ message: host.context.requestId, path: error.path })) };
+    if (!result.errors) return result;
+    return { ...result, errors: result.errors.map(error => markSafeError({ message: host.context.requestId, path: error.path })) };
   });
   const run = createRunner({
     schema,
@@ -253,10 +255,10 @@ test('formats subscription events and later incremental errors', async () => {
     subscribeResolvers: {
       'Subscription.changes': async function* () { yield null; throw new Error('private source error'); },
     },
-    formatResult: ({ result }) => ({
+    formatResult: ({ result }) => result.errors ? {
       ...result,
-      errors: result.errors?.map(error => markSafeError({ message: 'masked', path: error.path })),
-    }),
+      errors: result.errors.map(error => markSafeError({ message: 'masked', path: error.path })),
+    } : result,
   });
   function request(query: string) {
     const url = 'http://localhost/graphql?' + new URLSearchParams({ query });

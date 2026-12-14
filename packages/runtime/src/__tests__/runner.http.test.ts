@@ -1,8 +1,8 @@
-import { buildTestSchema } from './schema-helper';
+import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0016#verification-and-completion
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { expect, test, vi } from 'vitest';
-import { createRunner } from '../src/runner';
+import { createRunner } from '../runner';
 
 const endpoint = 'https://example.test/graphql';
 const modern = 'application/graphql-response+json';

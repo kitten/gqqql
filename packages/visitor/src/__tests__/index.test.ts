@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
 import type { Field, SelectionSet } from '@gqqql/ast';
-import { Break, Next, Skip, compose, fold, visit } from './index';
-import type { Visitor } from './index';
+import { Break, Next, Skip, compose, fold, visit } from '../index';
+import type { Visitor } from '../index';
 
 function field(name: string, selectionSet: SelectionSet | null = null): Field {
   return Object.freeze({

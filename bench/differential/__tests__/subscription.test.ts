@@ -8,7 +8,7 @@ import { parseSchema } from '@gqqql/schema-parser';
 import * as stock from 'graphql';
 import { test } from 'vitest';
 
-import { differentialSeeds } from './seeds';
+import { differentialSeeds } from '../seeds';
 
 const sdl = `
   type Query { ready: Boolean }
