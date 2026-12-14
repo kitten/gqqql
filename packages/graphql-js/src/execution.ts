@@ -409,12 +409,6 @@ function bindResolvers(
   return { resolvers, subscribeResolvers };
 }
 
-function adaptMethod(
-  method: Function, source: unknown, args: Readonly<Record<string, unknown>>, resolve: ExecutionAdapter, field: ResolverField,
-): unknown {
-  return resolve.resolve(source, args, field, undefined, false, method);
-}
-
 class LazyResolverInfo implements GraphQLResolveInfo {
   readonly #adapter: ExecutionAdapter;
   readonly #source: ResolverField | ScalarRoot;
@@ -584,6 +578,16 @@ class ExecutionAdapter {
     };
   }
 
+  static adaptMethod(
+    method: Function, source: unknown, coerced: ValueMap, adapter: ExecutionAdapter, field: ResolverField,
+  ): unknown {
+    const route = adapter.routes.fields[field.coordinate!]!;
+    const definition = route.fields[route.name];
+    const args = field.definition.arguments.length ? adapter.adaptArguments(definition.args, coerced, field)
+      : createValueMap();
+    return method.call(source, args, adapter.contextValue, adapter.info(field, route.parent, definition.type, undefined));
+  }
+
   resolveScalar(
     source: unknown, coerced: ValueMap, field: ResolverField, route: FieldRouting, definition: GraphQLField,
     hook: GraphQLFieldResolver<unknown, unknown>,
@@ -610,17 +614,15 @@ class ExecutionAdapter {
 
   resolve(
     source: unknown, coerced: Readonly<Record<string, unknown>>, field: ResolverField,
-    binding?: BoundField, subscription = false, method?: Function,
+    binding: BoundField, subscription = false,
   ): unknown {
-    const route = binding?.route ?? this.routes.fields[field.coordinate!]!;
-    const definition = binding?.definition ?? route.fields[route.name];
-    const resolver = subscription ? binding?.subscribe : binding?.hook;
-    const check = binding?.check;
+    const { route, definition, check } = binding;
+    const resolver = subscription ? binding.subscribe : binding.hook;
     const { parent, name, composite, enumOutput } = route;
     const adaptOutput = !subscription && (enumOutput || !!check);
     const type = definition.type;
     const path = composite && !this.plan.paths ? this.recordPath(field, parent) : undefined;
-    let callback = resolver || method;
+    let callback: Function | null | undefined = resolver;
     let property: unknown;
     if (!callback && source !== null && (typeof source === 'object' || typeof source === 'function')) {
       property = (source as Record<string, unknown>)[name];
@@ -744,7 +746,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         signal: abortSignal,
         plainResolvers: binding?.plainResolvers,
         resolvers: binding?.resolvers,
-        [defaultMethod]: adaptMethod,
+        [defaultMethod]: ExecutionAdapter.adaptMethod,
         [returnedErrors]: true,
         [preparedVariables]: onPrepared,
       } as ExecutionRequest<ExecutionAdapter>,
@@ -773,7 +775,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
       [inputPlan]: plan,
       resolvers, subscribeResolvers, abstractResolvers,
       validate: false,
-      [defaultMethod]: adaptMethod,
+      [defaultMethod]: ExecutionAdapter.adaptMethod,
       [returnedErrors]: true,
       [preparedVariables]: onPrepared,
     } as ExecutionRequest<ExecutionAdapter>,

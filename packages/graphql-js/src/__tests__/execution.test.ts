@@ -70,6 +70,49 @@ test.each(['resolveType', 'isTypeOf'])('overlapping executions retain their %s h
   expect(paths[0].prev).not.toBe(paths[1].prev);
 });
 
+test('reads the method once and binds it to the current root on each execution', () => {
+  const schema = buildSchema('type Query { row(id: ID!): Row } type Row { label: String }');
+  const document = parse('query($id: ID!) { item: row(id: $id) { label } }');
+  for (const id of [1, 2, 3, 4]) {
+    let reads = 0;
+    const contextValue = { id };
+    const rootValue = {
+      get row() {
+        reads++;
+        return function (this: unknown, args: { id: string }, context: unknown, info: GraphQLResolveInfo) {
+          expect(this).toBe(rootValue);
+          expect(args).toEqual({ id: String(id) });
+          expect(context).toBe(contextValue);
+          expect(info.rootValue).toBe(rootValue);
+          expect(info.variableValues.coerced.id).toBe(String(id));
+          return { label: args.id };
+        };
+      },
+    };
+    expect(executeSync({ schema, document, rootValue, contextValue, variableValues: { id } }))
+      .toEqual({ data: { item: { label: String(id) } } });
+    expect(reads).toBe(1);
+  }
+});
+
+test('keeps returned errors local when replacing a resolver on a reused list query', () => {
+  const schema = buildSchema('type Query { rows: [Row] } type Row { child: Child } type Child { message: String }');
+  const document = parse('{ list: rows { entry: child { message } } }');
+  const child = (schema.getType('Row') as GraphQLObjectType).getFields().child;
+  const request = { schema, document, rootValue: { rows: [{ child: { message: 'ok' } }] } };
+  const success = { data: { list: [{ entry: { message: 'ok' } }] } };
+  for (let run = 0; run < 2; run++) expect(executeSync(request)).toEqual(success);
+  for (const cause of [new Error('first'), new Error('second')]) {
+    child.resolve = () => cause;
+    const result = executeSync(request);
+    expect(result.data).toEqual({ list: [{ entry: null }] });
+    expect(result.errors).toMatchObject([{ path: ['list', 0, 'entry'] }]);
+    expect(result.errors![0].originalError).toBe(cause);
+  }
+  delete child.resolve;
+  expect(executeSync(request)).toEqual(success);
+});
+
 test('keeps staged and ordinary binding separate on the same readonly document', async () => {
   const schema = buildSchema('type Query { a: Int b: Int }');
   const document = parse('{ a ... @defer { b } }');
