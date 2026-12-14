@@ -64,6 +64,7 @@ type Wave = Work | Work[] | Map<SelectionScope, Map<ObjectType, Work>>;
 interface Pending {
   readonly dynamic?: boolean;
   readonly positions: readonly Position[];
+  live?: number;
 }
 
 interface PendingColumn {
@@ -80,6 +81,8 @@ interface PendingIndex {
 interface SignalScope {
   readonly controller: AbortController;
   readonly positions: readonly Position[];
+  readonly anchor?: Position;
+  live?: number;
 }
 
 interface Deferred<Context> {
@@ -123,6 +126,84 @@ function isAlive(position: Position): boolean {
   return true;
 }
 
+function someAlive(work: { readonly positions: readonly Position[]; live?: number }): boolean {
+  const positions = work.positions;
+  const length = positions.length;
+  let index = work.live !== undefined && work.live < length ? work.live : 0;
+  for (let remaining = length; remaining > 0; remaining--) {
+    if (isAlive(positions[index])) {
+      work.live = index;
+      return true;
+    }
+    if (++index === length) index = 0;
+  }
+  return false;
+}
+
+class SignalScopes {
+  readonly #live = new Set<SignalScope>();
+  readonly #shared = new Set<SignalScope>();
+  readonly #byBoundary = new Map<Position, Set<SignalScope>>();
+
+  [Symbol.iterator](): IterableIterator<SignalScope> {
+    return this.#live.values();
+  }
+
+  has(scope: SignalScope): boolean {
+    return this.#live.has(scope);
+  }
+
+  add(scope: SignalScope): void {
+    this.#live.add(scope);
+    if (!scope.anchor) {
+      this.#shared.add(scope);
+      return;
+    }
+    for (let position = scope.anchor; position.parent; position = position.parent) {
+      if (position.required) continue;
+      let scopes = this.#byBoundary.get(position);
+      if (!scopes) this.#byBoundary.set(position, scopes = new Set());
+      scopes.add(scope);
+    }
+  }
+
+  delete(scope: SignalScope): void {
+    if (!this.#live.delete(scope)) return;
+    if (!scope.anchor) {
+      this.#shared.delete(scope);
+      return;
+    }
+    for (let position = scope.anchor; position.parent; position = position.parent) {
+      if (position.required) continue;
+      const scopes = this.#byBoundary.get(position);
+      if (scopes?.delete(scope) && !scopes.size) this.#byBoundary.delete(position);
+    }
+  }
+
+  clear(): void {
+    this.#live.clear();
+    this.#shared.clear();
+    this.#byBoundary.clear();
+  }
+
+  cancel(scope: SignalScope): void {
+    this.delete(scope);
+    scope.controller.abort();
+  }
+
+  cancelUnder(boundary: Position): void {
+    if (!boundary.parent) {
+      const scopes = [...this.#live];
+      this.clear();
+      for (const scope of scopes) scope.controller.abort();
+      return;
+    }
+    const scopes = this.#byBoundary.get(boundary);
+    if (scopes) for (const scope of scopes) this.cancel(scope);
+    for (const scope of this.#shared) if (!someAlive(scope)) this.cancel(scope);
+  }
+}
+
 function path(position: Position): Key[] {
   const keys = new Array<Key>(position.depth);
   let index = position.depth;
@@ -136,11 +217,12 @@ function fullPath(position: Position, basePath: ResponsePath | undefined): Respo
 }
 
 function signalFor(
-  positions: readonly Position[], owned: SignalScope[], signals: Set<SignalScope>, deliverySignal?: AbortSignal,
+  positions: readonly Position[], owned: SignalScope[], signals: SignalScopes, deliverySignal?: AbortSignal,
+  anchor?: Position,
 ): AbortSignal {
   const controller = new AbortController();
   if (positions.some(isAlive)) {
-    const scope = { controller, positions };
+    const scope = { controller, positions, anchor };
     signals.add(scope);
     owned.push(scope);
   } else {
@@ -155,7 +237,7 @@ class PositionResolverView implements ResolverField {
   readonly #variables: Arguments;
   readonly #position: Position;
   readonly #basePath: ResponsePath | undefined;
-  readonly #signals: Set<SignalScope>;
+  readonly #signals: SignalScopes;
   readonly #deliverySignal: AbortSignal | undefined;
   readonly #recipe: RecipeResolverViews | undefined;
   #signal: AbortSignal | undefined;
@@ -164,7 +246,7 @@ class PositionResolverView implements ResolverField {
 
   constructor(
     plan: FieldPlan, args: Arguments, variables: Arguments, position: Position, basePath: ResponsePath | undefined,
-    signals: Set<SignalScope>, deliverySignal: AbortSignal | undefined, recipe?: RecipeResolverViews,
+    signals: SignalScopes, deliverySignal: AbortSignal | undefined, recipe?: RecipeResolverViews,
   ) {
     this.#plan = plan;
     this.#args = args;
@@ -209,7 +291,7 @@ class PositionResolverView implements ResolverField {
   }
 
   #createSignal(position: Position): AbortSignal {
-    return signalFor([position], position.ownedSignals ??= [], this.#signals, this.#deliverySignal);
+    return signalFor([position], position.ownedSignals ??= [], this.#signals, this.#deliverySignal, position);
   }
 }
 
@@ -252,7 +334,7 @@ export class Engine<Context> {
   private active: Set<Pending | PendingColumn> | undefined;
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
-  private readonly signals = new Set<SignalScope>();
+  private readonly signals = new SignalScopes();
   protected lazyQueue: LoaderQueue<Context> | undefined;
   private errors: ErrorRecord[] | undefined;
   private readonly context: Context;
@@ -700,7 +782,7 @@ export class Engine<Context> {
         if (!position) throw new RangeError('Invalid resolver batch index.');
         const signals = perPosition ??= new Map();
         let signal = signals.get(index);
-        if (!signal) signals.set(index, signal = signalFor([position], owned, active, deliverySignal));
+        if (!signal) signals.set(index, signal = signalFor([position], owned, active, deliverySignal, position));
         return signal;
       },
       positions.length === 1 ? 0 : -1,
@@ -1525,7 +1607,7 @@ export class Engine<Context> {
     args: Arguments, fieldValue: boolean,
   ): boolean {
     const stream = fieldValue ? delivery.streamOptions(field) : undefined;
-    const cursor = delivery.source(value, () => isAlive(position), stream !== undefined);
+    const cursor = delivery.source(value, () => isAlive(position), stream !== undefined, position);
     if (!cursor) return false;
     const result: unknown[] = [];
     write(position, result);
@@ -1747,7 +1829,8 @@ export class Engine<Context> {
   }
 
   private cancelDeadWork(boundary: Position): void {
-    this.delivery?.discardDeadSources();
+    if (boundary.parent) this.delivery?.discardSources(boundary);
+    else this.delivery?.discardDeadSources();
     const active = this.active;
     const index = this.pendingIndex;
     if (this.rootPosition.dead) {
@@ -1767,7 +1850,7 @@ export class Engine<Context> {
         }
       }
       for (const ticket of index.unindexed) {
-        if (!ticket.positions.some(isAlive)) {
+        if (!someAlive(ticket)) {
           active.delete(ticket);
           index.unindexed.delete(ticket);
         }
@@ -1785,7 +1868,7 @@ export class Engine<Context> {
             active.add(individual);
           }
           positions.length = 0;
-        } else if (!ticket.positions.some(isAlive)) active.delete(ticket);
+        } else if (!someAlive(ticket)) active.delete(ticket);
       }
       if (this.scannedPending && active.size) {
         const index: PendingIndex = { byBoundary: new Map(), unindexed: new Set() };
@@ -1796,15 +1879,12 @@ export class Engine<Context> {
       }
       this.scannedPending = active.size > 0;
     }
-    this.cancelDeadSignals();
+    this.signals.cancelUnder(boundary);
   }
 
-  private cancelDeadSignals(signals: Iterable<SignalScope> = this.signals): void {
+  private cancelDeadSignals(signals: readonly SignalScope[]): void {
     for (const signal of signals) {
-      if (this.signals.has(signal) && !signal.positions.some(isAlive)) {
-        this.signals.delete(signal);
-        signal.controller.abort();
-      }
+      if (this.signals.has(signal) && !someAlive(signal)) this.signals.cancel(signal);
     }
   }
 

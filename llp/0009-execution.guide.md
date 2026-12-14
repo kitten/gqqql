@@ -160,6 +160,12 @@ serially. Loaders drain at the current boundary before the next ready depth.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
+Keep the cost of one field failure proportional to the work beneath its
+nulled boundary. Index per-position abort signals and open list cursors by
+their nullable ancestors and cancel only the entries at the boundary. Resume
+each shared batch or loader liveness check from its last live position. Scan
+all request work only when the root is nulled.
+
 On reused query plans, read fixed groups directly from the recipe. Inspect
 the readonly concrete-type group array by index. Collect the remaining
 groups per request. When building the recipe, mark a fixed

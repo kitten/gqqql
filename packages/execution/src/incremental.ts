@@ -25,12 +25,18 @@ function discardRead(item: Read): void {
   }
 }
 
+export interface SourceScope {
+  readonly parent: SourceScope | undefined;
+  readonly required: boolean;
+}
+
 class ListCursor {
   done = false;
 
   constructor(
     private readonly source: Source,
     readonly alive: () => boolean,
+    readonly scope: SourceScope,
     private remaining?: number,
   ) {}
 
@@ -93,6 +99,7 @@ export class IncrementalDelivery<Context> {
   private readonly controller = new AbortController();
   private readonly work = new Map<string, Work>();
   private readonly sources = new Set<ListCursor>();
+  private readonly sourcesByBoundary = new Map<SourceScope, Set<ListCursor>>();
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
@@ -178,28 +185,45 @@ export class IncrementalDelivery<Context> {
     return { initialCount, label: typeof result.value.label === 'string' ? result.value.label : undefined };
   }
 
-  source(value: NonNullable<unknown>, alive: () => boolean, synchronous: boolean): ListCursor | undefined {
+  source(value: NonNullable<unknown>, alive: () => boolean, synchronous: boolean, scope: SourceScope): ListCursor | undefined {
     if (typeof value !== 'object') return undefined;
     const iterable = value as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
     const asyncIterator = iterable[Symbol.asyncIterator];
     const iterator = synchronous ? iterable[Symbol.iterator] : undefined;
     let cursor: ListCursor;
     if (typeof asyncIterator === 'function') {
-      cursor = new ListCursor(asyncIterator.call(iterable), alive);
+      cursor = new ListCursor(asyncIterator.call(iterable), alive, scope);
     } else if (typeof iterator === 'function') {
       const remaining = Array.isArray(value) && iterator === Array.prototype[Symbol.iterator] ? value.length : undefined;
-      cursor = new ListCursor(iterator.call(iterable), alive, remaining);
+      cursor = new ListCursor(iterator.call(iterable), alive, scope, remaining);
     } else {
       return undefined;
     }
     if (Array.isArray(value)) quiet(value);
     this.sources.add(cursor);
+    for (let boundary: SourceScope | undefined = scope; boundary?.parent; boundary = boundary.parent) {
+      if (boundary.required) continue;
+      let cursors = this.sourcesByBoundary.get(boundary);
+      if (!cursors) this.sourcesByBoundary.set(boundary, cursors = new Set());
+      cursors.add(cursor);
+    }
     return cursor;
   }
 
   release(cursor: ListCursor): void {
-    this.sources.delete(cursor);
+    if (this.sources.delete(cursor)) {
+      for (let boundary: SourceScope | undefined = cursor.scope; boundary?.parent; boundary = boundary.parent) {
+        if (boundary.required) continue;
+        const cursors = this.sourcesByBoundary.get(boundary);
+        if (cursors?.delete(cursor) && !cursors.size) this.sourcesByBoundary.delete(boundary);
+      }
+    }
     cursor.close();
+  }
+
+  discardSources(boundary: SourceScope): void {
+    const cursors = this.sourcesByBoundary.get(boundary);
+    if (cursors) for (const cursor of cursors) this.release(cursor);
   }
 
   discardDeadSources(): void {
