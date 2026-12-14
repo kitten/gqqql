@@ -214,14 +214,15 @@ test('charges repeated spread edges even when they resolve to one fragment', () 
 });
 
 test('applies the fragment argument profile during direct rule invocation', () => {
-  const source = '{ ...A(n: 1) } fragment A($n: Int) on Query { ' + 'v(n: $n) '.repeat(708) + '}';
+  const source = '{ ...A(n: 1) ...A(n: 2) } fragment A($n: Int) on Query { v(n: $n) }';
   const document = parse(source, { [fragmentArgumentsOption]: true });
   const info = new TypeInfo(schema);
   const report = vi.fn();
   const context = new ValidationContext(schema, document, info, report);
-  expect(() => visit(document, visitWithTypeInfo(info, OverlappingFieldsCanBeMergedRule(context))))
-    .toThrow('Validation aborted.');
-  expect(report).not.toHaveBeenCalled();
+  visit(document, visitWithTypeInfo(info, OverlappingFieldsCanBeMergedRule(context)));
+  expect(report).toHaveBeenCalledWith(expect.objectContaining({
+    message: 'Spreads of fragment A conflict because they have different arguments.',
+  }));
 });
 
 test('returns only the abort even after an earlier operation has reported an error', () => {
@@ -242,4 +243,14 @@ test('leaves sibling custom visitors pending when a delegated merge interrupts t
   expect(validate(schema, document, [sibling])).toEqual([]);
   expect(validate(schema, document, [sibling])).toEqual([]);
   expect(enter).toHaveBeenCalledTimes(2);
+});
+
+test('charges the argument tree each time a nested spread key is built', () => {
+  const selection = '...B(n: [' + '1 '.repeat(1024) + '])';
+  const fragment = ' fragment B($n: [Int]) on __Schema { types { name } }';
+  const check = (count: number) => json(validate(schema,
+    parse(spreadScopes(count, selection) + fragment, { [fragmentArgumentsOption]: true }),
+    [OverlappingFieldsCanBeMergedRule]));
+  expect(check(1)).toEqual([]);
+  expect(check(500)).toEqual(aborted);
 });

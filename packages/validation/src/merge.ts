@@ -363,24 +363,32 @@ interface MatchedSites {
   readonly parents: MatchedSites[];
 }
 
-function spreadArguments(args: readonly Argument[], locals: Locals): { key: string; usesLocal: boolean } {
+function spreadArguments(args: readonly Argument[], locals: Locals, spend?: (work: number) => void): { key: string; usesLocal: boolean } {
   let usesLocal = false;
   function valueKey(value: Value): unknown {
     switch (value.kind) {
       case Kind.Variable: {
+        spend?.(value.name.length);
         const local = locals.get(value.name);
         if (local !== undefined) usesLocal = true;
         return [value.kind, local ?? value.name];
       }
       case Kind.Object: return [value.kind, keyed(value.fields)];
-      case Kind.List: return [value.kind, value.items.map(valueKey)];
+      case Kind.List:
+        spend?.(value.items.length);
+        return [value.kind, value.items.map(valueKey)];
       case Kind.Null: return [value.kind];
-      default: return [value.kind, value.value];
+      default:
+        if (spend && typeof value.value === 'string') spend(value.value.length);
+        return [value.kind, value.value];
     }
   }
   function keyed(items: readonly { name: string; value: Value }[]) {
-    return items.map(({ name, value }) => [name, valueKey(value)] as const)
-      .sort(([left], [right]) => left < right ? -1 : Number(left > right));
+    spend?.(items.length);
+    return items.map(({ name, value }) => {
+      spend?.(name.length);
+      return [name, valueKey(value)] as const;
+    }).sort(([left], [right]) => left < right ? -1 : Number(left > right));
   }
   return { key: JSON.stringify(keyed(args)), usesLocal };
 }
@@ -431,7 +439,7 @@ function checkScopedFieldMerging(
         if (!('kind' in node)) pending.push(view(node, binding));
         else {
           if (binding.ancestors.has(node.name)) continue;
-          const { key, usesLocal } = spreadArguments(node.arguments, binding.locals);
+          const { key, usesLocal } = spreadArguments(node.arguments, binding.locals, spend);
           const prior = spreads.get(node.name);
           if (prior !== undefined) {
             if (prior !== key) {

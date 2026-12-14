@@ -213,7 +213,9 @@ each scope and each of its selections when collecting fields, including
 spreads checked for reuse. Charge each response name scanned across a
 pair of child scopes. Fragment argument checks also charge for binding
 entries, ancestor steps, outgoing edges in reachability analysis and
-names scanned to establish dependencies between paired scopes. Reserve
+names scanned to establish dependencies between paired scopes. When
+building a spread key, charge each argument, object field and list item
+and each UTF-16 unit of name or string-valued token text. Reserve
 work before expansion (LLP 0008). Direct merge rule calls respect the
 same schema profile as configured validation (LLP 0017).
 
