@@ -288,8 +288,11 @@ function rule(name: string, implementation: NativeRule): ValidationRule {
   const wrapper: ValidationRule = context => ({
     Document: {
       leave() {
-        for (const issue of validateNative(toNativeSchema(context.getSchema()), toNativeDocument(context.getDocument()), {
-          rules: [implementation], ...mergeBudget(),
+        const document = toNativeDocument(context.getDocument());
+        const schema = toNativeSchema(context.getSchema());
+        const merging = implementation === nativeRules.fieldSelectionMerging;
+        for (const issue of validateNative(merging ? compatibilitySchema(schema, document) : schema, document, {
+          rules: [implementation], ...merging && mergeBudget(),
         })) context.reportError(fromErrorRecord(issue));
       },
     },
@@ -430,12 +433,15 @@ function validateRules(
     ? validationPasses(documentAST, schema) : undefined;
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];
+  let merging = false;
   const custom: ValidationRule[] = [];
   for (const rule of rules) {
     if (known?.has(rule)) continue;
     const implementation = adapters.get(rule);
-    if (implementation) native.push(implementation);
-    else custom.push(rule);
+    if (implementation) {
+      if (implementation === nativeRules.fieldSelectionMerging) merging = true;
+      native.push(implementation);
+    } else custom.push(rule);
   }
   if (!native.length && !custom.length) return [];
   const parsed = parsedDocument(documentAST);
@@ -453,7 +459,7 @@ function validateRules(
   const records = document ? validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
-    ...mergeBudget(),
+    ...merging && mergeBudget(),
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,

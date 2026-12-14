@@ -209,27 +209,28 @@ that exceeds the limit still reports its own error.
 units for each `validate` call, shared across the document, and a fresh
 one for each direct rule invocation. A field-pair comparison costs two
 units and is charged before a memo can skip it. One unit is charged for
-each spread scope visited and each field occurrence flattened into a
-response set, and for each response name scanned across a pair of child
-scopes. With fragment arguments, one unit is also charged for each entry
-of a new binding's ancestor chain and of a fragment's reachable set.
+each scope and each of its selections when collecting fields, including
+spreads checked for reuse. Charge each response name scanned across a
+pair of child scopes. Fragment argument checks also charge for binding
+entries, ancestor steps, outgoing edges in reachability analysis and
+names scanned to establish dependencies between paired scopes. Reserve
+work before expansion (LLP 0008). Direct merge rule calls respect the
+same schema profile as configured validation (LLP 0017).
 
-When the budget is spent, `validate` returns a single
-`Validation aborted.` error outside `maxErrors`, drops diagnostics
-collected so far and runs no further rules. A rule invoked directly throws
-that error, and `validate` converts the throw of a delegating custom rule
-the same way.
+Exceeding the budget ends validation with a single `Validation aborted.`
+error outside `maxErrors`. Drop earlier diagnostics and run no further
+rules. If the ordinary error cap stops traversal before the merge check,
+keep the cap's result. Direct rule invocation throws the merge error.
+A delegating custom rule can propagate it to `validate` for the same
+single error result. Retain independent completed passes across aborts.
+Never record the aborted group or interrupted custom visitors as passed.
 
-Black-box runs of the pinned GraphQL.js 17.1.0 give the same message and
-the same limit for repeated response names in one selection set: 707
-repeats of a field pass and 708 abort in both. Other shapes are accounted
-differently. GraphQL.js validates a wide fragment spread into many
-selection sets without aborting, while the native check flattens it for
-each set and the shim charges that work. Memoized comparisons are charged
-again for each set that repeats them. GraphQL.js also keeps the errors it
-reported before its abort. The deciding tie-breaker is bounded validation
-time and memory over accepting every document that GraphQL.js accepts
-near the limit.
+Near the limit the shim can reject a document GraphQL.js accepts, for
+example a wide fragment spread into many selection sets. Charge the work
+of repeated flattening and comparisons even when pairs are memoized.
+GraphQL.js can retain earlier errors alongside its abort. The shim favors
+bounded merge work and a single deterministic failure over matching
+every near-limit verdict and diagnostic sequence.
 
 The budget is fixed. It is separate from the runner's
 `maxFieldMergeComparisons` (LLP 0018), which counts comparisons only

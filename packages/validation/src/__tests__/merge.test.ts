@@ -197,7 +197,7 @@ describe('Spec §5.3.2', () => {
     validate(schema, document, {
       rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++, flattenFields: units => work.push(units),
     });
-    expect(work).toEqual([2, 4, 2, 1, 4]);
+    expect(work).toEqual([3, 4, 2, 2, 4]);
     expect(comparisons).toBe(6);
   });
 
