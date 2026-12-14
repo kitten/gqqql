@@ -6,6 +6,7 @@ import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 import { createNodeHandler } from '../node';
+import { attachTransport } from '../transport';
 
 let server: Server | undefined;
 
@@ -65,21 +66,33 @@ test('preserves the mounted URL and Node header semantics', async () => {
   });
 });
 
+test('the shared Node transport accepts mixed-case header lookups from other runner builds', async () => {
+  const handler = attachTransport(() => new Response(null, { status: 500 }), async (request, reply) =>
+    reply(200, 'text/plain', request.headers.get('AcCePt') ?? '', request.signal), Infinity);
+  const base = await listen(createNodeHandler(handler));
+  const response = await fetch(base, { headers: { accept: 'application/json' } });
+  expect(await response.text()).toBe('application/json');
+});
+
 test('accepts absolute request targets and rejects credentials before a native POST', async () => {
   const hello = vi.fn(() => 'Hello');
   const schema = buildTestSchema('type Query { hello: String! }');
   const base = await listen(createNodeHandler(createRunner({ schema, plainResolvers: { 'Query.hello': hello } })));
   const body = JSON.stringify({ query: '{ hello }' });
-  async function post(path: string) {
+  async function post(path: string, host = new URL(base).host) {
     const client = send(base, {
       method: 'POST', path,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      headers: { host, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
     });
     client.end(body);
     const [response] = await once(client, 'response');
     response.resume();
     await once(response, 'end');
     return response.statusCode;
+  }
+  for (const host of ['example.test:65536', '999.999.999.999', 'bad%host', '[::']) {
+    expect(await post('/graphql', host)).toBe(400);
+    expect(await post(base + '/graphql', host)).toBe(400);
   }
   expect(await post(base + '/graphql')).toBe(200);
   expect(await post(base.replace('://', '://user:pass@') + '/graphql')).toBe(400);

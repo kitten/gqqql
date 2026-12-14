@@ -1,4 +1,7 @@
 // @ref LLP 0016#shape
+export const modernContentType = 'application/graphql-response+json; charset=utf-8';
+export const legacyContentType = 'application/json; charset=utf-8';
+
 export interface RunnerRequest {
   readonly method: string;
   readonly url: string | URL;

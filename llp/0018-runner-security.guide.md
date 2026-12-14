@@ -92,9 +92,9 @@ ambiguous or the request uses chunked transfer coding. Reuse the
 accumulated bytes when concatenating a counted body. Fetch Requests can
 pair an independent body stream with the header, so keep counting their
 actual bytes. See [HTTP body framing](references.md#body-framing).
-Carry an origin-form target as an absolute string through native
-dispatch and parse it when a consumer needs the URL. Parse absolute-form
-targets at entry to reject credentials.
+Validate the Host before native dispatch. Resolve an origin-form target
+against the validated origin only when a consumer needs the URL. Parse
+absolute-form targets at entry to reject credentials.
 
 ### Parser
 

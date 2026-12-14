@@ -18,7 +18,7 @@ import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } 
 import { encodeMultipart, httpStatus, mediaType, serialize, type GraphQLMediaType } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import type { RunnerSecurityPolicy } from './security';
-import { attachTransport, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
+import { attachTransport, legacyContentType, modernContentType, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
 
 export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
 export type FetchHandler = (request: Request) => Promise<Response>;
@@ -68,13 +68,14 @@ function headers(contentType: string, allowed?: string): HeadersInit {
   return fields;
 }
 
-const modernContentType = modern + '; charset=utf-8';
+const okLegacyJSON = { status: 200, headers: headers(legacyContentType) };
 const okJSON = { status: 200, headers: headers(modernContentType) };
 
 const fetchReply: Reply<Response> = (status, type, body, signal, allowed) =>
   new Response(typeof body === 'string' ? body : streamBody(body, signal),
     status === 200 && type === modernContentType && allowed === undefined
-      ? okJSON : { status, headers: headers(type, allowed) });
+      ? okJSON : status === 200 && type === legacyContentType && allowed === undefined
+      ? okLegacyJSON : { status, headers: headers(type, allowed) });
 
 function plain<Output>(reply: Reply<Output>, status: number, message: string, signal: AbortSignal, allowed?: string): Output {
   return reply(status, 'text/plain; charset=utf-8', message, signal, allowed);
@@ -153,7 +154,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     schema: Schema, document: Document, parameters: OperationParameters, context: Context | undefined, signal?: AbortSignal,
     deadline?: number | ExecutionDeadline,
   ): ExecutionIntegrationOptions<Context> {
-    const request: ExecutionIntegrationOptions<Context> = {
+    return {
       schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
       root: options.root,
       resolvers: options.resolvers,
@@ -168,10 +169,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       [inputPlan]: parameters[inputPlan],
       signal,
       [operationDeadline]: deadline,
+      [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
       validate: false,
     };
-    if (enforceInputPolicies) request[operationCost] = security.limits.maxOperationCost;
-    return request;
   }
 
   async function runOperation(parsedBody: unknown, host: OperationContext<Context>): Promise<OperationResult> {
@@ -221,6 +221,15 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     } finally {
       deadline?.stop();
     }
+  }
+
+  async function produceContext(request: RunnerRequest | Request, fetchRequest?: () => Promise<Request>) {
+    return context!(fetchRequest ? await fetchRequest() : request as Request);
+  }
+
+  function events<Output>(reply: Reply<Output>, signal: AbortSignal, source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) {
+    return measured('serialise', () =>
+      reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, security.maskErrors && !formatResult), signal));
   }
 
   async function handle<Output>(
@@ -300,32 +309,30 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const activeSchema = subscription ? schema : active;
       phase = 'validation';
       const issues = checkDocument(activeSchema, document, parameters);
-      const events = (source: AsyncIterator<GraphQLResult>, format?: ResultFormatter) => measured('serialise', () =>
-        reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, security.maskErrors && !formatResult), signal));
       if (issues?.length) {
         const result = { errors: issues.map(formatError) };
         if (formatResult) {
           return formatHTTP(request, fetchRequest, reply, { phase, operation, result },
-            subscription ? formatted => events(prepend(formatted)) : single);
+            subscription ? formatted => events(reply, signal, prepend(formatted)) : single);
         }
-        return subscription ? events(prepend(result)) : single(result);
+        return subscription ? events(reply, signal, prepend(result)) : single(result);
       }
 
       phase = 'input';
       const expires = deadlineAt(operation);
       if (expires !== undefined && (context || incremental)) deadline = new ExecutionDeadline(signal, expires);
       if (onPhase) callHost(() => onPhase('plan', selection));
-      const produceContext = async () => context!(fetchRequest ? await fetchRequest() : request as Request);
-      const value = context && await (deadline ? deadline.wait(produceContext()) : produceContext());
+      const pending = context && produceContext(request, fetchRequest);
+      const value = pending && await (deadline ? deadline.wait(pending) : pending);
       const execution = executionRequest(activeSchema, document, parameters, value, signal, deadline ?? expires);
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {
         const result = await subscribeWithEventSchema({ ...execution, [subscriptionEventDeadline]: deadlines.subscriptionEventMs } as ExecutionRequest<Context>, active);
         onPhase?.('execute', performance.now() - executeStart);
-        if (!formatResult) return events('next' in result ? result : prepend(result));
-        if ('next' in result) return events(result, executionFormatter(operation, value, signal));
-        return events(prepend(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal })));
+        if (!formatResult) return events(reply, signal, 'next' in result ? result : prepend(result));
+        if ('next' in result) return events(reply, signal, result, executionFormatter(operation, value, signal));
+        return events(reply, signal, prepend(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal })));
       }
 
       const stream = selected === sse || selected === multipart ? selected : undefined;
@@ -334,8 +341,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
         if (formatResult) return single(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));
-        if (!onPhase && selected === modern && Object.hasOwn(result, 'data') && !result.errors?.length) {
-          return reply(200, modernContentType, serialize(result), signal);
+        if (!onPhase && (selected === modern || selected === legacy) && Object.hasOwn(result, 'data') && !result.errors?.length) {
+          return reply(200, selected === modern ? modernContentType : legacyContentType, serialize(result), signal);
         }
         return single(result);
       }
@@ -400,11 +407,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     }
   }
 
-  const handler = attachTransport(async (request: Request) => {
-    const response = await handle(request, fetchReply);
-    if (request.method !== 'HEAD') return response;
+  async function stripHeadBody(response: Response) {
     await response.body?.cancel();
     return new Response(null, { status: response.status, headers: response.headers });
+  }
+
+  const handler = attachTransport((request: Request) => {
+    const response = handle(request, fetchReply);
+    return request.method === 'HEAD' ? response.then(stripHeadBody) : response;
   }, handle, security.http.maxBodyBytes);
   return Object.assign(handler, {
     runOperation: formatResult

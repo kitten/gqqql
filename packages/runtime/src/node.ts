@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { isPayloadTooLarge, PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
+import { legacyContentType, modernContentType, isPayloadTooLarge, PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
 
 const empty = new Uint8Array(0);
 
@@ -29,6 +29,7 @@ function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
   if (maxHeaderEntries > 0 && raw.length >= maxHeaderEntries) return false;
   let found = false;
   for (let i = 0; i < raw.length; i += 2) {
+    if (raw[i].length !== 'transfer-encoding'.length && raw[i].length !== 'content-length'.length) continue;
     const name = raw[i].toLowerCase();
     if (name === 'transfer-encoding') return false;
     if (name === 'content-length') {
@@ -78,9 +79,9 @@ function readBody(incoming: IncomingMessage, maxBytes: number, framed: boolean):
       reject(cause);
     };
     const close = () => fail(new Error('The request closed before the body was read.'));
-    incoming.once('end', end);
-    incoming.once('close', close);
-    incoming.once('error', fail);
+    incoming.on('end', end);
+    incoming.on('close', close);
+    incoming.on('error', fail);
     incoming.on('data', collect);
   });
 }
@@ -111,11 +112,45 @@ function checkNodeBody(incoming: IncomingMessage, length: number, framedBody: bo
   }
 }
 
-function requestTarget(incoming: IncomingMessage, target: string, originForm: boolean): string {
-  const protocol = 'encrypted' in incoming.socket && incoming.socket.encrypted
-    ? 'https' : 'http';
-  const origin = new URL(`${protocol}://${incoming.headers.host ?? 'localhost'}`).origin;
-  return originForm ? origin + (target === '*' ? '/*' : target) : target;
+class NodeHeaders {
+  constructor(private readonly headers: IncomingMessage['headers']) {}
+
+  get(name: string): string | null {
+    const value = this.headers[name.toLowerCase()];
+    if (Array.isArray(value)) return value.length ? value.map(normalizeHeader).join(', ') : null;
+    return value === undefined ? null : normalizeHeader(value);
+  }
+}
+
+class NodeRunnerRequest {
+  readonly headers: NodeHeaders;
+
+  constructor(
+    private readonly incoming: IncomingMessage,
+    readonly method: string,
+    readonly signal: AbortSignal,
+    readonly bodyBytes: number,
+    private readonly framedBody: boolean,
+    private readonly target: string | URL,
+    private readonly origin: string | undefined,
+    readonly targetBytes: number,
+  ) {
+    this.headers = new NodeHeaders(incoming.headers);
+  }
+
+  get url(): string | URL {
+    return this.origin === undefined ? this.target : new URL(this.origin).origin + this.target;
+  }
+
+  readBody(maxBytes: number) {
+    if (!this.framedBody) return Promise.resolve(empty);
+    return readBody(this.incoming, maxBytes, maxBytes === Infinity ||
+      this.bodyBytes <= maxBytes && hasFixedBodyFrame(this.incoming, this.bodyBytes));
+  }
+
+  checkBody(maxBytes: number) {
+    return checkNodeBody(this.incoming, this.bodyBytes, this.framedBody, maxBytes);
+  }
 }
 
 const methodToken = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
@@ -166,9 +201,18 @@ interface NodeReply {
   readonly body: RunnerBody | Response['body'];
 }
 
-const nodeReply: Reply<NodeReply> = (status, contentType, body, _signal, allowed) => {
+function responseFields(contentType: string, allowed?: string) {
   const fields = allowed === undefined ? [] : ['allow', allowed];
   fields.push('cache-control', 'no-store', 'content-type', contentType, 'vary', 'Accept');
+  return fields;
+}
+
+const modernFields = responseFields(modernContentType);
+const legacyFields = responseFields(legacyContentType);
+
+const nodeReply: Reply<NodeReply> = (status, contentType, body, _signal, allowed) => {
+  const fields = allowed === undefined && contentType === modernContentType ? modernFields :
+    allowed === undefined && contentType === legacyContentType ? legacyFields : responseFields(contentType, allowed);
   return { status, statusText: '', fields, body };
 };
 
@@ -270,8 +314,13 @@ export function createNodeHandler(
     try {
       const rawTarget = (incoming as IncomingMessage & { originalUrl?: string }).originalUrl ?? incoming.url ?? '/';
       const originForm = rawTarget === '*' || rawTarget.startsWith('/');
-      const target = requestTarget(incoming, rawTarget, originForm);
       const headers = incoming.headers;
+      const protocol = 'encrypted' in incoming.socket && incoming.socket.encrypted ? 'https://' : 'http://';
+      const origin = protocol + (headers.host ?? 'localhost');
+      const lazyOrigin = direct && method === 'POST' && originForm ? origin : undefined;
+      let target = rawTarget === '*' ? '/*' : rawTarget;
+      if (originForm && lazyOrigin === undefined) target = new URL(origin).origin + target;
+      else if (!URL.canParse(origin)) throw new TypeError('Invalid Host.');
       const bodyBytes = Number(headers['content-length']);
       const framedBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
       const hasBody = method !== 'GET' && method !== 'HEAD' && framedBody;
@@ -285,23 +334,11 @@ export function createNodeHandler(
         if (typeof url !== 'string' && (url.username || url.password)) throw new TypeError('Credentials in request URL.');
         method = nativeMethod(method, hasBody);
         errorStatus = 500;
-        response = await direct.run({
-          method, url, signal, bodyBytes,
-          targetBytes: Buffer.byteLength(rawTarget),
-          headers: {
-            get(name) {
-              const value = headers[name.toLowerCase()];
-              if (Array.isArray(value)) return value.length ? value.map(normalizeHeader).join(', ') : null;
-              return value === undefined ? null : normalizeHeader(value);
-            },
-          },
-          readBody: maxBytes => framedBody
-            ? readBody(incoming, maxBytes, maxBytes === Infinity || bodyBytes <= maxBytes && hasFixedBodyFrame(incoming, bodyBytes))
-            : Promise.resolve(empty),
-          checkBody: maxBytes => checkNodeBody(incoming, bodyBytes, framedBody, maxBytes),
-        }, nodeReply, async () => {
+        const native = new NodeRunnerRequest(incoming, method, signal, bodyBytes, framedBody, url, lazyOrigin,
+          Buffer.byteLength(rawTarget));
+        response = await direct.run(native, nodeReply, async () => {
           const consumed = hasBody && method === 'POST';
-          const request = fetchRequest(incoming, url, method, signal, hasBody, consumed);
+          const request = fetchRequest(incoming, native.url, method, signal, hasBody, consumed);
           if (consumed) await request.arrayBuffer();
           return request;
         });

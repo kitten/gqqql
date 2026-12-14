@@ -247,7 +247,7 @@ export const deliveryProtocolMutants = [
     id: 'http-accept-non-json-body',
     suite: 'http.test.ts',
     file: 'packages/runtime/src/request.ts',
-    find: "acceptsJSON(request.headers.get('Content-Type') ?? '')",
+    find: "acceptsJSON(request.headers.get('content-type') ?? '')",
     replace: "acceptsJSON('application/json')",
   },
   {
