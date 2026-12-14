@@ -94,7 +94,10 @@ async function prepare(mode, fixture, stats, audit) {
     const graphql = require('graphql');
     assert.equal(typeof graphql.wrapSchema === 'function', mode === 'shim');
     assert.deepEqual([graphql.versionInfo.major, graphql.versionInfo.minor, graphql.versionInfo.patch], [17, 1, 0]);
-    if (audit) mercuriusCacheProof(require, stats);
+    if (audit) {
+      assert.equal(require.resolve('graphql'), directoryRequire.resolve('graphql'));
+      mercuriusCacheProof(require, stats);
+    }
     if (mode === 'stock-jit') {
       const resolved = require.resolve('graphql-jit');
       const jit = require(resolved);

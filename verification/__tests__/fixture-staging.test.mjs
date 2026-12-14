@@ -17,7 +17,7 @@ it.each([false, true])('stages standalone probes and the HTTP driver with their 
         const path = join(directory, entry.name);
         if (entry.isDirectory()) check(path);
         else if (/\.(?:mjs|ts|mts)$/.test(entry.name)) {
-          for (const [, specifier] of readFileSync(path, 'utf8').matchAll(/(?:from\s*|import\s*)['"]([^'"]+)['"]/g)) {
+          for (const [, specifier] of readFileSync(path, 'utf8').matchAll(/(?:from\s*|import\s*(?:\(\s*)?)['"]([^'"]+)['"]/g)) {
             if (specifier.startsWith('.')) expect(existsSync(resolve(dirname(path), specifier)), `${path}: ${specifier}`).toBe(true);
           }
         }

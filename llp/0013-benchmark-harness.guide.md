@@ -37,11 +37,15 @@ concrete callback chain and the tree-in-list row for broad/deep completion.
 
 ## Shim performance parity gate
 
-Build the workspace, then run the shim scoreboard before a milestone
-push (LLP 0001).
+Run the short matrix and shim scoreboard before a milestone push (LLP 0001).
+For harness changes start with a clean checkout and the default temporary
+directory. Require the staged driver and Mercurius to resolve the same
+GraphQL entry after each move.
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm run build
+pnpm run bench
 scoreboard_dir=$(mktemp -d)
 pnpm --filter ./bench run parity "$scoreboard_dir/gqqql-scoreboard.json"
 ```
@@ -79,6 +83,8 @@ direct timing excludes serialization. Nested defer drains and normalizes
 patches. Keep fresh and reused phases distinct. Warm fresh rows with new text
 throughout the longer warm-up window. For rotating runner benchmarks, warm
 each transport through at least two complete source rotations before sampling.
+Investigate small differences in alternating process orders (ABBA and BAAB)
+before attributing them to the engine. Check warm-up and compare equal work.
 
 [HTTP](../bench/scoreboard-http.mjs) includes encoding and the host
 boundary, reporting throughput and p99. Workspace shim/stock use Mercurius's
