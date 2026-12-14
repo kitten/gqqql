@@ -29,6 +29,17 @@ consumer boundary (LLP 0003, LLP 0011).
 
 ## Reuse and retention
 
+Name the existing parent and the event that ends retention before adding
+a lookup. Never introduce a cache keyed by arbitrary caller values, even
+with weak keys. Bind scalar constants to an existing plan under its hook
+environment. Only true, false and null have shared literal records (LLP 0003).
+
+Review module maps, weak collections and captured literal tables in the
+[lint configuration](../.oxlintrc.json). List exact sites for fixed tables,
+private identity metadata or reuse on a permitted owner. Check the writes
+too. A listed map cannot accept foreign keys just because its type permits
+them. Leave temporary lookup tables local to the operation.
+
 Keep request values, executable state and dynamic schedules local to one
 request or delivery. Retained state is limited to schema-owned facts, the
 runner's bounded parse FIFO or host cache (LLP 0016), successful checks on

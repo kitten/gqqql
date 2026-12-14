@@ -123,23 +123,24 @@ const noUnlistedDocumentCache = guard(
   'Review retained collection "{{site}}" against LLP 0005#reuse-and-retention.',
   (report, context) => {
     const source = context.sourceCode;
-    function allocation(node, shared, empty, detail) {
+    function allocation(node, retained, detail) {
       const storage = binding(node);
       const ancestors = source.getAncestors(node);
       const field = ancestors.findLast(ancestor =>
         functions.has(ancestor.type) || ancestor.type === 'PropertyDefinition');
       const declaration = ancestors.findLast(ancestor => ancestor.type === 'VariableDeclarator');
       const inputs = node.typeArguments ?? declaration?.id.typeAnnotation;
-      const typedDocument = inputs && documentType.test(source.getText(inputs));
+      const types = inputs ? source.getText(inputs) : '';
+      const typedDocument = documentType.test(types);
       const fn = name(field?.id) ?? name(field?.parent?.id) ?? name(field?.parent?.key);
       const assignment = ancestors.findLast(ancestor => ancestor.type === 'AssignmentExpression');
-      const factoryCache = /^(?:create|make)[A-Z]/.test(fn ?? '')
-        && (typedDocument || documentStore.test(storage ?? '') || documentMemo.test(storage ?? ''))
+      const literalKeys = /<\s*(?:Const)?Value(?:Node)?\s*,/.test(types);
+      const factoryCache = field && (literalKeys || /^(?:create|make)[A-Z]/.test(fn ?? '')
+        && (typedDocument || documentStore.test(storage ?? '') || documentMemo.test(storage ?? '')))
         && declaration && source.getDeclaredVariables(declaration).some(variable =>
           variable.references.some(reference => reference.from.variableScope !== variable.scope.variableScope));
       if (
-        (!field && (typedDocument || documentStore.test(storage ?? '') ||
-          shared || empty))
+        (!field && (retained || typedDocument || documentStore.test(storage ?? '')))
         || field?.type === 'PropertyDefinition'
         || (assignment && (owner(node)?.endsWith('.constructor') || assignment.left.type === 'Identifier')
           && retainedReceiver(source, assignment.left))
@@ -151,7 +152,7 @@ const noUnlistedDocumentCache = guard(
         const collection = name(node.callee);
         if (!collections.has(collection) || !builtin(node.callee, collection)) return;
         const values = node.arguments[0];
-        allocation(node, collection.startsWith('Weak'), !values || (values.type === 'ArrayExpression' && !values.elements.length));
+        allocation(node, collection !== 'Set' || !values || (values.type === 'ArrayExpression' && !values.elements.length));
       },
       PropertyDefinition(node) {
         if (!node.static && node.parent.parent.id?.name === 'CachedDocument'
@@ -166,7 +167,7 @@ const noUnlistedDocumentCache = guard(
       CallExpression(node) {
         const callee = node.callee;
         if (member(callee, 'Object', 'create') && node.arguments[0]?.value === null
-          && documentStore.test(binding(node) ?? '')) allocation(node, true, true, 'dictionary');
+          && documentStore.test(binding(node) ?? '')) allocation(node, true, 'dictionary');
         if (callee.type !== 'MemberExpression' || !['set', 'add'].includes(name(callee))) return;
         const key = unwrap(node.arguments[0]);
         const value = unwrap(node.arguments[1]);
@@ -175,6 +176,15 @@ const noUnlistedDocumentCache = guard(
       },
     };
   },
+);
+
+const noUnlistedFreeze = guard(
+  'Use readonly ownership at "{{site}}". Review development-only freezes against LLP 0003#ast-shape.',
+  report => ({
+    CallExpression(node) {
+      if (member(node.callee, 'Object', 'freeze')) report(node);
+    },
+  }),
 );
 
 const descriptors = ['getOwnPropertyDescriptor', 'getOwnPropertyDescriptors'];
@@ -295,6 +305,7 @@ const noLegacyFragmentOption = {
 };
 
 export default { rules: {
+  'no-unlisted-freeze': noUnlistedFreeze,
   'no-unlisted-document-cache': noUnlistedDocumentCache,
   'no-descriptor-probe': noDescriptorProbe,
   'no-defensive-input-copy': noDefensiveInputCopy,

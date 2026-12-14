@@ -152,7 +152,12 @@ Decided: native AST nodes use plain records:
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
   Selections, arguments, directives and variable definitions are always
   present, using shared readonly empty arrays. Treat borrowed records and
-  returned values as readonly. Reserve runtime freezing for development checks.
+  returned values as readonly. Use `readonly` types where expressible and
+  assume no mutation elsewhere. Do not copy to tolerate later writes.
+  Require a specific uncertain boundary for a freeze. Guard it with
+  `process.env.NODE_ENV === 'development'` and test both modes. The
+  [source lint](../scripts/lint/gqqql.mjs) requires each freeze site to be
+  listed explicitly.
 - Share native true, false and null records. Identify occurrences by their
   parent and position, never by literal identity. Keep other values local.
 - Nodes carry no positions. The parser records offsets on syntax

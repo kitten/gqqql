@@ -42,40 +42,40 @@
           }
         ],
         "gqqql/no-policy-comments": "error",
-        "eslint/no-implied-eval": "error"
-      }
-    },
-    {
-      "files": [
-        "packages/{ast,execution,graphql-js,runtime,validation,values}/src/**/*.ts"
-      ],
-      "rules": {
+        "eslint/no-implied-eval": "error",
+        "eslint/no-unused-vars": [
+          "error",
+          {
+            "args": "none",
+            "ignoreRestSiblings": true
+          }
+        ],
+        "gqqql/no-unlisted-freeze": [
+          "error",
+          {
+            "packages/runtime/src/document.ts": {
+              "freezeTree": "@ref LLP 0016#decisions"
+            }
+          }
+        ],
         "gqqql/no-unlisted-document-cache": [
           "error",
           {
             "packages/execution/src/engine.ts": {
-              "Engine.fields": "@ref LLP 0009#field-plans",
-              "Engine.argumentsCache": "@ref LLP 0009#field-plans",
-              "Engine.active": "@ref LLP 0009#executor",
               "Engine.missDeadline/misses": "@ref LLP 0018#execution-and-delivery",
-              "Engine.signals": "@ref LLP 0009#executor",
-              "Engine.lazyQueue": "@ref LLP 0009#executor",
-              "Engine.fieldsFor/concrete": "@ref LLP 0009#field-plans"
+              "Engine.signals": "@ref LLP 0009#executor"
             },
             "packages/execution/src/incremental.ts": {
               "IncrementalDelivery.work": "@ref LLP 0010#intent-and-status",
               "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status"
             },
             "packages/execution/src/execute.ts": {
-              "defaultScalars": "@ref LLP 0009#field-plans"
+              "primitiveCoercers": "@ref LLP 0009#field-plans"
             },
             "packages/execution/src/request-field.ts": {
               "shapesBySchema": "@ref LLP 0005#reuse-and-retention",
               "fieldShapes/types": "@ref LLP 0005#reuse-and-retention",
               "fieldShapes/fields": "@ref LLP 0005#reuse-and-retention"
-            },
-            "packages/execution/src/request-scope.ts": {
-              "RequestScopeIndex.#singles": "@ref LLP 0009#field-plans"
             },
             "packages/execution/src/operation-recipe.ts": {
               "programs": "@ref LLP 0009#operation-recipes",
@@ -113,9 +113,6 @@
             "packages/validation/src/context.ts": {
               "createContext/noFragments": "@ref LLP 0008#empty-reference-inputs-at-document-exit"
             },
-            "packages/validation/src/references.ts": {
-              "analyses": "@ref LLP 0008#validation-api"
-            },
             "packages/validation/src/admission.ts": {
               "Admission.constructor/summaries": "@ref LLP 0018#validation",
               "Admission.constructor/facts": "@ref LLP 0018#validation"
@@ -132,6 +129,44 @@
             },
             "packages/validation/src/rules.ts": {
               "configuredRules": "@ref LLP 0008#design-notes"
+            },
+            "packages/builder/src/runtime.ts": {
+              "builders": "@ref LLP 0017#profile-boundaries"
+            },
+            "packages/errors/src/index.ts": {
+              "causes": "@ref LLP 0003#error-records",
+              "safeErrors": "@ref LLP 0003#error-records"
+            },
+            "packages/graphql-js/src/schema/builtins.ts": {
+              "specifiedScalars": "@ref LLP 0011#shapes-at-the-boundary-decided"
+            },
+            "packages/query-parser/src/parser.ts": {
+              "readDocumentWithBounds": "@ref LLP 0006#design-notes"
+            },
+            "packages/schema/src/build.ts": {
+              "finalizedIntrospection": "@ref LLP 0007#schema-model",
+              "finalizedBuiltinDirectives": "@ref LLP 0007#schema-model",
+              "results": "@ref LLP 0007#schema-model",
+              "incrementalSchemas": "@ref LLP 0017#profile-boundaries",
+              "subscriptionSchemas": "@ref LLP 0017#profile-boundaries"
+            },
+            "packages/schema/src/definitions.ts": {
+              "standardTypes": "@ref LLP 0007#schema-model",
+              "standardDirectives": "@ref LLP 0007#schema-model"
+            },
+            "packages/schema/src/introspection.ts": {
+              "availableTypes": "@ref LLP 0007#introspection-and-coordinates"
+            },
+            "packages/schema/src/model.ts": {
+              "membershipSets": "@ref LLP 0007#schema-model",
+              "emptyNameIndex": "@ref LLP 0007#schema-model"
+            },
+            "packages/schema/src/reference.ts": {
+              "cursorTypes": "@ref LLP 0007#schema-pointer",
+              "createSchemaPointer/types": "@ref LLP 0007#schema-pointer"
+            },
+            "packages/visitor/src/index.ts": {
+              "compositions": "@ref LLP 0006#design-notes"
             }
           }
         ]
@@ -142,12 +177,6 @@
         "packages/{execution,graphql-js}/src/**/*.ts"
       ],
       "rules": {
-        "eslint/no-unused-vars": [
-          "error",
-          {
-            "args": "none"
-          }
-        ],
         "gqqql/single-thenable-helper": [
           "error",
           {

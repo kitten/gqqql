@@ -10,9 +10,22 @@ const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
 const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
 const cases = [
   {
+    rule: 'no-unlisted-freeze', file: 'packages/runtime/src/document.ts',
+    allowed: 'function freezeTree(node: object) { Object.freeze(node); }',
+    forbidden: 'Object.freeze(root); globalThis.Object["freeze"](input);',
+    count: 2,
+  },
+  {
+    rule: 'no-unlisted-document-cache', file: 'packages/values/src/scalars.ts',
+    allowed: 'function project(value: Value) { const slots = new Map<Value, number>(); return slots.get(value); }',
+    forbidden: 'function hooks() { const literals = new WeakMap<Value, unknown>(); return v => literals.get(v); }\n'
+      + 'const results = new Map(seed); const byCaller = new WeakMap();',
+    count: 3,
+  },
+  {
     rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/runner.ts',
     allowed: 'function createRunner() { return createParseFIFO(parse); }\n'
-      + 'const records = new Map(seed);\n'
+      + 'function local() { return new Map(seed); }\n'
       + 'function execute(doc: Document) { const records = new WeakMap<Document, number>(); records.set(doc, 1); }\n'
       + 'function createLocal() { const scratch = new WeakMap<Document, number>(); return scratch.size; }',
     forbidden: 'const plans = new WeakMap<Document, number>();\n'
@@ -29,7 +42,7 @@ const cases = [
       + 'class Store { constructor() { this.memo = new Map(); } }\n'
       + 'const parsed = {}; parsed[text] ??= {};\n'
       + 'document[PLAN] ??= {};',
-    count: 12,
+    count: 13,
   },
   {
     rule: 'no-unlisted-document-cache', file: 'packages/runtime/src/document.ts',

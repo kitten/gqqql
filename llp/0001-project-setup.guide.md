@@ -44,7 +44,9 @@ Never commit credentials, tokens or machine-local paths.
   to the source that owns the contract. Use built-in rules where available
   and exercise custom rules with positive and negative fixtures. Review
   exceptions by file and declaration in the lint configuration. Every
-  exception cites the LLP section that justifies its boundary.
+  exception cites the LLP section that justifies its boundary. Remove stale
+  exemptions when moving a site. Lint unused bindings across library source,
+  excluding intentional omissions in object rest destructuring.
 
 ## Root layout
 
