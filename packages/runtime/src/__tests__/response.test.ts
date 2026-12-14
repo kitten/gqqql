@@ -197,3 +197,21 @@ test('multipart closes a truncated sequence once and propagates source failures'
   await expect(failed.next()).rejects.toThrow('Failed');
   expect((await failed.next()).done).toBe(true);
 });
+
+test('invalid multipart boundaries close the source without a pull', async () => {
+  let closed = 0;
+  const output = encodeMultipart({
+    [Symbol.asyncIterator]() {
+      return {
+        async next() { throw new Error('Unexpected pull'); },
+        async return() {
+          closed++;
+          return { done: true, value: undefined };
+        },
+      };
+    },
+  }, 'bad\r\nboundary');
+  await expect(output.next()).rejects.toThrow('Invalid multipart boundary');
+  expect((await output.next()).done).toBe(true);
+  expect(closed).toBe(1);
+});

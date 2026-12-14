@@ -79,27 +79,26 @@ export function encodeFrames(
           await input.return();
           return done;
         }
-        const first = delimiter === undefined;
-        if (first && boundary !== undefined) {
-          if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) || boundary.endsWith(' ')) {
-            stopped = true;
-            throw new TypeError('Invalid multipart boundary');
-          }
-          delimiter = '--' + boundary;
-        }
+        const started = delimiter !== undefined;
         try {
+          if (!started && boundary !== undefined) {
+            if (!boundary || boundary.length > 70 || /[^a-zA-Z0-9'()+_,.\/:? -]/.test(boundary) || boundary.endsWith(' ')) {
+              throw new TypeError('Invalid multipart boundary');
+            }
+            delimiter = '--' + boundary;
+          }
           const result = await input.next();
           if (stopped) return done;
           if (result.done) {
             stopped = true;
-            return first ? done : { value: closing.slice(), done: false } as const;
+            return started ? { value: closing.slice(), done: false } as const : done;
           }
           const payload = result.value;
           last = delimiter !== undefined && (!('hasNext' in payload) || !payload.hasNext);
           const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
           // NOTE(@kitten): Emit the next boundary with the current part.
           const value = encoder.encode(delimiter === undefined ? `data: ${json}\n\n` :
-            `${first ? delimiter : ''}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
+            `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
           return stopped ? done : { value, done: false } as const;
         } catch (error) {
           stopped = true;
