@@ -6,12 +6,12 @@ import { getLazySelect, isFieldFailure, isLazy, loaderConfiguration } from '../r
 
 const invalidSchema = buildTestSchema('type Query { nodes: [Node] } type Node { value: Int }');
 
-it('creates stable frozen non-thenable handles and tokens without dispatching', () => {
+it('creates stable readonly non-thenable handles and tokens without dispatching', () => {
   const batch = vi.fn((keys: readonly string[]) => keys.map(key => ({ key })));
   const loader = createLoader({ batch });
   const select = vi.fn((row: { key: string }) => row.key);
   const token = loader.load('one', select);
-  expect(Object.isFrozen(loader)).toBe(true);
+  expect(Object.isFrozen(loader)).toBe(false);
   expect(loader.batch).toBe(batch);
   expect(loader).not.toHaveProperty('then');
   expect(token).not.toHaveProperty('then');

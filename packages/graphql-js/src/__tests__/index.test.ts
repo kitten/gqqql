@@ -329,7 +329,7 @@ test('shares coerced variable inputs and separates outer arguments and execution
   expect(next.input).toBe(last.input);
   expect(first.input).not.toBe(next.input);
   expect(first.input.nums).toBe(next.input.nums);
-  expect(Object.isFrozen(first.input.nums)).toBe(true);
+  expect(Object.isFrozen(first.input.nums)).toBe(false);
   expect(first.other).not.toBe(next.other);
 });
 

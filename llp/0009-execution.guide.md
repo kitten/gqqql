@@ -98,7 +98,7 @@ planning for fragment-argument and incremental operations.
 For a fixed field whose built-in scalar arguments all bind directly to
 variables, a recipe can retain the argument names, variable names,
 required flags and pure schema defaults as data. Read the current
-coerced variables to build a fresh frozen argument record. Use a
+coerced variables to build a fresh readonly argument record. Use a
 schema default only when its variable is absent. Keep the ordinary
 binder for literal or omitted arguments, other input types and missing
 bindings. Check input deadlines at the
@@ -141,7 +141,7 @@ Pass current variables to hook-dependent children of a mixed literal even
 when the child itself is constant. Evaluate omitted defaults lazily.
 Keep leaf programs local to execution or delivery.
 Fragment bindings are part of the argument scope (LLP 0017).
-Argumentless native calls share the frozen empty map. Pass arguments as
+Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
 type, including nested input objects and lists. Repeated field dispatch can
 share coerced values. Treat opaque scalar results as immutable and pass
@@ -161,7 +161,7 @@ Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
 On reused query plans, read fixed groups directly from the recipe. Inspect
-the frozen concrete-type group array by index. Collect the remaining
+the readonly concrete-type group array by index. Collect the remaining
 groups per request. When building the recipe, mark a fixed
 root selection as eligible for the single-ready-group cursor when exactly
 one field has a concrete object as its named return type and no field has

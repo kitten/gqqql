@@ -39,7 +39,7 @@ export type ASTVisitorKeyMap = {
   [N in ASTNode as N['kind']]?: ReadonlyArray<keyof N>;
 };
 
-export const BREAK = Object.freeze({});
+export const BREAK = {};
 
 export function getEnterLeaveForKind(visitor: ASTVisitor, kind: Kind): EnterLeaveVisitor<ASTNode> {
   const specific = (visitor as Record<string, ASTVisitFn<ASTNode> | EnterLeaveVisitor<ASTNode>>)[kind];

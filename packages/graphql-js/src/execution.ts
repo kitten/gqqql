@@ -202,7 +202,7 @@ interface PathEntry {
 }
 type PathIndex = Map<string | number, PathEntry>;
 class PathScope { index: PathIndex | undefined; }
-const emptyCoercedValues: Readonly<Record<string, unknown>> = Object.freeze(Object.create(null));
+const emptyCoercedValues: Readonly<Record<string, unknown>> = Object.create(null);
 
 interface FieldRouting {
   readonly coordinate: string;

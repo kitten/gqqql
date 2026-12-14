@@ -5,7 +5,7 @@ export { fragmentArgumentsOption, requiresFragmentArguments, requiresIncremental
 export { Kind } from './kind';
 import { Kind } from './kind';
 export type OperationKind = 'query' | 'mutation' | 'subscription';
-export const EMPTY: readonly never[] = Object.freeze([]);
+export const EMPTY: readonly never[] = [];
 
 export interface Document<Definition extends ExecutableDefinition | TypeSystemDefinition = ExecutableDefinition> {
   readonly kind: typeof Kind.Document;

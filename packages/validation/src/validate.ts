@@ -89,9 +89,9 @@ const registrations = {
   allVariableUsesDefined, allVariablesUsed, allVariableUsagesAreAllowed,
 };
 
-export const specifiedRules = Object.freeze(Object.fromEntries(
+export const specifiedRules = Object.fromEntries(
   Object.entries(registrations).map(([name, rule]) => [name, configured(rule)]),
-)) as Readonly<Record<keyof typeof registrations, ValidationRule>>;
+) as Readonly<Record<keyof typeof registrations, ValidationRule>>;
 
 const specifiedFactories = Object.values(specifiedRules);
 const configuredSpecified = groupBuiltInRules(specifiedFactories);
@@ -141,7 +141,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     if (active) pending?.delete(active);
     else if (!scalar) standardFailed = true;
     const issues = errors ??= [];
-    issues.push(Object.freeze(error));
+    issues.push(error);
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
   const frames: Frame[] = [];
@@ -233,5 +233,5 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     if (error instanceof AdmissionRejection) return [error.issue];
     if (limit === undefined || error !== limit) throw error;
   }
-  return errors ? Object.freeze(errors) : standard ? standardPass : EMPTY;
+  return errors ?? (standard ? standardPass : EMPTY);
 }

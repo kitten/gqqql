@@ -3,10 +3,10 @@ import type { ResponseError } from '@gqqql/errors';
 import type { PromiseOrValue, ResponsePath } from './resolvers';
 import { pending } from './resolver-values';
 
-export const deadlineError: ResponseError = Object.freeze({
+export const deadlineError: ResponseError = {
   message: 'The GraphQL operation deadline was exceeded.',
-  extensions: Object.freeze({ code: 'OPERATION_TIMEOUT' }),
-});
+  extensions: { code: 'OPERATION_TIMEOUT' },
+};
 export const deadlineExceeded = Symbol('GraphQL operation deadline');
 export const inputDeadlineExceeded = Symbol('GraphQL input deadline');
 export const operationDeadline = Symbol.for('gqqql.execution.operationDeadline');

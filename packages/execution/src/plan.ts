@@ -464,7 +464,6 @@ function fragmentVariables(
     if (Object.hasOwn(result.value, name)) values[name] = result.value[name];
     else delete values[name];
   }
-  Object.freeze(values);
   if (bindings.prepared) {
     if (!prepared) bindings.prepared.set(spread, prepared = new WeakMap());
     prepared.set(caller, values);

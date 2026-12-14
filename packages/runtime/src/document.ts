@@ -35,7 +35,7 @@ function sourceBytes(source: string) {
   return bytes;
 }
 
-export const standardValidationHit: readonly ErrorRecord[] = Object.freeze([]);
+export const standardValidationHit: readonly ErrorRecord[] = [];
 
 // NOTE(@kitten): Install private proof on the parser root itself, retaining its packed bounds.
 class Parsed implements Document {

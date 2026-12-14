@@ -138,7 +138,7 @@ test('binds the current variables to scalar arguments without changing defaults 
   const document = parse(source);
   const echo = vi.fn((_parent, args) => {
     expect(Object.getPrototypeOf(args)).toBeNull();
-    expect(Object.isFrozen(args)).toBe(true);
+    expect(Object.isFrozen(args)).toBe(false);
     return JSON.stringify(args);
   });
   const request = { schema: localSchema, document, plainResolvers: { 'Query.echo': echo } };

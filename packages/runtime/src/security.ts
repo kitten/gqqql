@@ -122,7 +122,7 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
   if (introspection) {
     const type = schema.types.get('__Type');
     const field = isOutputType(type) && getField(schema, type, 'ofType');
-    if (type && isOutputType(type) && field) overrides(type).set(field, Object.freeze({ ...defaults, maxSelfReferences: 9 }));
+    if (type && isOutputType(type) && field) overrides(type).set(field, { ...defaults, maxSelfReferences: 9 });
   }
   for (const [coordinate, config] of Object.entries(input ?? {})) {
     const [typeName, fieldName, extra] = coordinate.split('.');
@@ -136,7 +136,7 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
       const limit = config[key];
       if (limit !== undefined) mapped[key] = positiveLimit(limit, key);
     }
-    entries.set(field, Object.freeze(mapped));
+    entries.set(field, mapped);
   }
   const finite = (limits: DepthLimits) => limits.maxDepth !== Infinity ||
     limits.maxListDepth !== Infinity || limits.maxSelfReferences !== Infinity;
@@ -147,7 +147,7 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
 }
 
 function depthLimits({ maxDepth, maxListDepth, maxSelfReferences }: DepthLimits): DepthLimits {
-  return Object.freeze({ maxDepth, maxListDepth, maxSelfReferences });
+  return { maxDepth, maxListDepth, maxSelfReferences };
 }
 
 function compileFieldAdmission(
@@ -205,7 +205,7 @@ function compileFieldAdmission(
     if (typeField) add(scope, typeField, true);
   }
   return {
-    scopes, proofDepth: Object.freeze({ maxDepth, maxListDepth, maxSelfReferences }), maxListWidth,
+    scopes, proofDepth: { maxDepth, maxListDepth, maxSelfReferences }, maxListWidth,
     safeNesting: Math.min(maxDepth, Math.floor(maxListDepth / maxListWidth), maxSelfReferences + 1),
   };
 }
@@ -229,7 +229,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
   }
 
-  const limitPolicy = Object.freeze(numbers(defaultLimits, limits));
+  const limitPolicy = numbers(defaultLimits, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = depthLimits(numbers(defaultIntrospection, introspection));
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
@@ -239,22 +239,22 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     limitPolicy.maxDirectivesPerLocation !== Infinity || limitPolicy.maxQueryRootKeys !== Infinity ||
     limitPolicy.maxMutationRootKeys !== Infinity || limitPolicy.maxExpandedSelections !== Infinity ||
     limitPolicy.maxFieldMergeComparisons !== Infinity;
-  return Object.freeze({
+  return {
     limits: limitPolicy,
-    introspection: Object.freeze({ mode }),
-    deadlines: Object.freeze(numbers(defaultDeadlines, deadlines)),
-    http: Object.freeze({ ...numbers(defaultHTTP, http), preflightHeader }),
+    introspection: { mode },
+    deadlines: numbers(defaultDeadlines, deadlines),
+    http: { ...numbers(defaultHTTP, http), preflightHeader },
     maskErrors,
-    validation: Object.freeze({
+    validation: {
       maxErrors: limitPolicy.maxValidationErrors,
-      admission: !trusted && inspectAdmission ? Object.freeze({
+      admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',
         ...compileFieldAdmission(schema, ordinaryDepth, introspectionDepth, ordinary.overrideFor, inspection.overrideFor),
         safeTokens: Math.min(limitPolicy.maxExpandedSelections, 3 * limitPolicy.maxAliasesPerOperation + 2,
           2 * limitPolicy.maxDirectivesPerDocument + 1),
         safeRootTokens: Math.min(limitPolicy.maxQueryRootKeys, limitPolicy.maxMutationRootKeys),
-      }) : undefined,
-    }),
-  });
+      } : undefined,
+    },
+  };
 }

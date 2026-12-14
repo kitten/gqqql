@@ -39,9 +39,9 @@ export function compileVariableArguments(
       if (!coerced.ok) return;
       defaultValue = coerced.value;
     }
-    slots.push(Object.freeze([definition.name, value.name, required, defaultValue]));
+    slots.push([definition.name, value.name, required, defaultValue]);
   }
-  return Object.freeze(slots);
+  return slots;
 }
 
 export function coerceVariableArguments(
@@ -55,7 +55,7 @@ export function coerceVariableArguments(
     if (value == null && required) return atInput(nullError(), name);
     if (value !== undefined) values[name] = value;
   }
-  return success(Object.freeze(values));
+  return success(values);
 }
 
 export function coerceVariablesDirect(
@@ -86,7 +86,6 @@ export function coerceVariablesDirect(
           } else {
             const coerced = scalarInput(typeName, undefined, literal, EMPTY_VALUES);
             if (!coerced.ok) return atInput(coerced, name);
-            if (coerced.value === null && required) return atInput(nullError(), name);
             values[name] = coerced.value;
           }
           continue;
@@ -115,7 +114,7 @@ export function coerceVariablesDirect(
     if (!result.ok) return atInput(result, name);
     if (result.value !== undefined) values[name] = result.value;
   }
-  return success(Object.freeze(values));
+  return success(values);
 }
 
 function bindValues(slots: readonly LiteralSlot[]): Bound<ValueMap> {
@@ -129,7 +128,7 @@ function bindValues(slots: readonly LiteralSlot[]): Bound<ValueMap> {
       if (!result.ok) return atInput(result, name);
       if (result.value !== undefined) values[name] = result.value;
     }
-    return success(Object.freeze(values));
+    return success(values);
   }
   return slots.some(([, bound]) => typeof bound === 'function') ? evaluate : evaluate(EMPTY_VALUES);
 }
@@ -148,7 +147,7 @@ function compileList(item: Coerce): Coerce {
       : (literal.kind === Kind.List ? literal.items : undefined);
     if (!items) {
       const result = item(raw, variables, slot);
-      return result.ok ? success(Object.freeze([result.value])) : atInput(result, 0);
+      return result.ok ? success([result.value]) : atInput(result, 0);
     }
     const values: unknown[] = [];
     for (let index = 0; index < items.length; index++) {
@@ -160,7 +159,7 @@ function compileList(item: Coerce): Coerce {
       if (!result.ok) return atInput(result, index);
       values.push(result.value);
     }
-    return success(Object.freeze(values));
+    return success(values);
   };
 }
 
@@ -320,7 +319,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (selected !== undefined && (values[selected] == null || Object.keys(values).length !== 1)) {
         return atInput(oneOfError(), selected);
       }
-      return success(Object.freeze(values));
+      return success(values);
     };
     objects.set(type, coerce);
     const slots = type.fields.map(field => [field.name, compileSlot(field)] as const);
@@ -427,7 +426,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
           if (!result.ok) return atInput(result, index);
           values.push(result.value);
         }
-        return success(Object.freeze(values));
+        return success(values);
       }
       return items.some(bound => typeof bound === 'function') ? evaluate : evaluate(EMPTY_VALUES);
     }

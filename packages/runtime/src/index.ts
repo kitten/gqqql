@@ -48,12 +48,12 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     return execute(boundRequest(request));
   }
 
-  return Object.freeze({
-    features: Object.freeze({
+  return {
+    features: {
       [fragmentArgumentsOption]: features.fragmentArguments,
       oneOf: features.oneOf,
       incrementalDelivery: features.incrementalDelivery,
-    }),
+    },
     parse: features.fragmentArguments ? parseWithFragmentArguments : parse,
     parseSchema,
     schemaFromSDL(input: string | SchemaDocument, options?: { readonly fieldPolicies?: Schema['fieldPolicies'] }) {
@@ -92,5 +92,5 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
     createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {
       return createWebSocketRunner({ ...options, schema: bind(options.schema, options.validateSchema) });
     },
-  });
+  } as const;
 }

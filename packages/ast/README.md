@@ -18,7 +18,7 @@ console.log(isSelection(field)); // true
 
 ## Implementation
 
-[LLP 0003](../../llp/0003-package-architecture.explainer.md#ast-shape) defines native AST shapes. Names are strings, kinds are numeric, absent subtrees are `null`, and lists are always present. Numeric values retain their source spelling; nodes carry no source positions. Readonly TypeScript fields do not imply that every node is runtime-frozen. Feature helpers are internal profile plumbing governed by [LLP 0017](../../llp/0017-feature-profiles.guide.md).
+[LLP 0003](../../llp/0003-package-architecture.explainer.md#ast-shape) defines native AST shapes. Names are strings, kinds are numeric, absent subtrees are `null`, and lists are always present. Numeric values retain their source spelling; nodes carry no source positions. Treat every node as readonly, including shared lists. Feature helpers are internal profile plumbing governed by [LLP 0017](../../llp/0017-feature-profiles.guide.md).
 
 The SDL interfaces below inherit these non-exported structural bases:
 
@@ -41,7 +41,7 @@ Exports come from the [package entrypoint](src/index.ts); internal helpers are m
 
 ### `EMPTY`
 
-Shared frozen empty list. Its `never` element type makes it assignable to readonly AST lists.
+Shared readonly empty list. Its `never` element type makes it assignable to readonly AST lists.
 
 ```ts
 declare const EMPTY: readonly never[];
@@ -136,7 +136,7 @@ Returns whether a selection uses `@defer` or `@stream`. Internal helper; it does
 
 - `settings`: Optional feature switches.
 
-Returns one of the shared frozen resolved profiles; omitted OneOf is enabled, while fragment arguments and incremental delivery are disabled.
+Returns one of the shared readonly resolved profiles; omitted OneOf is enabled, while fragment arguments and incremental delivery are disabled.
 
 ### `interface Argument`
 

@@ -141,9 +141,9 @@ function canonicalBooleanResult(value: unknown): boolean {
 }
 
 /** @internal */
-export const builtinPropertyResultCoercers = Object.freeze({
+export const builtinPropertyResultCoercers = {
   canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
-});
+} as const;
 
 export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: unknown): CoercionResult {
   switch (name) {

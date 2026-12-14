@@ -545,7 +545,7 @@ Recursive introspection reference: wrappers use `ofType`, named references use `
 export declare const schemaValidationRules: readonly SchemaValidationRule[];
 ```
 
-Frozen list of accepted schema-validation rule names, including schema-build diagnostics.
+Readonly list of accepted schema-validation rule names, including schema-build diagnostics.
 
 ### `validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[]`
 

@@ -16,7 +16,7 @@ export * from './validation';
 export { astFromValue, getArgumentValues, getDirectiveValues, getVariableValues, typeFromAST, valueFromAST, valueFromASTUntyped, type VariableValues } from './value';
 
 export const version = '17.1.0';
-export const versionInfo = Object.freeze({ major: 17, minor: 1, patch: 0, preReleaseTag: null });
+export const versionInfo = { major: 17, minor: 1, patch: 0, preReleaseTag: null } as const;
 
 export interface GraphQLArgs extends Omit<ExecutionArgs, 'document'> {
   source: string | Source;

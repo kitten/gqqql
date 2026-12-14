@@ -17,7 +17,7 @@ export interface FeatureProfile {
 }
 
 const profiles: readonly FeatureProfile[] = Array.from({ length: 8 }, (_, index) =>
-  Object.freeze({
+  ({
     fragmentArguments: (index & 1) !== 0,
     oneOf: (index & 2) !== 0,
     incrementalDelivery: (index & 4) !== 0,

@@ -400,10 +400,10 @@ const typeCheckNames = Object.keys(typeChecks) as CheckName[];
 const checkNames = Object.keys(checks) as CheckName[];
 
 export type SchemaValidationRule = CheckName | (typeof buildCodes)[number];
-export const schemaValidationRules: readonly SchemaValidationRule[] = Object.freeze([
+export const schemaValidationRules: readonly SchemaValidationRule[] = [
   ...buildCodes,
   ...checkNames,
-]);
+];
 
 export function checkSchema(schema: Schema, rules?: readonly SchemaValidationRule[], batch?: Batch): readonly SchemaError[] {
   const selected = rules === undefined ? null : new Set(rules);

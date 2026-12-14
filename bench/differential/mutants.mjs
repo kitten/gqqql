@@ -28,7 +28,7 @@ export const mutants = [
   {
     id: 'coerce-singleton-list',
     file: 'packages/values/src/input.ts',
-    find: '      return result.ok ? success(Object.freeze([result.value])) : atInput(result, 0);',
+    find: '      return result.ok ? success([result.value]) : atInput(result, 0);',
     replace: '      return result;',
   },
   {

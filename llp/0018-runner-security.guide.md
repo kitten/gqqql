@@ -17,8 +17,7 @@ construction.
 The policy contains `limits` for source and document work, `introspection`
 for schema introspection, `deadlines` for live work, `http` for HTTP adapter
 checks and `maskErrors` for emitted GraphQL errors. Default omitted
-properties individually. Copy and deeply freeze boundary values, including
-coordinate override records. Normalize internal lookup structures once and
+properties individually. Compile readonly policy values and coordinate overrides once and
 keep mutable interfaces private. Reject unknown coordinates and configuration
 keys. Numeric settings accept positive safe integers and `Infinity`. Reject
 zero, negative, fractional and non-numeric values at construction. An
@@ -186,7 +185,7 @@ resolve the next scope from the same walk of the return type. Resolve
 the field and its policy in one field-name lookup in the current parent
 type's compiled scope. Use
 separate scope entries when parent types share a field definition. Index overrides
-by parent and field during construction and reuse their frozen limits in those entries.
+by parent and field during construction and reuse their readonly limits in those entries.
 Carry inherited list depth and introspection state on the walk frame.
 Evaluate applicable branches for abstract types conservatively without
 executing a runtime type resolver or reading request variables.

@@ -366,11 +366,11 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
   };
 }
 
-export const specifiedRules: readonly ValidationRule[] = Object.freeze([
+export const specifiedRules: readonly ValidationRule[] = [
   ...adapters.keys(), ...additional.map((implementation, i) => rule([
     'DirectivesAreInValidLocationsRule', 'InputObjectFieldNamesRule', 'InputObjectRequiredFieldsRule',
   ][i], implementation)), MaxIntrospectionDepthRule,
-]);
+];
 
 // @ref LLP 0011#dispatch-for-specified-validation-rules
 const specifiedAdapters = Array.from(adapters.values());

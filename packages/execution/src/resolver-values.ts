@@ -59,14 +59,14 @@ export function getLazySelect<Key, Context>(value: LazyValue<Key, Context>): ((v
 }
 
 export function createLoader<Key, Context, Result, CacheKey = Key>(options: LoaderOptions<Key, Context, Result, CacheKey>): LoaderHandle<Key, Context, Result> {
-  const configuration = Object.freeze({ cache: options.cache !== false, cacheKey: options.cacheKey });
+  const configuration = { cache: options.cache !== false, cacheKey: options.cacheKey };
   function load(key: Key): LazyValue<Key, Context, Awaited<Result>>;
   function load<Selected>(key: Key, select: (value: Awaited<Result>) => Selected): LazyValue<Key, Context, Awaited<Selected>>;
   function load(key: Key, select?: (value: Awaited<Result>) => unknown): LazyValue<Key, Context> {
     return select ? lazy(handle, key, select) : lazy(handle, key);
   }
-  const handle = { [loaderTag]: configuration, batch: options.batch, load };
-  return Object.freeze(handle);
+  const handle = { [loaderTag]: configuration, batch: options.batch, load } as const;
+  return handle;
 }
 
 export function loaderConfiguration<Key, Context>(source: LoaderSource<Key, Context>): { readonly cache: boolean; readonly cacheKey?: (key: Key) => unknown } | undefined {

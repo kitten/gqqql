@@ -151,7 +151,8 @@ Decided: native AST nodes use plain records:
 - Kinds are small numeric tags; there is no string `Kind` enum.
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
   Selections, arguments, directives and variable definitions are always
-  present, using shared frozen empty arrays.
+  present, using shared readonly empty arrays. Treat borrowed records and
+  returned values as readonly. Reserve runtime freezing for development checks.
 - Share native true, false and null records. Identify occurrences by their
   parent and position, never by literal identity. Keep other values local.
 - Nodes carry no positions. The parser records offsets on syntax

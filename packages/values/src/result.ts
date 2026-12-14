@@ -35,7 +35,7 @@ export function map(): Record<string, unknown> {
   return { ...emptyRecord, __proto__: null };
 }
 
-export const EMPTY_VALUES: ValueMap = Object.freeze(map());
+export const EMPTY_VALUES: ValueMap = map();
 
 export function own(record: ValueMap, key: string): unknown {
   return Object.hasOwn(record, key) ? record[key] : undefined;

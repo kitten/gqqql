@@ -51,7 +51,7 @@ export function compileVariableCoercion(
         if (!result.ok) return atInput(result, name);
         if (result.value !== undefined) values[name] = result.value;
       }
-      return success(Object.freeze(values));
+      return success(values);
     },
   };
 }

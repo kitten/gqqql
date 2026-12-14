@@ -7,7 +7,7 @@ import {
 } from './model';
 
 const [typename, schemaField, typeField] = metaFields.map(
-  field => Object.freeze({ ...field, argumentMap: nameIndex(field.arguments) }),
+  field => ({ ...field, argumentMap: nameIndex(field.arguments) }),
 );
 
 export function getField(schema: Schema, type: OutputType | undefined, name: string): Field | undefined {

@@ -111,7 +111,7 @@ Recursively readonly input map. The private `ReadonlyInput` helper leaves functi
 export declare const EMPTY_VALUES: ValueMap;
 ```
 
-Frozen empty null-prototype value map used when no variables or arguments are supplied.
+Readonly empty null-prototype value map used when no variables or arguments are supplied.
 
 ### `CoercionOptions`
 
@@ -155,7 +155,7 @@ Imported from `@gqqql/values/internal`. Direct variable coercion without first c
 export declare const builtinPropertyResultCoercers: Readonly<{ canonicalBooleanResult: (value: unknown) => boolean; canonicalIDResult: (value: unknown) => string; canonicalIntResult: (value: unknown) => number; canonicalStringResult: (value: unknown) => string; }>;
 ```
 
-Imported from `@gqqql/values/internal`. Frozen property-result fast-path functions. Invalid inputs throw native error records rather than returning `CoercionResult`.
+Imported from `@gqqql/values/internal`. Readonly property-result fast-path functions. Invalid inputs throw native error records rather than returning `CoercionResult`.
 
 ### Internal input plans
 

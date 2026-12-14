@@ -25,7 +25,7 @@ const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonical
 const pendingColumnThreshold = 64;
 
 
-const releasedTarget: Data = Object.freeze(Object.create(null));
+const releasedTarget: Data = {};
 const emptyResponse = {};
 
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;

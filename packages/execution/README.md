@@ -204,7 +204,7 @@ export declare class ExecutionDeadline {
 
 ### `deadlineError`
 
-Frozen response error template for operation timeout, with message `The GraphQL operation deadline was exceeded.` and extension code `OPERATION_TIMEOUT`.
+Readonly response error template for operation timeout, with message `The GraphQL operation deadline was exceeded.` and extension code `OPERATION_TIMEOUT`.
 
 ```ts
 export declare const deadlineError: ResponseError;

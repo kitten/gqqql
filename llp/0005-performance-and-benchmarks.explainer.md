@@ -89,7 +89,7 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 - explicit stacks and iterators instead of deep recursion where depth is
   input-controlled;
 - module-level cursor state only in synchronous, non-reentrant code (parser);
-- `Map`/`Set` keyed by strings for lookups; shared frozen empty constants;
+- `Map`/`Set` keyed by strings for lookups; shared readonly empty constants;
 - synchronous fast paths when values are already settled.
 
 Measure complexity added to hot paths when introducing it or reviewing its cost.

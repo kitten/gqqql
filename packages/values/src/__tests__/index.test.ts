@@ -46,12 +46,12 @@ function value<T>(result: CoercionResult<T>): T {
 }
 
 describe('coercion plans', () => {
-  it('keeps dynamic literal input maps frozen, ordered and free of inherited keys', () => {
+  it('keeps dynamic literal input maps readonly, ordered and free of inherited keys', () => {
     const plan = plans('query($value: Int) { keys(value: { __proto__: $value, constructor: 2 }) }');
     const first = value(plan.arguments.coerce({ value: 3 })).value as object;
     const second = value(plan.arguments.coerce()).value as object;
     expect(Object.getPrototypeOf(first)).toBeNull();
-    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first)).toBe(false);
     expect(Object.keys(first)).toEqual(['constructor', '__proto__']);
     expect(JSON.stringify(first)).toBe('{"constructor":2,"__proto__":3}');
     expect(Object.keys(second)).toEqual(['constructor']);
@@ -76,7 +76,7 @@ describe('coercion plans', () => {
     });
   });
 
-  it('reuses the frozen constant child when a sibling variable takes its location default', () => {
+  it('reuses the readonly constant child when a sibling variable takes its location default', () => {
     const plan = plans('query($y: Int) { sample(points: [{x: 1, next: {x: 2}, y: $y}]) }').arguments;
     const point = (variables: Record<string, unknown>) =>
       (value(plan.coerce(variables)).points as readonly { y: unknown; next: object }[])[0];
@@ -84,7 +84,7 @@ describe('coercion plans', () => {
     const omitted = point({ y: undefined });
     expect([first.y, omitted.y, point({ y: null }).y]).toEqual([0, 2, null]);
     expect(omitted.next).toBe(first.next);
-    expect(Object.isFrozen(first.next)).toBe(true);
+    expect(Object.isFrozen(first.next)).toBe(false);
   });
 
   it('preserves list positions for absent variables and checks required elements', () => {
@@ -198,7 +198,7 @@ describe('coercion plans', () => {
     const first = value(plan.coerce());
     expect(value(plan.coerce())).toBe(first);
     expect(first.point).toEqual({ x: 1, y: 2 });
-    expect(Object.isFrozen(first.point)).toBe(true);
+    expect(Object.isFrozen(first.point)).toBe(false);
     expect(coerceLiteral).toHaveBeenCalledTimes(1);
   });
 
@@ -388,7 +388,7 @@ describe('coercion plans', () => {
       expect(actual).toEqual(expected);
       if (actual.ok) {
         expect(Object.getPrototypeOf(actual.value)).toBeNull();
-        expect(Object.isFrozen(actual.value)).toBe(true);
+        expect(Object.isFrozen(actual.value)).toBe(false);
       }
     }
     const protoCase = coerceVariables(schema, operation.variables, Object.assign(Object.create(null), { ['__proto__']: 5 }), options);

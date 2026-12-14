@@ -95,11 +95,11 @@ for (const key of Object.keys(layouts) as ViewKind[]) {
   } else if (key !== Kind.FRAGMENT_ARGUMENT) {
     nativeKinds[nativeKind] = key;
   }
-  visitorKeys[key] = Object.freeze(fields.filter(([, shape]) => shape !== 'scalar').map(([key]) => key));
+  visitorKeys[key] = fields.filter(([, shape]) => shape !== 'scalar').map(([key]) => key);
 }
 
-export const QueryDocumentKeys = Object.freeze(visitorKeys) as {
-  [N in ASTNode as N['kind']]: ReadonlyArray<keyof N>;
+export const QueryDocumentKeys = visitorKeys as {
+  readonly [N in ASTNode as N['kind']]: ReadonlyArray<keyof N>;
 };
 
 export function isNode(value: unknown): value is ASTNode {
@@ -143,19 +143,18 @@ function list<T>(items: readonly T[], project: (item: T) => unknown, lazy: boole
   for (let index = 0; index < items.length; index++) {
     defineLazy(result, index, () => project(items[index]));
   }
-  return Object.freeze(result);
+  return result;
 }
 
-function publicName(value: string, lazy: boolean): NameNode {
-  const node = { kind: Kind.NAME, value } as const;
-  return lazy ? Object.freeze(node) : node;
+function publicName(value: string): NameNode {
+  return { kind: Kind.NAME, value };
 }
 
 function publicWrapper(kind: typeof Kind.NAMED_TYPE | typeof Kind.VARIABLE, name: string, lazy: boolean): object {
-  if (!lazy) return { kind, name: publicName(name, false) };
+  if (!lazy) return { kind, name: publicName(name) };
   const node = { kind };
-  defineLazy(node, 'name', () => publicName(name, true));
-  return Object.freeze(node);
+  defineLazy(node, 'name', () => publicName(name));
+  return node;
 }
 
 function fromField(value: NonNullable<unknown>, shape: Shape, lazy: boolean): unknown {
@@ -165,10 +164,10 @@ function fromField(value: NonNullable<unknown>, shape: Shape, lazy: boolean): un
     case 'nodes': return list(value as readonly Node[], node => fromNative(node, lazy), lazy);
     case 'fragmentArguments':
       return list(value as readonly Node[], node => fromNative(node, lazy, Kind.FRAGMENT_ARGUMENT), lazy);
-    case 'name': return publicName(value as string, lazy);
+    case 'name': return publicName(value as string);
     case 'namedType': return publicWrapper(Kind.NAMED_TYPE, value as string, lazy);
     case 'variable': return publicWrapper(Kind.VARIABLE, value as string, lazy);
-    case 'names': return list(value as readonly string[], name => publicName(name, lazy), lazy);
+    case 'names': return list(value as readonly string[], name => publicName(name), lazy);
     case 'namedTypes': return list(value as readonly string[], name => publicWrapper(Kind.NAMED_TYPE, name, lazy), lazy);
   }
 }
@@ -223,7 +222,6 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   if (tokenCount !== undefined) node.tokenCount = tokenCount;
   const result = node as unknown as ASTNode;
   if (lazy) {
-    Object.freeze(result);
     nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native) : native);
     // NOTE(@kitten): The parent getter owns each occurrence of a shared constant.
     if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null) views.set(native, result);
@@ -258,7 +256,7 @@ export function fromNativeNode(native: NativeDocument | SchemaDocument): Documen
 export function fromNativeNode(native: string): NameNode;
 export function fromNativeNode(native: Node | string): ASTNode;
 export function fromNativeNode(native: Node | string): ASTNode {
-  return typeof native === 'string' ? publicName(native, false) : fromNative(native, false);
+  return typeof native === 'string' ? publicName(native) : fromNative(native, false);
 }
 
 export function toNativeNode(node: NameNode): string;

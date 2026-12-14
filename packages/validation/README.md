@@ -215,4 +215,4 @@ export declare const specifiedRules: Readonly<Record<
 >>;
 ```
 
-Frozen name-to-rule map. Passing `Object.values(specifiedRules)` explicitly configures those rule factories; it replaces the optimized default schedule.
+Readonly name-to-rule map. Passing `Object.values(specifiedRules)` explicitly configures those rule factories; it replaces the optimized default schedule.
