@@ -171,8 +171,8 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     switch (node.kind) {
       case Kind.ScalarType: {
         const standard = specifiedScalars.get(name);
-        if (standard) return standard;
-        const scalar = isScalarType(old) ? old : undefined;
+        if (standard && !node.directives.length) return standard;
+        const scalar = isScalarType(old) ? old : standard;
         view = new GraphQLScalarType(config({
           ...common, specifiedByURL: stringArgument(node, 'specifiedBy', 'url'),
           coerceOutputValue: scalar?.coerceOutputValue, coerceInputValue: scalar?.coerceInputValue,

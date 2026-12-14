@@ -5,7 +5,7 @@ import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as va
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import * as language from '../../language';
 import { parse } from '../../language';
-import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
+import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
 
 test('schema views retain source metadata and directive defaults after extension', () => {
   const base = buildSchema(`
@@ -213,5 +213,21 @@ test('preserves DirectiveExtension metadata on source-free and SDL-backed direct
     expect(site.name.value).toBe('skip');
     expect(site.directives?.[0].name.value).toBe('tag');
     expect(directive.toConfig().extensionASTNodes[0]).toBe(site);
+  }
+});
+
+test('keeps specified scalar extensions local to their schema without losing coercion', () => {
+  const sdl = 'directive @tag on SCALAR type Query { x: Int }';
+  for (const base of [nativeMetadataSchema(sdl), schemaFromSDL(parseSchema(sdl))]) {
+    const native = extendNativeSchema(base, parseSchemaExtension('extend scalar Int @tag'));
+    const scalar = wrapSchema(native).getType('Int');
+    if (!isScalarType(scalar)) throw new Error('Expected Int');
+    expect(scalar.extensionASTNodes[0].kind).toBe(language.Kind.SCALAR_TYPE_EXTENSION);
+    expect(scalar.extensionASTNodes[0].directives?.[0].name.value).toBe('tag');
+    expect(scalar.coerceOutputValue(42)).toBe(42);
+    expect(() => scalar.coerceOutputValue(1.5)).toThrow();
+    expect(() => scalar.coerceInputValue('42')).toThrow();
+    expect(wrapSchema(base).getType('Int')).toBe(GraphQLInt);
+    expect(GraphQLInt.extensionASTNodes).toEqual([]);
   }
 });

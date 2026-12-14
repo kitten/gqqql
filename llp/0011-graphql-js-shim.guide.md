@@ -90,7 +90,9 @@ need to preserve their identities.
   source index and leave both native document projections untouched.
   For source-less native schemas, astNode/extensionASTNodes expose only lazy
   applied-directive headers with correct argument value kinds. Expose directive
-  extensions as `DirectiveExtension` through the view and `toConfig()`. Untagged nodes
+  extensions as `DirectiveExtension` through the view and `toConfig()`. Give
+  an extended specified scalar its own metadata view with the standard
+  coercion hooks. Leave the shared scalar untouched. Untagged nodes
   have no synthetic AST metadata. Do not synthesize fields, arguments, values,
   type/interface members or root operations for these views. Retain supplied AST
   metadata by identity. Structural AST rewriting, graphql-tools mapSchema and
