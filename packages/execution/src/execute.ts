@@ -17,7 +17,7 @@ import {
   type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
-import { isSourceStream, responseStream } from './stream';
+import { isSourceStream, responseStream, type StreamCancellation } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
 import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
 
@@ -40,7 +40,7 @@ function inputsFor<Context>(request: ExecutionRequest<Context>) {
 
 const emptyArguments = { ok: true, value: EMPTY_VALUES } as const;
 const emptyResponse = {};
-const quietSignal = new AbortController().signal;
+let quietSignal: AbortSignal | undefined;
 
 function requestError(errors: readonly ErrorRecord[]): RequestError {
   return { errors: errors.map(formatError) };
@@ -286,7 +286,7 @@ export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | Reques
 
 function prepareSubscription<Context>(request: ExecutionRequest<Context>, inlineEvents: boolean): PromiseOrValue<RequestError | {
   source: AsyncIterable<unknown>;
-  execute: (source: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>;
+  execute: (source: unknown, cancellation: StreamCancellation, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>;
 }> {
   const sourceFailure = (cause: unknown): RequestError => requestError([{ message: message(cause), cause }]);
   let prepared: ReturnType<typeof prepare<Context>>;
@@ -310,9 +310,9 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
   const args = coercion.arguments(field);
   if (!args.ok) return requestError([args.error]);
 
-  const signal = request.signal ?? quietSignal;
+  const signal = request.signal;
   const sourceField = new IndexedResolverView(
-    field, args.value, variables, () => [field.responseKey], () => signal, 0,
+    field, args.value, variables, () => [field.responseKey], () => signal ?? (quietSignal ??= new AbortController().signal), 0,
   );
   const finish = (source: unknown) => {
     try {
@@ -322,12 +322,12 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;
       return {
         source,
-        execute: (event: unknown, signal: AbortSignal, deadline?: ExecutionDeadline) => {
-          const options = { ...request, signal, [operationDeadline]: deadline };
+        execute: (event: unknown, cancellation: StreamCancellation, deadline?: ExecutionDeadline) => {
+          const options = { ...request, [operationDeadline]: deadline };
           const fields = collected ??= new Map();
           return inlineEvents
-            ? new IncrementalDelivery(operation, options, variables, coercion, true).runSubscriptionEvent(event, fields)
-            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(event, fields);
+            ? new IncrementalDelivery(operation, options, variables, coercion, true, cancellation).runSubscriptionEvent(event, fields)
+            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(event, fields, cancellation);
         },
       };
     } catch (cause) {
@@ -335,7 +335,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
     }
   };
   try {
-    if (signal.aborted) return sourceFailure('Subscription was aborted.');
+    if (signal?.aborted) return sourceFailure('Subscription was aborted.');
     const resolve = lookup(request.subscribeResolvers, field.coordinate!) ?? request.fallbackSubscribeResolver ?? defaultField;
     const source = resolve(request.root, args.value, request.context as Context, sourceField);
     return pending(source) ? Promise.resolve(source).then(finish, sourceFailure) : finish(source);

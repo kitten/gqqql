@@ -7,6 +7,7 @@ import { hasPossibleType, introspectSchema, introspectType, type InputType, type
 import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
+import type { StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
@@ -219,7 +220,7 @@ function fullPath(position: Position, basePath: ResponsePath | undefined): Respo
 }
 
 function signalFor(
-  positions: readonly Position[], owned: SignalScope[], signals: SignalScopes, deliverySignal?: AbortSignal,
+  positions: readonly Position[], owned: SignalScope[], signals: SignalScopes, deliverySignal?: StreamCancellation,
   anchor?: Position,
 ): AbortSignal {
   const controller = new AbortController();
@@ -230,7 +231,7 @@ function signalFor(
   } else {
     controller.abort();
   }
-  return deliverySignal ? AbortSignal.any([controller.signal, deliverySignal]) : controller.signal;
+  return deliverySignal ? AbortSignal.any([controller.signal, deliverySignal.signal]) : controller.signal;
 }
 
 class PositionResolverView implements ResolverField {
@@ -240,7 +241,7 @@ class PositionResolverView implements ResolverField {
   readonly #position: Position;
   readonly #basePath: ResponsePath | undefined;
   readonly #signals: SignalScopes;
-  readonly #deliverySignal: AbortSignal | undefined;
+  readonly #deliverySignal: StreamCancellation | undefined;
   readonly #recipe: RecipeResolverViews | undefined;
   #signal: AbortSignal | undefined;
   #batchSignal: AbortSignal | undefined;
@@ -248,7 +249,7 @@ class PositionResolverView implements ResolverField {
 
   constructor(
     plan: FieldPlan, args: Arguments, variables: Arguments, position: Position, basePath: ResponsePath | undefined,
-    signals: SignalScopes, deliverySignal: AbortSignal | undefined, recipe?: RecipeResolverViews,
+    signals: SignalScopes, deliverySignal: StreamCancellation | undefined, recipe?: RecipeResolverViews,
   ) {
     this.#plan = plan;
     this.#args = args;
@@ -340,7 +341,7 @@ export class Engine<Context> {
   protected lazyQueue: LoaderQueue<Context> | undefined;
   private errors: ErrorRecord[] | undefined;
   private readonly context: Context;
-  private readonly deliverySignal: AbortSignal | undefined;
+  private cancellation?: StreamCancellation;
   private readonly recipe: RecipeResolverViews | undefined;
   protected readonly rootPosition: Position;
   private readonly result: { data: Data | null };
@@ -366,7 +367,7 @@ export class Engine<Context> {
     }
     this.context = options.context as Context;
     this.returnedErrors = (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
-    this.deliverySignal = delivery?.signal;
+    this.cancellation = delivery?.cancellation;
     this.recipe = recipeResolverViews(plan);
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
@@ -405,7 +406,8 @@ export class Engine<Context> {
     return this.start();
   }
 
-  runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
+  runSubscriptionEvent(source: unknown, fields: CollectedFields, cancellation?: StreamCancellation): PromiseOrValue<ExecutionResult> {
+    if (cancellation) this.cancellation = cancellation;
     this.fields = fields;
     return this.run(source);
   }
@@ -424,7 +426,8 @@ export class Engine<Context> {
 
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
     const signal = this.options.signal;
-    if (signal?.aborted) this.abort();
+    if (this.cancellation) this.cancellation.add(this);
+    else if (signal?.aborted) this.abort();
     else signal?.addEventListener('abort', this.abort, { once: true });
     if (root) {
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
@@ -457,11 +460,11 @@ export class Engine<Context> {
     });
   }
 
-  private abort = () => {
+  abort = () => {
     if (this.finished) return;
     if (isAlive(this.rootPosition)) {
       const deadline = this.options[operationDeadline];
-      const signal = this.options.signal;
+      const signal = this.cancellation ?? this.options.signal;
       const reason = signal?.aborted ? signal.reason : typeof deadline === 'object' ? deadline.activeSignal?.reason : undefined;
       if (reason === deadlineExceeded) {
         this.missDeadline();
@@ -580,7 +583,8 @@ export class Engine<Context> {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
-    this.options.signal?.removeEventListener('abort', this.abort);
+    if (this.cancellation) this.cancellation.delete(this);
+    else this.options.signal?.removeEventListener('abort', this.abort);
     if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abort);
     if (!this.delivery && typeof deadline === 'object') deadline.stop();
     this.signals.clear();
@@ -747,7 +751,7 @@ export class Engine<Context> {
   }
 
   private signalFor(positions: readonly Position[], owned: SignalScope[]): AbortSignal {
-    return signalFor(positions, owned, this.signals, this.deliverySignal);
+    return signalFor(positions, owned, this.signals, this.delivery?.cancellation);
   }
 
   private releaseSignals(owned: readonly SignalScope[]): void {
@@ -755,7 +759,8 @@ export class Engine<Context> {
   }
 
   private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
-    const { basePath, deliverySignal } = this;
+    const { basePath } = this;
+    const deliverySignal = this.delivery?.cancellation;
     const active = this.signals;
     const recipe = this.recipe;
     let batch: AbortSignal | undefined;
@@ -1069,7 +1074,7 @@ export class Engine<Context> {
   }
 
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
-    return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal, this.recipe);
+    return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.delivery?.cancellation, this.recipe);
   }
 
   private completePropertyLeafPrefix(

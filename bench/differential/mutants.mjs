@@ -142,36 +142,36 @@ export const surfaceMutants = [
     id: 'subscription-reuse-setup-root-for-events',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/execute.ts',
-    find: '            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(event, fields);',
-    replace: '            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(request.root, fields);',
+    find: '            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(event, fields, cancellation);',
+    replace: '            : new Engine(operation, options, variables, coercion).runSubscriptionEvent(request.root, fields, cancellation);',
   },
   {
     id: 'subscription-close-after-first-event',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: `        if (result.value.done) await close(false);
-        else if (hasTimeout(result.value.value)) void close(false).catch(() => undefined);`,
-    replace: `        await close(false);
-        if (!result.value.done && hasTimeout(result.value.value)) void close(false).catch(() => undefined);`,
+    find: 'current.resolve(result);',
+    replace: 'current.resolve(result); abort();',
   },
   {
     id: 'subscription-hide-source-failure',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: '            throw result.error;',
-    replace: '            return done;',
+    find: 'read.reject(error);',
+    replace: 'read.resolve(done);',
   },
   {
     id: 'subscription-cleanup-overrides-source-error',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: `          try {
-            await close(false);
-          } finally {
-            throw result.error;
-          }`,
-    replace: `          await close(false);
-          throw result.error;`,
+    find: `      await close(false);
+    } catch {
+    }
+    read.reject(error);`,
+    replace: `      await close(false);
+    } catch (cleanup) {
+      error = cleanup;
+    }
+    read.reject(error);`,
   },
 ];
 
@@ -187,22 +187,22 @@ export const deliveryProtocolMutants = [
     id: 'delivery-drop-completion',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: '        completed.push({ id, ...(outcome.errors && { errors: outcome.errors }) });',
-    replace: '        if (outcome.errors) completed.push({ id, errors: outcome.errors });',
+    find: 'completed.push(outcome.errors ? { id, errors: outcome.errors } : { id });',
+    replace: 'if (outcome.errors) completed.push({ id, errors: outcome.errors });',
   },
   {
     id: 'delivery-move-deferred-error-to-completion',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: ': { complete: true, patch: { id, data: result.data, ...(errors && { errors }) }, timedOut };',
-    replace: ': { complete: true, errors, patch: { id, data: result.data }, timedOut };',
+    find: 'return { complete: true, patch: errors ? { id, data, errors } : { id, data }, timedOut };',
+    replace: 'return { complete: true, errors, patch: { id, data }, timedOut };',
   },
   {
     id: 'delivery-offset-stream-index',
     suite: 'incremental.test.ts',
     file: 'packages/execution/src/incremental.ts',
-    find: 'patch: { id, subPath: [index++], items: [result.data.item], ...(errors && { errors }) }',
-    replace: 'patch: { id, subPath: [index++ + 1], items: [result.data.item], ...(errors && { errors }) }',
+    find: 'const subPath = [index++];',
+    replace: 'const subPath = [index++ + 1];',
   },
   {
     id: 'delivery-leak-stream-on-return',
