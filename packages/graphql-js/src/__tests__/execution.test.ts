@@ -133,3 +133,34 @@ test('finishes adapted arrays in the initial payload when the stream prefix cove
       .toEqual({ data: { colors } });
   }
 });
+
+test('retains lazy scalar info and fresh writable arguments for rest parameter resolvers', () => {
+  const schema = buildSchema('type Query { rows: [Row] } type Row { n: Int }');
+  const document = parse('{ rows { alias: n } }');
+  const field = (schema.getType('Row') as GraphQLObjectType).getFields().n;
+  const retained: GraphQLResolveInfo[] = [];
+  const args = new Set();
+  field.resolve = (...call) => {
+    const [source, values, context, info] = call;
+    expect(context).toBe(retained);
+    expect(Object.getPrototypeOf(values)).toBeNull();
+    Object.assign(values, { writable: true });
+    args.add(values);
+    retained.push(info);
+    return source;
+  };
+  const request = { schema, document, contextValue: retained, rootValue: { rows: [1, 2] } };
+  for (let i = 0; i < 3; i++) {
+    expect(executeSync(request)).toEqual({ data: { rows: [{ alias: 1 }, { alias: 2 }] } });
+  }
+  expect(args.size).toBe(6);
+  retained.forEach((info, index) => {
+    expect(info.returnType).toBe(field.type);
+    expect(info.path.prev?.key).toBe(index % 2);
+    expect(info.path.key).toBe('alias');
+    expect(info.fieldNodes).toBe(info.fieldNodes);
+    const signal = info.getAbortSignal;
+    expect(signal()).toBe(info.getAbortSignal());
+    expect(info.returnType).toBe(field.type);
+  });
+});
