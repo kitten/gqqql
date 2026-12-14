@@ -12,3 +12,19 @@ export function assertRelativeTargets(packageName, name, source, present) {
     assert(present.has(target), `${packageName}: missing relative ${declaration ? 'declaration' : 'chunk'} ${target} from ${name}`);
   }
 }
+
+export function assertPackedVersions(original, packed, versions) {
+  assert.equal(packed.version, original.version, original.name);
+  for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    const dependencies = original[section] ?? {};
+    const resolved = packed[section] ?? {};
+    assert.deepEqual(Object.keys(resolved).sort(), Object.keys(dependencies).sort(), original.name + ': ' + section);
+    for (const [name, range] of Object.entries(dependencies)) {
+      if (name.startsWith('@gqqql/')) {
+        assert.equal(range, 'workspace:*');
+        assert(versions.has(name), 'Unknown workspace dependency ' + name);
+        assert.equal(resolved[name], versions.get(name), original.name + ': ' + name);
+      } else assert(!resolved[name].startsWith('workspace:'), original.name + ': unresolved workspace range');
+    }
+  }
+}

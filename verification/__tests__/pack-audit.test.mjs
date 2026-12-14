@@ -1,7 +1,7 @@
 // @ref LLP 0001#packed-package-boundary
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { assertRelativeTargets } from '../pack-audit-checks.mjs';
+import { assertPackedVersions, assertRelativeTargets } from '../pack-audit-checks.mjs';
 
 for (const [extension, reference, target] of [
   ['ts', 'js', 'ts'], ['cts', 'cjs', 'cts'], ['mts', 'mjs', 'mts'],
@@ -29,4 +29,14 @@ test('packed declaration side-effect imports also require declarations', () => {
   const source = "import './side-effect.js';";
   assert.throws(() => assertRelativeTargets('@gqqql/fixture', 'package/dist/index.d.ts', source, new Set(['package/dist/side-effect.js'])), /missing relative declaration/);
   assertRelativeTargets('@gqqql/fixture', 'package/dist/index.d.ts', source, new Set(['package/dist/side-effect.d.ts']));
+});
+
+test('audits the prepared release versions including mixed workspace versions', () => {
+  const original = { name: '@gqqql/example', version: '1.0.0', dependencies: { '@gqqql/ast': 'workspace:*' } };
+  const versions = new Map([['@gqqql/ast', '0.1.0-canary.1']]);
+  const packed = { version: original.version, dependencies: Object.fromEntries(versions) };
+  assertPackedVersions(original, packed, versions);
+  for (const wrong of [{ version: '0.0.0' }, { dependencies: {} }, { dependencies: { '@gqqql/ast': '1.0.0' } }]) {
+    assert.throws(() => assertPackedVersions(original, { ...packed, ...wrong }, versions));
+  }
 });

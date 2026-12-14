@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertRelativeTargets } from './pack-audit-checks.mjs';
+import { assertPackedVersions, assertRelativeTargets } from './pack-audit-checks.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'gqqql-pack-audit-'));
@@ -13,10 +13,12 @@ const testArtifact = /(?:^|\/)(?:__tests__|verification\/helpers|bench)\/|\.(?:t
 let packageCount = 0;
 let entryCount = 0;
 try {
-  for (const entry of readdirSync(join(root, 'packages'), { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const path = join(root, 'packages', entry.name);
-    const original = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
+  const packages = readdirSync(join(root, 'packages'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => join(root, 'packages', entry.name))
+    .map(path => ({ path, original: JSON.parse(readFileSync(join(path, 'package.json'), 'utf8')) }));
+  const versions = new Map(packages.map(({ original }) => [original.name, original.version]));
+  for (const { path, original } of packages) {
     execFileSync('pnpm', ['--dir', path, 'pack', '--pack-destination', directory, '--json'], { stdio: 'pipe' });
     const archive = join(directory, readdirSync(directory).find(name => name.endsWith('.tgz')));
     const files = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
@@ -32,7 +34,7 @@ try {
     }
     const packed = JSON.parse(contents('package/package.json'));
     assert.equal(packed.name, original.name);
-    assert.equal(packed.version, '0.0.0');
+    assertPackedVersions(original, packed, versions);
     assert.equal(packed.license, 'MIT');
     assert(contents('package/LICENSE.md').includes('MIT'));
     assert(contents('package/README.md').trim());
@@ -49,12 +51,6 @@ try {
         target(conditions[mode].default);
       }
       entryCount++;
-    }
-    for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
-      for (const [name, version] of Object.entries(packed[section] ?? {})) {
-        assert(!version.startsWith('workspace:'), original.name + ': unresolved workspace range');
-        if (name.startsWith('@gqqql/')) assert.equal(version, '0.0.0');
-      }
     }
     for (const name of files.filter(name => /\.(?:[cm]?js|d\.[cm]?ts)$/.test(name))) {
       const source = contents(name);

@@ -153,7 +153,10 @@ types in the packed map.
 
 Every package carries the root MIT license or its existing MIT third-party
 notices. Build the workspace before packing or publishing. The release scripts
-build once for the workspace instead of adding redundant per-package hooks.
+use `release:build` to build once with `--fresh` (local cache writes only)
+and audit the final tarballs before either publication route. Check versions
+against the prepared manifests and resolve each `workspace:*` to the
+corresponding package version, including snapshots.
 Test and benchmark built workspace entrypoints directly, without packing or
 installing temporary tarballs. Check ESM, CommonJS and declaration entrypoints
 against `dist/`; package metadata still limits shipped files and declares
