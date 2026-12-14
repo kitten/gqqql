@@ -3,7 +3,7 @@ import { isSyntaxError } from '@gqqql/errors';
 import { execute, fieldFailure, subscribe } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
-import { profileSchemaFromSDL } from '@gqqql/schema';
+import { withSchemaProfile } from '@gqqql/schema/internal';
 import { errorMessage } from './parser-adapter.mjs';
 import { fieldResolvers, schemaFor } from './schema-adapter.mjs';
 
@@ -39,7 +39,7 @@ export function executionSchema(source, document, proposal = requiresFragmentArg
   if (!proposal) return schema;
   let optedIn = fragmentSchemas.get(schema);
   if (!optedIn) {
-    optedIn = profileSchemaFromSDL(schema.source, fragmentProfile);
+    optedIn = withSchemaProfile(schema, fragmentProfile);
     fragmentSchemas.set(schema, optedIn);
   }
   return optedIn;

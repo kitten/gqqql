@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { answer } from '../adapter.mjs';
-import { executionActor } from '../execution-adapter.mjs';
+import { executionActor, executionSchema } from '../execution-adapter.mjs';
 
 it('records source arguments separately from the aliased event field', async () => {
   const request = {
@@ -75,4 +75,14 @@ it('observes the runtime close the source when the client cancels an in-flight e
   expect(await act('cancel')).toEqual([{ type: 'source-cancelled' }, { type: 'done' }, { type: 'idle' }]);
   expect(await act('settle', { call: 1, outcome: { kind: 'leaf' } })).toEqual([{ type: 'idle' }]);
   expect(await act('end')).toEqual([]);
+});
+
+it('opts into fragment arguments without materializing schema documents', () => {
+  const source = 'type Query { proposal: String }';
+  const schema = executionSchema(source, undefined, false);
+  const variant = executionSchema(source, undefined, true);
+  expect(variant).not.toBe(schema);
+  expect(variant.types).toBe(schema.types);
+  expect(variant.directives).toBe(schema.directives);
+  expect(Object.getOwnPropertyDescriptor(schema, 'source')?.get).toBeDefined();
 });

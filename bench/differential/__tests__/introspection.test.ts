@@ -1,10 +1,12 @@
 // @ref LLP 0004#seeded-differential-corpus
 import assert from 'node:assert/strict';
+import { Kind, resolveFeatures } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import * as shim from '@gqqql/graphql-js';
 import { parse, parseConstValue } from '@gqqql/query-parser';
 import { print } from '@gqqql/printer';
-import { schemaFromSDL } from '@gqqql/schema';
+import { extendSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import * as stock from 'graphql';
 import { test } from 'vitest';
@@ -245,7 +247,17 @@ test.each(differentialSeeds(16))('seed %i executes full schema introspection', a
   const expected = fixture(seed);
   let phase = 'build schemas';
   try {
-    const native = schemaFromSDL(parseSchema(expected.sdl));
+    const input = parseSchema(expected.sdl);
+    const native = schemaFromSDL(input);
+    const types = input.definitions.flatMap(node =>
+      node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition ? [] : [native.types.get(node.name)!]);
+    const records = profileSchemaFromNativeTypes({ types, roots: native.roots, description: native.description }, resolveFeatures());
+    const direct = extendSchema(records, {
+      kind: Kind.SchemaDocument,
+      definitions: input.definitions.filter(node => node.kind === Kind.DirectiveDefinition),
+    });
+    assert.ok(!('source' in direct) && !('document' in direct));
+    assert.deepEqual(validateSchema(direct), []);
     const compat = shim.buildSchema(expected.sdl);
     const reference = stock.buildSchema(expected.sdl);
     const document = parse(source);
@@ -259,6 +271,7 @@ test.each(differentialSeeds(16))('seed %i executes full schema introspection', a
       const engines = [
         ['stock', () => stock.execute({ schema: reference, document: stockDocument, variableValues: variables })],
         ['native', () => execute({ schema: native, document, variables })],
+        ['source-free', () => execute({ schema: direct, document, variables })],
         ['shim', () => shim.execute({ schema: compat, document: compatDocument, variableValues: variables })],
       ] as const;
       let baseline: ReturnType<typeof normalize> | undefined;
@@ -274,6 +287,8 @@ test.each(differentialSeeds(16))('seed %i executes full schema introspection', a
         else baseline = normalized;
       }
     }
+    assert.ok(Object.getOwnPropertyDescriptor(native, 'source')?.get);
+    assert.ok(Object.getOwnPropertyDescriptor(native, 'document')?.get);
   } catch (cause) {
     throw new Error(`Introspection differential seed ${seed} (${phase})\n${expected.sdl}`, { cause });
   }
