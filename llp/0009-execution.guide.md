@@ -348,19 +348,18 @@ The runner maps that failure to its transport representation (LLP 0016).
 
 ### Discarded resolver values
 
-The engine handles a rejection only where it subscribes to a promise.
-When it drops a resolver value instead of completing it, attach a no-op
-rejection handler to the value if it is a thenable and to the thenable
-entries of an array value, one level deep. Treat each entry of a dropped
-batch or loader result as its own value. A value is dropped when it
-arrives after the request finished or was aborted, after the deadline
-passed, or for a dead position. It is also dropped when a list loop
-stops before the remaining entries of its array, and when a batch or
-loader result has the wrong shape. Classify with the shared `pending`
-helper. The handler is the only subscription a dropped thenable
-receives. Completion attaches nothing extra. A completed value reports
-its rejection as a field error through ordinary settlement. Deeper
-nesting and the unvisited entries of other iterables are not inspected.
+When abort, deadline or null propagation discards a resolver result,
+observe rejections on same-realm native promises already supplied. Scan
+one level of an array's own indexed data properties. For a discarded or
+malformed batch or loader array, apply the same rule to each result.
+Isolate descriptor failures per entry. Skip accessors, inherited entries,
+arbitrary thenables and deeper nesting. Resolver code owns promises
+hidden behind those boundaries.
+
+On early list exit observe the item already pulled and any remaining
+array entries within that limit. Never pull another item for cleanup.
+Keep the original promise for ordinary completion so a live rejection
+still produces one error at its response path.
 The [regression tests](../packages/execution/src/__tests__/engine.discarded-values.test.ts)
 watch the process for unhandled rejections in each case. LLP 0010 covers
 streamed arrays.

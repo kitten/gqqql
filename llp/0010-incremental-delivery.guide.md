@@ -162,10 +162,12 @@ boundary invalidation also apply after an asynchronous read.
 A stream reads array entries on demand, so an entry can reject before
 its read or after the cursor closes. Creating a cursor over an array
 with the native iterator attaches a no-op rejection handler to the
-array's native promise entries. The read still subscribes through
+same-realm native promises stored in own indexed data properties.
+Read accessors only on demand. The read still subscribes through
 ordinary completion and reports the rejection as a field error on its
 patch. Other thenables are subscribed only when read. An item that
-arrives after its list position died or the delivery closed is a
+arrives after its list position died, its deadline won or the delivery
+closed is a
 discarded value under
 [LLP 0009](0009-execution.guide.md#discarded-resolver-values).
 

@@ -11,7 +11,7 @@ import type { IncrementalDelivery } from './incremental';
 import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
-  fieldFailure, isFieldFailure, isLazy, lookup, message, pending, quiet, readFieldProperty,
+  fieldFailure, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
   type Arguments, type BatchResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
@@ -877,7 +877,7 @@ export class Engine<Context> {
           const position = positions[i];
           try {
             if (isAlive(position)) this.complete(field.definition.type, position, values[i], field, access.args);
-            else quiet(values[i]);
+            else quietEntry(values, i);
           } catch (cause) {
             this.fail(position, field, cause);
           }
@@ -1293,14 +1293,19 @@ export class Engine<Context> {
         write(position, result);
         const timed = this.options[operationDeadline] !== undefined;
         for (const entry of value) {
-          if ((timed && this.listExpired(position)) || (this.errors !== undefined && !isAlive(position))) {
-            quiet(value, 1, result.length);
+          if (timed && this.listExpired(position)) {
+            quiet(entry);
+            quiet(value, 1, result.length + 1);
             break;
           }
           const index = result.length;
           result.push(null);
           const child = createPosition(position, index, required, result);
           this.complete(itemType, child, entry, field, args, false);
+          if (this.errors !== undefined && !isAlive(position)) {
+            quiet(value, 1, result.length);
+            break;
+          }
         }
         return;
       }
@@ -1325,6 +1330,7 @@ export class Engine<Context> {
         throw new TypeError('A field cannot return an input object type.');
       }
     } catch (cause) {
+      if (type.kind === Kind.ListType) quiet(value);
       if (this.options[operationDeadline] !== undefined &&
           (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))) return;
       this.fail(position, field, cause);
@@ -1412,13 +1418,18 @@ export class Engine<Context> {
       write(position, result);
       const timed = this.options[operationDeadline] !== undefined;
       for (const entry of entries) {
-        if ((timed && this.listExpired(position)) || !isAlive(position)) {
-          quiet(entries, 1, result.length);
+        if (timed && this.listExpired(position)) {
+          quiet(entry);
+          quiet(entries, 1, result.length + 1);
           break;
         }
         const index = result.length;
         result.push(null);
         this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+        if (this.errors !== undefined && !isAlive(position)) {
+          quiet(entries, 1, result.length);
+          break;
+        }
       }
       return;
     }
@@ -1431,8 +1442,9 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
-      if ((timed && this.listExpired(position)) || (this.errors !== undefined && !isAlive(position))) {
-        quiet(entries, 1, result.length);
+      if (timed && this.listExpired(position)) {
+        quiet(entry);
+        quiet(entries, 1, result.length + 1);
         break;
       }
       const index = result.length;
@@ -1459,6 +1471,10 @@ export class Engine<Context> {
         if (result.length === index) result.push(null);
         this.fail(child, field, cause);
       }
+      if (this.errors !== undefined && !isAlive(position)) {
+        quiet(entries, 1, result.length);
+        break;
+      }
     }
   }
 
@@ -1470,8 +1486,9 @@ export class Engine<Context> {
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
-      if ((timed && this.listExpired(position)) || (this.errors !== undefined && !isAlive(position))) {
-        quiet(entries, 1, result.length);
+      if (timed && this.listExpired(position)) {
+        quiet(entry);
+        quiet(entries, 1, result.length + 1);
         break;
       }
       const index = result.length;
@@ -1490,6 +1507,10 @@ export class Engine<Context> {
       } else {
         this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
       }
+      if (this.errors !== undefined && !isAlive(position)) {
+        quiet(entries, 1, result.length);
+        break;
+      }
     }
   }
 
@@ -1507,18 +1528,19 @@ export class Engine<Context> {
 
     const add = (item: IteratorResult<unknown>) => {
       if (item.done) return;
+      const entry = item.value;
       if (!isAlive(position)) {
-        quiet(item.value);
+        quiet(entry);
         return;
       }
-      if (this.options[operationDeadline] !== undefined && this.listExpired(position, item.value)) {
+      if (this.options[operationDeadline] !== undefined && this.listExpired(position, entry)) {
         delivery.release(cursor);
         return;
       }
       const index = result.length;
       result.push(null);
       const child = createPosition(position, index, required, result);
-      this.complete(type, child, item.value, field, args, false);
+      this.complete(type, child, entry, field, args, false);
     };
     const fail = (cause: unknown) => {
       const expired = this.options[operationDeadline] !== undefined && this.listExpired(position);

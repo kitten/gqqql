@@ -7,7 +7,7 @@ import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
-  message, pending, quiet, quietPromises, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
+  message, pending, quiet, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult,
@@ -17,6 +17,13 @@ import { deadlineExceeded, fieldTimeout, hasTimeout, inputDeadlineExceeded, oper
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
 type Selection = ReturnType<typeof collectIncrementalFields>;
+
+function discardRead(item: Read): void {
+  try {
+    if (!item.done) quiet(item.value);
+  } catch {
+  }
+}
 
 class ListCursor {
   done = false;
@@ -181,7 +188,7 @@ export class IncrementalDelivery<Context> {
       cursor = new ListCursor(asyncIterator.call(iterable), alive);
     } else if (typeof iterator === 'function') {
       const remaining = Array.isArray(value) && iterator === Array.prototype[Symbol.iterator] ? value.length : undefined;
-      if (remaining !== undefined) quietPromises(value as readonly unknown[]);
+      if (remaining !== undefined) quiet(value);
       cursor = new ListCursor(iterator.call(iterable), alive, remaining);
     } else {
       return undefined;
@@ -225,7 +232,7 @@ export class IncrementalDelivery<Context> {
       let item: Read;
       try {
         const next = cursor.read();
-        item = await (this.deadline ? this.deadline.wait(next) : next);
+        item = await (this.deadline ? this.deadline.wait(next, discardRead) : next);
       } catch (cause) {
         if (cause === deadlineExceeded) return { complete: true, timedOut: true, errors: [fieldTimeout([...path, index])] };
         return {
