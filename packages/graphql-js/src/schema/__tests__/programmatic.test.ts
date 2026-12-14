@@ -6,7 +6,7 @@ import {
   finishBuilderSchema, ownerExtensions, schemaValidationRequired, selectDirectives,
 } from '@gqqql/schema/internal';
 import { parse, type ConstDirectiveNode } from '../../language';
-import { buildSchema, extendSchema, GraphQLDirective, GraphQLFloat, GraphQLScalarType, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
+import { buildSchema, extendSchema, GraphQLDirective, GraphQLFloat, GraphQLObjectType, GraphQLList, type GraphQLOutputType, GraphQLScalarType, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
 
 type Site = { readonly directives?: readonly ConstDirectiveNode[] };
 function groups(owner: { astNode?: Site | null; extensionASTNodes: readonly Site[] }) {
@@ -138,4 +138,13 @@ test('applies annotations on specified scalars in caller order across imports an
     expect(groups(next.getType('Float')!)).toEqual(Array.from({ length: n }, (_, i) => [String(i + 1)]));
     schema = new GraphQLSchema(next.toConfig());
   }
+});
+
+test('collects deeply linked programmatic types and wrapper references in declaration order', () => {
+  let child: GraphQLOutputType = GraphQLFloat;
+  for (let i = 0; i < 7000; i++) child = new GraphQLList(child);
+  for (let i = 0; i < 7000; i++) child = new GraphQLObjectType({ name: 'T' + i, fields: { child: { type: child } } });
+  const schema = new GraphQLSchema({ query: child as GraphQLObjectType });
+  expect(Object.keys(schema.getTypeMap()).slice(0, 3)).toEqual(['T6999', 'T6998', 'T6997']);
+  expect(toNativeSchema(schema).types.has('T0')).toBe(true);
 });

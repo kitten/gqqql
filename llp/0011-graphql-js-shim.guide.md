@@ -68,7 +68,8 @@ operation here instead of adding compatibility machinery.
 
 ## Shapes at the boundary (decided)
 
-The native shape boundary is owned by LLP 0003. Adapt only where shim
+The native shape boundary is owned by LLP 0003. Collect reachable programmatic types in depth-first order using an explicit stack.
+Adapt only where shim
 consumers need views over native data, preserving the core performance contract.
 Use one-time wrappers with stable identity. Library source does not construct
 proxies.

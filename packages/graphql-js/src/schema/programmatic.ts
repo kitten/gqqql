@@ -18,38 +18,57 @@ export function collectTypes(
   explicit: readonly GraphQLNamedType[], roots: readonly (GraphQLNamedType | null | undefined)[], directives: readonly GraphQLDirective[],
 ): GraphQLNamedType[] {
   const seen = new Map<string, GraphQLNamedType>();
-  function visit(type: GraphQLType): void {
-    const named = getNamedType(type);
-    const previous = seen.get(named.name);
-    if (previous === named) return;
-    if (previous) throw new TypeError(`Schema contains multiple types named "${named.name}".`);
-    seen.set(named.name, named);
+  function* children(named: GraphQLNamedType): IterableIterator<GraphQLType> {
     if (isObjectType(named) || isInterfaceType(named)) {
-      named.getInterfaces().forEach(visit);
+      yield* named.getInterfaces();
       for (const field of Object.values(named.getFields())) {
-        visit(field.type);
-        for (const argument of field.args) visit(argument.type);
+        yield field.type;
+        for (const argument of field.args) yield argument.type;
       }
     } else if (isUnionType(named)) {
-      named.getTypes().forEach(visit);
+      yield* named.getTypes();
     } else if (isInputObjectType(named)) {
-      for (const field of Object.values(named.getFields())) visit(field.type);
+      for (const field of Object.values(named.getFields())) yield field.type;
     }
   }
-  explicit.forEach(visit);
-  for (const root of roots) if (root) visit(root);
-  for (const directive of directives) for (const argument of directive.args) visit(argument.type);
+  function* start() {
+    yield* explicit;
+    for (const root of roots) if (root) yield root;
+    for (const directive of directives) for (const argument of directive.args) yield argument.type;
+  }
+  const stack: Iterator<GraphQLType>[] = [start()];
+  while (stack.length) {
+    const edge = stack[stack.length - 1].next();
+    if (edge.done) {
+      stack.pop();
+      continue;
+    }
+    const named = getNamedType(edge.value);
+    const previous = seen.get(named.name);
+    if (previous === named) continue;
+    if (previous) throw new TypeError(`Schema contains multiple types named "${named.name}".`);
+    seen.set(named.name, named);
+    stack.push(children(named));
+  }
   return [...seen.values()];
 }
 
 export function typeRef(type: GraphQLType): TypeRef {
-  if (isListType(type)) return { kind: Kind.ListType, type: typeRef(type.ofType) };
-  if (isNonNullType(type)) {
-    const inner = typeRef(type.ofType);
-    if (inner.kind === Kind.NonNullType) throw new TypeError('A non-null type cannot wrap a non-null type.');
-    return { kind: Kind.NonNullType, type: inner };
+  if (!isListType(type) && !isNonNullType(type)) return { kind: Kind.NamedType, name: type.name };
+  const wrappers: boolean[] = [];
+  while (isListType(type) || isNonNullType(type)) {
+    wrappers.push(isListType(type));
+    type = type.ofType;
   }
-  return { kind: Kind.NamedType, name: type.name };
+  let ref: TypeRef = { kind: Kind.NamedType, name: type.name };
+  while (wrappers.length) {
+    if (wrappers.pop()) ref = { kind: Kind.ListType, type: ref };
+    else {
+      if (ref.kind === Kind.NonNullType) throw new TypeError('A non-null type cannot wrap a non-null type.');
+      ref = { kind: Kind.NonNullType, type: ref };
+    }
+  }
+  return ref;
 }
 
 function description(value?: string | null): StringValue | null {
