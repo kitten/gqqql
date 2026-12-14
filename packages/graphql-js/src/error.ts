@@ -1,7 +1,7 @@
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { formatError, isSyntaxError, responseErrorCause, type ErrorRecord, type ResponseError } from '@gqqql/errors';
 import type { ASTNode, Source, SourceLocation } from './language/index';
-import { getLocation } from './language/source';
+import { getLocation, sourceLine } from './language/source';
 
 export interface GraphQLErrorExtensions { [attributeName: string]: unknown }
 export interface GraphQLFormattedErrorExtensions { [attributeName: string]: unknown }
@@ -29,6 +29,8 @@ function extensionsOf(cause: unknown): GraphQLErrorExtensions | undefined {
   return result && typeof result === 'object' ? result as GraphQLErrorExtensions : undefined;
 }
 
+const nodeLocations = Symbol();
+
 function replaceLocations(this: GraphQLError, value: readonly SourceLocation[] | undefined) {
   Object.defineProperty(this, 'locations', { value, enumerable: true, configurable: true, writable: true });
 }
@@ -46,6 +48,7 @@ const emptyErrorProperties: PropertyDescriptorMap = {
 };
 
 export class GraphQLError extends Error {
+  declare readonly [nodeLocations]?: boolean;
   declare readonly locations: readonly SourceLocation[] | undefined;
   declare readonly path: readonly (string | number)[] | undefined;
   declare readonly nodes: readonly ASTNode[] | undefined;
@@ -57,9 +60,9 @@ export class GraphQLError extends Error {
   constructor(message: string, options: GraphQLErrorOptions = {}) {
     const cause = options.cause === undefined ? options.originalError ?? undefined : options.cause;
     super(message, cause === undefined ? undefined : { cause });
-    const nodes = options.nodes == null ? undefined : [options.nodes].flat();
+    const nodes = options.nodes == null ? undefined : 'kind' in options.nodes ? [options.nodes] : options.nodes;
     const source = options.source ?? nodes?.find(node => node.loc)?.loc?.source;
-    const positions = options.positions ?? nodes?.flatMap(node => node.loc ? [node.loc.start] : []);
+    const positions = options.positions ?? undefined;
     const extensions = options.extensions ?? extensionsOf(cause) ?? Object.create(null);
     const path = options.path ?? undefined;
     const originalError = options.originalError ?? (cause instanceof Error ? cause : undefined);
@@ -69,6 +72,9 @@ export class GraphQLError extends Error {
       this.extensions = extensions;
       return;
     }
+    const byNode = nodes !== undefined && !positions;
+    if (byNode) Object.defineProperty(this, nodeLocations, { value: true });
+    let starts: number[] | undefined;
     let locations: readonly SourceLocation[] | undefined;
     Object.defineProperties(this, {
       name: { value: 'GraphQLError', configurable: true, writable: true },
@@ -76,7 +82,16 @@ export class GraphQLError extends Error {
       path: { value: path, enumerable: true, configurable: true, writable: true },
       nodes: { value: nodes?.length ? nodes : undefined, configurable: true, writable: true },
       source: { value: source, configurable: true, writable: true },
-      positions: { value: positions?.length ? positions : undefined, configurable: true, writable: true },
+      positions: byNode ? {
+        configurable: true,
+        get() {
+          starts ??= nodes.flatMap(({ loc }) => loc ? [loc.start] : []);
+          return starts.length ? starts : undefined;
+        },
+        set(this: GraphQLError, value: readonly number[] | undefined) {
+          Object.defineProperty(this, 'positions', { value, configurable: true, writable: true });
+        },
+      } : { value: positions?.length ? positions : undefined, configurable: true, writable: true },
       originalError: { value: originalError, configurable: true, writable: true },
       extensions: { value: extensions, enumerable: true, configurable: true, writable: true },
       locations: {
@@ -84,12 +99,11 @@ export class GraphQLError extends Error {
         configurable: true,
         set: replaceLocations,
         get() {
-          if (!source || !positions?.length) return undefined;
-          if (options.positions) {
-            return locations ??= positions.map(offset => getLocation(source, offset));
-          }
-          return locations ??= nodes?.flatMap(node => node.loc ? [getLocation(node.loc.source, node.loc.start)] : []) ||
-            positions.map(offset => getLocation(source, offset));
+          if (!source) return undefined;
+          if (positions?.length) return locations ??= positions.map(offset => getLocation(source, offset));
+          if (!byNode) return undefined;
+          locations ??= nodes.flatMap(({ loc }) => loc ? [getLocation(loc.source, loc.start)] : []);
+          return locations.length ? locations : undefined;
         },
       },
     });
@@ -98,10 +112,18 @@ export class GraphQLError extends Error {
   get [Symbol.toStringTag]() { return 'GraphQLError'; }
 
   toString(): string {
-    const locations = this.locations;
-    return this.source && locations?.length
-      ? this.message + '\n\n' + locations.map(location => printSourceLocation(this.source!, location)).join('\n\n')
-      : this.message;
+    const { source, locations } = this;
+    if (!source || !locations?.length) return this.message;
+    let output = this.message;
+    let i = 0;
+    if (this[nodeLocations] && this.nodes) {
+      for (const { loc } of this.nodes) {
+        if (i === locations.length) break;
+        if (loc) output += '\n\n' + printSourceLocation(loc.source, locations[i++]);
+      }
+    }
+    for (; i < locations.length; i++) output += '\n\n' + printSourceLocation(source, locations[i]);
+    return output;
   }
 
   toJSON(): GraphQLFormattedError {
@@ -116,16 +138,18 @@ export class GraphQLError extends Error {
 }
 
 export function printSourceLocation(source: Source, location: SourceLocation): string {
-  const lines = source.body.split(/\r\n|[\r\n]/);
   const first = location.line === 1;
   const row = location.line + source.locationOffset.line - 1;
   const column = location.column + (first ? source.locationOffset.column - 1 : 0);
-  const width = String(row + (location.line < lines.length ? 1 : 0)).length;
+  const next = sourceLine(source, location.line + 1);
+  const width = String(row + (next === undefined ? 0 : 1)).length;
   const label = (n: number) => String(n).padStart(width) + ' | ';
-  const before = first ? '' : label(row - 1) + (lines[location.line - 2] ?? '') + '\n';
-  const after = location.line < lines.length ? '\n' + label(row + 1) + lines[location.line] : '';
+  const line = (n: number) => (n === 1 ? ' '.repeat(source.locationOffset.column - 1) : '') +
+    (sourceLine(source, n) ?? '');
+  const before = first ? '' : label(row - 1) + line(location.line - 1) + '\n';
+  const after = next === undefined ? '' : '\n' + label(row + 1) + next;
   return source.name + ':' + row + ':' + column + '\n' + before +
-    label(row) + (first ? ' '.repeat(source.locationOffset.column - 1) : '') + (lines[location.line - 1] ?? '') +
+    label(row) + line(location.line) +
     '\n' + ' '.repeat(width) + ' | ' + ' '.repeat(Math.max(0, column - 1)) + '^' + after;
 }
 
@@ -133,11 +157,12 @@ export function printLocation(loc: NonNullable<ASTNode['loc']>): string {
   return printSourceLocation(loc.source, getLocation(loc.source, loc.start));
 }
 
+function syntaxMessage(description: string): string {
+  return description.startsWith('Syntax Error:') ? description : 'Syntax Error: ' + description;
+}
+
 export function syntaxError(source: Source, position: number, description: string): GraphQLError {
-  return new GraphQLError(
-    description.startsWith('Syntax Error:') ? description : 'Syntax Error: ' + description,
-    { source, positions: [position] },
-  );
+  return new GraphQLError(syntaxMessage(description), { source, positions: [position] });
 }
 
 export function locatedError(
@@ -145,19 +170,32 @@ export function locatedError(
 ): GraphQLError {
   if (cause instanceof GraphQLError && cause.path !== undefined) return cause;
   const message = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : String(cause);
-  return new GraphQLError(message, {
-    cause,
-    nodes: cause instanceof GraphQLError ? cause.nodes ?? nodes : nodes,
-    source: cause instanceof GraphQLError ? cause.source : undefined,
-    positions: cause instanceof GraphQLError ? cause.positions : undefined,
-    path,
-  });
+  return wrapError(message, { cause, nodes, path });
+}
+
+function wrapError(message: string, options: GraphQLErrorOptions, locations?: readonly SourceLocation[]): GraphQLError {
+  const { cause } = options;
+  if (cause instanceof GraphQLError) {
+    options = {
+      ...options,
+      nodes: cause.nodes ?? options.nodes,
+      source: cause.source,
+      positions: cause[nodeLocations] ? undefined : cause.positions,
+    };
+  }
+  const result = new GraphQLError(message, options);
+  if (locations) replaceLocations.call(result, locations);
+  else if (cause instanceof GraphQLError) {
+    // NOTE(@kitten): Preserve explicit undefined without invoking the lazy getter.
+    const assigned = Object.getOwnPropertyDescriptor(cause, 'locations');
+    if (assigned && 'value' in assigned) replaceLocations.call(result, assigned.value);
+  }
+  return result;
 }
 
 export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLError {
-  if (isSyntaxError(error)) {
-    return source ? syntaxError(source, error.offset, error.message) : fromResponseError(formatError(error), error.cause);
-  }
+  const syntax = isSyntaxError(error);
+  if (syntax && !source) return fromResponseError(formatError(error), error.cause);
   const { message, path, coordinate, cause } = error;
   const { extensions: recordExtensions } = error;
   let extensions: GraphQLErrorExtensions | undefined;
@@ -168,16 +206,19 @@ export function fromErrorRecord(error: ErrorRecord, source?: Source): GraphQLErr
   }
   const originalError = cause instanceof Error ? cause
     : cause !== undefined || path !== undefined ? new Error(message, { cause }) : undefined;
-  return new GraphQLError(message, { path, extensions, cause, originalError });
+  if (syntax) {
+    const result = new GraphQLError(syntaxMessage(message), {
+      source, positions: [error.offset], cause, originalError, path, extensions,
+    });
+    if (error.locations) replaceLocations.call(result, error.locations);
+    return result;
+  }
+  return wrapError(message, { path, extensions, cause, originalError }, error.locations);
 }
 
 export function fromResponseError(error: ResponseError, cause = responseErrorCause(error)): GraphQLError {
   const extensions = error.extensions && Object.assign(Object.create(null), error.extensions);
   const originalError = cause instanceof Error ? cause
     : cause !== undefined || error.path !== undefined ? new Error(error.message, { cause }) : undefined;
-  const result = new GraphQLError(error.message, { path: error.path, extensions, cause, originalError });
-  if (error.locations) {
-    Reflect.set(result, 'locations', error.locations);
-  }
-  return result;
+  return wrapError(error.message, { path: error.path, extensions, cause, originalError }, error.locations);
 }

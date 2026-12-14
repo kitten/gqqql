@@ -5,7 +5,26 @@ export interface SourceLocation {
   column: number;
 }
 
+const lineIndex = Symbol();
+
+class LineIndex {
+  readonly starts = [0];
+  offset = 0;
+
+  scan(body: string, end: number, line = Infinity): void {
+    let i = this.offset;
+    while (i < end && this.starts.length < line) {
+      const code = body.charCodeAt(i++);
+      if (code === 13 && body.charCodeAt(i) === 10) i++;
+      if (code === 10 || code === 13) this.starts.push(i);
+    }
+    this.offset = i;
+  }
+}
+
 export class Source {
+  declare readonly [lineIndex]?: LineIndex;
+
   constructor(
     public body: string,
     public name = 'GraphQL request',
@@ -24,15 +43,41 @@ export function isSource(value: unknown): value is Source {
   return value instanceof Source;
 }
 
+function indexFor(source: Source): LineIndex {
+  if (source[lineIndex]) return source[lineIndex];
+  const index = new LineIndex();
+  if (Object.isExtensible(source)) Object.defineProperty(source, lineIndex, { value: index });
+  return index;
+}
+
 export function getLocation(source: Source, position: number): SourceLocation {
-  const lines = /\r\n|[\r\n]/g;
-  let line = 1;
-  let start = 0;
-  for (let match = lines.exec(source.body); match && match.index < position; match = lines.exec(source.body)) {
-    line++;
-    start = lines.lastIndex;
+  const index = indexFor(source);
+  const { starts } = index;
+  if (position > index.offset) {
+    const { body } = source;
+    index.scan(body, Math.min(position, body.length));
   }
-  return { line, column: position + 1 - start };
+  let line = starts.length;
+  if (position < starts[line - 1]) {
+    let low = 1;
+    while (low < line) {
+      const middle = Math.floor((low + line) / 2);
+      if (starts[middle] <= position) low = middle + 1;
+      else line = middle;
+    }
+  }
+  return { line, column: position + 1 - starts[line - 1] };
+}
+
+export function sourceLine(source: Source, line: number): string | undefined {
+  const { body } = source;
+  const index = indexFor(source);
+  index.scan(body, body.length, line + 1);
+  const start = index.starts[line - 1];
+  if (start === undefined) return;
+  const next = index.starts[line];
+  if (next === undefined) return body.slice(start);
+  return body.slice(start, next - (next - start >= 2 && body.charCodeAt(next - 2) === 13 ? 2 : 1));
 }
 
 export class Token {
