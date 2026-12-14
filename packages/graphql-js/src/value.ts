@@ -122,11 +122,15 @@ function project(type: GraphQLInputType, value: unknown): unknown {
     if (value != null && type instanceof GraphQLEnumType) {
       value = type.getValue(String(value))?.value;
     } else if (value && typeof value === 'object' && !(type instanceof GraphQLScalarType)) {
+      // NOTE(@kitten): Shared defaults and unchecked cycles need one identity per projection.
+      if (parent && !projected) {
+        projected = new Map();
+        projected.set(parent.input, parent.input);
+      }
       const seen = projected?.get(value);
       if (seen) value = seen;
       else {
-        // NOTE(@kitten): One coercion can share a default subtree along many paths.
-        if (parent) (projected ??= new Map()).set(value, value);
+        projected?.set(value, value);
         if (type instanceof GraphQLInputObjectType) {
           parent = { parent, type, input: value as ObjMap, keys: Object.keys(value), index: -1 };
         } else if (type instanceof GraphQLList && Array.isArray(value)) {
@@ -160,7 +164,7 @@ function project(type: GraphQLInputType, value: unknown): unknown {
         }
       }
       value = parent.copy ?? parent.input;
-      if (parent.copy && parent.parent) projected!.set(parent.input, parent.copy);
+      if (parent.copy) projected?.set(parent.input, parent.copy);
       parent = parent.parent;
     }
     if (!parent) return value;
@@ -243,7 +247,9 @@ export function getVariableValues(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap,
   _options?: { maxErrors?: number; hideSuggestions?: boolean },
 ): VariableResult {
-  if (!nodes.length) return { variableValues: { sources: Object.create(null), coerced: Object.create(null) } };
+  if (!nodes.length) {
+    return { variableValues: { sources: createValueMap() as VariableValues['sources'], coerced: createValueMap() } };
+  }
   const definitions = nativeVariableDefinitions(nodes) ?? nodes.map(node => toNativeNode(node) as NativeVariable);
   const scalars = scalarHooks(schema);
   const result = coerceVariables(toNativeSchema(schema), definitions, inputs, scalars.size ? { scalars } : undefined);

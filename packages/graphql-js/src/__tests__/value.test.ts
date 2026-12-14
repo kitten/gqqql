@@ -1,6 +1,6 @@
 // @ref LLP 0011#variable-and-argument-adaptation
 import { expect, test } from 'vitest';
-import { buildSchema, executeSync, parse, type GraphQLEnumType } from '../index';
+import { buildSchema, executeSync, parse, type GraphQLEnumType, type GraphQLScalarType } from '../index';
 
 test('adapts supplied enum paths without traversing omitted type chains or recursing through variables', () => {
   const count = 7000;
@@ -51,4 +51,15 @@ test('projects mixed enum lists through nested wrappers and retains unchanged si
   const colors = [['BLUE'], ['BLUE', 'RED', null, 'BLUE', 'RED'], null];
   expect(executeSync({ schema, document, variableValues: { colors } })).toEqual({ data: { value: true } });
   expect(colors[1]![1]).toBe('RED');
+});
+
+test('recognizes a back edge to the root of an unchecked composite input', () => {
+  const schema = buildSchema('scalar Opaque enum Color { RED } input Node { color: Color next: Node } type Query { value(node: Node): Boolean }');
+  const root: { color: string; next?: object } = { color: 'RED' };
+  root.next = root;
+  (schema.getType('Color') as GraphQLEnumType).getValue('RED')!.value = 1;
+  (schema.getType('Opaque') as GraphQLScalarType).coerceInputValue = () => root;
+  schema.getQueryType()!.getFields().value.resolve = (_, { node }) => node.color === 1 && node.next === root;
+  const document = parse('query($n: Opaque) { value(node: $n) }');
+  expect(executeSync({ schema, document, variableValues: { n: true } })).toEqual({ data: { value: true } });
 });
