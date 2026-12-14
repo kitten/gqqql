@@ -58,3 +58,12 @@ fs.writeFileSync('dist/index.js', 'export * from "./chunk-' + value + '.js"');
     rmSync(directory, { recursive: true, force: true });
   }
 }, 30_000);
+
+test('only CI restores build artifacts and only main pushes save them', () => {
+  const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+  assert.doesNotMatch(release, /actions\/cache|\.turbo\/cache/);
+  assert.equal(release.match(/package-manager-cache: false/g)?.length, 2);
+  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+  assert.match(ci, /actions\/cache\/restore@/);
+  assert.match(ci, /actions\/cache\/save@[^\n]*\n\s+if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+});

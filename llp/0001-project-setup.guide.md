@@ -137,8 +137,9 @@ all builds. Each package caches only `dist/`; remote caching is disabled and
 `.turbo/` stays untracked. Keep checks, tests and fresh conformance evidence
 uncached. A failed build must not produce a successful cache entry.
 CI restores the local artifact cache by runner, exact Node version and lockfile;
-only successful main-push jobs save it. Release jobs restore without saving.
-Turbo's task hashes independently validate restored entries against build inputs.
+only successful main-push jobs save it. Release jobs never restore it and
+build every published artifact from source. Turbo's task hashes select restored
+entries by build inputs and do not authenticate their contents.
 
 ## Packed package boundary
 
