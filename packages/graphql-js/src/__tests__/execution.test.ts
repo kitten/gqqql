@@ -222,3 +222,30 @@ test('cancels a retained scalar signal first read after suspension', async () =>
   expect(signal?.aborted).toBe(true);
   slow.resolve(1);
 });
+
+test('reads the default abstract discriminator once and respects explicit type resolvers', () => {
+  const schema = buildSchema(`
+    type Query { node: Node }
+    interface Node { id: Int }
+    type A implements Node { id: Int }
+    type B implements Node { id: Int }
+  `);
+  const document = parse('{ node { __typename } }');
+  let reads = 0;
+  let name: unknown = 'A';
+  const rootValue = { node: { get __typename() { reads++; return name; } } };
+  const request = { schema, document, rootValue };
+  const a = { data: { node: { __typename: 'A' } } };
+  const b = { data: { node: { __typename: 'B' } } };
+  expect(executeSync(request)).toEqual(a);
+  expect(executeSync({ ...request, typeResolver: () => 'B' })).toEqual(b);
+  const node = schema.getType('Node') as GraphQLInterfaceType;
+  node.resolveType = () => 'A';
+  expect(executeSync({ ...request, typeResolver: () => 'B' })).toEqual(a);
+  expect(reads).toBe(1);
+  node.resolveType = undefined;
+  name = 42;
+  (schema.getType('B') as GraphQLObjectType).isTypeOf = () => true;
+  expect(executeSync(request)).toEqual(b);
+  expect(reads).toBe(2);
+});
