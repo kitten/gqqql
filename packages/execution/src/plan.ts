@@ -6,7 +6,8 @@ import {
 import {
   getField, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
-import { EMPTY_VALUES, compileArgumentCoercion, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { EMPTY_VALUES, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { compileArgumentCoercion } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';

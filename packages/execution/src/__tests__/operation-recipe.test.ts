@@ -3,7 +3,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Document, type Operation } from '@gqqql/ast';
 import { parse } from '@gqqql/query-parser';
-import * as validation from '@gqqql/validation';
+import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { expect, test, vi } from 'vitest';
 import { execute, fieldFailure, lazy, type BatchResolver, type ExecutionRequest } from '../index';

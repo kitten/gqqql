@@ -12,6 +12,9 @@
 [executor](../packages/execution/src/execute.ts) owns query, mutation and
 subscription execution and returns native result records. Incremental
 delivery uses LLP 0010. The response encoders belong to LLP 0016.
+Admit the schema once at each standalone execution or coercion entry (LLP 0007).
+Use the same graph for validation, planning, variable and argument coercion
+and all deliveries.
 The native runner passes opt-in schema field policies into input
 preparation. Reuse the request's applied arguments in execution. Observe
 runner deadlines at dispatch and completion boundaries and retain an

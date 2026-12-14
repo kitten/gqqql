@@ -2,7 +2,8 @@
 import type { Directive, TypeRef } from '@gqqql/ast';
 import { formatError, type ResponseError } from '@gqqql/errors';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
-import { compileArgumentCoercion, type ArgumentCoercionPlan } from '@gqqql/values';
+import type { ArgumentCoercionPlan } from '@gqqql/values';
+import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {

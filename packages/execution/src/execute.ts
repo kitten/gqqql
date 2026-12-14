@@ -3,13 +3,14 @@ import { operationCost, preparedVariables, subscriptionEventDeadline, defaultMet
 import { Kind, type Field, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaForUse, schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
-import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
-import { EMPTY_VALUES, compileArgumentCoercion, compileLeafResultCoercion, type ArgumentCoercionPlan, type LeafResultCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
-import { builtinPropertyResultCoercers, coerceVariables, prepareLiteralCoercion } from '@gqqql/values/internal';
+import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
+import { validate } from '@gqqql/validation/internal';
+import { EMPTY_VALUES, compileLeafResultCoercion, type ArgumentCoercionPlan, type LeafResultCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { builtinPropertyResultCoercers, compileArgumentCoercion, coerceVariables, prepareLiteralCoercion } from '@gqqql/values/internal';
 import { Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
-import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, plan, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
+import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type ArgumentRecipes } from './operation-recipe';
 import {
   defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
@@ -78,8 +79,7 @@ function checkedPlan<Context>(
     const errors = validate(schema, document, literalCoercion ? { ...options, literalCoercion } : options);
     if (errors.length) return requestError(errors);
   }
-  return indexed ? planOperation(schema, document, getOperation(document, request.operationName), false, true) :
-    plan(schema, document, request.operationName);
+  return planOperation(schema, document, getOperation(document, request.operationName), false, indexed);
 }
 
 function prepareOperation<Context>(
@@ -263,7 +263,7 @@ function executePreparedTemplate<Context>(
 
 function executeInline<Context>(request: ExecutionRequest<Context>, selected?: Operation): PromiseOrValue<GraphQLResult> {
   const bound = selected ? { ...request, operationName: selected.name } : request;
-  return executeIncrementally(bound.validate === undefined ? { ...bound, validate: false } : bound, { inline: true });
+  return deliver(bound.validate === undefined ? { ...bound, validate: false } : bound, true);
 }
 
 function executeOperation<Context>(
@@ -337,7 +337,12 @@ export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
   options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
-  request = withGraph(request);
+  return deliver(withGraph(request), options?.inline === true);
+}
+
+function deliver<Context>(request: ExecutionRequest<Context>, inline: true): PromiseOrValue<GraphQLResult>;
+function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): PromiseOrValue<IncrementalExecutionResult>;
+function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): PromiseOrValue<IncrementalExecutionResult> {
   const validation = typeof request.validate === 'object' ? request.validate : undefined;
   try {
     const profile = schemaProfile(request.schema);
@@ -349,7 +354,7 @@ export function executeIncrementally<Context>(
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-    return new IncrementalDelivery(operation, request, variables, coercion, options?.inline === true).run(request.root);
+    return new IncrementalDelivery(operation, request, variables, coercion, inline).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);

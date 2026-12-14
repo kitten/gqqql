@@ -1,8 +1,8 @@
 import { Kind, type Argument, type InputValueDefinition, type ScalarType, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
-import type { Enum, Schema } from '@gqqql/schema/internal';
-import { bindValues, createInputCompiler, once } from './input';
+import { schemaForUse, type Enum, type Schema } from '@gqqql/schema/internal';
+import { compileArgumentCoercion as compileArguments, createInputCompiler, type ArgumentCoercionPlan } from './input';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
-import { hasVariable, scalarResult, type CoercionOptions } from './scalars';
+import { scalarResult, type CoercionOptions } from './scalars';
 
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
 export { EMPTY_VALUES } from './result';
@@ -17,9 +17,7 @@ export interface VariableCoercionPlan {
   coerce(variables?: ValueMap): CoercionResult<ValueMap>;
 }
 
-export interface ArgumentCoercionPlan {
-  coerce(variables?: ValueMap): CoercionResult<ValueMap>;
-}
+export type { ArgumentCoercionPlan } from './input';
 
 export interface LeafResultCoercionPlan {
   coerce(value: unknown): CoercionResult;
@@ -28,7 +26,7 @@ export interface LeafResultCoercionPlan {
 export function compileInputCoercion(
   schema: Schema, type: TypeRef, options: CoercionOptions = {},
 ): InputCoercionPlan {
-  const coerce = createInputCompiler(schema, options).compileType(type);
+  const coerce = createInputCompiler(schemaForUse(schema), options).compileType(type);
   return {
     coerceInput: value => coerce(value),
     coerceLiteral: (value, variables = EMPTY_VALUES) => coerce(value, variables),
@@ -40,7 +38,7 @@ export function compileVariableCoercion(
   schema: Schema, definitions: readonly VariableDefinition[], options: CoercionOptions = {},
 ): VariableCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
-  const compiler = createInputCompiler(schema, options);
+  const compiler = createInputCompiler(schemaForUse(schema), options);
   const slots = definitions.map(definition => ({
     name: definition.name,
     coerce: compiler.compileSlot(definition),
@@ -62,24 +60,8 @@ export function compileArgumentCoercion(
   schema: Schema, definitions: readonly (InputValueDefinition | VariableDefinition)[], args: readonly Argument[],
   options: CoercionOptions = {},
 ): ArgumentCoercionPlan {
-  if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
-  const supplied = new Map(args.map(argument => [argument.name, argument.value]));
-  const compiler = createInputCompiler(schema, options);
-  let dynamic = false;
-  const slots = definitions.map(definition => {
-    const literal = supplied.get(definition.name);
-    const bound = compiler.bindSlot(definition, literal);
-    if (literal !== undefined && hasVariable(literal)) {
-      dynamic = true;
-      return [definition.name, bound] as const;
-    }
-    return [definition.name, typeof bound === 'function' ? once(() => bound(EMPTY_VALUES)) : bound] as const;
-  });
-  const bound = bindValues(slots);
-  if (typeof bound !== 'function') return { coerce: () => bound };
-  return { coerce: dynamic ? (variables = EMPTY_VALUES) => bound(variables) : once(() => bound(EMPTY_VALUES)) };
+  return compileArguments(schemaForUse(schema), definitions, args, options);
 }
-
 
 export function compileLeafResultCoercion(
   type: Enum | ScalarType,

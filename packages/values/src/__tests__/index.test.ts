@@ -342,5 +342,12 @@ it('compiles foreign input types from visible OneOf applications and enum values
   const copy = { ...schema, types };
   expect(compileInputCoercion(copy, parseType('Choice')).coerceInput({}).ok).toBe(false);
   expect(compileInputCoercion(copy, parseType('Color')).coerceInput('BLUE').ok).toBe(false);
+  const operation = parse('query($choice: Choice) { sample(choice: {}) }').definitions[0];
+  if (operation.kind !== Kind.Operation) throw new Error('Expected operation');
+  const field = operation.selectionSet.selections[0];
+  if (field.kind !== Kind.Field) throw new Error('Expected sample');
+  const args = rootType(schema, 'query')!.fieldMap.get('sample')!.arguments;
+  expect(compileVariableCoercion(copy, operation.variables).coerce({ choice: {} }).ok).toBe(false);
+  expect(compileArgumentCoercion(copy, args, field.arguments).coerce().ok).toBe(false);
   expect(compileInputCoercion(schema, parseType('Color')).coerceInput('BLUE').ok).toBe(true);
 });
