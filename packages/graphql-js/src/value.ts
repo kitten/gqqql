@@ -109,11 +109,16 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
 }
 
 // @ref LLP 0011#variable-and-argument-adaptation
-function* project(type: GraphQLInputType, value: unknown): Generator<[GraphQLInputType, unknown], unknown, unknown> {
+function* project(
+  type: GraphQLInputType, value: unknown, projected: Map<object, object>,
+): Generator<[GraphQLInputType, unknown], unknown, unknown> {
   if (value == null) return value;
   while (type instanceof GraphQLNonNull) type = type.ofType;
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
+  const seen = projected.get(value);
+  if (seen) return seen;
+  projected.set(value, value);
   if (type instanceof GraphQLList) {
     if (!Array.isArray(value)) return value;
     let copy: unknown[] | undefined;
@@ -122,6 +127,7 @@ function* project(type: GraphQLInputType, value: unknown): Generator<[GraphQLInp
       const adapted = yield [type.ofType, item];
       if (item !== adapted) (copy ??= value.slice())[index] = adapted;
     }
+    if (copy) projected.set(value, copy);
     return copy ?? value;
   }
   const input = value as ObjMap;
@@ -133,19 +139,22 @@ function* project(type: GraphQLInputType, value: unknown): Generator<[GraphQLInp
     const adapted = yield [field.type, item];
     if (item !== adapted) (copy ??= Object.assign(Object.create(null), input))[name] = adapted;
   }
+  if (copy) projected.set(value, copy);
   return copy ?? value;
 }
 
 export function adaptInput(type: GraphQLInputType, value: unknown): unknown {
   if (value == null || getNamedType(type) instanceof GraphQLScalarType) return value;
-  const stack = [project(type, value)];
+  // NOTE(@kitten): One coercion can share a default subtree along many paths.
+  const projected = new Map<object, object>();
+  const stack = [project(type, value, projected)];
   let result: unknown;
   while (stack.length) {
     const next = stack[stack.length - 1].next(result);
     if (next.done) {
       result = next.value;
       stack.pop();
-    } else stack.push(project(...next.value));
+    } else stack.push(project(...next.value, projected));
   }
   return result;
 }

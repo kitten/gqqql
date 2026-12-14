@@ -19,3 +19,20 @@ test('adapts supplied enum paths without traversing omitted type chains or recur
   const document = parse('query($n: Node) { value(unused: {} node: $n) }');
   expect(executeSync({ schema, document, variableValues: { n: node } })).toEqual({ data: { value: 7 } });
 });
+
+test('preserves shared default subtrees within each live enum projection', () => {
+  const levels = Array.from({ length: 12 }, (_, i) =>
+    'input I' + i + ' { left: I' + (i + 1) + ' = {} right: I' + (i + 1) + ' = {} }');
+  const schema = buildSchema(levels.join(' ') +
+    ' input I12 { color: Color = RED } enum Color { RED } type Query { value(x: I0): Int }');
+  const red = (schema.getType('Color') as GraphQLEnumType).getValue('RED')!;
+  red.value = 1;
+  schema.getQueryType()!.getFields().value.resolve = (_, { x }) => {
+    expect(x.left.left).toBe(x.right.left);
+    for (let i = 0; i < levels.length; i++) x = x.left;
+    red.value = 2;
+    return x.color;
+  };
+  const document = parse('{ a: value(x: {}) b: value(x: {}) }');
+  expect(executeSync({ schema, document })).toEqual({ data: { a: 1, b: 2 } });
+});

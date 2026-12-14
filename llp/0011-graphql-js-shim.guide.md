@@ -54,6 +54,9 @@ operation here instead of adding compatibility machinery.
 - Do not depend on structural AST rewriting, writable member nodes,
   graphql-tools `mapSchema`, merging or stitching.
 
+- Do not rely on direct `defaultValue` inspection expanding arbitrarily
+  deep chains of SDL defaults.
+
 - Replace a document to change it after handoff. Do not edit the original,
   its native conversion or a published pending path in place.
 
@@ -254,6 +257,8 @@ Coerce inputs natively and give application callbacks a fresh, writable
 outer argument record. Adapt lists and input objects at the boundary.
 Visit only the supplied branches on an explicit stack. Skip scalar
 containers and read the current enum mapping at each supplied enum.
+Keep shared native defaults shared during one projection. Discard the
+traversal map before the callback so the next alias sees live enum values.
 Rebuild just the changed branches with null-prototype input records.
 Share compatible lists and objects, including in `info.variableValues`.
 Pass opaque scalar values through without inspecting them.
