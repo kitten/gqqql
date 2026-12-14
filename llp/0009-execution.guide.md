@@ -152,8 +152,9 @@ Compile nested slots only when coercion reaches their object or list.
 Keep call-stack use bounded across lists, input objects and omitted defaults,
 including chains whose depth comes from the schema. Preserve evaluation
 order and never replay a child when resuming its parent.
-Scope raw input cycle checks to the current coercion and input type. A getter
-can start an independent coercion through the same compiled schema.
+Scope cycle checks to the current coercion. Track raw inputs by input type
+and active defaults by definition. A getter or scalar hook can start an
+independent coercion through the same compiled schema.
 Omitting an argument must not walk the input type graph.
 Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.

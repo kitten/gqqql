@@ -532,3 +532,33 @@ it('unwinds a deep omitted default cycle on repeated evaluations', () => {
     } });
   }
 });
+
+it('isolates active defaults when a scalar hook starts an independent coercion', () => {
+  const local = schemaFromSDL(parseSchema('scalar Token input Config { key: Token = "x" } type Query { f: Int }'));
+  let nested: CoercionResult | undefined;
+  let entered = false;
+  function coerceLiteral() {
+    if (!entered) {
+      entered = true;
+      nested = plan.coerceInput({});
+    }
+    return 'token';
+  }
+  const plan = compileInputCoercion(local, parseType('Config'), { scalars: new Map([['Token', { coerceLiteral }]]) });
+  const expected = { ok: true, value: { key: 'token' } };
+  expect(plan.coerceInput({})).toEqual(expected);
+  expect(nested).toEqual(expected);
+});
+
+it('keeps field slots independent when two arguments use the same variable', () => {
+  const local = schemaFromSDL(parseSchema('input Config { n: Int } type Query { f(a: Config b: Config): Int }'));
+  const coerce = compileFieldInputs(local, rootType(local, 'query')!.fieldMap.get('f')!.arguments);
+  const operation = parse('query($x: Config) { f(a: $x b: $x) }').definitions[0];
+  if (operation.kind !== Kind.Operation) throw new Error('Expected operation');
+  const field = operation.selectionSet.selections[0];
+  if (field.kind !== Kind.Field) throw new Error('Expected field');
+  const x = { n: 1 };
+  const args = value(coerce(field.arguments, { x }));
+  expect(args.a).toBe(x);
+  expect(args.b).toBe(x);
+});

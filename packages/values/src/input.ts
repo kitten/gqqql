@@ -12,12 +12,8 @@ const maxDepth = 32;
 class Coercion {
   error?: CoercionFailure;
   ancestors?: Map<InputObject, Set<ValueMap>>;
-  defaults?: { active: boolean }[];
+  defaults?: Set<Definition>;
   stack?: Resume[];
-
-  releaseDefaults() {
-    if (this.defaults) for (const entry of this.defaults) entry.active = false;
-  }
 
   fail(error: CoercionFailure): typeof Fail {
     this.error = error;
@@ -41,12 +37,8 @@ class Coercion {
 function compile(step: Step): Coerce {
   return (raw, variables, slot) => {
     const state = new Coercion();
-    try {
-      const value = step(state, 0, raw, variables, slot);
-      return value === Fail ? state.error! : success(value);
-    } finally {
-      state.releaseDefaults();
-    }
+    const value = step(state, 0, raw, variables, slot);
+    return value === Fail ? state.error! : success(value);
   };
 }
 
@@ -285,24 +277,20 @@ export function compileFieldInputs(schema: Schema, definitions: readonly Definit
   return (args: readonly Argument[], variables: ValueMap): CoercionResult<ValueMap> => {
     const state = new Coercion();
     const values = map();
-    try {
-      for (let index = 0; index < slots.length; index++) {
-        const name = definitions[index].name;
-        let literal: Value | undefined;
-        for (let i = args.length - 1; i >= 0; i--) {
-          if (args[i].name === name) {
-            literal = args[i].value;
-            break;
-          }
+    for (let index = 0; index < slots.length; index++) {
+      const name = definitions[index].name;
+      let literal: Value | undefined;
+      for (let i = args.length - 1; i >= 0; i--) {
+        if (args[i].name === name) {
+          literal = args[i].value;
+          break;
         }
-        const value = slots[index](state, 0, literal, variables);
-        if (value === Fail) return atInput(state.error!, name);
-        if (value !== undefined) values[name] = value;
       }
-      return success(values);
-    } finally {
-      state.releaseDefaults();
+      const value = slots[index](state, 0, literal, variables);
+      if (value === Fail) return atInput(state.error!, name);
+      if (value !== undefined) values[name] = value;
     }
+    return success(values);
   };
 }
 
@@ -466,21 +454,19 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const coerce = typeStep(definition.type);
     const fallback = definition.defaultValue;
     if (fallback === null) return coerce;
-    const entry = { active: false };
     let cached: unknown;
     return (state, depth, raw, variables, slot) => {
       const literal = raw as Value | undefined;
       if (raw !== undefined && !(variables !== undefined && literal?.kind === Kind.Variable &&
           own(variables, literal.name) === undefined)) return coerce(state, depth, raw, variables, slot);
       if (cached !== undefined) return cached;
-      if (entry.active) return state.fail(failure('Input defaults form a cycle.'));
-      entry.active = true;
-      (state.defaults ??= []).push(entry);
+      const active = state.defaults ??= new Set();
+      if (active.has(definition)) return state.fail(failure('Input defaults form a cycle.'));
+      active.add(definition);
       const program = options instanceof InputPlan && definition.kind === Kind.VariableDefinition
         ? options.program(definition) : undefined;
       function finish(value: unknown) {
-        state.defaults!.pop();
-        entry.active = false;
+        active.delete(definition);
         if (value !== Fail) cached = value;
         return value;
       }
