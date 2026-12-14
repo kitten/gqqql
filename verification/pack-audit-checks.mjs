@@ -13,7 +13,8 @@ export function assertRelativeTargets(packageName, name, source, present) {
   }
 }
 
-export function assertPackedVersions(original, packed, versions) {
+export function assertPackedVersions(original, packed, versions, prepared = false) {
+  if (prepared) assert.notEqual(original.version, '0.0.0', original.name + ': prepare a version before publishing');
   assert.equal(packed.version, original.version, original.name);
   for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
     const dependencies = original[section] ?? {};

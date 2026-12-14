@@ -187,7 +187,14 @@ running either. Package versions change only with maintainer authorization.
 `changeset` records intent; `release:version` and `release:version:canary`
 prepare versions and the lockfile without publishing. `release:publish`
 publishes prepared stable versions; `release:publish:canary` prepares and
-publishes a snapshot. The explicit phase and channel names share one family.
+publishes a snapshot. Both publish commands pass `--prepared` through
+`release:build` to the pack audit. Reject any remaining `0.0.0` placeholder
+before publication. Leave the ordinary development audit usable at `0.0.0`.
+
+Record the initial stable release intent for every publishable package in
+Changesets. Review the generated package changelogs and lockfile in the
+version update. Canary snapshots use a temporary all-package changeset
+and do not require committing a version change or a changelog.
 
 The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile,
 generates the September 2026 fixture, then runs `verify` on main pushes and

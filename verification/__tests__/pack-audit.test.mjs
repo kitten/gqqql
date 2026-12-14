@@ -31,6 +31,16 @@ test('packed declaration side-effect imports also require declarations', () => {
   assertRelativeTargets('@gqqql/fixture', 'package/dist/index.d.ts', source, new Set(['package/dist/side-effect.d.ts']));
 });
 
+test('permits development versions only outside the publication gate', () => {
+  const development = { name: '@gqqql/example', version: '0.0.0' };
+  assertPackedVersions(development, development, new Map());
+  assert.throws(() => assertPackedVersions(development, development, new Map(), true), /prepare a version/);
+  for (const version of ['0.0.0-canary-20261214-abcdef0', '0.1.0']) {
+    const prepared = { ...development, version };
+    assertPackedVersions(prepared, prepared, new Map(), true);
+  }
+});
+
 test('audits the prepared release versions including mixed workspace versions', () => {
   const original = { name: '@gqqql/example', version: '1.0.0', dependencies: { '@gqqql/ast': 'workspace:*' } };
   const versions = new Map([['@gqqql/ast', '0.1.0-canary.1']]);

@@ -34,7 +34,7 @@ try {
     }
     const packed = JSON.parse(contents('package/package.json'));
     assert.equal(packed.name, original.name);
-    assertPackedVersions(original, packed, versions);
+    assertPackedVersions(original, packed, versions, process.argv.includes('--prepared'));
     assert.equal(packed.license, 'MIT');
     assert(contents('package/LICENSE.md').includes('MIT'));
     assert(contents('package/README.md').trim());

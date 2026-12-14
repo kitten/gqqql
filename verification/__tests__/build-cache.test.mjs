@@ -63,7 +63,7 @@ test('only CI restores build artifacts and only main pushes save them', () => {
   const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.match(scripts['release:build'], /build --fresh && .*pack:audit$/);
   for (const name of ['release:publish', 'release:publish:canary']) {
-    assert.match(scripts[name], /run release:build && .* publish /);
+    assert.match(scripts[name], /run release:build --prepared && .* publish /);
   }
   const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
   assert.doesNotMatch(release, /actions\/cache|\.turbo\/cache/);
