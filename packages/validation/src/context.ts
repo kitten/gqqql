@@ -112,7 +112,7 @@ function supplied(frame: Frame, items: Supplied) {
 }
 
 export function findSupplied(frame: Frame, items: Supplied, name: string, end = items.length) {
-  if (items.length > 8) return supplied(frame, items).get(name);
+  if (end > 8 && end === items.length) return supplied(frame, items).get(name);
   for (let i = 0; i < end; i++) if (items[i].name === name) return items[i].value;
 }
 
