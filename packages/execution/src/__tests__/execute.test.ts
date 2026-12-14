@@ -1798,3 +1798,28 @@ it('opens native subscription sources without inspecting their prototype', async
   await result.return?.();
   expect(getPrototypeOf).not.toHaveBeenCalled();
 });
+
+it.each([8, 9])('binds %i arguments independently for aliases across requests', async count => {
+  const names = Array.from({ length: count }, (_, i) => 'n' + i);
+  const schema = buildTestSchema('type Query { echo(' + names.map(n => n + ':Int = 7').join(' ') + '): Int }');
+  const fixed = names.slice(1).map(n => n + ':1').join(' ');
+  const document = parse('query($x:Int){ a:echo(n0:3 ' + fixed + ') b:echo(' + fixed + ' n0:$x) }');
+  for (const x of [4, undefined, null, 6]) {
+    const variables = x === undefined ? {} : { x };
+    const result = await execute({ schema, document, variables, plainResolvers: { 'Query.echo': (_, args) => args.n0 } });
+    expect(result).toEqual({ data: { a: 3, b: x === undefined ? 7 : x } });
+  }
+});
+
+it('uses the current custom scalar input hook for every alias', async () => {
+  const schema = buildTestSchema('scalar Token type Query { echo(input: Token): String }');
+  const document = parse('{ a:echo(input:"a") b:echo(input:"b") }');
+  for (const prefix of ['first', 'next', 'last']) {
+    const result = await execute({
+      schema, document,
+      scalars: new Map([['Token', { coerceLiteral: node => prefix + (node.kind === Kind.String ? node.value : '') }]]),
+      plainResolvers: { 'Query.echo': (_, args) => args.input },
+    });
+    expect(result).toEqual({ data: { a: prefix + 'a', b: prefix + 'b' } });
+  }
+});
