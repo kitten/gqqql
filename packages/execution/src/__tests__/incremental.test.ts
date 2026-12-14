@@ -4,6 +4,7 @@ import type { IncrementalPayload, SubsequentIncrementalPayload } from '../respon
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { validate } from '@gqqql/validation';
 import { expect, it, vi } from 'vitest';
+import { operationDeadline } from '../deadline';
 import { execute, executeIncrementally, fieldFailure, type IncrementalExecutionResult } from '../index';
 
 const ordinarySchema = buildTestSchema(`
@@ -359,4 +360,47 @@ it('classifies a later iterator failure as a terminal error without retracting s
   ] }], hasNext: false });
   expect(returned).toHaveBeenCalledTimes(1);
   expect(initial.data).toEqual({ loose: [1] });
+});
+
+it('preserves the delivery lifetime for signals first observed after a stage detaches', async () => {
+  let read!: () => AbortSignal;
+  const controller = new AbortController();
+  const output = stream(await executeIncrementally({
+    schema, document: parse('{ loose @stream }'), signal: controller.signal,
+    resolvers: { 'Query.loose': (_root, _args, _context, field) => {
+      read = () => field.signal;
+      return [1, 2];
+    } },
+  }));
+  await output.next();
+  controller.abort('gone');
+  expect(read().reason).toBe('gone');
+  expect((await output.next()).done).toBe(true);
+});
+
+it('queues overlapping reads and releases every reader when a stream is returned', async () => {
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  const next = vi.fn(() => { start(); return new Promise<never>(() => {}); });
+  const close = vi.fn(async () => ({ done: true as const, value: undefined }));
+  const output = stream(await executeIncrementally({
+    schema, document: parse('{ loose @stream }'),
+    root: { loose: { [Symbol.asyncIterator]: () => ({ next, return: close }) } },
+  }));
+  const reads = [output.next(), output.next(), output.next()];
+  await started;
+  await output.return!();
+  expect((await Promise.all(reads)).map(result => result.done)).toEqual([false, true, true]);
+  expect(next).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('keeps suspended stages from writing their deadline into the caller request', async () => {
+  const request = Object.freeze({
+    schema, document: parse('{ health ... @defer { loose } }'),
+    root: { health: 'ok', loose: Promise.resolve([1]) },
+    [operationDeadline]: performance.now() + 1000,
+  });
+  const [, patch] = await payloads(await executeIncrementally(request));
+  expect(patch).toEqual({ hasNext: false, incremental: [{ id: '0', data: { loose: [1] } }], completed: [{ id: '0' }] });
 });

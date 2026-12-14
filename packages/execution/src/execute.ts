@@ -268,14 +268,12 @@ function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): 
   try {
     const profile = schemaProfile(request.schema);
     if (!profile?.incrementalDelivery) throw requestProblem('Incremental delivery is disabled.');
-    const prepared = prepare({
-      ...request,
-      validate: request.validate === false ? false : validation ?? true,
-    });
+    const options = { ...request, validate: request.validate === false ? false : validation ?? true };
+    const prepared = prepare(options);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-    return new IncrementalDelivery(operation, request, variables, coercion, inline).run(request.root);
+    return new IncrementalDelivery(operation, options, variables, coercion, inline).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);

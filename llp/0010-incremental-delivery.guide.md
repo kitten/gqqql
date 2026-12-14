@@ -85,8 +85,12 @@ Root mutation and subscription selections disallow both directives. Nested subsc
 directives must be disableable, including via `if: false` or a variable. See the
 [delivery checks](references.md#incremental-delivery).
 
-The executor runs each deferred group or stream item through the ordinary
-breadth scheduler in a separate stage. Each consumer read admits one stage.
+Run each deferred group or stream item through the ordinary breadth
+scheduler in a separate stage. Serialize consumer reads and admit one
+stage per read. Keep synchronous work synchronous within that turn.
+Cancellation must release blocked reads and queued demand. Preserve the
+delivery lifetime and abort reason of resolver signals, including signals
+first accessed after stage detachment. Materialize signals only on demand.
 Detached items receive the coerced arguments captured at the original field.
 It rotates a stream to the back of the pending queue after each item. Group
 overlaps inline at that response position to preserve merged field semantics.

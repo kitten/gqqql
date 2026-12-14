@@ -154,16 +154,11 @@ export class IncrementalDelivery<Context> {
   }
 
   runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
-    const finish = (result: ExecutionResult) => {
-      this.abort();
-      return result;
-    };
     try {
       const result = this.engine().runSubscriptionEvent(source, fields);
-      return pending(result) ? Promise.resolve(result).then(finish, cause => {
-        this.abort();
-        throw cause;
-      }) : finish(result);
+      if (pending(result)) return Promise.resolve(result).finally(this.abort);
+      this.abort();
+      return result;
     } catch (cause) {
       this.abort();
       throw cause;
@@ -292,10 +287,11 @@ export class IncrementalDelivery<Context> {
       try {
         item = cursor.read();
         if (this.deadline) item = this.deadline.wait(item, discardRead);
+        if (pending(item)) return Promise.resolve(item).then(value => complete(id, value), failed);
       } catch (cause) {
         return failed(cause);
       }
-      return pending(item) ? Promise.resolve(item).then(value => complete(id, value), failed) : complete(id, item);
+      return complete(id, item);
     }, () => ({ complete: true, errors: [fieldTimeout([...path, index])] }), cursor);
   }
 
@@ -412,6 +408,7 @@ export class IncrementalDelivery<Context> {
 
   private failed(work: Work, cause: unknown): IteratorResult<IncrementalPayload> {
     if (this.cancellation.aborted) return end;
+    this.interrupt = undefined;
     if (cause !== inputDeadlineExceeded) throw cause;
     return this.publish(work, { ...this.timeoutWork(work), timedOut: true });
   }
