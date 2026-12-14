@@ -760,3 +760,28 @@ test('keeps resolver precedence local to each prepared column', async () => {
   }
   expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
 });
+
+test('groups abstract array rows without replaying names or moving response slots', async () => {
+  const schema = buildTestSchema(`
+    type Query { rows: [Row] }
+    interface Row { id: Int }
+    type A implements Row { id: Int }
+    type B implements Row { id: Int }
+  `);
+  const document = parse('{ rows { id } }');
+  const read = vi.fn(() => Promise.resolve('B'));
+  const rows = [
+    { __typename: 'A', id: 1 }, { __typename: 'B', id: 2 }, { __typename: 'A', id: 3 },
+    { get __typename() { return read(); }, id: 4 }, { __typename: 'Query' },
+  ];
+  const batch = vi.fn<BatchResolver>((_field, parents) => parents.map(row => (row as { id: number }).id));
+  for (let i = 0; i < 3; i++) {
+    batch.mockClear();
+    read.mockClear();
+    const result = await execute({ schema, document, root: { rows }, batchResolvers: { 'A.id': batch } });
+    expect(result.data).toEqual({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, null] });
+    expect(result.errors?.map(error => error.path)).toEqual([['rows', 4]]);
+    expect(batch.mock.calls.map(call => call[1])).toEqual([[rows[0], rows[2]]]);
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+});

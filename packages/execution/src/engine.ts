@@ -51,6 +51,16 @@ interface Target {
   readonly data: Data;
 }
 
+function recordsOf(target: Target | Target[]): Target[] {
+  return Array.isArray(target) ? target : [target];
+}
+
+function appendRecords(records: Target[], target: Target | Target[]): void {
+  if (Array.isArray(target)) {
+    for (let i = 0; i < target.length; i++) records.push(target[i]);
+  } else records.push(target);
+}
+
 interface Work {
   readonly depth: number;
   readonly scope: SelectionScope;
@@ -450,7 +460,7 @@ export class Engine<Context> {
   }
 
   runScope(source: unknown, scope: SelectionScope, type: ObjectType): PromiseOrValue<ExecutionResult> {
-    this.enqueue(scope, type, { position: this.rootPosition, source, data: this.result.data! });
+    this.enqueueRecords(scope, type, { position: this.rootPosition, source, data: this.result.data! });
     return this.start();
   }
 
@@ -632,20 +642,20 @@ export class Engine<Context> {
       this.serial.index < this.serial.fields.length;
   }
 
-  private insertIntoWave(wave: Wave, depth: number, scope: SelectionScope, type: ObjectType, target: Target): Wave {
+  private insertIntoWave(wave: Wave, depth: number, scope: SelectionScope, type: ObjectType, target: Target | Target[]): Wave {
     if (Array.isArray(wave)) {
       let afterScope = wave.length;
       for (let i = 0; i < wave.length; i++) {
         const entry = wave[i];
         if (entry.scope !== scope) continue;
         if (entry.type === type) {
-          entry.records.push(target);
+          appendRecords(entry.records, target);
           this.lastEnqueued = entry;
           return wave;
         }
         afterScope = i + 1;
       }
-      const entry = { depth, scope, type, records: [target] };
+      const entry = { depth, scope, type, records: recordsOf(target) };
       this.lastEnqueued = entry;
       if (wave.length < smallWaveLimit) {
         if (afterScope === wave.length) wave.push(entry);
@@ -666,11 +676,11 @@ export class Engine<Context> {
     }
     if (!(wave instanceof Map)) {
       if (wave.scope === scope && wave.type === type) {
-        wave.records.push(target);
+        appendRecords(wave.records, target);
         this.lastEnqueued = wave;
         return wave;
       }
-      const entry = { depth, scope, type, records: [target] };
+      const entry = { depth, scope, type, records: recordsOf(target) };
       this.lastEnqueued = entry;
       return [wave, entry];
     }
@@ -679,22 +689,22 @@ export class Engine<Context> {
     let entry = concrete.get(type);
     if (!entry) concrete.set(type, entry = { depth, scope, type, records: [] });
     this.lastEnqueued = entry;
-    entry.records.push(target);
+    appendRecords(entry.records, target);
     return wave;
   }
 
-  protected enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
-    const depth = target.position.depth;
+  protected enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): void {
+    const depth = (Array.isArray(target) ? target[0] : target).position.depth;
     const last = this.lastEnqueued;
     if (last && last.depth === depth && last.scope === scope && last.type === type) {
-      last.records.push(target);
+      appendRecords(last.records, target);
       return;
     }
     if (depth < shallowQueueLimit) {
       const waves = this.waves ??= [];
       const wave = waves[depth];
       if (!wave) {
-        const entry = { depth, scope, type, records: [target] };
+        const entry = { depth, scope, type, records: recordsOf(target) };
         waves[depth] = entry;
         this.waveCount++;
         if (depth < this.minDepth) this.minDepth = depth;
@@ -709,7 +719,7 @@ export class Engine<Context> {
     const queue = this.overflowQueue ??= new Map();
     const wave = queue.get(depth);
     if (!wave) {
-      const entry = { depth, scope, type, records: [target] };
+      const entry = { depth, scope, type, records: recordsOf(target) };
       queue.set(depth, entry);
       this.lastEnqueued = entry;
       return;
@@ -1084,7 +1094,7 @@ export class Engine<Context> {
         position ??= createPosition(record.position, key, required, record.data);
         const data: Data = { ...emptyResponse, __proto__: null };
         record.data[key] = data;
-        if (field.children) this.enqueue(field.children, field.namedReturnType as ObjectType, { position, source: value, data });
+        if (field.children) this.enqueueRecords(field.children, field.namedReturnType as ObjectType, { position, source: value, data });
         return;
       }
       position ??= createPosition(record.position, key, required, record.data);
@@ -1406,8 +1416,11 @@ export class Engine<Context> {
         const named = (required ? itemType.type : itemType).kind === Kind.NamedType
           ? field.namedReturnType : undefined;
         if (named && Array.isArray(value)) {
-          if (named.kind === Kind.ObjectType) {
-            this.completeObjectArray(itemType, required, position, value, field, args, named);
+          if (!this.options.objectLoaders && (named.kind === Kind.ObjectType ||
+              (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
+              !this.options.abstractResolvers && this.options[operationDeadline] === undefined)) {
+            this.completeObjectArray(itemType, required, position, value, field, args,
+              named.kind === Kind.ObjectType ? named : named.name);
             return;
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
@@ -1474,8 +1487,7 @@ export class Engine<Context> {
         this.completeAbstract(position, value, field, abstractName, name);
         return;
       }
-      this.settle(name, [position], name => this.completeAbstract(position, value, field, abstractName, name),
-        cause => this.fail(position, field, cause));
+      this.settleAbstractName(position, value, field, abstractName, name);
       return;
     }
     const abstractSignals: SignalScope[] = [];
@@ -1489,13 +1501,24 @@ export class Engine<Context> {
     });
   }
 
-  private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
-    if (this.errors !== undefined && !isAlive(position)) return;
+  private settleAbstractName(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
+    this.settle(name, [position], name => this.completeAbstract(position, value, field, abstractName, name),
+      cause => this.fail(position, field, cause));
+  }
+
+  private abstractObject(position: Position, field: FieldPlan, abstractName: string, name: unknown): ObjectType | undefined {
     const object = typeof name === 'string' ? this.plan.schema.types.get(name) : undefined;
     if (object?.kind !== Kind.ObjectType || !hasPossibleType(this.plan.schema.possibleTypes.get(abstractName), object)) {
       this.fail(position, field, 'Abstract type ' + abstractName + ' must resolve to one of its possible object types.');
       return;
     }
+    return object;
+  }
+
+  private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
+    if (this.errors !== undefined && !isAlive(position)) return;
+    const object = this.abstractObject(position, field, abstractName, name);
+    if (!object) return;
     const loadable = this.options.objectLoaders && lookup(this.options.objectLoaders, object.name);
     if (loadable?.isKey(value)) {
       this.fail(position, field, 'Abstract type ' + abstractName + ' cannot return a bare loader key.');
@@ -1537,35 +1560,21 @@ export class Engine<Context> {
 
   private completeObjectArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, object: ObjectType,
+    args: Arguments, object: ObjectType | string,
   ): void {
-    if (this.options.objectLoaders) {
-      const result: unknown[] = [];
-      write(position, result);
-      const timed = this.options[operationDeadline] !== undefined;
-      for (const entry of entries) {
-        if (timed && this.listExpired(position)) {
-          quiet(entry);
-          quiet(entries);
-          break;
-        }
-        const index = result.length;
-        result.push(null);
-        this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
-        if (this.errors !== undefined && !isAlive(position)) {
-          quiet(entries);
-          break;
-        }
-      }
-      return;
-    }
     const scope = field.children;
-    if (scope && this.projectRoot(position, field, entries)) return;
+    if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
     const isFailedEntry = isFieldFailure;
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
     const returnedErrors = this.returnedErrors;
-    const result: unknown[] = [];
+    const length = entries[Symbol.iterator] === Array.prototype[Symbol.iterator] ? entries.length : 0;
+    const capacity = Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
+    const result = new Array<unknown>(capacity);
+    const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;
+    const records = !groups && scope ? new Array<Target>(capacity) : undefined;
+    let count = 0;
+    let size = 0;
     write(position, result);
     const timed = this.options[operationDeadline] !== undefined;
     for (const entry of entries) {
@@ -1574,37 +1583,64 @@ export class Engine<Context> {
         quiet(entries);
         break;
       }
-      const index = result.length;
+      const index = size++;
       const child = createPosition(position, index, required, result);
       try {
         if (entry == null) {
-          result.push(null);
+          result[index] = null;
           if (required) this.failNull(child, field);
         } else if (isFailedEntry(entry)) {
-          result.push(null);
+          result[index] = null;
           this.fail(child, field, failureCause(entry));
         } else if (isLazyEntry(entry)) {
-          result.push(null);
+          result[index] = null;
           this.completeLazy(type, child, entry, field, args, false);
         } else if (isPendingEntry(entry)) {
-          result.push(null);
+          result[index] = null;
           this.completePending(type, child, entry, field, args, false);
         } else if (returnedErrors && entry instanceof Error) {
-          result.push(null);
+          result[index] = null;
           this.fail(child, field, entry);
+        } else if (typeof object === 'string') {
+          result[index] = null;
+          if (typeof entry !== 'object' && typeof entry !== 'function')
+            throw new TypeError('Abstract type ' + object + ' must resolve from an object.');
+          const name = '__typename' in entry ? entry.__typename : undefined;
+          if (typeof name !== 'string') {
+            this.settleAbstractName(child, entry, field, object, name);
+          } else {
+            let group = groups!.get(name);
+            if (!group) {
+              const type = this.abstractObject(child, field, object, name);
+              if (type) groups!.set(name, group = { type, records: [] });
+            }
+            if (group) {
+              const data: Data = { ...emptyResponse, __proto__: null };
+              result[index] = data;
+              group.records.push({ position: child, source: entry, data });
+            }
+          }
         } else {
           const data: Data = { ...emptyResponse, __proto__: null };
-          result.push(data);
-          if (scope) this.enqueue(scope, object, { position: child, source: entry, data });
+          result[index] = data;
+          if (records) records[count++] = { position: child, source: entry, data };
         }
       } catch (cause) {
-        if (result.length === index) result.push(null);
+        result[index] = null;
         this.fail(child, field, cause);
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
         break;
       }
+    }
+    result.length = size;
+    if (!scope || this.errors !== undefined && !isAlive(position)) return;
+    if (typeof object === 'string') {
+      for (const group of groups!.values()) this.enqueueRecords(scope, group.type, group.records);
+    } else if (count) {
+      records!.length = count;
+      this.enqueueRecords(scope, object, records!);
     }
   }
 
@@ -1704,7 +1740,7 @@ export class Engine<Context> {
   private completeObject(position: Position, source: unknown, type: ObjectType, scope: SelectionScope | undefined): void {
     const data: Data = { ...emptyResponse, __proto__: null };
     write(position, data);
-    if (scope) this.enqueue(scope, type, { position, source, data });
+    if (scope) this.enqueueRecords(scope, type, { position, source, data });
   }
 
   private settle<T>(
@@ -2178,25 +2214,25 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
   private ready: PreparedWave | undefined;
   private queued = false;
 
-  protected override enqueue(scope: SelectionScope, type: ObjectType, target: Target): void {
+  protected override enqueueRecords(scope: SelectionScope, type: ObjectType, target: Target | Target[]): void {
     if (!this.queued) {
       const ready = this.ready;
-      const depth = target.position.depth;
+      const depth = (Array.isArray(target) ? target[0] : target).position.depth;
       if (ready) {
         if (ready.depth === depth && ready.scope === scope && ready.type === type) {
-          ready.records.push(target);
+          appendRecords(ready.records, target);
           return;
         }
       } else {
         const fields = scope instanceof RecipeScope ? scope.fields(type) : undefined;
         if (fields) {
-          this.ready = { depth, scope, type, fields, records: [target] };
+          this.ready = { depth, scope, type, fields, records: recordsOf(target) };
           return;
         }
       }
       this.useQueue();
     }
-    super.enqueue(scope, type, target);
+    super.enqueueRecords(scope, type, target);
   }
 
   protected override drain(): ExecutionResult | undefined {
@@ -2214,7 +2250,7 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     const ready = this.ready;
     if (!ready) return;
     this.ready = undefined;
-    for (const record of ready.records) super.enqueue(ready.scope, ready.type, record);
+    super.enqueueRecords(ready.scope, ready.type, ready.records);
   }
 
   protected override resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
