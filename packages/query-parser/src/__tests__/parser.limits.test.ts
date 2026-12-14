@@ -103,7 +103,7 @@ test('checks delivery independently of grammar facts across fragments and nested
   expect(requiresIncrementalDelivery(parse('{ a { b } }'))).toBe(false);
 });
 
-test.each([10_000, Infinity])('bounds recursive descent even with maxSyntaxNesting %s', maxSyntaxNesting => {
+test.each([10_000, Infinity, NaN])('bounds recursive descent even with maxSyntaxNesting %s', maxSyntaxNesting => {
   const limits = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting };
   for (const [open, prefix, close] of [
     ['{ f ', '', '}'], ['{ ... ', '', '}'], ['[', '{ f(x: ', ']'], ['{ x: ', '{ f(x: ', '}'],

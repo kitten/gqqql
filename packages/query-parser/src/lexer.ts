@@ -56,7 +56,8 @@ export function start(input: string, budget?: ScannerLimits, trackBounds = false
   }
   state.source = input;
   state.offset = 0;
-  nestingLimit = Math.min(budget?.maxSyntaxNesting ?? Infinity, maxParserNesting);
+  const limit = budget?.maxSyntaxNesting;
+  nestingLimit = limit !== undefined && limit < maxParserNesting ? limit : maxParserNesting;
   tokenLimit = budget?.maxTokens ?? Infinity;
   remainingComments = budget?.maxComments ?? Infinity;
   tokens = 0;
