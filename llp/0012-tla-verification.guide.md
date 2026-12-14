@@ -72,6 +72,17 @@ The spec runner discovers package models and checks committed generated
 artifacts against tla-ts output before model checking. Each mutant runs with
 only its named property enabled in a temporary copy of its model directory.
 A second run with the remaining properties enabled confirms they pass.
+
+Run the AdmissionProof filter for changes to static validation reuse.
+The [admission model](../packages/runtime/tla/admission-proof.ts) explores
+three successive requests against one retained document and schema environment.
+It compares stored passes with an independent history of required identities
+and successful outcomes. The probes cover the standard obligations, subsets
+of A and B, a fresh B closure, errors, cutoff, eviction, a foreign proof and
+changes of source, profile, policy, schema, hooks or selected operation.
+Requests for another owner cannot consume or replace the tracked passes.
+Separate branches check schema provenance and parser bounds (LLP 0018).
+
 The [loader-scope model](../packages/execution/tla/LoaderScope.tla) is discovered
 through the same package scan. Its local scenario definitions in execution's
 `oracle.checks.mjs` require no installed oracle imports. Run the LoaderScope filter
