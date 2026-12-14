@@ -36,8 +36,8 @@ Never commit credentials, tokens or machine-local paths.
   `package.json`.
 - Never set `nodeLinker` or `node-linker=hoisted`. Keep pnpm's default isolated
   linker; every package declares what it imports.
-- vitest for unit tests, type tests (`expectTypeOf`, `*.test-d.ts`) and
-  benchmarks (`vitest bench`).
+- Vitest for unit tests, type tests (`expectTypeOf`, `*.test-d.ts`) and
+  benchmarks (`pnpm run bench`).
 - TypeScript strict mode everywhere; typecheck without building through
   package exports with `customConditions: ["gqqql-source"]`.
 - Pin Oxlint and its type-aware engine in the workspace. Scope lint rules
@@ -93,7 +93,7 @@ compatibility subpaths under LLP 0011.
   provenance.
   `files` is limited to `dist/`, `README.md`, `LICENSE.md`; scripts
   `build` (`rollup -c ../../scripts/rollup.config.mjs`), `test`, `clean`.
-- `src/index.ts`; place `*.test.ts`, `*.test-d.ts`, and `*.bench.ts` in the package.
+- `src/index.ts` and [colocated tests](#tests-type-tests-and-benchmarks).
 - `tla/` when the package has TLA+ specs (LLP 0004).
 - `README.md` stating its governing LLP.
 
@@ -199,6 +199,21 @@ workflow files. Tooling sources are indexed in
 
 ## Tests, type tests and benchmarks
 
+Put each library suite in `__tests__` beside its module. For `src/foo.ts` use
+`src/__tests__/foo.test.ts` and `src/__tests__/foo.test-d.ts`. For a nested
+module such as `src/language/index.ts` use `src/language/__tests__/index.test.ts`.
+Use a topic suffix such as `runner.http.test.ts` for additional suites covering
+the same module. The graph check verifies the adjacent module and rejects
+benchmark files under library sources. Package builds exclude `__tests__`.
+Keep local fixtures beside the suites that use them. Put helpers shared by
+libraries in [verification/helpers](../verification/helpers/).
+
+The following suites use their own layout:
+
+- [Differential tests](../bench/differential/__tests__/) compare implementations using the bench workspace's reference dependencies. Run them as correctness tests in the `bench` project.
+- [Verification tests](../verification/__tests__/) cover adapters, repository scripts and cross-package boundaries, so group them by check.
+- [Published examples](../verification/spec-examples/) keep the section filenames required by the coverage inventory. Run them only through the gated `spec-examples` project.
+
 Root `vitest.config.ts` selects `gqqql-source` through SSR resolution conditions
 so Node-environment tests run without builds, preserving the installed server
 default conditions. TypeScript uses the same export condition; neither config
@@ -206,10 +221,10 @@ mirrors package paths or subpaths. The namespaced condition avoids selecting
 unrelated packages' generic source exports; ordinary built Node entrypoints
 keep their default conditions.
 Client resolution keeps its default conditions; a browser test environment would
-need its own source condition. Vitest enables `typecheck` for `*.test-d.ts` and
-registers each package as a project. Benchmarks live in `bench/` and in
-`*.bench.ts` files next to code; `vitest bench --run` is the smoke test
-(LLP 0005).
+need its own source condition. Unit mode registers each package as a project
+and enables `typecheck` for `*.test-d.ts`. Run `pnpm test` or focus a project
+with `pnpm exec vitest run --project schema`. Benchmark mode runs only
+`bench/*.bench.ts`, one file at a time. Use `pnpm run bench` (LLP 0013).
 
 ## Checks for every change
 

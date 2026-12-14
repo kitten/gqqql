@@ -1,5 +1,5 @@
 // @ref LLP 0003#dependency-graph
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -39,6 +39,13 @@ function checkImports(directory, files, manifest) {
     const path = resolve(file.parentPath, file.name);
     const location = relative(fileURLToPath(root), path).split(sep).join('/');
     const test = relative(source, path).split(sep).includes('__tests__');
+    if (/\.test(?:-d)?\.ts$/.test(file.name)) {
+      const module = file.name.split('.')[0] + '.ts';
+      if (!file.parentPath.endsWith(sep + '__tests__') || !existsSync(resolve(file.parentPath, '..', module))) {
+        errors.push(`${location}: put the suite in __tests__ beside ${module}`);
+      }
+    }
+    if (file.name.endsWith('.bench.ts')) errors.push(`${location}: put Vitest benchmarks in bench/`);
     const declared = test ? { ...dependencies, ...manifest.devDependencies } : dependencies;
     const text = readFileSync(path, 'utf8');
     if (manifest.name === '@gqqql/builder' && !test) {

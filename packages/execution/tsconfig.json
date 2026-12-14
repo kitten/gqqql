@@ -9,9 +9,6 @@
     "src"
   ],
   "exclude": [
-    "src/**/*.test.ts",
-    "src/**/*.test-d.ts",
-    "src/**/*.bench.ts",
     "src/**/__tests__/**"
   ]
 }

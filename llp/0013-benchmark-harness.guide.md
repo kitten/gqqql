@@ -93,7 +93,12 @@ savings from constructor counts alone.
 
 ## Recording and profiling
 
-`pnpm run bench` runs the short Vitest parser/printer/execution matrix.
+Keep Vitest timings together as `bench/<area>.bench.ts`. Add a topic for a
+focused suite such as `bench/validation.merge.bench.ts`. Share workloads and
+preflight checks through adjacent helper modules. Run `pnpm run bench` from
+the root for the short matrix or `pnpm run bench validation.merge` for one
+suite. The root Vitest configuration runs timing files serially and keeps
+the differential correctness suites in unit mode (LLP 0001).
 `GQQQL_BENCH_FULL=1` selects longer samples. `direct` exposes the built
 scoreboard driver; for example:
 

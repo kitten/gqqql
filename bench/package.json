@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bench": "vitest bench --run --root .. --no-file-parallelism",
+    "bench": "vitest bench --run --root ..",
     "direct": "node scoreboard-direct.mjs",
     "core-loaders": "node --expose-gc loader-core.mjs",
     "parity": "node scoreboard-gate.mjs",
