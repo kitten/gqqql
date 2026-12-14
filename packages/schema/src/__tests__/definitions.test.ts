@@ -177,3 +177,30 @@ it('does not transfer construction facts through copied descriptors or a proxy',
   }
   expect(validateSchema(base).map(issue => issue.code)).toEqual(['typeNamesUnique']);
 });
+
+it.each(['Query', 'Int', '__Type', '__Schema'])('reserves a supplied %s before recognising standard types', name => {
+  const base = schemaFromSDL(parseSchemaExtension('type Query { x: Int }'));
+  const copy = { ...base, types: new Map(base.types).set('extra', { ...base.types.get(name)! }) };
+  const child = extendSchema(copy, parseSchemaExtension('extend type Query { y: Int }'));
+  for (const graph of [copy, child, extendSchema(child, parseSchemaExtension('extend type Query { z: Int }'))]) {
+    expect(validateSchema(graph).map(issue => [issue.code, issue.coordinate])).toEqual([['typeNamesUnique', name]]);
+    expect(validateSchema(graph, ['typeNamesUnique'])).toEqual(validateSchema(graph));
+  }
+  expect(validateSchema(base)).toEqual([]);
+});
+
+it('keeps the first Int and ignores applications and conflicting kinds on later records', () => {
+  const base = schemaFromSDL(parseSchemaExtension('directive @tag on SCALAR type Query { x: Int }'));
+  const tagged = extendSchema(base, parseSchemaExtension('extend scalar Int @tag'));
+  const conflict = schemaFromSDL(parseSchemaExtension('type Int { y: String }'));
+  for (const [first, second] of [[base, tagged], [tagged, base], [base, conflict]]) {
+    const copy = { ...first, types: new Map(first.types).set('extra', second.types.get('Int')!) };
+    const child = extendSchema(copy, parseSchemaExtension('extend type Query { z: Int }'));
+    for (const graph of [copy, child]) {
+      expect(validateSchema(graph, ['typeNamesUnique']).map(issue => issue.coordinate)).toEqual(['Int']);
+      expect(printSchema(graph).includes('extend scalar Int @tag')).toBe(first === tagged);
+    }
+    expect(child.types.get('Int')?.kind).toBe(Kind.ScalarType);
+  }
+  expect(printSchema(base)).not.toContain('extend scalar Int');
+});

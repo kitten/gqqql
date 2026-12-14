@@ -100,10 +100,12 @@ a built-in record. Preserve the supplied root set across later extensions.
 
 Use the same config construction for imported graphs. A graph supplies its
 complete directive list, including an empty list. Authored SDL and config
-supply declarations in addition to profile defaults. Reserve names before
-recognising standard signatures. Retain the first definition and report
-duplicates. Resolve extension targets only from the graph and the current
-batch. Enabling a feature can supply its newly available targets (LLP 0017).
+supply declarations in addition to profile defaults. Reserve each record by
+its own name in the type or directive namespace before recognising standard
+signatures. Only the first record contributes members or applications. Carry
+duplicate diagnostics from an imported graph through later extensions without
+replaying the discarded records. Resolve extension targets only from the
+graph and the current batch. Enabling a feature can supply its newly available targets (LLP 0017).
 
 Keep an imported graph with its default validation result. Run full validation
 for a foreign extension result. Only the builder may supply completed indexes

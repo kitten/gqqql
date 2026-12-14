@@ -1,7 +1,7 @@
 // @ref LLP 0007#schema-model
 import { EMPTY, Kind, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, ordinaryIntrospection } from './builtins';
-import type { Directive, NamedType, Schema, TypeDefinition } from './model';
+import type { Directive, NamedType, Schema, SchemaError } from './model';
 
 type Group = {
   readonly base?: TypeSystemDefinition;
@@ -15,6 +15,7 @@ export interface DefinitionFacts {
   merged?: SchemaDefinition;
   groups?: Map<string, Group>;
   duplicates?: TypeSystemDefinition[];
+  importedDuplicates?: SchemaError[];
   overrides?: Set<string>;
 }
 
@@ -53,8 +54,8 @@ export function attachDefinitions(schema: Schema, facts: DefinitionFacts): void 
   if (facts.project) attachProjections(schema);
 }
 
-const ordinaryType = ordinaryIntrospection.find(type => type.name === '__Type')!;
-const standardTypes = new Map([...builtinScalars, ...introspectionTypes].map(node => [node.name, node]));
+export const ordinaryType = ordinaryIntrospection.find(type => type.name === '__Type')!;
+export const standardTypes = new Map([...builtinScalars, ...introspectionTypes].map(node => [node.name, node]));
 export const standardDirectives = new Map([...builtinDirectives, ...incrementalDirectiveDefinitions].map(node => [node.name, node]));
 
 export function isImplicit(schema: Schema, record: NamedType | Directive): boolean {
@@ -102,17 +103,6 @@ export function matches(expected: unknown, actual: unknown, skipApplications = f
     expected.every((value, index) => matches(value, actual[index]));
   return Object.entries(expected).every(([key, value]) =>
     (skipApplications && key === 'directives') || matches(value, (actual as Record<string, unknown>)[key]));
-}
-
-export function* importedTypes(types: Iterable<TypeDefinition>): Iterable<TypeDefinition> {
-  for (const node of types) {
-    const standard = standardTypes.get(node.name);
-    if (standard && node.kind === Kind.ScalarType && matches(standard, node, true)) {
-      for (const use of node.directives) yield { ...node, description: null, extension: true, directives: [use] };
-    } else if (!standard || (!matches(standard, node) && !(node.name === '__Type' && matches(ordinaryType, node)))) {
-      yield node;
-    }
-  }
 }
 
 export function schemaSurface(schema: WithFacts) {

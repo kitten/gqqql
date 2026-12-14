@@ -21,7 +21,7 @@ import {
 import { fieldPolicyDeclarations, setFieldPolicies } from './field-policies';
 import {
   attachDefinitions, declarationSites, definitionFacts, explicitRoot, groupExtension,
-  hasDefaultRoots, importedTypes, isImplicit, matches, schemaSurface, standardDirectives,
+  hasDefaultRoots, isImplicit, matches, ordinaryType as ordinaryTypeDefinition, schemaSurface, standardDirectives, standardTypes,
   type DefinitionFacts,
 } from './definitions';
 import { checkSchema, type SchemaValidationRule } from './validate';
@@ -208,7 +208,7 @@ const finalizedIntrospection = new Map<TypeDefinition, NamedType>();
 for (const type of [...introspectionTypes, ...ordinaryIntrospection]) {
   if (!finalizedIntrospection.has(type)) finalizedIntrospection.set(type, finalizeType(type));
 }
-const ordinaryType = finalizedIntrospection.get(ordinaryIntrospection.find(node => node.name === '__Type')!) as ObjectType;
+const ordinaryType = finalizedIntrospection.get(ordinaryTypeDefinition) as ObjectType;
 const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
   [...standardDirectives.values()].map((directive) => [
     directive,
@@ -227,7 +227,7 @@ function fromConfig(config: SchemaConfig | Schema, profile?: FeatureProfile, sur
         .map(key => [key, defaultRoots[key]]));
       yield { ...explicitRoot({ roots: names, description }), directives: surface?.directives ?? EMPTY };
     }
-    yield* surface ? importedTypes(config.types.values()) : config.types.values();
+    yield* config.types.values();
     if (config.directives) yield* config.directives.values();
   }
   const policies = 'buildErrors' in config ? fieldPolicyDeclarations(config) : config.fieldPolicies;
@@ -277,12 +277,19 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
 
 export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>, profile: FeatureProfile | undefined,
   fieldPolicies: Schema['fieldPolicies'], project: boolean, native?: Pick<Schema, 'description' | 'roots'>,
-  available?: Schema['directives'] | 'exact'): Schema {
+  base?: Schema | 'exact'): Schema {
   const facts: DefinitionFacts = { project, fixedRoots: native !== undefined };
   let pending: TypeSystemDefinition[] | undefined;
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
   const buildErrors: SchemaError[] = [];
+  if (base && base !== 'exact') {
+    const duplicates = definitionFacts(base)?.importedDuplicates;
+    if (duplicates) {
+      facts.importedDuplicates = duplicates;
+      for (const issue of duplicates) buildErrors.push(issue);
+    }
+  }
   const report = (code: string, message: string, coordinate?: string) => {
     buildErrors.push({ code, message, ...(coordinate === undefined ? {} : { coordinate }) });
   };
@@ -290,55 +297,66 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
   // NOTE(@kitten): Reserve forward extension targets in the same pass.
   for (const node of definitions) {
     if (profile && (!profile.oneOf || !profile.incrementalDelivery)) assertProfileDirectives(node, profile);
-    if (node.extension) {
+    if (node.extension && base !== 'exact') {
       (pending ??= []).push(node);
       continue;
     }
-    switch (node.kind) {
-      case Kind.Schema:
-        if (native) facts.schema ??= explicitRoot(native);
-        if (facts.schema) {
-          (facts.duplicates ??= []).push(node);
-          report('schemaDefinitionUnique', 'A schema can have only one definition.');
-        } else facts.schema = node;
-        break;
-      case Kind.DirectiveDefinition: {
-        if (directiveDefinitions.has(node.name)) {
-          (facts.duplicates ??= []).push(node);
-          report('directiveNamesUnique', 'Duplicate directive ' + node.name + '.', '@' + node.name);
-          if (standardDirectives.has(node.name)) (facts.overrides ??= new Set()).add('@' + node.name);
-          break;
-        }
-        const standard = standardDirectives.get(node.name);
-        if (available === 'exact' && standard && matches(standard, node, true)) {
-          directiveDefinitions.set(node.name, standard);
-          for (const use of node.directives) (pending ??= []).push({
-            kind: Kind.DirectiveDefinition, extension: true, description: null, name: node.name, directives: [use],
-            repeatable: false, arguments: EMPTY, locations: EMPTY,
-          });
-        } else {
-          if (standard) (facts.overrides ??= new Set()).add('@' + node.name);
-          directiveDefinitions.set(node.name, node);
-        }
-        break;
-      }
-      default:
-        if (typeDefinitions.has(node.name)) {
-          (facts.duplicates ??= []).push(node);
-          report('typeNamesUnique', 'Duplicate type ' + node.name + '.', node.name);
-        } else typeDefinitions.set(node.name, node);
-        if (builtinNames.has(node.name)) report('typeNameNotBuiltin', 'A built-in scalar name is reserved.', node.name);
-        break;
+    if (node.kind === Kind.Schema) {
+      if (native) facts.schema ??= explicitRoot(native);
+      if (facts.schema) {
+        (facts.duplicates ??= []).push(node);
+        report('schemaDefinitionUnique', 'A schema can have only one definition.');
+      } else facts.schema = node;
+      continue;
+    }
+
+    const directive = node.kind === Kind.DirectiveDefinition;
+    if ((directive ? directiveDefinitions : typeDefinitions).has(node.name)) {
+      const issue = directive
+        ? { code: 'directiveNamesUnique', message: 'Duplicate directive ' + node.name + '.', coordinate: '@' + node.name }
+        : { code: 'typeNamesUnique', message: 'Duplicate type ' + node.name + '.', coordinate: node.name };
+      buildErrors.push(issue);
+      // NOTE(@kitten): Replaying a discarded graph record could promote it to the declaration of an implicit built-in.
+      if (base === 'exact') (facts.importedDuplicates ??= []).push(issue);
+      else (facts.duplicates ??= []).push(node);
+      continue;
+    }
+    if (!directive) {
+      typeDefinitions.set(node.name, node);
+      continue;
+    }
+    const standard = standardDirectives.get(node.name);
+    if (base === 'exact' && standard && matches(standard, node, true)) {
+      directiveDefinitions.set(node.name, standard);
+      for (const use of node.directives) (pending ??= []).push({
+        kind: Kind.DirectiveDefinition, extension: true, description: null, name: node.name, directives: [use],
+        repeatable: false, arguments: EMPTY, locations: EMPTY,
+      });
+    } else {
+      if (standard) (facts.overrides ??= new Set()).add('@' + node.name);
+      directiveDefinitions.set(node.name, node);
     }
   }
 
-  for (const scalar of builtinScalars) {
-    if (typeDefinitions.has(scalar.name)) (facts.overrides ??= new Set()).add(scalar.name);
-    else typeDefinitions.set(scalar.name, scalar);
+  if (base === 'exact') {
+    for (const [name, standard] of standardTypes) {
+      const node = typeDefinitions.get(name);
+      if (!node) continue;
+      if (node.kind === Kind.ScalarType && matches(standard, node, true)) {
+        for (const use of node.directives) (pending ??= []).push({ ...node, description: null, extension: true, directives: [use] });
+      } else if (!matches(standard, node) && !(name === '__Type' && matches(ordinaryTypeDefinition, node))) continue;
+      typeDefinitions.delete(name);
+    }
   }
-  if (available !== 'exact') {
+  for (const scalar of builtinScalars) {
+    if (typeDefinitions.has(scalar.name)) {
+      (facts.overrides ??= new Set()).add(scalar.name);
+      report('typeNameNotBuiltin', 'A built-in scalar name is reserved.', scalar.name);
+    } else typeDefinitions.set(scalar.name, scalar);
+  }
+  if (base !== 'exact') {
     for (const [name, node] of standardDirectives) {
-      if (!directiveDefinitions.has(name) && (available ? available.has(name) : enabled(name, profile))) {
+      if (!directiveDefinitions.has(name) && (base ? base.directives.has(name) : enabled(name, profile))) {
         directiveDefinitions.set(name, node);
       }
     }
@@ -673,7 +691,7 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
     yield* extension.definitions;
   }
   const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicyDeclarations(schema),
-    !!facts.project, facts.fixedRoots && !facts.schema ? schema : undefined, schema.directives);
+    !!facts.project, facts.fixedRoots && !facts.schema ? schema : undefined, schema);
   if (proven || foreign) {
     const errors = validateSchema(result);
     if (proven && !errors.length) return markTypedSchema(result);

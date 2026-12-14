@@ -76,3 +76,10 @@ test.each(['defer', 'stream'])('checks active @%s extension applications on both
   expect(() => api.createWebSocketRunner({ schema })).toThrow('Undefined directive @missing');
   expect(() => api.createRunner({ schema, validateSchema: false })).not.toThrow();
 });
+
+test('rejects an imported duplicate built-in before runner startup', () => {
+  const base = buildTestSchema('type Query { x: Int }');
+  const schema = { ...base, types: new Map(base.types).set('extra', base.types.get('Int')!) };
+  expect(() => createRunner({ schema })).toThrow('Duplicate type Int.');
+  expect(() => createWebSocketRunner({ schema })).toThrow('Duplicate type Int.');
+});
