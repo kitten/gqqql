@@ -1,7 +1,7 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { schemaFromConfig, type Directive, type Field, type IntrospectionObject, type Schema } from '@gqqql/schema';
 import { ownerDefinitions } from '@gqqql/schema/internal';
-import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode, type DirectiveDefinitionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
+import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode, type DirectiveDefinitionNode, type DirectiveExtensionNode, type SchemaDefinitionNode, type SchemaExtensionNode } from '../language/index';
 import { DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema } from './schema';
 import {
@@ -38,6 +38,7 @@ const definitionKinds: Partial<Record<Kind, ViewKind>> = {
 };
 const extensionKinds: Partial<Record<Kind, ViewKind>> = {
   [Kind.Schema]: ViewKind.SCHEMA_EXTENSION,
+  [Kind.DirectiveDefinition]: ViewKind.DIRECTIVE_EXTENSION,
   [Kind.ScalarType]: ViewKind.SCALAR_TYPE_EXTENSION,
   [Kind.ObjectType]: ViewKind.OBJECT_TYPE_EXTENSION,
   [Kind.InterfaceType]: ViewKind.INTERFACE_TYPE_EXTENSION,
@@ -230,7 +231,7 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     const old = previous?.getDirective(node.name);
     const standard = node.builtin && !ownerDefinitions(schema, '@' + node.name).length && specifiedDirectives.find(item => item.name === node.name);
     if (standard) return standard;
-    return new GraphQLDirective(config<import('./types').GraphQLDirectiveConfig, DirectiveDefinitionNode, never>({
+    return new GraphQLDirective(config<import('./types').GraphQLDirectiveConfig, DirectiveDefinitionNode, DirectiveExtensionNode>({
       name: node.name, description: node.description?.value, locations: node.locations as readonly DirectiveLocation[],
       isRepeatable: node.repeatable, deprecationReason: deprecation(node), extensions: old?.extensions,
       get args() {

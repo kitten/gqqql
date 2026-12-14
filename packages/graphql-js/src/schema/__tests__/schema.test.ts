@@ -202,3 +202,16 @@ test('exposes Envelop response-cache directive values on types, extensions and f
     }
   }
 });
+
+test('preserves DirectiveExtension metadata on source-free and SDL-backed directive views', () => {
+  const source = 'directive @tag on DIRECTIVE_DEFINITION type Query { x: Int }';
+  const extension = parseSchemaExtension('extend directive @skip @tag');
+  for (const base of [nativeMetadataSchema(source), schemaFromSDL(parseSchema(source))]) {
+    const directive = wrapSchema(extendNativeSchema(base, extension)).getDirective('skip')!;
+    const [site] = directive.extensionASTNodes;
+    expect(site.kind).toBe(language.Kind.DIRECTIVE_EXTENSION);
+    expect(site.name.value).toBe('skip');
+    expect(site.directives?.[0].name.value).toBe('tag');
+    expect(directive.toConfig().extensionASTNodes[0]).toBe(site);
+  }
+});

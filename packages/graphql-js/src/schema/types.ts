@@ -1,5 +1,5 @@
 import type {
-  ConstValueNode, DirectiveDefinitionNode, EnumTypeDefinitionNode, EnumTypeExtensionNode,
+  ConstValueNode, DirectiveDefinitionNode, DirectiveExtensionNode, EnumTypeDefinitionNode, EnumTypeExtensionNode,
   EnumValueDefinitionNode, FieldDefinitionNode,
   InputObjectTypeDefinitionNode, InputObjectTypeExtensionNode, InputValueDefinitionNode,
   InterfaceTypeDefinitionNode, InterfaceTypeExtensionNode, ObjectTypeDefinitionNode,
@@ -421,15 +421,14 @@ const locations = [
 export type DirectiveLocation = typeof locations[number];
 export const DirectiveLocation = Object.fromEntries(locations.map(name => [name, name])) as { [K in DirectiveLocation]: K };
 
-export interface GraphQLDirectiveConfig extends Metadata<DirectiveDefinitionNode> {
-  name: string;
+export interface GraphQLDirectiveConfig extends NamedConfig<DirectiveDefinitionNode, DirectiveExtensionNode> {
   locations: readonly DirectiveLocation[];
   args?: GraphQLFieldConfigArgumentMap;
   isRepeatable?: boolean;
   deprecationReason?: Maybe<string>;
 }
 
-export class GraphQLDirective extends Named<DirectiveDefinitionNode> {
+export class GraphQLDirective extends Named<DirectiveDefinitionNode, DirectiveExtensionNode> {
   readonly locations: readonly DirectiveLocation[];
   readonly isRepeatable: boolean;
   readonly deprecationReason: Maybe<string>;
