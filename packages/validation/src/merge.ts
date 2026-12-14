@@ -1,5 +1,5 @@
 // @ref LLP 0008#design-notes
-import { Kind, type Argument, type Field, type Fragment, type FragmentSpread, type Node, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import { Kind, type Argument, type Field, type Fragment, type FragmentSpread, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 import { comparisonBudget } from './admission';
 import type { RuleContext } from './context';
@@ -8,26 +8,27 @@ type Group<T = Occurrence> = T | T[];
 type ResponseGroups<T = Occurrence> = Map<string, Group<T>>;
 
 export function mayMergeFields({ selections }: SelectionSet): boolean {
-  if (selections.length === 0) return false;
-  const first = selections[0];
-  if (first.kind !== Kind.Field) return true;
-  if (selections.length === 1) return false;
-  const second = selections[1];
-  if (second.kind !== Kind.Field) return true;
-  const firstKey = first.alias ?? first.name;
-  const secondKey = second.alias ?? second.name;
-  if (firstKey === secondKey) return true;
-  if (selections.length === 2) return false;
-
-  const keys = new Set([firstKey, secondKey]);
-  for (let index = 2; index < selections.length; index++) {
-    const selection = selections[index];
+  const keys = selections.length > 8 ? new Set<string>() : undefined;
+  for (let i = 0; i < selections.length; i++) {
+    const selection = selections[i];
     if (selection.kind !== Kind.Field) return true;
     const key = selection.alias ?? selection.name;
-    if (keys.has(key)) return true;
-    keys.add(key);
+    if (keys) {
+      if (keys.has(key)) return true;
+      keys.add(key);
+    } else {
+      for (let j = 0; j < i; j++) {
+        const previous = selections[j] as Field;
+        if ((previous.alias ?? previous.name) === key) return true;
+      }
+    }
   }
   return false;
+}
+
+function leafFields(selections: readonly Selection[]): selections is readonly Field[] {
+  for (const item of selections) if (item.kind !== Kind.Field || item.selectionSet) return false;
+  return true;
 }
 
 function addGroup<T extends object>(groups: ResponseGroups<T>, name: string, incoming: Group<T>): void {
@@ -258,7 +259,7 @@ export function createMerging(context: RuleContext) {
   }
 
   return {
-    enter(node: Node) {
+    enter(node: SelectionSet | Selection) {
       const scope = active;
       if (!scope) {
         if (node.kind !== Kind.SelectionSet || (scopes.length && !context.fragments.size && !mayMergeFields(node))) return;
@@ -288,13 +289,13 @@ export function createMerging(context: RuleContext) {
         }
       }
       if (!edges && node.kind === Kind.SelectionSet && active && node.selections.length >= 4 &&
-          node.selections.every((item): item is Field => item.kind === Kind.Field && !item.selectionSet) && !mayMergeFields(node)) {
+          leafFields(node.selections) && !mayMergeFields(node)) {
         active.leaves = { start: nextId, fields: node.selections, types: [] };
         nextId += node.selections.length;
       }
     },
-    leave(node: Node) {
-      if (node.kind === Kind.SelectionSet) active = active?.enclosing;
+    leave() {
+      active = active?.enclosing;
     },
     finish() {
       if (edges) checkScopedFieldMerging(context.schema, scopes, fragments, edges, context.report, charge, context.flattenFields);

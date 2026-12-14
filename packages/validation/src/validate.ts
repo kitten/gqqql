@@ -221,13 +221,16 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
       if (context.merging === true && node.kind === Kind.SelectionSet && (context.fragments.size || mayMergeFields(node))) {
         context.merging = createMerging(context);
       }
-      if (context.merging && context.merging !== true) context.merging.enter(node);
+      if (node.kind === Kind.SelectionSet || node.kind === Kind.Field ||
+          node.kind === Kind.InlineFragment || node.kind === Kind.FragmentSpread) {
+        if (context.merging && context.merging !== true) context.merging.enter(node);
+      }
       if (checks) for (const index of routes.enter[node.kind] ?? EMPTY) checks[index](node);
       if (!external && visitors) for (const visitor of visitors) visitor.enter?.(node, defaultVisitInfo);
       return Next;
     }
     function finish(node: Node) {
-      if (context.merging && context.merging !== true) context.merging.leave(node);
+      if (node.kind === Kind.SelectionSet && context.merging && context.merging !== true) context.merging.leave();
       if (checks && node.kind === Kind.Document) {
         if (admission?.finish() === false) context.merging = undefined;
         for (const index of routes.leave) checks[index](node);
