@@ -61,7 +61,12 @@ export function quiet(value: unknown, depth = 1, start = 0): void {
         quietEntry(value, index, depth - 1);
       }
     } else if (value instanceof Promise) {
-      void Promise.prototype.then.call(value, undefined, ignore);
+      void Promise.prototype.then.call(value, depth > 0 ? result => {
+        try {
+          if (Array.isArray(result)) quiet(result, depth);
+        } catch {
+        }
+      } : undefined, ignore);
     }
   } catch {
   }

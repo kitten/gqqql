@@ -393,3 +393,24 @@ it('observes a late stream pull once when the deadline wins', async () => {
     expect(close).toHaveBeenCalledTimes(1);
   } finally { deadline.stop(); }
 });
+
+it('observes list rejections when an async resolver crosses the deadline before returning its promise', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    expect(await unhandledRejections(async () => {
+      const resumed = deferred<void>();
+      const result = execute({
+        schema, document: parse('{ numbers }'), ...{ [operationDeadline]: 10 },
+        resolvers: { 'Query.numbers': async () => {
+          clock.mockReturnValue(10);
+          await resumed.promise;
+          return [late()];
+        } },
+      });
+      expect(await result).toMatchObject({
+        data: { numbers: null }, errors: [{ path: ['numbers'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+      });
+      resumed.resolve();
+    })).toEqual([]);
+  } finally { clock.mockRestore(); }
+});

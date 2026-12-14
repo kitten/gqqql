@@ -350,7 +350,9 @@ The runner maps that failure to its transport representation (LLP 0016).
 
 When abort, deadline or null propagation discards a resolver result,
 observe rejections on same-realm native promises already supplied. Scan
-one level of an array's own indexed data properties. For a discarded or
+one level of an array's own indexed data properties. Apply the same
+scan to an array delivered by a discarded native promise even when
+the deadline passed before the resolver returned. For a discarded or
 malformed batch or loader array, apply the same rule to each result.
 Isolate descriptor failures per entry. Skip accessors, inherited entries,
 arbitrary thenables and deeper nesting. Resolver code owns promises
