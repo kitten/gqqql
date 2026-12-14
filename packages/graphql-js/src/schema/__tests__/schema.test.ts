@@ -360,3 +360,21 @@ test('reads only applied directives on the requested SDL owners and preserves li
     conversion.mockRestore();
   }
 });
+
+test('resolves native field records once with live hooks, cycles and lazy input defaults', () => {
+  const schema = buildSchema('scalar Token type Query { self(id: Token = "X"): Query }');
+  const query = schema.getQueryType()!;
+  const token = schema.getType('Token')!;
+  if (!isScalarType(token)) throw new Error('Expected Token');
+  const coerce = token.parseLiteral = vi.fn(() => 'coerced');
+  const field = query.getFields().self;
+  expect(field.type).toBe(query);
+  expect(query.getFields().self).toBe(field);
+  expect(coerce).not.toHaveBeenCalled();
+  field.resolve = () => 1;
+  field.subscribe = () => 2;
+  expect(field.args[0].defaultValue).toBe('coerced');
+  expect(query.toConfig().fields.self.resolve).toBe(field.resolve);
+  expect(query.toConfig().fields.self.subscribe).toBe(field.subscribe);
+  expect(coerce).toHaveBeenCalledTimes(1);
+});

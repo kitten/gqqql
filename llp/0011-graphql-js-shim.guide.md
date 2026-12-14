@@ -56,7 +56,9 @@ need to preserve their identities.
 
 - Schema: `GraphQLSchema` and type classes are views over the immutable
   gqqql schema. Public field objects remain writable for Apollo's
-  pre-execution instrumentation and Mercurius's `defineResolvers`.
+  pre-execution instrumentation and Mercurius's `defineResolvers`. Create
+  final field records lazily from native fields. Use the public configuration
+  normalization path only for caller constructors.
   GraphQL Tools uses the constructor and config round trip to assemble
   schemas. `introspectionFromSchema` writes selected fields in order into fresh
   ordinary objects, omitting unavailable fields and preserving explicit nulls.

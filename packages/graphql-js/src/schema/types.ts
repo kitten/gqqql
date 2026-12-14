@@ -116,7 +116,12 @@ function argumentConfigs(args: readonly GraphQLArgument[]): GraphQLFieldConfigAr
   return Object.fromEntries(args.map(({ name, ...config }) => [name, config]));
 }
 
-function makeFields<TSource, TContext>(fields: GraphQLFieldConfigMap<TSource, TContext>): GraphQLFieldMap<TSource, TContext> {
+const direct = Symbol('native fields');
+export function viewFields(read: () => GraphQLFieldMap<any, any>) { return { [direct]: read }; }
+
+function makeFields<TSource, TContext>(fields: GraphQLFieldConfigMap<TSource, TContext> &
+  { [direct]?: () => GraphQLFieldMap<TSource, TContext> }): GraphQLFieldMap<TSource, TContext> {
+  if (fields[direct]) return fields[direct]();
   return mapEntries(fields, (config, name) => ({
     name, type: config.type, description: config.description,
     args: Object.values(mapEntries(config.args ?? {}, makeArgument)),

@@ -8,8 +8,8 @@ import type { GraphQLSchema } from './schema';
 import {
   GraphQLDirective, GraphQLEnumType, GraphQLInputObjectType, GraphQLInterfaceType, GraphQLList,
   getNamedType, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLUnionType, isEnumType, isInputObjectType,
-  isInterfaceType, isObjectType, isScalarType, isUnionType, mapEntries,
-  type DirectiveLocation, type GraphQLArgumentConfig, type GraphQLFieldConfig,
+  isInterfaceType, isObjectType, isScalarType, isUnionType, makeArgument, viewFields,
+  type DirectiveLocation, type GraphQLArgumentConfig, type GraphQLField, type GraphQLFieldMap,
   type GraphQLInputType, type GraphQLNamedType, type GraphQLNullableType, type GraphQLOutputType, type GraphQLType,
 } from './types';
 import { readLiteral } from './values';
@@ -22,6 +22,10 @@ function stringArgument(node: WithDirectives, name: string, argument: string) {
 
 function nodeView<T>(node: Parameters<typeof fromNativeNode>[0]): T {
   return fromNativeNode(node) as T;
+}
+
+function introspectionField(name: string): GraphQLField['resolve'] {
+  return (source: IntrospectionObject, args) => source.read(name, args.includeDeprecated === true);
 }
 
 let sharedIntrospectionType: ((name: string) => GraphQLNamedType | undefined) | undefined;
@@ -102,20 +106,21 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
     };
   }
 
-  function fields(entries: readonly Field[], old: Record<string, import('./types').GraphQLField> | undefined, hasSource: boolean) {
-    return Object.fromEntries(entries.map((node): [string, GraphQLFieldConfig<any, any>] => {
+  function fields(entries: readonly Field[], old: Record<string, GraphQLField> | undefined, hasSource: boolean) {
+    const result: GraphQLFieldMap<any, any> = Object.create(null);
+    for (const node of entries) {
       const oldField = old?.[node.name];
-      let astNode: GraphQLFieldConfig<any, any>['astNode'];
-      return [node.name, {
-        type: ref(node.type) as GraphQLOutputType, description: node.description?.value,
-        deprecationReason: deprecation(node), extensions: oldField?.extensions,
-        args: Object.fromEntries(node.arguments.map(arg => [arg.name, input(arg, oldField?.args.find(old => old.name === arg.name), hasSource)])),
-        resolve: oldField?.resolve ?? (hasSource ? undefined : (source: IntrospectionObject, args) =>
-          source.read(node.name, args.includeDeprecated === true)),
+      let astNode: GraphQLField['astNode'];
+      result[node.name] = {
+        name: node.name, type: ref(node.type) as GraphQLOutputType, description: node.description?.value,
+        deprecationReason: deprecation(node), extensions: oldField?.extensions ?? Object.create(null),
+        args: node.arguments.map(arg => makeArgument(input(arg, oldField?.args.find(old => old.name === arg.name), hasSource), arg.name)),
+        resolve: oldField?.resolve ?? (hasSource ? undefined : introspectionField(node.name)),
         subscribe: oldField?.subscribe,
         get astNode() { return oldField?.astNode ?? (hasSource ? astNode ??= metadataNode(node) : undefined); },
-      }];
-    }));
+      };
+    }
+    return result;
   }
 
   function interfaces(names: readonly string[]) { return names.map(type).filter(isInterfaceType); }
@@ -161,14 +166,14 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
       case Kind.ObjectType:
         view = new GraphQLObjectType(config({
           ...common, interfaces: () => interfaces(node.interfaces),
-          fields: () => fields(node.fields, isObjectType(old) ? old.getFields() : undefined, hasSource),
+          fields: viewFields(() => fields(node.fields, isObjectType(old) ? old.getFields() : undefined, hasSource)),
           isTypeOf: isObjectType(old) ? old.isTypeOf : undefined,
         }, name));
         break;
       case Kind.InterfaceType:
         view = new GraphQLInterfaceType(config({
           ...common, interfaces: () => interfaces(node.interfaces),
-          fields: () => fields(node.fields, isInterfaceType(old) ? old.getFields() : undefined, hasSource),
+          fields: viewFields(() => fields(node.fields, isInterfaceType(old) ? old.getFields() : undefined, hasSource)),
           resolveType: isInterfaceType(old) ? old.resolveType : undefined,
         }, name));
         break;
@@ -216,8 +221,8 @@ export function createViews(schema: Schema, previous?: GraphQLSchema, shareIntro
       name: node.name, description: node.description?.value, locations: node.locations as readonly DirectiveLocation[],
       isRepeatable: node.repeatable, deprecationReason: deprecation(node), extensions: old?.extensions,
       get args() {
-        return mapEntries(Object.fromEntries(node.arguments.map(arg => [arg.name, arg])), arg =>
-          input(arg, old?.args.find(item => item.name === arg.name), !implicit));
+        return Object.fromEntries(node.arguments.map(arg =>
+          [arg.name, input(arg, old?.args.find(item => item.name === arg.name), !implicit)]));
       },
     }, '@' + node.name));
   }
