@@ -34,7 +34,7 @@ export const mutants = [
   {
     id: 'coerce-default',
     file: 'packages/values/src/input.ts',
-    find: '        ? defaultValue()',
+    find: '        ? cached ?? defaultValue()',
     replace: '        ? absent',
   },
   {
