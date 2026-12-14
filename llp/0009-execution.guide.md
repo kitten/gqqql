@@ -112,7 +112,8 @@ Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
 document. One slot per document therefore limits the default 256-entry
 FIFO to 32 MiB of recipe charges, independent of its source byte budget
-(LLP 0016). These charges estimate structural storage, not heap size.
+(LLP 0016). Account separately for documents held outside the FIFO.
+These charges estimate structural storage, not heap size.
 Charge the fragment index, selection inspection, concrete expansion,
 field descriptors, coordinates and retained lists. Fit optional argument
 and projection instructions within the same remaining budget. Leave
@@ -159,6 +160,8 @@ Share schema-derived coercion programs only with their existing schema or
 plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
 and errors in definition order and return a fresh record per alias.
+Bound linear argument searches to small argument lists. Preserve hook and
+scope semantics when reusing bindings across aliases.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
@@ -202,10 +205,9 @@ at query entry. Misses, incremental delivery and serial mutations use
 the ordinary scheduler.
 
 Dispatch the root before entering the cursor. For each descendant group,
-walk its prepared field array by index in plan order and dispatch each
-field across its parents before advancing. On a competing or unprepared
-group, a pending result, a lazy value or an abstract completion, transfer
-queued work to the ordinary depth queue and use that queue for the rest of
+dispatch each prepared field in plan order across its parents before advancing.
+On a competing or unprepared group, a pending result or a lazy value,
+transfer queued work to the ordinary depth queue and use that queue for the rest of
 the request. Share completion, positions and deadline checks across
 the schedulers. Bind resolvers from the current request. Retain no
 scheduler state or callbacks on the recipe.
@@ -220,13 +222,16 @@ Continue exceptional completion from the value already read.
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.
 Retained resolver views, pending work and cancellation must refer to
-the same position. Use canonical
-built-in result coercion even when custom scalar hooks are present.
+the same position. Use canonical built-in result coercion even when
+custom scalar hooks are present.
 
 Group list children within their breadth wave by scope and concrete type.
 Preserve first-seen group order, iterator order, item paths and per-item
 failures. Validate abstract membership before dispatch. Keep grouping
 local to the execution and observe pending values on discarded branches.
+Group abstract arrays directly only for implicit `__typename` resolution
+without abstract resolver or object loader registries or a deadline.
+Otherwise use ordinary item completion to preserve hook and timeout order.
 
 ### Loader scopes and loadable objects
 
@@ -398,6 +403,9 @@ Use null-prototype records for response names and scoped input bindings.
 Store aliases as ordered own data properties, including `__proto__` and names present on `Object.prototype`.
 
 ### Projector module
+
+Keep projection and operation recipe construction in separate private
+runtime chunks in both ESM and CommonJS builds.
 
 Apply the same scalar, iterator and error semantics to projection and
 breadth completion. Fall back to ordinary completion when a projection
