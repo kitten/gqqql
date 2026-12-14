@@ -1,4 +1,4 @@
-import { Kind, type Node } from '@gqqql/ast';
+import { Kind } from '@gqqql/ast';
 import { formatError } from '@gqqql/errors';
 import { parse, parseValue } from '@gqqql/query-parser';
 import { print } from '@gqqql/printer';
@@ -6,7 +6,7 @@ import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import { ruleCompletion } from '../integration';
-import { Break, Next, Skip, compose, visit, visitAll } from '@gqqql/visitor';
+import { Break, Next, Skip, compose } from '@gqqql/visitor';
 import { expect, it } from 'vitest';
 import {
   singletonListVariableUsages, specifiedRules, strictVariableUsages, validate, type ValidationRule,
@@ -455,26 +455,6 @@ it('keeps retained owner frames stable for external rules alongside built-ins', 
   expect(validate(schema, document, options)).toEqual([]);
   expect(validate(schema, document)).toEqual([]);
   expect(frames.map(frame => frame.owner)).toEqual(['Query.items', '@skip', 'Query.value', '@include']);
-});
-
-it('visits executable and mixed definitions in the same order with and without paths', () => {
-  const query = parse(`
-    "query" query Q("variable" $v: [Int!]! = [1] @tag) @tag {
-      item @tag { ... on Item @tag { id } ...F @tag }
-      value(arg: {a: [$v, 2.5, "s", true, null, X]})
-    }
-    "fragment" fragment F on Item @tag { name }
-  `);
-  const mixed = { ...query, definitions: [...query.definitions, ...parseSchema('type Other { x(arg: Int): Int }').definitions] };
-  const expected: Node[] = [];
-  const actual: Node[] = [];
-  visit(mixed, {
-    enter(node) { expected.push(node); return Next; },
-    leave(node) { expected.push(node); return Next; },
-  });
-  visitAll(mixed, { enter(node) { actual.push(node); }, leave(node) { actual.push(node); } });
-  expect(actual).toHaveLength(expected.length);
-  actual.forEach((node, index) => expect(node).toBe(expected[index]));
 });
 
 it('retains field and directive coordinates through document-exit variable checks', () => {

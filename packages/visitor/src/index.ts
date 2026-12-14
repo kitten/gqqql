@@ -64,90 +64,41 @@ const children: { [K in Kind]: readonly ChildKey<NodeByKind[K]>[] } = {
 };
 
 function childAt(node: Node, key: string): Node | readonly Node[] | null {
-  return (node as unknown as Record<string, Node | readonly Node[] | null>)[key];
+  // NOTE(@kitten): Keep named loads for common edges without duplicating traversal order.
+  const fields = node as unknown as Record<string, Node | readonly Node[] | null>;
+  switch (key) {
+    case 'arguments': return fields.arguments;
+    case 'directives': return fields.directives;
+    case 'selectionSet': return fields.selectionSet;
+    case 'selections': return fields.selections;
+    case 'type': return fields.type;
+    case 'value': return fields.value;
+    case 'items': return fields.items;
+    case 'fields': return fields.fields;
+    case 'description': return fields.description;
+    case 'defaultValue': return fields.defaultValue;
+    default: return fields[key];
+  }
 }
 
 function isList(child: Node | readonly Node[]): child is readonly Node[] {
   return Array.isArray(child);
 }
 
-interface FullVisitor {
-  enter(node: Node): void;
-  leave(node: Node): void;
-}
-
-function visitNodes(nodes: readonly Node[], visitor: FullVisitor) {
-  for (let i = 0; i < nodes.length; i++) visitAll(nodes[i], visitor);
-}
-
-export function visitAll(node: Node, visitor: FullVisitor): void {
+export function visitAll(
+  node: Node,
+  visitor: { enter(node: Node): void; leave(node: Node): void },
+): void {
   visitor.enter(node);
-  switch (node.kind) {
-    case Kind.Document:
-      visitNodes(node.definitions, visitor);
-      break;
-    case Kind.Operation:
-    case Kind.Fragment:
-      if (node.description) visitAll(node.description, visitor);
-      visitNodes(node.variables, visitor);
-      visitNodes(node.directives, visitor);
-      visitAll(node.selectionSet, visitor);
-      break;
-    case Kind.VariableDefinition:
-      if (node.description) visitAll(node.description, visitor);
-      visitAll(node.type, visitor);
-      if (node.defaultValue) visitAll(node.defaultValue, visitor);
-      visitNodes(node.directives, visitor);
-      break;
-    case Kind.SelectionSet:
-      visitNodes(node.selections, visitor);
-      break;
-    case Kind.Field:
-      visitNodes(node.arguments, visitor);
-      visitNodes(node.directives, visitor);
-      if (node.selectionSet) visitAll(node.selectionSet, visitor);
-      break;
-    case Kind.InlineFragment:
-      visitNodes(node.directives, visitor);
-      visitAll(node.selectionSet, visitor);
-      break;
-    case Kind.FragmentSpread:
-      visitNodes(node.arguments, visitor);
-      visitNodes(node.directives, visitor);
-      break;
-    case Kind.Directive:
-      visitNodes(node.arguments, visitor);
-      break;
-    case Kind.Argument:
-    case Kind.ObjectField:
-      visitAll(node.value, visitor);
-      break;
-    case Kind.List:
-      visitNodes(node.items, visitor);
-      break;
-    case Kind.Object:
-      visitNodes(node.fields, visitor);
-      break;
-    case Kind.ListType:
-    case Kind.NonNullType:
-      visitAll(node.type, visitor);
-      break;
-    case Kind.Variable:
-    case Kind.Int:
-    case Kind.Float:
-    case Kind.String:
-    case Kind.Boolean:
-    case Kind.Null:
-    case Kind.Enum:
-    case Kind.NamedType:
-      break;
-    default:
-      for (const key of children[node.kind]) {
-        const child = childAt(node, key);
-        if (child === null) continue;
-        if (isList(child)) visitNodes(child, visitor);
-        else visitAll(child, visitor);
-      }
+  const keys = children[node.kind];
+  for (let i = 0; i < keys.length; i++) {
+    const child = childAt(node, keys[i]);
+    if (child === null) continue;
+    if (isList(child)) {
+      for (let index = 0; index < child.length; index++) visitAll(child[index], visitor);
+    } else {
+      visitAll(child, visitor);
+    }
   }
   visitor.leave(node);
 }
