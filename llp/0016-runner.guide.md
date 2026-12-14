@@ -274,6 +274,10 @@ status, framing and cleanup. Correctness decides those guards.
 
 ## Verification and completion
 
+- Exercise [both FIFO limits](../packages/runtime/src/__tests__/document.test.ts)
+  exactly at capacity and one byte over. Include multibyte sources, failed
+  parses, oversized bypass, multiple evictions and host-controlled eviction.
+  Check that a cache hit avoids parsing and a completed pass avoids replay.
 - The [HTTP checklist](references.md#endpoint-conformance-checklist)
   routes the ordinary HTTP contract to end-to-end tests.
 - [WebSocket contract tests](../packages/runtime/src/__tests__/websocket.test.ts)

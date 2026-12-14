@@ -31,21 +31,17 @@ graphql-js matters only in the shim.
 
 ## Avoid unnecessary work
 
-The performance goal means gqqql does no work a request does not need, and
-does it cleanly rather than through special cases:
+Start from the runnable result. Name the specification rule or supported
+consumer that needs each intermediate form, traversal and fallback.
+An existing pipeline imposes no requirement. Pass selected operations,
+checked inputs and built records straight to their consumers. Verify that
+suspected work actually runs before adding a shortcut.
 
-- Derived data is computed lazily, when it is used, not when its owner is
-  created. For example, a parser error's line and column are computed from
-  its offset when the error is reported, not when the error is created.
-- Data nobody needs is not carried. The AST has no positions. Use schema
-  coordinates (Spec §2.14) for ordinary validation and execution errors.
-  Keep explicit locations. Never replay a request to infer missing
-  positions for a validation error (LLP 0008).
-- Redundant features are dropped entirely, not made optional. For example,
-  there are no "did you mean" suggestions in error messages.
-
-See the current execution and parsing boundaries in
-[LLP 0005](0005-performance-and-benchmarks.explainer.md#unnecessary-work).
+Derive inspection, printing, debugging and diagnostic output on demand.
+Keep positions off native nodes. Format parser offsets lazily, preserve
+explicit locations and use schema coordinates (Spec §2.14) for ordinary
+validation and execution errors. Never replay input for a nicer error or
+add a core pass for an inspection view. Omit suggestions.
 
 Known departures from full compliance, each approved by the maintainer and
 limited in scope:
@@ -53,6 +49,23 @@ limited in scope:
 - Ordinary validation and execution errors omit `locations`. Spec §7.1.6
   makes `locations` a SHOULD, so this is a conscious SHOULD-level departure.
   LLP 0004 records the conformance gate, and LLP 0003 defines the error record.
+
+## Guard rails
+
+- Check [ownership](0003-package-architecture.explainer.md#ast-shape),
+  [retention](0005-performance-and-benchmarks.explainer.md#reuse-and-retention)
+  and [diagnostics](0003-package-architecture.explainer.md#error-records).
+- Trace [schema proof](0007-schema.guide.md#builder-owned-configuration),
+  [extensions](0007-schema.guide.md#extension-validation) and
+  [inspection views](0007-schema.guide.md#schema-model).
+- Test [parser limits](0006-query-parser.guide.md#design-notes),
+  [completed checks](0008-validation.guide.md#design-notes),
+  [FIFO bounds](0016-runner.guide.md#decisions) and
+  [shim consumers](0011-graphql-js-shim.guide.md#unsupported-usage).
+- Verify [packages](0001-project-setup.guide.md#package-template),
+  [oracle coverage](0004-conformance-and-verification.explainer.md#reuse-what-graphql-tla-covers),
+  [parity](0013-benchmark-harness.guide.md#shim-performance-parity-gate)
+  and [documentation](0002-using-llp-in-gqqql.guide.md#documentation-authority).
 
 ## Sources of correctness
 

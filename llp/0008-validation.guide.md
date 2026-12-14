@@ -16,9 +16,12 @@ the internal validator.
 
 ## Design notes
 
-Distinguish completed standard success from skipped or partial validation
-with a shared empty result internally. Only the completed result discharges
-the executor’s standard admission check (LLP 0009).
+Keep a completed pass permanent for its immutable input and matching
+environment. Identify a rule by function, never by the list containing it.
+Retain proof only on an admitted parent (LLP 0016). An empty diagnostic list
+alone proves nothing. Only the internal standard success result discharges
+the executor’s standard check (LLP 0009). Test fresh arrays, subsets,
+failures, interruptions and budget cutoffs separately.
 
 Keep builtin dispatch descriptors weakly keyed by rule factory. Descriptors
 contain static kinds and preparation functions, never validation contexts or documents.

@@ -44,6 +44,16 @@ at the opener as a syntax error and preserve earlier token errors.
 
 ### Unsupported usage
 
+Classify a finding by its observable effect. Class (a) blocks acceptance
+when a supported server, owned graph, validation, security or other
+guarantee is affected. Reproduce it and add a regression. Class (b)
+covers only synthetic GraphQL.js usage without such effects. Check the
+[pinned readers](../bench/compat/probe.mjs) and document the unsupported
+operation here instead of adding compatibility machinery.
+
+- Do not depend on structural AST rewriting, writable member nodes,
+  graphql-tools `mapSchema`, merging or stitching.
+
 - Replace a document to change it after handoff. Do not edit the original,
   its native conversion or a published pending path in place.
 
@@ -126,8 +136,7 @@ need to preserve their identities.
   applications on explicit overrides of standard directives. Untagged nodes
   have no synthetic AST metadata. Do not synthesize fields, arguments, values,
   type/interface members or root operations for these views. Retain supplied AST
-  metadata by identity. Structural AST rewriting, graphql-tools mapSchema and
-  merging and stitching are outside this surface. Use the language converter
+  metadata by identity. Use the language converter
   for full document nodes. Share the private empty native graph for built-in
   views, introspection and meta-fields. On extension, transfer the current
   hooks, caller metadata and runtime payloads by coordinate. Leave cold
@@ -218,7 +227,10 @@ fixed-shape adapter state. Centralise thenable classification in the shim's
 ### Resolver routing by coordinate
 
 Treat every document as readonly after handoff. Convert a foreign document
-per call. Retain conversions, routes and checks only for parser-owned roots. Keep the original operation, field and fragment nodes
+per call. Retain conversions, routes and checks only for parser-owned roots.
+Never register a caller root as a parser view during conversion. Test a
+spread of a parsed document as well as a fresh parser result.
+Keep the original operation, field and fragment nodes
 for resolver metadata, including supplied locations and extensions.
 Preserve the parser's lazy views on mixed documents. A replacement returned
 by a visitor has its own conversion and checks. Neither conversion nor

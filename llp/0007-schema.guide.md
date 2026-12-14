@@ -74,8 +74,8 @@ Read `source` and `document` only for explicit inspection. Both are optional on
 `Schema` and unavailable on builder results. On `SourceSchema` from SDL, config
 or introspection, project each view independently on first access. Keep these
 properties non-enumerable so a spread cannot materialize a view. A structural
-copy has no construction proof. Construct a new schema through the appropriate
-builder when a source-bearing result is required.
+copy has no construction proof. Test graph operations with projection
+getters that throw. Build from SDL or config when the caller needs a source.
 
 Use `source` as a representative projection of definitions and extension sites.
 Group by owner, preserve extension order for each owner and preserve declared
@@ -145,9 +145,9 @@ Mark proven builder schemas with a private, unexported self-authenticating
 Symbol through internal utilities, not a config flag. Neither runner startup
 nor validateSchema routes those schemas through the full schema validator. Native
 record origin alone is not a type proof: SDL, introspection JSON, structural AST
-and structural native schema inputs retain full validation. Known profile variants preserve provenance. For extensions of proven schemas,
-recheck affected invariants where supported; use full validation as the fallback
-and mark only success. Keep unresolved extensions in their owner groups.
+and structural native schema inputs retain full validation. Only deliberate
+profile variants preserve provenance. Test spreads and replaced records at
+public entry points. Keep unresolved extensions in their owner groups.
 An invalid descendant of a proven graph may regain proof only after full
 validation of a repair. Track that eligibility privately on the invalid graph.
 Never transfer it to structural copies. Borrow readonly extension ASTs.
@@ -174,6 +174,9 @@ in construction. Scalar results are assumed immutable.
 ### Extension validation
 
 Use local checks only on the exact proven base under its current profile.
+Compare each eligible edit with a complete build, including chained batches,
+unchanged siblings and the base graph. If independence is uncertain, validate
+the whole batch once before issuing proof.
 Reserve fresh type definitions together, including forward targets. Allow
 plain extensions of objects, unions and enums. Check new declaration sites
 and their members against the full child graph. Recheck implementation

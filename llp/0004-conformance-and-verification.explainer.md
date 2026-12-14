@@ -24,7 +24,9 @@ conformance verdict.
 Reuse graphql-tla's checks rather than re-deriving them. The NDJSON adapter in
 `verification/` claims an area only after its governing package passes. The
 conformance table below maps areas to spec sections; LLP 0003 maps packages.
-Commit reports under `verification/reports/`; claimed areas may not regress.
+Commit reports under `verification/reports/`. Reject regressions in claimed
+areas. When changing a local proof, check its assumptions against the pinned
+oracle and retain a mutant that detects the forbidden behaviour.
 Pin oracle upgrades deliberately and include report diffs in the same change.
 
 ## gqqql's own specs

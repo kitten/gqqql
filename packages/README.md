@@ -1,6 +1,6 @@
 # Architecture map
 
-The LLP corpus is the specification:
+Use the [guard rails](../llp/0000-boundaries.explainer.md#guard-rails) to find the checks for a change.
 
 - [0000: Boundaries](../llp/0000-boundaries.explainer.md)
 - [0001: Project setup](../llp/0001-project-setup.guide.md)
