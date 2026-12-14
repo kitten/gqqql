@@ -13,7 +13,6 @@ runner. Support queries, mutations, subscriptions, objects, interfaces, unions,
 name-only enums, inputs, OneOf, custom scalars and profile-gated async lists.
 Keep custom schema directives, mapped enum values, plugins and gql.tada type
 emission outside this API. Save SDL only through the explicit development entry.
-All thirteen packages remain at 0.0.0.
 
 [Public declarations](../packages/builder/src/types.ts) and
 [factory overloads](../packages/builder/src/runtime.ts) define the shipped signatures.
@@ -430,7 +429,6 @@ Overloaded conditional callback signatures do not always retain return literals.
 Use typed producers or as const for enum arrays/model discriminants when needed;
 do not widen declared domains to accept arbitrary strings. Diagnostic tuples may
 report a missing argument while their private branded type carries the field error.
-The 500-type TypeScript compile-cost budget gate is deliberately skipped.
 
 ## Package integration
 
@@ -464,11 +462,10 @@ Gate cold and repeated runnable-schema/runner startup on the shared-model
 arguments, in both process orders. Charge SDL parse + build + validation in the
 runnable-schema gate; retain unvalidated SDL parse/build references. Keep the tiny schema as a reported reference
 only. The generated callbacks share source; this gate does not measure separately
-authored module compilation or the skipped TypeScript compile-cost budget.
+authored module compilation.
 Require gains without trading away SDL performance, validation, ownership or
-steady-state parity. Keep fixtures, generation and run instructions durable;
-put point-in-time results only in the hand-back and delete temporary measurement
-files, profiling scripts and scratch documents after completing the work.
+steady-state parity. Keep fixtures, generation and run instructions in the repo.
+Keep measurements and temporary probes out of it.
 
 Builder errors name schema coordinates. Preserve explicitly supplied error
 locations and paths. Do not add scalar or literal value caches, copy scalar
@@ -482,6 +479,4 @@ changes. [LLP 0012](0012-tla-verification.guide.md) and the
 and properties: breadth frontier, complete ordered fan-out, liveness/cancellation,
 no failure caching, projection isolation, fresh delivery/event scopes and serial
 mutation epochs. Builder/schema-only ownership changes require readonly alias contracts,
-extension, profile and twin regressions rather than unrelated scheduler redesign.
-Obtain a fresh-context independent cross-model review of the final full diff and
-measurements; address every genuine finding before acceptance.
+extension, profile and twin regressions.

@@ -85,8 +85,7 @@ breadth scheduler in a separate stage. Each consumer read admits one stage.
 Detached items receive the coerced arguments captured at the original field.
 It rotates a stream to the back of the pending queue after each item. Group
 overlaps inline at that response position to preserve merged field semantics.
-Nested mutation work inlines to preserve serial root completion. Tie-breaker
-for these choices is correctness.
+Inline nested mutation work to preserve serial root completion.
 
 Later stages reuse selection partitions by scope and resolved concrete type
 within the same delivery. The initial stage collects directly. Request
@@ -138,10 +137,8 @@ adjacent items and begin one pull ahead. Native and shim require a
 consumer read for each stage and report explicit item indices. If a
 deferred non-null failure crosses a shared published parent, gqqql
 completes an already announced sibling stream without pulling from it
-again. The
-mixed-delivery model and its defer and stream checks govern pruning and
-preserve published data here. Correctness decides which work remains
-eligible after the failure.
+again. Use the mixed-delivery model and its defer and stream checks to
+verify pruning and preservation of published data.
 
 The SSE encoder queues pulls and encodes the next interruptible payload
 directly into one frame. Return wakes a blocked read and closes its input.
