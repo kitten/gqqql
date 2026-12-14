@@ -63,7 +63,10 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
   if ((current?.oneOf ?? true) !== profile.oneOf || (current?.incrementalDelivery ?? false) !== profile.incrementalDelivery) {
     throw new TypeError('The schema was built with a different feature profile.');
   }
-  const variant = schemaVariant(schema, profile);
+  return preserveValidation(schema, schemaVariant(schema, profile));
+}
+
+function preserveValidation(schema: Schema, variant: Schema): Schema {
   const cached = results.get(schema);
   if (cached) results.set(variant, { graph: variant, errors: cached.errors });
   return schemaValidationRequired(schema) ? variant : markTypedSchema(variant);
@@ -339,7 +342,8 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       continue;
     }
     const standard = standardDirectives.get(node.name);
-    if (base === 'exact' && standard && matches(standard, node, true)) {
+    // NOTE(@kitten): Only a flattened graph needs applications inferred as extensions.
+    if (base === 'exact' && standard && matches(standard, node, extensions === undefined)) {
       directiveDefinitions.set(node.name, standard);
       for (const use of node.directives) groupExtension(facts, {
         kind: Kind.DirectiveDefinition, extension: true, description: null, name: node.name, directives: [use],
@@ -532,6 +536,7 @@ export function selectDirectives(schema: Schema, names: readonly string[]): Sche
     if (directive) directives.set(name, directive);
   }
   const variant = directiveSelection(schema, directives, schemaProfile(schema));
+  if (directives.size === schema.directives.size) return preserveValidation(schema, variant);
   validateSchema(variant);
   return variant;
 }

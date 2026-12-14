@@ -1,8 +1,12 @@
 import { expect, test } from 'vitest';
+import { Kind, resolveFeatures } from '@gqqql/ast';
 import { validateSchema } from '@gqqql/schema';
-import { ownerExtensions, schemaValidationRequired, selectDirectives } from '@gqqql/schema/internal';
+import {
+  bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef,
+  finishBuilderSchema, ownerExtensions, schemaValidationRequired, selectDirectives,
+} from '@gqqql/schema/internal';
 import { parse, type ConstDirectiveNode } from '../../language';
-import { buildSchema, extendSchema, GraphQLDirective, GraphQLSchema, toNativeSchema } from '../index';
+import { buildSchema, extendSchema, GraphQLDirective, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
 
 type Site = { readonly directives?: readonly ConstDirectiveNode[] };
 function groups(owner: { astNode?: Site | null; extensionASTNodes: readonly Site[] }) {
@@ -72,6 +76,7 @@ test('retains the same graph for unchanged selection and checks changed directiv
   expect(selectDirectives(graph, names)).toBe(graph);
   const sorted = selectDirectives(graph, [...names].reverse());
   expect([...sorted.directives.keys()]).toEqual([...names].reverse());
+  expect(schemaValidationRequired(sorted)).toBe(true);
   expect(ownerExtensions(sorted, 'Query')).toBe(ownerExtensions(graph, 'Query'));
   const missing = selectDirectives(sorted, names.filter(name => name !== 'tag'));
   expect(schemaValidationRequired(missing)).toBe(true);
@@ -79,4 +84,35 @@ test('retains the same graph for unchanged selection and checks changed directiv
   expect(ownerExtensions(graph, '@tag')).toHaveLength(1);
   expect(validateSchema(missing).map(error => error.code)).toEqual(['directivesDefined', 'directivesDefined']);
   expect(validateSchema(graph)).toEqual([]);
+});
+
+test('keeps the proof when the shim restores directive order after native extension', () => {
+  const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');
+  const query = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('x', createNativeFieldTemplate({}, int))]);
+  const base = finishBuilderSchema(new Map([['Query', query]]), { query: 'Query' }, resolveFeatures(), null, undefined);
+  const tagged = extendSchema(wrapSchema(base), parse('directive @tag on OBJECT'));
+  expect(tagged.getDirectives().map(d => d.name)).toEqual([...base.directives.keys(), 'tag']);
+  expect(schemaValidationRequired(toNativeSchema(tagged))).toBe(false);
+  const child = extendSchema(tagged, parse('extend type Query { y: Int }'));
+  expect(schemaValidationRequired(toNativeSchema(child))).toBe(false);
+  const reduced = selectDirectives(toNativeSchema(child), [...base.directives.keys()]);
+  expect(schemaValidationRequired(reduced)).toBe(true);
+  expect(validateSchema(reduced)).toEqual([]);
+});
+
+test('keeps an explicit standard directive annotation on its definition through repeated config imports', () => {
+  let schema = buildSchema(`
+    directive @tag(n: Int) repeatable on DIRECTIVE_DEFINITION
+    directive @skip(if: Boolean!) @tag(n: 1) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+    extend directive @skip @tag(n: 2)
+    type Query { x: Int }
+  `);
+  const expected = [['1'], ['2']];
+  for (const n of [3, 4]) {
+    schema = extendSchema(new GraphQLSchema(schema.toConfig()), parse('extend directive @skip @tag(n: ' + n + ')'));
+    expected.push([String(n)]);
+    expect(validateSchema(toNativeSchema(schema))).toEqual([]);
+    expect(groups(schema.getDirective('skip')!)).toEqual(expected);
+    expect(ownerExtensions(toNativeSchema(schema), '@skip')).toHaveLength(n - 1);
+  }
 });
