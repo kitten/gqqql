@@ -318,8 +318,10 @@ On timeout abort in-flight work, suppress its late results, finish the
 affected operation or subscription once and clear timers. Cancellation of a
 caller that has disconnected requires no reply. Deadline delivery is
 cooperative and does not preempt synchronous JavaScript or reverse writes.
-Return input overruns from context, variable or argument coercion, or
-input-policy preparation without `data`. Once streaming has started, use
+Return deadline errors without `data` only before execution starts, during
+context creation, variable coercion or input-policy preparation. Treat
+argument coercion at field dispatch as execution, including for the first
+field. Once streaming has started, use
 the existing incremental framing rather than rewriting the response status.
 On execution expiry keep already completed values, including before the
 first payload. Give each unfinished field a timeout error with its response
@@ -407,7 +409,7 @@ LLP 0015 and LLP 0016.
 | Source, token, name or syntax nesting ceiling | `parse`. Request error with `errors` and no `data`. Include a location when the parser has one. | 400 for a single HTTP reply. WS operation error. |
 | Document budgets, introspection denial or validation | `validation`. Request error with source locations where available and no `data`. | 422 for a single HTTP reply under the default runner status contract. WS operation error. |
 | Input policy or weighted cost rejection | `input`. Request error with no `data` and no resolver execution. | Default 422 for a single HTTP reply. WS operation error. |
-| Deadline after selection, during input preparation or coercion | `input`. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
+| Deadline after selection, before execution starts | `input`. Request error with no `data`. | 408 for a single HTTP reply. WS operation error. |
 | Execution deadline or unexpected field failure | `execution`. Keep completed values, null unfinished fields with their response paths on timeout, and apply normal null propagation. | Existing single-result status of 294 when data and errors are present. Once streaming starts, use its payload and terminal messages. Subscription events with errors use the execution-result channel. |
 | Host failure without a GraphQL result | Transport failure, or a rejected decoded promise for a host programming failure. Preserve host cause. | Generic 500 before a reply. After output starts, close through the transport's failure path. |
 

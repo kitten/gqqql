@@ -18,7 +18,7 @@ import {
 import { IndexedResolverView } from './indexed-resolver-view';
 import { RequestScope, resolverScope } from './request-scope';
 import { dispatchStep, RecipeScope, recipeResolverViews, type RecipeResolverViews } from './operation-recipe';
-import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
+import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
@@ -346,9 +346,7 @@ export class Engine<Context> {
   private readonly result: { data: Data | null };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
   private completion: ((result: ExecutionResult) => void) | undefined;
-  private rejectCompletion: ((cause: unknown) => void) | undefined;
   private deadlineMisses: Set<Position> | undefined;
-  private inputExpired = false;
   private scheduled = false;
   private finished = false;
   private readonly returnedErrors: boolean;
@@ -444,13 +442,9 @@ export class Engine<Context> {
       if (this.lazyQueue?.pending) this.drainLoaders();
     }
     const result = this.drain();
-    if (result) {
-      if (this.inputExpired) throw inputDeadlineExceeded;
-      return result;
-    }
-    return new Promise((resolve, reject) => {
+    if (result) return result;
+    return new Promise(resolve => {
       this.completion = resolve;
-      this.rejectCompletion = reject;
       let deadline = this.options[operationDeadline];
       if (typeof deadline === 'number') {
         this.options[operationDeadline] = deadline = new ExecutionDeadline(signal, deadline);
@@ -533,10 +527,7 @@ export class Engine<Context> {
     queueMicrotask(() => {
       this.scheduled = false;
       const result = this.drain();
-      if (result) {
-        if (this.inputExpired) this.rejectCompletion?.(inputDeadlineExceeded);
-        else this.completion?.(result);
-      }
+      if (result) this.completion?.(result);
     });
   }
 
@@ -808,7 +799,6 @@ export class Engine<Context> {
         else cache.set(field, args = this.coercion.arguments(field));
       }
       if (deadlinePassed(deadline)) {
-        this.inputExpired = this.plan.operation.operation !== 'subscription';
         this.missDeadline(records.map(record => this.fieldPosition(field, record)));
         return;
       }
