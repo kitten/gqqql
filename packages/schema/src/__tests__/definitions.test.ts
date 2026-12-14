@@ -149,7 +149,8 @@ it.each([
     };
     for (const graph of [copy, extendSchema(copy, parseSchemaExtension('extend type Query { y: Int }'))]) {
       expect(validateSchema(graph).map(issue => issue.code)).toEqual([code]);
-      expect(validateSchema(graph)).toBe(validateSchema(graph));
+      if (graph === copy) expect(validateSchema(graph)).not.toBe(validateSchema(graph));
+      else expect(validateSchema(graph)).toBe(validateSchema(graph));
     }
   }
   expect(validateSchema(base)).toEqual([]);

@@ -63,13 +63,13 @@ cross-package helpers include
 from `@gqqql/schema/internal`; parser and execution integration helpers use
 their owning `/internal` subpaths.
 Accept schemas built by the same profile and reject a different bound
-profile. Import an unbound graph once per runtime with `bindSchemaProfile`.
+profile. Import an owned unbound graph once per runtime with `bindSchemaProfile`.
 Check disabled directive names at declaration and application sites. Reject
 visible `@defer` and `@stream` definitions when incremental delivery is off,
 even when import recognised a standard signature without applications.
 Reuse the user records and policy declarations of an owned graph. Bind the
 profile to the exact owning schema. Reconstruct a foreign graph as unbound
-config (LLP 0007) and apply the receiving profile to its surviving records.
+config on every import (LLP 0007) and apply the receiving profile to its surviving records.
 Treat visible applications on standard incremental directives as extensions
 when binding. Remove their extension sites along with the directives when
 deriving the subscription view. A grammar-only variant shares the

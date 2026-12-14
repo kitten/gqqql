@@ -12,7 +12,7 @@ export { printSchema } from './print';
 export { printSchemaFiltered } from './print';
 export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';
 export { schemaValidationRules, type SchemaValidationRule } from './validate';
-export { bindSchemaProfile, finishBuilderSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
+export { bindSchemaProfile, finishBuilderSchema, ownsSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
 /** @internal */
 export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTemplate, bindNativeField, bindNativeInput, createNativeType, mergeNativeTypes,
   profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';

@@ -178,12 +178,13 @@ export function toNativeSchema(schema: GraphQLSchema): Schema {
 
 // @ref LLP 0011#shapes-at-the-boundary-decided
 export function wrapSchema(native: Schema): GraphQLSchema {
+  native = schemaForUse(native);
   let schema = wrappers.get(native);
   if (!schema) {
     schema = new GraphQLSchema({});
     const current = state(schema);
-    current.native = schemaForUse(native);
-    current.views = createViews(current.native);
+    current.native = native;
+    current.views = createViews(native);
     wrappers.set(native, schema);
   }
   return schema;

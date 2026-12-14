@@ -423,7 +423,8 @@ test('rebuilds stale derived indexes even when a structural import has the reque
   const copy = { ...base, types: new Map(base.types).set('Query', { ...query, fields: [field] }) };
   const document = ordinary.parse('{ current }');
   const bound = ordinary.plan(copy, document).schema;
-  expect(ordinary.plan(copy, document).schema).toBe(bound);
+  expect(ordinary.plan(copy, document).schema).not.toBe(bound);
+  expect(ordinary.plan(bound, document).schema).toBe(bound);
   expect(ordinary.validate(copy, document)).toEqual([]);
   expect(bound.possibleTypes.get('Query')?.[0]).toBe(bound.types.get('Query'));
   expect(ordinary.validate(copy, ordinary.parse('{ old }'))).toHaveLength(1);

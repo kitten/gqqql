@@ -2,7 +2,7 @@ import { Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { finishBuilderSchema, profileSchemaFromSDL, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
+import { finishBuilderSchema, profileSchemaFromSDL, schemaForUse, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
 import { fieldPolicyDeclarations } from '../field-policies';
 import { schemaValidationRequired } from '../model';
 import { bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef } from '../native';
@@ -11,6 +11,18 @@ import {
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
   type IntrospectionObject, type IntrospectionValue, type SchemaConfig, validateSchema,
 } from '../index';
+
+it('retains validation and profile variants only on owned schemas', () => {
+  const foreign = { ...schemaFromSDL(parseSchema('type Query { x: Missing }')) };
+  const graph = schemaForUse(foreign);
+  expect(schemaForUse(foreign)).not.toBe(graph);
+  expect(schemaForUse(graph)).toBe(graph);
+  expect(validateSchema(graph)).toBe(validateSchema(graph));
+  expect(validateSchema(graph)).toEqual(validateSchema(foreign));
+  expect(validateSchema(graph).length).toBeGreaterThan(0);
+  expect(withIncrementalDirectives(foreign)).not.toBe(withIncrementalDirectives(foreign));
+  expect(withIncrementalDirectives(graph)).toBe(withIncrementalDirectives(graph));
+});
 
 function object(value: IntrospectionValue | undefined): IntrospectionObject {
   if (value && typeof value === 'object' && 'read' in value) return value;

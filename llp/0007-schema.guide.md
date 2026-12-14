@@ -59,7 +59,7 @@ schema definitions. It cannot retain a query's variable type nodes
   private built-ins and finalize extended or redeclared entries separately.
   Decided: there is no resolver middleware or mutation hook. Wrapping
   resolvers is possible only through the shim's graphql-js objects (LLP 0011).
-- Default schema validation caches its result by schema identity. Filtered
+- Default schema validation retains its result only on owned graphs. Filtered
   rule checks run separately.
 - Plain metadata records, not graphql-js-style classes (`GraphQLSchema`,
   `GraphQLObjectType`, field thunks, `instanceof` guards). The shim wraps the
@@ -197,7 +197,8 @@ repairs and structural imports in full before issuing any new native proof.
 
 Standalone planning, execution, validation, coercion and lookup APIs accept
 structural schemas without a constructor. Admit them at entry and use the same
-graph throughout. Resolve a caller-supplied parent by name because it may come
+graph throughout. Rebuild each foreign input at entry. Never retain the
+caller record as a lookup key. Resolve a caller-supplied parent by name because it may come
 from another graph. Use the shared `schemaForUse` owner identity check at
 standalone entry. Pass that graph to internal planning, traversal,
 introspection and coercion without rechecking individual fields or records.
@@ -245,7 +246,7 @@ keeps an explicit query keyword where shorthand would begin an SDL body.
 
 `validateSchema(schema)` returns the shared empty result for type-checked builder
 schemas. For untyped inputs, it returns a readonly array of coordinate-based
-`SchemaError` records. A weak cache keyed by immutable schema identity holds
+`SchemaError` records. A weak cache keyed by owned schema identity holds
 the default result, including failures. An optional list of rule names limits
 the checks. `schemaValidationRules` lists the accepted names. Filtered runs
 consume matching build errors first. Rules for the same argument, implemented

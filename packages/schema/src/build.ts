@@ -68,7 +68,7 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
 
 function preserveValidation(schema: Schema, variant: Schema): Schema {
   const cached = results.get(schema);
-  if (cached) results.set(variant, { graph: variant, errors: cached.errors });
+  if (cached) results.set(variant, cached);
   return schemaValidationRequired(schema) ? variant : markTypedSchema(variant);
 }
 
@@ -479,19 +479,14 @@ function finishSchema(
 }
 
 // @ref LLP 0007#schema-model
-const results = new WeakMap<Schema, { graph: Schema; errors: readonly SchemaError[] }>();
+const results = new WeakMap<Schema, readonly SchemaError[]>();
 
-function admission(schema: Schema, graph: Schema) {
-  const result = { graph, errors: checkSchema(graph) };
-  results.set(schema, result);
-  if (graph !== schema) results.set(graph, result);
-  return result;
+export function ownsSchema(schema: Schema): boolean {
+  return !!definitionFacts(schema);
 }
 
 export function schemaForUse(schema: Schema, check = true): Schema {
   if (definitionFacts(schema)) return schema;
-  const cached = results.get(schema);
-  if (cached) return cached.graph;
   const roots: Partial<Record<OperationKind, string>> = {};
   for (const operation of operations) {
     const name = schema.roots[operation];
@@ -503,14 +498,19 @@ export function schemaForUse(schema: Schema, check = true): Schema {
   }
   const graph = importSchemaConfig({ description: schema.description ?? null, roots, fieldPolicies: fieldPolicyDeclarations(schema) },
     projected(), schemaSurface(schema), 'flat');
-  if (check) admission(schema, graph);
+  if (check) validateSchema(graph);
   return graph;
 }
 
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
-  if (rules) return checkSchema(schemaForUse(schema, false), rules);
-  return (results.get(schema) ?? admission(schema, schemaForUse(schema, false))).errors;
+  const graph = schemaForUse(schema, false);
+  if (rules) return checkSchema(graph, rules);
+  const cached = results.get(graph);
+  if (cached) return cached;
+  const errors = checkSchema(graph);
+  results.set(graph, errors);
+  return errors;
 }
 
 function directiveSelection(schema: Schema, directives: Schema['directives'], profile?: FeatureProfile): Schema {
@@ -597,9 +597,10 @@ export function withIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
   if (profile?.incrementalDelivery) return schema;
   if (profile) throw new TypeError('Incremental delivery is disabled.');
+  if (!definitionFacts(schema)) return bindSchemaProfile(schema, resolveFeatures({ incrementalDelivery: true }));
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
-    variant = bindSchemaProfile(schema, resolveFeatures({ incrementalDelivery: true }));
+    variant = bindProfile(schema, resolveFeatures({ incrementalDelivery: true }));
     incrementalSchemas.set(schema, variant);
   }
   return variant;
@@ -672,7 +673,7 @@ function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Sc
 function proveExtension(result: Schema, errors: readonly SchemaError[]): Schema {
   if (!errors.length) return markTypedSchema(result);
   definitionFacts(result)!.repair = true;
-  results.set(result, { graph: result, errors });
+  results.set(result, errors);
   return result;
 }
 

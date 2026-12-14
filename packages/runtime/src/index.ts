@@ -10,7 +10,7 @@ import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
 } from '@gqqql/schema';
-import { bindSchemaProfile } from '@gqqql/schema/internal';
+import { bindSchemaProfile, ownsSchema } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
@@ -30,9 +30,10 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       }
       return schema;
     }
+    if (!ownsSchema(schema)) return bindSchemaProfile(schema, features, check);
     let bound = imports.get(schema);
     if (!bound) {
-      bound = bindSchemaProfile(schema, features, check);
+      bound = bindSchemaProfile(schema, features);
       imports.set(schema, bound);
     }
     return bound;
