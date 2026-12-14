@@ -117,9 +117,13 @@ before binding the receiving profile. Only retained records participate in
 feature checks. Enabling a feature can supply its newly available targets
 (LLP 0017).
 
-Validate imports and their extensions in full when validation is requested.
-Retain the default result on the admitted graph. Only the builder may supply
-completed indexes directly. Keep ownership independent of its private validation proof.
+Admit structural imports and their extensions without running the full validator.
+Keep construction checks and build diagnostics intact. Validate the active graph
+on explicit validation and by default at HTTP and WebSocket runner startup
+(LLP 0016). Propagate failures from malformed records at those boundaries.
+Retain the default result on the admitted graph in its first validation order.
+Only the builder may supply completed indexes directly. Keep ownership
+independent of its private validation proof.
 
 ## Builder-owned configuration
 

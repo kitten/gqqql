@@ -553,7 +553,9 @@ Readonly list of accepted schema-validation rule names, including schema-build d
 
 ### `validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[]`
 
-Returns readonly native schema errors. Omit `rules` to reuse the default result for an owned schema. Structural inputs are rebuilt on each call. An explicit selection runs separately without replacing the default result.
+Returns readonly native schema errors. Importing a structural schema rebuilds its indexes without running full validation. Call `validateSchema` to check the graph. HTTP and WebSocket runners check it by default at startup. Malformed records can throw during these checks.
+
+Omit `rules` to reuse the default result for an owned schema. Structural inputs are rebuilt on each call. An explicit selection runs separately without replacing the default result.
 
 - `rules`: optional subset of names from `schemaValidationRules`.
 

@@ -3,12 +3,23 @@ import { afterEach, expect, test, vi } from 'vitest';
 import * as schemaInternal from '@gqqql/schema/internal';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { createGraphQL } from '../index';
-import { withIncrementalDirectives } from '@gqqql/schema';
+import { rootType, validateSchema, withIncrementalDirectives } from '@gqqql/schema';
 import { createRunner } from '../runner';
 import { createWebSocketRunner, graphqlTransportWs } from '../websocket';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 
 afterEach(() => vi.restoreAllMocks());
+
+test('rejects a foreign field without a type at validation and default runner startup', () => {
+  const base = buildTestSchema('type Query { q: Int }');
+  const query = rootType(base, 'query')!;
+  const malformed = { ...query, fields: [{ ...query.fields[0], type: undefined! }] };
+  const schema = { ...base, types: new Map(base.types).set('Query', malformed) };
+  expect(rootType(schema, 'query')?.name).toBe('Query');
+  expect(() => validateSchema(schema)).toThrow(TypeError);
+  expect(() => createRunner({ schema })).toThrow(TypeError);
+  expect(() => createWebSocketRunner({ schema })).toThrow(TypeError);
+});
 
 for (const [name, create] of [['HTTP', createRunner], ['WebSocket', createWebSocketRunner]] as const) {
   test(name + ' validates by default and explicitly, while skipping leaves the schema cache untouched', () => {
