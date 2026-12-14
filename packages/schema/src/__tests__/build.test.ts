@@ -2,7 +2,7 @@ import { Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { finishBuilderSchema, profileSchemaFromSDL, schemaForUse, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
+import { bindSchemaProfile, finishBuilderSchema, profileSchemaFromSDL, schemaForUse, selectDirectives, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
 import { fieldPolicyDeclarations } from '../field-policies';
 import { schemaValidationRequired } from '../model';
 import { bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef } from '../native';
@@ -22,6 +22,49 @@ it('retains validation and profile variants only on owned schemas', () => {
   expect(validateSchema(graph).length).toBeGreaterThan(0);
   expect(withIncrementalDirectives(foreign)).not.toBe(withIncrementalDirectives(foreign));
   expect(withIncrementalDirectives(graph)).toBe(withIncrementalDirectives(graph));
+});
+
+it('validates changed directive membership and preserves only completed checks on reorder', () => {
+  const schema = schemaFromSDL(parseSchema('directive @tag on FIELD_DEFINITION type Query { q: Int @tag }'));
+  expect(validateSchema(schema)).toEqual([]);
+  const selected = selectDirectives(schema, []);
+  expect(validateSchema(selected)).toEqual([
+    { code: 'directivesDefined', message: 'Undefined directive @tag.', coordinate: 'Query.q' },
+  ]);
+  expect(validateSchema(schema)).toEqual([]);
+});
+
+it('uses the current directive order until the first default validation', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { q: Int }
+    directive @a(x: MissingA) on FIELD
+    directive @b(y: MissingB) on FIELD
+  `));
+  const foreign = { ...schema };
+  for (const graph of [
+    schemaForUse(foreign), bindSchemaProfile(foreign, resolveFeatures()),
+    extendSchema(foreign, parseSchemaExtension('extend type Query { n: Int }')),
+    selectDirectives(schema, ['a', 'b']),
+  ]) {
+    const names = [...graph.directives.keys()].reverse();
+    const reordered = selectDirectives(graph, names);
+    const errors = validateSchema(graph);
+    expect(errors.map(error => error.coordinate)).toEqual(['@a(x:)', '@b(y:)']);
+    expect(validateSchema(reordered)).toEqual([...errors].reverse());
+    expect(validateSchema(selectDirectives(graph, names))).toBe(errors);
+  }
+});
+
+it('defers validation-only failures on malformed foreign field types', () => {
+  const base = schemaFromSDL(parseSchema('type Query { q: Int }'));
+  const query = rootType(base, 'query')!;
+  const malformed = { ...query, fields: [{ ...query.fields[0], type: undefined! }] };
+  const foreign = { ...base, types: new Map(base.types).set('Query', malformed) };
+  expect(rootType(foreign, 'query')?.name).toBe('Query');
+  for (const graph of [foreign, bindSchemaProfile(foreign, resolveFeatures()),
+    extendSchema(foreign, parseSchemaExtension('extend type Query { n: Int }'))]) {
+    expect(() => validateSchema(graph)).toThrow(TypeError);
+  }
 });
 
 function object(value: IntrospectionValue | undefined): IntrospectionObject {
