@@ -65,3 +65,26 @@ it('shares the first default abort reason with a late signal observer', () => {
   expect(cancellation.reason).toMatchObject({ name: 'AbortError' });
   expect(cancellation.signal.reason).toBe(cancellation.reason);
 });
+
+it('cancels overlapping listeners once in registration order after removal', () => {
+  const cancellation = new StreamCancellation();
+  const calls: number[] = [];
+  const listeners = [1, 2, 3].map(id => () => calls.push(id));
+  for (const listener of listeners) cancellation.addEventListener('abort', listener);
+  cancellation.removeEventListener('abort', listeners[0]);
+  cancellation.addEventListener('abort', listeners[1]);
+  cancellation.addEventListener('abort', listeners[0]);
+  cancellation.abort();
+  expect(calls).toEqual([2, 3, 1]);
+});
+
+it('rejects a synchronously throwing pull and releases queued reads', async () => {
+  const cause = new Error('pull');
+  const stream = responseStream({
+    [Symbol.asyncIterator]: () => ({ next() { throw cause; } }),
+  }, () => ({ data: null }));
+  const first = stream.next();
+  const second = stream.next();
+  await expect(first).rejects.toBe(cause);
+  expect((await second).done).toBe(true);
+});

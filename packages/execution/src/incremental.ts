@@ -119,15 +119,14 @@ export class IncrementalDelivery<Context> {
 
   constructor(
     private readonly plan: OperationPlan,
-    private readonly options: ResolverOptions<Context> & DeadlineOptions,
+    private readonly options: ResolverOptions<Context>,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private readonly inline: boolean,
+    deadline: DeadlineOptions[typeof operationDeadline],
     private readonly parent: AbortSource | undefined = options.signal,
   ) {
-    const deadline = options[operationDeadline];
-    if (typeof deadline === 'number') options[operationDeadline] = this.deadline = new ExecutionDeadline(options.signal, deadline);
-    else this.deadline = deadline;
+    this.deadline = typeof deadline === 'number' ? new ExecutionDeadline(options.signal, deadline) : deadline;
     onAbort(parent, this.abort);
   }
 
@@ -143,7 +142,7 @@ export class IncrementalDelivery<Context> {
   }
 
   private engine(basePath?: ResponsePath, boundary?: ResponsePath): Engine<Context> {
-    return new Engine(this.plan, this.options, this.variables, this.coercion, this.cancellation, this, basePath, boundary);
+    return new Engine(this.plan, this.options, this.variables, this.coercion, this.deadline, this.cancellation, this, basePath, boundary);
   }
 
   run(root: unknown): PromiseOrValue<GraphQLResult | AsyncIterableIterator<IncrementalPayload>> {

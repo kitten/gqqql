@@ -185,7 +185,8 @@ serially. Loaders drain at the current boundary before the next ready depth.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
-Keep a live signal set per Engine. On first use index single-position
+Track signals only when requested. Scope registrations to the executing
+engine and index single-position
 signals by nullable ancestor and track shared signals separately. Remove
 registrations when their work completes or is cancelled. A field failure
 visits the nulled boundary's signal and list cursor entries and removes
@@ -349,7 +350,10 @@ and `field.signalAt(index)`. Copying own properties does not copy metadata.
 
 Select the subscription source before opening its iterator. Admit one
 source pull per consumer read and serialize pulls. Requested events may
-execute concurrently with separate response state. Deliver results and
+execute concurrently. Borrow the same readonly request across events.
+Give each event its own response state and absolute deadline, independent
+of setup. Share a delivery's deadline across its stages. Arm timers only
+for suspended work. Deliver results and
 failures in source order. Allow cancellation between deliveries, including
 when the next event has already settled. Release outstanding reads and
 cancel active events on unsubscribe. Close the source at most once and

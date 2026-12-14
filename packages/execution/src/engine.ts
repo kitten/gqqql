@@ -270,45 +270,42 @@ function fullPath(position: Position, basePath: ResponsePath | undefined): Respo
 }
 
 function signalFor(
-  positions: readonly Position[], owned: SignalScope[], signals: SignalScopes, deliverySignal?: StreamCancellation,
+  positions: readonly Position[], owned: SignalScope[], state: ResolverState,
   anchor?: Position,
 ): AbortSignal {
   const controller = new AbortController();
   if (positions.some(isAlive)) {
     const scope = { controller, positions, anchor };
-    signals.add(scope);
+    (state.signals ??= new SignalScopes()).add(scope);
     owned.push(scope);
   } else {
     controller.abort();
   }
-  return deliverySignal ? AbortSignal.any([controller.signal, deliverySignal.signal]) : controller.signal;
+  return state.deliverySignal ? AbortSignal.any([controller.signal, state.deliverySignal.signal]) : controller.signal;
+}
+
+interface ResolverState {
+  readonly variables: Arguments;
+  readonly basePath?: ResponsePath;
+  readonly deliverySignal?: StreamCancellation;
+  readonly recipe?: RecipeResolverViews;
+  signals?: SignalScopes;
 }
 
 class PositionResolverView implements ResolverField {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
-  readonly #variables: Arguments;
+  readonly #state: ResolverState;
   readonly #position: Position;
-  readonly #basePath: ResponsePath | undefined;
-  readonly #signals: SignalScopes;
-  readonly #deliverySignal: StreamCancellation | undefined;
-  readonly #recipe: RecipeResolverViews | undefined;
   #signal: AbortSignal | undefined;
   #batchSignal: AbortSignal | undefined;
   #otherSignals: Map<number, AbortSignal> | undefined;
 
-  constructor(
-    plan: FieldPlan, args: Arguments, variables: Arguments, position: Position, basePath: ResponsePath | undefined,
-    signals: SignalScopes, deliverySignal: StreamCancellation | undefined, recipe?: RecipeResolverViews,
-  ) {
+  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position) {
     this.#plan = plan;
     this.#args = args;
-    this.#variables = variables;
+    this.#state = state;
     this.#position = position;
-    this.#basePath = basePath;
-    this.#signals = signals;
-    this.#deliverySignal = deliverySignal;
-    this.#recipe = recipe;
   }
 
   get name() { return this.#plan.name; }
@@ -319,17 +316,17 @@ class PositionResolverView implements ResolverField {
   get coordinate() { return this.#plan.coordinate; }
   get nullable() { return this.#plan.nullable; }
   get node() { return this.#plan.node; }
-  get children() { return this.#recipe ? this.#recipe.children(this.#plan) : resolverScope(this.#plan.children); }
+  get children() { return this.#state.recipe ? this.#state.recipe.children(this.#plan) : resolverScope(this.#plan.children); }
   get mergedNodes() { return this.#plan.mergedNodes; }
   get streamSuppressed() { return this.#plan.streamSuppressed; }
   get args() { return this.#args; }
-  get variables() { return this.#variables; }
+  get variables() { return this.#state.variables; }
   get signal() { return this.signalAt(0); }
 
   path(index = 0): ResponsePath {
     const position = index === 0 ? this.#position : [this.#position][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
-    return fullPath(position, this.#basePath);
+    return fullPath(position, this.#state.basePath);
   }
 
   signalAt(index: number): AbortSignal {
@@ -344,7 +341,7 @@ class PositionResolverView implements ResolverField {
   }
 
   #createSignal(position: Position): AbortSignal {
-    return signalFor([position], position.ownedSignals ??= [], this.#signals, this.#deliverySignal, position);
+    return signalFor([position], position.ownedSignals ??= [], this.#state, position);
   }
 }
 
@@ -382,12 +379,11 @@ export class Engine<Context> {
   private active: Set<Pending | PendingColumn> | undefined;
   private pendingIndex: PendingIndex | undefined;
   private scannedPending = false;
-  private readonly signals = new SignalScopes();
+  private abortListener?: () => void;
+  private views?: ResolverState;
   protected lazyQueue: LoaderQueue<Context> | undefined;
   private errors: ErrorRecord[] | undefined;
   private readonly context: Context;
-  private readonly deliverySignal: StreamCancellation | undefined;
-  private readonly recipe: RecipeResolverViews | undefined;
   protected readonly rootPosition: Position;
   private readonly result: { data: Data | null };
   private serial: { readonly fields: readonly FieldPlan[]; readonly target: Target; index: number } | undefined;
@@ -399,9 +395,10 @@ export class Engine<Context> {
 
   constructor(
     private readonly plan: OperationPlan,
-    private readonly options: ResolverOptions<Context> & DeadlineOptions,
+    private readonly options: ResolverOptions<Context>,
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
+    private deadline: DeadlineOptions[typeof operationDeadline],
     private readonly cancellation: AbortSource | undefined = options.signal,
     private readonly delivery?: IncrementalDelivery<Context>,
     private readonly basePath?: ResponsePath,
@@ -413,8 +410,6 @@ export class Engine<Context> {
     }
     this.context = options.context as Context;
     this.returnedErrors = (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
-    this.deliverySignal = delivery?.cancellation;
-    this.recipe = recipeResolverViews(plan);
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
@@ -471,7 +466,7 @@ export class Engine<Context> {
 
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
     const signal = this.options.signal;
-    onAbort(this.cancellation, this.abort);
+    if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
     if (root) {
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
       if (field) {
@@ -491,22 +486,22 @@ export class Engine<Context> {
     if (result) return result;
     return new Promise(resolve => {
       this.completion = resolve;
-      let deadline = this.options[operationDeadline];
+      let deadline = this.deadline;
       if (typeof deadline === 'number') {
-        this.options[operationDeadline] = deadline = new ExecutionDeadline(signal, deadline);
+        this.deadline = deadline = new ExecutionDeadline(signal, deadline);
       }
       if (deadline?.signal.aborted) this.abort();
       else if (deadline) {
-        deadline.signal.addEventListener('abort', this.abort, { once: true });
+        deadline.signal.addEventListener('abort', this.abortListener ??= this.abort.bind(this), { once: true });
         deadline.watch();
       }
     });
   }
 
-  private abort = () => {
+  private abort(): void {
     if (this.finished) return;
     if (isAlive(this.rootPosition)) {
-      const deadline = this.options[operationDeadline];
+      const deadline = this.deadline;
       const signal = this.cancellation;
       const reason = signal?.aborted ? signal.reason : typeof deadline === 'object' ? deadline.activeSignal?.reason : undefined;
       if (reason === deadlineExceeded) {
@@ -520,7 +515,7 @@ export class Engine<Context> {
       this.cancelDeadWork(this.rootPosition);
     }
     if (this.completion) this.requestDrain();
-  };
+  }
 
   private missDeadline(positions: readonly Position[] = []): void {
     let misses = this.deadlineMisses;
@@ -540,23 +535,26 @@ export class Engine<Context> {
         }
         this.lazyQueue.pending = undefined;
       }
-      for (const scope of this.signals) scope.controller.abort(deadlineExceeded);
-      this.signals.clear();
-      const deadline = this.options[operationDeadline];
+      const signals = this.views?.signals;
+      if (signals) {
+        for (const scope of signals) scope.controller.abort(deadlineExceeded);
+        signals.clear();
+      }
+      const deadline = this.deadline;
       if (typeof deadline === 'object') deadline.expire();
     }
     for (const position of positions) if (isAlive(position)) misses.add(position);
   }
 
   private fieldExpired(position: Position, value?: unknown): boolean {
-    if (!this.deadlineMisses && !deadlinePassed(this.options[operationDeadline])) return false;
+    if (!this.deadlineMisses && !deadlinePassed(this.deadline)) return false;
     this.missDeadline([position]);
     quiet(value);
     return true;
   }
 
   private listExpired(position: Position, value?: unknown): boolean {
-    if (!this.deadlineMisses && !deadlinePassed(this.options[operationDeadline])) return false;
+    if (!this.deadlineMisses && !deadlinePassed(this.deadline)) return false;
     if (isAlive(position)) {
       position.dead = true;
       this.missDeadline();
@@ -617,7 +615,7 @@ export class Engine<Context> {
       }
     }
     if (this.active?.size) return undefined;
-    const deadline = this.options[operationDeadline];
+    const deadline = this.deadline;
     if (this.deadlineMisses?.size) {
       const errors = this.errors ??= [];
       for (const position of this.deadlineMisses) errors.push(fieldTimeout(this.responsePath(position)));
@@ -626,10 +624,12 @@ export class Engine<Context> {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
-    this.cancellation?.removeEventListener('abort', this.abort);
-    if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abort);
+    if (this.abortListener) {
+      this.cancellation?.removeEventListener('abort', this.abortListener);
+      if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abortListener);
+    }
     if (!this.delivery && typeof deadline === 'object') deadline.stop();
-    this.signals.clear();
+    this.views?.signals?.clear();
     const data = this.result.data;
     this.result.data = null;
     return this.errors ? { data, errors: this.errors.map(formatError) } : { data };
@@ -763,7 +763,7 @@ export class Engine<Context> {
   }
 
   protected resolveRecord(work: Work): void {
-    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.options[operationDeadline])) this.missDeadline();
+    if (this.delivery?.partition && !this.deadlineMisses && deadlinePassed(this.deadline)) this.missDeadline();
     if (this.delivery?.partition && !this.deadlineMisses) {
       const { fields, deferred } = this.basePath
         ? this.delivery.collect(work.scope, work.type)
@@ -792,18 +792,23 @@ export class Engine<Context> {
     return (!boundary.parent && this.baseBoundary) || this.responsePath(boundary);
   }
 
+  private resolverState(): ResolverState {
+    return this.views ??= {
+      variables: this.variables, basePath: this.basePath, deliverySignal: this.delivery?.cancellation, recipe: recipeResolverViews(this.plan),
+    };
+  }
+
   private signalFor(positions: readonly Position[], owned: SignalScope[]): AbortSignal {
-    return signalFor(positions, owned, this.signals, this.deliverySignal);
+    return signalFor(positions, owned, this.resolverState());
   }
 
   private releaseSignals(owned: readonly SignalScope[]): void {
-    for (const scope of owned) this.signals.delete(scope);
+    for (const scope of owned) this.views!.signals!.delete(scope);
   }
 
   private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
-    const { basePath, deliverySignal } = this;
-    const active = this.signals;
-    const recipe = this.recipe;
+    const state = this.resolverState();
+    const { basePath, recipe } = state;
     let batch: AbortSignal | undefined;
     let perPosition: Map<number, AbortSignal> | undefined;
     return new IndexedResolverView(
@@ -814,12 +819,12 @@ export class Engine<Context> {
         return fullPath(position, basePath);
       },
       index => {
-        if (index === -1) return batch ??= signalFor(positions, owned, active, deliverySignal);
+        if (index === -1) return batch ??= signalFor(positions, owned, state);
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
         const signals = perPosition ??= new Map();
         let signal = signals.get(index);
-        if (!signal) signals.set(index, signal = signalFor([position], owned, active, deliverySignal, position));
+        if (!signal) signals.set(index, signal = signalFor([position], owned, state, position));
         return signal;
       },
       positions.length === 1 ? 0 : -1,
@@ -829,7 +834,7 @@ export class Engine<Context> {
 
   protected resolveField(field: FieldPlan, records: readonly Target[], singleDispatch = false): void {
     if (this.errors !== undefined && !records.some(record => isAlive(record.position))) return;
-    const deadline = this.options[operationDeadline];
+    const deadline = this.deadline;
     if (this.deadlineMisses || deadlinePassed(deadline)) {
       this.missDeadline(records.map(record => this.fieldPosition(field, record)));
       return;
@@ -870,7 +875,7 @@ export class Engine<Context> {
       const field = fields[i];
       const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
       const coordinate = field.coordinate;
-      if (this.errors !== undefined || this.deadlineMisses || options[operationDeadline] !== undefined ||
+      if (this.errors !== undefined || this.deadlineMisses || this.deadline !== undefined ||
           options.fallbackResolver || !coordinate ||
           (!step || step === true) && !(root && field.namedReturnType?.kind === Kind.ObjectType)) {
         this.resolveField(field, records, root);
@@ -1029,7 +1034,7 @@ export class Engine<Context> {
   protected dispatchPreparedStep(field: FieldPlan, records: readonly Target[]): void {
     const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
     if (!step || records.length !== 1 ||
-        this.options[operationDeadline] !== undefined || this.deadlineMisses) {
+        this.deadline !== undefined || this.deadlineMisses) {
       this.resolveField(field, records);
       return;
     }
@@ -1116,7 +1121,7 @@ export class Engine<Context> {
   }
 
   private resolverFieldAt(plan: FieldPlan, args: Arguments, position: Position): ResolverField {
-    return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal, this.recipe);
+    return new PositionResolverView(plan, args, this.resolverState(), position);
   }
 
   private completeScalarPrefix(
@@ -1127,7 +1132,7 @@ export class Engine<Context> {
     let plan: LeafResultCoercionPlan | undefined;
     const key = field.responseKey;
     const required = !field.nullable;
-    const deadline = this.options[operationDeadline];
+    const deadline = this.deadline;
     for (let i = 0; i < records.length; i++) {
       const { position, source, data } = records[i];
       if (this.errors !== undefined && !isAlive(position)) continue;
@@ -1156,7 +1161,7 @@ export class Engine<Context> {
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
-    const timed = this.options[operationDeadline] !== undefined;
+    const timed = this.deadline !== undefined;
     let prefetched: readonly [number, unknown] | undefined;
     if (leaf && (plain || useProperty && !resolve)) {
       prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs);
@@ -1241,7 +1246,7 @@ export class Engine<Context> {
       quiet(value);
       return;
     }
-    if (this.options[operationDeadline] !== undefined && this.fieldExpired(position, value)) return;
+    if (this.deadline !== undefined && this.fieldExpired(position, value)) return;
     try {
       if (isFieldFailure(value)) {
         this.fail(position, field, failureCause(value));
@@ -1276,7 +1281,7 @@ export class Engine<Context> {
         if (named && Array.isArray(value)) {
           if (!this.options.objectLoaders && (named.kind === Kind.ObjectType ||
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
-              !this.options.abstractResolvers && this.options[operationDeadline] === undefined)) {
+              !this.options.abstractResolvers && this.deadline === undefined)) {
             this.completeObjectArray(itemType, required, position, value, field, args,
               named.kind === Kind.ObjectType ? named : named.name, iterator === Array.prototype[Symbol.iterator]);
             return;
@@ -1288,7 +1293,7 @@ export class Engine<Context> {
         }
         const result: unknown[] = [];
         write(position, result);
-        const timed = this.options[operationDeadline] !== undefined;
+        const timed = this.deadline !== undefined;
         for (const entry of value as Iterable<unknown>) {
           if (timed && this.listExpired(position)) {
             quiet(entry);
@@ -1310,7 +1315,7 @@ export class Engine<Context> {
       if (!schemaType) throw new TypeError('Unknown field type ' + type.name + '.');
       if (schemaType.kind === Kind.ScalarType || schemaType.kind === Kind.EnumType) {
         const output = this.coercion.leaf(schemaType, value);
-        if (this.options[operationDeadline] === undefined || !this.fieldExpired(position)) write(position, output);
+        if (this.deadline === undefined || !this.fieldExpired(position)) write(position, output);
       } else if (schemaType.kind === Kind.ObjectType) {
         const loadable = this.options.objectLoaders && position.loadedObject !== schemaType.name && lookup(this.options.objectLoaders, schemaType.name);
         if (loadable && loadable.isKey(value)) {
@@ -1328,7 +1333,7 @@ export class Engine<Context> {
       }
     } catch (cause) {
       if (type.kind === Kind.ListType) quiet(value);
-      if (this.options[operationDeadline] !== undefined &&
+      if (this.deadline !== undefined &&
           (type.kind === Kind.ListType ? this.listExpired(position) : this.fieldExpired(position))) return;
       this.fail(position, field, cause);
     }
@@ -1410,7 +1415,7 @@ export class Engine<Context> {
         field !== rootFieldSchedule(this.plan)) return false;
     const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
     if (projected === undefined) return false;
-    if (this.options[operationDeadline] !== undefined && this.fieldExpired(position)) return true;
+    if (this.deadline !== undefined && this.fieldExpired(position)) return true;
     write(position, projected);
     position.target = releasedTarget;
     return true;
@@ -1434,7 +1439,7 @@ export class Engine<Context> {
     let count = 0;
     let size = 0;
     write(position, result);
-    const timed = this.options[operationDeadline] !== undefined;
+    const timed = this.deadline !== undefined;
     for (const entry of entries) {
       if (timed && this.listExpired(position)) {
         quiet(entry);
@@ -1508,7 +1513,7 @@ export class Engine<Context> {
   ): void {
     const result: unknown[] = [];
     write(position, result);
-    const timed = this.options[operationDeadline] !== undefined;
+    const timed = this.deadline !== undefined;
     for (const entry of entries) {
       if (timed && this.listExpired(position)) {
         quiet(entry);
@@ -1557,7 +1562,7 @@ export class Engine<Context> {
         quiet(entry);
         return;
       }
-      if (this.options[operationDeadline] !== undefined && this.listExpired(position, entry)) {
+      if (this.deadline !== undefined && this.listExpired(position, entry)) {
         delivery.release(cursor);
         return;
       }
@@ -1567,7 +1572,7 @@ export class Engine<Context> {
       this.complete(type, child, entry, field, args, false);
     };
     const fail = (cause: unknown) => {
-      const expired = this.options[operationDeadline] !== undefined && this.listExpired(position);
+      const expired = this.deadline !== undefined && this.listExpired(position);
       delivery.release(cursor);
       if (!expired) this.fail(position, field, cause);
     };
@@ -1575,7 +1580,7 @@ export class Engine<Context> {
       while (isAlive(position) && result.length < limit && !cursor.done) {
         const item = cursor.read();
         if (pending(item)) return Promise.resolve(item).then(value => { add(value); return read(); }).catch(cause => {
-          if (this.options[operationDeadline] === undefined || !this.listExpired(position)) throw cause;
+          if (this.deadline === undefined || !this.listExpired(position)) throw cause;
           delivery.release(cursor);
         });
         add(item);
@@ -1606,7 +1611,7 @@ export class Engine<Context> {
     depth = 1,
   ): void {
     if (!pending(value, depth)) {
-      if (deadlinePassed(this.options[operationDeadline])) {
+      if (deadlinePassed(this.deadline)) {
         this.missDeadline(positions);
         quiet(value, depth);
         return;
@@ -1685,7 +1690,7 @@ export class Engine<Context> {
 
   private takeColumnPosition(column: PendingColumn, slot: number, position: Position): boolean {
     if (this.finished) return false;
-    if (deadlinePassed(this.options[operationDeadline])) {
+    if (deadlinePassed(this.deadline)) {
       this.missDeadline();
       this.requestDrain();
       return false;
@@ -1705,7 +1710,7 @@ export class Engine<Context> {
 
   private finishTicket(ticket: Pending, finish: () => void): boolean {
     if (this.finished) return false;
-    if (deadlinePassed(this.options[operationDeadline])) {
+    if (deadlinePassed(this.deadline)) {
       this.missDeadline();
       this.requestDrain();
       return false;
@@ -1819,12 +1824,12 @@ export class Engine<Context> {
       }
       this.scannedPending = active.size > 0;
     }
-    this.signals.cancelUnder(boundary);
+    this.views?.signals?.cancelUnder(boundary);
   }
 
   private cancelDeadSignals(signals: readonly SignalScope[]): void {
     for (const signal of signals) {
-      if (this.signals.has(signal) && !someAlive(signal)) this.signals.cancel(signal);
+      if (this.views?.signals?.has(signal) && !someAlive(signal)) this.views.signals.cancel(signal);
     }
   }
 
@@ -1837,7 +1842,7 @@ export class Engine<Context> {
       return;
     }
     if (!pending(value, depth)) {
-      if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
+      if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
       success(value);
       return;
     }
@@ -1847,7 +1852,7 @@ export class Engine<Context> {
       if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
     }
     const finish = (callback: () => void) => {
-      if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
+      if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
       if (this.active?.delete(ticket) && this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
       callback();
       this.cancelDeadSignals(signals);
@@ -1867,7 +1872,7 @@ export class Engine<Context> {
       quiet(value);
       return;
     }
-    if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position, value)) return;
+    if (this.deadline !== undefined && this.fieldExpired(entry.position, value)) return;
     try {
       const select = getLazySelect(entry.lazy);
       entry.complete(isFieldFailure(value) || !select ? value : select(value));
@@ -1885,7 +1890,7 @@ export class Engine<Context> {
     for (const [source, requests] of entries) {
       const alive = requests.every(entry => isAlive(entry.position)) ? requests : requests.filter(entry => isAlive(entry.position));
       if (!alive.length) continue;
-      if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
+      if (this.deadlineMisses || deadlinePassed(this.deadline)) {
         this.missDeadline(alive.map(entry => entry.position));
         continue;
       }
@@ -1912,10 +1917,10 @@ export class Engine<Context> {
       };
       for (const entry of alive) {
         if (this.rootPosition.dead) break;
-        if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position)) continue;
+        if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
         try {
           const key = configuration?.cacheKey ? configuration.cacheKey(entry.lazy.key) : entry.lazy.key;
-          if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position)) continue;
+          if (this.deadline !== undefined && this.fieldExpired(entry.position)) continue;
           let prior = cache?.get(key);
           if (prior && !('value' in prior) && prior.batch?.signal.aborted) {
             cache!.delete(key);
@@ -1948,7 +1953,7 @@ export class Engine<Context> {
         }
       }
       if (misses.size && !this.rootPosition.dead) {
-        if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
+        if (this.deadlineMisses || deadlinePassed(this.deadline)) {
           for (const [key, slot] of misses) if (cache?.get(key) === slot) cache.delete(key);
           this.missDeadline(alive.map(entry => entry.position));
           continue;
@@ -1995,7 +2000,7 @@ export class Engine<Context> {
         };
         try {
           const load = typeof source === 'function' ? source : source.batch;
-          if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
+          if (this.deadlineMisses || deadlinePassed(this.deadline)) {
             for (const [key, slot] of misses) if (cache?.get(key) === slot) cache.delete(key);
             this.releaseSignals(owned);
             this.missDeadline(positions);

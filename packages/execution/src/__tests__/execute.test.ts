@@ -6,7 +6,8 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { expect, it, vi } from 'vitest';
 import { execute, fieldFailure, lazy, plan, subscribe, type BatchResolver, type PlainFieldResolver, type ResolverField, type ResponsePath } from '../index';
 import { collectFields, collectIncrementalFields, directScopeFields } from '../plan';
-import { operationCost } from '../integration';
+import { operationCost, subscriptionEventDeadline } from '../integration';
+import { operationDeadline } from '../deadline';
 
 const schema = buildTestSchema(`
   type Query { items: [Item], item: Item }
@@ -1851,4 +1852,31 @@ it('coerces singleton lists and deep defaults without compiling omitted alias sl
     } },
   });
   expect(result).toEqual({ data: { a: 0, b: 0, c: 10 } });
+});
+
+it.each([undefined, 10])('starts each event independently of setup with budget %s', async budget => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const stream = await subscribe(Object.freeze({
+      schema, document: parse('subscription { item { id } }'),
+      [operationDeadline]: 5, [subscriptionEventDeadline]: budget,
+      subscribeResolvers: { 'Subscription.item': async function* () {
+        yield { item: { id: 'first' } };
+        yield { item: { id: 'second' } };
+      } },
+      plainResolvers: { 'Item.id': (parent: unknown) => {
+        const { id } = parent as { id: string };
+        if (id === 'second') clock.mockReturnValue(50);
+        return id;
+      } },
+    }));
+    if (!('next' in stream)) throw new Error('Expected a subscription stream');
+    clock.mockReturnValue(20);
+    expect((await stream.next()).value).toEqual({ data: { item: { id: 'first' } } });
+    clock.mockReturnValue(40);
+    expect((await stream.next()).value).toMatchObject(budget === undefined
+      ? { data: { item: { id: 'second' } } }
+      : { data: { item: null }, errors: [{ path: ['item', 'id'], extensions: { code: 'OPERATION_TIMEOUT' } }] });
+    expect((await stream.next()).done).toBe(true);
+  } finally { clock.mockRestore(); }
 });

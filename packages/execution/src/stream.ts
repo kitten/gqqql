@@ -1,7 +1,7 @@
 // @ref LLP 0009#executor
 import type { ExecutionResult } from './response';
 import { pending, type PromiseOrValue } from './resolvers';
-import { ExecutionDeadline, hasTimeout } from './deadline';
+import { hasTimeout } from './deadline';
 
 const done = { done: true, value: undefined } as const;
 
@@ -23,7 +23,7 @@ export function onAbort(source: AbortSource | undefined, abort: () => void): voi
 }
 
 export class StreamCancellation implements AbortSource {
-  #active?: Set<() => void>;
+  #active?: (() => void) | Set<() => void>;
   #controller?: AbortController;
   #aborted = false;
   #reason?: unknown;
@@ -40,11 +40,16 @@ export class StreamCancellation implements AbortSource {
   }
 
   addEventListener(_type: 'abort', abort: () => void): void {
-    (this.#active ??= new Set()).add(abort);
+    const active = this.#active;
+    if (!active) this.#active = abort;
+    else if (typeof active !== 'function') active.add(abort);
+    else if (active !== abort) this.#active = new Set([active, abort]);
   }
 
   removeEventListener(_type: 'abort', abort: () => void): void {
-    this.#active?.delete(abort);
+    const active = this.#active;
+    if (active === abort) this.#active = undefined;
+    else if (active && typeof active !== 'function') active.delete(abort);
   }
 
   abort(reason?: unknown): void {
@@ -54,7 +59,8 @@ export class StreamCancellation implements AbortSource {
     const active = this.#active;
     this.#active = undefined;
     this.#controller?.abort(reason);
-    if (active) for (const abort of active) abort();
+    if (typeof active === 'function') active();
+    else if (active) for (const abort of active) abort();
   }
 }
 
@@ -62,13 +68,13 @@ type Result = IteratorResult<ExecutionResult>;
 interface Read {
   resolve(result: Result): void;
   reject(error: unknown): void;
-  next?: Read;
-  outcome?: Result | { error: unknown };
+  next: Read | undefined;
+  outcome: undefined | Result | { error: unknown };
 }
 
 export function responseStream(
   source: AsyncIterable<unknown>,
-  execute: (event: unknown, cancellation: StreamCancellation, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>,
+  execute: (event: unknown, cancellation: StreamCancellation, deadline?: number) => PromiseOrValue<ExecutionResult>,
   signal?: AbortSignal,
   deadlineMs = Infinity,
 ): AsyncIterableIterator<ExecutionResult> {
@@ -119,29 +125,46 @@ export function responseStream(
     }
   }
 
-  async function pull(): Promise<void> {
+  function finish(read: Read, outcome: Read['outcome']): void {
+    read.outcome = outcome;
+    if (read === head && !yielding) publish();
+  }
+
+  function receive(result: IteratorResult<unknown>): void {
     const read = pulling;
-    if (!read || cancellation.aborted) return;
-    let deadline: ExecutionDeadline | undefined;
+    if (!read) return;
     try {
-      const result = await iterator.next();
-      if (cancellation.aborted) return;
       if (result.done) {
         exhausted = true;
-        read.outcome = done;
-      } else {
-        pulling = read.next;
-        if (pulling) queueMicrotask(pull);
-        if (deadlineMs !== Infinity) deadline = new ExecutionDeadline(undefined, performance.now() + deadlineMs);
-        const value = execute(result.value, cancellation, deadline);
-        read.outcome = { done: false, value: pending(value) ? await value : value };
+        finish(read, done);
+        return;
       }
+      pulling = read.next;
+      if (pulling) queueMicrotask(pull);
+      const deadline = deadlineMs === Infinity ? undefined : performance.now() + deadlineMs;
+      const value = execute(result.value, cancellation, deadline);
+      if (pending(value)) {
+        Promise.resolve(value).then(
+          value => finish(read, { done: false, value }),
+          error => finish(read, { error }),
+        );
+      } else finish(read, { done: false, value });
     } catch (error) {
-      read.outcome = { error };
-    } finally {
-      deadline?.stop();
+      finish(read, { error });
     }
-    if (read === head && !yielding) publish();
+  }
+
+  function failed(error: unknown): void {
+    if (pulling) finish(pulling, { error });
+  }
+
+  function pull(): void {
+    if (!pulling) return;
+    try {
+      Promise.resolve(iterator.next()).then(receive, failed);
+    } catch (error) {
+      failed(error);
+    }
   }
 
   onAbort(signal, abort);
@@ -151,7 +174,7 @@ export function responseStream(
     next() {
       if (cancellation.aborted) return Promise.resolve(done);
       return new Promise<Result>((resolve, reject) => {
-        const read = { resolve, reject };
+        const read: Read = { resolve, reject, next: undefined, outcome: undefined };
         if (tail) tail.next = read;
         else head = read;
         tail = read;

@@ -19,7 +19,7 @@ import {
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
 import { isSourceStream, responseStream, type StreamCancellation } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
-import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
+import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
   readonly schema: Schema;
@@ -138,7 +138,7 @@ function bindPlainRoot<Context>(
   } catch (cause) {
     value = fieldFailure(cause);
   }
-  return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion).runRootValue(field, value);
+  return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion, (request as DeadlineOptions)[operationDeadline]).runRootValue(field, value);
 }
 
 function executeTemplate<Context>(
@@ -158,7 +158,7 @@ function executeTemplate<Context>(
   const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
     : cursor && !request.objectLoaders ? PreparedEngine : PreparedColumnEngine;
   return (!direct && !operation.bindings ? bindPlainRoot(request, operation, prepared) : undefined) ??
-    new Scheduler(operation, request, variables, coercion).run(request.root);
+    new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline]).run(request.root);
 }
 
 function executeInline<Context>(request: ExecutionRequest<Context>, selected?: Operation): PromiseOrValue<GraphQLResult> {
@@ -234,7 +234,7 @@ function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): 
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-    return new IncrementalDelivery(operation, options, variables, coercion, inline).run(request.root);
+    return new IncrementalDelivery(operation, options, variables, coercion, inline, (options as DeadlineOptions)[operationDeadline]).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
@@ -245,7 +245,7 @@ export type SubscriptionResult = AsyncIterableIterator<ExecutionResult> | Reques
 
 function prepareSubscription<Context>(request: ExecutionRequest<Context>, inlineEvents: boolean): PromiseOrValue<RequestError | {
   source: AsyncIterable<unknown>;
-  execute: (source: unknown, cancellation: StreamCancellation, deadline?: ExecutionDeadline) => PromiseOrValue<ExecutionResult>;
+  execute: (source: unknown, cancellation: StreamCancellation, deadline?: number) => PromiseOrValue<ExecutionResult>;
 }> {
   const sourceFailure = (cause: unknown): RequestError => requestError([{ message: message(cause), cause }]);
   let prepared: ReturnType<typeof prepare<Context>>;
@@ -281,12 +281,11 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;
       return {
         source,
-        execute: (event: unknown, cancellation: StreamCancellation, deadline?: ExecutionDeadline) => {
-          const options = { ...request, [operationDeadline]: deadline };
+        execute: (event: unknown, cancellation: StreamCancellation, deadline?: number) => {
           const fields = collected ??= new Map();
           return inlineEvents
-            ? new IncrementalDelivery(operation, options, variables, coercion, true, cancellation).runSubscriptionEvent(event, fields)
-            : new Engine(operation, options, variables, coercion, cancellation).runSubscriptionEvent(event, fields);
+            ? new IncrementalDelivery(operation, request, variables, coercion, true, deadline, cancellation).runSubscriptionEvent(event, fields)
+            : new Engine(operation, request, variables, coercion, deadline, cancellation).runSubscriptionEvent(event, fields);
         },
       };
     } catch (cause) {
