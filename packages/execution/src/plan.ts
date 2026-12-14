@@ -39,7 +39,7 @@ export function getOperation(document: ValidationDocument, operationName?: strin
     }
   }
   if (operation) return operation;
-  throw requestProblem(operationName == null ? 'The document has no operation.' : 'Unknown operation ' + operationName + '.');
+  throw requestProblem(operationName == null ? 'The document has no operation.' : 'Unknown operation.');
 }
 
 export interface FieldPlan {

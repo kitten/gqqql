@@ -417,7 +417,8 @@ do not rewrite their status. For policy rejections use stable
 `errors[].extensions.code` values from the public contract. Keep public
 messages bounded and avoid echoing untrusted source or downstream text.
 A limit rejection names its ceiling and never the offending token. The
-name ceiling bounds the names that validation diagnostics quote.
+name ceiling bounds the names that validation diagnostics quote. Omit
+unknown operation selectors because those arrive outside the source.
 A truncation at the validation error budget needs no extra error entry.
 Validation bounds the rejected custom scalar literal that a diagnostic
 quotes (LLP 0008).

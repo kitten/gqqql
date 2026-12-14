@@ -32,6 +32,12 @@ const limitCode = 'OPERATION_LIMIT_EXCEEDED';
 const timeout = { extensions: { code: 'OPERATION_TIMEOUT' } };
 const masked = { message: 'Internal server error.', extensions: { code: 'INTERNAL_SERVER_ERROR' } };
 
+test('does not echo an operation selector supplied outside the parsed source', async () => {
+  const request = { query: 'query Q { one }', operationName: 'other'.repeat(1024) };
+  const { result } = await createRunner({ schema }).runOperation(request, host);
+  expect(result).toEqual({ errors: [{ message: 'Unknown operation.' }] });
+});
+
 function post(query: string, accept = 'application/graphql-response+json'): Request {
   return new Request(endpoint, { method: 'POST', headers: { ...bodyHeaders, Accept: accept }, body: JSON.stringify({ query }) });
 }

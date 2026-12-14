@@ -374,11 +374,11 @@ it('checks each replacement document and validation mode independently of a cach
   const schema = buildTestSchema('type Query { value: Int }');
   const first = { schema, document: { ...parse('query First { value }') }, root: { value: 1 } };
   for (let i = 0; i < 2; i++) expect(execute(first)).toEqual({ data: { value: 1 } });
-  expect(execute({ ...first, operationName: 'Second' })).toEqual({ errors: [{ message: 'Unknown operation Second.' }] });
+  expect(execute({ ...first, operationName: 'Second' })).toEqual({ errors: [{ message: 'Unknown operation.' }] });
 
   const second = { ...first, document: { ...parse('query Second { alias: value }') } };
   expect(execute(second)).toEqual({ data: { alias: 1 } });
-  expect(execute({ ...second, operationName: 'First' })).toEqual({ errors: [{ message: 'Unknown operation First.' }] });
+  expect(execute({ ...second, operationName: 'First' })).toEqual({ errors: [{ message: 'Unknown operation.' }] });
 
   const third = { ...first, document: { ...parse('query Third { absent }') } };
   expect(execute(third)).toEqual({ data: {} });
