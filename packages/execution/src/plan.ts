@@ -93,7 +93,7 @@ export interface OperationPlan {
 function scopeFor(index: ScopeIndex, sets: readonly SelectionSet[]): SelectionScope {
   const recipe = (index as RecipeScopeIndex)[recipeKey];
   if (recipe) {
-    const baked = recipe.read(sets);
+    const baked = recipe.program.read(sets);
     if (baked) return baked;
   }
   const local = index instanceof RequestScopeIndex ? index : undefined;
@@ -346,13 +346,9 @@ export function rootFieldSchedule(operation: OperationPlan): FieldPlan | undefin
   const node = nodes[0];
   if (nodes.length !== 1 || node?.kind !== Kind.Field || node.directives.length) return;
   const scope = operation.root;
-  let concrete: SelectionScope['concrete'];
-  if (scope instanceof RecipeScope) {
-    const prepared = scope.fields(operation.rootType);
-    if (prepared) return prepared[0];
-    concrete = recipeCompiledScope(operation, scope);
-  } else concrete = scope.concrete;
   const type = operation.rootType;
+  if (scope instanceof RecipeScope) return scope.fields(type)?.[0];
+  const concrete = scope.concrete;
   const scheduled = concrete.get(type);
   if (scheduled instanceof DirectSchedule) return scheduled.fields[0];
   const definition = getField(operation.schema, type, node.name);

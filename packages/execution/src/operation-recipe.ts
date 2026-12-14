@@ -42,12 +42,7 @@ type RecipeIndex = WeakMap<SelectionSet, RecipeScope[]>;
 type OperationRecipe = (sets: readonly SelectionSet[]) => RecipeScope | undefined;
 
 export const recipeKey = Symbol('operation recipe');
-interface RecipeState {
-  readonly program: Program;
-  readonly read: OperationRecipe;
-  compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
-}
-export type RecipeScopeIndex = ScopeIndex & { [recipeKey]?: RecipeState };
+export type RecipeScopeIndex = ScopeIndex & { [recipeKey]?: RecipeScopeMap };
 
 interface SharedPlan {
   readonly schema: WeakRef<Schema>;
@@ -126,17 +121,12 @@ export function bindArgumentRecipes(
   };
 }
 
-class RecipeScopeMap implements ScopeIndex, RecipeState {
+class RecipeScopeMap implements ScopeIndex {
   #rest?: WeakMap<SelectionSet, ScopeIndex>;
   compiled?: WeakMap<RecipeScope, SelectionScope['concrete']>;
-  readonly [recipeKey]: RecipeState;
+  readonly [recipeKey] = this;
 
-  readonly read: OperationRecipe;
-
-  constructor(readonly program: Program) {
-    this.read = program.read;
-    this[recipeKey] = this;
-  }
+  constructor(readonly program: Program) {}
 
   get rest(): WeakMap<SelectionSet, ScopeIndex> {
     return this.#rest ??= new WeakMap();
