@@ -535,7 +535,9 @@ native AST provenance.
 ## Model coverage
 
 - [Admission proof](../packages/runtime/tla/admission-proof.ts) also separates typed
-  builder provenance from structural native origin for schema validation, and isolates
+  builder provenance from structural native origin for schema validation. Preserve
+  proof on an intentional profile variant and reject transfer to a foreign
+  profile, a copied owner or a replacement map. The model also isolates
   ownership and the exact-source, profile, policy, schema and selected
   operation requirements. It checks that a skipped counter has an owned,
   conservative bound within the ceiling, without fragment expansion.

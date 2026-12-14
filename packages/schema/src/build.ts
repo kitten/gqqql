@@ -20,7 +20,7 @@ import {
   string,
 } from './builtins';
 import { buildFieldPolicies, fieldPolicyDeclarations } from './field-policies';
-import { validateSchema } from './validate';
+import { reuseSchemaValidation, validateSchema } from './validate';
 import { acceptsConstant } from './validation-values';
 import {
   indexPossibleTypes,
@@ -58,7 +58,13 @@ const profileKey = Symbol.for('gqqql.schema.featureProfile');
 type ProfiledSchema = Schema & { readonly [profileKey]?: FeatureProfile };
 
 export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Schema {
-  return schemaVariant(schema, { [profileKey]: profile });
+  const current = schemaProfile(schema);
+  if ((current?.oneOf ?? true) !== profile.oneOf || (current?.incrementalDelivery ?? false) !== profile.incrementalDelivery) {
+    throw new TypeError('The schema was built with a different feature profile.');
+  }
+  const variant = schemaVariant(schema, { [profileKey]: profile });
+  reuseSchemaValidation(schema, variant);
+  return variant;
 }
 
 function schemaVariant(schema: Schema, changes: object): Schema {

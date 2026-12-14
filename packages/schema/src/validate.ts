@@ -391,6 +391,11 @@ export const schemaValidationRules: readonly SchemaValidationRule[] = Object.fre
 
 const results = new WeakMap<Schema, readonly SchemaError[]>();
 
+export function reuseSchemaValidation(schema: Schema, variant: Schema): void {
+  const cached = results.get(schema);
+  if (cached) results.set(variant, cached);
+}
+
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
   if (rules === undefined) {

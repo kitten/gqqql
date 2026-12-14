@@ -33,7 +33,8 @@ schema-validation call: HTTP normally validates the ordinary variant without
 incremental directives; WebSocket normally validates the active schema.
 Typed builder schemas carry explicit construction provenance and skip this full
 pass regardless of the option. Structural native origin alone never supplies that
-proof. Known profile variants preserve it. Extensions of proven schemas recheck affected
+proof. Source availability conveys no validation status. Preserve proof
+only on supported variants of the proven owner. Extensions of proven schemas recheck affected
 facts or fall back to full validation before preserving proof. Keep
 request-document validation, policy resolution and trusted-document
 registration unchanged. Invalid trusted sources still fail construction.

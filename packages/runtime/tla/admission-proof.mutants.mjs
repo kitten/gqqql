@@ -1,4 +1,10 @@
 export default [
+  { name: 'lose proof on a deliberate profile variant', property: 'exactSchemaValidation',
+    find: 'same && (shape === 0 || shape === 1)', replace: 'same && shape === 0' },
+  { name: 'trust a foreign profile', property: 'exactSchemaValidation',
+    find: 'same && (shape === 0 || shape === 1)', replace: 'same && shape !== 3' },
+  { name: 'trust a replaced schema map', property: 'exactSchemaValidation',
+    find: 'same && (shape === 0 || shape === 1)', replace: 'same && shape !== 2' },
   { name: 'fully validate a typed builder schema', property: 'exactSchemaValidation',
     find: 'schemaValidationRun = enabled && !(nativeDefinitions && typeChecked && sameSchemaProof);', replace: 'schemaValidationRun = enabled;' },
   { name: 'trust structural native definitions without a type proof', property: 'exactSchemaValidation',

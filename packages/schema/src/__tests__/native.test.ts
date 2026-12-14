@@ -260,7 +260,10 @@ it('skips full schema rules only for explicitly type-checked native schemas', ()
   expect(schemaValidationRequired(typed)).toBe(false);
   expect(validateSchema(typed)).toEqual([]);
   expect(validateSchema(typed, ['fieldOutputType'])).toEqual([]);
-  const variant = withSchemaProfile(typed, resolveFeatures({incrementalDelivery:true}));
+  const variant = withSchemaProfile(typed, resolveFeatures({ fragmentArguments: true }));
+  expect(() => withSchemaProfile(typed, resolveFeatures({ oneOf: false }))).toThrow('different feature profile');
+  expect(() => withSchemaProfile(typed, resolveFeatures({ incrementalDelivery: true }))).toThrow('different feature profile');
+  expect(schemaValidationRequired(withSchemaProfile({ ...typed }, profile))).toBe(true);
   expect(schemaValidationRequired(variant)).toBe(false);
   expect(validateSchema(variant)).toEqual([]);
   const extended = extendSchema(typed, parseSchemaExtension('extend type Query {other:Missing}'));

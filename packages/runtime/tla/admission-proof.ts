@@ -21,17 +21,22 @@ let expanded = 0;
 let schemaAttempt = false;
 let nativeDefinitions = false;
 let typeChecked = false;
+/* Original graph, deliberate profile variant, foreign profile, replaced map. */
+let variant = 0;
+let originalOwner = false;
 let sameSchemaProof = false;
 let schemaValidationEnabled = false;
 let schemaValidationRun = false;
 
-export const admitSchema = (native: boolean, typed: boolean, same: boolean, enabled: boolean) => {
+export const admitSchema = (native: boolean, typed: boolean, same: boolean, enabled: boolean, shape: 0 | 1 | 2 | 3) => {
   if (attempted) return;
   attempted = true;
   schemaAttempt = true;
   nativeDefinitions = native;
   typeChecked = typed;
-  sameSchemaProof = same;
+  variant = shape;
+  originalOwner = same;
+  sameSchemaProof = same && (shape === 0 || shape === 1);
   schemaValidationEnabled = enabled;
   schemaValidationRun = enabled && !(nativeDefinitions && typeChecked && sameSchemaProof);
 };
@@ -73,4 +78,4 @@ export const exactRecipe = () => !recipeHit || stampHit && operation;
 
 export const safeBoundSkip = () => !boundSkipped || boundOwned && !boundUsesSpreads && expanded <= 2;
 export const exactSchemaValidation = () => !schemaAttempt ||
-  schemaValidationRun === (schemaValidationEnabled && !(nativeDefinitions && typeChecked && sameSchemaProof));
+  schemaValidationRun === (schemaValidationEnabled && !(nativeDefinitions && typeChecked && originalOwner && variant < 2));
