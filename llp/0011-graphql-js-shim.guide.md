@@ -106,7 +106,8 @@ need to preserve their identities.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.
-  Native views and their conversions omit `loc`.
+  Native views and their conversions omit `loc`. Project each occurrence
+  of true, false and null through its parent so visitor nodes stay distinct.
   Resolve metadata for the requested owner directly. Avoid a schema-wide
   source index and leave both native document projections untouched.
   For both SDL and source-free schemas, astNode/extensionASTNodes expose lazy

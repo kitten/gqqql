@@ -37,3 +37,12 @@ export class ExecutableRoot extends ParsedRoot {
 }
 
 export const observeDocument = ExecutableRoot.observe;
+
+export const trueValue = { kind: Kind.Boolean, value: true } as const;
+export const falseValue = { kind: Kind.Boolean, value: false } as const;
+export const nullValue = { kind: Kind.Null } as const;
+
+export function namedValue(value: string) {
+  return value === 'true' ? trueValue : value === 'false' ? falseValue :
+    value === 'null' ? nullValue : { kind: Kind.Enum, value } as const;
+}

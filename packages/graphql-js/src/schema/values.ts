@@ -1,3 +1,4 @@
+import { falseValue, nullValue, trueValue } from '@gqqql/ast/internal';
 import { Kind, type ConstValue, type Value } from '@gqqql/ast';
 import { isConstant } from '@gqqql/values/internal';
 import { fromNativeNode, toNativeNode, type ConstValueNode, type ValueNode } from '../language/index';
@@ -25,7 +26,7 @@ export function untypedValue(node: ValueNode, variables?: Record<string, unknown
 
 export function literalValue(value: unknown, type?: GraphQLInputType): ConstValue | undefined {
   if (isNonNullType(type)) return value == null ? undefined : literalValue(value, type.ofType);
-  if (value === null) return { kind: Kind.Null };
+  if (value === null) return nullValue;
   if (value === undefined) return undefined;
   if (type && isListType(type)) {
     if (!Array.isArray(value)) return literalValue(value, type.ofType);
@@ -51,7 +52,7 @@ export function literalValue(value: unknown, type?: GraphQLInputType): ConstValu
     value = type.coerceOutputValue(value);
   }
   switch (typeof value) {
-    case 'boolean': return { kind: Kind.Boolean, value };
+    case 'boolean': return value ? trueValue : falseValue;
     case 'number':
       if (Number.isFinite(value)) {
         const source = String(value);
@@ -61,7 +62,7 @@ export function literalValue(value: unknown, type?: GraphQLInputType): ConstValu
     case 'bigint': return { kind: Kind.Int, value: String(value) };
     case 'string': return { kind: Kind.String, value, block: false };
     case 'object': {
-      if (!value) return { kind: Kind.Null };
+      if (!value) return nullValue;
       if (Array.isArray(value)) return listLiteral(value);
       const fields: { kind: typeof Kind.ObjectField; name: string; value: ConstValue }[] = [];
       for (const [name, entry] of Object.entries(value)) {
@@ -94,7 +95,7 @@ export function replaceVariables(node: Value, variables?: Record<string, unknown
         const items: ConstValue[] = [];
         for (const item of value.items) {
           const replaced = replace(item);
-          items.push(replaced ?? { kind: Kind.Null });
+          items.push(replaced ?? nullValue);
         }
         return { ...value, items };
       }

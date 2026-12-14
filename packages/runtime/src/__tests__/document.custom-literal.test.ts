@@ -173,3 +173,15 @@ test('retries a rejected schema default on a retained input plan', async () => {
   expect((await request()).result.errors).toHaveLength(1);
   expect((await request()).result).toEqual({ data: { read: 'ok' } });
 });
+
+test('keeps scalar constants separate at distinct sites sharing a boolean node', async () => {
+  const run = createRunner({
+    schema: buildTestSchema('scalar A scalar B type Query { echo(a: A, b: B): String }'),
+    scalars: new Map([['A', { coerceLiteral: () => 'left' }], ['B', { coerceLiteral: () => 'right' }]]),
+    resolvers: { 'Query.echo': (_, { a, b }) => a + ':' + b },
+  });
+  for (let i = 0; i < 2; i++) {
+    expect((await run.runOperation({ query: '{ echo(a:true b:true) }' }, { context: undefined })).result)
+      .toEqual({ data: { echo: 'left:right' } });
+  }
+});

@@ -1,4 +1,4 @@
-import { ExecutableRoot, ParsedRoot } from '@gqqql/ast/internal';
+import { ExecutableRoot, namedValue, ParsedRoot } from '@gqqql/ast/internal';
 import { parserAdmissionBounds } from './admission';
 import {
   EMPTY, Kind,
@@ -75,13 +75,7 @@ function readValue(constant: boolean): Value {
 
   if (code === 45 || (code >= 48 && code <= 57)) return numericValue();
   if (!isNameStart(code)) fail('an input value');
-  const value = name();
-  switch (value) {
-    case 'true': return { kind: Kind.Boolean, value: true };
-    case 'false': return { kind: Kind.Boolean, value: false };
-    case 'null': return { kind: Kind.Null };
-    default: return { kind: Kind.Enum, value };
-  }
+  return namedValue(name());
 }
 
 function readType(): TypeRef {

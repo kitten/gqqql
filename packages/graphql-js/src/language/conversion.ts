@@ -225,7 +225,8 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   if (lazy) {
     Object.freeze(result);
     nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native) : native);
-    views.set(native, result);
+    // NOTE(@kitten): The parent getter owns each occurrence of a shared constant.
+    if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null) views.set(native, result);
   }
   return result;
 }

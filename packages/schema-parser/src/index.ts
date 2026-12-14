@@ -1,4 +1,5 @@
 // @ref LLP 0007#sdl-parsing
+import { namedValue } from '@gqqql/ast/internal';
 import {
   EMPTY, Kind,
   type EnumValueDefinition, type FieldDefinition,
@@ -64,13 +65,7 @@ function readConstValue(): ConstValue {
 
   if (code === 45 || (code >= 48 && code <= 57)) return numericValue();
   if (!isNameStart(code)) fail('an input value');
-  const value = name();
-  switch (value) {
-    case 'true': return { kind: Kind.Boolean, value: true };
-    case 'false': return { kind: Kind.Boolean, value: false };
-    case 'null': return { kind: Kind.Null };
-    default: return { kind: Kind.Enum, value };
-  }
+  return namedValue(name());
 }
 
 function readType(): TypeRef {

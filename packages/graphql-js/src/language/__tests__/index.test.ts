@@ -254,3 +254,24 @@ it('the mixed grammar uses default executable options after an experimental pars
   expect(() => parseWithFragmentArguments(source)).not.toThrow();
   expect(() => parse(source)).toThrow();
 });
+
+it('keeps distinct stable literal occurrences and visitor paths for shared native constants', () => {
+  const document = parse('{ f(a: [true true false false null null]) }');
+  const nodes: object[] = [];
+  const paths: (string | number | undefined)[] = [];
+  visit(document, {
+    enter(node, _key, _parent, path) {
+      if (node.kind !== Kind.BOOLEAN && node.kind !== Kind.NULL) return;
+      nodes.push(node);
+      paths.push(path.at(-1));
+    },
+  });
+  expect(paths).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(new Set(nodes).size).toBe(6);
+  let index = 0;
+  visit(document, {
+    enter(node) {
+      if (node.kind === Kind.BOOLEAN || node.kind === Kind.NULL) expect(node).toBe(nodes[index++]);
+    },
+  });
+});

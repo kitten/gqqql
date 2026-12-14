@@ -213,6 +213,9 @@ the same lookup discipline when compiling concrete selections (LLP 0009).
 
 ## SDL parsing
 
+Use the common AST helper for native boolean, null and enum names.
+Share only the three fixed literals (LLP 0003).
+
 `parseSchema(source)` reads a nonempty TypeSystemDocument (Spec §3).
 `parseSchemaExtension(source)` reads a nonempty TypeSystemExtensionDocument
 (Spec §3.1), including definitions alongside extensions. Both return a

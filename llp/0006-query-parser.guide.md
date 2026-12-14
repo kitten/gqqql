@@ -39,7 +39,7 @@ request-only machinery belong to LLP 0007. Neither parser depends on its sibling
 mixed documents are a shim compatibility concern.
 
 AST nodes use numeric kinds, string names and shared empty lists (LLP 0003).
-Missing optional subtrees use null. Numbers retain their spelling until
+Missing optional subtrees use null. Share only the fixed named literals under LLP 0003. Numbers retain their spelling until
 coercion. Syntax errors retain a UTF-16 source offset. Formatting computes
 one-based line and Unicode-scalar column, with CRLF as one terminator.
 The AST carries no source positions.

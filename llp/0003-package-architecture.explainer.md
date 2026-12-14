@@ -152,6 +152,8 @@ Decided: native AST nodes use plain records:
 - Names, aliases and type names are plain strings, not `NameNode` wrappers.
   Selections, arguments, directives and variable definitions are always
   present, using shared frozen empty arrays.
+- Share native true, false and null records. Identify occurrences by their
+  parent and position, never by literal identity. Keep other values local.
 - Nodes carry no positions. The parser records offsets on syntax
   and limit errors. Keep lexer and source objects off native nodes.
 - Keep dynamic planning and validation-rule indices within their execution

@@ -194,3 +194,8 @@ it('proposal grammar mode is reset after both successful and failed parses', () 
   expect(() => parseWithFragmentArguments('{ ...F(n: ) }')).toThrow();
   expect(() => parse(source)).toThrow();
 });
+
+it('shares fixed literal records and keeps enum occurrences independent', () => {
+  for (const value of ['true', 'false', 'null']) expect(parseConstValue(value)).toBe(parseConstValue(value));
+  expect(parseConstValue('YES')).not.toBe(parseConstValue('YES'));
+});
