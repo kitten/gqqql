@@ -4,6 +4,7 @@ import { parse, parseValue } from '@gqqql/query-parser';
 import { print } from '@gqqql/printer';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
+import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import { ruleCompletion } from '../integration';
 import { Break, Next, Skip, compose, visit, visitAll } from '@gqqql/visitor';
 import { expect, it } from 'vitest';
@@ -26,12 +27,13 @@ it('uses the imported graph for variables and fragment pointers', () => {
   expect(validate(schema, parse('{ value(arg: 1) }'))).toEqual([]);
 });
 
-it('shares wide argument lookups while keeping the first duplicate and configured rule order', () => {
-  const names = Array.from({ length: 16 }, (_, i) => 'n' + i);
+it.each([8, 9, 16])('keeps first arguments and configured rule order at width %i', length => {
+  const names = Array.from({ length }, (_, i) => 'n' + i);
   const schema = schemaFromSDL(parseSchema('type Query { f(' + names.map(n => n + ':Int!').join(' ') + '): Int }'));
-  const document = parse('{f(n0:null ' + names.slice(0, -1).map(n => n + ':1').join(' ') + ')}');
+  const args = names.map(n => n + ':1');
+  const document = parse('{ a:f(n0:null ' + args.slice(0, -1).join(' ') + ') b:f(' + args.join(' ') + ') }');
   const duplicate = 'Duplicate argument name n0.';
-  const required = ['n0', 'n15'].map(name => 'Required argument ' + name + ' must have a non-null value.');
+  const required = ['n0', names.at(-1)].map(name => 'Required argument ' + name + ' must have a non-null value.');
   expect(validate(schema, document).map(issue => issue.message)).toEqual([duplicate, ...required, 'Literal cannot be coerced to its input type.']);
   const rules = [specifiedRules.requiredArguments, specifiedRules.argumentUniqueness];
   expect(validate(schema, document, { rules }).map(issue => issue.message)).toEqual([...required, duplicate]);
@@ -59,7 +61,7 @@ it('checks variable uses in each operation even without a fragment graph', () =>
   ]);
 });
 
-it('gives configured rules a fresh fragment index for fragment-free documents', () => {
+it('gives external rules a fresh fragment index for fragment-free documents', () => {
   const document = parse('{ item { id } }');
   const indexes: unknown[] = [];
   const rule: ValidationRule = context => {
@@ -451,6 +453,7 @@ it('keeps retained owner frames stable for external rules alongside built-ins', 
   const document = parse('{ items @skip(if: false) value(arg: 1) @include(if: true) }');
   const options = { additionalRules: [specifiedRules.fieldSelections, capture] };
   expect(validate(schema, document, options)).toEqual([]);
+  expect(validate(schema, document)).toEqual([]);
   expect(frames.map(frame => frame.owner)).toEqual(['Query.items', '@skip', 'Query.value', '@include']);
 });
 
@@ -483,15 +486,24 @@ it('retains field and directive coordinates through document-exit variable check
   }
 });
 
-it.each([8, 9])('checks late alias collisions and first arguments at width %i', width => {
+it.each([8, 9])('checks late alias collisions at width %i', width => {
   const fields = Array.from({ length: width - 1 }, (_, i) => 'f' + i + ': items').join(' ');
   const document = parse('{ ' + fields + ' f1: value(arg: 1) }');
   expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toHaveLength(1);
-  const args = 'arg: null ' + 'arg: 1 '.repeat(width - 1);
-  const checks = [specifiedRules.requiredArguments, specifiedRules.argumentUniqueness];
-  const issues = validate(schema, parse('{ value(' + args + ') value(arg: 1) }'), { rules: checks });
-  expect(issues.map(issue => issue.message)).toEqual([
-    'Required argument arg must have a non-null value.',
-    ...Array<string>(width - 1).fill('Duplicate argument name arg.'),
-  ]);
+});
+
+it('starts each sibling list at zero even when scalar coercion re-enters validation', () => {
+  const graph = schemaFromSDL(parseSchema('scalar Token type Query { f(a: [Token], b: [Token]): Int }'));
+  const document = parse('{ f(a: [1, 2], b: [3]) }');
+  const field = document.definitions[0].selectionSet.selections[0];
+  if (field.kind !== Kind.Field) throw new Error('Expected field');
+  const scalars = new Map([['Token', { coerceLiteral() {
+    expect(validate(graph, document)).toEqual([]);
+    return true;
+  } }]]);
+  const inputs = new InputPlan(scalars);
+  expect(validate(graph, document, { [inputPlan]: inputs, scalars })).toEqual([]);
+  const slots = inputs.program(field).children!;
+  expect(Object.keys(slots.a.children!)).toEqual(['0', '1']);
+  expect(Object.keys(slots.b.children!)).toEqual(['0']);
 });
