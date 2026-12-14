@@ -96,8 +96,8 @@ variables, a recipe can retain the argument names, variable names,
 required flags and pure schema defaults as data. Read the current
 coerced variables to build a fresh frozen argument record. Use a
 schema default only when its variable is absent. Keep the ordinary
-binder for literal or omitted arguments, other input types, missing
-bindings, and requests with scalar hooks. Check input deadlines at the
+binder for literal or omitted arguments, other input types and missing
+bindings. Check input deadlines at the
 same coercion boundaries (LLP 0018).
 
 Keep the plan within a structural accounting budget of 512 bytes per
@@ -122,17 +122,20 @@ distinct response keys. Reuse the complete group on breadth fallback.
 
 Coerce request variables directly for built-in scalars and fall back to the
 input compiler for enums, lists, input objects, custom scalars and unknown
-types. Keep generic argument and leaf coercion programs within that execution
-or delivery. When binding a variable reference, read its own value once.
+types. Bind direct references to already coerced variables before compiling
+raw input coercers. Check the input type and read only own properties.
 An omitted value takes the slot default or the list item’s null coercion.
-Keep constant children shared in mixed literals and evaluate hook-dependent
-defaults when the binding needs them.
+Use the enclosing input plan for validated argument and default constants
+(LLP 0008). Keep separate programs for differing concrete field signatures.
+Pass current variables to hook-dependent children of a mixed literal even
+when the child itself is constant. Evaluate omitted defaults lazily.
+Keep leaf programs local to execution or delivery.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the frozen empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
 type, including nested input objects and lists. Repeated field dispatch can
-share coerced values within the request.
-Share the empty default scalar registry when a request supplies none.
+share coerced values. Treat opaque scalar results as immutable and pass
+them through unchanged. Never cache a failed coercion as a success.
 
 Select accessor specialisation from general field-plan facts. Use fixed,
 handwritten accessors and price the work of choosing them on fresh requests
@@ -166,7 +169,7 @@ the request. Share completion, positions and deadline checks across
 the schedulers. Bind resolvers from the current request. Retain no
 scheduler state or callbacks on the recipe.
 
-For an untimed cursor group with one live parent and no scalar hooks, use
+For an untimed cursor group with one live parent, use
 a prepared dispatch descriptor for an ordinary argumentless field with
 a named leaf or concrete object result. The descriptor identifies the
 completion kind without retaining any resolver binding. At the field's
@@ -181,7 +184,7 @@ error or suspension handling. Timed and other ineligible fields use the
 ordinary field dispatcher.
 
 On the ordinary depth queue, dispatch fixed recipe groups by index.
-For untimed fields without scalar hooks or rich, batch or fallback
+For untimed fields without rich, batch or fallback
 registries, use the prepared leaf descriptor to enter the ordinary
 primitive prefix loop directly. Use the same argument coercer before
 reading a plain resolver for a concrete root. Read the live registry
@@ -205,13 +208,9 @@ at greater depths.
 Apply cheap root and other concrete object completion to eligible shapes.
 Ordinary scalar property completion can write
 synchronous primitives without a field position. The breadth property loop tries canonical built-in coercion for groups of
-at least eight when no scalar registry is supplied. Other groups use the
-ordinary leaf coercer.
-
-For reused query plans without scalar hooks, route Boolean, ID, Int and
-String results directly to the canonical built-in coercers. Use the same
-completion and deadline boundaries. Keep the ordinary leaf coercer for
-other types and requests with scalar hooks. Do not retain any additional
+at least eight. Route Boolean, ID, Int and String by the actual leaf type
+even when the request supplies custom scalars. Use the same completion
+and deadline boundaries. Keep the ordinary leaf coercer for other types. Do not retain any additional
 per-field coercion data on the recipe.
 For an admitted direct primitive root with no prepared coercion, call its
 canonical built-in coercer directly rather than through the default leaf adapter.
@@ -428,7 +427,7 @@ the retained dispatch and publication boundaries.
 
 An eligible single query root can complete a closed concrete default-property
 subtree into private output storage. Admission uses the selected coordinates
-and the request's resolver registries. Custom scalar registries, conditional
+and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
 Read each projected property once. Dispatch by output kind and let the
 canonical built-in scalar coercers check their inputs.

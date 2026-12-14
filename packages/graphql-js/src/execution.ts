@@ -7,7 +7,8 @@ import {
   type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
-import type { ScalarHooks, ValueMap } from '@gqqql/values';
+import type { ValueMap } from '@gqqql/values';
+import { inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
@@ -17,10 +18,9 @@ import {
 import { nativeDocumentView, snapshotExecutableDocument, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
-  getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
+  getNamedType, scalarHooks, toNativeSchema,
+  type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
-import { scalarHooks, toNativeSchema } from './schema/index';
-import { validatedLiteralHooks } from './schema/scalar-hooks';
 import { getVariableValues, InputProjection, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
@@ -58,7 +58,7 @@ export interface GraphQLResolveInfo {
 
 export interface ExecutionArgs {
   /** @internal */
-  readonly [validatedLiteralHooks]?: ReadonlyMap<string, ScalarHooks>;
+  readonly [inputPlan]?: InputPlan;
   schema: GraphQLSchema;
   document: DocumentNode;
   rootValue?: unknown;
@@ -735,9 +735,10 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const onPrepared = args.hooks?.asyncWorkFinished
     ? (values: ValueMap) => { adapter.preparedInputs = values; }
     : undefined;
+  const plan = args[inputPlan];
+  const scalars = plan?.scalars ?? scalarHooks(schema);
   const scalarRoot = mode === 'execute' ? planned.scalarRoot : undefined;
   if (scalarRoot) {
-    const scalars = args[validatedLiteralHooks] ?? scalarHooks(schema);
     const binding = bindScalarRoot(scalarRoot, args.fieldResolver, abortSignal !== undefined);
     return {
       adapter,
@@ -745,6 +746,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
         root: rootValue, context: adapter, variables: variableValues ?? undefined,
         scalars: scalars.size ? scalars : undefined,
+        [inputPlan]: plan,
         signal: abortSignal,
         plainResolvers: abortSignal ? undefined : binding?.plainResolvers,
         resolvers: abortSignal ? binding?.resolvers : undefined,
@@ -767,13 +769,13 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     };
   }
 
-  const scalars = args[validatedLiteralHooks] ?? scalarHooks(schema);
   return {
     adapter,
     request: {
       schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
       root: rootValue, context: adapter, variables: variableValues ?? undefined,
       scalars: scalars.size ? scalars : undefined, signal: abortSignal,
+      [inputPlan]: plan,
       resolvers, subscribeResolvers, abstractResolvers,
       validate: false,
       [defaultMethod]: adaptMethod,

@@ -1700,3 +1700,32 @@ it('uses one reindexed graph for a foreign plan, validation and execution', () =
   expect(plan(schema, document).schema).toBe(graph);
   expect(execute({ schema, document, root: { current: 42 }, validate: true })).toEqual({ data: { current: 42 } });
 });
+
+it('binds nested constants once per combined execution with the current scalar implementation', () => {
+  const schema = buildTestSchema('scalar Opaque input Box { items: [[Opaque]] } type Query { read(box: Box): Int }');
+  const document = parse('{ read(box: { items: [null, ["a", null, "b"], "c"] }) }');
+  for (const n of [1, 2, 3, 4]) {
+    const tokens = [{ n }, Symbol(), null];
+    let next = 0;
+    const coerceLiteral = vi.fn(() => tokens[next++]);
+    const read = vi.fn((_args: { box: { items: unknown[][] } }) => n);
+    const scalars = new Map([['Opaque', { coerceLiteral }]]);
+    expect(execute({ schema, document, validate: true, scalars, root: { read } })).toEqual({ data: { read: n } });
+    const { items } = read.mock.calls[0][0].box;
+    expect(items).toEqual([null, [tokens[0], null, tokens[1]], [null]]);
+    expect(items[1][0]).toBe(tokens[0]);
+    expect(Object.isFrozen(tokens[0])).toBe(false);
+    expect(coerceLiteral).toHaveBeenCalledTimes(3);
+  }
+});
+
+it('keeps OneOf post-coercion checks when a validated scalar returns null', () => {
+  const schema = buildTestSchema('scalar Token input Pick @oneOf { key: Token } type Query { read(by: Pick): Int }');
+  const read = vi.fn(() => 1);
+  const scalars = new Map([['Token', { coerceLiteral: () => null }]]);
+  const document = parse('{ read(by: {key: "null"}) }');
+  expect(execute({ schema, document, validate: true, scalars, root: { read } })).toMatchObject({
+    errors: [{ extensions: { inputPath: ['by', 'key'] } }],
+  });
+  expect(read).not.toHaveBeenCalled();
+});

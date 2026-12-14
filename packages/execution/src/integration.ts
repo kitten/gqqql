@@ -1,4 +1,5 @@
 // @ref LLP 0009#executor
+import { inputPlan, type InputPlan } from '@gqqql/values/internal';
 import type { ValueMap } from '@gqqql/values';
 import type { ExecutionRequest } from './execute';
 import type { DeadlineOptions } from './deadline';
@@ -10,6 +11,7 @@ export const operationCost = Symbol.for('gqqql.execution.operationCost');
 export const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 export type MethodAdapter<Context> = (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 export interface ExecutionIntegrationOptions<Context = unknown> extends ExecutionRequest<Context>, DeadlineOptions {
+  readonly [inputPlan]?: InputPlan;
   readonly [preparedVariables]?: (variables: ValueMap) => void;
   readonly [subscriptionEventDeadline]?: number;
   [operationCost]?: number;

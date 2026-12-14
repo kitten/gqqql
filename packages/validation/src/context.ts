@@ -23,6 +23,8 @@ export interface Frame extends AdmissionFrame {
   input?: InputPosition;
   owner?: string;
   /** @internal */
+  item?: number;
+  /** @internal */
   supplied?: Map<string, Value>;
   /** @internal */
   duplicates?: string[];
@@ -131,7 +133,7 @@ let noFragments: ReadonlyMap<string, Fragment> | undefined;
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
   checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], compareFields?: RuleContext['compareFields'],
-  admissionPolicy?: AdmissionPolicy, exposeOwners = !checkFields, maxErrors = Infinity,
+  admissionPolicy?: AdmissionPolicy, exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
 ) {
   let fragmentIndex = !exposeOwners && admissionPolicy ? undefined : new Map<string, Fragment>();
   let mixed = false;
@@ -156,7 +158,6 @@ export function createContext(
 
   const checks = checkFields && admissionPolicy && pendingAdmissionChecks(executableDocument, admissionPolicy);
   const admission = admissionPolicy && checks ? new AdmittedWalk(fragments, admissionPolicy, checks) : undefined;
-  const frames: Frame[] = [];
   let definition: ExecutableDefinition | undefined;
   let pointer: SchemaPointer | undefined;
 
@@ -269,6 +270,7 @@ export function createContext(
           break;
         default:
           if (previous?.node.kind === Kind.List && previous.input) {
+            if (checkScalarLiteral) previous.item = (previous.item ?? -1) + 1;
             const type = nullable(previous.input.type);
             if (type.kind === Kind.ListType) frame.input = new ListItem(type.type, previous.input);
           } else if (previous?.node.kind === Kind.Argument || previous?.node.kind === Kind.ObjectField ||

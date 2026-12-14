@@ -4,9 +4,11 @@ import type { ErrorRecord } from '@gqqql/errors';
 import type { Schema } from '@gqqql/schema/internal';
 import { specifiedRules, validate, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
 import { ruleCompletion } from '@gqqql/validation/internal';
+import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import type { ResolvedSecurity } from './security';
 
 const scalarRules = [specifiedRules.valuesOfCorrectType];
+type Completion = NonNullable<ValidationOptions[typeof ruleCompletion]> & { inputs?: InputPlan };
 
 const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
 
@@ -43,7 +45,7 @@ class Parsed implements Document {
 }
 
 export class CachedDocument extends Parsed {
-  #validatedSchema?: WeakMap<Schema, true | NonNullable<ValidationOptions[typeof ruleCompletion]>>;
+  #validatedSchema?: WeakMap<Schema, true | Completion>;
   #source: string;
   #policy: ResolvedSecurity;
   #bytes: number;
@@ -85,25 +87,34 @@ export class CachedDocument extends Parsed {
 
   static validateStandard(
     schema: Schema, document: Document, policy: ResolvedSecurity, recipes = false,
-    additionalRules?: readonly ValidationRule[], literals?: ValidationOptions,
+    additionalRules?: readonly ValidationRule[], parameters?: { [inputPlan]?: InputPlan },
+    scalars?: ValidationOptions['scalars'], maskLiteralErrors?: boolean,
   ): readonly ErrorRecord[] {
     const owned = #policy in document && document.#policy === policy ? document : undefined;
     const prior = owned && owned.#validatedSchema?.get(schema);
     const standard = prior === true || prior?.standard === true;
-    if (standard && !literals && (!additionalRules || prior !== true && additionalRules.every(rule => prior.rules.has(rule)))) {
+    const previous = prior && prior !== true ? prior : undefined;
+    const cached = previous?.inputs;
+    const prepare = scalars?.size && cached?.scalars !== scalars ? new InputPlan(scalars) : undefined;
+    if (parameters && scalars?.size) parameters[inputPlan] = prepare ?? cached;
+    if (standard && !prepare && (!additionalRules || previous && additionalRules.every(rule => previous.rules.has(rule)))) {
       return recipes ? standardValidationHit : EMPTY;
     }
-    if (!additionalRules && !literals) {
+    if (!additionalRules && !prepare) {
       const issues = validate(schema, document, policy.validation);
       if (owned && !issues.length && policy.validation.maxErrors !== 0) (owned.#validatedSchema ??= new WeakMap()).set(schema, true);
       return issues;
     }
-    const completion = owned && (prior && prior !== true ? prior : { standard, rules: new WeakSet<ValidationRule>() });
+    const completion: Completion | undefined = owned && (previous ?? { standard, rules: new WeakSet<ValidationRule>() });
     const issues = validate(schema, document, {
-      ...policy.validation, ...literals, additionalRules, [ruleCompletion]: completion,
-      rules: standard && literals ? scalarRules : undefined,
+      ...policy.validation, additionalRules, [ruleCompletion]: completion,
+      scalars: prepare?.scalars, maskLiteralErrors, [inputPlan]: prepare,
+      rules: standard && prepare ? scalarRules : undefined,
     });
-    if (owned && completion) (owned.#validatedSchema ??= new WeakMap()).set(schema, completion);
+    if (owned && completion) {
+      if (prepare && !issues.length && completion.standard && policy.validation.maxErrors !== 0) completion.inputs = prepare;
+      (owned.#validatedSchema ??= new WeakMap()).set(schema, completion);
+    }
     return issues;
   }
 }

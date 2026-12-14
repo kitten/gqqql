@@ -2,7 +2,7 @@
 import { Kind as NativeKind, type SelectionSet } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
-import { prepareLiteralCoercion } from '@gqqql/values/internal';
+import { inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { configured, groupBuiltInRules, on } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
@@ -14,10 +14,9 @@ import {
 import { composite, parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
 import { nativeDocumentView, validationPasses, viewNativeNode } from './language/conversion';
-import { literalValidation, scalarHooks } from './schema/scalar-hooks';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, getNamedType, getNullableType,
-  isInputType, isOutputType, isCompositeType, toNativeSchema,
+  isInputType, isOutputType, isCompositeType, scalarHooks, toNativeSchema,
   type GraphQLArgument, type GraphQLCompositeType, type GraphQLDirective, type GraphQLEnumValue,
   type GraphQLField, type GraphQLInputType, type GraphQLOutputType, type GraphQLSchema, type GraphQLType,
 } from './schema/index';
@@ -165,7 +164,7 @@ export interface ValidationOptions {
   readonly hideSuggestions?: boolean | null;
   readonly allowEmptySelectionSets?: boolean;
   /** @internal */
-  readonly [literalValidation]?: ReturnType<typeof prepareLiteralCoercion>;
+  readonly [inputPlan]?: InputPlan;
 }
 
 interface VariableUsage {
@@ -416,14 +415,16 @@ export function validate(
     passed?.add(MaxIntrospectionDepthRule);
     custom.length = 0;
   }
-  const hooks = native.includes(nativeRules.valuesOfCorrectType) && scalarHooks(schema);
-  const literals = options?.[literalValidation] ?? (hooks && hooks.size ? prepareLiteralCoercion(hooks) : undefined);
+  const plan = options?.[inputPlan];
+  const hooks = native.includes(nativeRules.valuesOfCorrectType) ? plan?.scalars ?? scalarHooks(schema) : undefined;
+  const scalars = hooks?.size ? hooks : undefined;
   const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
     rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
       ? groupedSpecifiedRules : native,
     maxErrors: nativeLimit,
-    literalCoercion: literals?.check,
-    literalError: literals && !nativeDocumentView(documentAST) ? (issue, literal) => {
+    scalars,
+    [inputPlan]: plan,
+    literalError: scalars && !nativeDocumentView(documentAST) ? (issue, literal) => {
       if (issue.cause instanceof GraphQLError) return issue;
       const node = viewNativeNode(literal);
       if (!node.loc) return issue;
@@ -435,7 +436,7 @@ export function validate(
   });
   if (passed && native.length && !records.length) {
     for (const rule of rules) {
-      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !literals)) passed.add(rule);
+      if (adapters.has(rule) && (rule !== ValuesOfCorrectTypeRule || !scalars)) passed.add(rule);
     }
   }
   const overflow = records.length > max;

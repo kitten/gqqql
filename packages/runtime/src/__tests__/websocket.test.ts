@@ -56,6 +56,25 @@ function wire(client: WebSocket) {
   };
 }
 
+test('shares admitted scalar constants between WebSocket operations on the same document', async () => {
+  const coerceLiteral = vi.fn(() => 'accepted');
+  await withSocket({
+    schema: buildTestSchema('scalar Token type Query { echo(value: Token): String }'),
+    scalars: new Map([['Token', { coerceLiteral }]]),
+    root: { echo: ({ value }: { value: string }) => value },
+  }, async client => {
+    const { send, read } = wire(client);
+    send({ type: 'connection_init' });
+    expect(await read()).toEqual({ type: 'connection_ack' });
+    for (const id of ['a', 'b']) {
+      send({ type: 'subscribe', id, payload: { query: '{ echo(value: "token") }' } });
+      expect(await read()).toEqual({ type: 'next', id, payload: { data: { echo: 'accepted' } } });
+      expect(await read()).toEqual({ type: 'complete', id });
+    }
+  });
+  expect(coerceLiteral).toHaveBeenCalledOnce();
+});
+
 test('acknowledges, echoes ping payload, executes requests and sends terminal errors', async () => {
   let count = 0;
   await withSocket({ resolvers: { 'Mutation.closeBook': () => ++count } }, async client => {

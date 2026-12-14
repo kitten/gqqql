@@ -332,9 +332,12 @@ validation and all static policy checks. Bind it to the parser proof and
 the exact schema identity, held weakly. Treat a different policy identity,
 source, profile or schema as a miss for the corresponding proof. Record
 completed static callbacks independently by function identity. Require
-all requested checks to pass before execution. Run request-specific
-coercions and mutable literal hooks separately from reusable evidence.
-Preserve registration's treatment of those hooks. Do not stamp failed
+all requested checks to pass before execution. A static pass alone cannot
+supply scalar results. Bind validated constants to the input plan under the
+same document, schema and readonly scalar registry. On a registry miss,
+check literals independently of completed static rules. Replace the plan
+only after successful admission. Keep variable coercion and cost checks
+request-specific. Keep trusted registration separate. Do not stamp failed
 or partial checks. Store no request values, mutable counters, deadline,
 input-policy outcome or masking outcome in either proof.
 

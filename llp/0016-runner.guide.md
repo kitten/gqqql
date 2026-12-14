@@ -186,11 +186,12 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   can occur on the second request after a successful first validation. Admit the plan
   on the third eligible hit (LLP 0009). Keep configured-rule, host-cache, scalar-hook, WebSocket,
   incremental, and trusted-ID execution on ordinary planning.
-  For ordinary operations with scalar hooks, validate constant literals per
-  request independently of static passes. Carry successful coercions into execution and
-  report input coordinates for rejecting literals. WebSocket uses the same
-  policy on its bounded parse FIFO. Trusted sources check scalar hooks at
-  admission. See LLP 0008 and the retention boundary in LLP 0005.
+  Treat native scalar registries as readonly and hooks as pure. Keep one
+  successful input plan with the cached document's schema proof. Require
+  the same registry for reuse and report rejected literals by input coordinate.
+  Without a retained document, limit reuse to the combined request. Apply
+  the same rule to WebSocket operations. Discard trusted registration values
+  after admission. See LLP 0008 and the retention boundary in LLP 0005.
 - `createNodeHandler(handle)` in `@gqqql/runtime/node` takes the same Fetch
   handler signature for a runner or custom code. The exact handler returned
   by `createRunner` uses native headers, uploads and replies. When its

@@ -5,7 +5,8 @@ import { deadlineError, ExecutionDeadline, inputDeadlineExceeded, operationDeadl
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { ValidationRule } from '@gqqql/validation';
-import { prepareRunner, preparedScalars, type OperationParameters } from './operation';
+import { inputPlan } from '@gqqql/values/internal';
+import { prepareRunner, type OperationParameters } from './operation';
 import { maskDelivery, maskResult } from './masking';
 import { assertParameters, HTTPRequestError } from './request';
 import type { RunnerSecurityPolicy } from './security';
@@ -130,7 +131,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         if (expires !== undefined) deadline = new ExecutionDeadline(operation.controller.signal, expires);
         const request = {
           ...options, schema: activeSchema, document, context, operationName: payload.operationName,
-          scalars: payload[preparedScalars] ?? options.scalars,
+          [inputPlan]: payload[inputPlan],
           variables: payload.variables ?? undefined,
           signal: operation.controller.signal,
           validate: false,

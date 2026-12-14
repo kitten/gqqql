@@ -71,23 +71,73 @@ test('avoids reading private scalar details for masked failures and preserves fo
   expect(read).toHaveBeenCalled();
 });
 
-test('hands off literal results once per request even when the parsed document is already warm', async () => {
+test('reuses admitted constants on the parsed document and keeps supplied variables fresh', async () => {
   const coerceLiteral = vi.fn(() => 'accepted');
-  const scalars = new Map([['Token', { coerceLiteral }]]);
+  const coerceInput = vi.fn((raw: unknown) => raw);
+  const scalars = new Map([['Token', { coerceLiteral, coerceInput }]]);
   const root = {
     single({ value }: { value: string }) { return value; },
     boxed({ value }: { value: { list: readonly string[] } }) { return value.list.join('+'); },
   };
   const runner = createRunner({ schema, root, scalars });
   const query = 'query Q($v: Token = "a") { single(value: $v) boxed(value: {list: ["b", "c"]}) }';
-  for (let count = 1; count <= 2; count++) {
-    expect(await runner.runOperation({ query }, { context: undefined })).toMatchObject({
-      phase: 'execution', result: { data: { single: 'accepted', boxed: 'accepted+accepted' } },
+  for (const v of [undefined, 'one', 'two', undefined]) {
+    const parameters = Object.freeze({ query, variables: v ? { v } : undefined });
+    expect(await runner.runOperation(parameters, { context: undefined })).toMatchObject({
+      phase: 'execution', result: { data: { single: v ?? 'accepted', boxed: 'accepted+accepted' } },
     });
-    expect(coerceLiteral).toHaveBeenCalledTimes(count * 3);
+    expect(coerceLiteral).toHaveBeenCalledTimes(3);
   }
+  expect(coerceInput.mock.calls).toEqual([['one'], ['two']]);
 });
 
+test('retries rejected scalar checks and keeps successful opaque values within their runner', async () => {
+  const query = '{ single(value: "token") }';
+  const host = { context: undefined };
+  const token = Symbol('accepted');
+  const check = vi.fn((): unknown => token).mockReturnValueOnce(undefined);
+  const rule = vi.fn(() => ({}));
+  const root = { single: ({ value }: { value: unknown }) => value === token ? 'first' : 'second' };
+  const first = createRunner({ schema, root, validationRules: [rule], scalars: new Map([['Token', { coerceLiteral: check }]]) });
+  expect((await first.runOperation({ query }, host)).phase).toBe('validation');
+  for (let index = 0; index < 2; index++) {
+    expect((await first.runOperation({ query }, host)).result.data).toEqual({ single: 'first' });
+  }
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(rule).toHaveBeenCalledOnce();
+  const other = vi.fn(() => Symbol('accepted'));
+  const second = createRunner({ schema, root, scalars: new Map([['Token', { coerceLiteral: other }]]) });
+  expect((await second.runOperation({ query }, host)).result.data).toEqual({ single: 'second' });
+  expect(other).toHaveBeenCalledOnce();
+});
+
+test('keeps literal results request-local without a retained parse entry', async () => {
+  const check = vi.fn(() => 'token');
+  const runner = createRunner({ schema, parseCache: false, scalars: new Map([['Token', { coerceLiteral: check }]]) });
+  for (let index = 0; index < 2; index++) {
+    const result = await runner.runOperation({ query: '{ single(value: "token") }' }, { context: undefined });
+    expect(result.phase).toBe('execution');
+  }
+  expect(check).toHaveBeenCalledTimes(2);
+});
+
+test('releases registration constants and executes trusted inputs without replaying admission', async () => {
+  const coerceConstant = vi.fn(() => 'accepted');
+  const coerceLiteral = vi.fn(() => 'accepted');
+  const runner = createRunner({
+    schema,
+    trustedDocuments: new Map([['registered', '{ single(value: "token") }']]),
+    scalars: new Map([['Token', { coerceConstant, coerceLiteral }]]),
+    root: { single: ({ value }: { value: string }) => value },
+  });
+  expect(coerceConstant).toHaveBeenCalledOnce();
+  expect(coerceLiteral).not.toHaveBeenCalled();
+  const request = { documentId: 'registered' };
+  const result = await runner.runOperation(request, { context: undefined });
+  expect(result.result.data).toEqual({ single: 'accepted' });
+  expect(coerceConstant).toHaveBeenCalledOnce();
+  expect(coerceLiteral).toHaveBeenCalledOnce();
+});
 
 test('masks unmarked variable scalar hooks without changing their input phase', async () => {
   const run = createRunner({ schema, scalars: new Map([['Token', { coerceInput: () => { throw new Error('private hook failure'); } }]]) });
@@ -97,4 +147,29 @@ test('masks unmarked variable scalar hooks without changing their input phase', 
   expect(result.result).toEqual({ errors: [{
     message: 'Invalid GraphQL input.', extensions: { code: 'INTERNAL_SERVER_ERROR' },
   }] });
+});
+
+test('reads fresh variables for a scalar child of an admitted mixed argument', async () => {
+  const schema = buildTestSchema('scalar Token input Mixed { n: Int token: Token } type Query { read(input: Mixed): Int }');
+  const runner = createRunner({
+    schema, scalars: new Map([['Token', { coerceLiteral: (_node: unknown, variables: { readonly n?: unknown }) => variables.n ?? 0 }]]),
+    root: { read: ({ input }: { input: { token: number } }) => input.token },
+  });
+  const query = 'query($n: Int) { read(input: { n: $n, token: "x" }) }';
+  for (const n of [2, 3]) {
+    const response = await runner.runOperation({ query, variables: { n } }, { context: undefined });
+    expect(response.result).toEqual({ data: { read: n } });
+  }
+});
+
+test('retries a rejected schema default on a retained input plan', async () => {
+  const schema = buildTestSchema('scalar Token type Query { read(value: Token = "default"): String }');
+  const coerceLiteral = vi.fn((): unknown => 'ok').mockReturnValueOnce(undefined);
+  const runner = createRunner({
+    schema, scalars: new Map([['Token', { coerceLiteral }]]),
+    root: { read: ({ value }: { value: string }) => value },
+  });
+  const request = () => runner.runOperation({ query: '{ read }' }, { context: undefined });
+  expect((await request()).result.errors).toHaveLength(1);
+  expect((await request()).result).toEqual({ data: { read: 'ok' } });
 });

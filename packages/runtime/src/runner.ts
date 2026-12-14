@@ -7,12 +7,13 @@ import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrem
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
+import { inputPlan } from '@gqqql/values/internal';
 import { standardValidationHit } from './document';
-import { HostCallbackFailure, prepareRunner, preparedScalars, type OperationParameters } from './operation';
+import { HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
 import { maskResult } from './masking';
-import { assertParameters, checkRequestBody, HTTPRequestError, readParameters, type RequestParameters } from './request';
+import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
 import {
   encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
   type GraphQLMediaType, type MediaOffer,
@@ -158,8 +159,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function executionRequest(
-    schema: Schema, document: Document, parameters: RequestParameters, context: Context | undefined, signal?: AbortSignal,
-    scalars = options.scalars, deadline?: number | ExecutionDeadline,
+    schema: Schema, document: Document, parameters: OperationParameters, context: Context | undefined, signal?: AbortSignal,
+    deadline?: number | ExecutionDeadline,
   ): ExecutionIntegrationOptions<Context> {
     const request: ExecutionIntegrationOptions<Context> = {
       schema, document, operationName: parameters.operationName, variables: parameters.variables, context,
@@ -172,7 +173,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       subscribeResolvers: options.subscribeResolvers,
       fallbackResolver: options.fallbackResolver,
       fallbackSubscribeResolver: options.fallbackSubscribeResolver,
-      scalars,
+      scalars: options.scalars,
+      [inputPlan]: parameters[inputPlan],
       signal,
       [operationDeadline]: deadline,
       validate: false,
@@ -205,8 +207,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const expires = deadlineAt(operation);
       if (incremental && expires !== undefined) deadline = new ExecutionDeadline(host.signal, expires);
       if (onPhase) measured('plan', () => plan(active, document, parameters.operationName));
-      const execution = executionRequest(active, document, parameters, host.context, host.signal, parameters[preparedScalars],
-        deadline ?? expires);
+      const execution = executionRequest(active, document, parameters, host.context, host.signal, deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;
       phase = 'execution';
       const work = inline(execution, issues === standardValidationHit, operation);
@@ -323,7 +324,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (onPhase) measured('plan', () => plan(activeSchema, document, parameters.operationName));
       const produceContext = async () => context!(fetchRequest ? await fetchRequest() : request as Request);
       const value = context && await (deadline ? deadline.wait(produceContext()) : produceContext());
-      const execution = executionRequest(activeSchema, document, parameters, value, signal, parameters[preparedScalars], deadline ?? expires);
+      const execution = executionRequest(activeSchema, document, parameters, value, signal, deadline ?? expires);
       phase = 'execution';
       const executeStart = onPhase ? performance.now() : 0;
       if (subscription) {

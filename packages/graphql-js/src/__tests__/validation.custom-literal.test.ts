@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { buildSchema, GraphQLError, graphqlSync, GraphQLScalarType, Kind, Lexer, parse, parseValue, print, Source, validate, ValuesOfCorrectTypeRule } from '../index';
+import { buildSchema, executeSync, GraphQLError, graphql, graphqlSync, GraphQLScalarType, Kind, Lexer, parse, parseValue, print, Source, validate, ValuesOfCorrectTypeRule } from '../index';
 import { parse as parseLocated } from 'graphql';
 import { Parser } from '../language/parser';
 
@@ -112,4 +112,39 @@ test('uses the validation result for arguments and variable defaults in a combin
   });
   expect(result).toEqual({ data: { single: 'a', boxed: 'b+c' } });
   expect(token.parseLiteral).toHaveBeenCalledTimes(3);
+});
+
+test('shares opaque literal results only within the combined request', async () => {
+  const schema = buildSchema(sdl);
+  const token = schema.getType('Token') as GraphQLScalarType;
+  const source = '{ single(value: "a") }';
+  const document = parse(source);
+  const first = { id: Symbol('first') };
+  const second = Symbol('second');
+  const read = vi.fn(() => first);
+  token.coerceInputLiteral = read;
+  const rootValue = {
+    single({ value }: { value: unknown }) {
+      return value === first ? 'first' : value === second ? 'second' : 'unknown';
+    },
+  };
+  const finished = vi.fn();
+  expect(await graphql({ schema, source, rootValue, hooks: { asyncWorkFinished: finished } }))
+    .toEqual({ data: { single: 'first' } });
+  expect(read).toHaveBeenCalledOnce();
+  expect(validate(schema, document)).toEqual([]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(executeSync({ schema, document, rootValue })).toEqual({ data: { single: 'first' } });
+  expect(read).toHaveBeenCalledTimes(3);
+  token.coerceInputLiteral = () => undefined;
+  expect(validate(schema, document, [ValuesOfCorrectTypeRule])).toHaveLength(1);
+  expect(graphqlSync({ schema, source, rootValue }).errors).toHaveLength(1);
+  token.coerceInputLiteral = vi.fn(() => second);
+  expect(validate(schema, document)).toEqual([]);
+  expect(executeSync({ schema, document, rootValue })).toEqual({ data: { single: 'second' } });
+  expect(graphqlSync({ schema, source, rootValue })).toEqual({ data: { single: 'second' } });
+  const { validatedExecutionArgs } = finished.mock.calls[0][0];
+  expect(executeSync({ ...validatedExecutionArgs, hooks: undefined, variableValues: undefined }))
+    .toEqual({ data: { single: 'second' } });
+  expect(token.coerceInputLiteral).toHaveBeenCalledTimes(4);
 });

@@ -260,7 +260,7 @@ export interface GraphQLResolveInfo {
 
 ```ts
 export interface ExecutionArgs {
-    readonly [validatedLiteralHooks]?: ReadonlyMap<string, ScalarHooks>;
+    readonly [inputPlan]?: InputPlan;
     schema: GraphQLSchema;
     document: DocumentNode;
     rootValue?: unknown;
@@ -280,7 +280,7 @@ export interface ExecutionArgs {
 }
 ```
 
-- `[validatedLiteralHooks]`: Internal native scalar-hook integration metadata.
+- `[inputPlan]`: Internal input bindings for this combined call.
 - `schema`: Schema metadata used by this operation.
 - `document`: Parsed operation document.
 - `rootValue`: Root parent value supplied to public execution.
@@ -448,13 +448,13 @@ export interface ValidationOptions {
     readonly maxErrors?: number;
     readonly hideSuggestions?: boolean | null;
     readonly allowEmptySelectionSets?: boolean;
-    readonly [literalValidation]?: ReturnType<typeof prepareLiteralCoercion>;
+    readonly [inputPlan]?: InputPlan;
 }
 ```
 
 - `maxErrors`: Maximum diagnostics collected by validation.
 - `hideSuggestions`: Compatibility option; diagnostic suggestions are omitted.
 - `allowEmptySelectionSets`: Optional parser extension for empty selection sets.
-- `[literalValidation]`: Internal native literal-validation integration metadata.
+- `[inputPlan]`: Internal target for validated constants.
 
 [Source](src/validation.ts)

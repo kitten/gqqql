@@ -175,25 +175,26 @@ Keep errors deterministic within the configured budget.
 Use configured constant scalar coercion for ValuesOfCorrectType. Preserve
 a supplied located literal node so hosts can rebuild the error. Keep an explicitly thrown
 `GraphQLError`. The combined `graphql` and `graphqlSync` entries hand
-successful coercions to execution. Separate host calls to `validate` and
+successful coercions to execution. Convert a proven constant once and pass
+it directly to `coerceInputLiteral` or legacy `parseLiteral(node, undefined)`.
+Substitute variables on the dynamic path. Separate host calls to `validate` and
 `execute` carry no shared coerced values.
 
 ### Variable and argument adaptation
 
 Coerce inputs natively and give application callbacks a fresh, writable
 outer argument record. Adapt lists and input objects at the boundary.
-A request-local index identifies containers owned by coerced variables.
-Reuse an adapted copy of those containers at a compatible input type,
-including when building `info.variableValues`, if adaptation did not read
-mutable enum mappings or traverse an unowned container. Opaque scalar
-values retain their identity.
+Use native input types to identify branches that reach enums, including
+recursive types. Read the current enum mapping only for supplied values.
+Rebuild just the changed branches with null-prototype input records.
+Share compatible lists and objects, including in `info.variableValues`.
+Pass opaque scalar values through without inspecting them.
 For parser-owned variable lists, read type syntax from native definitions
 and construct fresh public wrappers for each variable signature. Read the
 public default literal only when present. Editable lists use their current
 public AST, and custom schema type lookups run for each signature.
 Callbacks follow the input-stability contract in LLP 0009. Keep the writable
-outer record required by the shim's signature and share safe nested
-adaptations within the request.
+outer record required by the shim's signature.
 The compatibility validation helper builds an outer execution options
 record with the selected operation and coerced variables.
 When checking eligibility for scalar argument adaptation, inspect the

@@ -471,7 +471,8 @@ files, profiling scripts and scratch documents after completing the work.
 Builder errors name schema coordinates. Preserve explicitly supplied error
 locations and paths. Do not add scalar or literal value caches, copy scalar
 results or freeze them; immutable value results are a caller contract. Value
-reuse belongs only inside an already cached parent such as a plan.
+reuse belongs only inside an already cached parent such as the input plan
+in [LLP 0009](0009-execution.guide.md#field-plans).
 
 Run the owning TLA+ models and mutation needles whenever execution/runtime behavior
 changes. [LLP 0012](0012-tla-verification.guide.md) and the

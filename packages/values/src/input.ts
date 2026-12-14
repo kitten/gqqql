@@ -1,9 +1,9 @@
-import { Kind, type Argument, type ConstValue, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
+import { Kind, type Argument, type Field, type FragmentSpread, type InputValueDefinition, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
 import { hasVariable, integerID, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 
-type Coerce = (raw: unknown, variables?: ValueMap) => CoercionResult;
+type Coerce = (raw: unknown, variables?: ValueMap, slot?: InputSlot) => CoercionResult;
 type Bound<T = unknown> = CoercionResult<T> | ((variables: ValueMap) => CoercionResult<T>);
 type LiteralSlot = readonly [name: string, value: Bound];
 const absent = success(undefined);
@@ -141,13 +141,13 @@ function record(raw: unknown): raw is ValueMap {
 }
 
 function compileList(item: Coerce): Coerce {
-  return (raw, variables) => {
+  return (raw, variables, slot) => {
     const literal = raw as Value;
     const items = variables === undefined
       ? (Array.isArray(raw) ? raw : undefined)
       : (literal.kind === Kind.List ? literal.items : undefined);
     if (!items) {
-      const result = item(raw, variables);
+      const result = item(raw, variables, slot);
       return result.ok ? success(Object.freeze([result.value])) : atInput(result, 0);
     }
     const values: unknown[] = [];
@@ -156,7 +156,7 @@ function compileList(item: Coerce): Coerce {
       const literal = value as Value | undefined;
       const omitted = value === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
         own(variables, literal.name) === undefined);
-      const result = omitted ? item(null) : item(value, variables);
+      const result = omitted ? item(null) : item(value, variables, slot?.children?.[index]);
       if (!result.ok) return atInput(result, index);
       values.push(result.value);
     }
@@ -164,11 +164,7 @@ function compileList(item: Coerce): Coerce {
   };
 }
 
-interface Definition {
-  readonly name: string;
-  readonly type: TypeRef;
-  readonly defaultValue: ConstValue | null;
-}
+type Definition = InputValueDefinition | VariableDefinition;
 
 function once<T>(evaluate: () => CoercionResult<T>): () => CoercionResult<T> {
   let cached: CoercionResult<T> | undefined;
@@ -178,7 +174,9 @@ function once<T>(evaluate: () => CoercionResult<T>): () => CoercionResult<T> {
     if (cached !== undefined) return cached;
     active = true;
     try {
-      return cached = evaluate();
+      const result = evaluate();
+      if (result.ok) cached = result;
+      return result;
     } finally {
       active = false;
     }
@@ -189,9 +187,49 @@ export interface ArgumentCoercionPlan {
   coerce(variables?: ValueMap): CoercionResult<ValueMap>;
 }
 
+export const inputPlan = Symbol.for('gqqql.values.inputPlan');
+
+export interface InputSlot {
+  children?: Record<string, InputSlot>;
+  scalar?: string;
+  result?: CoercionResult;
+}
+interface Program extends InputSlot {
+  definitions?: readonly Definition[];
+  plan?: ArgumentCoercionPlan;
+  alternatives?: WeakMap<readonly Definition[], ArgumentCoercionPlan>;
+}
+
+// @ref LLP 0009#field-plans
+export class InputPlan {
+  private programs?: WeakMap<Field | FragmentSpread | VariableDefinition, Program>;
+
+  constructor(readonly scalars?: CoercionOptions['scalars']) {}
+
+  program(owner: Field | FragmentSpread | VariableDefinition): Program {
+    const programs = this.programs ??= new WeakMap();
+    let program = programs.get(owner);
+    if (!program) programs.set(owner, program = {});
+    return program;
+  }
+
+  arguments(schema: Schema, owner: Field | FragmentSpread, definitions: readonly Definition[]) {
+    const entry = this.program(owner);
+    if (entry.definitions === definitions) return entry.plan!;
+    const prior = entry.alternatives?.get(definitions);
+    if (prior) return prior;
+    const plan = compileArgumentCoercion(schema, definitions, owner.arguments, this, entry);
+    if (!entry.plan) {
+      entry.definitions = definitions;
+      entry.plan = plan;
+    } else (entry.alternatives ??= new WeakMap()).set(definitions, plan);
+    return plan;
+  }
+}
+
 export function compileArgumentCoercion(
   schema: Schema, definitions: readonly Definition[], args: readonly Argument[],
-  options: CoercionOptions = {},
+  options: CoercionOptions = {}, program?: InputSlot,
 ): ArgumentCoercionPlan {
   if (!definitions.length) return { coerce: () => success(EMPTY_VALUES) };
   const supplied = new Map(args.map(argument => [argument.name, argument.value]));
@@ -199,11 +237,16 @@ export function compileArgumentCoercion(
   let dynamic = false;
   const slots = definitions.map(definition => {
     const literal = supplied.get(definition.name);
-    const bound = compiler.bindSlot(definition, literal);
     if (literal !== undefined && hasVariable(literal)) {
       dynamic = true;
-      return [definition.name, bound] as const;
+      return [definition.name, compiler.bindSlot(definition, literal)] as const;
     }
+    const slot = literal && program?.children?.[definition.name];
+    if (slot) {
+      const coerce = compiler.compileType(definition.type);
+      return [definition.name, once(() => coerce(literal, EMPTY_VALUES, slot))] as const;
+    }
+    const bound = compiler.bindSlot(definition, literal);
     return [definition.name, typeof bound === 'function' ? once(() => bound(EMPTY_VALUES)) : bound] as const;
   });
   const bound = bindValues(slots);
@@ -227,12 +270,11 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const existing = objects.get(type);
     if (existing !== undefined) return existing;
 
-    const fields = new Map<string, Coerce>();
-    let slots: [string, Coerce][];
+    const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
     const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
-    const coerce: Coerce = (raw, variables) => {
+    const coerce: Coerce = (raw, variables, slot) => {
       let input: ValueMap;
       if (variables !== undefined) {
         const literal = raw as Value;
@@ -271,7 +313,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       const values = map();
       for (let index = 0; index < slots.length; index++) {
         const [name, field] = slots[index];
-        const result = field(own(input, name), variables);
+        const result = field(own(input, name), variables, slot?.children?.[name]);
         if (!result.ok) return atInput(result, name);
         if (result.value !== undefined) values[name] = result.value;
       }
@@ -281,8 +323,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       return success(Object.freeze(values));
     };
     objects.set(type, coerce);
-    for (const field of type.fields) fields.set(field.name, compileSlot(field));
-    slots = [...fields];
+    const slots = type.fields.map(field => [field.name, compileSlot(field)] as const);
     return coerce;
   }
 
@@ -307,13 +348,13 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         };
       } else if (named?.kind === Kind.ScalarType) {
         const hooks = options.scalars?.get(name);
-        nonNull = (raw, variables) => scalarInput(name, hooks, raw, variables);
+        nonNull = (raw, variables, slot) => slot?.scalar === name ? slot.result! : scalarInput(name, hooks, raw, variables);
       } else {
         return () => failure(`Unknown input type "${name}".`);
       }
     }
 
-    return (raw, variables) => {
+    return (raw, variables, slot) => {
       const literal = raw as Value | undefined;
       if (variables !== undefined && literal?.kind === Kind.Variable) {
         const value = own(variables, literal.name);
@@ -324,7 +365,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (raw === null || (variables !== undefined && (raw as Value).kind === Kind.Null)) {
         return required ? nullError() : nil;
       }
-      const result = nonNull(raw, variables);
+      const result = nonNull(raw, variables, slot);
       return required && result.ok && result.value === null ? nullError() : result;
     };
   }
@@ -333,13 +374,15 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     const coerce = compileType(definition.type);
     const literal = definition.defaultValue;
     if (literal === null) return coerce;
-    const defaultValue = once(() => coerce(literal, EMPTY_VALUES));
-    return (raw, variables) => {
+    const defaultValue = once(() => coerce(literal, EMPTY_VALUES,
+      options instanceof InputPlan && definition.kind === Kind.VariableDefinition
+        ? options.program(definition) : undefined));
+    return (raw, variables, slot) => {
       const literal = raw as Value | undefined;
       return raw === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
         own(variables, literal.name) === undefined)
         ? defaultValue()
-        : coerce(raw, variables);
+        : coerce(raw, variables, slot);
     };
   }
 

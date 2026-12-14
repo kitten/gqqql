@@ -82,6 +82,11 @@ it('does not coerce scalar defaults during construction or copy scalar results',
   const result = execute({ ...bundle, document: parse('{value}') });
   expect(result).toEqual({ data: { value } });
   if ('data' in result) expect(result.data?.value).toBe(value);
+  expect(coerced).toBe(1);
+  const supplied = execute({ ...bundle, validate: true, document: parse('{value(input: "provided")}') });
+  expect(supplied).toEqual({ data: { value } });
+  if ('data' in supplied) expect(supplied.data?.value).toBe(value);
+  expect(coerced).toBe(2);
   expect(Object.isFrozen(value)).toBe(false);
 });
 

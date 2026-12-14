@@ -39,7 +39,7 @@ All exports below come from `@gqqql/validation`. `ErrorRecord` is defined by
 [`@gqqql/errors`](../errors/README.md), AST types by
 [`@gqqql/ast`](../ast/README.md), and visitor hooks by
 [`@gqqql/visitor`](../visitor/README.md). `Schema`, `OutputType`, `Field` and
-`Directive` are schema metadata; `ScalarHooks` and `prepareLiteralCoercion` are
+`Directive` are schema metadata; `ScalarHooks` and internal `InputPlan` are
 from [`@gqqql/values`](../values/README.md). Internal `AdmissionPolicy` and
 `standardGrammar` are defined in [admission.ts](src/admission.ts) and
 [index.ts](src/index.ts), respectively.
@@ -161,7 +161,7 @@ export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-  readonly literalCoercion?: ReturnType<typeof prepareLiteralCoercion>['check'];
+  readonly [inputPlan]?: InputPlan;
   readonly maskLiteralErrors?: boolean;
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   readonly compareFields?: () => void;
@@ -175,7 +175,7 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `rules`: replacement visitor-rule factories.
 - `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
 - `scalars`: scalar hooks keyed by scalar name.
-- `literalCoercion`: internal prepared literal checker.
+- `[inputPlan]`: internal target for validated constants.
 - `literalError`: internal hook for supplied literal nodes.
 - `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
 - `admission`: internal runner admission policy.

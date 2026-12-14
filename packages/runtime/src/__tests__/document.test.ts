@@ -7,7 +7,7 @@ import { admissionBoundsOf, parseBounded } from '@gqqql/query-parser/internal';
 import { CachedDocument } from '../document';
 import { prepareRunner } from '../operation';
 import { resolveSecurity } from '../security';
-import { validate, type ValidationRule } from '@gqqql/validation';
+import { specifiedRules, validate, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 
@@ -135,6 +135,21 @@ test('remembers individual passes by function across subsets, schema changes and
     CachedDocument.validateStandard(schema, document, resolveSecurity(schema, undefined, false), false, [a]);
   }
   expect(a).toHaveBeenCalledTimes(6);
+});
+
+test('checks only scalar literals for a new registry and preserves an earlier success on rejection', () => {
+  const graph = buildTestSchema('scalar Token type Query { hello(value: Token): String }');
+  const security = resolveSecurity(graph, undefined, false);
+  const document = CachedDocument.createParseFIFO(parse, security)('{ hello(value: "token") }');
+  const accepted = new Map([['Token', { coerceLiteral: () => 'ok' }]]);
+  const rejected = new Map([['Token', { coerceLiteral: () => undefined }]]);
+  const check = (scalars: ValidationOptions['scalars']) =>
+    CachedDocument.validateStandard(graph, document, security, false, undefined, {}, scalars);
+  expect(check(accepted)).toEqual([]);
+  expect(check(rejected)).toHaveLength(1);
+  expect(vi.mocked(validate).mock.lastCall?.[2]?.rules).toEqual([specifiedRules.valuesOfCorrectType]);
+  expect(check(accepted)).toEqual([]);
+  expect(validate).toHaveBeenCalledTimes(2);
 });
 
 test('never stamps partial traversal, a thrown rule or a cutoff', () => {

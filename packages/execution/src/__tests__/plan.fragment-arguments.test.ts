@@ -1,4 +1,4 @@
-import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
+import { fragmentArgumentsOption, Kind, resolveFeatures, type Value } from '@gqqql/ast';
 import { parseWithFragmentArguments as parse } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -162,4 +162,17 @@ it('preserves fragment bindings in deferred selections', async () => {
   expect((await result.next()).value).toEqual({
     incremental: [{ id: '0', data: { echo: 4 } }], completed: [{ id: '0' }], hasNext: false,
   });
+});
+
+it('binds a spread argument and a fragment default to their own validated scalar slots', async () => {
+  const document = parse(`
+    { item { ...Left(t: "a") ...Right } }
+    fragment Left($t: Token) on Item { a: token(value: $t) }
+    fragment Right($t: Token = "b") on Item { b: token(value: $t) }
+  `);
+  const coerceLiteral = vi.fn((node: Value) => node.kind === Kind.String ? node.value : undefined);
+  const scalars = new Map([['Token', { coerceLiteral }]]);
+  const root = { item: { token: (args: Arguments) => args.value } };
+  expect(await execute({ schema, document, validate: true, root, scalars })).toEqual({ data: { item: { a: 'a', b: 'b' } } });
+  expect(coerceLiteral).toHaveBeenCalledTimes(2);
 });

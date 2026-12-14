@@ -6,8 +6,8 @@ import {
 import {
   getField, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
-import { EMPTY_VALUES, type ArgumentCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
-import { compileArgumentCoercion } from '@gqqql/values/internal';
+import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
+import type { InputPlan } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
@@ -412,10 +412,9 @@ interface ScopedSet {
 
 interface FragmentBindings {
   readonly variables: ValueMap;
-  readonly scalars: ReadonlyMap<string, ScalarHooks>;
+  readonly inputs: InputPlan;
   readonly scopes: WeakMap<SelectionScope, readonly ScopedSet[]>;
   readonly fields: WeakMap<FieldPlan, ValueMap>;
-  readonly spreads: WeakMap<FragmentSpread, ArgumentCoercionPlan>;
   readonly prepared?: WeakMap<FragmentSpread, WeakMap<ValueMap, ValueMap>>;
 }
 
@@ -424,12 +423,12 @@ export class FragmentArgumentError {
 }
 
 export function bindFragmentArguments(
-  operation: OperationPlan, variables: ValueMap, scalars: ReadonlyMap<string, ScalarHooks>,
+  operation: OperationPlan, variables: ValueMap, inputs: InputPlan,
   reuse = false,
 ): OperationPlan {
   return {
     ...operation,
-    bindings: { variables, scalars, scopes: new WeakMap(), fields: new WeakMap(), spreads: new WeakMap(),
+    bindings: { variables, inputs, scopes: new WeakMap(), fields: new WeakMap(),
       ...(reuse && { prepared: new WeakMap() }) },
   };
 }
@@ -458,11 +457,7 @@ function fragmentVariables(
   let prepared = bindings.prepared?.get(spread);
   const reused = prepared?.get(caller);
   if (reused) return reused;
-  let plan = bindings.spreads.get(spread);
-  if (!plan) {
-    plan = compileArgumentCoercion(operation.schema, fragment.variables, spread.arguments, { scalars: bindings.scalars });
-    bindings.spreads.set(spread, plan);
-  }
+  const plan = bindings.inputs.arguments(operation.schema, spread, fragment.variables);
   const result = plan.coerce(caller);
   if (!result.ok) throw new FragmentArgumentError(result.error);
   const values = Object.assign(Object.create(null), bindings.variables);

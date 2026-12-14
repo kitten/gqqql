@@ -22,38 +22,11 @@ export function hasVariable(value: Value): boolean {
   }
 }
 
-/** @internal */
-export function prepareLiteralCoercion(hooks: ReadonlyMap<string, ScalarHooks>) {
-  const checked = new WeakMap<Value, Map<string, CoercionResult>>();
-  let prepared: Map<string, ScalarHooks> | undefined;
-  return {
-    get scalars(): ReadonlyMap<string, ScalarHooks> { return prepared ?? hooks; },
-    check(name: string, literal: Value): CoercionResult | undefined {
-      const scalar = hooks.get(name);
-      if (!scalar?.coerceLiteral || hasVariable(literal)) return undefined;
-      let results = checked.get(literal);
-      if (!results) checked.set(literal, results = new Map());
-      const prior = results.get(name);
-      if (prior) return prior;
-      const result = scalar.coerceConstant
-        ? hookResult(name, () => scalar.coerceConstant!(literal as ConstValue))
-        : scalarInput(name, scalar, literal, EMPTY_VALUES);
-      results.set(name, result);
-      if (result.ok) {
-        prepared ??= new Map(hooks);
-        if (prepared.get(name) === scalar) {
-          prepared.set(name, {
-            ...scalar,
-            coerceLiteral(value, variables) {
-              const result = checked.get(value)?.get(name);
-              return result?.ok ? result.value : scalar.coerceLiteral!(value, variables);
-            },
-          });
-        }
-      }
-      return result;
-    },
-  };
+export function checkLiteral(name: string, scalar: ScalarHooks | undefined, literal: Value) {
+  if (!scalar?.coerceLiteral || hasVariable(literal)) return;
+  return scalar.coerceConstant
+    ? hookResult(name, () => scalar.coerceConstant!(literal as ConstValue))
+    : scalarInput(name, scalar, literal, EMPTY_VALUES);
 }
 
 export const isInt = (value: unknown): value is number =>

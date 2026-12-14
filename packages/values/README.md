@@ -35,7 +35,7 @@ validation has checked argument names, uniqueness and variable types. See
 Declarations and supporting aliases are available through the
 [source entrypoint](src/index.ts).
 
-All exports below come from `@gqqql/values`. `TypeRef`, `Value`,
+All exports below come from `@gqqql/values`. `TypeRef`, `Value`, `ConstValue`,
 `InputValueDefinition`, `VariableDefinition`, `Argument` and `ScalarType` come
 from [`@gqqql/ast`](../ast/README.md); `Schema` and `Enum` come from
 [`@gqqql/schema`](../schema/README.md).
@@ -131,7 +131,7 @@ Custom scalar hook registry keyed by scalar name.
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
-  readonly coerceConstant?: (literal: Value) => unknown;
+  readonly coerceConstant?: (literal: ConstValue) => unknown;
   readonly coerceResult?: (value: unknown) => unknown;
 }
 ```
@@ -157,11 +157,12 @@ export declare const builtinPropertyResultCoercers: Readonly<{ canonicalBooleanR
 
 Imported from `@gqqql/values/internal`. Frozen property-result fast-path functions. Invalid inputs throw native error records rather than returning `CoercionResult`.
 
-### `prepareLiteralCoercion(hooks: ReadonlyMap<string, ScalarHooks>): { readonly scalars: ReadonlyMap<string, ScalarHooks>; check(name: string, literal: Value): CoercionResult | undefined; }`
+### Internal input plans
 
-Imported from `@gqqql/values/internal`. Prepares cached constant-literal checks. `check` returns `undefined` for an unavailable literal hook or variable-dependent literal; successful checks can provide reusable scalar hooks.
-
-- `hooks`: scalar-name-to-hook map.
+Use `checkLiteral` from `@gqqql/values/internal` to check a constant under the
+selected scalar hook. It returns `undefined` when the hook is absent or the
+literal depends on variables. Only the enclosing `InputPlan` can retain the
+successful value at its typed argument or default position.
 
 ### `InputCoercionPlan`
 

@@ -7,8 +7,6 @@ import { isScalarType } from './types';
 import { replaceVariables } from './values';
 
 const hooksBySchema = new WeakMap<GraphQLSchema, ReadonlyMap<string, ScalarHooks>>();
-export const validatedLiteralHooks = Symbol('validated literal hooks');
-export const literalValidation = Symbol('literal validation');
 
 export function scalarHooks(schema: GraphQLSchema): ReadonlyMap<string, ScalarHooks> {
   const existing = hooksBySchema.get(schema);

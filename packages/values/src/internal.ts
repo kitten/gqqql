@@ -1,2 +1,2 @@
-export { compileArgumentCoercion, compileVariableArguments, coerceVariableArguments, coerceVariablesDirect as coerceVariables } from './input';
-export { builtinPropertyResultCoercers, prepareLiteralCoercion } from './scalars';
+export { inputPlan, InputPlan, type InputSlot, compileArgumentCoercion, compileVariableArguments, coerceVariableArguments, coerceVariablesDirect as coerceVariables } from './input';
+export { builtinPropertyResultCoercers, checkLiteral } from './scalars';

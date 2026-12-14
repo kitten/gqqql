@@ -171,9 +171,12 @@ containing variable references remains dependent on runtime inputs.
 The graphql-tla SDL-only validation vectors accept arbitrary custom scalar
 literals. Hook-backed validation is covered by separate native and shim tests.
 
-Pass successful constant coercions from validation to execution within the
-same request. Keep the coercions out of document stamps and schema stores.
-An independent validation or execution call has its own coercion lifetime.
+Bind each successful constant to its typed position in the enclosing field,
+fragment spread or variable default. Match object fields by name and list
+items by index. Never index results by literal identity. Share the input
+plan with execution only under the same scalar implementation. Keep static
+rule completion independent of these bindings (LLP 0018). Independent
+validation and execution calls have separate lifetimes.
 On rejection, use the input coordinate or the scalar type for an
 unattributed default. Derive coordinates on demand and use the ordinary
 printer for visible literals. Preserve supplied locations. Never replay

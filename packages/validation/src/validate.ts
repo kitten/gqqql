@@ -5,9 +5,9 @@ import type { ErrorRecord } from '@gqqql/errors';
 import { print } from '@gqqql/printer';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
-import { prepareLiteralCoercion } from '@gqqql/values/internal';
+import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
 import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql/visitor';
-import { configured, createContext, onDocumentEnd, type BuiltInRule, type RuleContext, type ValidationRule } from './context';
+import { configured, createContext, onDocumentEnd, type BuiltInRule, type Frame, type RuleContext, type ValidationRule } from './context';
 import { AdmissionRejection, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
 import { groupBuiltInRules, indexRules } from './rules';
@@ -31,12 +31,27 @@ export { singletonListVariableUsages, strictVariableUsages };
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
 
+function inputSlot(inputs: InputPlan, frames: readonly Frame[], index: number): InputSlot | undefined {
+  const { node, item } = frames[index];
+  if (node.kind === Kind.VariableDefinition) return inputs.program(node);
+  if (node.kind === Kind.Object) return inputSlot(inputs, frames, index - 1);
+  let parent: InputSlot | undefined;
+  if (node.kind === Kind.Argument) {
+    const owner = frames[index - 1].node;
+    if (owner.kind !== Kind.Field && owner.kind !== Kind.FragmentSpread) return;
+    parent = inputs.program(owner);
+  } else if (node.kind === Kind.List || node.kind === Kind.ObjectField) {
+    parent = inputSlot(inputs, frames, index - 1);
+  } else return;
+  if (parent) return (parent.children ??= Object.create(null))[node.kind === Kind.List ? item! : node.name] ??= {};
+}
+
 export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
   /** @internal */
-  readonly literalCoercion?: ReturnType<typeof prepareLiteralCoercion>['check'];
+  readonly [inputPlan]?: InputPlan;
   /** @internal */
   readonly maskLiteralErrors?: boolean;
   /** @internal */
@@ -124,31 +139,40 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   let pending: Set<ValidationRule> | undefined;
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
-  function report(error: ErrorRecord) {
+  function report(error: ErrorRecord, scalar = false) {
     if (active) pending?.delete(active);
-    else standardFailed = true;
+    else if (!scalar) standardFailed = true;
     const issues = errors ??= [];
     issues.push(Object.freeze(error));
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
-  const coerceLiteral = options?.literalCoercion ?? (options?.scalars?.size
-    ? prepareLiteralCoercion(options.scalars).check : undefined);
-  const checkScalarLiteral = coerceLiteral && ((name: string, literal: Value) => {
-    const result = coerceLiteral(name, literal);
-    if (!result || result.ok) return;
-    if (options?.maskLiteralErrors && 'cause' in result.error) return report(result.error);
+  const frames: Frame[] = [];
+  const scalars = options?.scalars;
+  const checkScalarLiteral = scalars?.size ? (name: string, literal: Value) => {
+    const result = checkLiteral(name, scalars.get(name), literal);
+    if (!result) return;
+    if (result.ok) {
+      const inputs = options?.[inputPlan];
+      const slot = inputs && inputSlot(inputs, frames, frames.length - 2);
+      if (slot) {
+        slot.scalar = name;
+        slot.result = result;
+      }
+      return;
+    }
+    if (options?.maskLiteralErrors && 'cause' in result.error) return report(result.error, true);
     const { cause } = result.error;
     const coordinate = context.frame.input?.coordinate ?? name;
     const message = 'Expected value of type "' + name + '"' +
       (cause == null ? ', found' : ', but encountered error "' + causeMessage(cause) + '"; found') +
       ': ' + print(literal) + '.';
     const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
-    report(options?.literalError?.(issue, literal) ?? issue);
-  });
+    report(options?.literalError?.(issue, literal) ?? issue, true);
+  } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
   }, fragmentArguments, standard, checkScalarLiteral, options?.compareFields, options?.admission,
-  Boolean(customRules || extra), maxErrors);
+  Boolean(customRules || extra), maxErrors, frames);
   const defaults = profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate);
