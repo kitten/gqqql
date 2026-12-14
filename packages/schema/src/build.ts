@@ -17,6 +17,7 @@ import {
   incrementalDirectiveDefinitions,
   introspectionTypes,
   ordinaryIntrospection,
+  scalarNames,
 } from './builtins';
 import { fieldPolicyDeclarations, setFieldPolicies } from './field-policies';
 import {
@@ -53,7 +54,6 @@ const defaultRoots = {
   subscription: 'Subscription',
 } as const;
 const operations = Object.keys(defaultRoots) as OperationKind[];
-const builtinNames = new Set<string>(builtinScalars.map((type) => type.name));
 
 export { schemaProfile };
 
@@ -171,7 +171,7 @@ function overlay<T extends TypeSystemDefinition>(
       for (const name of node.members) result.members.push(name);
     } else if (node.kind === Kind.Schema && result.kind === node.kind) {
       for (const operation of node.operations) result.operations.push(operation);
-    } else if (node.kind === Kind.ScalarType && builtinNames.has(node.name) && node.directives.some(use => use.name === 'specifiedBy')) {
+    } else if (node.kind === Kind.ScalarType && scalarNames.has(node.name) && node.directives.some(use => use.name === 'specifiedBy')) {
       report('specifiedByNotBuiltin', 'A built-in scalar cannot use @specifiedBy.');
     }
     if (!node.directives.length) continue;
@@ -396,7 +396,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       if (merged) directiveDefinitions.set(name, merged);
     } else {
       const target = typeDefinitions.get(key);
-      if (!builtinNames.has(key) || facts.overrides?.has(key)) group.base = target;
+      if (!scalarNames.has(key) || facts.overrides?.has(key)) group.base = target;
       const merged = overlay(target, group.extensions, directiveDefinitions, buildErrors, key);
       if (merged) typeDefinitions.set(key, merged);
     }
@@ -634,7 +634,7 @@ function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Sc
   const batch: DefinitionFacts = {};
   for (const node of sites) {
     if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition || node.name.startsWith('__') ||
-        builtinNames.has(node.name) || !appliedNames(node).next().done) return;
+        scalarNames.has(node.name) || !appliedNames(node).next().done) return;
     if (node.extension) {
       if (node.kind !== Kind.ObjectType && node.kind !== Kind.UnionType && node.kind !== Kind.EnumType) return;
       groupExtension(batch, node);

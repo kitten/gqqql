@@ -20,7 +20,6 @@ const typeKinds: Record<NamedType['kind'], TypeKind> = {
 };
 type Described = { readonly name: string; readonly description: { readonly value: string } | null };
 type Deprecatable = { readonly directives: readonly AppliedDirective[] };
-const scalarSet = new Set<string>(scalarNames);
 
 function hasDirective(node: Deprecatable, name: string): boolean {
   return node.directives.some(directive => directive.name === name);
@@ -71,7 +70,7 @@ function mentionedScalars(schema: Schema): ReadonlySet<string> {
 }
 
 export function visibleType(schema: Schema, type: NamedType | undefined): type is NamedType {
-  return !!type && (!scalarSet.has(type.name) || mentionedScalars(schema).has(type.name));
+  return !!type && (!scalarNames.has(type.name) || mentionedScalars(schema).has(type.name));
 }
 
 export function introspectType(schema: Schema, name: string): IntrospectionObject | null {
@@ -128,7 +127,7 @@ function context(schema: Schema) {
         case 'name': return record.name;
         case 'description': return record.description?.value ?? null;
         case 'specifiedByURL':
-          return record.kind === Kind.ScalarType && !scalarSet.has(record.name) ?
+          return record.kind === Kind.ScalarType && !scalarNames.has(record.name) ?
             stringArgument(record, 'specifiedBy', 'url') : null;
         case 'isOneOf': return record.kind === Kind.InputObjectType ? record.isOneOf : null;
         case 'ofType': return null;
@@ -166,7 +165,7 @@ function context(schema: Schema) {
           const scalars = mentionedScalars(schema);
           const result: IntrospectionObject[] = [];
           for (const record of schema.types.values()) {
-            if (!scalarSet.has(record.name) || scalars.has(record.name)) result.push(type(record));
+            if (!scalarNames.has(record.name) || scalars.has(record.name)) result.push(type(record));
           }
           return result;
         }

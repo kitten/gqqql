@@ -56,8 +56,6 @@ export interface IntrospectionResult {
   };
 }
 
-const builtins = new Set<string>(scalarNames);
-
 function description(node: Description) {
   return node.description != null ? string(node.description) : null;
 }
@@ -158,7 +156,7 @@ export function profileSchemaFromIntrospection(result: IntrospectionResult, prof
   if (data.subscriptionType) roots.subscription = data.subscriptionType.name;
   return profileSchemaFromConfig({
     roots, description: data.description,
-    types: data.types.filter(item => !item.name.startsWith('__') && !builtins.has(item.name)).map(type),
+    types: data.types.filter(item => !item.name.startsWith('__') && !scalarNames.has(item.name)).map(type),
     directives: data.directives.map(directive),
   }, profile);
 }

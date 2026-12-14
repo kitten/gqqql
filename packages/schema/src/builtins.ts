@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import { parseType } from '@gqqql/query-parser';
 
-export const scalarNames = ['Int', 'Float', 'String', 'Boolean', 'ID'] as const;
+export const scalarNames: ReadonlySet<string> = new Set(['Int', 'Float', 'String', 'Boolean', 'ID']);
 export const directiveLocations = [
   'QUERY', 'MUTATION', 'SUBSCRIPTION', 'FIELD', 'FRAGMENT_DEFINITION', 'FRAGMENT_SPREAD',
   'INLINE_FRAGMENT', 'VARIABLE_DEFINITION', 'SCHEMA', 'SCALAR', 'OBJECT', 'FIELD_DEFINITION',
@@ -63,7 +63,7 @@ export const incrementalDirectiveDefinitions = [
   directive('stream', ['FIELD'], [...incrementalArguments, argument('initialCount', 'Int!', { kind: Kind.Int, value: '0' })]),
 ];
 
-export const builtinScalars: readonly ScalarType[] = scalarNames.map(name => ({
+export const builtinScalars: readonly ScalarType[] = Array.from(scalarNames, name => ({
   kind: Kind.ScalarType, name, description: null, extension: false, directives: EMPTY,
 }));
 

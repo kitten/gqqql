@@ -1,8 +1,8 @@
 // @ref LLP 0007#schema-validation
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
-import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
+import { directiveLocations, scalarNames } from './builtins';
 import { inputType, outputType, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
-import { declarations, declarationSites, definitionFacts, extensions, isImplicit } from './definitions';
+import { declarations, declarationSites, definitionFacts, extensions, isImplicit, standardTypes } from './definitions';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites, siteCoordinate, type DirectiveSite } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
@@ -13,8 +13,6 @@ type Implementer = ObjectType | Interface;
 
 const reserved = (name: string): boolean => name.startsWith('__');
 const deprecated = (node: Parameters<typeof hasDirective>[0]): boolean => hasDirective(node, 'deprecated');
-const builtinTypes = new Set<string>([...scalarNames, ...introspectionTypes.map(type => type.name)]);
-const builtinScalars = new Set<string>(scalarNames);
 const knownLocations = new Set<string>(directiveLocations);
 
 function* implementers(schema: Schema, batch?: Batch): Iterable<Implementer> {
@@ -120,8 +118,8 @@ const schemaChecks = {
   ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
     for (const node of declarations(schema)) {
       if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition) continue;
-      if (report.typeNameNotBuiltin && builtinTypes.has(node.name)) {
-        const scalar = builtinScalars.has(node.name);
+      if (report.typeNameNotBuiltin && standardTypes.has(node.name)) {
+        const scalar = scalarNames.has(node.name);
         if (!scalar || !schema.buildErrors.some(issue => issue.code === 'typeNameNotBuiltin' && issue.coordinate === node.name)) {
           report.typeNameNotBuiltin(scalar ? 'A built-in scalar name is reserved.' : 'A built-in type name is reserved.', node.name);
         }
@@ -388,7 +386,7 @@ const checks = {
   }),
   specifiedByNotBuiltin(schema, report) {
     for (const node of declarations(schema)) {
-      if (node.kind === Kind.ScalarType && builtinScalars.has(node.name) && hasDirective(node, 'specifiedBy')) {
+      if (node.kind === Kind.ScalarType && scalarNames.has(node.name) && hasDirective(node, 'specifiedBy')) {
         report('A built-in scalar cannot use @specifiedBy.', node.name);
       }
     }

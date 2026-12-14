@@ -63,7 +63,7 @@ function constant(value: unknown, type: TypeRef, kind: NamedKind): ConstValue {
     if (typeof value !== 'string') throw new TypeError('Expected enum name');
     return { kind: Kind.Enum, value };
   }
-  if (kind !== 'scalar' || !(scalarNames as readonly string[]).includes(type.name))
+  if (kind !== 'scalar' || !scalarNames.has(type.name))
     throw new TypeError('Named inputs and custom scalars require defaultLiteral');
   if (type.name === 'Boolean') {
     if (typeof value !== 'boolean') throw new TypeError('Expected Boolean constant');
