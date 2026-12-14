@@ -34,3 +34,35 @@ the pinned `@0no-co/graphql-tla` dependency. The runner
 stages the oracle module in a temporary directory. The same four mutations
 run against both models, using the oracle-based field and root properties
 in the bridge.
+
+## Sequential extension
+
+The same filter runs [SdlBuildExtensions](SdlBuildExtensions.tla), a
+hand-written companion that imports the pinned TypeSystem directly. It
+checks every partition of each one-to-five edit sequence into nonempty
+batches, starting with both a proved native graph and an unproved SDL
+graph. At every boundary the reference applies `Extended`, `RootTypeName`
+and `Verdict` to the entire authored prefix. The comparison covers ordered
+type records, the optional mutation root and the exact set of broken rules.
+
+The candidate reserves new definitions before applying a batch. It checks
+each addition against its current owner using the oracle's extension rules,
+then uses `Merge` to update that owner. It carries collision facts, unresolved
+extensions and separate directive extension sites. The repair trace checks
+that an unrelated edit leaves a missing target invalid, its definition
+restores the original addition after the declared field, and the next edit
+can use native proof again. The SDL twin remains unproved throughout.
+
+The fixtures specify which batches can use local validation. Plain edits
+exercise object and enum reserved names, union member kinds and duplicates
+within and across additions. Full validation covers a new conventional
+`Mutation` with and without an explicit schema, a pre-existing implementer,
+an old directive argument affected by a required input field, cycles through
+an enum value or scalar application, and a cycle closed by a second directive
+extension. The latter distinguishes definition and extension rule failures.
+
+This model assumes valid, distinct definitions, matching extension kinds
+and a fixed feature profile. It abstracts allocation, index maintenance,
+diagnostic order and coordinates. Built-in extensions, nested defaults,
+field policies, structural imports and the implicit schema extension
+reading in LLP 0007 remain outside these traces.

@@ -108,6 +108,12 @@ LLP 0008 runs the pinned validation kit for Spec §5 rule verdicts. The
 [composition model](../packages/validation/tla/README.md) checks independent
 rule control during a shared traversal.
 
+Run the `SdlBuild` filter for reservation, publication and sequential
+extension checks. The [extension companion](../packages/schema/tla/SdlBuildExtensions.tla)
+compares every batch boundary with the pinned TypeSystem verdict, ordered
+members and operation roots. Check local eligibility and proof recovery
+separately. Keep the fixture bounds in the schema model guide.
+
 The full spec gate stages installed oracle modules beside the breadth,
 incremental and SDL bridge models. It runs all declared scenarios, checks
 each local mutant against its named property in the scenario that exposes
