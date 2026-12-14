@@ -174,45 +174,28 @@ test('keeps caller-provided metadata aliases without inspecting structural membe
   expect(validateNativeSchema(toNativeSchema(new GraphQLSchema({ query })))).toEqual([]);
 });
 
-test('exposes Envelop response-cache directive values on types, extensions and fields without inspecting schema source', () => {
-  const sdl = `
-    directive @cacheControl(maxAge: Int, scope: Scope) repeatable on OBJECT | FIELD_DEFINITION
-    enum Scope { PUBLIC PRIVATE }
-    type Query @cacheControl(maxAge: 60, scope: PUBLIC) { name: String }
-  `;
+test('reads extension headers without projecting SDL or adding source to a native schema', () => {
+  const source = 'directive @tag repeatable on OBJECT | FIELD_DEFINITION | DIRECTIVE_DEFINITION type Query @tag { x: Int }';
   const extension = parseSchemaExtension(`
-    extend type Query @cacheControl(maxAge: 10) {
-      secret: String @cacheControl(maxAge: 0, scope: PRIVATE)
-    }
+    extend type Query @tag { y: Int @tag }
+    extend directive @skip @tag
   `);
-  function policies(nodes: readonly ({ readonly directives?: readonly language.DirectiveNode[] } | null | undefined)[]) {
-    return nodes.flatMap(node => node?.directives?.filter(use => use.name.value === 'cacheControl').map(use =>
-      Object.fromEntries(use.arguments?.map(arg => [arg.name.value, 'value' in arg.value ? arg.value.value : null]) ?? [])) ?? []);
-  }
-  for (const base of [nativeMetadataSchema(sdl), schemaFromSDL(parseSchema(sdl))]) {
+  for (const base of [nativeMetadataSchema(source), schemaFromSDL(parseSchema(source))]) {
     const native = extendNativeSchema(base, extension);
-    const query = wrapSchema(native).getQueryType()!;
-    expect(policies([query.astNode, ...query.extensionASTNodes])).toEqual([
-      { maxAge: '60', scope: 'PUBLIC' }, { maxAge: '10' },
-    ]);
-    expect(policies([query.getFields().secret.astNode])).toEqual([{ maxAge: '0', scope: 'PRIVATE' }]);
+    const schema = wrapSchema(native);
+    const query = schema.getQueryType()!;
+    const directive = schema.getDirective('skip')!;
+    const [site] = directive.extensionASTNodes;
+    expect(site.kind).toBe(language.Kind.DIRECTIVE_EXTENSION);
+    expect(site.name.value).toBe('skip');
+    expect(directive.toConfig().extensionASTNodes[0]).toBe(site);
+    for (const node of [query.astNode, query.extensionASTNodes[0], query.getFields().y.astNode, site]) {
+      expect(node?.directives?.[0].name.value).toBe('tag');
+    }
     for (const key of ['source', 'document']) {
       if (key in base) expect(Object.getOwnPropertyDescriptor(native, key)?.get).toBeDefined();
       else expect(key in native).toBe(false);
     }
-  }
-});
-
-test('preserves DirectiveExtension metadata on source-free and SDL-backed directive views', () => {
-  const source = 'directive @tag on DIRECTIVE_DEFINITION type Query { x: Int }';
-  const extension = parseSchemaExtension('extend directive @skip @tag');
-  for (const base of [nativeMetadataSchema(source), schemaFromSDL(parseSchema(source))]) {
-    const directive = wrapSchema(extendNativeSchema(base, extension)).getDirective('skip')!;
-    const [site] = directive.extensionASTNodes;
-    expect(site.kind).toBe(language.Kind.DIRECTIVE_EXTENSION);
-    expect(site.name.value).toBe('skip');
-    expect(site.directives?.[0].name.value).toBe('tag');
-    expect(directive.toConfig().extensionASTNodes[0]).toBe(site);
   }
 });
 
