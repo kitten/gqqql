@@ -6,6 +6,7 @@ import * as stock from 'graphql';
 import { makeServer } from 'graphql-ws';
 import { test, vi } from 'vitest';
 
+import { deferredPromise } from '../../../verification/helpers/deferred';
 import { differentialSeeds } from '../seeds';
 
 const sdl = `
@@ -36,12 +37,6 @@ function operation(id: string, query: string, variables?: object, operationName?
 const init = { type: 'connection_init' };
 const watch = 'subscription Watch($channel: Int!, $count: Int!) { feed: readings(channel: $channel, count: $count) { value detail } }';
 const greet = 'query Other { greeting(who: "unused") } query Chosen($who: String!) { salutation: greeting(who: $who) }';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
-}
 
 function turn(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve));
@@ -159,7 +154,7 @@ function open(implementation: Implementation, seed: number, options: {
 const closeCases = ['before-init', 'invalid', 'duplicate-init', 'duplicate-id', 'wrong-protocol', 'timeout'] as const;
 type CloseCase = typeof closeCases[number];
 async function closesWith(implementation: Implementation, seed: number, kind: CloseCase) {
-  const holding = deferred<string>();
+  const holding = deferredPromise<string>();
   const id = seed.toString(36);
   const query = operation(id, '{ greeting(who: "reader") }');
   const badFrames = ['{', [], { type: 'subscribe', id: 123, payload: { query: '{ greeting(who: "reader") }' } },
@@ -277,7 +272,7 @@ function resultView(frame: Frame) {
 }
 
 async function multiplex(implementation: Implementation, seed: number, cancel: boolean) {
-  const pause = deferred<void>();
+  const pause = deferredPromise<void>();
   const channel = seed % 1000;
   const count = 3 + ((seed >>> 8) % 4);
   const holding = 'hold-' + seed.toString(36);
@@ -372,7 +367,7 @@ async function sourceFailure(implementation: Implementation, seed: number) {
 }
 
 async function pendingAcknowledgement(implementation: Implementation, seed: number) {
-  const pause = deferred<void>();
+  const pause = deferredPromise<void>();
   const socket = open(implementation, seed, {
     onFrame: ({ type }) => type === 'connection_ack' ? pause.promise : undefined,
   });
