@@ -1,10 +1,10 @@
 import { defaultMethod, MappedList, pending, preparedVariables, returnedErrors } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
-import { Kind, type Field as NativeField, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
+import { Kind, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
 import {
   fieldFailure, getOperation, isRequestProblem, execute as executeNative, executeIncrementally as executeNativeIncrementally, subscribe as subscribeNative,
-  type ExecutionRequest, type FieldResolver, type PlainFieldResolver, type PromiseOrValue, type ResolverField,
+  type ExecutionRequest, type FieldResolver, type PromiseOrValue, type ResolverField,
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
 import type { ValueMap } from '@gqqql/values';
@@ -222,13 +222,6 @@ interface OperationRouting {
   readonly paths?: PathRecipe;
   readonly abstract?: ReadonlySet<GraphQLAbstractType>;
   readonly fields: readonly FieldRouting[];
-  readonly scalarRoot?: ScalarRoot;
-}
-
-interface ScalarRoot {
-  readonly route: FieldRouting;
-  readonly node: NativeField;
-  readonly operation: NativeOperation;
 }
 
 interface BoundField {
@@ -316,7 +309,6 @@ function operationRouting(
     work.push({ parent, set });
   }
 
-  let scalarRoot: ScalarRoot | undefined;
   for (const { parent, set, path } of work) {
     for (const node of set.selections) {
       if (node.kind !== Kind.Field) {
@@ -351,33 +343,12 @@ function operationRouting(
           (path.children ??= new Map()).set(key, child);
           work.push({ parent: type, set: node.selectionSet, path: child });
         } else expand(type, node.selectionSet);
-      } else if (type?.kind === Kind.ScalarType && set === operation.selectionSet && set.selections.length === 1 &&
-          operation.operation === 'query' && !operation.variables.length && !operation.directives.length &&
-          !node.arguments.length && !node.directives.length && !node.selectionSet && !field.arguments.length &&
-          (field.type.kind === Kind.NonNullType ? field.type.type : field.type).kind === Kind.NamedType) {
-        scalarRoot = { route, node, operation };
       }
     }
   }
-  const plan = { operation, paths, fields: [...fields], abstract, scalarRoot };
+  const plan = { operation, paths, fields: [...fields], abstract };
   owner.operations.set(name, plan);
   return plan;
-}
-
-function bindScalarRoot(root: ScalarRoot, fallback: ExecutionArgs['fieldResolver'], signalled: boolean) {
-  const { route } = root;
-  const definition = route.fields[route.name];
-  const hook = definition.resolve ?? fallback;
-  if (!hook) return;
-  if (signalled) {
-    const resolvers: Record<string, FieldResolver<ExecutionAdapter>> = Object.create(null);
-    resolvers[route.coordinate] = (source, _args, adapter, field) =>
-      adapter.resolveScalarRoot(source, root, definition, hook, field);
-    return { resolvers };
-  }
-  const plainResolvers: Record<string, PlainFieldResolver<ExecutionAdapter>> = Object.create(null);
-  plainResolvers[route.coordinate] = (source, _args, adapter) => adapter.resolveScalarRoot(source, root, definition, hook);
-  return { plainResolvers };
 }
 
 function bindResolvers(
@@ -411,7 +382,7 @@ function bindResolvers(
 
 class LazyResolverInfo implements GraphQLResolveInfo {
   readonly #adapter: ExecutionAdapter;
-  readonly #source: ResolverField | ScalarRoot;
+  readonly #source: ResolverField;
   readonly #parent: GraphQLObjectType;
   readonly #type: GraphQLOutputType;
   #path: ResponsePath | PathScope | undefined;
@@ -419,7 +390,7 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   #signal: GraphQLResolveInfo['getAbortSignal'] | undefined;
 
   constructor(
-    adapter: ExecutionAdapter, source: ResolverField | ScalarRoot, parent: GraphQLObjectType,
+    adapter: ExecutionAdapter, source: ResolverField, parent: GraphQLObjectType,
     type: GraphQLOutputType, path?: ResponsePath | PathScope,
   ) {
     this.#adapter = adapter;
@@ -430,38 +401,23 @@ class LazyResolverInfo implements GraphQLResolveInfo {
   }
 
   get fieldName() { return this.#source.node.name; }
-  get fieldNodes() {
-    const source = this.#source;
-    return this.#nodes ??= 'path' in source ? publicFieldNodes(source)
-      : [viewNativeNode(source.node) as FieldNode];
-  }
+  get fieldNodes() { return this.#nodes ??= publicFieldNodes(this.#source); }
   get returnType() { return this.#type; }
   get parentType() { return this.#parent; }
   get path() {
-    const source = this.#source;
     const path = this.#path;
     if (path && !(path instanceof PathScope)) return path;
-    return this.#path = 'path' in source
-      ? this.#adapter.recordPath(source, this.#parent, path)
-      : { prev: undefined, key: source.node.alias ?? source.node.name, typename: this.#parent.name };
+    return this.#path = this.#adapter.recordPath(this.#source, this.#parent, path);
   }
   get schema() { return this.#adapter.schema; }
   get fragments() { return this.#adapter.readFragments(); }
   get rootValue() { return this.#adapter.rootValue; }
-  get operation() { return 'path' in this.#source ? this.#adapter.readOperation() : viewNativeNode(this.#source.operation) as OperationDefinitionNode; }
-  get variableValues() {
-    const values = 'path' in this.#source ? this.#source.variables : emptyCoercedValues;
-    return this.#adapter.variableInfo(this.operation, values);
-  }
+  get operation() { return this.#adapter.readOperation(); }
+  get variableValues() { return this.#adapter.variableInfo(this.operation, this.#source.variables); }
   get getAbortSignal() {
     if (!this.#signal) {
       const source = this.#source;
-      if ('path' in source) {
-        this.#signal = () => source.signal;
-      } else {
-        let signal: AbortSignal | undefined;
-        this.#signal = () => signal ??= new AbortController().signal;
-      }
+      this.#signal = () => source.signal;
     }
     return this.#signal;
   }
@@ -598,14 +554,6 @@ class ExecutionAdapter {
     return hook(source, args, this.contextValue, this.info(field, route.parent, type, undefined));
   }
 
-  resolveScalarRoot(
-    source: unknown, root: ScalarRoot, definition: GraphQLField, hook: GraphQLFieldResolver<unknown, unknown>,
-    field?: ResolverField,
-  ): unknown {
-    const info = new LazyResolverInfo(this, field ?? root, root.route.parent, definition.type);
-    return hook(source, createValueMap(), this.contextValue, info);
-  }
-
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
@@ -733,25 +681,6 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     : undefined;
   const plan = args[inputPlan];
   const scalars = plan?.scalars ?? scalarHooks(schema);
-  const scalarRoot = mode === 'execute' ? planned.scalarRoot : undefined;
-  if (scalarRoot) {
-    const binding = bindScalarRoot(scalarRoot, args.fieldResolver, abortSignal !== undefined);
-    return {
-      adapter,
-      request: {
-        schema: nativeSchema, document: nativeDocument, operationName: args.operationName,
-        root: rootValue, context: adapter, variables: variableValues ?? undefined,
-        scalars: scalars.size ? scalars : undefined,
-        [inputPlan]: plan,
-        signal: abortSignal,
-        plainResolvers: binding?.plainResolvers,
-        resolvers: binding?.resolvers,
-        [defaultMethod]: ExecutionAdapter.adaptMethod,
-        [returnedErrors]: true,
-        [preparedVariables]: onPrepared,
-      } as ExecutionRequest<ExecutionAdapter>,
-    };
-  }
   const { resolvers, subscribeResolvers } = bindResolvers(planned, !!concrete,
     mode === 'subscribe' ? schema.getSubscriptionType() : undefined, args.fieldResolver,
     mode === 'subscribe' ? args.subscribeFieldResolver : undefined);

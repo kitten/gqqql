@@ -288,9 +288,10 @@ the same null-prototype record factory as native input coercion. Centralise then
 ### Resolver routing by coordinate
 
 Treat every document as readonly after handoff. Convert a foreign document
-per call. Retain conversions, routes and checks only for parser-owned roots.
-Never register a caller root as a parser view during conversion. Test a
-spread of a parsed document as well as a fresh parser result.
+per call. Retain conversions, routes, checks and
+[operation recipes](0009-execution.guide.md#operation-recipes) only for
+parser-owned roots. Never register a caller root as a parser view during
+conversion. Test both a fresh parse and a spread of its document.
 Keep the original operation, field and fragment nodes
 for resolver metadata, including supplied locations and extensions.
 Preserve the parser's lazy views on mixed documents. A replacement returned
@@ -307,8 +308,9 @@ Leave directive outcomes, runtime types and variables to execution.
 Read current field records and installed resolve, subscribe, type and object
 hooks at execution entry. For default abstract resolution, bind the current
 `isTypeOf` checks of possible objects before asynchronous work starts.
-Keep hooks, fallbacks, context, signals and paths
-local to the execution or delivery. Let the default property route handle
+Bind the adapter, resolvers, `[defaultMethod]` and `[returnedErrors]` per
+request. Keep hooks, fallbacks, context, signals and paths local to the
+execution or delivery. Let the default property route handle
 unbound fields. For concrete selections retain only composite path steps.
 Derive terminal keys and types from the resolver field. Record actual
 ancestors during dispatch when the selection has multiple possible paths.
@@ -320,11 +322,11 @@ interface implementations with the schema that owns them.
 
 ### Lazy resolver info
 
-Each applicable callback receives a `GraphQLResolveInfo` view. Shared
+Build `GraphQLResolveInfo` from the native resolver field view. Shared
 prototype getters lazily build field nodes, paths, variables and helpers.
-Bind scalar callbacks directly when no composite or enum adaptation is
-needed. Still pass fresh arguments, context and a retainable info view,
-including for callbacks that declare fewer parameters.
+Skip composite and enum output adaptation for scalar fields. Pass fresh
+arguments, context and a retainable info view even to callbacks that
+declare fewer parameters.
 The adapter may record an abstract or composite ancestor path during
 dispatch so later descendants can recover its concrete type. A resolver
 can retain its view after execution or a later subscription event.
