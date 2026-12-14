@@ -83,7 +83,11 @@ member order. Unrelated top-level declarations may move. Keep the input
 separately when authored order is needed. Use `document` for merged definitions.
 Keep explicit roots, duplicate declarations and the original definition and
 ordered applications for extended owners, including implicit built-ins and
-unresolved targets. Recover ordinary definitions from effective records. Avoid
+unresolved targets. Keep original extension sites with extended implicit
+records so moving a record into a structural input preserves its applications.
+Treat a replacement root map as authoritative for operation bindings. Preserve
+schema directive applications when replacing those bindings. Recover ordinary
+definitions from effective records. Avoid
 parallel definition arrays, global source logs and document references.
 
 ## Builder-owned configuration

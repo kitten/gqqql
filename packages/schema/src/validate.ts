@@ -119,8 +119,11 @@ const checks = {
   ...family(['typeNameNotBuiltin', 'typeNameReserved'], (schema, report) => {
     for (const node of declarations(schema)) {
       if (node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition) continue;
-      if (report.typeNameNotBuiltin && builtinTypes.has(node.name) && !builtinScalars.has(node.name)) {
-        report.typeNameNotBuiltin('A built-in type name is reserved.', node.name);
+      if (report.typeNameNotBuiltin && builtinTypes.has(node.name)) {
+        const scalar = builtinScalars.has(node.name);
+        if (!scalar || !schema.buildErrors.some(issue => issue.code === 'typeNameNotBuiltin' && issue.coordinate === node.name)) {
+          report.typeNameNotBuiltin(scalar ? 'A built-in scalar name is reserved.' : 'A built-in type name is reserved.', node.name);
+        }
       }
       if (report.typeNameReserved && reserved(node.name)) report.typeNameReserved('Type names cannot begin with "__".', node.name);
     }

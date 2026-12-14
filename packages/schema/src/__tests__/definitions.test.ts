@@ -104,3 +104,29 @@ it('uses replacement records instead of the old owner history after a structural
   expect(child.source.definitions).toHaveLength(2);
   expect(printSchema(base)).toContain('b: Int');
 });
+
+it.each([
+  'type Query { x: Int } type Other { y: Int }',
+  'schema { query: Query } type Query { x: Int } type Other { y: Int }',
+  'directive @tag on SCHEMA type Query { x: Int } type Other { y: Int } extend schema @tag { mutation: Other }',
+])('uses structural replacement roots consistently for %s', source => {
+  const base = schemaFromSDL(parseSchemaExtension(source));
+  const copy = { ...base, roots: { query: 'Other' }, description: 'Replacement' };
+  const child = extendSchema(copy, parseSchemaExtension('extend type Other { z: Int }'));
+  for (const graph of [copy, child, schemaFromSDL(child.source)]) {
+    expect(validateSchema(graph)).toEqual([]);
+    const printed = printSchema(graph);
+    expect(schemaFromSDL(parseSchemaExtension(printed))).toMatchObject({ roots: copy.roots, description: copy.description });
+    if (source.includes('@tag')) expect(printed).toContain('schema @tag');
+  }
+  expect(base.roots.query).toBe('Query');
+});
+
+it('rejects a structural replacement using a reserved scalar name without duplicating build errors', () => {
+  const base = schemaFromSDL(parseSchemaExtension('type Query { q: Int }'));
+  const donor = schemaFromSDL(parseSchemaExtension('type Query { q: Int } type Int { x: String }'));
+  const copy = { ...base, types: new Map(base.types).set('Int', donor.types.get('Int')!) };
+  for (const graph of [copy, donor, extendSchema(copy, parseSchemaExtension('extend type Query { x: Int }'))]) {
+    expect(validateSchema(graph, ['typeNameNotBuiltin']).map(issue => issue.coordinate)).toEqual(['Int']);
+  }
+});

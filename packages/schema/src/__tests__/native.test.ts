@@ -504,3 +504,26 @@ it.each(['defer', 'stream'])('drops proof when removing an authored @%s used by 
   expect(validateSchema(ordinary)).toContainEqual(expect.objectContaining({ code: 'directivesDefined', coordinate: 'Query.field' }));
   expect(validateSchema(extended)).toEqual([]);
 });
+
+it('validates applications carried by transplanted implicit scalars and directives', () => {
+  const query = createNativeType(Kind.ObjectType, 'Query', undefined, [], [bindNativeField('x', createNativeFieldTemplate({}, int))]);
+  const base = markTypedSchema(profileSchemaFromNativeTypes({ types: [query], roots: { query: 'Query' } }, profile));
+  const donor = schemaFromSDL(parseSchemaExtension(`
+    type Query { q: Int }
+    extend directive @skip @missing
+    extend scalar Int @absent
+    extend scalar Int @another
+  `));
+  const copy = {
+    ...base,
+    types: new Map(base.types).set('Int', donor.types.get('Int')!),
+    directives: new Map(base.directives).set('skip', donor.directives.get('skip')!),
+  };
+  for (const graph of [copy, extendSchema(copy, parseSchemaExtension('extend type Query { y: Int }'))]) {
+    expect(schemaValidationRequired(graph)).toBe(true);
+    expect(validateSchema(graph, ['directivesDefined']).map(issue => issue.coordinate).sort()).toEqual(['@skip', 'Int', 'Int']);
+    expect(printSchema(graph)).toContain('extend directive @skip @missing');
+    expect(printSchema(graph).match(/extend scalar Int/g)).toHaveLength(2);
+  }
+  expect(validateSchema(base)).toEqual([]);
+});

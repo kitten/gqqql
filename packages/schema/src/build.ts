@@ -401,25 +401,28 @@ function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>,
   }
   const types = typeDefinitions as Map<string, NamedType>;
   const directives = directiveDefinitions as Map<string, Directive>;
-  addTypes(types, implicitScalars.values(), profile);
-  addDirectives(directives, implicitDirectives.values());
+  addTypes(types, implicitScalars.values(), profile, facts.groups);
+  addDirectives(directives, implicitDirectives.values(), facts.groups);
   return finishSchema(types, directives, facts, profile, mergedSchema ? roots : native?.roots ?? roots,
     mergedSchema?.description?.value ?? native?.description ?? null, buildErrors, fieldPolicies);
 }
 
-function addTypes(types: Map<string, NamedType>, scalars: Iterable<TypeDefinition>, profile?: FeatureProfile): void {
+function addTypes(types: Map<string, NamedType>, scalars: Iterable<TypeDefinition>, profile?: FeatureProfile,
+  groups?: DefinitionFacts['groups']): void {
   for (const type of scalars) {
-    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type) ?? markImplicit(finalizeType(type)));
+    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type) ??
+      markImplicit(finalizeType(type), groups?.get(type.name)?.extensions));
   }
   for (const type of profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes) {
     if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type)!);
   }
 }
 
-function addDirectives(directives: Map<string, Directive>, implicit: Iterable<DirectiveDefinition>): void {
+function addDirectives(directives: Map<string, Directive>, implicit: Iterable<DirectiveDefinition>,
+  groups?: DefinitionFacts['groups']): void {
   for (const directive of implicit) {
     if (!directives.has(directive.name)) directives.set(directive.name,
-      finalizedBuiltinDirectives.get(directive) ?? markImplicit(finalizeDirective(directive, true)));
+      finalizedBuiltinDirectives.get(directive) ?? markImplicit(finalizeDirective(directive, true), groups?.get('@' + directive.name)?.extensions));
   }
 }
 
@@ -504,8 +507,9 @@ export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
             issue.code !== 'directiveExtensionDefined' || issue.coordinate !== key);
           for (const extension of group.extensions) {
             checkApplications(current, extension, directives, errors, key);
-            current = markImplicit(mergeDirectives(current, extension));
+            current = mergeDirectives(current, extension);
           }
+          markImplicit(current, group.extensions);
         }
         (groups ??= new Map(facts?.groups)).set(key, { ...group, current });
       }
