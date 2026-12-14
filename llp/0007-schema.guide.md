@@ -25,14 +25,18 @@
 Set `fieldPolicies` at schema construction for native runner pagination,
 bulk-ID inputs and opt-in operation cost. Check coordinate declarations and numeric
 limits at schema construction. Borrow readonly explicit policy declarations and
-their nested options by reference. Derive a separate effective coordinate map for
-each schema, retaining the explicit declarations as private, non-enumerable facts
-on that map. Never add inherited coordinates to caller declarations or a published
-base schema. Extensions and profile binding recompute inheritance from the explicit
-declarations, so inherited values cannot become accidental overrides. Explicit
-object declarations override interface policies; conflicting inherited policies
-without an explicit override fail construction. Execution applies omitted limits
-without normalizing or freezing caller policy objects (LLP 0018).
+their nested options by reference. Derive an effective coordinate map for each
+new schema graph, retaining the explicit declarations as private, non-enumerable
+facts on that map. Never add inherited coordinates to caller declarations or a
+published base schema. Extensions and profile imports that rebuild the graph
+recompute inheritance from the declarations. Feature variants that preserve the
+graph may share its readonly effective map.
+
+An explicit object declaration always overrides interface policies, even when
+it reuses an interface's policy object. Otherwise, multiple interfaces may supply
+the same policy object. Distinct objects conflict even when their values are
+equal. Execution applies omitted limits without normalizing or freezing caller
+policy objects (LLP 0018).
 
 Reuse schema-owned type and coercion metadata by schema identity. The
 schema input compiler can retain named input object slots compiled from

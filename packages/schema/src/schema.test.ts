@@ -7,7 +7,7 @@ import { fieldPolicyDeclarations } from './field-policies';
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
-  type IntrospectionObject, type IntrospectionValue,
+  type IntrospectionObject, type IntrospectionValue, type SchemaConfig,
 } from './index';
 
 function object(value: IntrospectionValue | undefined): IntrospectionObject {
@@ -252,6 +252,24 @@ it('reconstructs schema metadata from introspection results and distinguishes nu
 
 const policySDL = 'interface A { x:Int } interface B { x:Int } type Item implements A { x:Int } type Query { item:Item }';
 const policyDeclarations = { 'A.x': { costWeight: 1 }, 'B.x': { costWeight: 2 } } as const;
+
+it('distinguishes shared interface policies from equal values and explicit overrides', () => {
+  const policy = policyDeclarations['A.x'];
+  const extension = 'extend type Item implements B';
+  const combined = parseSchemaExtension(policySDL + ' ' + extension);
+  const base = parseSchema(policySDL);
+  const addition = parseSchemaExtension(extension);
+  for (const build of [
+    (fieldPolicies: SchemaConfig['fieldPolicies']) => schemaFromSDL(combined, { fieldPolicies }),
+    (fieldPolicies: SchemaConfig['fieldPolicies']) => extendSchema(schemaFromSDL(base, { fieldPolicies }), addition),
+  ]) {
+    expect(build({ 'A.x': policy, 'B.x': policy }).fieldPolicies?.['Item.x']).toBe(policy);
+    expect(() => build({ 'A.x': policy, 'B.x': { ...policy } })).toThrow('Multiple interface field policies apply to Item.x.');
+    for (const override of [policy, { ...policy }]) {
+      expect(build({ ...policyDeclarations, 'Item.x': override }).fieldPolicies?.['Item.x']).toBe(override);
+    }
+  }
+});
 
 it('rejects competing inherited policies after extension exactly as in a one-pass build', () => {
   const base = schemaFromSDL(parseSchema(policySDL), { fieldPolicies: policyDeclarations });
