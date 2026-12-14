@@ -29,12 +29,12 @@ export function checkLiteral(name: string, scalar: ScalarHooks | undefined, lite
     : scalarInput(name, scalar, literal, EMPTY_VALUES);
 }
 
-export const isInt = (value: unknown): value is number =>
+const isInt = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
-export const isFloat = (value: unknown): value is number =>
+const isFloat = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
-export function isString(value: unknown): value is string {
+function isString(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   for (let index = 0; index < value.length; index++) {
     const first = value.charCodeAt(index);
@@ -50,7 +50,7 @@ const isResultString = typeof isWellFormed === 'function'
   ? (value: unknown): value is string => typeof value === 'string' && isWellFormed.call(value)
   : isString;
 
-export function integerID(value: unknown): string | undefined {
+function integerID(value: unknown): string | undefined {
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'number' && Number.isInteger(value)) {
     return Math.abs(value) < 1e21 ? String(value) : BigInt(value).toString();
