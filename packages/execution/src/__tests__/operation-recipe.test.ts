@@ -195,7 +195,7 @@ test.each([100, 192, 250])('admits %i authored columns within the structural bud
     const result = await execute({ schema, document, root: { row: { one } } });
     expect(result.data?.row).toMatchObject({ ['f' + (width - 1)]: one });
   }
-  expect(findOperationRecipe(document, schema, null)).toBeDefined();
+  expect(findOperationRecipe(document, schema, null)).toBeTruthy();
 });
 
 test('does not retain a plan that exceeds the bounded structure budget', async () => {
@@ -793,4 +793,17 @@ test('groups abstract array rows without replaying names or moving response slot
     expect(batch.mock.calls.map(call => call[1])).toEqual([[rows[0], rows[2]]]);
     expect(read).toHaveBeenCalledTimes(1);
   }
+});
+
+test('reports argument errors before inspecting prepared resolver registrations', async () => {
+  const schema = buildTestSchema('type Query { row(n: Int! = 1): Row } type Row { id: Int }');
+  const document = parse('query ($n: Int) { a: row(n: $n) { id } b: row(n: $n) { id } }');
+  const registry = new Proxy({}, {
+    getOwnPropertyDescriptor() { throw new Error('unexpected registration lookup'); },
+  });
+  const request = { schema, document };
+  for (let i = 0; i < 3; i++) await execute(request);
+  expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
+  const result = await execute({ ...request, resolvers: registry, variables: { n: null } });
+  expect(result.errors?.map(error => error.path)).toEqual([['a'], ['b']]);
 });

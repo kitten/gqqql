@@ -13,7 +13,7 @@ import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
-  type Arguments, type BatchResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  type Arguments, type BatchResolver, type FieldResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
@@ -353,11 +353,6 @@ function createPosition(
 
 function write(position: Position, value: unknown): void {
   (position.target as Data)[position.slot] = value;
-}
-
-function isIterable(value: unknown): value is Iterable<unknown> {
-  return value !== null && typeof value === 'object' && Symbol.iterator in value &&
-    typeof value[Symbol.iterator] === 'function';
 }
 
 function isIntrospection(value: unknown): value is IntrospectionObject {
@@ -861,7 +856,7 @@ export class Engine<Context> {
     const coordinates = field.coordinate;
     const batch = coordinates && lookup(this.options.batchResolvers, coordinates);
     if (batch) this.resolveBatch(batch, field, records, args.value, deadline);
-    else this.resolvePerObject(field, records, args.value);
+    else this.resolvePerObject(field, records, args.value, coordinates ? lookup(this.options.resolvers, coordinates) : undefined);
   }
 
   protected resolvePreparedColumns(work: Work, fields: readonly FieldPlan[]): void {
@@ -870,39 +865,48 @@ export class Engine<Context> {
     const options = this.options;
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
+      const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
+      const coordinate = field.coordinate;
       if (this.errors !== undefined || this.deadlineMisses || options[operationDeadline] !== undefined ||
-          options.fallbackResolver || field.coordinate && (
-            options.batchResolvers && Object.hasOwn(options.batchResolvers, field.coordinate) ||
-            options.resolvers && Object.hasOwn(options.resolvers, field.coordinate))) {
+          options.fallbackResolver || !coordinate ||
+          (!step || step === true) && !(root && field.namedReturnType?.kind === Kind.ObjectType)) {
         this.resolveField(field, records, root);
         continue;
       }
-      const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
+      let args = EMPTY_VALUES;
+      if (field.definition.arguments.length) {
+        const result = this.coercion.arguments(field);
+        if (!result.ok) {
+          this.fail(this.fieldPosition(field, records[0]), field, result.error);
+          continue;
+        }
+        args = result.value;
+      }
+      const batch = lookup(options.batchResolvers, coordinate);
+      if (batch) {
+        this.resolveBatch(batch, field, records, args, undefined);
+        continue;
+      }
+      const explicit = lookup(options.resolvers, coordinate);
+      if (explicit) {
+        this.resolvePerObject(field, records, args, explicit);
+        continue;
+      }
+      const plain = lookup(options.plainResolvers, coordinate);
       if (step && step !== true) {
-        const plain = lookup(options.plainResolvers, field.coordinate!);
         const prefix = plain
-          ? this.completePlainScalarPrefix(field, records, step, plain, EMPTY_VALUES)
+          ? this.completePlainScalarPrefix(field, records, step, plain, args)
           : this.completePropertyLeafPrefix(field, records, step);
         if (prefix) this.resumePreparedColumn(field, records, plain, prefix);
-      } else if (root && field.coordinate && field.namedReturnType?.kind === Kind.ObjectType) {
-        this.resolvePreparedConcreteRoot(field, records[0]);
       } else {
-        this.resolveField(field, records, root);
+        this.resolvePreparedConcreteRoot(field, records[0], args, plain);
       }
     }
   }
 
-  private resolvePreparedConcreteRoot(field: FieldPlan, record: Target): void {
-    let args = EMPTY_VALUES;
-    if (field.definition.arguments.length) {
-      const result = this.coercion.arguments(field);
-      if (!result.ok) {
-        this.fail(this.fieldPosition(field, record), field, result.error);
-        return;
-      }
-      args = result.value;
-    }
-    const plain = lookup(this.options.plainResolvers, field.coordinate!);
+  private resolvePreparedConcreteRoot(
+    field: FieldPlan, record: Target, args: Arguments, plain: PlainFieldResolver<Context> | undefined,
+  ): void {
     const { source, data, position: parent } = record;
     const key = field.responseKey;
     const required = !field.nullable;
@@ -1278,13 +1282,12 @@ export class Engine<Context> {
   }
 
   private resolvePerObject(
-    field: FieldPlan, records: readonly Target[], valueArgs: Arguments,
+    field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
-    const explicit = coordinates ? lookup(this.options.resolvers, coordinates) : undefined;
     const plain = !explicit && coordinates && lookup(this.options.plainResolvers, coordinates);
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
-    const resolve = explicit ?? (useProperty ? this.options.fallbackResolver : undefined);
+    const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
     const type = field.definition.type;
     const namedType = field.namedReturnType;
     const leaf = (type.kind === Kind.NonNullType ? type.type : type).kind === Kind.NamedType &&
@@ -1294,7 +1297,7 @@ export class Engine<Context> {
     if (leaf && plain) {
       prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
       if (!prefetched) return;
-    } else if (leaf && useProperty && !plain && !resolve) {
+    } else if (leaf && useProperty && !resolve) {
       prefetched = this.completePropertyLeafPrefix(field, records, leaf);
       if (!prefetched) return;
     }
@@ -1410,7 +1413,8 @@ export class Engine<Context> {
       if (type.kind === Kind.NonNullType) type = type.type;
       if (type.kind === Kind.ListType) {
         if (this.delivery && this.completeIncrementalList(this.delivery, type.type, position, value, field, args, fieldValue)) return;
-        if (!isIterable(value)) throw new TypeError('A list field must return an iterable.');
+        const iterator = typeof value === 'object' && Symbol.iterator in value && value[Symbol.iterator];
+        if (typeof iterator !== 'function') throw new TypeError('A list field must return an iterable.');
         const itemType = type.type;
         const required = itemType.kind === Kind.NonNullType;
         const named = (required ? itemType.type : itemType).kind === Kind.NamedType
@@ -1420,7 +1424,7 @@ export class Engine<Context> {
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
               !this.options.abstractResolvers && this.options[operationDeadline] === undefined)) {
             this.completeObjectArray(itemType, required, position, value, field, args,
-              named.kind === Kind.ObjectType ? named : named.name);
+              named.kind === Kind.ObjectType ? named : named.name, iterator === Array.prototype[Symbol.iterator]);
             return;
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
@@ -1431,7 +1435,7 @@ export class Engine<Context> {
         const result: unknown[] = [];
         write(position, result);
         const timed = this.options[operationDeadline] !== undefined;
-        for (const entry of value) {
+        for (const entry of value as Iterable<unknown>) {
           if (timed && this.listExpired(position)) {
             quiet(entry);
             quiet(value);
@@ -1560,7 +1564,7 @@ export class Engine<Context> {
 
   private completeObjectArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, object: ObjectType | string,
+    args: Arguments, object: ObjectType | string, standardIterator: boolean,
   ): void {
     const scope = field.children;
     if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
@@ -1568,7 +1572,7 @@ export class Engine<Context> {
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
     const returnedErrors = this.returnedErrors;
-    const length = entries[Symbol.iterator] === Array.prototype[Symbol.iterator] ? entries.length : 0;
+    const length = standardIterator ? entries.length : 0;
     const capacity = Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
     const result = new Array<unknown>(capacity);
     const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;

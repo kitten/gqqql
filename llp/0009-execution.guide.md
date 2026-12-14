@@ -219,8 +219,8 @@ Continue exceptional completion from the value already read.
 
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.
-Allocate position and resolver state on demand. Retained views, pending
-work and cancellation must refer to the same position. Use canonical
+Retained resolver views, pending work and cancellation must refer to
+the same position. Use canonical
 built-in result coercion even when custom scalar hooks are present.
 
 Group list children within their breadth wave by scope and concrete type.

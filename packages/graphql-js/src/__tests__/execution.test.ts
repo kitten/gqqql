@@ -1,6 +1,7 @@
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { expect, test } from 'vitest';
 import {
-  buildSchema, execute, executeSync, experimentalExecuteIncrementally, parse,
+  buildSchema, execute, executeSync, experimentalExecuteIncrementally, GraphQLList, parse,
   type GraphQLInterfaceType, type GraphQLObjectType, type GraphQLResolveInfo,
 } from '../index';
 
@@ -175,7 +176,9 @@ test('adapts single list arguments without probing omitted wrapper accessors', (
   const document = parse('{ a: f b: f(xs: [[2]]) c: f }');
   const expected = { data: { a: 0, b: 2, c: 0 } };
   expect(executeSync({ schema, document })).toEqual(expected);
-  Object.defineProperty(argument, 'type', { get() { reads++; return type; } });
+  if (!(type instanceof GraphQLList)) throw new Error('Expected a list');
+  const item = type.ofType;
+  Object.defineProperty(type, 'ofType', { get() { reads++; return item; } });
   expect(executeSync({ schema, document })).toEqual(expected);
   expect(reads).toBe(1);
 });
@@ -198,4 +201,24 @@ test('keeps in-flight bindings stable while reading each live hook once per requ
   expect(await Promise.all([first, second, third, fallback, execute(request)]))
     .toEqual([expected(1), expected(1), expected(2), expected(2, 4), expected(2)]);
   expect(reads).toBe(5);
+});
+
+test('cancels a retained scalar signal first read after suspension', async () => {
+  const schema = buildSchema('type Query { rows: [Row] } type Row { slow: Int required: Int! }');
+  const fields = (schema.getType('Row') as GraphQLObjectType).getFields();
+  const slow = deferredPromise<number>();
+  const required = deferredPromise<number | null>();
+  let retained!: GraphQLResolveInfo;
+  fields.slow.resolve = (_, __, ___, info) => {
+    retained = info;
+    return slow.promise;
+  };
+  fields.required.resolve = () => required.promise;
+  const result = execute({ schema, document: parse('{ rows { slow required } }'), rootValue: { rows: [{}] } });
+  const signal = retained.getAbortSignal();
+  expect(signal?.aborted).toBe(false);
+  required.resolve(null);
+  expect(await result).toMatchObject({ data: { rows: [null] }, errors: [{ path: ['rows', 0, 'required'] }] });
+  expect(signal?.aborted).toBe(true);
+  slow.resolve(1);
 });
