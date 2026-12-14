@@ -12,12 +12,13 @@ export function isRequired(field: InputValueDefinition): boolean {
 }
 
 export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue): boolean {
-  if (type.kind === Kind.NonNullType) {
-    return value.kind !== Kind.Null && acceptsConstant(schema, type.type, value);
+  while (type.kind !== Kind.NamedType) {
+    if (value.kind === Kind.Null) return type.kind !== Kind.NonNullType;
+    if (type.kind === Kind.ListType && value.kind === Kind.List) break;
+    type = type.type;
   }
   if (value.kind === Kind.Null) return true;
-  if (type.kind === Kind.ListType) {
-    if (value.kind !== Kind.List) return acceptsConstant(schema, type.type, value);
+  if (type.kind === Kind.ListType && value.kind === Kind.List) {
     for (const item of value.items) if (item === undefined || !acceptsConstant(schema, type.type, item)) return false;
     return true;
   }
@@ -91,7 +92,7 @@ export function* uninhabitableInputs(schema: Schema, types = schema.types): Iter
   for (const [type, remaining] of pending) if (remaining > 0 && type.fields.length) yield type;
 }
 
-function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue): Iterable<InputValueDefinition> {
+function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue): IterableIterator<InputValueDefinition> {
   if (value.kind === Kind.List) {
     for (const item of value.items) yield* omittedDefaults(schema, type, item);
   } else if (value.kind === Kind.Object) {
@@ -108,30 +109,34 @@ function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue):
 
 export function* cyclicDefaults(schema: Schema, types = schema.types): Iterable<string> {
   const checked = new Map<InputValueDefinition, boolean>();
-  const active = new Set<InputValueDefinition>();
-  function hasCycle(field: InputValueDefinition): boolean {
-    if (active.has(field)) return true;
+  const stack: { field: InputValueDefinition; edges: Iterator<InputValueDefinition> }[] = [];
+  function enter(field: InputValueDefinition): boolean {
+    if (field.defaultValue === null) return false;
     const cached = checked.get(field);
     if (cached !== undefined) return cached;
     const target = schema.types.get(unwrapType(field.type));
-    if (target?.kind !== Kind.InputObjectType || field.defaultValue === null) return false;
-    active.add(field);
-    let cyclic = false;
-    for (const omitted of omittedDefaults(schema, target, field.defaultValue)) {
-      if (hasCycle(omitted)) {
-        cyclic = true;
-        break;
-      }
-    }
-    active.delete(field);
-    checked.set(field, cyclic);
-    return cyclic;
+    if (target?.kind !== Kind.InputObjectType) return false;
+    // NOTE(@kitten): An edge to an unfinished ancestor proves the entire active path cyclic.
+    checked.set(field, true);
+    stack.push({ field, edges: omittedDefaults(schema, target, field.defaultValue) });
+    return false;
   }
 
   for (const type of types.values()) {
     if (type.kind !== Kind.InputObjectType) continue;
     for (const field of type.fields) {
-      if (hasCycle(field)) yield type.name + '.' + field.name;
+      enter(field);
+      while (stack.length) {
+        const top = stack[stack.length - 1];
+        const edge = top.edges.next();
+        if (edge.done) {
+          checked.set(top.field, false);
+          stack.pop();
+        } else if (enter(edge.value)) {
+          stack.length = 0;
+        }
+      }
+      if (checked.get(field)) yield type.name + '.' + field.name;
     }
   }
 }

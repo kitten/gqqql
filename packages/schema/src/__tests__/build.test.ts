@@ -449,3 +449,11 @@ it('distinguishes collisions within a clause from collisions with all previous c
   const root = graph.types.get('Query');
   expect(root?.kind === Kind.ObjectType && root.fields.map(field => field.name)).toEqual(['a', 'b', 'b', 'c', 'b', 'a']);
 });
+
+it('validates long default dependencies and implicit singleton list wrappers without recursion', () => {
+  const count = 7000;
+  const inputs = Array.from({ length: count }, (_, i) => 'input I' + i + ' { next: I' + (i + 1) + ' = {} }');
+  const leaf = 'input I' + count + ' { n: ' + '['.repeat(count) + 'Int' + ']'.repeat(count) + ' = 1 }';
+  const schema = schemaFromSDL(parseSchema('type Query { f(x: I0): Int } ' + inputs.join(' ') + leaf));
+  expect(validateSchema(schema)).toEqual([]);
+});

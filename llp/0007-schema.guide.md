@@ -262,7 +262,8 @@ failures by rule and return them deterministically. Keep filtered checks
 separate from the default result. Read OneOf status from the finalized input
 record. On structural inputs an authored `@oneOf` still applies even if a
 replacement record omits the derived flag or sets it to false. Construct
-coordinates only for reported failures.
+coordinates only for reported failures. Walk omitted default dependencies
+on an explicit stack. A chain of short definitions can be arbitrarily deep.
 
 Reserve definitions for the entire batch before applying extensions. Group
 clauses by owner and append to one private draft per owner in clause order.
