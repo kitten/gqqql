@@ -1,5 +1,5 @@
 // @ref LLP 0008#design-notes
-import { Kind, type Node } from '@gqqql/ast';
+import { EMPTY, Kind, type Node } from '@gqqql/ast';
 import { Next } from '@gqqql/visitor';
 import type { RuleContext, ValidationRule } from './context';
 
@@ -19,61 +19,58 @@ export function on<K extends Kind>(
 export const onDocumentEnd = (prepare: (context: RuleContext) => (node: RuleContext['document']) => void) =>
   ({ ...on([Kind.Document], prepare), event: 'leave' as const });
 
-const configuredRules = new WeakMap<ValidationRule, BuiltInRule>();
-
-function kindGuard(kinds: readonly Kind[]): (check: (node: Node) => void) => (node: Node) => typeof Next {
-  if (kinds.length === 1) {
-    const kind = kinds[0];
-    return check => node => {
-      if (node.kind === kind) check(node);
-      return Next;
-    };
-  }
-  const accepts: boolean[] = [];
-  for (const kind of kinds) accepts[kind] = true;
-  return check => node => {
-    if (accepts[node.kind]) check(node);
-    return Next;
-  };
-}
-
-export function configured(rule: BuiltInRule): ValidationRule {
-  const guard = kindGuard(rule.kinds);
-  const factory: ValidationRule = context => {
-    const visit = guard(rule.prepare(context));
-    return rule.event === 'enter' ? { enter: visit } : { leave: visit };
-  };
-  configuredRules.set(factory, rule);
-  return factory;
-}
+const configuredRules = new WeakMap<ValidationRule, ReturnType<typeof indexRules>>();
 
 export function indexRules(rules: readonly BuiltInRule[]) {
-  const enter: number[][] = Object.values(Kind).map(() => []);
+  const enter: number[][] = [];
   const leave: number[] = [];
   for (const [index, rule] of rules.entries()) {
     if (rule.event === 'leave') leave.push(index);
-    else for (const kind of rule.kinds) enter[kind].push(index);
+    else for (const kind of rule.kinds) (enter[kind] ??= []).push(index);
   }
   return { enter, leave, rules };
 }
 
+export function configuredSchedule(factories: readonly ValidationRule[]) {
+  if (factories.length === 1) return configuredRules.get(factories[0]);
+  const rules: BuiltInRule[] = [];
+  for (const factory of factories) {
+    const schedule = configuredRules.get(factory);
+    if (!schedule) return;
+    rules.push(...schedule.rules);
+  }
+  return indexRules(rules);
+}
+
+export function configured(rule: BuiltInRule): ValidationRule {
+  return register(indexRules([rule]));
+}
+
 export function groupBuiltInRules(factories: readonly ValidationRule[]): ValidationRule {
-  const { rules, enter, leave } = indexRules(factories.map(factory => {
-    const rule = configuredRules.get(factory);
-    if (!rule) throw new TypeError('Grouped validation requires a built-in rule.');
-    return rule;
-  }));
-  return context => {
+  const schedule = configuredSchedule(factories);
+  if (!schedule) throw new TypeError('Grouped validation requires a built-in rule.');
+  return register(schedule);
+}
+
+function register(schedule: ReturnType<typeof indexRules>): ValidationRule {
+  const { rules, enter, leave } = schedule;
+  const factory: ValidationRule = context => {
     const checks = rules.map(rule => rule.prepare(context));
-    return {
-      enter(node) {
-        for (const index of enter[node.kind]) checks[index](node);
-        return Next;
-      },
-      leave(node) {
-        if (node.kind === Kind.Document) for (const index of leave) checks[index](node);
-        return Next;
-      },
+    const visitor: ReturnType<ValidationRule> = {};
+    if (rules.length > leave.length) visitor.enter = node => {
+      for (const index of enter[node.kind] ?? EMPTY) checks[index](node);
+      return Next;
     };
+    if (leave.length) visitor.leave = node => {
+      if (node.kind === Kind.Document) for (const index of leave) checks[index](node);
+      return Next;
+    };
+    return visitor;
   };
+  configuredRules.set(factory, schedule);
+  return factory;
+}
+
+export function isBuiltIn(rule: ValidationRule): boolean {
+  return configuredRules.has(rule);
 }

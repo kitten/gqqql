@@ -138,12 +138,12 @@ let noFragments: ReadonlyMap<string, Fragment> | undefined;
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
   checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], options?: ValidationOptions,
-  exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
+  external = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
 ) {
   const admissionPolicy = options?.admission;
   const limits = checkFields ? options?.documentLimits : undefined;
   const variableListLimit = limits?.maxVariableListDepth ?? Infinity;
-  let fragmentIndex = !exposeOwners && admissionPolicy ? undefined : new Map<string, Fragment>();
+  let fragmentIndex = external ? new Map<string, Fragment>() : undefined;
   let mixed = false;
   let operations = 0;
   let anonymous = 0;
@@ -247,7 +247,7 @@ export function createContext(
           break;
         case Kind.Field: {
           const field = frame.field = pointer?.selectField(node.name);
-          if (exposeOwners) {
+          if (external) {
             const owner = frameOwner(frame);
             if (owner !== undefined) frame.owner = owner;
           }
@@ -266,7 +266,7 @@ export function createContext(
         }
         case Kind.Directive:
           frame.directive = schema.directives.get(node.name);
-          if (exposeOwners && frame.directive) frame.owner = '@' + frame.directive.name;
+          if (external && frame.directive) frame.owner = '@' + frame.directive.name;
           break;
         case Kind.Argument:
           frame.input = findArgumentInput(node, previous);

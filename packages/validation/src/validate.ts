@@ -10,7 +10,7 @@ import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql
 import { configured, createContext, onDocumentEnd, type BuiltInRule, type Frame, type ValidationRule } from './context';
 import { AdmissionRejection, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
-import { groupBuiltInRules, indexRules } from './rules';
+import { configuredSchedule, indexRules, isBuiltIn } from './rules';
 import { createMerging, mayMergeFields } from './merge';
 import {
   allVariableUsagesAreAllowed, allVariableUsesDefined, allVariablesUsed, fragmentNameUniqueness,
@@ -110,13 +110,6 @@ export const specifiedRules = Object.fromEntries(
 ) as Readonly<Record<keyof typeof registrations, ValidationRule>>;
 
 const specifiedFactories = Object.values(specifiedRules);
-const configuredSpecified = groupBuiltInRules(specifiedFactories);
-
-function matchesSpecified(rules: readonly ValidationRule[]): boolean {
-  if (rules.length !== specifiedFactories.length) return false;
-  for (let i = 0; i < rules.length; i++) if (rules[i] !== specifiedFactories[i]) return false;
-  return true;
-}
 
 function schedule(routes: readonly BuiltInRule[], fragmentFree: boolean) {
   const rules = fragmentFree ? routes.filter(rule => rule !== fragmentNameUniqueness &&
@@ -150,7 +143,13 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   const standard = !customRules && !proof?.standard;
   let active: ValidationRule | undefined;
   let standardFailed = false;
-  let pending: Set<ValidationRule> | undefined;
+  const pending = extra && new Set(extra);
+  const replacement = customRules && configuredSchedule(customRules);
+  let external = customRules !== undefined && !replacement;
+  if (pending) for (const rule of pending) {
+    if (proof?.rules.has(rule)) pending.delete(rule);
+    else if (!isBuiltIn(rule)) external = true;
+  }
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
   function report(error: ErrorRecord, scalar = false) {
@@ -188,19 +187,17 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, standard, checkScalarLiteral, options, Boolean(customRules || extra), maxErrors, frames);
-  const defaults = profile?.incrementalDelivery
+  }, fragmentArguments, standard, checkScalarLiteral, options, external, maxErrors, frames);
+  const routes = replacement ?? (profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
-    : (context.fragments.size ? standardSchedule : standardMergeGate);
+    : (context.fragments.size ? standardSchedule : standardMergeGate));
   try {
-    const checks = standard ? defaults.rules.map(rule => rule.prepare(context)) : undefined;
-    let visitors = customRules && (matchesSpecified(customRules)
-      ? [configuredSpecified(context)] : customRules.map(rule => rule(context)));
-    if (extra) {
-      visitors ??= [];
-      pending = new Set(extra);
+    const checks = standard || replacement ? routes.rules.map(rule => rule.prepare(context)) : undefined;
+    let visitors = !replacement && customRules ? customRules.map(rule => rule(context)) : undefined;
+    if (pending) {
       for (const rule of pending) {
-        if (proof?.rules.has(rule) || specifiedFactories.includes(rule)) continue;
+        if (specifiedFactories.includes(rule)) continue;
+        visitors ??= [];
         active = rule;
         const visitor = rule(context);
         active = undefined;
@@ -209,7 +206,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
           const track = (hook: Visitor['enter']): Visitor['enter'] => hook && ((node, info) => {
             active = rule;
             const flow = hook.call(part, node, info);
-            if (flow !== Next) pending!.delete(rule);
+            if (flow !== Next) pending.delete(rule);
             active = undefined;
             return flow;
           });
@@ -225,18 +222,20 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
         context.merging = createMerging(context);
       }
       if (context.merging && context.merging !== true) context.merging.enter(node);
-      if (checks) for (const index of defaults.enter[node.kind]) checks[index](node);
+      if (checks) for (const index of routes.enter[node.kind] ?? EMPTY) checks[index](node);
+      if (!external && visitors) for (const visitor of visitors) visitor.enter?.(node, defaultVisitInfo);
       return Next;
     }
     function finish(node: Node) {
       if (context.merging && context.merging !== true) context.merging.leave(node);
       if (checks && node.kind === Kind.Document) {
         if (admission?.finish() === false) context.merging = undefined;
-        for (const index of defaults.leave) checks[index](node);
+        for (const index of routes.leave) checks[index](node);
       }
+      if (!external && visitors) for (const visitor of visitors) visitor.leave?.(node, defaultVisitInfo);
       return Next;
     }
-    if (visitors) visit(document, compose({ enter: start, leave: finish }, ...visitors, leave));
+    if (external && visitors) visit(document, compose({ enter: start, leave: finish }, ...visitors, leave));
     else visitAll(document, { enter: start, leave(node) {
       finish(node);
       leave.leave(node, defaultVisitInfo);

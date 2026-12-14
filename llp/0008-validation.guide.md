@@ -30,23 +30,21 @@ The [rule context](../packages/validation/src/context.ts) maintains the
 current schema position and indexes definitions and fragment references.
 Each built-in rule declares its hook and AST kinds beside its check. Default
 validation routes directly to the prepared checks in specification-rule order.
-Configured built-ins adapt the same checks to guarded visitor hooks. For a
-complete configured list, compare its factories and their order on each call.
-A match uses that configured sequence’s kind index with its original context.
-Build field and directive coordinates when a diagnostic or an argument
-position needs one. Configured visitors run through the composed visitor
-with independent traversal control and receive the owner coordinate in
-their frame. Both schedules check argument names at the resolved input
-position. A spread parameter with an invalid declared type still defines
+Resolve configured factories in caller order on each call, including
+groups, subsets and repeated checks. Preserve their diagnostic order and
+keep configured completion distinct from standard validation.
+When every active rule is built in, traverse without paths and derive
+owner coordinates on demand. If any external visitor participates, expose
+full paths, stable frames and resolved owner coordinates. Compose visitors
+in order with independent traversal control. Check argument names at the
+resolved input position. A spread parameter with an invalid declared type still defines
 its argument name. Each call has fresh context and rule state.
 
 Keep the runner's additional rules separate from public replacement lists.
-Prepare missing checks in one walk, using full paths and resolved owner
-coordinates whenever visitors participate. Handle unknown fields and types
-in those visitors. A visitor's Skip or Break must not suppress sibling
+Prepare missing checks in one walk. Handle unknown fields and types
+in external visitors. A visitor's Skip or Break must not suppress sibling
 checks. Apply one error cap across the walk. Publish completed obligations
-only after traversal returns normally (LLP 0016). Keep the path-free
-schedule for standard validation alone.
+only after traversal returns normally (LLP 0016).
 
 Count operations and anonymous definitions while indexing fragments.
 Share supplied names, first values and duplicate names on the active frame
@@ -58,10 +56,8 @@ distinct from explicit null and count authored entries for OneOf.
 Reference checks reuse shared empty inputs when there are no references
 to collect. Per-document operation and fragment relationships are computed
 when the selected validation path needs them.
-During standard validation with a runner admission policy, allocate a
-fragment index on the first named fragment. For a fragment-free document,
-built-in rules read a lazily initialized private index that stays empty.
-Use a fresh index for standalone validation and configured rules.
+Share an empty fragment index only between built-in traversals of
+fragment-free documents. Give external visitors a fresh index per call.
 When admission owns fragment summaries, reference checks share their ordered
 spread arrays within that validation call. Preserve repeated and unknown targets;
 admission counts each spread while reference rules retain their diagnostic order.

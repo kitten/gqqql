@@ -439,3 +439,17 @@ it('escapes only the visible string prefix and keeps paired code units together'
     expect(rejectLiteral(literal, hook)).toEqual([prefix + visible + truncated + '.']);
   }
 });
+
+it('keeps retained owner frames stable for external rules alongside built-ins', () => {
+  const frames: { readonly owner?: string }[] = [];
+  const capture: ValidationRule = context => ({
+    enter(node) {
+      if (node.kind === Kind.Field || node.kind === Kind.Directive) frames.push(context.frame);
+      return Next;
+    },
+  });
+  const document = parse('{ items @skip(if: false) value(arg: 1) @include(if: true) }');
+  const options = { additionalRules: [specifiedRules.fieldSelections, capture] };
+  expect(validate(schema, document, options)).toEqual([]);
+  expect(frames.map(frame => frame.owner)).toEqual(['Query.items', '@skip', 'Query.value', '@include']);
+});
