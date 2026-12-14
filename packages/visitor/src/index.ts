@@ -71,19 +71,83 @@ function isList(child: Node | readonly Node[]): child is readonly Node[] {
   return Array.isArray(child);
 }
 
-export function visitAll(
-  node: Node,
-  visitor: { enter(node: Node): void; leave(node: Node): void },
-): void {
+interface FullVisitor {
+  enter(node: Node): void;
+  leave(node: Node): void;
+}
+
+function visitNodes(nodes: readonly Node[], visitor: FullVisitor) {
+  for (let i = 0; i < nodes.length; i++) visitAll(nodes[i], visitor);
+}
+
+export function visitAll(node: Node, visitor: FullVisitor): void {
   visitor.enter(node);
-  for (const key of children[node.kind]) {
-    const child = childAt(node, key);
-    if (child === null) continue;
-    if (isList(child)) {
-      for (let index = 0; index < child.length; index++) visitAll(child[index], visitor);
-    } else {
-      visitAll(child, visitor);
-    }
+  switch (node.kind) {
+    case Kind.Document:
+      visitNodes(node.definitions, visitor);
+      break;
+    case Kind.Operation:
+    case Kind.Fragment:
+      if (node.description) visitAll(node.description, visitor);
+      visitNodes(node.variables, visitor);
+      visitNodes(node.directives, visitor);
+      visitAll(node.selectionSet, visitor);
+      break;
+    case Kind.VariableDefinition:
+      if (node.description) visitAll(node.description, visitor);
+      visitAll(node.type, visitor);
+      if (node.defaultValue) visitAll(node.defaultValue, visitor);
+      visitNodes(node.directives, visitor);
+      break;
+    case Kind.SelectionSet:
+      visitNodes(node.selections, visitor);
+      break;
+    case Kind.Field:
+      visitNodes(node.arguments, visitor);
+      visitNodes(node.directives, visitor);
+      if (node.selectionSet) visitAll(node.selectionSet, visitor);
+      break;
+    case Kind.InlineFragment:
+      visitNodes(node.directives, visitor);
+      visitAll(node.selectionSet, visitor);
+      break;
+    case Kind.FragmentSpread:
+      visitNodes(node.arguments, visitor);
+      visitNodes(node.directives, visitor);
+      break;
+    case Kind.Directive:
+      visitNodes(node.arguments, visitor);
+      break;
+    case Kind.Argument:
+    case Kind.ObjectField:
+      visitAll(node.value, visitor);
+      break;
+    case Kind.List:
+      visitNodes(node.items, visitor);
+      break;
+    case Kind.Object:
+      visitNodes(node.fields, visitor);
+      break;
+    case Kind.ListType:
+    case Kind.NonNullType:
+      visitAll(node.type, visitor);
+      break;
+    case Kind.Variable:
+    case Kind.Int:
+    case Kind.Float:
+    case Kind.String:
+    case Kind.Boolean:
+    case Kind.Null:
+    case Kind.Enum:
+    case Kind.NamedType:
+      break;
+    default:
+      for (const key of children[node.kind]) {
+        const child = childAt(node, key);
+        if (child === null) continue;
+        if (isList(child)) visitNodes(child, visitor);
+        else visitAll(child, visitor);
+      }
   }
   visitor.leave(node);
 }
