@@ -636,3 +636,19 @@ it('does not restore native proof through a structural copy of an invalid descen
   expect(schemaValidationRequired(copied)).toBe(true);
   expect(schemaValidationRequired(extendSchema(invalid, repair))).toBe(false);
 });
+
+it.each([
+  ['enum E { A }', 'extend enum E { A B B }'],
+  ['union U = Query', 'extend union U = Query | P | P'],
+])('checks members by kind even when a structural %s carries unrelated fields', (definition, clause) => {
+  const initial = parseSchemaExtension('type P { x: Int } ' + definition);
+  const document = parseSchemaExtension(clause);
+  const extension = { ...document, definitions: document.definitions.map(node => ({ ...node, fields: [] })) };
+  for (const start of [nativeQuery(), schemaFromSDL(parseSchema('type Query { x: Int }'))]) {
+    const base = extendSchema(start, initial);
+    const result = extendSchema(base, extension);
+    expect(validateSchema(result).map(error => error.code)).toEqual(['extensionItemsUnique', 'extensionItemsNew']);
+    expect(validateSchema(result)).toEqual(validateSchema(extendSchema(base, document)));
+    expect(schemaValidationRequired(result)).toBe(true);
+  }
+});

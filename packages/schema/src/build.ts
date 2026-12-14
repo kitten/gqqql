@@ -101,7 +101,8 @@ function groupExtension(facts: DefinitionFacts, node: TypeSystemDefinition) {
 }
 
 function itemNames(type: TypeSystemDefinition): readonly string[] {
-  if ('fields' in type) return type.fields.map(field => field.name);
+  if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType || type.kind === Kind.InputObjectType)
+    return type.fields.map(field => field.name);
   if (type.kind === Kind.EnumType) return type.values.map(value => value.name);
   return type.kind === Kind.UnionType ? type.members : EMPTY;
 }
@@ -125,7 +126,7 @@ function overlay<T extends TypeSystemDefinition>(
 ): T | undefined {
   const result = base && draft(base);
   const previous = fields ?? new Set(base && itemNames(base));
-  const interfaces = new Set(base && 'interfaces' in base ? base.interfaces : EMPTY);
+  const interfaces = new Set(base?.kind === Kind.ObjectType ? base.interfaces : EMPTY);
   let applications: Set<string> | undefined;
   let uses: TypeSystemDefinition['directives'][number][] | undefined;
   const report = (code: string, message: string) => errors.push({ code, message, ...(coordinate && { coordinate }) });
