@@ -155,7 +155,6 @@ export function visit(root: Node, visitor: Visitor): void {
   for (let i = visitors.length - 1; i >= 0; i--) {
     active.next = { visitor: visitors[i], index: i, next: active.next };
   }
-  let remaining = visitors.length;
   const path: (string | number)[] = [];
   const info: VisitInfo = { path };
 
@@ -167,7 +166,6 @@ export function visit(root: Node, visitor: Visitor): void {
       const flow = current.visitor.enter?.(node, info);
       if (flow === Break) {
         previous.next = current.next;
-        remaining--;
       } else if (flow === Skip) {
         previous.next = current.next;
         current.next = null;
@@ -185,7 +183,7 @@ export function visit(root: Node, visitor: Visitor): void {
         if (child === null) continue;
         path.push(key);
         if (isList(child)) {
-          for (let i = 0; i < child.length && remaining; i++) {
+          for (let i = 0; active.next && i < child.length; i++) {
             path.push(i);
             walk(child[i]);
             path.pop();
@@ -194,7 +192,7 @@ export function visit(root: Node, visitor: Visitor): void {
           walk(child);
         }
         path.pop();
-        if (!remaining) return;
+        if (!active.next) break;
       }
     }
 
@@ -202,7 +200,6 @@ export function visit(root: Node, visitor: Visitor): void {
     for (let current = active.next; current; current = previous.next) {
       if (current.visitor.leave?.(node, info) === Break) {
         previous.next = current.next;
-        remaining--;
       } else {
         previous = current;
       }

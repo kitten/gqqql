@@ -19,6 +19,20 @@ const root: SelectionSet = Object.freeze({
   kind: Kind.SelectionSet, selections: Object.freeze([branch, sibling]),
 });
 
+test('stops reading siblings on the last active break and restores skipped visitors', () => {
+  const children = [inner, sibling];
+  Object.defineProperty(children, 1, { get() { throw new Error('unobserved sibling'); } });
+  const parent = field('parent', { kind: Kind.SelectionSet, selections: children });
+  const seen: string[] = [];
+  visit({ kind: Kind.SelectionSet, selections: [parent, sibling] }, compose({
+    enter(node) {
+      if (node.kind === Kind.Field) seen.push(node.name);
+      return node === parent ? Skip : Next;
+    },
+  }, { enter: node => node === inner ? Break : Next }));
+  expect(seen).toEqual(['parent', 'sibling']);
+});
+
 test('composes in traversal order and scopes enter Skip and leave Break to each visitor', () => {
   const events: string[] = [];
   const skip: Visitor = {
