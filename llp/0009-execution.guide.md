@@ -71,9 +71,11 @@ when an internal prepared entry selects inline completion.
 Direct execution borrows readonly documents by identity (LLP 0003).
 Replace a changed document with a new identity. Require complete standard
 validation and exact operation selection before admitting a direct plan.
-Keep shim execution request-local. Runner execution uses its own selected
-operation entry even when reuse is disabled. When the request already ran the
-same standard validation, use its completed success result. A zero error
+Native and shim calls share direct admission and the recipe lifecycle
+for parser-owned documents (LLP 0011).
+Runner execution uses its own selected operation entry even when reuse
+is disabled. When the request already ran the same standard validation,
+use its completed success result. A zero error
 budget or replacement rules cannot supply this evidence. Run requested
 checks even on a recipe hit and bind the recipe without rebuilding a plan. Treat completed static checks
 separately from plan eligibility. Keep request-dependent input checks,

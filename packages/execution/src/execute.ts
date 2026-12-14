@@ -1,5 +1,5 @@
 import { observeDocument } from '@gqqql/ast/internal';
-import { operationCost, preparedVariables, subscriptionEventDeadline, defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
+import { operationCost, preparedVariables, subscriptionEventDeadline, returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import { Kind, type Operation, type ScalarType } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import { schemaForUse, schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
@@ -236,7 +236,6 @@ function withGraph<Context>(request: ExecutionRequest<Context>): ExecutionReques
 
 export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
   request = withGraph(request);
-  if ((request as ExecutionIntegrationOptions<Context>)[defaultMethod]) return executeOperation(request);
   return executeOperation(request, undefined, observeDocument(request.document) === true);
 }
 
