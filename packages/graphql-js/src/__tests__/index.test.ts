@@ -486,6 +486,68 @@ test('retains linked path identity for sibling leaf resolvers in concrete lists'
   expect(ids[0].path.prev).not.toBe(ids[1].path.prev);
 });
 
+test.each(['parsed', 'foreign'])('retains aliased paths across nested named spreads in %s documents', ownership => {
+  const schema = buildSchema('type Query { rows: [[Row!]!]! } type Row { id: Int! label: String! }');
+  const parsed = parse(`
+    query { entries: rows { ...RowFields } again: rows { ...Keys } }
+    fragment RowFields on Row { label ...Keys }
+    fragment Keys on Row { key: id }
+  `);
+  const document = ownership === 'parsed' ? parsed : structuredClone(parsed);
+  const calls: GraphQLResolveInfo[] = [];
+  const row = schema.getType('Row') as GraphQLObjectType;
+  row.getFields().id.resolve = (source, _args, _context, info) => {
+    calls.push(info);
+    return source.id;
+  };
+  row.getFields().label.resolve = (source, _args, _context, info) => {
+    calls.push(info);
+    return source.label;
+  };
+  const run = () => executeSync({ schema, document, rootValue: { rows: [[{ id: 1, label: 'a' }]] } });
+  for (let request = 0; request < 2; request++) {
+    expect(run()).toEqual({ data: { entries: [[{ label: 'a', key: 1 }]], again: [[{ key: 1 }]] } });
+  }
+  const [label, key, again, nextLabel, nextKey] = calls;
+  const indexPath = {
+    key: 0, typename: undefined,
+    prev: { key: 0, typename: undefined, prev: { key: 'entries', typename: 'Query', prev: undefined } },
+  };
+  expect(key.path).toEqual({ key: 'key', typename: 'Row', prev: indexPath });
+  expect(label.path.prev).toBe(key.path.prev);
+  expect(again.path.prev).not.toBe(key.path.prev);
+  expect(nextLabel.path.prev).toBe(nextKey.path.prev);
+  expect(nextKey.path).toEqual(key.path);
+  expect(nextKey.path.prev).not.toBe(key.path.prev);
+  expect(again.path.prev?.prev?.prev?.key).toBe('again');
+  expect(key.operation).toBe(document.definitions[0]);
+  expect(key.fragments.Keys).toBe(document.definitions[2]);
+});
+
+test.each([
+  ['...Fields ...Fields', 'fragment Fields on Row { id }', 1],
+  ['id ...Fields', 'fragment Fields on Row { id }', 2],
+  ['...Fields @skip(if: true) ...Fields @include(if: true)', 'fragment Fields on Row { id }', 1],
+  ['...Fields', 'fragment Fields on Node { id }', 1],
+  ['...Fields(n: 1)', 'fragment Fields($n: Int!) on Row { id(n: $n) }', 1],
+])('preserves collection and paths for %s with %s', (selection, fragment, nodeCount) => {
+  const schema = buildSchema(`
+    type Query { row: Row! }
+    interface Node { id: Int! }
+    type Row implements Node { id(n: Int): Int! }
+  `);
+  const document = parse(`{ alias: row { ${selection} } } ${fragment}`, { [fragmentArgumentsOption]: true });
+  const row = schema.getType('Row') as GraphQLObjectType;
+  const resolver = vi.fn((_source, _args, _context, info: GraphQLResolveInfo) => {
+    expect(info.fieldNodes).toHaveLength(nodeCount);
+    expect(info.path).toEqual({ key: 'id', typename: 'Row', prev: { key: 'alias', typename: 'Query', prev: undefined } });
+    return 1;
+  });
+  row.getFields().id.resolve = resolver;
+  expect(executeSync({ schema, document, rootValue: { row: {} } })).toEqual({ data: { alias: { id: 1 } } });
+  expect(resolver).toHaveBeenCalledTimes(1);
+});
+
 test('builds stable resolver info for multiple roots, arguments and nested fields', () => {
   const schema = buildSchema('type Query { entry(id: ID!): Entry! count(n: Int!): Int! } type Entry { id: ID! }');
   const query = schema.getQueryType()!;
@@ -811,7 +873,10 @@ test('adapts enum values lazily across async stream pulls and keeps per-item err
   expect(pulled).toHaveBeenCalledTimes(2);
 });
 
-test('preserves resolver paths below default properties across streamed and deferred payloads', async () => {
+test.each([
+  ['... on Box @defer { later }', ''],
+  ['...Later @defer', 'fragment Later on Box { later }'],
+])('preserves resolver paths below streamed items with %s', async (deferred, fragment) => {
   const schema = buildSchema(`
     type Query { groups: [Group!]! }
     type Group { box: Box! }
@@ -834,7 +899,7 @@ test('preserves resolver paths below default properties across streamed and defe
   };
   const args = {
     schema,
-    document: parse('{ aliased: groups @stream(initialCount: 1) { renamed: box { value ... on Box @defer { later } } } }'),
+    document: parse(`{ aliased: groups @stream(initialCount: 1) { renamed: box { value ${deferred} } } } ${fragment}`),
     rootValue: { groups: [item, item] },
   };
   for (let execution = 0; execution < 2; execution++) {
