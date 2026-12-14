@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-export const edition = 'https://spec.graphql.org/September2026/';
-export const htmlSha256 = '9fb86ac1d89201668261ee9536cd3b487dff1c81317ad9ce5a12235fb27bf615';
-export const inventorySha256 = 'd59a32023ffe05c91da695ed098a9cc197fcb4630539bc8e8b00f2a6e70ed1aa';
+const edition = 'https://spec.graphql.org/September2026/';
+const htmlSha256 = '9fb86ac1d89201668261ee9536cd3b487dff1c81317ad9ce5a12235fb27bf615';
+const inventorySha256 = 'd59a32023ffe05c91da695ed098a9cc197fcb4630539bc8e8b00f2a6e70ed1aa';
 
 export function sha256(value) {
   return createHash('sha256').update(value).digest('hex');

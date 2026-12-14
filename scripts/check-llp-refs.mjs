@@ -26,7 +26,7 @@ const ARCHIVE_HEADING_RE = /^(?:(?:rejected|abandoned|superseded)(?:-|$)|alterna
 
 const toPosix = (p) => p.split(sep).join('/');
 
-export function slugify(heading) {
+function slugify(heading) {
   const text = heading.replace(INLINE_CODE_RE, '$1').replace(HTML_TAG_RE, '').trim().toLowerCase();
   let out = '';
   let previousDash = false;

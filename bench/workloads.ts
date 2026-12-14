@@ -239,7 +239,7 @@ const documents: readonly Workload[] = [
 
 const smallOperations = Array.from({ length: 32 }, (_, index) => `Card${index + 1}`);
 const prose = '"""First line\n  Indented second line\nLast line with \\""" quotes"""';
-export const workloads: readonly Workload[] = [...documents, {
+const workloads: readonly Workload[] = [...documents, {
   name: 'many-small-operations',
   definitions: smallOperations,
   source: smallOperations.map(name => `query ${name}($id: ID!) { node(id: $id) { id } }`).join('\n'),
@@ -250,7 +250,7 @@ export const workloads: readonly Workload[] = [...documents, {
     'p' + index + ': field(value: ' + prose + ')').join('\n') + '\n}',
 }];
 
-export type Phase = 'parse' | 'print';
+type Phase = 'parse' | 'print';
 
 function implementation<Document>(
   name: string,

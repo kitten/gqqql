@@ -50,12 +50,12 @@ export const mercuriusWorkloads = {
   'mixed-192': argumentWorkload(192, true),
   'literal-arguments': argumentWorkload(64, false),
 };
-export const mercuriusHeaders = {
+const mercuriusHeaders = {
   'content-type': 'application/json',
   accept: 'application/json',
 };
 
-export function requestBody(workload, index = 0) {
+function requestBody(workload, index = 0) {
   const { query, variables, miss } = workload;
   const suffix = miss ? ' # ' + index.toString(16).padStart(12, '0') : '';
   return JSON.stringify({ query: query + suffix, variables });

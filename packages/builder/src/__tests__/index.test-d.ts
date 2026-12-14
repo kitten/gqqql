@@ -128,7 +128,7 @@ test('resolvers infer source, args, context and rich field metadata from the fie
 
 test('plain overrides and batch callbacks preserve safe callback signatures', () => {
   t.object(Query, { fields: f => ({
-    plain: f.string({ plainResolver: true, resolve: (root, args, ctx) => {
+    plain: f.string({ plainResolver: true, resolve: (root, _args, ctx) => {
       expectTypeOf(root).toEqualTypeOf<{}>();
       expectTypeOf(ctx).toEqualTypeOf<Context>();
       return ctx.prefix;

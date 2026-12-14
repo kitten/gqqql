@@ -1,5 +1,5 @@
 type Fields = Readonly<Record<string, unknown>>;
-export type ReadField = (parent: unknown, args: Fields) => unknown;
+type ReadField = (parent: unknown, args: Fields) => unknown;
 
 export interface ExecutionWorkload {
   readonly name: string;
@@ -12,7 +12,7 @@ export interface ExecutionWorkload {
   readonly lazyField?: string;
 }
 
-export function property(name: string): ReadField {
+function property(name: string): ReadField {
   return parent => (parent as Fields)[name];
 }
 

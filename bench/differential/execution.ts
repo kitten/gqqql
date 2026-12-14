@@ -7,7 +7,7 @@ export const resolverErrorMessages = {
   listItem: 'matrix item rejected',
 };
 
-export interface ExecutionCase {
+interface ExecutionCase {
   sdl: string;
   source: string;
   operationName: string;
