@@ -346,6 +346,29 @@ cancellation closes the source. A source-open failure is a request error without
 A rejected pull surfaces the original cause, even if iterator cleanup fails.
 The runner maps that failure to its transport representation (LLP 0016).
 
+### Discarded resolver values
+
+When abort, deadline or null propagation discards a resolver result,
+observe rejections on same-realm native promises already supplied. Scan
+one level of an array's own indexed data properties. Apply the same
+scan to an array delivered by a discarded native promise even when
+the deadline passed before the resolver returned. For a discarded or
+malformed batch or loader array, apply the same rule to each result.
+When a loader returns, read a row only if it still has a live subscriber.
+Retire abandoned slots without caching or projecting their values.
+Isolate descriptor failures per entry. Skip accessors, inherited entries,
+arbitrary thenables and deeper nesting. Resolver code owns promises
+hidden behind those boundaries.
+
+On early list exit observe the item already pulled. Scan stored array
+entries from the start because a custom iterator may yield in any order.
+Never pull another item for cleanup.
+Keep the original promise for ordinary completion so a live rejection
+still produces one error at its response path.
+The [regression tests](../packages/execution/src/__tests__/engine.discarded-values.test.ts)
+watch the process for unhandled rejections in each case. LLP 0010 covers
+streamed arrays.
+
 ### Result representation
 
 Import `ExecutionResult`, `RequestError`, `GraphQLResult` and incremental

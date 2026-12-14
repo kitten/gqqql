@@ -66,12 +66,13 @@ export class ExecutionDeadline {
     }
   }
 
-  wait<T>(work: PromiseOrValue<T>): PromiseOrValue<T> {
+  wait<T>(work: PromiseOrValue<T>, discard?: (value: T) => void): PromiseOrValue<T> {
     const remaining = this.end - performance.now();
     const expired = remaining <= 0;
     if (!pending(work)) {
       if (expired || this.composed?.reason === deadlineExceeded) {
         this.controller?.abort(deadlineExceeded);
+        discard?.(work);
         throw deadlineExceeded;
       }
       return work;
@@ -87,8 +88,10 @@ export class ExecutionDeadline {
         value => {
           signal.removeEventListener('abort', aborted);
           if (performance.now() >= this.end) this.controller!.abort(deadlineExceeded);
-          if (signal.aborted) aborted();
-          else resolve(value);
+          if (signal.aborted) {
+            aborted();
+            discard?.(value);
+          } else resolve(value);
         },
         error => {
           signal.removeEventListener('abort', aborted);

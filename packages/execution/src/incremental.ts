@@ -7,7 +7,7 @@ import { compileArgumentCoercion } from '@gqqql/values/internal';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
-  message, pending, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
+  message, pending, quiet, type Arguments, type PromiseOrValue, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult,
@@ -17,6 +17,13 @@ import { deadlineExceeded, fieldTimeout, hasTimeout, inputDeadlineExceeded, oper
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
 type Selection = ReturnType<typeof collectIncrementalFields>;
+
+function discardRead(item: Read): void {
+  try {
+    if (!item.done) quiet(item.value);
+  } catch {
+  }
+}
 
 class ListCursor {
   done = false;
@@ -185,6 +192,7 @@ export class IncrementalDelivery<Context> {
     } else {
       return undefined;
     }
+    if (Array.isArray(value)) quiet(value);
     this.sources.add(cursor);
     return cursor;
   }
@@ -224,7 +232,7 @@ export class IncrementalDelivery<Context> {
       let item: Read;
       try {
         const next = cursor.read();
-        item = await (this.deadline ? this.deadline.wait(next) : next);
+        item = await (this.deadline ? this.deadline.wait(next, discardRead) : next);
       } catch (cause) {
         if (cause === deadlineExceeded) return { complete: true, timedOut: true, errors: [fieldTimeout([...path, index])] };
         return {
@@ -233,7 +241,11 @@ export class IncrementalDelivery<Context> {
           errors: [formatError({ message: message(cause), coordinate: field.coordinate, path, cause })],
         };
       }
-      if (item.done || this.closed) return { complete: true };
+      if (item.done) return { complete: true };
+      if (this.closed) {
+        quiet(item.value);
+        return { complete: true };
+      }
       const result = await this.engine(path, boundary).runItem(field, type, args, index, item.value);
       const timedOut = hasTimeout(result);
       if (result.data === null) return { complete: true, errors: result.errors, invalidate: boundary, timedOut };
