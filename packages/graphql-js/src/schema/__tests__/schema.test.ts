@@ -305,3 +305,14 @@ test('checks all supplied directive names before recognising standard signatures
     }
   }
 });
+
+test('keeps programmatic roots and members across batches of extensions', () => {
+  const query = new GraphQLObjectType({ name: 'Root', fields: { x: { type: GraphQLInt } } });
+  const base = new GraphQLSchema({ query });
+  const first = extendSchema(base, parse('extend type Root { y: Int } type Mutation { write: Int }'));
+  const next = extendSchema(first, parse('extend type Root { z: Int } extend type Root { child: Root }'));
+  expect(Object.keys(next.getQueryType()!.getFields())).toEqual(['x', 'y', 'z', 'child']);
+  expect(next.getMutationType() ?? null).toBeNull();
+  expect(Object.keys(first.getQueryType()!.getFields())).toEqual(['x', 'y']);
+  expect(() => extendSchema(next, parse('extend type Root { y: Int }'))).toThrow(/redeclares/);
+});
