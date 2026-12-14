@@ -61,7 +61,6 @@ export const standardDirectives = new Map([...builtinDirectives, ...incrementalD
 
 export function isImplicit(schema: Schema, record: NamedType | Directive): boolean {
   const directive = record.kind === Kind.DirectiveDefinition;
-  if (!directive && record.kind !== Kind.ScalarType && !record.name.startsWith('__')) return false;
   return (directive ? standardDirectives : standardTypes).has(record.name) &&
     !definitionFacts(schema)?.overrides?.has(directive ? '@' + record.name : record.name);
 }
