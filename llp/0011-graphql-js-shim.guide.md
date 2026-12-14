@@ -116,6 +116,8 @@ need to preserve their identities.
   this from the native engine at every completion path, including projected
   property data. Check iterable errors before list adaptation so the
   iterator, type checks and serialization never run for that value.
+  Adapt list items as the executor pulls them. Keep the original array
+  available for discarded-promise cleanup on early exit.
 - AST: lazy look-alike views of gqqql documents only where a consumer reads
   them. A full gqqql-AST-to-`DocumentNode` converter (and back) is a
   separate, opt-in export for consumers that need real `DocumentNode`s.

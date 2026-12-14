@@ -1,3 +1,4 @@
 export { executeValidated, subscribeWithEventSchema } from './execute';
 export { ExecutionDeadline, deadlineError, deadlineExceeded, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 export { preparedVariables, subscriptionEventDeadline, operationCost, defaultMethod, returnedErrors, type MethodAdapter, type ExecutionIntegrationOptions } from './integration';
+export { MappedList, pending } from './resolver-values';

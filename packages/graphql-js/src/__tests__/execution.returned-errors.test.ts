@@ -161,3 +161,21 @@ test('preserves an explicit path on a returned field error', () => {
   expect(result.errors).toMatchObject([{ message: 'denied', path: ['supplied', 0], extensions: { code: 'FORBIDDEN' } }]);
   expect(result.errors![0].originalError).toBe(cause);
 });
+
+test.each([false, true])('stops at a required item error with isTypeOf=%s', async checked => {
+  const Item = new shim.GraphQLObjectType({
+    name: 'Item', fields: { value: { type: shim.GraphQLString } }, isTypeOf: checked ? () => true : undefined,
+  });
+  const type = new shim.GraphQLList(new shim.GraphQLNonNull(Item));
+  const query = new shim.GraphQLObjectType({ name: 'Query', fields: {
+    rows: { type, resolve: function* () { yield denied; throw new Error('pulled past failure'); } },
+    bad: { type, resolve: () => ({ [Symbol.iterator]: undefined }) },
+    stored: { type, resolve: () => [denied, Promise.reject(new Error('discarded'))] },
+  } });
+  const result = await shim.execute({
+    schema: new shim.GraphQLSchema({ query }), document: shim.parse('{ rows { value } bad { value } stored { value } }'),
+  });
+  expect(result.data).toEqual({ rows: null, bad: null, stored: null });
+  expect(result.errors?.map(error => error.path)).toEqual([['rows', 0], ['bad'], ['stored', 0]]);
+  expect(result.errors?.[0]?.originalError).toBe(denied);
+});

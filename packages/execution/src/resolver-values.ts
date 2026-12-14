@@ -116,21 +116,27 @@ export function validateLazy<Key, Context>(value: LazyValue<Key, Context>): void
   if (select !== undefined && typeof select !== 'function') throw new TypeError('Invalid lazy projection.');
 }
 
+export class MappedList {
+  constructor(readonly source: Iterable<unknown>, private readonly convert: (entry: unknown) => unknown) {}
+
+  *[Symbol.iterator]() {
+    for (const entry of this.source) yield this.convert(entry);
+  }
+}
+
 const ignore = () => {};
 
 // @ref LLP 0009#discarded-resolver-values
 export function quiet(value: unknown, depth = 1): void {
   try {
+    if (value instanceof MappedList) value = value.source;
     if (depth > 0 && Array.isArray(value)) {
       for (let index = 0, length = value.length; index < length; index++) {
         quietEntry(value, index, depth - 1);
       }
     } else if (value instanceof Promise) {
       void Promise.prototype.then.call(value, depth > 0 ? result => {
-        try {
-          if (Array.isArray(result)) quiet(result, depth);
-        } catch {
-        }
+        quiet(result, depth);
       } : undefined, ignore);
     }
   } catch {

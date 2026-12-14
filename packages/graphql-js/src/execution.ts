@@ -1,4 +1,4 @@
-import { defaultMethod, preparedVariables, returnedErrors } from '@gqqql/execution/internal';
+import { defaultMethod, MappedList, pending, preparedVariables, returnedErrors } from '@gqqql/execution/internal';
 // @ref LLP 0011#shapes-at-the-boundary-decided
 import { Kind, type Field as NativeField, type Fragment, type Operation as NativeOperation, type SelectionSet } from '@gqqql/ast';
 import { rootType, unwrapType, type Object as NativeObject, type Schema } from '@gqqql/schema';
@@ -107,11 +107,6 @@ export function responsePathAsArray(path: ResponsePath | undefined): (string | n
   return keys.reverse();
 }
 
-function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {
-  return (typeof value === 'object' && value !== null || typeof value === 'function') &&
-    typeof (value as PromiseLike<T>).then === 'function';
-}
-
 function map<T, U>(value: PromiseOrValue<T>, convert: (value: T) => PromiseOrValue<U>): PromiseOrValue<U> {
   return pending(value) ? Promise.resolve(value).then(convert) : convert(value);
 }
@@ -187,7 +182,8 @@ function adaptedResult(
           },
         };
       }
-      return Symbol.iterator in entries ? Array.from(entries as Iterable<unknown>, adaptItem) : entries;
+      return Symbol.iterator in entries && typeof entries[Symbol.iterator] === 'function'
+        ? new MappedList(entries as Iterable<unknown>, adaptItem) : entries;
     });
   }
   return value;

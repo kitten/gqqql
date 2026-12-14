@@ -283,7 +283,7 @@
         "gqqql/no-descriptor-probe": [
           "error",
           {
-            "packages/execution/src/resolvers.ts": {
+            "packages/execution/src/resolver-values.ts": {
               "quietEntry/descriptor/index": "@ref LLP 0009#discarded-resolver-values"
             },
             "packages/graphql-js/src/execution.ts": {

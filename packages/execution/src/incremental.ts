@@ -199,7 +199,7 @@ export class IncrementalDelivery<Context> {
     } else {
       return undefined;
     }
-    if (Array.isArray(value)) quiet(value);
+    quiet(value);
     this.sources.add(cursor);
     const index = this.sourcesByBoundary ??= new Map();
     for (let boundary: SourceScope | undefined = scope; boundary?.parent; boundary = boundary.parent) {
