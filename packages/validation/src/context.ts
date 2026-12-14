@@ -141,7 +141,8 @@ export function createContext(
   exposeOwners = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
 ) {
   const admissionPolicy = options?.admission;
-  const variableListLimit = checkFields ? options?.variableListLimit ?? Infinity : Infinity;
+  const limits = checkFields ? options?.documentLimits : undefined;
+  const variableListLimit = limits?.maxVariableListDepth ?? Infinity;
   let fragmentIndex = !exposeOwners && admissionPolicy ? undefined : new Map<string, Fragment>();
   let mixed = false;
   let operations = 0;
@@ -185,7 +186,7 @@ export function createContext(
     compareFields: options?.compareFields,
     flattenFields: options?.flattenFields,
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
-    incrementalLabelLimit: options?.incrementalLabelLimit,
+    incrementalLabelLimit: limits?.maxIncrementalLabelCodeUnits,
     report,
   };
 

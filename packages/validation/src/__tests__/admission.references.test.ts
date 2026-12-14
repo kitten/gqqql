@@ -54,7 +54,7 @@ test('admission bounds list wrappers in variable definitions', () => {
   const rejected = [{
     message: 'GraphQL document exceeds maxVariableListDepth.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
   }];
-  const check = (source: string, variableListLimit?: number) => validate(lists, parse(source), { variableListLimit });
+  const check = (source: string, maxVariableListDepth?: number) => validate(lists, parse(source), { documentLimits: { maxVariableListDepth } });
   expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 2)).toEqual([]);
   expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 1)).toEqual(rejected);
   expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }', 2)).toEqual(rejected);
@@ -70,7 +70,7 @@ test('only reads the variable ceiling for outstanding standard validation', () =
   const additionalRules: ValidationRule[] = [];
   const options = {
     [ruleCompletion]: completion, additionalRules,
-    get variableListLimit() { reads++; return 1; },
+    documentLimits: { get maxVariableListDepth() { reads++; return 1; } },
   };
   expect(validate(schema, document, options)).toEqual([]);
   expect(completion.standard).toBe(true);

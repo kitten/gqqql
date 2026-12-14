@@ -63,9 +63,10 @@ export interface ValidationOptions {
   /** @internal */
   readonly admission?: AdmissionPolicy;
   /** @internal */
-  readonly incrementalLabelLimit?: number;
-  /** @internal */
-  readonly variableListLimit?: number;
+  readonly documentLimits?: {
+    readonly maxIncrementalLabelCodeUnits?: number;
+    readonly maxVariableListDepth?: number;
+  };
   /** @internal */
   readonly additionalRules?: readonly ValidationRule[];
   /** @internal */

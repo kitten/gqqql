@@ -1,6 +1,5 @@
 // @ref LLP 0018#construction-and-scope
 import { Kind, type InputValueDefinition } from '@gqqql/ast';
-import type { ParserLimits } from '@gqqql/query-parser';
 import { getField, isCompositeType, isOutputType, outputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
@@ -13,19 +12,10 @@ interface DepthLimits {
 type CoordinateOverrides = Readonly<Record<string, Partial<DepthLimits>>>;
 type DepthPolicy = DepthLimits & { readonly coordinateOverrides: CoordinateOverrides };
 
-interface Limits extends ParserLimits, DepthPolicy {
-  readonly maxAliasesPerOperation: number;
-  readonly maxDirectivesPerDocument: number;
-  readonly maxDirectivesPerLocation: number;
-  readonly maxIncrementalLabelCodeUnits: number;
-  readonly maxQueryRootKeys: number;
-  readonly maxMutationRootKeys: number;
-  readonly maxExpandedSelections: number;
-  readonly maxFieldMergeComparisons: number;
+type Limits = Readonly<typeof defaultLimits> & {
+  readonly coordinateOverrides: CoordinateOverrides;
   readonly maxVariableListDepth: number;
-  readonly maxValidationErrors: number;
-  readonly maxOperationCost: number;
-}
+};
 
 interface Deadlines {
   readonly queryMs: number;
@@ -239,7 +229,11 @@ function compileFieldAdmission(
 export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | undefined, trusted: boolean): ResolvedSecurity {
   group(options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
   const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
-  group(limits, defaultLimits, ['coordinateOverrides', 'maxVariableListDepth']);
+  const defaults = {
+    ...defaultLimits,
+    get maxVariableListDepth() { return trusted ? Infinity : inputListDepth(schema); },
+  };
+  group(limits, defaults, ['coordinateOverrides']);
   group(introspection, defaultIntrospection, ['coordinateOverrides', 'mode']);
   group(deadlines, defaultDeadlines);
   group(http, defaultHTTP, ['preflightHeader']);
@@ -255,10 +249,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
   }
 
-  const limitPolicy = numbers({
-    ...defaultLimits,
-    get maxVariableListDepth() { return trusted ? Infinity : inputListDepth(schema); },
-  }, limits);
+  const limitPolicy = numbers(defaults, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = depthLimits(numbers(defaultIntrospection, introspection));
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
@@ -277,8 +268,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     maskErrors,
     validation: {
       maxErrors: limitPolicy.maxValidationErrors,
-      incrementalLabelLimit: limitPolicy.maxIncrementalLabelCodeUnits,
-      variableListLimit: trusted ? undefined : limitPolicy.maxVariableListDepth,
+      documentLimits: trusted ? undefined : limitPolicy,
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',

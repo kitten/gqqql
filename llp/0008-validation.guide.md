@@ -124,9 +124,9 @@ options are `rules`, `maxErrors` and `scalars`. An explicit rule array replaces 
 default schedule. An empty array or zero limit returns no errors. The count
 must be a non-negative safe integer or `Infinity` (the default). Hosts that need both standard rules and
 extra policy can set `validationRules` on `createRunner` (LLP 0016).
-The runner passes a comparison budget to field merging, a label ceiling
-to the incremental rule and an error cap to validation for client-authored
-source (LLP 0018).
+Pass the same resolved limits to bounded parsing and standard validation
+for client-authored source (LLP 0018). Check labels and variable types
+even when no field admission analysis is needed.
 Field merging accepts two optional integration hooks. One is called
 before each field-pair comparison. The other reserves work before
 expansion, scope scans and fragment binding analysis. Use the authored
