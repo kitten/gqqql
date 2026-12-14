@@ -25,6 +25,7 @@ const directories = readdirSync(new URL('packages/', root), { withFileTypes: tru
   .filter(entry => entry.isDirectory())
   .map(entry => `packages/${entry.name}`);
 const errors = [];
+const sections = ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies'];
 
 function checkImports(directory, files, manifest) {
   const dependencies = {
@@ -83,17 +84,17 @@ function checkImports(directory, files, manifest) {
       }
       if (specifier.startsWith('@gqqql/')) {
         const name = specifier.split('/').slice(0, 2).join('/');
-        if (!test || !manifest.dependencies?.[name]) used.add(name);
+        if (!test || !Object.hasOwn(dependencies, name)) used.add(name);
         if (name !== manifest.name && !Object.hasOwn(declared, name)) {
           errors.push(`${location}: undeclared workspace dependency ${name}`);
         }
       }
     }
   }
-  for (const name of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
+  for (const name of Object.keys({ ...dependencies, ...manifest.devDependencies })) {
     if (!name.startsWith('@gqqql/')) continue;
     if (!used.has(name)) errors.push(`${directory}: unused workspace dependency ${name}`);
-    if (manifest.dependencies?.[name] && manifest.devDependencies?.[name]) {
+    if (sections.filter(section => manifest[section]?.[name]).length > 1) {
       errors.push(`${directory}: duplicate workspace dependency ${name}`);
     }
   }
@@ -112,7 +113,7 @@ for (const directory of ['.', 'bench', 'verification', ...directories]) {
     checkImports(directory, files, manifest);
   }
 
-  for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {
+  for (const section of sections) {
     for (const [dependency, version] of Object.entries(manifest[section] ?? {})) {
       const target = version.match(/^(?:npm:|workspace:)((?:@[^/]+\/)?[^@]+)@/)?.[1] ?? dependency;
       if (dependency === 'graphql' || target === 'graphql') {

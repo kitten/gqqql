@@ -42,10 +42,15 @@ for (const [name, source, valid] of cases) test('builder graph boundary: ' + nam
     writeFileSync(join(directory, 'packages/builder/src/__tests__/index.test.ts'), "import '@gqqql/printer';");
     dependencies['@gqqql/printer'] = 'workspace:*';
     const devDependencies = { '@gqqql/ast': 'workspace:*', '@gqqql/visitor': 'workspace:*' };
-    writeFileSync(manifest, JSON.stringify({ name: '@gqqql/builder', dependencies, devDependencies }));
-    assert.throws(run, error => error.stderr.includes('duplicate workspace dependency @gqqql/ast') &&
-      error.stderr.includes('unused workspace dependency @gqqql/printer') &&
-      error.stderr.includes('unused workspace dependency @gqqql/visitor'));
+    const optionalDependencies = { '@gqqql/schema': 'workspace:*', '@gqqql/errors': 'workspace:*' };
+    const peerDependencies = { '@gqqql/values': 'workspace:*', '@gqqql/ast': 'workspace:*' };
+    writeFileSync(manifest, JSON.stringify({
+      name: '@gqqql/builder', dependencies, devDependencies, optionalDependencies, peerDependencies,
+    }));
+    assert.throws(run, error => ['ast', 'schema'].every(name =>
+      error.stderr.includes('duplicate workspace dependency @gqqql/' + name)) &&
+      ['printer', 'visitor', 'errors', 'values'].every(name =>
+        error.stderr.includes('unused workspace dependency @gqqql/' + name)));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
