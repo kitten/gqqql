@@ -225,7 +225,7 @@
     },
     {
       "files": [
-        "packages/execution/src/{depth,engine,index,plan}.ts",
+        "packages/execution/src/{depth,engine,execute,index,plan,projector}.ts",
         "packages/graphql-js/src/{execution,value}.ts"
       ],
       "rules": {

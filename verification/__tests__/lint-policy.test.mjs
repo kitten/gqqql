@@ -1,13 +1,24 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8'));
 const customRules = Object.assign({}, ...config.overrides.map(override => override.rules));
+test('lint overrides cover the files whose exceptions they declare', () => {
+  for (const { files, rules } of config.overrides) {
+    for (const rule of Object.values(rules)) {
+      if (!Array.isArray(rule)) continue;
+      for (const file of Object.keys(rule[1] ?? {})) {
+        if (file.startsWith('packages/')) expect(files.some(glob => matchesGlob(file, glob)), file).toBe(true);
+      }
+    }
+  }
+});
+
 const cases = [
   {
     rule: 'no-unlisted-freeze', file: 'packages/runtime/src/document.ts',
