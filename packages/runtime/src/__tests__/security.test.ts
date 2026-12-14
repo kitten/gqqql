@@ -377,6 +377,18 @@ test('trusted policies validate overrides without compiling open admission scope
   }
 });
 
+test('applies a meta field ceiling only on the constrained fragment parent', async () => {
+  const run = createRunner({
+    schema: buildTestSchema('type Query { a: A b: B } type A { n: Int } type B { n: Int }'),
+    security: { limits: { coordinateOverrides: { 'A.__typename': { maxDepth: 1 } } } },
+  });
+  const read = (key: string) => run.runOperation({
+    query: `{ ${key} { ...F } } fragment F on ${key.toUpperCase()} { __typename }`,
+  }, host);
+  expect(await read('a')).toMatchObject({ phase: 'validation', result: { errors: [{ extensions: { code: limitCode } }] } });
+  expect((await read('b')).phase).toBe('execution');
+});
+
 test('keeps overrides distinct when schema types share a meta field', async () => {
   const run = createRunner({
     schema,

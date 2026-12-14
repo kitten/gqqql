@@ -1,6 +1,6 @@
 // @ref LLP 0018#construction-and-scope
 import { Kind, type InputValueDefinition } from '@gqqql/ast';
-import { getField, isCompositeType, isOutputType, outputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
+import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
 interface DepthLimits {
@@ -133,11 +133,15 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     }
     entries.set(field, mapped);
   }
-  const finite = (limits: DepthLimits) => limits.maxDepth !== Infinity ||
-    limits.maxListDepth !== Infinity || limits.maxSelfReferences !== Infinity;
+  let { maxDepth, maxListDepth, maxSelfReferences } = defaults;
+  for (const entries of fields.values()) for (const limits of entries.values()) {
+    maxDepth = Math.min(maxDepth, limits.maxDepth);
+    maxListDepth = Math.min(maxListDepth, limits.maxListDepth);
+    maxSelfReferences = Math.min(maxSelfReferences, limits.maxSelfReferences);
+  }
   return {
-    bounded: finite(defaults) || Array.from(fields.values()).some(entries => Array.from(entries.values()).some(finite)),
-    overrideFor: fields.size ? (type: OutputType, field: Field) => fields.get(type)?.get(field) : undefined,
+    defaults, fields, maxDepth, maxListDepth, maxSelfReferences,
+    bounded: maxDepth !== Infinity || maxListDepth !== Infinity || maxSelfReferences !== Infinity,
   };
 }
 
@@ -167,9 +171,7 @@ function depthLimits({ maxDepth, maxListDepth, maxSelfReferences }: DepthLimits)
 }
 
 function compileFieldAdmission(
-  schema: Schema, ordinary: DepthLimits, introspection: DepthLimits,
-  ordinaryOverrides?: (type: OutputType, field: Field) => DepthLimits | undefined,
-  introspectionOverrides?: (type: OutputType, field: Field) => DepthLimits | undefined,
+  schema: Schema, ordinary: ReturnType<typeof compileDepthPolicy>, introspection: ReturnType<typeof compileDepthPolicy>,
 ) {
   interface Scope {
     readonly type: OutputType;
@@ -183,42 +185,45 @@ function compileFieldAdmission(
     }>;
   }
   const scopes = new Map<OutputType, Scope>();
-  let maxDepth = Math.min(ordinary.maxDepth, introspection.maxDepth);
-  let maxListDepth = Math.min(ordinary.maxListDepth, introspection.maxListDepth);
-  let maxSelfReferences = Math.min(ordinary.maxSelfReferences, introspection.maxSelfReferences);
+  const byName = new Map<string, Scope>();
+  const empty: Scope['fields'] = new Map();
+  const maxDepth = Math.min(ordinary.maxDepth, introspection.maxDepth);
+  const maxListDepth = Math.min(ordinary.maxListDepth, introspection.maxListDepth);
+  const maxSelfReferences = Math.min(ordinary.maxSelfReferences, introspection.maxSelfReferences);
   let maxListWidth = 0;
   for (const type of schema.types.values()) {
-    if (isOutputType(type)) scopes.set(type, { type, fields: new Map() });
+    if (!isOutputType(type)) continue;
+    const scope: Scope = { type, fields: isCompositeType(type) ? new Map() : empty };
+    scopes.set(type, scope);
+    byName.set(type.name, scope);
   }
-  function add(scope: Scope, field: Field, introspectionRoot: boolean): void {
-    let listDepth = 0;
-    let ref = field.type;
-    while (ref.kind !== Kind.NamedType) {
-      if (ref.kind === Kind.ListType) listDepth++;
-      ref = ref.type;
-    }
-    maxListWidth = Math.max(maxListWidth, listDepth);
-    const next = outputType(schema, ref);
-    const serviceDepth = ordinaryOverrides?.(scope.type, field) ?? ordinary;
-    const inspectionDepth = introspectionOverrides?.(scope.type, field) ?? introspection;
-    maxDepth = Math.min(maxDepth, serviceDepth.maxDepth, inspectionDepth.maxDepth);
-    maxListDepth = Math.min(maxListDepth, serviceDepth.maxListDepth, inspectionDepth.maxListDepth);
-    maxSelfReferences = Math.min(maxSelfReferences, serviceDepth.maxSelfReferences, inspectionDepth.maxSelfReferences);
-    scope.fields.set(field.name, {
-      field, next: next && scopes.get(next), listDepth, introspectionRoot,
-      ordinary: serviceDepth, introspection: inspectionDepth,
-    });
-  }
+  let typename: Field | undefined;
   for (const scope of scopes.values()) {
     const { type } = scope;
     if (!isCompositeType(type)) continue;
-    if (type.kind !== Kind.UnionType) for (const field of type.fieldMap.values()) add(scope, field, false);
-    const typename = getField(schema, type, '__typename');
-    if (typename) add(scope, typename, false);
+    const service = ordinary.fields.get(type);
+    const inspection = introspection.fields.get(type);
+    function add(field: Field, introspectionRoot = false): void {
+      let listDepth = 0;
+      let ref = field.type;
+      while (ref.kind !== Kind.NamedType) {
+        if (ref.kind === Kind.ListType) listDepth++;
+        ref = ref.type;
+      }
+      maxListWidth = Math.max(maxListWidth, listDepth);
+      scope.fields.set(field.name, {
+        field, next: byName.get(ref.name), listDepth, introspectionRoot,
+        ordinary: service?.get(field) ?? ordinary.defaults,
+        introspection: inspection?.get(field) ?? introspection.defaults,
+      });
+    }
+    if (type.kind !== Kind.UnionType) type.fieldMap.forEach(field => add(field));
+    add(typename ??= getField(schema, type, '__typename')!);
+    if (type.name !== schema.roots.query) continue;
     const schemaField = getField(schema, type, '__schema');
-    if (schemaField) add(scope, schemaField, true);
+    if (schemaField) add(schemaField, true);
     const typeField = getField(schema, type, '__type');
-    if (typeField) add(scope, typeField, true);
+    if (typeField) add(typeField, true);
   }
   return {
     scopes, proofDepth: { maxDepth, maxListDepth, maxSelfReferences }, maxListWidth,
@@ -273,7 +278,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
         denyIntrospection,
-        ...compileFieldAdmission(schema, ordinaryDepth, introspectionDepth, ordinary.overrideFor, inspection.overrideFor),
+        ...compileFieldAdmission(schema, ordinary, inspection),
         safeTokens: Math.min(limitPolicy.maxExpandedSelections, 3 * limitPolicy.maxAliasesPerOperation + 2,
           2 * limitPolicy.maxDirectivesPerDocument + 1),
         safeRootTokens: Math.min(limitPolicy.maxQueryRootKeys, limitPolicy.maxMutationRootKeys),
