@@ -473,3 +473,12 @@ it('visits executable and mixed definitions in the same order with and without p
   expect(actual).toHaveLength(expected.length);
   actual.forEach((node, index) => expect(node).toBe(expected[index]));
 });
+
+it('retains field and directive coordinates through document-exit variable checks', () => {
+  const document = parse('query Q($v: String) { items(list: [$v]) @skip(if: $v) value(arg: 1) @include(if: true) }');
+  for (const rules of [undefined, [specifiedRules.allVariableUsagesAreAllowed]]) {
+    expect(validate(schema, document, { rules }).map(error => error.coordinate)).toEqual([
+      'Query.items(list:)', '@skip(if:)',
+    ]);
+  }
+});

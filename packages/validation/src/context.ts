@@ -71,17 +71,26 @@ export { configured, on, onDocumentEnd, type BuiltInRule } from './rules';
 class Position implements InputPosition {
   readonly type: TypeRef;
   readonly defaultValue: ConstValue | null;
-  readonly #owner: Frame | string;
+  readonly #object?: string;
+  readonly #field?: Frame['field'];
+  readonly #parent?: OutputType;
+  readonly #directive?: Directive;
   readonly #name: string;
   constructor(input: InputValueDefinition, owner: Frame | string, readonly oneOf?: boolean) {
     this.type = input.type;
     this.defaultValue = input.defaultValue;
-    this.#owner = owner;
+    // NOTE(@kitten): Variable diagnostics outlive the argument's parent frame.
+    if (typeof owner === 'string') this.#object = owner;
+    else {
+      this.#field = owner.field;
+      this.#parent = owner.parentType;
+      this.#directive = owner.directive;
+    }
     this.#name = input.name;
   }
   get coordinate() {
-    if (typeof this.#owner === 'string') return this.#owner + '.' + this.#name;
-    const owner = frameOwner(this.#owner);
+    if (this.#object !== undefined) return this.#object + '.' + this.#name;
+    const owner = ownerCoordinate(this.#field, this.#parent, this.#directive);
     if (owner !== undefined) return owner + '(' + this.#name + ':)';
   }
 }
@@ -107,8 +116,10 @@ export function supplied(frame: Frame, items: readonly Pick<Argument, 'name' | '
 
 export function frameOwner(frame: Readonly<Frame> | undefined): string | undefined {
   if (!frame) return;
-  if (frame.owner !== undefined) return frame.owner;
-  const { field, parentType, directive } = frame;
+  return frame.owner ?? ownerCoordinate(frame.field, frame.parentType, frame.directive);
+}
+
+function ownerCoordinate(field?: Frame['field'], parentType?: OutputType, directive?: Directive) {
   if (field && parentType && !field.name.startsWith('__')) return parentType.name + '.' + field.name;
   if (directive) return '@' + directive.name;
 }
@@ -214,17 +225,28 @@ export function createContext(
     }
     : argumentInput;
 
+  const pool: Frame[] | undefined = external ? undefined : [];
   const enter: Required<Pick<Visitor, 'enter'>> = {
     enter(node) {
-      const previous = frames[frames.length - 1];
+      const previous = frames.length ? frames[frames.length - 1] : undefined;
       const parentType = pointer?.current;
-      const frame: Frame = admission && node.kind === Kind.Field && node.selectionSet
-        ? {
-          node, parentType, field: undefined,
+      let frame = pool?.pop();
+      if (frame) {
+        frame.node = node;
+        frame.parentType = parentType;
+        frame.field = frame.directive = frame.input = undefined;
+        frame.item = frame.supplied = frame.duplicates = frame.missing = undefined;
+        frame.admissionParent = undefined;
+      } else if (external) {
+        frame = { node, parentType };
+      } else {
+        frame = {
+          node, parentType, field: undefined, directive: undefined, input: undefined,
+          item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
           admissionDepth: 0, admissionLists: 0, admissionRepeats: 0,
           admissionIntrospection: false, admissionParent: undefined,
-        }
-        : { node, parentType };
+        };
+      }
       switch (node.kind) {
         case Kind.Operation:
           admission?.start(node);
@@ -301,7 +323,8 @@ export function createContext(
         definition = undefined;
         pointer = undefined;
       }
-      frames.pop();
+      const frame = frames.pop()!;
+      pool?.push(frame);
       return Next;
     },
   };
