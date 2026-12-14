@@ -13,6 +13,7 @@ const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '
 const REFERENCE_CHECKERS = new Set(['scripts/check-llp-refs.mjs', 'scripts/check-documentation.mjs']);
 const MARKDOWN_METADATA = new Set(['AGENTS.md', 'LICENSE.md']);
 
+const MEASUREMENT = /\d\s*(?:(?:[km]?ops?|req(?:uests?)?)\s*\/\s*s(?:ec(?:ond)?s?)?|(?:[µμunm]?s|bytes?)\s*\/\s*(?:op(?:eration)?|req(?:uest)?)|(?:[x×%]|percent)\s+(?:faster|slower|speedup|regression|improvement))\b/i;
 const REF_RE = /@ref\s+LLP\s+(\d{4})(?:#([A-Za-z0-9._-]+))?/g;
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*$/;
 const INLINE_CODE_RE = /`([^`]*)`/g;
@@ -117,6 +118,9 @@ function main() {
     const source = readFileSync(path, 'utf8');
     const lines = source.split(/\r?\n/);
     for (const [index, line] of lines.entries()) {
+      if (extname(path) === '.md' && MEASUREMENT.test(line)) {
+        errors.push(`${rel}:${index + 1}: keep benchmark results outside documentation`);
+      }
       if (OBSOLETE_LLP_PATH_RE.test(line) || [...line.matchAll(MARKDOWN_LINK_RE)].some(([, target]) =>
         OBSOLETE_LLP_LINK_RE.test(target.split('#', 1)[0]))) {
         errors.push(`${rel}:${index + 1}: use the llp directory name`);

@@ -135,8 +135,8 @@ compatibility dictionary boundaries in LLP 0009 and LLP 0011.
   failure. Keep workload code and reproduction commands in the repository.
   Store transient results and profiles outside the checkout.
 - Keep a performance change when representative measurements support it.
-  Record the adopted design in its governing LLP and rejected trials in the
-  archive (LLP 0002). Before discarding a reusable foundation after a flat
+  Record only the adopted design in its governing LLP (LLP 0002).
+  Before discarding a reusable foundation after a flat
   isolated result, check other plausible bottlenecks and representative cases.
 
 

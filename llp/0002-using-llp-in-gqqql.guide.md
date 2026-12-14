@@ -63,5 +63,8 @@ no rationale, policy or exceptions. Model sources may state assumptions.
 The documentation checker included in `check` checks references,
 documentation/comment boundaries and singular LLP directory naming. It rejects
 rule/exception headings and common repository rules outside governing Markdown,
-and common rationale/exception markers in notes. Semantic review still
-distinguishes measurements from decisions.
+and common rationale/exception markers in notes. Keep measurements in
+the handoff or temporary reports outside the repository. Record workload
+definitions, settings, budgets and reproduction steps here. The Markdown
+check flags explicit throughput, per-operation rates and relative results.
+Review tables and prose for measurements that lack those units.
