@@ -147,10 +147,9 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   function formatOutcome(outcome: OperationResult, host: OperationContext<Context>): GraphQLResult {
-    const errors = security.maskErrors ? outcome.result.errors?.slice() : undefined;
     const formatted = formatResult!(outcome, host);
     return formatted.errors?.length && security.maskErrors
-      ? maskResult(formatted, outcome.phase, { errors: errors ?? [] }) : formatted;
+      ? maskResult(formatted, outcome.phase, outcome.result) : formatted;
   }
 
   function executionFormatter(operation: Operation, value: Context | undefined, signal: AbortSignal): ResultFormatter {

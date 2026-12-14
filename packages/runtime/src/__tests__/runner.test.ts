@@ -321,3 +321,23 @@ test('closes incremental work when formatting replaces the initial result with a
   expect(body).not.toContain('"pending"');
   expect(close).toHaveBeenCalledOnce();
 });
+
+test.each([2, 20])('masks only new unmarked errors in a reordered list of %i', async count => {
+  const query = '{ ' + Array.from({ length: count }, (_, i) => 'missing' + i).join(' ') + ' }';
+  const replacement = { message: 'private', path: ['field'] };
+  const run = createRunner({
+    schema,
+    formatResult({ result }) {
+      const errors = result.errors!;
+      expect(errors).toHaveLength(count);
+      return { errors: [errors.at(-1)!, errors[0], errors[0], replacement, markSafeError({ message: 'safe' })] };
+    },
+  });
+  const { result: { errors } } = await run.runOperation({ query }, { context: undefined });
+  expect(errors?.map(error => error.message)).toEqual([
+    expect.stringContaining('missing' + (count - 1)), expect.stringContaining('missing0'), expect.stringContaining('missing0'),
+    'Invalid GraphQL input.', 'safe',
+  ]);
+  expect(errors![3].path).toEqual(['field']);
+  expect(responseErrorCause(errors![3])).toBe(replacement);
+});

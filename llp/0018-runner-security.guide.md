@@ -304,7 +304,9 @@ Give host formatters and diagnostics access to the original GraphQLError
 and originalError where those exist, or the native record and its cause.
 Retain that cause through the native error-access mechanism. Apply masking
 after host formatting at the output boundary, including formatter-created
-errors, and before serialization. Pass successful results and patches
+errors, and before serialization. Borrow the readonly result across
+formatting. Compare original errors by identity even after reordering or
+duplication. Index a large list only on the first positional mismatch. Pass successful results and patches
 through without a masking copy. Keep the default mask on decoded results
 too. Classify formatter exceptions as host failures. A host can opt out
 explicitly. Preserve partial data, locations and error paths, envelopes

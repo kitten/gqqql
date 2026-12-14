@@ -11,12 +11,15 @@ export function maskResult<Result extends GraphQLResult>(
 ): Result {
   const errors = result.errors;
   if (!errors?.length) return result;
+  const prior = original?.errors;
+  let identities: Set<ResponseError> | undefined;
   let replaced: ResponseError[] | undefined;
   for (let index = 0; index < errors.length; index++) {
     const error = errors[index];
     const cause = responseErrorCause(error);
     const safe = isSafeError(error) ? error : isSafeError(cause) ? cause : undefined;
-    const newError = original !== undefined && original !== result && !original.errors?.includes(error);
+    const newError = original && prior !== errors && prior?.[index] !== error &&
+      !(prior && (prior.length < 16 ? prior.includes(error) : (identities ??= new Set(prior)).has(error)));
     if (safe) {
       (replaced ??= errors.slice())[index] = formatError({
         message: safe.message, path: error.path, locations: error.locations, extensions: safe.extensions,
