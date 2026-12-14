@@ -986,25 +986,35 @@ test('profile binding never promotes inherited field policies to explicit overri
   expect(base.fieldPolicies).toEqual(before);
 });
 
-test('extended policy weights enforce the same cost before I/O after profile binding', async () => {
+test('enforces inherited costs on a new implementor without disturbing a warm parent runner', async () => {
   const base = schemaFromSDL(parseSchema('interface A { x:Int } type Item implements A { x:Int } type Query { item:Item }'),
     { fieldPolicies: { 'A.x': { costWeight: 2 } } });
-  const extended = extendSchema(base, parseSchemaExtension('type Other implements A { x:Int }'));
-  const load = vi.fn(() => 7);
-  const options = { schema: extended, root: { item: {} }, plainResolvers: { 'Item.x': load } };
   const api = createGraphQL({ features: { incrementalDelivery: true } });
   for (const makeRunner of [createRunner, api.createRunner]) {
+    const parent = makeRunner({ schema: base, root: { item: { x: 5 } }, security: { limits: { maxOperationCost: 3 } } });
+    const runParent = () => parent.runOperation({ query: '{item{x}}' }, host);
+    const expected = { phase: 'execution', result: { data: { item: { x: 5 } } } };
+    expect(await runParent()).toMatchObject(expected);
+    expect(await runParent()).toMatchObject(expected);
+
+    const extended = extendSchema(base, parseSchemaExtension('type Other implements A { x:Int } extend type Query { other:Other }'));
+    const load = vi.fn(() => ({ x: 7 }));
+    const options = { schema: extended, plainResolvers: { 'Query.item': load, 'Query.other': load } };
     const rejected = makeRunner({ ...options, security: { limits: { maxOperationCost: 2 } } });
-    expect(await rejected.runOperation({ query: '{item{x}}' }, host)).toMatchObject({
-      phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
-    });
-    expect(load).not.toHaveBeenCalled();
     const accepted = makeRunner({ ...options, security: { limits: { maxOperationCost: 3 } } });
-    expect(await accepted.runOperation({ query: '{item{x}}' }, host)).toMatchObject({
-      phase: 'execution', result: { data: { item: { x: 7 } } },
-    });
-    expect(load).toHaveBeenCalledOnce();
-    load.mockClear();
+    for (const field of ['item', 'other']) {
+      const query = '{' + field + '{x}}';
+      expect(await rejected.runOperation({ query }, host)).toMatchObject({
+        phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+      });
+      expect(load).not.toHaveBeenCalled();
+      expect(await accepted.runOperation({ query }, host)).toMatchObject({
+        phase: 'execution', result: { data: { [field]: { x: 7 } } },
+      });
+      expect(load).toHaveBeenCalledOnce();
+      load.mockClear();
+    }
+    expect(await runParent()).toMatchObject(expected);
   }
   expect(Object.keys(base.fieldPolicies!)).toEqual(['A.x', 'Item.x']);
 });
