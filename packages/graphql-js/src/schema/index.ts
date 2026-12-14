@@ -2,7 +2,7 @@ import { Kind, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast
 import {
   extendSchema as extendNativeSchema, introspectSchema,
   schemaFromIntrospection, schemaFromSDL, validateSchema as validateNativeSchema,
-  type IntrospectionObject, type IntrospectionResult, type IntrospectionValue,
+  type IntrospectionResult,
 } from '@gqqql/schema';
 import { printSchemaFiltered, selectDirectives } from '@gqqql/schema/internal';
 import { Source, toNativeDocument, type DocumentNode } from '../language/index';
@@ -124,45 +124,8 @@ export interface IntrospectionOptions {
   directiveDeprecation?: boolean;
 }
 
-const introspectionFields: Record<string, readonly string[]> = {
-  __Schema: ['description', 'queryType', 'mutationType', 'subscriptionType', 'types', 'directives'],
-  __Type: ['kind', 'name', 'description', 'specifiedByURL', 'fields', 'interfaces', 'possibleTypes', 'enumValues', 'inputFields', 'ofType', 'isOneOf'],
-  __Field: ['name', 'description', 'args', 'type', 'isDeprecated', 'deprecationReason'],
-  __InputValue: ['name', 'description', 'type', 'defaultValue', 'isDeprecated', 'deprecationReason'],
-  __EnumValue: ['name', 'description', 'isDeprecated', 'deprecationReason'],
-  __Directive: ['name', 'description', 'locations', 'args', 'isRepeatable', 'isDeprecated', 'deprecationReason'],
-};
-
-const rootSelection = ['name'];
-const refSelection = ['kind', 'name', 'ofType'];
-const refFields = ['type', 'ofType', 'interfaces', 'possibleTypes'];
-
-export function introspectionFromSchema(schema: GraphQLSchema, options: IntrospectionOptions = {}): IntrospectionQuery {
-  function read(value: IntrospectionValue | undefined, selection?: readonly string[]): unknown {
-    if (Array.isArray(value)) return value.map(item => read(item, selection));
-    if (value === undefined || value === null || typeof value !== 'object') return value;
-    const node = value as IntrospectionObject;
-    const fields = selection ?? introspectionFields[node.typeName];
-    const result: Record<string, unknown> = {};
-    for (const field of fields) {
-      if (field === 'description' && (node.typeName === '__Schema' ? options.schemaDescription === false : options.descriptions === false)) continue;
-      if (field === 'specifiedByURL' && options.specifiedByUrl === false) continue;
-      if (field === 'isRepeatable' && options.directiveIsRepeatable === false) continue;
-      if (field === 'isOneOf' && options.oneOf === false) continue;
-      const deprecated = field === 'isDeprecated' || field === 'deprecationReason';
-      if (deprecated && node.typeName === '__InputValue' && options.inputValueDeprecation === false) continue;
-      if (deprecated && node.typeName === '__Directive' && options.directiveDeprecation === false) continue;
-      const includeDeprecated = field === 'directives' ? options.directiveDeprecation !== false
-        : field === 'args' || field === 'inputFields' ? options.inputValueDeprecation !== false : true;
-      const value = node.read(field, includeDeprecated);
-      const entry = value === undefined && selection && field === 'name' ? null : value;
-      const childSelection = node.typeName === '__Schema' && field.endsWith('Type') ? rootSelection
-        : refFields.includes(field) ? refSelection : undefined;
-      if (entry !== undefined) result[field] = read(entry, childSelection);
-    }
-    return result;
-  }
-  return { __schema: read(introspectSchema(toNativeSchema(schema))) as IntrospectionQuery['__schema'] };
+export function introspectionFromSchema(schema: GraphQLSchema, options?: IntrospectionOptions): IntrospectionQuery {
+  return introspectSchema(toNativeSchema(schema)).materialize(options);
 }
 
 export function validateSchema(schema: GraphQLSchema) {

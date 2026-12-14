@@ -175,6 +175,9 @@ it('shares finalized built-ins while keeping independent schema indexes', () => 
   expect(ordinaryType?.kind === Kind.ObjectType && ordinaryType.fieldMap.has('isOneOf')).toBe(false);
   expect(introspection.fieldMap.has('isOneOf')).toBe(true);
   expect(ordinary.directives.has('oneOf')).toBe(false);
+  expect(introspectType(ordinary, '__Type')?.read('isOneOf')).toBeUndefined();
+  const result = introspectSchema(ordinary).materialize({ oneOf: true });
+  expect(result.__schema.types.some(type => Object.hasOwn(type, 'isOneOf'))).toBe(false);
   expect(first.directives.has('oneOf')).toBe(true);
   expect(withIncrementalDirectives(first).directives.get('defer'))
     .toBe(withIncrementalDirectives(second).directives.get('defer'));
