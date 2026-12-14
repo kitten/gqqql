@@ -1,4 +1,5 @@
 // @ref LLP 0009#executor
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { expect, it, vi } from 'vitest';
 import { deadlineError } from '../deadline';
 import { responseStream } from '../stream';
@@ -22,5 +23,34 @@ it('delivers the event timeout and releases an overlapping source pull', async (
   const [timeout, end] = await Promise.all([stream.next(), stream.next()]);
   expect(timeout).toEqual({ done: false, value: { data: null, errors: [deadlineError] } });
   expect(end.done).toBe(true);
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])('orders a failed pull behind an event and honors return before delivery (%s)', async cancel => {
+  const first = deferredPromise<{ data: { n: number } }>();
+  const failed = deferredPromise<void>();
+  const cause = new Error('source');
+  const close = vi.fn(async () => { throw new Error('cleanup'); });
+  const next = vi.fn()
+    .mockResolvedValueOnce({ done: false, value: 1 })
+    .mockImplementationOnce(async () => { failed.resolve(); throw cause; });
+  const stream = responseStream({
+    [Symbol.asyncIterator]: () => ({ next, return: close }),
+  }, () => first.promise);
+  const a = stream.next();
+  const b = stream.next();
+  const c = stream.next();
+  await failed.promise;
+  expect(close).not.toHaveBeenCalled();
+  first.resolve({ data: { n: 1 } });
+  expect(await a).toEqual({ done: false, value: { data: { n: 1 } } });
+  if (cancel) {
+    await expect(stream.return!()).rejects.toThrow('cleanup');
+    expect((await b).done).toBe(true);
+  } else {
+    await expect(b).rejects.toBe(cause);
+  }
+  expect((await c).done).toBe(true);
+  expect(next).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledOnce();
 });

@@ -380,9 +380,15 @@ the view's own properties does not copy the metadata.
 
 ### Subscription source failures
 
-Subscription source selection runs before opening the iterator. Each event
-executes with its own response state. Pulls preserve source order and
-cancellation closes the source. A source-open failure is a request error without data or a response path.
+Select the subscription source before opening its iterator. Admit one
+source pull per consumer read and serialize pulls. Requested events may
+execute concurrently with separate response state. Deliver results and
+failures in source order. Allow cancellation between deliveries, including
+when the next event has already settled. Release outstanding reads and
+cancel active events on unsubscribe. Close the source at most once and
+leave an exhausted iterator alone.
+
+A source-open failure is a request error without data or a response path.
 A rejected pull surfaces the original cause, even if iterator cleanup fails.
 The runner maps that failure to its transport representation (LLP 0016).
 

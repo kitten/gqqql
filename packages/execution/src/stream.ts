@@ -63,6 +63,7 @@ export function responseStream(
   const iterator = source[Symbol.asyncIterator]();
   const cancellation = new StreamCancellation();
   let exhausted = false;
+  let yielding = false;
   let head: Read | undefined;
   let tail: Read | undefined;
   let pulling: Read | undefined;
@@ -101,17 +102,30 @@ export function responseStream(
 
   function settle(read: Read, outcome: Result | { error: unknown }): void {
     read.outcome = outcome;
-    while (head?.outcome && !cancellation.aborted) {
-      const current = head;
-      const result = head.outcome;
-      head = current.next;
-      if (!head) tail = undefined;
-      if ('error' in result) {
-        void fail(current, result.error);
-        return;
-      }
-      current.resolve(result);
-      if (result.done || hasTimeout(result.value)) abort();
+    if (read === head && !yielding) publish();
+  }
+
+  function advance(): void {
+    yielding = false;
+    publish();
+  }
+
+  function publish(): void {
+    if (!head?.outcome || cancellation.aborted) return;
+    const current = head;
+    const result = head.outcome;
+    head = current.next;
+    if (!head) tail = undefined;
+    if ('error' in result) {
+      void fail(current, result.error);
+      return;
+    }
+    current.resolve(result);
+    if (result.done || hasTimeout(result.value)) abort();
+    else if (head) {
+      // NOTE(@kitten): The consumer may return before the next buffered delivery.
+      yielding = true;
+      queueMicrotask(advance);
     }
   }
 
