@@ -1,11 +1,11 @@
-import { introspectSchema, introspectType, schemaFromConfig } from '@gqqql/schema';
-import { GraphQLString } from './builtins';
+import { introspectSchema, introspectType } from '@gqqql/schema';
+import { foundation, GraphQLString } from './builtins';
 import { toNativeSchema, wrapSchema, type GraphQLSchema } from './schema';
 import { GraphQLNonNull, type GraphQLField, type GraphQLObjectType } from './types';
 
 let introspection: GraphQLSchema | undefined;
 function introspectionType(name: string) {
-  introspection ??= wrapSchema(schemaFromConfig({ types: [] }));
+  introspection ??= wrapSchema(foundation);
   return introspection.getType(name) as GraphQLObjectType;
 }
 

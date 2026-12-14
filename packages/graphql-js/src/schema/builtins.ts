@@ -4,8 +4,8 @@ import { compileInputCoercion, compileLeafResultCoercion, type CoercionResult } 
 import { toNativeNode } from '../language/index';
 import { DirectiveLocation, GraphQLDirective, GraphQLNonNull, GraphQLScalarType, isScalarType } from './types';
 
-const schema = schemaFromConfig({ types: [] });
-export const standardDirectives = schema.directives;
+export const foundation = schemaFromConfig({ types: [] });
+export const standardDirectives = foundation.directives;
 const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
 
 function result(coercion: CoercionResult): any {
@@ -14,9 +14,9 @@ function result(coercion: CoercionResult): any {
 }
 
 function scalar(name: string) {
-  const type = schema.types.get(name);
+  const type = foundation.types.get(name);
   if (type?.kind !== Kind.ScalarType) throw new Error(`Missing specified scalar ${name}.`);
-  const input = compileInputCoercion(schema, typeRef(name));
+  const input = compileInputCoercion(foundation, typeRef(name));
   const output = compileLeafResultCoercion(type);
   const coerceOutputValue = typeof isWellFormed === 'function' && (name === 'String' || name === 'ID')
     ? (value: unknown) => typeof value === 'string' && isWellFormed.call(value) ? value : result(output.coerce(value))

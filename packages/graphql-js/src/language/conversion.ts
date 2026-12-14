@@ -189,12 +189,16 @@ function isOptionalList(kind: ViewKind, key: string): boolean {
   }
 }
 
+export function viewKind(native: Node) {
+  return 'extension' in native && native.extension ? extensions[native.kind] : nativeKinds[native.kind];
+}
+
 function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number, documentSource?: Source): ASTNode {
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
   if (existing) return existing;
 
-  const kind = override ?? ('extension' in native && native.extension ? extensions[native.kind] : nativeKinds[native.kind]);
+  const kind = override ?? viewKind(native);
   if (kind === undefined) throw new TypeError('Unknown native AST kind: ' + native.kind);
   const node: Record<string, unknown> = { kind };
   const source = native as unknown as Record<string, unknown>;

@@ -1,8 +1,8 @@
 import { type OperationKind } from '@gqqql/ast';
-import { schemaFromConfig, type Schema } from '@gqqql/schema';
+import type { Schema } from '@gqqql/schema';
 import { importSchemaConfig, schemaForUse, selectDirectives, validateSchema } from '@gqqql/schema/internal';
 import type { SchemaDefinitionNode, SchemaExtensionNode } from '../language/index';
-import { GraphQLString, specifiedDirectives } from './builtins';
+import { foundation, GraphQLString, specifiedDirectives } from './builtins';
 import { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from './meta-fields';
 import {
   getNamedType, GraphQLNonNull, isInterfaceType, isObjectType, isScalarType, type Extensions, type GraphQLAbstractType, type GraphQLCompositeType, type GraphQLDirective, type GraphQLField,
@@ -206,7 +206,7 @@ export function wrapExtendedSchema(native: Schema, previous: GraphQLSchema): Gra
 let introspection: Record<string, GraphQLNamedType> | undefined;
 function programmaticIntrospection() {
   if (!introspection) {
-    const schema = wrapSchema(schemaFromConfig({ types: [] }));
+    const schema = wrapSchema(foundation);
     introspection = Object.fromEntries(Object.entries(schema.getTypeMap()).filter(([name]) => name.startsWith('__')));
   }
   return introspection;

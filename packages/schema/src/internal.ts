@@ -17,5 +17,5 @@ export { bindSchemaProfile, finishBuilderSchema, schemaForUse, importSchemaConfi
 export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTemplate, bindNativeField, bindNativeInput, createNativeType, mergeNativeTypes,
   profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';
 export { schemaValidationRequired } from './model';
-export { hasIntrospectionOverride, isImplicit, ownerDefinitions, schemaDocumentDefinitions, schemaDefinition } from './definitions';
+export { hasIntrospectionOverride, isImplicit, ownerDefinition, ownerExtensions, schemaDocumentDefinitions, schemaDefinition } from './definitions';
 export { fieldPolicyDeclarations } from './field-policies';

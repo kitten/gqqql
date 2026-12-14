@@ -88,7 +88,7 @@ need to preserve their identities.
   Native views and their conversions omit `loc`.
   Resolve metadata for the requested owner directly. Avoid a schema-wide
   source index and leave both native document projections untouched.
-  For source-less native schemas, astNode/extensionASTNodes expose only lazy
+  For both SDL and source-free schemas, astNode/extensionASTNodes expose lazy
   applied-directive headers with correct argument value kinds. Expose directive
   extensions as `DirectiveExtension` through the view and `toConfig()`. Give
   an extended specified scalar its own metadata view with the standard
@@ -103,8 +103,10 @@ need to preserve their identities.
   have no synthetic AST metadata. Do not synthesize fields, arguments, values,
   type/interface members or root operations for these views. Retain supplied AST
   metadata by identity. Structural AST rewriting, graphql-tools mapSchema and
-  stitching are outside this surface. Authored SDL views keep their existing
-  behavior. Preserve any explicitly supplied error locations and paths.
+  merging and stitching are outside this surface. Use the language converter
+  for full document nodes. Share the private empty native graph for built-in
+  views, introspection and meta-fields. Preserve any explicitly supplied error
+  locations and paths.
   Public node interfaces support declaration merging. Constant literals
   exclude variables throughout lists, object fields and directive arguments.
   `SelectionSetNode` permits assignment to its `kind` and `selections`.

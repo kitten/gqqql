@@ -65,13 +65,17 @@ export function isImplicit(schema: Schema, record: NamedType | Directive): boole
     !definitionFacts(schema)?.overrides?.has(directive ? '@' + record.name : record.name);
 }
 
-export function ownerDefinitions(schema: Schema, key: string): readonly TypeSystemDefinition[] {
+export function ownerDefinition(schema: Schema, key: string): TypeSystemDefinition | undefined {
   const facts = definitionFacts(schema);
   const group = facts?.groups?.get(key);
-  if (group) return group.base ? [group.base, ...group.extensions] : group.extensions;
-  if (!key) return facts?.schema ? [facts.schema] : EMPTY;
+  if (group) return group.base;
+  if (!key) return facts?.schema;
   const record = key.startsWith('@') ? schema.directives.get(key.slice(1)) : schema.types.get(key);
-  return record && !isImplicit(schema, record) ? [record] : EMPTY;
+  return record && !isImplicit(schema, record) ? record : undefined;
+}
+
+export function ownerExtensions(schema: Schema, key: string): readonly TypeSystemDefinition[] {
+  return definitionFacts(schema)?.groups?.get(key)?.extensions ?? EMPTY;
 }
 
 export function* declarations(schema: Schema): Iterable<TypeSystemDefinition> {

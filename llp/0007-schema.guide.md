@@ -84,8 +84,9 @@ separately when authored order is needed. Use `document` for merged definitions.
 Keep explicit roots, duplicate declarations and the original definition and
 ordered applications for extended owners, including implicit built-ins and
 unresolved targets. Keep this history private to the graph that established
-it. Recover ordinary definitions from effective records. Avoid parallel
-definition arrays, global source logs and document references.
+it. Recover ordinary definitions from effective records. Resolve individual definitions and extension groups by owner for shim
+metadata (LLP 0011). Avoid parallel definition arrays, global source logs
+and document references.
 
 Require exact graph identity to read construction facts. Treat spreads,
 proxies and descriptor copies as structural imports. Project the three operation

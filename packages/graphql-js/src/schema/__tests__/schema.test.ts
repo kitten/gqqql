@@ -7,7 +7,7 @@ import * as language from '../../language';
 import { parse } from '../../language';
 import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
 
-test('schema views retain source metadata and directive defaults after extension', () => {
+test('omits unannotated metadata and retains directive defaults after extension', () => {
   const base = buildSchema(`
     schema { query: Query }
     directive @tag(level: Int = 42) on FIELD_DEFINITION
@@ -21,12 +21,12 @@ test('schema views retain source metadata and directive defaults after extension
   const query = schema.getQueryType();
   const directive = schema.getDirective('tag');
   const extensions = query?.extensionASTNodes;
-  expect(schema.astNode?.kind).toBe('SchemaDefinition');
-  expect(schema.extensionASTNodes.map(node => node.kind)).toEqual(['SchemaExtension']);
-  expect(query?.astNode?.kind).toBe('ObjectTypeDefinition');
-  expect(extensions?.map(node => node.kind)).toEqual(['ObjectTypeExtension']);
+  expect(schema.astNode).toBeUndefined();
+  expect(schema.extensionASTNodes).toEqual([]);
+  expect(query?.astNode).toBeUndefined();
+  expect(extensions).toEqual([]);
   expect(query?.extensionASTNodes).toBe(extensions);
-  expect(directive?.astNode?.kind).toBe('DirectiveDefinition');
+  expect(directive?.astNode).toBeUndefined();
   expect(directive?.args[0]?.defaultValue).toBe(42);
 });
 
@@ -156,22 +156,22 @@ test('reads native cache-control directive literal kinds lazily without structur
   }
 });
 
-test('keeps authored SDL AST behavior and caller-provided metadata aliases', () => {
-  const schema = buildSchema('type Query { value(n: Int): String }');
-  const original = schema.getQueryType()!.astNode!;
-  expect(original.fields?.[0].arguments?.[0].type.kind).toBe(language.Kind.NAMED_TYPE);
-  expect(schema.astNode).toBeUndefined();
+test('keeps caller-provided metadata aliases without inspecting structural members', () => {
+  const original = parse('type Query { value(n: Int): String }').definitions[0];
+  if (original.kind !== language.Kind.OBJECT_TYPE_DEFINITION) throw new Error('Expected object');
   const start = new language.Token(language.TokenKind.NAME, 0, 5, 1, 1, 'Query');
   const end = new language.Token(language.TokenKind.EOF, 20, 20, 1, 21);
   const location = new language.Location(start, end, new language.Source('type Query { value: String }'));
   const privateData = Symbol('metadata'), payload = { cacheControl: { maxAge: 60 } };
-  const provided = { ...original, loc: location, [privateData]: payload };
+  const provided = { ...original, loc: location, [privateData]: payload,
+    get fields(): never { throw new Error('Read structural AST fields'); } };
   const query = new GraphQLObjectType({ name: 'Query', fields: { value: { type: GraphQLString } }, astNode: provided });
   expect(query.astNode).toBe(provided);
   expect(query.astNode?.loc).toBe(location);
   expect(Object.getOwnPropertyDescriptor(query.astNode!, privateData)?.value).toBe(payload);
   expect(query.toConfig().astNode).toBe(provided);
   expect(Object.isFrozen(provided)).toBe(false);
+  expect(validateNativeSchema(toNativeSchema(new GraphQLSchema({ query })))).toEqual([]);
 });
 
 test('exposes Envelop response-cache directive values on types, extensions and fields without inspecting schema source', () => {
@@ -315,4 +315,48 @@ test('keeps programmatic roots and members across batches of extensions', () => 
   expect(next.getMutationType() ?? null).toBeNull();
   expect(Object.keys(first.getQueryType()!.getFields())).toEqual(['x', 'y']);
   expect(() => extendSchema(next, parse('extend type Root { y: Int }'))).toThrow(/redeclares/);
+});
+
+test('reads only applied directives on the requested SDL owners and preserves literal syntax', () => {
+  const native = schemaFromSDL(parseSchemaExtension(`
+    scalar JSON
+    directive @tag(a: JSON, b: JSON = "default") repeatable on SCHEMA | OBJECT | FIELD_DEFINITION |
+      ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION | ENUM_VALUE
+    directive @filter(value: JSON @tag) on FIELD_DEFINITION
+    schema @tag { query: Query }
+    type Query @tag(a: RED) @tag(a: "RED") { x(arg: Int @tag): Int @tag(a: {n: [1, 1.20, null, true]}) }
+    extend type Query @tag(a: """text""")
+    input Input { n: Int @tag }
+    enum Choice { A @tag }
+    type Other { y: Int }
+  `));
+  for (const key of ['source', 'document']) Object.defineProperty(native, key, {
+    get() { throw new Error('Unexpected projection'); },
+  });
+  const unrelated = native.types.get('Other')!;
+  Object.defineProperty(unrelated, 'directives', { get() { throw new Error('Read unrelated directives'); } });
+  const conversion = vi.spyOn(language, 'fromNativeNode');
+  try {
+    const schema = wrapSchema(native);
+    const query = schema.getQueryType()!;
+    const field = query.getFields().x;
+    const input = schema.getType('Input'), choice = schema.getType('Choice');
+    if (!isInputObjectType(input) || !isEnumType(choice)) throw new Error('Expected input and enum');
+    const entries = [field.args[0], input.getFields().n, choice.getValues()[0], schema.getDirective('filter')!.args[0]];
+    expect(conversion).not.toHaveBeenCalled();
+    expect(schema.astNode).not.toHaveProperty('operationTypes');
+    expect(query.astNode).not.toHaveProperty('fields');
+    expect(query.astNode?.directives?.map(d => d.arguments?.[0].value.kind)).toEqual(['EnumValue', 'StringValue']);
+    expect(query.extensionASTNodes[0].directives?.[0].arguments?.[0].value).toMatchObject({ block: true, value: 'text' });
+    expect(field.astNode?.directives?.[0].arguments).toMatchObject([{ value: {
+      kind: 'ObjectValue', fields: [{ value: { values: [{ value: '1' }, { value: '1.20' }, { kind: 'NullValue' }, { value: true }] } }],
+    } }]);
+    for (const entry of entries) {
+      expect(entry.astNode?.directives?.[0].name.value).toBe('tag');
+      expect(entry.astNode).not.toHaveProperty('type');
+    }
+    expect(conversion.mock.calls.every(([node]) => typeof node !== 'string' && node.kind === NativeKind.Directive)).toBe(true);
+  } finally {
+    conversion.mockRestore();
+  }
 });
