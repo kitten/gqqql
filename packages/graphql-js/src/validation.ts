@@ -394,7 +394,8 @@ export function validate(
 ): readonly GraphQLError[] {
   const max = options?.maxErrors ?? 100;
   if (max !== Infinity && (!Number.isSafeInteger(max) || max < 0)) throw new RangeError('maxErrors must be a non-negative integer.');
-  const known = rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
+  if (!rules.length) return [];
+  const known = options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
     ? validationPasses(documentAST, schema) : undefined;
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];

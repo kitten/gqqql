@@ -21,12 +21,8 @@ do not apply to the shim (LLP 0018).
 - It targets the graphql 17.1 API.
 - Unimplemented exports are omitted, so an import of one fails at build
   time. The shim provides its own implementation of the supported exports.
-- graphql's directory layout is kept only for deep imports the target
-  consumers use (envelop's fragment-arguments plugin imports
-  `graphql/language/parser`).
-  Apollo's `graphql-tag` dependency reads `DocumentNode` through
-  `graphql/language/ast`. The Envelop integration with Apollo Server 3 uses
-  `execute` and `defaultFieldResolver` through `graphql/execution`.
+- Keep the deep imports exercised by the [consumer probes](../bench/compat/probe.mjs)
+  and the [published entry points](../packages/graphql-js/README.md#import-paths).
 - The [differences table](../packages/graphql-js/README.md#differences-from-graphqljs-171)
   is updated with changes to observable shim behaviour. Add a workspace-built consumer
   probe when a change affects an end-to-end contract.

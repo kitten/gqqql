@@ -16,11 +16,11 @@ export type ThunkReadonlyArray<T> = Thunk<readonly T[]>;
 export type ThunkObjMap<T> = Thunk<Record<string, T>>;
 export type Extensions = Readonly<Record<string | symbol, unknown>>;
 
-export function evaluate<T>(value: Thunk<T>): T {
+function evaluate<T>(value: Thunk<T>): T {
   return typeof value === 'function' ? (value as () => T)() : value;
 }
 
-export function mapEntries<T, U>(record: Record<string, T>, project: (value: T, name: string) => U): Record<string, U> {
+function mapEntries<T, U>(record: Record<string, T>, project: (value: T, name: string) => U): Record<string, U> {
   const result: Record<string, U> = Object.create(null);
   for (const [name, value] of Object.entries(record)) result[name] = project(value, name);
   return result;

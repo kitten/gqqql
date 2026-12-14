@@ -67,8 +67,8 @@ integration coverage.
 | Null conditional directive variable | Coercing a null variable for `@include(if:)` or `@skip(if:)` raises an execution error, even when a non-null variable default makes the use valid. | Field collection reads the coerced variable directly. Null excludes the selection for `@include` and keeps it for `@skip`. See [LLP 0009](../../llp/0009-execution.guide.md#field-plans). |
 | Async iterable list results | Ordinary `execute` can consume an async iterable for a list field. | Ordinary `execute` supports synchronous iterables for list fields. The incremental executor accepts async iterables, including streamed enum values and objects with `isTypeOf`. |
 | Validation | Standard rule visitors and custom rules use the GraphQL.js traversal | Standard rules use gqqql validation; custom visitors use the shim's `ValidationContext` and `TypeInfo`. Shim-parsed documents reuse completed static checks by schema and rule identity in default modes. Parallel composites run on every call. Keep request-specific checks outside validation. |
-| Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | Specified rule errors come first. `maxErrors` can retain a different diagnostic. See [the pinned shim tests](src/__tests__/index.test.ts#L1089). |
-| Directive and alias-conflict errors below a leaf | An alias conflict in the invalid selection set is reported before an unknown directive on one of the fields. | Directive validation runs before document-exit field merging. At `maxErrors: 2`, the shim keeps the leaf error and the directive error before truncation. GraphQL.js keeps the leaf error and the alias conflict. See [the pinned shim test](src/__tests__/index.test.ts#L1179). |
+| Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | Specified rule errors come first. `maxErrors` can retain a different diagnostic. See [the pinned shim tests](src/__tests__/index.test.ts). |
+| Directive and alias-conflict errors below a leaf | An alias conflict in the invalid selection set is reported before an unknown directive on one of the fields. | Directive validation runs before document-exit field merging. At `maxErrors: 2`, the shim keeps the leaf error and the directive error before truncation. GraphQL.js keeps the leaf error and the alias conflict. See [the pinned shim test](src/__tests__/index.test.ts). |
 | Split subscription execution | Exposes standalone source and selected-event execution | See [the subscription boundary](../../llp/0011-graphql-js-shim.guide.md#subscription-boundary). |
 | Incremental delivery | GraphQL.js exposes current and legacy incremental APIs | `experimentalExecuteIncrementally` adapts the current format. Legacy incremental execution is outside the supported surface. |
 | Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim translates those entry points. For wrapped runtime schemas, see [LLP 0017](../../llp/0017-feature-profiles.guide.md#profile-boundaries). |
@@ -87,9 +87,9 @@ re-exports of the `graphql` dependency.
 | Path after `@gqqql/graphql-js` | Surface |
 |---|---|
 | root, `/index`, `/index.js` | All root exports indexed below |
-| `/language/ast` | AST records, kinds, keys, guards and native conversions |
+| `/language/ast` | AST record types, `OperationTypeNode`, `Location` and `Token` |
 | `/language/parser`, `/language/parser.js` | `parse`, `parseValue`, `parseConstValue`, `parseType`, `parseSchemaCoordinate`, `ParseOptions`, `Parser` |
-| `/language/lexer`, `/language/lexer.js` | `Lexer`, `LexerInterface`, `TokenKind`, `Token`, `createToken`, `isPunctuatorTokenKind`, `printCodePointAt`, `readName` |
+| `/language/lexer`, `/language/lexer.js` | `Lexer`, `LexerInterface`, `TokenKind`, `Token`, `createToken`, `isPunctuatorTokenKind`, `printCodePointAt`, `readName`, `checkTokenStart` |
 | `/validation/validate`, `/validation/validate.js` | `validate`, `specifiedRules`, `MaxIntrospectionDepthRule`, `ValidationOptions`, `ValidationRule`, `validateSDL`, `assertValidSDL`, `assertValidSDLExtension` |
 | `/type`, `/type.js` | Schema/type builders, classes, guards, scalars, directives, introspection and their configuration types |
 | `/execution`, `/execution/execute`, `/execution/execute.js` | `execute`, `defaultFieldResolver`, `validateExecutionArgs` |
