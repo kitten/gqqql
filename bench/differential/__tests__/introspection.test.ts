@@ -1,10 +1,10 @@
 // @ref LLP 0004#seeded-differential-corpus
 import assert from 'node:assert/strict';
-import { Kind, resolveFeatures } from '@gqqql/ast';
 import { execute } from '@gqqql/execution';
 import * as shim from '@gqqql/graphql-js';
 import { parse, parseConstValue } from '@gqqql/query-parser';
 import { print } from '@gqqql/printer';
+import { createGraphQL } from '@gqqql/runtime';
 import { extendSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
@@ -250,11 +250,11 @@ test.each(differentialSeeds(16))('seed %i executes full schema introspection', a
     const input = parseSchema(expected.sdl);
     const native = schemaFromSDL(input);
     const types = input.definitions.flatMap(node =>
-      node.kind === Kind.Schema || node.kind === Kind.DirectiveDefinition ? [] : [native.types.get(node.name)!]);
-    const records = profileSchemaFromNativeTypes({ types, roots: native.roots, description: native.description }, resolveFeatures());
+      'name' in node && !('locations' in node) ? [native.types.get(node.name)!] : []);
+    const records = profileSchemaFromNativeTypes({ types, roots: native.roots, description: native.description }, createGraphQL().features);
     const direct = extendSchema(records, {
-      kind: Kind.SchemaDocument,
-      definitions: input.definitions.filter(node => node.kind === Kind.DirectiveDefinition),
+      kind: input.kind,
+      definitions: input.definitions.filter(node => 'locations' in node),
     });
     assert.ok(!('source' in direct) && !('document' in direct));
     assert.deepEqual(validateSchema(direct), []);

@@ -13,7 +13,6 @@
   },
   "devDependencies": {
     "@0no-co/graphql.web": "1.3.4",
-    "@gqqql/ast": "workspace:*",
     "@gqqql/builder": "workspace:*",
     "@gqqql/execution": "workspace:*",
     "@gqqql/graphql-js": "workspace:*",
