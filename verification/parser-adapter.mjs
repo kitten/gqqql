@@ -1,8 +1,11 @@
-function isSyntaxError(error, source) {
-  return error !== null && typeof error === 'object' &&
-    Object.getPrototypeOf(error) === Object.prototype &&
-    typeof error.message === 'string' &&
-    Number.isSafeInteger(error.offset) && error.offset >= 0 && error.offset <= source.length;
+import { ParserLimitError } from '@gqqql/query-parser';
+
+function isParseRejection(error, source) {
+  if (!Number.isSafeInteger(error?.offset) || error.offset < 0 || error.offset > source.length) return false;
+  if (error instanceof ParserLimitError) {
+    return error.limit === 'maxSyntaxNesting' && '([{'.includes(source[error.offset]);
+  }
+  return Object.getPrototypeOf(error) === Object.prototype && typeof error.message === 'string';
 }
 
 function parseWith(source, parse, project) {
@@ -10,7 +13,7 @@ function parseWith(source, parse, project) {
   try {
     node = parse(source);
   } catch (error) {
-    if (isSyntaxError(error, source)) return { ok: false };
+    if (isParseRejection(error, source)) return { ok: false };
     throw error;
   }
   return { ok: true, ast: project(node) };

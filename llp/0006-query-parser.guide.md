@@ -63,7 +63,9 @@ both executable and type-system ASTs.
 
 ## Verification and completion
 
-The pinned kit covers executable parsing and coordinate syntax. Published
+The pinned kit covers executable parsing and coordinate syntax. Report a
+structural limit as rejection only for a nesting error at an opening delimiter.
+Propagate stack overflows and unexpected errors as crashes. Published
 examples, source tests, and parse/print round trips exercise the grammar
 and error boundary (LLP 0004). The benchmark harness includes parser and
 printer workloads (LLP 0013).

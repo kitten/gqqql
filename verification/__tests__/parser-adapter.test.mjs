@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { ParserLimitError } from '@gqqql/query-parser';
 import { answer } from '../adapter.mjs';
 import { checkCoordinateVector } from '../coordinate-parse.mjs';
 
@@ -17,6 +18,14 @@ it('passes source through verbatim and separates syntax records from crashes', (
       throw Object.assign(new RangeError('Parser crashed'), { offset: 0 });
     },
   })).toEqual({ type: 'error', id: 1, message: 'Parser crashed' });
+});
+
+it('distinguishes a located nesting rejection from unrelated limit failures', () => {
+  const request = { ...parseRequest, source: '{ f '.repeat(8192) + '}'.repeat(8192) };
+  expect(answer(request)).toEqual({ type: 'result', id: 1, ok: false });
+  for (const [limit, offset] of [['maxTokens', 0], ['maxSyntaxNesting', 1], ['maxSyntaxNesting', -1]]) {
+    expect(answer(request, { parse() { throw new ParserLimitError(limit, request.source, offset); } }).type).toBe('error');
+  }
 });
 
 it('requires an executable document projection and declines unknown grammars', () => {
