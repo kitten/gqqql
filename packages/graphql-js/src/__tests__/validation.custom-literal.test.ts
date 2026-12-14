@@ -47,6 +47,19 @@ test.each(['{}', '"""first\nsecond"""', '"""' + 'x'.repeat(71) + '"""', String.r
   },
 );
 
+test('passes explicit scalar errors through without reading their messages', () => {
+  const schema = buildSchema(sdl);
+  const error = new GraphQLError('Invalid token');
+  const message = vi.fn(() => 'Invalid token');
+  Object.defineProperty(error, 'message', { get: message });
+  (schema.getType('Token') as GraphQLScalarType).parseLiteral = () => { throw error; };
+  const source = '{ single(value: "bad") }';
+  for (const document of [parse(source), parseLocated(source)]) {
+    expect(validate(schema, document)[0]).toBe(error);
+  }
+  expect(message).not.toHaveBeenCalled();
+});
+
 test('preserves an explicit GraphQLError and honors noLocation', () => {
   const schema = buildSchema(sdl);
   const token = schema.getType('Token') as GraphQLScalarType;

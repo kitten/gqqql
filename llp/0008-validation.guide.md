@@ -204,7 +204,8 @@ rule completion independent of these bindings (LLP 0018). Independent
 validation and execution calls have separate lifetimes.
 On rejection, use the input coordinate or the scalar type for an
 unattributed default. Derive coordinates on demand and use the ordinary
-printer for visible literals. Preserve supplied locations. Never replay
+printer for visible literals. Skip formatting when the host masks a thrown
+error or the shim returns the original GraphQL error. Preserve supplied locations. Never replay
 source to locate an input.
 
 Quote at most 1024 UTF-16 code units of a rejected literal's rendering in

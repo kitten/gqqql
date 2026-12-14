@@ -410,6 +410,10 @@ export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   },
 });
 
+function isExplicitError(cause: unknown) {
+  return cause instanceof GraphQLError;
+}
+
 function validationLimitError(): GraphQLError {
   return new GraphQLError('Too many validation errors, error limit reached. Validation aborted.');
 }
@@ -465,8 +469,8 @@ function validateRules(
     maxErrors: max < Number.MAX_SAFE_INTEGER ? max + 1 : max,
     scalars,
     [inputPlan]: plan,
+    maskLiteralErrors: isExplicitError,
     literalError: scalars && !parsed ? (issue, literal) => {
-      if (issue.cause instanceof GraphQLError) return issue;
       const node = viewNativeNode(literal);
       if (!node.loc) return issue;
       const cause = new GraphQLError(issue.message, {
