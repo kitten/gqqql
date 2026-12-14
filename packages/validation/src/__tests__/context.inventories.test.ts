@@ -1,7 +1,7 @@
 import { parse } from '@gqqql/query-parser';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { singletonListVariableUsages, specifiedRules as rules, strictVariableUsages, validate } from '../index';
 
 const schema = schemaFromSDL(parseSchema(`
@@ -54,4 +54,26 @@ test('mixed, anonymous and duplicate definitions have independent diagnostics', 
   for (const rule of [rules.executableDefinitions, rules.loneAnonymousOperation, rules.operationNameUniqueness]) {
     expect(validate(schema, mixed, { rules: [rule] })).toHaveLength(1);
   }
+});
+
+test('variable-free shared fragments need no per-operation lookups to find unused definitions', () => {
+  const document = parse(`
+    query A($one: Int) { ...First ...Second }
+    query B($two: Int) { ...First ...Second }
+    fragment First on Query { ...Tail }
+    fragment Second on Query { ...Tail }
+    fragment Tail on Query { value(n: 1) }
+  `);
+  let lookup: ReturnType<typeof vi.spyOn> | undefined;
+  const errors = validate(schema, document, { rules: [
+    context => {
+      lookup = vi.spyOn(context.fragments, 'get');
+      return {};
+    },
+    rules.allVariableUsesDefined, rules.allVariablesUsed, rules.allVariableUsagesAreAllowed,
+  ] });
+  expect(errors.map(error => error.message)).toEqual([
+    'Variable $one is not used by this operation.', 'Variable $two is not used by this operation.',
+  ]);
+  expect(lookup).not.toHaveBeenCalled();
 });

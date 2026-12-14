@@ -243,18 +243,19 @@ function checkVariables(context: RuleContext, graph: ReturnType<typeof reference
   for (const definition of context.executableDocument.definitions) {
     if (leading.length >= limit) return;
     const variables = definition.variables;
-    if (definition.kind === Kind.Fragment) {
+    if (!graph.hasUsages || definition.kind === Kind.Fragment) {
       if (!unused || !variables.length) continue;
-      const used = new Set<string>();
+      const fragment = definition.kind === Kind.Fragment ? definition.name : undefined;
+      let used: Set<string> | undefined;
       for (const usage of graph.facts?.get(definition)?.usages ?? EMPTY) {
-        if (!usage.onFragmentDefinition) used.add(usage.name);
+        if (!usage.onFragmentDefinition) (used ??= new Set()).add(usage.name);
       }
       for (const { name } of variables) {
-        if (!used.has(name) && unused.length < limit) unused.push({ name, fragment: definition.name });
+        if (!used?.has(name) && unused.length < limit) unused.push({ name, fragment });
       }
       continue;
     }
-    if (!graph.hasUsages && !variables.length) continue;
+    if (!variables.length && !undefinedUses && !context.fragmentArguments) continue;
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();

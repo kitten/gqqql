@@ -64,7 +64,8 @@ In built-in validation under standard grammar, read each operation’s
 recorded variable uses directly when there are no named fragments.
 Find used fragments by following spreads from all operations in one traversal,
 then report unused fragments in definition order. Compute per-operation
-closures only when variable checks need them. Resolve each operation's
+closures only when variable checks need them. With no variable uses, report
+unused definitions directly and skip reachability. Resolve each operation's
 variable definitions and reachable usages once for the selected checks.
 Keep fragment-local bindings separate. Bound pending diagnostics by the
 error cap and format them only at their reporting hook.
