@@ -2,8 +2,10 @@ import { Kind, resolveFeatures } from '@gqqql/ast';
 import { parseSchemaCoordinate } from '@gqqql/query-parser';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { expect, it } from 'vitest';
-import { profileSchemaFromSDL, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
+import { finishBuilderSchema, profileSchemaFromSDL, withIncrementalDirectives, withoutIncrementalDirectives, withSchemaProfile } from '../build';
 import { fieldPolicyDeclarations } from '../field-policies';
+import { schemaValidationRequired } from '../model';
+import { bindNativeField, createNativeFieldTemplate, createNativeType, createNativeTypeRef } from '../native';
 import {
   createSchemaPointer, extendSchema, introspectSchema, introspectType, printSchema, resolveCoordinate,
   rootType, schemaFromConfig, schemaFromIntrospection, schemaFromSDL, typesOverlap, typeRef,
@@ -51,6 +53,75 @@ it('borrows children of shallow-frozen SDL definitions without freezing them', (
   expect(field.arguments).toBe(caller.fields[0].arguments);
   expect(field.type).toBe(caller.fields[0].type);
   expect(Object.isFrozen(field.arguments[0].defaultValue)).toBe(false);
+});
+
+function checkDependentExtension(steps: readonly string[], ...issues: [string, string][]) {
+  const int = createNativeTypeRef({}, Kind.NamedType, 'Int', 'scalar');
+  const field = bindNativeField('x', createNativeFieldTemplate({}, int));
+  const query = createNativeType(Kind.ObjectType, 'Query', undefined, [], [field]);
+  let native = finishBuilderSchema(new Map([['Query', query]]), { query: 'Query' }, resolveFeatures(), null, undefined);
+  let sdl = 'schema { query: Query } type Query { x: Int }';
+  expect(schemaValidationRequired(native)).toBe(false);
+  for (const [index, step] of steps.entries()) {
+    native = extendSchema(native, parseSchemaExtension(step));
+    sdl += ' ' + step;
+    const reference = schemaFromSDL(parseSchemaExtension(sdl));
+    const expected = index === steps.length - 1 ? issues : [];
+    expect(validateSchema(reference).map(error => [error.code, error.coordinate])).toEqual(expected);
+    expect(validateSchema(native)).toEqual(validateSchema(reference));
+    expect(schemaValidationRequired(native)).toBe(expected.length !== 0);
+    expect(native.source).toBeUndefined();
+    expect(printSchema(native)).toBe(printSchema(reference));
+  }
+}
+
+it.each([
+  ['enum E { A } directive @d(a: E) on ENUM_VALUE', 'extend enum E { B @d }'],
+  ['scalar S directive @d(a: S) on SCALAR', 'extend scalar S @d'],
+])('§3.13 checks old directive definitions after %s and %s', (before, after) => {
+  checkDependentExtension([before, after], ['directiveReferencesItselfIndirectly', '@d']);
+});
+
+it('§3.7.1 rechecks old implementers when an interface gains a field or a parent', () => {
+  const before = 'interface Pet { name: String } type Dog implements Pet { name: String }';
+  checkDependentExtension([before, 'extend interface Pet { age: Int }'], ['implFieldProvided', 'Dog']);
+  checkDependentExtension([before + ' interface Named { name: String }', 'extend interface Pet implements Named'],
+    ['implTransitive', 'Dog']);
+});
+
+it('§3.10.2 rechecks old directive arguments and nested defaults after adding a required input field', () => {
+  checkDependentExtension([
+    'input I { count: Int } directive @d(i: I) on FIELD_DEFINITION type P { value: Int @d(i: {count: 1}) }',
+    'extend input I { limit: Int! }',
+  ], ['appliedDirectiveArguments', 'P.value']);
+  checkDependentExtension([
+    'input I { count: Int } input Group { items: [I] } input Filter { group: Group = {items: [{}]} }',
+    'extend input I { limit: Int! }',
+  ], ['inputFieldDefaultCompatible', 'Filter.group']);
+});
+
+it('§3.10 follows omitted defaults across extensions until an explicit null or empty list', () => {
+  const before = 'input Branch { leaves: [Leaf] = [{}] } input Leaf { size: Int }';
+  checkDependentExtension([before, 'extend input Leaf { branch: Branch = {} }'],
+    ['inputObjectDefaultValueCycle', 'Branch.leaves'], ['inputObjectDefaultValueCycle', 'Leaf.branch']);
+  for (const leaves of ['null', '[]']) {
+    checkDependentExtension([before, 'extend input Leaf { branch: Branch = {leaves: ' + leaves + '} }']);
+  }
+});
+
+it('§3.13.6 attributes a cycle closed by the last extension to the directive extensions', () => {
+  checkDependentExtension([
+    'directive @a on DIRECTIVE_DEFINITION directive @b on DIRECTIVE_DEFINITION directive @c @a on DIRECTIVE_DEFINITION',
+    'extend directive @a @b',
+    'extend directive @b @c',
+  ], ['directiveExtensionReferencesPrevious', '@a'], ['directiveExtensionReferencesPrevious', '@b']);
+});
+
+it('§3.13 checks applications nested on a new field argument', () => {
+  checkDependentExtension([
+    'directive @limit(max: Int!) on ARGUMENT_DEFINITION',
+    'extend type Query { search(count: Int @limit): Int }',
+  ], ['appliedDirectiveArguments', 'Query.search(count:)']);
 });
 
 it('retains implicit roots and applications when merging borrowed extensions', () => {
