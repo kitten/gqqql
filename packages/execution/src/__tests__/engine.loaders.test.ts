@@ -261,3 +261,25 @@ it('bypasses key reclassification for a loaded model even if a trusted classifie
   expect(result).toEqual({ data: { node: { id: 'same', value: 7 } } });
   expect(batch).toHaveBeenCalledTimes(1);
 });
+
+it('stops loader dispatch and thenable adoption after synchronous cancellation', async () => {
+  for (const atKey of [true, false]) {
+    const controller = new AbortController();
+    const then = vi.fn();
+    const batch = vi.fn(() => {
+      controller.abort();
+      return { then } as PromiseLike<readonly number[]>;
+    });
+    const loader = createLoader({ batch, cacheKey(key: number) {
+      if (atKey) controller.abort();
+      return key;
+    } });
+    const result = await execute({
+      schema, document: parse('{ node { value } }'), signal: controller.signal, root: { node },
+      resolvers: { 'Node.value': () => loader.load(1) },
+    });
+    expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+    expect(batch).toHaveBeenCalledTimes(atKey ? 0 : 1);
+    expect(then).not.toHaveBeenCalled();
+  }
+});

@@ -1903,9 +1903,13 @@ export class Engine<Context> {
 
   private settleLoader<T>(
     value: PromiseOrValue<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    signals: readonly SignalScope[],
+    signals: readonly SignalScope[], depth = 1,
   ): Pending | undefined {
-    if (!pending(value, 2)) {
+    if (this.rootPosition.dead) {
+      quiet(value, depth);
+      return;
+    }
+    if (!pending(value, depth)) {
       if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
       success(value);
       return;
@@ -1980,6 +1984,7 @@ export class Engine<Context> {
         else this.deliverLoader(entry, value);
       };
       for (const entry of alive) {
+        if (this.rootPosition.dead) break;
         if (this.options[operationDeadline] !== undefined && this.fieldExpired(entry.position)) continue;
         try {
           const key = configuration?.cacheKey ? configuration.cacheKey(entry.lazy.key) : entry.lazy.key;
@@ -2015,7 +2020,7 @@ export class Engine<Context> {
           ready.set(entry, fieldFailure(cause));
         }
       }
-      if (misses.size) {
+      if (misses.size && !this.rootPosition.dead) {
         if (this.deadlineMisses || deadlinePassed(this.options[operationDeadline])) {
           for (const [key, slot] of misses) if (cache?.get(key) === slot) cache.delete(key);
           this.missDeadline(alive.map(entry => entry.position));
@@ -2095,7 +2100,7 @@ export class Engine<Context> {
             }
             distributing = undefined;
             if (settled) for (const entry of batch.requests) if (settled.has(entry)) deliver(entry, settled.get(entry));
-          }, fail, owned);
+          }, fail, owned, 2);
           if (ticket) for (const slot of misses.values()) slot.ticket = ticket;
         } catch (cause) {
           fail(cause);
