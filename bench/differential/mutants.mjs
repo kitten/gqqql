@@ -28,20 +28,20 @@ export const mutants = [
   {
     id: 'coerce-singleton-list',
     file: 'packages/values/src/input.ts',
-    find: '      return result.ok ? success([result.value]) : atInput(result, 0);',
-    replace: '      return result;',
+    find: '        if (index >= (items ? items.length : 1)) return values;',
+    replace: '        if (!items && index) return value; if (items && index >= items.length) return values;',
   },
   {
     id: 'coerce-default',
     file: 'packages/values/src/input.ts',
-    find: '        ? cached ?? defaultValue()',
-    replace: '        ? raw === undefined ? absent : cached ?? defaultValue()',
+    find: '      if (cached !== undefined) return cached;',
+    replace: '      if (raw === undefined) return undefined; if (cached !== undefined) return cached;',
   },
   {
     id: 'coerce-empty-oneof',
     file: 'packages/values/src/input.ts',
     find: '      if (oneOf) {',
-    replace: '      if (oneOf && keys.length !== 0) {',
+    replace: '      if (oneOf && Object.keys(input).length !== 0) {',
   },
   {
     id: 'coerce-custom-output',
