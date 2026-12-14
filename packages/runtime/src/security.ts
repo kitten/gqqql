@@ -17,6 +17,7 @@ interface Limits extends ParserLimits, DepthPolicy {
   readonly maxAliasesPerOperation: number;
   readonly maxDirectivesPerDocument: number;
   readonly maxDirectivesPerLocation: number;
+  readonly maxIncrementalLabelCodeUnits: number;
   readonly maxQueryRootKeys: number;
   readonly maxMutationRootKeys: number;
   readonly maxExpandedSelections: number;
@@ -69,6 +70,7 @@ const defaultLimits = {
   maxAliasesPerOperation: 30,
   maxDirectivesPerDocument: 50,
   maxDirectivesPerLocation: 8,
+  maxIncrementalLabelCodeUnits: 256,
   maxQueryRootKeys: 50,
   maxMutationRootKeys: 10,
   maxExpandedSelections: 100_000,
@@ -249,6 +251,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     maskErrors,
     validation: {
       maxErrors: limitPolicy.maxValidationErrors,
+      incrementalLabelLimit: limitPolicy.maxIncrementalLabelCodeUnits,
       admission: !trusted && inspectAdmission ? {
         limits: limitPolicy,
         denyIntrospection: mode === 'deny',

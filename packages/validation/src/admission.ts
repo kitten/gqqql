@@ -183,6 +183,10 @@ function reject(name: string): never {
     extensions: { code: 'OPERATION_LIMIT_EXCEEDED' } });
 }
 
+export function checkIncrementalLabel(label: string, limit: number): void {
+  if (label.length > limit) reject('maxIncrementalLabelCodeUnits');
+}
+
 function limitSum(left: number, right: number, ceiling: number): number {
   return right > ceiling - left ? Infinity : left + right;
 }

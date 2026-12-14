@@ -138,8 +138,9 @@ authored root selection count bounds distinct response keys. Use exact
 counters where a bound cannot rule out a violation, including for
 fragment-bearing documents, bounds that exceed the
 parser's packed representation and documents without owned parser facts.
-Always enforce introspection denial, the field-merge comparison budget
-and the validation error cap independently of these bounds.
+Always enforce introspection denial, the incremental label ceiling, the
+field-merge comparison budget and the validation error cap independently
+of these bounds.
 
 Count directives and selections that require exact checks during the
 standard validation walk, using its resolved fields and schema
@@ -150,6 +151,19 @@ Keep an authored count for each definition and record named spread edges as the
 walker visits them. Keep standard diagnostics for cycles, missing targets and
 independent validation errors within the cap. Skip document-wide merging when the
 spread graph contains a cycle or missing target.
+
+Under an incremental profile, bound every `@defer` and `@stream` label
+literal by the label ceiling in the public contract. Delivery repeats a
+label in one `pending` entry for each live position its directive reaches,
+so label size multiplies with result size while the directive ceilings
+count only authored occurrences. Measure the decoded string value of a
+quoted or block string in UTF-16 code units. Cover the source document,
+including disabled directives, unselected operations and unused fragments.
+Check length before looking up label uniqueness in the standard
+incremental rule on every standard validation of client-authored source.
+Parser bounds carry no string lengths and cannot discharge it. Carry the
+ceiling apart from the admission walk so that an otherwise unlimited policy
+still applies it. A variable label stays a validation error (LLP 0010).
 
 For each operation, sum expanded selection occurrences across its
 reachable fragment graph. Charge fields, inline fragments and spreads,
@@ -503,6 +517,7 @@ native AST provenance.
 | Alias ceiling | `maxAliasesPerOperation` · 30 expanded alias occurrences |
 | Document directive ceiling | `maxDirectivesPerDocument` · 50 AST directive occurrences |
 | Site directive ceiling | `maxDirectivesPerLocation` · 8 occurrences at one attachment site |
+| Incremental label ceiling | `maxIncrementalLabelCodeUnits` · 256 UTF-16 code units in one `@defer` or `@stream` label |
 | Query root ceiling | `maxQueryRootKeys` · 50 distinct response keys |
 | Mutation root ceiling | `maxMutationRootKeys` · 10 distinct response keys |
 | Expansion ceiling | `maxExpandedSelections` · 100,000 occurrences per operation |

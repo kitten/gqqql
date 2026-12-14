@@ -4,7 +4,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { responseErrorCause } from '@gqqql/errors';
 import type { FieldResolver } from '@gqqql/execution';
 import { parse } from '@gqqql/query-parser';
-import { extendSchema, schemaFromSDL } from '@gqqql/schema';
+import { extendSchema, schemaFromSDL, withIncrementalDirectives } from '@gqqql/schema';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate } from '@gqqql/validation';
 import { once } from 'node:events';
@@ -1092,4 +1092,152 @@ test('rejects policies for removed OneOf introspection fields on import as on co
   expect(() => off.schemaFromSDL(input, options)).toThrow(error);
   expect(() => off.validateSchema(schema)).toThrow(error);
   expect(createGraphQL().validateSchema(schema)).toEqual([]);
+});
+
+describe('incremental label ceiling', () => {
+  const name = 'maxIncrementalLabelCodeUnits';
+  const incremental = withIncrementalDirectives(schema);
+  const rejection = {
+    phase: 'validation',
+    result: { errors: [{ message: 'GraphQL document exceeds ' + name + '.', extensions: { code: limitCode } }] },
+  };
+  const documents = {
+    'stream': (label: string) => '{ list @stream(label: "' + label + '") { value } }',
+    'inline defer': (label: string) => '{ child { ... @defer(label: "' + label + '") { value } } }',
+    'named defer': (label: string) => '{ child { ...F @defer(label: "' + label + '") } } fragment F on Item { value }',
+  };
+  const unlimited = {
+    maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity, maxDepth: Infinity,
+    maxListDepth: Infinity, maxSelfReferences: Infinity, maxAliasesPerOperation: Infinity,
+    maxDirectivesPerDocument: Infinity, maxDirectivesPerLocation: Infinity, maxQueryRootKeys: Infinity,
+    maxMutationRootKeys: Infinity, maxExpandedSelections: Infinity, maxFieldMergeComparisons: Infinity,
+  };
+
+  test.each(Object.entries(documents))('rejects an over-long %s label before any resolver runs', async (_, document) => {
+    const resolve = vi.fn(() => 1);
+    const run = createRunner({ schema: incremental, root: { child: {}, list: [{}] }, resolvers: { 'Item.value': resolve } });
+    const query = document('a'.repeat(257));
+    for (let sighting = 0; sighting < 3; sighting++) {
+      expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
+    }
+    for (const accept of ['application/graphql-response+json', 'multipart/mixed', 'text/event-stream']) {
+      const response = await run(post(query, accept));
+      expect(response.status).toBe(accept === 'text/event-stream' ? 200 : 422);
+      const text = await response.text();
+      expect(text).toContain(limitCode);
+      expect(text).not.toContain('"data"');
+      expect(text).not.toContain('aaaa');
+    }
+    expect(resolve).not.toHaveBeenCalled();
+
+    const boundary = 'a'.repeat(256);
+    for (let sighting = 0; sighting < 3; sighting++) {
+      const response = await run(post(document(boundary), 'multipart/mixed'));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('"label":"' + boundary + '"');
+    }
+    expect(resolve).toHaveBeenCalled();
+  });
+
+  test('is overridable and counts decoded UTF-16 code units', async () => {
+    const strict = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
+    for (const label of ['\\u00e9é🚀', '\\u0061\\u0061\\u0061\\u0061']) {
+      for (const document of Object.values(documents)) {
+        expect((await strict.runOperation({ query: document(label) }, host)).phase).toBe('execution');
+        expect(await strict.runOperation({ query: document(label + 'a') }, host)).toMatchObject(rejection);
+      }
+    }
+    expect(await strict.runOperation({ query: '{ list @stream(label: """abcde""") { value } }' }, host)).toMatchObject(rejection);
+    const disabled = createRunner({ schema: incremental, security: { limits: { [name]: Infinity } } });
+    for (const document of Object.values(documents)) {
+      expect((await disabled.runOperation({ query: document('a'.repeat(257)) }, host)).phase).toBe('execution');
+    }
+    for (const invalid of [0, -1, 1.5]) {
+      expect(() => createRunner({ schema: incremental, security: { limits: { [name]: invalid } } })).toThrow(RangeError);
+    }
+    expect(validate(incremental, parse(documents.stream('a'.repeat(257))))).toEqual([]);
+  });
+
+  test.each(['stream', 'inline defer'] as const)('checks inactive and unreachable %s labels', async directive => {
+    const run = createRunner({ schema: incremental, security: { limits: { [name]: 4 } } });
+    const selection = documents[directive]('abcd\\u0065');
+    for (const query of [
+      'query Selected ' + selection.replace('label:', 'if: false, label:'),
+      'query Selected { one } query Other ' + selection,
+      'query Selected { one } fragment Unused on Query ' + selection,
+    ]) {
+      expect(await run.runOperation({ query, operationName: 'Selected' }, host)).toMatchObject(rejection);
+    }
+  });
+
+  test('leaves application directives outside the incremental profile alone', async () => {
+    const ordinary = schemaFromSDL(parseSchema('directive @stream(label: String) on FIELD type Query { one: Int }'));
+    const run = createRunner({ schema: ordinary, security: { limits: { [name]: 4 } } });
+    expect((await run.runOperation({ query: '{ one @stream(label: "abcde") }' }, host)).phase).toBe('execution');
+  });
+
+  test('holds across parse caches, validation routes and policies without other static ceilings', async () => {
+    const parseCache = new Map();
+    const lax = createRunner({ schema: incremental, parseCache });
+    const strict = createRunner({ schema: incremental, parseCache, security: { limits: { [name]: 4 } } });
+    const alone = createRunner({ schema: incremental, security: {
+      limits: { ...unlimited, [name]: 4 },
+      introspection: {
+        maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity,
+        coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+      },
+    } });
+    const security = { limits: { [name]: 4 } };
+    const configured = [
+      strict, alone,
+      createRunner({ schema: incremental, security, parseCache: false }),
+      createRunner({ schema: incremental, security, validationRules: [() => ({})] }),
+      createRunner({ schema: incremental, security, scalars: new Map([['Int', { coerceLiteral: () => 1 }]]) }),
+    ];
+    for (const document of Object.values(documents)) {
+      const query = document('abcde');
+      for (let sighting = 0; sighting < 3; sighting++) {
+        expect((await lax.runOperation({ query }, host)).phase).toBe('execution');
+        for (const run of configured) expect(await run.runOperation({ query }, host)).toMatchObject(rejection);
+      }
+      for (const run of configured) expect((await run.runOperation({ query: document('abcd') }, host)).phase).toBe('execution');
+    }
+  });
+
+  test('keeps rejecting variable labels and admits registered documents', async () => {
+    const run = createRunner({ schema: incremental });
+    const variables = { label: 'a'.repeat(257) };
+    for (const query of [
+      'query ($label: String) { list @stream(label: $label) { value } }',
+      'query ($label: String) { child { ... @defer(label: $label) { value } } }',
+    ]) {
+      expect(await run.runOperation({ query, variables }, host)).toMatchObject({
+        phase: 'validation', result: { errors: [{ message: 'An incremental directive label must be a string literal.' }] },
+      });
+    }
+    const trusted = createRunner({ schema: incremental, trustedDocuments: new Map([['long', documents.stream(variables.label)]]) });
+    expect((await trusted.runOperation({ documentId: 'long' }, host)).phase).toBe('execution');
+  });
+
+  test('rejects an over-long label as a WebSocket operation error', async () => {
+    const resolve = vi.fn(() => 1);
+    const attach = createWebSocketRunner({ schema: incremental, root: { list: [{}] }, resolvers: { 'Item.value': resolve } });
+    const frames: unknown[] = [];
+    const finished = deferredPromise<void>();
+    const connection = attach({
+      protocol: graphqlTransportWs,
+      close() { finished.reject(new Error('Unexpected protocol close')); },
+      send(text) {
+        const frame = JSON.parse(text);
+        frames.push(frame);
+        if (frame.type === 'error' || frame.type === 'complete') finished.resolve();
+      },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: documents.stream('a'.repeat(257)) } }));
+    await finished.promise;
+    expect(frames).toEqual([{ type: 'connection_ack' }, { type: 'error', id: '1', payload: rejection.result.errors }]);
+    expect(resolve).not.toHaveBeenCalled();
+    connection.closed();
+  });
 });

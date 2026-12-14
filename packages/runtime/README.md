@@ -376,6 +376,7 @@ interface Limits extends ParserLimits, DepthPolicy {
   readonly maxAliasesPerOperation: number;
   readonly maxDirectivesPerDocument: number;
   readonly maxDirectivesPerLocation: number;
+  readonly maxIncrementalLabelCodeUnits: number;
   readonly maxQueryRootKeys: number;
   readonly maxMutationRootKeys: number;
   readonly maxExpandedSelections: number;
@@ -411,6 +412,7 @@ type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 | `maxAliasesPerOperation` | 30 expanded aliases |
 | `maxDirectivesPerDocument` | 50 AST directive occurrences |
 | `maxDirectivesPerLocation` | 8 at one attachment site |
+| `maxIncrementalLabelCodeUnits` | 256 UTF-16 code units in one `@defer`/`@stream` label; incremental profile only |
 | `maxQueryRootKeys` | 50 distinct response keys |
 | `maxMutationRootKeys` | 10 distinct response keys |
 | `maxExpandedSelections` | 100,000 per operation |

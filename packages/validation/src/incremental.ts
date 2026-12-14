@@ -1,5 +1,6 @@
 // @ref LLP 0010#scope
 import { Kind, type SelectionSet, type Directive, type Value } from '@gqqql/ast';
+import { checkIncrementalLabel } from './admission';
 import { frameOwner, on } from './context';
 
 function argument(directive: Directive, name: string): Value | undefined {
@@ -8,6 +9,7 @@ function argument(directive: Directive, name: string): Value | undefined {
 
 export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context => {
   const labels = new Set<string>();
+  const labelLimit = context.incrementalLabelLimit ?? Infinity;
 
   function checkOperation(root: SelectionSet, subscription: boolean): void {
     const queue = [{ set: root, isRoot: true, conditional: false }];
@@ -60,6 +62,7 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
       if (label?.kind === Kind.Variable) {
         context.report('An incremental directive label must be a string literal.', '@' + node.name + '(label:)');
       } else if (label?.kind === Kind.String) {
+        checkIncrementalLabel(label.value, labelLimit);
         if (labels.has(label.value)) context.report('Incremental directive labels must be unique.', '@' + node.name + '(label:)');
         labels.add(label.value);
       }

@@ -98,6 +98,7 @@ export interface RuleContext {
   readonly checkScalarLiteral?: (name: string, literal: Value) => void;
   readonly compareFields?: () => void;
   readonly mergeComparisonLimit?: number;
+  readonly incrementalLabelLimit?: number;
   report(message: string, coordinate?: string): void;
 }
 ```
@@ -115,6 +116,7 @@ Per-validation schema position, definition/fragment indexes and diagnostic sink 
 - `parent`: preceding frame, when present.
 - `checkScalarLiteral`: internal custom scalar literal diagnostic hook.
 - `mergeComparisonLimit`: internal field-merge budget.
+- `incrementalLabelLimit`: internal `@defer`/`@stream` label ceiling.
 - `report`: append a diagnostic with optional coordinate.
 
 ### `ValidationRule`
@@ -161,6 +163,7 @@ export interface ValidationOptions {
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   readonly compareFields?: () => void;
   readonly admission?: AdmissionPolicy;
+  readonly incrementalLabelLimit?: number;
 }
 ```
 
@@ -173,6 +176,7 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `literalError`: internal hook for supplied literal nodes.
 - `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
 - `admission`: internal runner admission policy.
+- `incrementalLabelLimit`: internal runner ceiling on `@defer`/`@stream` label code units.
 
 ### `specifiedRules`
 

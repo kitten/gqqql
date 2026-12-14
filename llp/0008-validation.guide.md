@@ -121,8 +121,9 @@ options are `rules`, `maxErrors` and `scalars`. An explicit rule array replaces 
 default schedule. An empty array or zero limit returns no errors. The count
 must be a non-negative safe integer or `Infinity` (the default). Hosts that need both standard rules and
 extra policy can set `validationRules` on `createRunner` (LLP 0016).
-The runner passes a comparison budget to field merging and an error cap
-to validation for client-authored source (LLP 0018).
+The runner passes a comparison budget to field merging, a label ceiling
+to the incremental rule and an error cap to validation for client-authored
+source (LLP 0018).
 Native default traversal
 respects the schema's feature profile. The shim adapts rule hooks and result
 shapes at its boundary (LLP 0011).
