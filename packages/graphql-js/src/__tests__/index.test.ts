@@ -2,9 +2,9 @@ import { expect, test, vi } from 'vitest';
 import { fragmentArgumentsOption, resolveFeatures } from '@gqqql/ast';
 import { withIncrementalDirectives, withSchemaProfile } from '@gqqql/schema/internal';
 import {
-  FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
+  FieldsOnCorrectTypeRule, GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLError, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, GraphQLString,
   Kind, MaxIntrospectionDepthRule, Source, TypeInfo, buildSchema, execute, executeSync, experimentalExecuteIncrementally,
-  getOperationAST, getVariableValues, parse, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
+  getOperationAST, getVariableValues, graphqlSync, parse, parseValue, responsePathAsArray, specifiedRules, subscribe, validate, visit, visitWithTypeInfo,
   toNativeDocument, toNativeNode, type GraphQLResolveInfo,
 } from '../index';
 import { syntaxError as nativeSyntaxError } from '@gqqql/errors';
@@ -363,7 +363,8 @@ test('shares coerced variable inputs and separates outer arguments and execution
   expect(first.other).not.toBe(variableValues.other);
   expect(next.input).toBe(last.input);
   expect(first.input).not.toBe(next.input);
-  expect(first.input.nums).not.toBe(next.input.nums);
+  expect(first.input.nums).toBe(next.input.nums);
+  expect(Object.isFrozen(first.input.nums)).toBe(true);
   expect(first.other).not.toBe(next.other);
 });
 
@@ -407,6 +408,58 @@ test('reads live enum internals in otherwise shareable variable inputs', () => {
     variableValues,
   })).toEqual({ data: { a: '1:3', b: '2:3' } });
   expect(variableValues.value.nums).toEqual([3]);
+});
+
+test('projects only changed branches of recursive inputs with live enum defaults', () => {
+  const schema = buildSchema(`
+    scalar Opaque
+    enum Choice { FIRST }
+    input Config { nested: [Config!] choice: Choice = FIRST unused: Choice opaque: Opaque nums: [Int!] }
+    type Query { value(input: Config!): Boolean! }
+  `);
+  const member = (schema.getType('Choice') as GraphQLEnumType).getValue('FIRST')!;
+  const opaque = { get value() { throw new Error('Unexpected scalar access'); } };
+  (schema.getType('Opaque') as GraphQLScalarType).coerceInputValue = () => opaque;
+  const unused = (schema.getType('Config') as GraphQLInputObjectType).getFields().unused;
+  Object.defineProperty(unused, 'type', { get() { throw new Error('Unexpected type access'); } });
+  const mapped = Symbol('mapped');
+  const seen: Array<{ nested: { choice: unknown; opaque: unknown; nums: number[] }[] }> = [];
+  schema.getQueryType()!.getFields().value.resolve = (_root, { input }, _context, info) => {
+    if (!seen.length) expect(input).toBe(info.variableValues.coerced.v);
+    seen.push(input);
+    member.value = mapped;
+    return true;
+  };
+  expect(executeSync({
+    schema, document: parse('query($v: Config!) { a: value(input: $v) b: value(input: $v) }'),
+    variableValues: { v: { choice: null, nested: [{ opaque: true, nums: [1] }, { choice: null }] } },
+  })).toEqual({ data: { a: true, b: true } });
+  const [first, second] = seen;
+  expect(Object.getPrototypeOf(second)).toBeNull();
+  expect(first.nested[0].choice).toBe('FIRST');
+  expect(second.nested[0].choice).toBe(mapped);
+  expect(second.nested[0].opaque).toBe(opaque);
+  expect(second.nested[0].nums).toBe(first.nested[0].nums);
+  expect(second.nested[1]).toBe(first.nested[1]);
+});
+
+test('passes constant and substituted scalar literals to the live hook', () => {
+  const schema = buildSchema('scalar Token type Query { value(input: Token): Boolean! }');
+  const token = schema.getType('Token') as GraphQLScalarType;
+  const result = Symbol('result');
+  const read = vi.fn(() => result);
+  token.coerceInputLiteral = read;
+  schema.getQueryType()!.getFields().value.resolve = (_root, { input }) => input === result;
+  const source = '{ value(input: { nums: [1, 2] }) }';
+  expect(graphqlSync({ schema, source })).toEqual({ data: { value: true } });
+  expect(read).toHaveBeenCalledExactlyOnceWith(parseValue('{ nums: [1, 2] }'));
+  const document = parse('query($n: Int!) { value(input: { nums: [1, $n] }) }');
+  expect(executeSync({ schema, document, variableValues: { n: 3 } })).toEqual({ data: { value: true } });
+  expect(read).toHaveBeenLastCalledWith(parseValue('{ nums: [1, 3] }'));
+  token.coerceInputLiteral = undefined;
+  token.parseLiteral = vi.fn(() => result);
+  expect(graphqlSync({ schema, source })).toEqual({ data: { value: true } });
+  expect(token.parseLiteral).toHaveBeenCalledExactlyOnceWith(parseValue('{ nums: [1, 2] }'), undefined);
 });
 
 test('does not snapshot an unchecked scalar object as an input container', () => {

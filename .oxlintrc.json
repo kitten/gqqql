@@ -174,6 +174,9 @@
               "ExecutionAdapter.adaptArguments/args/assign": "@ref LLP 0011#variable-and-argument-adaptation",
               "validatedArgs/spread/args": "@ref LLP 0011#variable-and-argument-adaptation"
             },
+            "packages/graphql-js/src/value.ts": {
+              "InputProjection.adapt/copy/assign": "@ref LLP 0011#variable-and-argument-adaptation"
+            },
             "packages/execution/src/plan.ts": {
               "fragmentVariables/values/assign": "@ref LLP 0009#result-representation"
             }
@@ -230,7 +233,7 @@
             "packages/graphql-js/src/value.ts": {
               "valueFromASTUntyped/object": "@ref LLP 0011#execution-dictionaries",
               "valueFromAST/value": "@ref LLP 0011#execution-dictionaries",
-              "inputValue/result": "@ref LLP 0011#execution-dictionaries",
+              "InputProjection.adapt/copy": "@ref LLP 0011#execution-dictionaries",
               "variableMetadata/sources": "@ref LLP 0011#execution-dictionaries",
               "variableMetadata/coerced": "@ref LLP 0011#execution-dictionaries",
               "getVariableValues/sources": "@ref LLP 0011#execution-dictionaries",

@@ -17,11 +17,11 @@ import {
 import { nativeDocumentView, snapshotExecutableDocument, viewNativeNode } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLObjectType, GraphQLInterfaceType, GraphQLUnionType,
-  getNamedType, type GraphQLAbstractType, type GraphQLArgument, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
+  getNamedType, type GraphQLAbstractType, type GraphQLField, type GraphQLOutputType, type GraphQLSchema,
 } from './schema/index';
 import { scalarHooks, toNativeSchema } from './schema/index';
 import { validatedLiteralHooks } from './schema/scalar-hooks';
-import { getVariableValues, inputValue, prepareVariableInputs, variableMetadata, type VariableValues } from './value';
+import { getVariableValues, InputProjection, variableMetadata, type VariableValues } from './value';
 
 export interface ResponsePath {
   readonly prev: ResponsePath | undefined;
@@ -239,6 +239,7 @@ interface ResolverBindings {
 }
 
 interface SchemaRouting {
+  readonly inputs: InputProjection;
   readonly abstract: readonly string[];
   readonly fields: Record<string, FieldRouting | undefined>;
   readonly authored: WeakMap<NativeDocument, readonly FieldRouting[]>;
@@ -252,7 +253,7 @@ function routing(schema: GraphQLSchema, native: Schema): SchemaRouting {
     for (const type of native.types.values()) {
       if (type.kind === Kind.InterfaceType || type.kind === Kind.UnionType) abstract.push(type.name);
     }
-    result = { abstract, fields: Object.create(null), authored: new WeakMap() };
+    result = { abstract, inputs: new InputProjection(native), fields: Object.create(null), authored: new WeakMap() };
     routingBySchema.set(schema, result);
   }
   return result;
@@ -508,7 +509,6 @@ class ExecutionAdapter {
   private variables: VariableValues | undefined;
   preparedInputs: ValueMap | undefined;
   private editableDefinitions: readonly VariableDefinitionNode[] | undefined;
-  private inputAdaptation: ReturnType<typeof prepareVariableInputs> | undefined;
   private argumentLayout: ArgumentLayout | undefined;
   private paths: PathScope | undefined;
   private tracked: Set<Promise<unknown>> | undefined;
@@ -600,7 +600,7 @@ class ExecutionAdapter {
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
     let values: VariableValues | undefined;
     const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced,
-      this.inputAdaptation ??= prepareVariableInputs(this.schema, definitions, coerced));
+      this.routes.inputs);
     return this.variables = {
       get sources() { return read().sources; },
       get coerced() { return read().coerced; },
@@ -672,18 +672,18 @@ class ExecutionAdapter {
           }) : undefined,
         };
       }
-      if (layout.scalar) return this.writeArguments(publicArgs, coerced, field, layout.scalar);
+      if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
     }
     const args = Object.assign(Object.create(null), coerced);
     for (const argument of publicArgs) {
       const name = argument.name;
-      if (Object.hasOwn(args, name)) args[name] = this.adaptInput(argument.type, args[name], field);
+      if (Object.hasOwn(args, name)) args[name] = this.routes.inputs.adapt(argument.type, args[name]);
     }
     return args;
   }
 
   private writeArguments(
-    publicArgs: GraphQLField['args'], coerced: ValueMap, field: ResolverField, scalar: readonly boolean[],
+    publicArgs: GraphQLField['args'], coerced: ValueMap, scalar: readonly boolean[],
   ): Record<string, unknown> {
     const args = Object.setPrototypeOf({}, null);
     for (let index = 0; index < publicArgs.length; index++) {
@@ -691,16 +691,9 @@ class ExecutionAdapter {
       const name = argument.name;
       const value = coerced[name];
       if (value === undefined) continue;
-      args[name] = scalar[index] ? value : this.adaptInput(argument.type, value, field);
+      args[name] = scalar[index] ? value : this.routes.inputs.adapt(argument.type, value);
     }
     return args;
-  }
-
-  private adaptInput(type: GraphQLArgument['type'], value: unknown, field: ResolverField): unknown {
-    if (this.inputAdaptation === undefined && value !== null && typeof value === 'object') {
-      this.inputAdaptation = prepareVariableInputs(this.schema, this.readOperation().variableDefinitions, field.variables);
-    }
-    return inputValue(type, value, this.inputAdaptation);
   }
 
   resetPaths(): void {

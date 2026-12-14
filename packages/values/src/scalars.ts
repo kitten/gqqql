@@ -1,11 +1,11 @@
-import { Kind, type Value } from '@gqqql/ast';
+import { Kind, type ConstValue, type Value } from '@gqqql/ast';
 import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } from './result';
 
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
   /** @internal */
-  readonly coerceConstant?: (literal: Value) => unknown;
+  readonly coerceConstant?: (literal: ConstValue) => unknown;
   readonly coerceResult?: (value: unknown) => unknown;
 }
 
@@ -36,7 +36,7 @@ export function prepareLiteralCoercion(hooks: ReadonlyMap<string, ScalarHooks>) 
       const prior = results.get(name);
       if (prior) return prior;
       const result = scalar.coerceConstant
-        ? hookResult(name, () => scalar.coerceConstant!(literal))
+        ? hookResult(name, () => scalar.coerceConstant!(literal as ConstValue))
         : scalarInput(name, scalar, literal, EMPTY_VALUES);
       results.set(name, result);
       if (result.ok) {

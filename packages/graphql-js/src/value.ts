@@ -1,12 +1,12 @@
 import { Kind as NativeKind, type VariableDefinition as NativeVariable, type TypeRef } from '@gqqql/ast';
-import { inputType, type Schema } from '@gqqql/schema';
+import { unwrapType, type Schema } from '@gqqql/schema';
 import { compileVariableCoercion, type VariableCoercionPlan } from '@gqqql/values';
 import { GraphQLError, fromErrorRecord } from './error';
 import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
 import { nativeVariableDefinitions } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLSchema,
-  isInputType, scalarHooks, toNativeSchema,
+  getNamedType, isInputType, scalarHooks, toNativeSchema,
   type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedType, type GraphQLType,
 } from './schema/index';
 
@@ -109,99 +109,74 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   }
 }
 
-interface OwnedInput {
-  readonly entries?: readonly [string, unknown][];
-  type?: GraphQLInputType;
-  copy?: unknown;
-}
+// @ref LLP 0011#variable-and-argument-adaptation
+export class InputProjection {
+  private fields?: Map<string, readonly string[]>;
 
-interface VariableInputs {
-  readonly owned: WeakMap<object, OwnedInput>;
-  liveReads: number;
-}
+  constructor(private readonly schema: Schema) {}
 
-function collectOwnedInputs(schema: Schema, type: TypeRef, value: unknown, owned: VariableInputs['owned']): void {
-  if (value === null || typeof value !== 'object' || owned.has(value)) return;
-  const nullable = type.kind === NativeKind.NonNullType ? type.type : type;
-  if (nullable.kind === NativeKind.ListType) {
-    if (Array.isArray(value)) {
-      owned.set(value, {});
-      for (const item of value) collectOwnedInputs(schema, nullable.type, item, owned);
+  private reachesEnum(name: string, seen?: Set<string>): boolean {
+    const type = this.schema.types.get(name);
+    if (type?.kind !== NativeKind.InputObjectType) return type?.kind === NativeKind.EnumType;
+    const known = this.fields?.get(name);
+    if (known) return known.length !== 0;
+    seen ??= new Set();
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return type.fields.some(field => this.reachesEnum(unwrapType(field.type), seen));
+  }
+
+  private enumFields(name: string): readonly string[] {
+    const known = this.fields?.get(name);
+    if (known) return known;
+    const type = this.schema.types.get(name);
+    const fields: string[] = [];
+    if (type?.kind === NativeKind.InputObjectType) {
+      for (const field of type.fields) {
+        if (this.reachesEnum(unwrapType(field.type))) fields.push(field.name);
+      }
     }
-    return;
+    (this.fields ??= new Map()).set(name, fields);
+    return fields;
   }
-  const named = inputType(schema, nullable);
-  if (named?.kind !== NativeKind.InputObjectType) return;
-  const entries = Object.entries(value);
-  owned.set(value, { entries });
-  for (const [key, item] of entries) {
-    const field = named.fieldMap.get(key);
-    if (field) collectOwnedInputs(schema, field.type, item, owned);
-  }
-}
 
-export function prepareVariableInputs(
-  schema: GraphQLSchema, definitions: readonly VariableDefinitionNode[] | undefined, values: ObjMap,
-): VariableInputs | null {
-  const native = definitions && nativeVariableDefinitions(definitions);
-  if (!native) return null;
-  let result: VariableInputs | null = null;
-  const core = toNativeSchema(schema);
-  for (const { name, type } of native) {
-    const value = values[name];
-    if (value !== null && typeof value === 'object') {
-      result ??= { owned: new WeakMap(), liveReads: 0 };
-      collectOwnedInputs(core, type, value, result.owned);
+  adapt(type: GraphQLInputType, value: unknown): unknown {
+    if (value == null) return value;
+    while (type instanceof GraphQLNonNull) type = type.ofType;
+    if (type instanceof GraphQLScalarType) return value;
+    if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
+    if (typeof value !== 'object') return value;
+    if (type instanceof GraphQLList) {
+      if (!Array.isArray(value)) return value;
+      const named = getNamedType(type.ofType);
+      if (named instanceof GraphQLScalarType ||
+          (named instanceof GraphQLInputObjectType && !this.enumFields(named.name).length)) return value;
+      let copy: unknown[] | undefined;
+      for (let index = 0; index < value.length; index++) {
+        const item: unknown = value[index];
+        const adapted = this.adapt(type.ofType, item);
+        if (item !== adapted) (copy ??= value.slice())[index] = adapted;
+      }
+      return copy ?? value;
     }
-  }
-  return result;
-}
-
-function sameInputType(left: GraphQLInputType, right: GraphQLInputType): boolean {
-  while (left instanceof GraphQLNonNull) left = left.ofType;
-  while (right instanceof GraphQLNonNull) right = right.ofType;
-  return left === right || (left instanceof GraphQLList && right instanceof GraphQLList
-    && sameInputType(left.ofType, right.ofType));
-}
-
-export function inputValue(type: GraphQLInputType, value: unknown, inputs?: VariableInputs | null): unknown {
-  if (value == null) return value;
-  while (type instanceof GraphQLNonNull) type = type.ofType;
-  if (type instanceof GraphQLScalarType) return value;
-  if (type instanceof GraphQLEnumType) {
-    if (inputs) inputs.liveReads++;
-    return type.getValue(String(value))?.value;
-  }
-  if (typeof value !== 'object') return value;
-  const owned = inputs?.owned.get(value);
-  if (owned?.type !== undefined && (owned.type === type || sameInputType(owned.type, type))) return owned.copy;
-  const liveReads = inputs?.liveReads;
-  if (inputs && !owned) inputs.liveReads++;
-  let copy: unknown;
-  if (type instanceof GraphQLList && Array.isArray(value)) {
-    copy = value.map(item => inputValue(type.ofType, item, inputs));
-  } else if (type instanceof GraphQLInputObjectType) {
-    const fields = type.getFields();
-    const result: Record<string, unknown> = Object.create(null);
-    for (const [key, item] of owned?.entries ?? Object.entries(value)) {
-      const field = fields[key];
-      result[key] = field ? inputValue(field.type, item, inputs) : item;
+    const input = value as ObjMap;
+    let copy: Record<string, unknown> | undefined;
+    for (const name of this.enumFields(type.name)) {
+      if (!Object.hasOwn(input, name)) continue;
+      const field = type.getFields()[name];
+      if (!field) continue;
+      const item = input[name];
+      const adapted = this.adapt(field.type, item);
+      if (item !== adapted) (copy ??= Object.assign(Object.create(null), input))[name] = adapted;
     }
-    copy = result;
-  } else {
-    return value;
+    return copy ?? value;
   }
-  if (owned && liveReads === inputs?.liveReads) {
-    owned.type = type;
-    owned.copy = copy;
-  }
-  return copy;
 }
 
 // @ref LLP 0011#variable-and-argument-adaptation
 export function variableMetadata(
   schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined, values: ObjMap,
-  adaptation?: VariableInputs | null,
+  projection?: InputProjection,
 ): VariableValues {
   const native = nativeVariableDefinitions(nodes);
   const stableTypes = native && schema.getType === GraphQLSchema.prototype.getType;
@@ -261,7 +236,9 @@ export function variableMetadata(
     const signature = { name, type, default: literal && { literal } };
     sources[name] = inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
     const value = values[name];
-    if (value !== undefined) coerced[name] = scalar ? value : inputValue(type, value, adaptation);
+    if (value !== undefined) {
+      coerced[name] = scalar ? value : (projection ??= new InputProjection(toNativeSchema(schema))).adapt(type, value);
+    }
   }
   return { sources, coerced };
 }

@@ -30,8 +30,7 @@ export function scalarHooks(schema: GraphQLSchema): ReadonlyMap<string, ScalarHo
       coerceConstant(literal) {
         const node = fromNativeNode(literal);
         if (!type.coerceInputLiteral) return type.parseLiteral(node, undefined);
-        const constant = replaceVariables(node);
-        return constant === undefined ? undefined : type.coerceInputLiteral(constant);
+        return type.coerceInputLiteral(node);
       },
     });
   }
