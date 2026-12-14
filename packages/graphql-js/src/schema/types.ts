@@ -6,6 +6,7 @@ import type {
   ObjectTypeExtensionNode, ScalarTypeDefinitionNode, ScalarTypeExtensionNode,
   UnionTypeDefinitionNode, UnionTypeExtensionNode, ValueNode,
 } from '../language/index';
+import { toNativeNode } from '../language/conversion';
 import type { GraphQLFieldResolver, GraphQLIsTypeOfFn, GraphQLTypeResolver } from '../execution';
 import { untypedValue, replaceVariables } from './values';
 
@@ -330,7 +331,7 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<S
     this.valueToLiteral = config.valueToLiteral;
     this.parseLiteral = config.parseLiteral ?? ((node, variables) => {
       if (this.coerceInputLiteral) {
-        const literal = replaceVariables(node, variables);
+        const literal = replaceVariables(toNativeNode(node), variables);
         return literal === undefined ? undefined : this.coerceInputLiteral(literal);
       }
       return this.coerceInputValue(untypedValue(node, variables));

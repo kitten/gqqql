@@ -453,6 +453,10 @@ test('passes constant and substituted scalar literals to the live hook', () => {
   const source = '{ value(input: { nums: [1, 2] }) }';
   expect(graphqlSync({ schema, source })).toEqual({ data: { value: true } });
   expect(read).toHaveBeenCalledExactlyOnceWith(parseValue('{ nums: [1, 2] }'));
+  expect(executeSync({ schema, document: parse(source) })).toEqual({ data: { value: true } });
+  expect(read).toHaveBeenLastCalledWith(parseValue('{ nums: [1, 2] }'));
+  expect(token.parseLiteral(parseValue('{ nums: [$n] }'), { n: 5 })).toBe(result);
+  expect(read).toHaveBeenLastCalledWith(parseValue('{ nums: [5] }'));
   const document = parse('query($n: Int!) { value(input: { nums: [1, $n] }) }');
   expect(executeSync({ schema, document, variableValues: { n: 3 } })).toEqual({ data: { value: true } });
   expect(read).toHaveBeenLastCalledWith(parseValue('{ nums: [1, 3] }'));

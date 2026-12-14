@@ -13,19 +13,19 @@ export interface CoercionOptions {
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
 }
 
-export function hasVariable(value: Value): boolean {
+export function isConstant(value: Value): value is ConstValue {
   switch (value.kind) {
-    case Kind.Variable: return true;
-    case Kind.List: return value.items.some(hasVariable);
-    case Kind.Object: return value.fields.some(field => hasVariable(field.value));
-    default: return false;
+    case Kind.Variable: return false;
+    case Kind.List: return value.items.every(isConstant);
+    case Kind.Object: return value.fields.every(field => isConstant(field.value));
+    default: return true;
   }
 }
 
 export function checkLiteral(name: string, scalar: ScalarHooks | undefined, literal: Value) {
-  if (!scalar?.coerceLiteral || hasVariable(literal)) return;
+  if (!scalar?.coerceLiteral || !isConstant(literal)) return;
   return scalar.coerceConstant
-    ? hookResult(name, () => scalar.coerceConstant!(literal as ConstValue))
+    ? hookResult(name, () => scalar.coerceConstant!(literal))
     : scalarInput(name, scalar, literal, EMPTY_VALUES);
 }
 

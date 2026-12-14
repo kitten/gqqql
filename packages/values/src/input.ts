@@ -1,6 +1,6 @@
 import { Kind, type Argument, type Field, type FragmentSpread, type InputValueDefinition, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
-import { hasVariable, integerID, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
+import { integerID, isConstant, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 
 type Coerce = (raw: unknown, variables?: ValueMap, slot?: InputSlot) => CoercionResult;
@@ -237,7 +237,7 @@ export function compileArgumentCoercion(
   let dynamic = false;
   const slots = definitions.map(definition => {
     const literal = supplied.get(definition.name);
-    if (literal !== undefined && hasVariable(literal)) {
+    if (literal !== undefined && !isConstant(literal)) {
       dynamic = true;
       return [definition.name, compiler.bindSlot(definition, literal)] as const;
     }

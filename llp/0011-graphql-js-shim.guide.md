@@ -177,7 +177,8 @@ a supplied located literal node so hosts can rebuild the error. Keep an explicit
 `GraphQLError`. The combined `graphql` and `graphqlSync` entries hand
 successful coercions to execution. Convert a proven constant once and pass
 it directly to `coerceInputLiteral` or legacy `parseLiteral(node, undefined)`.
-Substitute variables on the dynamic path. Separate host calls to `validate` and
+Substitute variables in native syntax before converting the result. Skip
+substitution for standalone constants too. Separate host calls to `validate` and
 `execute` carry no shared coerced values.
 
 ### Variable and argument adaptation

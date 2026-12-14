@@ -1,4 +1,5 @@
 import { Kind, type ConstValue, type Value } from '@gqqql/ast';
+import { isConstant } from '@gqqql/values/internal';
 import { fromNativeNode, toNativeNode, type ConstValueNode, type ValueNode } from '../language/index';
 import {
   isEnumType, isInputObjectType, isListType, isNonNullType, isScalarType, type GraphQLInputType,
@@ -85,7 +86,7 @@ function listLiteral(values: readonly unknown[], type?: GraphQLInputType): Const
   return { kind: Kind.List, items };
 }
 
-export function replaceVariables(node: ValueNode, variables?: Record<string, unknown> | null): ConstValueNode | undefined {
+export function replaceVariables(node: Value, variables?: Record<string, unknown> | null): ConstValueNode | undefined {
   function replace(value: Value): ConstValue | undefined {
     switch (value.kind) {
       case Kind.Variable: return literalValue(read(value, variables));
@@ -104,7 +105,7 @@ export function replaceVariables(node: ValueNode, variables?: Record<string, unk
       default: return value;
     }
   }
-  const result = replace(toNativeNode(node));
+  const result = isConstant(node) ? node : replace(node);
   return result && fromNativeNode(result);
 }
 
