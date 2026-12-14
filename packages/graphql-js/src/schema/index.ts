@@ -114,15 +114,7 @@ export function buildClientSchema(introspection: IntrospectionQuery, options?: B
   return wrapSchema(native);
 }
 
-export interface IntrospectionOptions {
-  descriptions?: boolean;
-  specifiedByUrl?: boolean;
-  directiveIsRepeatable?: boolean;
-  schemaDescription?: boolean;
-  inputValueDeprecation?: boolean;
-  oneOf?: boolean;
-  directiveDeprecation?: boolean;
-}
+export type IntrospectionOptions = NonNullable<Parameters<ReturnType<typeof introspectSchema>['materialize']>[0]>;
 
 export function introspectionFromSchema(schema: GraphQLSchema, options?: IntrospectionOptions): IntrospectionQuery {
   return introspectSchema(toNativeSchema(schema)).materialize(options);
