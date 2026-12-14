@@ -307,7 +307,7 @@ function prepareSubscription<Context>(request: ExecutionRequest<Context>, inline
   );
   const finish = (source: unknown) => {
     try {
-      if (source instanceof Error && (request as ExecutionIntegrationOptions<Context>)[returnedErrors]) throw source;
+      if ((request as ExecutionIntegrationOptions<Context>)[returnedErrors] === true && source instanceof Error) throw source;
       if (!isSourceStream(source)) throw new TypeError('The subscription source must return an async iterable.');
       let collected: CollectedFields | undefined = operation.bindings
         ? new Map([[operation.root, { type: operation.rootType, fields, others: undefined }]]) : undefined;

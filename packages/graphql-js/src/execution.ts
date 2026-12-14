@@ -170,7 +170,7 @@ function adaptedResult(
       }
     };
     return map(value, entries => {
-      if (entries === null || typeof entries !== 'object') return entries;
+      if (entries === null || typeof entries !== 'object' || entries instanceof Error) return entries;
       if (Symbol.asyncIterator in entries && typeof entries[Symbol.asyncIterator] === 'function') {
         return {
           [Symbol.asyncIterator]() {
