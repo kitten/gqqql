@@ -149,7 +149,9 @@ An omitted value takes the slot default or the list item’s null coercion.
 Compile the list item position into its coercer so a missing variable
 becomes null there without a separate variable lookup by the list loop.
 Compile nested slots only when coercion reaches their object or list.
-Resume composite coercion and omitted defaults on an explicit stack.
+Keep call-stack use bounded across lists, input objects and omitted defaults,
+including chains whose depth comes from the schema. Preserve evaluation
+order and never replay a child when resuming its parent.
 Scope raw input cycle checks to the current coercion and input type. A getter
 can start an independent coercion through the same compiled schema.
 Omitting an argument must not walk the input type graph.

@@ -502,3 +502,33 @@ it('releases active input ancestors after cycles and throwing getters', () => {
   throws = false;
   expect(plan.coerceInput(input)).toMatchObject({ ok: true, value: { next: null } });
 });
+
+it('resumes deep lists and objects in order without replaying earlier fields', () => {
+  const nested = schemaFromSDL(parseSchema('input Node { id: Int children: [Node!] tail: Int = 7 } type Query { f: Int }'));
+  const plan = compileInputCoercion(nested, parseType('Node'));
+  let reads = 0;
+  let input: object = { id: 0 };
+  for (let i = 1; i <= 4000; i++) {
+    input = { get id() { reads++; return i; }, children: [input, { id: -i }] };
+  }
+  interface Node { id: number; tail: number; children: Node[] }
+  let node = value(plan.coerceInput(input)) as Node;
+  expect(reads).toBe(4000);
+  for (let i = 4000; i > 0; i--) {
+    if (node.id !== i || node.tail !== 7 || node.children[1].id !== -i) throw new Error('Unexpected node ' + i);
+    node = node.children[0];
+  }
+  expect(node).toEqual({ id: 0, tail: 7 });
+});
+
+it('unwinds a deep omitted default cycle on repeated evaluations', () => {
+  const types = Array.from({ length: 100 }, (_, i) => 'input T' + i + ' { next: T' + ((i + 1) % 100) + ' = {} }');
+  const nested = schemaFromSDL(parseSchema(types.join(' ') + ' type Query { f: Int }'));
+  const plan = compileInputCoercion(nested, parseType('T0'));
+  for (let i = 0; i < 2; i++) {
+    const result = plan.coerceInput({});
+    expect(result).toMatchObject({ ok: false, error: {
+      message: 'Input defaults form a cycle.', extensions: { inputPath: Array(101).fill('next') },
+    } });
+  }
+});

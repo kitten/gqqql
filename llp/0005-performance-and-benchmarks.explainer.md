@@ -97,8 +97,7 @@ Apply LLP 0000's lazy-work principle and the governing package contracts:
 - indexed `for` loops and early returns; no intermediate arrays or closures
   per item;
 - monomorphic object shapes, created once with all fields;
-- explicit stacks and iterators instead of deep recursion where depth is
-  input-controlled;
+- bound call-stack use independently of input-controlled depth;
 - module-level cursor state only in synchronous, non-reentrant code (parser);
 - `Map`/`Set` keyed by strings for lookups; shared readonly empty constants;
 - synchronous fast paths when values are already settled.

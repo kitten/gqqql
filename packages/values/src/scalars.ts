@@ -67,47 +67,54 @@ function hookResult(name: string, coerce: () => unknown): CoercionResult {
   }
 }
 
-export function scalarInput(
-  name: string, hooks: ScalarHooks | undefined, raw: unknown, variables: ValueMap | undefined,
-): CoercionResult {
-  const literal = variables === undefined ? undefined : raw as Value;
+export function isBuiltin(name: string): boolean {
+  return name === 'Int' || name === 'String' || name === 'Boolean' || name === 'Float' || name === 'ID';
+}
+
+export function builtinInput(name: string, raw: unknown, literal?: Value): string | number | boolean | undefined {
   switch (name) {
     case 'Int': {
       const value = literal ? (literal.kind === Kind.Int ? Number(literal.value) : undefined) : raw;
-      if (isInt(value)) return success(value);
+      if (isInt(value)) return value;
       break;
     }
     case 'Float': {
       const value = literal
         ? (literal.kind === Kind.Int || literal.kind === Kind.Float ? Number(literal.value) : undefined)
         : raw;
-      if (isFloat(value)) return success(value);
+      if (isFloat(value)) return value;
       break;
     }
     case 'String': {
       const value = literal ? (literal.kind === Kind.String ? literal.value : undefined) : raw;
-      if (isString(value)) return success(value);
+      if (isString(value)) return value;
       break;
     }
     case 'Boolean': {
       const value = literal ? (literal.kind === Kind.Boolean ? literal.value : undefined) : raw;
-      if (typeof value === 'boolean') return success(value);
+      if (typeof value === 'boolean') return value;
       break;
     }
     case 'ID':
-      if (literal?.kind === Kind.Int) return success(literal.value === '-0' ? '0' : literal.value);
-      if (literal?.kind === Kind.String && isString(literal.value)) return success(literal.value);
-      if (!literal && isString(raw)) return success(raw);
-      if (!literal) {
-        const id = integerID(raw);
-        if (id !== undefined) return success(id);
-      }
+      if (literal?.kind === Kind.Int) return literal.value === '-0' ? '0' : literal.value;
+      if (literal?.kind === Kind.String && isString(literal.value)) return literal.value;
+      if (!literal && isString(raw)) return raw;
+      if (!literal) return integerID(raw);
       break;
-    default:
-      if (literal && hooks?.coerceLiteral) return hookResult(name, () => hooks.coerceLiteral!(literal, variables!));
-      if (!literal && hooks?.coerceInput) return hookResult(name, () => hooks.coerceInput!(raw));
-      return failure(`Scalar "${name}" has no ${literal ? 'literal' : 'input'} coercion hook.`);
   }
+}
+
+export function scalarInput(
+  name: string, hooks: ScalarHooks | undefined, raw: unknown, variables: ValueMap | undefined,
+): CoercionResult {
+  const literal = variables === undefined ? undefined : raw as Value;
+  if (!isBuiltin(name)) {
+    if (literal && hooks?.coerceLiteral) return hookResult(name, () => hooks.coerceLiteral!(literal, variables!));
+    if (!literal && hooks?.coerceInput) return hookResult(name, () => hooks.coerceInput!(raw));
+    return failure(`Scalar "${name}" has no ${literal ? 'literal' : 'input'} coercion hook.`);
+  }
+  const value = builtinInput(name, raw, literal);
+  if (value !== undefined) return success(value);
   return failure(`Expected an input value of type "${name}".`);
 }
 
