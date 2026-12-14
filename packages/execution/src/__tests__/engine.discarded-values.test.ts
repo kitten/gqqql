@@ -37,6 +37,35 @@ function stream(result: IncrementalExecutionResult): AsyncIterableIterator<Incre
 
 const late = () => Promise.reject(new Error('late'));
 
+it('does not admit pending work returned after a child aborts execution', async () => {
+  for (const batch of [false, true]) {
+    const controller = new AbortController();
+    const stop = () => { controller.abort(); return new Promise<never>(() => {}); };
+    const result = await execute({
+      schema, document: parse('{ box { values } }'), signal: controller.signal,
+      resolvers: { 'Query.box': async () => ({}), 'Box.values': stop },
+      batchResolvers: batch ? { 'Box.values': stop } : undefined,
+    });
+    expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+  }
+});
+
+it('observes stored rejections if thenable inspection fails', async () => {
+  const broken = (value: unknown) => Object.defineProperty([value], 'then', {
+    get() { throw new Error('inspection'); },
+  });
+  expect(await unhandledRejections(async () => {
+    for (const fields of [
+      { resolvers: { 'Query.numbers': () => broken(late()) } },
+      { batchResolvers: { 'Query.numbers': () => broken([late()]) } },
+      { resolvers: { 'Query.numbers': () => lazy(() => broken([late()]), 1) } },
+    ]) {
+      const result = await execute({ schema, document: parse('{ numbers }'), ...fields });
+      expect(result.errors).toMatchObject([{ message: 'inspection', path: ['numbers'] }]);
+    }
+  })).toEqual([]);
+});
+
 const source = (pull: Promise<IteratorResult<unknown>>) => ({
   [Symbol.asyncIterator]: () => ({ next: () => pull, return: async () => ({ done: true, value: undefined }) }),
 });

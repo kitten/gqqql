@@ -35,7 +35,7 @@ export interface ResolverOptions<Context = unknown> {
   readonly signal?: AbortSignal;
 }
 
-export { createLoader, fieldFailure, isFieldFailure, isLazy, lazy, orderResults, pending, type FieldFailure, type LazyValue, type Loader, type LoaderHandle, type LoaderOptions, type LoaderSource, type ObjectLoader } from './resolver-values';
+export { createLoader, fieldFailure, isFieldFailure, isLazy, lazy, orderResults, pending, quiet, quietEntry, type FieldFailure, type LazyValue, type Loader, type LoaderHandle, type LoaderOptions, type LoaderSource, type ObjectLoader } from './resolver-values';
 
 export function lookup<T>(registry: ResolverRegistry<T> | undefined, key: string): T | undefined {
   return registry && Object.hasOwn(registry, key) ? registry[key] : undefined;
@@ -49,35 +49,6 @@ export function readFieldProperty(parent: unknown, name: string): unknown {
 export function defaultField<Context>(parent: unknown, args: Arguments, context: Context, field: ResolverField): unknown {
   const property = readFieldProperty(parent, field.name);
   return typeof property === 'function' ? property.call(parent, args, context, field) : property;
-}
-
-const ignore = () => {};
-
-// @ref LLP 0009#discarded-resolver-values
-export function quiet(value: unknown, depth = 1): void {
-  try {
-    if (depth > 0 && Array.isArray(value)) {
-      for (let index = 0, length = value.length; index < length; index++) {
-        quietEntry(value, index, depth - 1);
-      }
-    } else if (value instanceof Promise) {
-      void Promise.prototype.then.call(value, depth > 0 ? result => {
-        try {
-          if (Array.isArray(result)) quiet(result, depth);
-        } catch {
-        }
-      } : undefined, ignore);
-    }
-  } catch {
-  }
-}
-
-export function quietEntry(entries: readonly unknown[], index: number, depth = 1): void {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(entries, index);
-    if (descriptor && 'value' in descriptor) quiet(descriptor.value, depth);
-  } catch {
-  }
 }
 
 export function message(cause: unknown): string {

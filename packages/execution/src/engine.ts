@@ -1682,7 +1682,7 @@ export class Engine<Context> {
     value: PromiseOrValue<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
     depth = 1,
   ): void {
-    if (!pending(value)) {
+    if (!pending(value, depth)) {
       if (deadlinePassed(this.options[operationDeadline])) {
         this.missDeadline(positions);
         quiet(value, depth);
@@ -1698,6 +1698,10 @@ export class Engine<Context> {
     value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
     depth = 1,
   ): void {
+    if (this.rootPosition.dead) {
+      quiet(value, depth);
+      return;
+    }
     const ticket = { positions };
     (this.active ??= new Set()).add(ticket);
     if (this.pendingIndex) this.indexTicket(ticket, this.pendingIndex);
@@ -1905,7 +1909,7 @@ export class Engine<Context> {
     value: PromiseOrValue<T>, positions: Position[], success: (value: T) => void, failure: (cause: unknown) => void,
     signals: readonly SignalScope[],
   ): Pending | undefined {
-    if (!pending(value)) {
+    if (!pending(value, 2)) {
       if (!this.finished && deadlinePassed(this.options[operationDeadline])) this.missDeadline(positions);
       success(value);
       return;

@@ -116,7 +116,41 @@ export function validateLazy<Key, Context>(value: LazyValue<Key, Context>): void
   if (select !== undefined && typeof select !== 'function') throw new TypeError('Invalid lazy projection.');
 }
 
-export function pending<T>(value: PromiseOrValue<T>): value is PromiseLike<T> {
-  return value !== null && (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as PromiseLike<T>).then === 'function';
+const ignore = () => {};
+
+// @ref LLP 0009#discarded-resolver-values
+export function quiet(value: unknown, depth = 1): void {
+  try {
+    if (depth > 0 && Array.isArray(value)) {
+      for (let index = 0, length = value.length; index < length; index++) {
+        quietEntry(value, index, depth - 1);
+      }
+    } else if (value instanceof Promise) {
+      void Promise.prototype.then.call(value, depth > 0 ? result => {
+        try {
+          if (Array.isArray(result)) quiet(result, depth);
+        } catch {
+        }
+      } : undefined, ignore);
+    }
+  } catch {
+  }
+}
+
+export function quietEntry(entries: readonly unknown[], index: number, depth = 1): void {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(entries, index);
+    if (descriptor && 'value' in descriptor) quiet(descriptor.value, depth);
+  } catch {
+  }
+}
+
+export function pending<T>(value: PromiseOrValue<T>, depth = 1): value is PromiseLike<T> {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
+  try {
+    return typeof (value as PromiseLike<T>).then === 'function';
+  } catch (cause) {
+    quiet(value, depth);
+    throw cause;
+  }
 }

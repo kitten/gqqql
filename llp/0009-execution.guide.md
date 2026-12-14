@@ -382,7 +382,11 @@ The runner maps that failure to its transport representation (LLP 0016).
 
 ### Discarded resolver values
 
-When abort, deadline or null propagation discards a resolver result,
+After a callback aborts execution, discard its result before registering
+pending work. On event timeout, release any overlapping source pull while
+delivering the timeout in order.
+
+When abort, deadline, failed thenable inspection or null propagation discards a resolver result,
 observe rejections on same-realm native promises already supplied. Scan
 one level of an array's own indexed data properties. Apply the same
 scan to an array delivered by a discarded native promise even when

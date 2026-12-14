@@ -23,12 +23,13 @@ export function responseStream(
   let sourceFailed = false;
   let pulls: Promise<unknown> = Promise.resolve();
   let deliveries: Promise<unknown> = Promise.resolve();
-  const waiting = new Set<() => void>();
+  const waiting = new Set<(deliveries: boolean) => void>();
 
-  function untilClosed<T>(promise: Promise<T>): Promise<T | typeof done> {
+  function untilClosed<T>(promise: Promise<T>, pull = false): Promise<T | typeof done> {
     return new Promise((resolve, reject) => {
-      const cancel = () => resolve(done);
-      waiting.add(cancel);
+      const cancel = (deliveries: boolean) => { if (pull || deliveries) resolve(done); };
+      if (stopped) resolve(done);
+      else waiting.add(cancel);
       promise.then(value => {
         waiting.delete(cancel);
         resolve(value);
@@ -44,10 +45,8 @@ export function responseStream(
     stopped = true;
     signal?.removeEventListener('abort', abort);
     controller.abort(signal?.reason);
-    if (cancelPending) {
-      for (const cancel of waiting) cancel();
-      waiting.clear();
-    }
+    for (const cancel of waiting) cancel(cancelPending);
+    waiting.clear();
     if (!sourceClosed) {
       sourceClosed = true;
       await iterator.return?.();
@@ -69,7 +68,7 @@ export function responseStream(
       const pull = pulls.then(async () => {
         if (stopped || sourceClosed || sourceFailed) return done;
         try {
-          const result = await untilClosed(Promise.resolve(iterator.next()));
+          const result = await untilClosed(Promise.resolve(iterator.next()), true);
           if (result.done) sourceClosed = true;
           return result;
         } catch (cause) {
