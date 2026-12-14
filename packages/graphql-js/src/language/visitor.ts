@@ -21,7 +21,7 @@ type KindVisitor = {
 
 export type ASTVisitor = (EnterLeaveVisitor<ASTNode> | KindVisitor) & {
   /** @internal */
-  readonly [interrupted]?: boolean;
+  readonly [composite]?: boolean;
 };
 
 type ReducedField<T, R> = T extends ASTNode ? R : T extends readonly ASTNode[] ? readonly R[] : T;
@@ -118,7 +118,7 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
   }
 }
 
-export const interrupted = Symbol();
+export const composite = Symbol();
 
 export function visitInParallel(visitors: readonly ASTVisitor[]): ASTVisitor {
   return parallel(visitors);
@@ -128,14 +128,10 @@ export function parallel(
   visitors: readonly ASTVisitor[], track?: { current: number; interrupt(): void; edited: boolean },
 ): ASTVisitor {
   const skipDepth = visitors.map(() => Infinity);
-  let partial = false;
   function run(phase: 'enter' | 'leave'): ASTVisitFn<ASTNode> {
     return (...args) => {
       const [node, , , path] = args;
-      if (!path.length && phase === 'enter') {
-        skipDepth.fill(Infinity);
-        partial = false;
-      }
+      if (!path.length && phase === 'enter') skipDepth.fill(Infinity);
       for (let index = 0; index < visitors.length; index++) {
         const depth = skipDepth[index];
         if (depth < path.length) continue;
@@ -145,10 +141,7 @@ export function parallel(
         const visitor = visitors[index];
         const result = getEnterLeaveForKind(visitor, node.kind)[phase]?.apply(visitor, args);
         const stopped = result === BREAK || (phase === 'enter' && result === false);
-        if (stopped || visitor[interrupted]) {
-          partial = true;
-          track?.interrupt();
-        }
+        if (stopped) track?.interrupt();
         if (stopped) skipDepth[index] = result === BREAK ? -1 : path.length;
         else if (result !== undefined && result !== false) {
           if (track) track.edited = true;
@@ -157,5 +150,5 @@ export function parallel(
       }
     };
   }
-  return { enter: run('enter'), leave: run('leave'), get [interrupted]() { return partial; } };
+  return { enter: run('enter'), leave: run('leave'), [composite]: true };
 }

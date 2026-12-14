@@ -109,7 +109,7 @@ export function isNode(value: unknown): value is ASTNode {
 }
 
 class ParsedView {
-  passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule>[]>;
+  passes?: WeakMap<GraphQLSchema, WeakSet<ValidationRule>>;
   constructor(readonly native: NativeDocument) {}
 }
 
@@ -231,7 +231,7 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   const result = node as unknown as ASTNode;
   if (lazy) {
     Object.freeze(result);
-    nativeByView.set(result, native);
+    nativeByView.set(result, native.kind === NativeKind.Document ? new ParsedView(native) : native);
     views.set(native, result);
   }
   return result;
@@ -277,7 +277,7 @@ export function toNativeNode(node: ASTNode): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
   const original = nativeByView.get(node);
-  if (original) return original instanceof ParsedView ? original.native : original;
+  if (original) return original as Node;
 
   switch (node.kind) {
     case Kind.SELECTION_SET:
@@ -324,16 +324,15 @@ export function fromNativeDocument(native: NativeDocument | SchemaDocument): Doc
 export function nativeDocumentView(document: DocumentNode): NativeDocument | undefined {
   const original = nativeByView.get(document);
   if (original instanceof ParsedView) return original.native;
-  if (original?.kind === NativeKind.Document) return original;
 }
 
-export function validationPasses(document: DocumentNode, schema: GraphQLSchema, mode: number) {
+export function validationPasses(document: DocumentNode, schema: GraphQLSchema) {
   const owner = nativeByView.get(document);
   if (!(owner instanceof ParsedView)) return;
-  if (!owner.passes) owner.passes = new WeakMap();
-  let modes = owner.passes.get(schema);
-  if (!modes) owner.passes.set(schema, modes = []);
-  return modes[mode] ??= new WeakSet<ValidationRule>();
+  const passes = owner.passes ??= new WeakMap();
+  let rules = passes.get(schema);
+  if (!rules) passes.set(schema, rules = new WeakSet());
+  return rules;
 }
 
 export function toNativeDocument(document: DocumentNode): NativeDocument {
@@ -366,9 +365,7 @@ export function snapshotExecutableDocument(document: DocumentNode): NativeDocume
 }
 
 export function viewNativeDocument(document: NativeDocument, tokenCount?: number, documentSource?: Source): DocumentNode {
-  const view = fromNative(document, true, undefined, tokenCount, documentSource) as DocumentNode;
-  nativeByView.set(view, new ParsedView(document));
-  return view;
+  return fromNative(document, true, undefined, tokenCount, documentSource) as DocumentNode;
 }
 
 export function viewNativeNode(native: Node): ASTNode {

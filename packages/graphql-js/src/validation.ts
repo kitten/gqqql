@@ -12,7 +12,7 @@ import {
   type DocumentNode, type FragmentDefinitionNode, type FragmentSpreadNode, type OperationDefinitionNode,
   Lexer, Location, type FieldNode, type SelectionSetNode, type VariableDefinitionNode, type VariableNode,
 } from './language/index';
-import { interrupted, parallel } from './language/visitor';
+import { composite, parallel } from './language/visitor';
 import { visitFragmentSpreads } from './language/spreads';
 import { nativeDocumentSource, nativeDocumentView, validationPasses, viewNativeNode } from './language/conversion';
 import { Parser } from './language/parser';
@@ -144,7 +144,7 @@ export class TypeInfo {
 
 export function visitWithTypeInfo(typeInfo: TypeInfo, visitor: ASTVisitor): ASTVisitor {
   return {
-    get [interrupted]() { return visitor[interrupted]; },
+    [composite]: visitor[composite],
     enter(node, key, parent, path, ancestors) {
       typeInfo.enter(node);
       const update = getEnterLeaveForKind(visitor, node.kind).enter?.call(visitor, node, key, parent, path, ancestors);
@@ -409,14 +409,6 @@ export const specifiedRules: readonly ValidationRule[] = Object.freeze([
 const specifiedAdapters = Array.from(adapters.values());
 const groupedSpecifiedRules = [groupBuiltInRules(specifiedAdapters)];
 
-function groupedRules(native: NativeRule[]) {
-  if (native.length < 2) return native;
-  if (native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])) {
-    return groupedSpecifiedRules;
-  }
-  return [groupBuiltInRules(native)];
-}
-
 export const NoSchemaIntrospectionCustomRule: ValidationRule = context => ({
   Field(node) {
     if (node.kind === 'Field' && (node.name.value === '__schema' || node.name.value === '__type')) {
@@ -436,8 +428,8 @@ export function validate(
   const max = options?.maxErrors ?? 100;
   const validLimit = max === Infinity || (Number.isSafeInteger(max) && max >= 0);
   const nativeLimit = validLimit && max < Number.MAX_SAFE_INTEGER ? max + 1 : max;
-  const mode = (options?.hideSuggestions === false ? 1 : 0) | (options?.allowEmptySelectionSets === true ? 2 : 0);
-  const known = validLimit && rules.length ? validationPasses(documentAST, schema, mode) : undefined;
+  const known = validLimit && rules.length && options?.hideSuggestions !== false && !options?.allowEmptySelectionSets
+    ? validationPasses(documentAST, schema) : undefined;
   const passed = max > 0 ? known : undefined;
   const native: NativeRule[] = [];
   const custom: ValidationRule[] = [];
@@ -461,7 +453,9 @@ export function validate(
   const source = literals && nativeDocumentSource(documentAST);
   const spanOf = source && literalSpans(source.body, document, true);
   const records = validateNative(compatibilitySchema(toNativeSchema(schema), document), document, {
-    rules: groupedRules(native), maxErrors: nativeLimit,
+    rules: native.length === specifiedAdapters.length && native.every((rule, i) => rule === specifiedAdapters[i])
+      ? groupedSpecifiedRules : native,
+    maxErrors: nativeLimit,
     literalCoercion: literals?.check,
     literalError: source && spanOf && ((issue, literal) => {
       if (issue.cause instanceof GraphQLError) return issue;
@@ -512,7 +506,9 @@ export function validate(
   try {
     const visitors = custom.map((rule, index) => {
       if (track) track.current = index;
-      return rule(context);
+      const visitor = rule(context);
+      if (visitor[composite]) track?.interrupt();
+      return visitor;
     });
     visit(documentAST, visitWithTypeInfo(typeInfo, parallel(visitors, track)));
     if (passed && track && !track.edited) {

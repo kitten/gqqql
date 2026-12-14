@@ -44,6 +44,14 @@ do not apply to the shim (LLP 0018).
   separately and aim to beat that baseline on applicable workloads
   (LLP 0013).
 
+### Unsupported usage
+
+- Do not depend on reuse across nondefault validation modes or custom
+  parallel composites. Recheck these visitors because inner traversal
+  control can hide an incomplete pass.
+- Do not depend on a specific diagnostic order or on arbitrary rule
+  permutations using the standard dispatch index.
+
 ## Shapes at the boundary (decided)
 
 The native shape boundary is owned by LLP 0003. Adapt only where shim
@@ -137,14 +145,14 @@ need to preserve their identities.
 
 Resolve each rule by function identity. Reuse the standard kind index when
 the native adapters match in order, including copied arrays with extra
-visitors. Group other adapter sequences for that call. Preserve duplicates
+visitors. Run other adapter sequences directly. Preserve duplicates
 and replacement subsets. Include the shim’s field check for composite parents.
 
-Keep completed checks on parser-produced views only, scoped by schema,
-suggestion mode and empty-selection mode. Publish successful native groups
+Keep completed checks on parser-produced views only, scoped by schema
+and rule identity under the default validation modes. Publish successful native groups
 and individually successful custom rules. Never promote a zero error limit,
-an interrupted traversal or an edit into a pass. Propagate skip and break
-through nested parallel visitors and type-info wrappers. Leave scalar literal checks
+an interrupted traversal or an edit into a pass. Exclude parallel composites
+even through type-info wrappers. Leave scalar literal checks
 live for mutable implementations. Keep variable-dependent checks at execution.
 A shim view cannot authorize a runner parse.
 Configured rules retain independent visitor ordering and control.
@@ -155,8 +163,7 @@ visitor if the document has neither field. Preserve the usual visitation
 for mixed custom visitors and caller-constructed documents.
 Keep the mapping between shipped shim rule functions and their native
 adapters with the rule table.
-For specified rules followed by extra rules, report specified-rule errors
-first. This ordering can change which diagnostic survives `maxErrors`.
+Keep errors deterministic within the configured budget.
 ValuesOfCorrectType uses configured constant scalar coercion and reports
 the compatibility diagnostic with a located literal node so hosts can
 rebuild the error. Preserve an explicitly thrown

@@ -24,13 +24,14 @@ test('reuses completed rules across copied lists and subsets on the same parsed 
   expect(b).toHaveBeenCalledOnce();
   expect(c).toHaveBeenCalledOnce();
   expect(validate(schema, document, [a], { hideSuggestions: false })).toEqual([]);
+  expect(validate(schema, document, [a], { hideSuggestions: false })).toEqual([]);
   expect(validate(schema, document, [a], { allowEmptySelectionSets: true })).toEqual([]);
   expect(validate(schema, document, [a])).toEqual([]);
-  expect(a).toHaveBeenCalledTimes(4);
+  expect(a).toHaveBeenCalledTimes(5);
   const replacement = { ...document };
   validate(schema, replacement, [a]);
   validate(schema, replacement, [a]);
-  expect(a).toHaveBeenCalledTimes(6);
+  expect(a).toHaveBeenCalledTimes(7);
 });
 
 test('keeps independent completed custom checks on invalid inputs and retries failures', () => {
