@@ -38,6 +38,9 @@ export class ExecutableRoot extends ParsedRoot {
 
 export const observeDocument = ExecutableRoot.observe;
 
+// @ref LLP 0006#design-notes
+export const maxParserNesting = 256;
+
 export const trueValue = { kind: Kind.Boolean, value: true } as const;
 export const falseValue = { kind: Kind.Boolean, value: false } as const;
 export const nullValue = { kind: Kind.Null } as const;

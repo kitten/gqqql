@@ -275,3 +275,21 @@ it('keeps distinct stable literal occurrences and visitor paths for shared nativ
     },
   });
 });
+
+it('reports structural nesting at the opener across native, counted and token parser paths', () => {
+  const query = '{ f '.repeat(8192) + '}'.repeat(8192);
+  const value = '['.repeat(8192) + 'Int' + ']'.repeat(8192);
+  const nesting = (offset: number) => expect.objectContaining({
+    message: expect.stringMatching(/Syntax Error: .*maxSyntaxNesting/), positions: [offset],
+  });
+  expect(() => parse(query)).toThrow(nesting(1024));
+  expect(() => parse(query, { maxTokens: 50000 })).toThrow(nesting(1024));
+  expect(() => parse(query, { maxTokens: 1 })).toThrow(/more than 1 tokens/);
+  expect(() => parse('scalar A ' + query)).toThrow(nesting(1033));
+  expect(() => parse(query, { lexer: new Lexer(new Source(query)) })).toThrow(nesting(1024));
+  expect(() => parseValue(value, { maxComments: 1 })).toThrow(nesting(256));
+  expect(() => parseType(value, { lexer: new Lexer(new Source(value)) })).toThrow(nesting(256));
+  const prefix = 'input A { v: Int = ';
+  expect(() => parse(prefix + value + ' }')).toThrow(nesting(prefix.length + 255));
+  expect(parse('{ f }', { maxTokens: 3 }).tokenCount).toBe(3);
+});

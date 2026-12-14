@@ -11,7 +11,9 @@
 Include `MaxIntrospectionDepthRule` in `specifiedRules` with the list
 depth semantics and rejection message of the pinned GraphQL.js 17.1.0. Respect
 explicit rule replacement. Native runner security ceilings and masking
-do not apply to the shim (LLP 0018).
+do not apply to the shim (LLP 0018). Enforce the structural stack guard
+(LLP 0006) on counted, mixed and custom-lexer input too. Report nesting
+at the opener as a syntax error and preserve earlier token errors.
 
 - It covers the exports and execution contracts used by the target
   consumers. Use full end-to-end requests against the workspace-built shim as the

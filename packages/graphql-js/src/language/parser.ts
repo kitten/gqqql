@@ -1,4 +1,5 @@
 import { fragmentArgumentsOption } from '@gqqql/ast';
+import { maxParserNesting } from '@gqqql/ast/internal';
 import { isSyntaxError } from '@gqqql/errors';
 import { ParserLimitError, parse as nativeExecutable, parseSchemaCoordinate as nativeCoordinate } from '@gqqql/query-parser';
 import { parseCounted, parseWithFragmentArguments as nativeFragmentExecutable, parseStandalone as nativeStandalone } from '@gqqql/query-parser/internal';
@@ -48,6 +49,7 @@ function tokenLimitError(source: Source, offset: number, limit: number) {
 
 function rethrowLimited(error: unknown, source: Source, limit: number): never {
   if (error instanceof ParserLimitError) {
+    if (error.limit === 'maxSyntaxNesting') throw languageSyntaxError(source, error.offset, error.message);
     if (error.limit === 'maxComments') throw languageSyntaxError(source, error.offset, 'Document contains too many comments.');
     checkTokenStart(source, error.offset);
     throw tokenLimitError(source, error.offset, limit);
@@ -123,6 +125,7 @@ export class Parser {
   protected _options: Omit<ParseOptions, 'lexer'>;
   protected _lexer: LexerInterface;
   protected _tokenCounter = 0;
+  private nesting = 0;
 
   constructor(source: string | Source, { lexer, ...options }: ParseOptions = {}) {
     const input = lexer?.source ?? asSource(source);
@@ -432,6 +435,13 @@ export class Parser {
     if (kind === TokenKind.EOF || kind === TokenKind.SOF) return;
     const limit = maxTokens(this._options);
     if (++this._tokenCounter > limit) throw tokenLimitError(this._lexer.source, start, limit);
+    if (kind === TokenKind.BRACE_L || kind === TokenKind.BRACKET_L || kind === TokenKind.PAREN_L) {
+      if (++this.nesting > maxParserNesting) {
+        throw languageSyntaxError(this._lexer.source, start, 'GraphQL source exceeds maxSyntaxNesting.');
+      }
+    } else if (kind === TokenKind.BRACE_R || kind === TokenKind.BRACKET_R || kind === TokenKind.PAREN_R) {
+      this.nesting--;
+    }
   }
 
   private readTypeSystemDefinition(): DefinitionNode {

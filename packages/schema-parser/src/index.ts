@@ -1,5 +1,5 @@
 // @ref LLP 0007#sdl-parsing
-import { namedValue } from '@gqqql/ast/internal';
+import { maxParserNesting, namedValue } from '@gqqql/ast/internal';
 import {
   EMPTY, Kind,
   type EnumValueDefinition, type FieldDefinition,
@@ -34,8 +34,11 @@ const directiveLocations = new Set([
 ]);
 const implementsKeyword = /implements(?![_0-9A-Za-z])/y;
 
-function readConstValue(): ConstValue {
+function readConstValue(depth = 0): ConstValue {
   const code = peek();
+  if (depth >= maxParserNesting && (code === Punctuator.LeftBracket || code === Punctuator.LeftBrace)) {
+    fail('a value within the syntax nesting limit');
+  }
   switch (code) {
     case Punctuator.Dollar:
       return fail('a constant value');
@@ -46,7 +49,7 @@ function readConstValue(): ConstValue {
       if (eat(Punctuator.RightBracket)) return { kind: Kind.List, items: EMPTY };
       const items: ConstValue[] = [];
       do {
-        items.push(readConstValue());
+        items.push(readConstValue(depth + 1));
       } while (!eat(Punctuator.RightBracket));
       return { kind: Kind.List, items };
     }
@@ -57,7 +60,7 @@ function readConstValue(): ConstValue {
       do {
         const field = name();
         expect(Punctuator.Colon);
-        fields.push({ kind: Kind.ObjectField, name: field, value: readConstValue() } as const);
+        fields.push({ kind: Kind.ObjectField, name: field, value: readConstValue(depth + 1) } as const);
       } while (!eat(Punctuator.RightBrace));
       return { kind: Kind.Object, fields };
     }

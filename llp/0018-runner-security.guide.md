@@ -36,7 +36,8 @@ and masking still apply. Unknown IDs follow the existing rejection path.
 Resolve the introspection mode to `bounded` for open source and `manifest`
 for trusted admission. Accept `deny` for either. Reject `manifest` on an
 open runner and `bounded` on a trusted-only runner at construction.
-Keep standalone native parsing and validation unlimited by default. Use
+Leave standalone parsing and validation free of runner policy by default.
+The structural stack guard applies independently (LLP 0006). Use
 rule factories for static host additions under LLP 0016. This policy is shared internally across
 entry points in [the runner](../packages/runtime/src/runner.ts) and
 [WebSocket adapter](../packages/runtime/src/websocket.ts).
@@ -108,9 +109,8 @@ block string is one token. Bound syntactic nesting by simultaneously
 active grammar constructs. Charge a recognized opening delimiter
 before descent, and release its nesting slot when consuming the closer.
 Include selection sets, argument and variable lists, value lists and
-objects, and nested type references. Cap recursive descent at 256 active
-constructs for every bounded parse, including trusted documents and an
-infinite policy limit. Report `maxSyntaxNesting` at the first excess opener.
+objects, and nested type references. Apply the smaller of the configured
+limit and the structural ceiling (LLP 0006). Report `maxSyntaxNesting` at the first excess opener.
 If syntax fails with an unconsumed
 opener in lookahead, apply its nesting ceiling before reporting the
 syntax error. If that lookahead exceeds both budgets, report the token

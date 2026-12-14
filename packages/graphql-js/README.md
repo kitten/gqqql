@@ -384,7 +384,7 @@ export interface ParseOptions {
 
 - `noLocation`: Parser compatibility flag; parsed views omit loc.
 - `maxLexicalTokens`: Alias token ceiling accepted by parser options.
-- `maxTokens`: Maximum significant lexical tokens accepted.
+- `maxTokens`: Maximum significant lexical tokens accepted. Independently, parsing reports a located syntax error above 256 active grammar constructs.
 - `maxComments`: Maximum comment tokens accepted by the lexer.
 - `maxSourceLength`: Maximum source length in UTF-16 code units.
 - `[fragmentArgumentsOption]`: Fragment-argument parser feature setting.

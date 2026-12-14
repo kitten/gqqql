@@ -1,6 +1,7 @@
 // @ref LLP 0006#design-notes
 // @ref LLP 0007#sdl-parsing
 import { Kind, type StringValue } from '@gqqql/ast';
+import { maxParserNesting } from '@gqqql/ast/internal';
 import { syntaxError, syntaxLocation, type SourceLocation } from '@gqqql/errors';
 
 export interface ParserLimits {
@@ -55,8 +56,7 @@ export function start(input: string, budget?: ScannerLimits, trackBounds = false
   }
   state.source = input;
   state.offset = 0;
-  // NOTE(@kitten): Bound recursive descent even when the runner disables its policy limit.
-  nestingLimit = budget?.maxSyntaxNesting === undefined ? Infinity : Math.min(budget.maxSyntaxNesting, 256);
+  nestingLimit = Math.min(budget?.maxSyntaxNesting ?? Infinity, maxParserNesting);
   tokenLimit = budget?.maxTokens ?? Infinity;
   remainingComments = budget?.maxComments ?? Infinity;
   tokens = 0;
@@ -219,12 +219,10 @@ export function consumePunctuator(): void {
 }
 
 export function consumeDelimiter(change: 1 | -1): void {
-  if (nestingLimit !== Infinity) {
-    if ((nesting += change) > nestingLimit) {
-      throw new ParserLimitError('maxSyntaxNesting', state.source, state.offset);
-    }
-    if (trackAdmissionBounds && nesting > peakNesting) peakNesting = nesting;
+  if ((nesting += change) > nestingLimit) {
+    throw new ParserLimitError('maxSyntaxNesting', state.source, state.offset);
   }
+  if (trackAdmissionBounds && nesting > peakNesting) peakNesting = nesting;
   consumePunctuator();
 }
 

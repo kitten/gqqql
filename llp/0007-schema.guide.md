@@ -228,8 +228,10 @@ The SDL parser depends only on AST records and syntax errors. Its own lexer
 implements the same names, numbers, ignored characters, Unicode escapes and
 block-string normalization as the executable lexer (LLP 0006). Both modules
 cross-reference this boundary. Specialization keeps request admission counters,
-syntax ceilings, spreads, variable values and fragment
-argument syntax out of schema parsing. Schema validation happens afterwards.
+policy ceilings, spreads, variable values and fragment argument syntax out of
+schema parsing. Guard recursive constant lists and objects at the structural
+ceiling (LLP 0006). Report a syntax error at the first excess opener.
+Schema validation happens afterwards.
 
 Neither core parser accepts mixed documents or depends on its sibling. The
 shim alone combines SDL and executable definitions for its compatibility

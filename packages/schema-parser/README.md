@@ -16,7 +16,7 @@ console.log(schema.definitions.length, extension.definitions.length); // 1 1
 
 ## Implementation
 
-SDL parsing has its own lexical, constant-value, directive and type readers and depends only on AST and error records. Input is nonempty and consumed completely. ASTs retain definition order and contain no source positions. Syntax errors use native error records. See [LLP 0007](../../llp/0007-schema.guide.md#sdl-parsing).
+SDL parsing has its own lexical, constant-value, directive and type readers and depends only on AST and error records. Input is nonempty and consumed completely. ASTs retain definition order and contain no source positions. Syntax errors use native error records. Constant values may nest lists and objects up to 256 levels deep. See [LLP 0007](../../llp/0007-schema.guide.md#sdl-parsing).
 
 ## API Reference
 

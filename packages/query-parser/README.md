@@ -16,7 +16,7 @@ console.log(document.definitions.length, coordinate);
 
 ## Implementation
 
-The synchronous recursive-descent parser shares a module-local lexical cursor and invokes no application callbacks. Nodes carry no positions; syntax failures throw native syntax-error records, whose source offset can be formatted through `@gqqql/errors`. Standalone entry points are unbounded; the runner uses the bounded internal entry. See [LLP 0006](../../llp/0006-query-parser.guide.md), [LLP 0017](../../llp/0017-feature-profiles.guide.md), and [LLP 0018](../../llp/0018-runner-security.guide.md#parser).
+The synchronous recursive-descent parser shares a module-local lexical cursor and invokes no application callbacks. Nodes carry no positions; syntax failures throw native syntax-error records, whose source offset can be formatted through `@gqqql/errors`. All entries throw `ParserLimitError` above 256 active grammar constructs. Standalone calls have no default source or token budget. The runner may set tighter limits. See [LLP 0006](../../llp/0006-query-parser.guide.md), [LLP 0017](../../llp/0017-feature-profiles.guide.md), and [LLP 0018](../../llp/0018-runner-security.guide.md#parser).
 
 ## API Reference
 

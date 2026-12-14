@@ -141,3 +141,11 @@ test('shares fixed literal records and keeps enum occurrences independent', () =
   for (const value of ['true', 'false', 'null']) expect(parseConstValue(value)).toBe(parseConstValue(value));
   expect(parseConstValue('YES')).not.toBe(parseConstValue('YES'));
 });
+
+test('bounds recursive SDL constants at the first excess container', () => {
+  for (const [open, close] of [['[', ']'], ['{ x: ', '}']]) {
+    const nested = (depth: number) => open.repeat(depth) + '0' + close.repeat(depth);
+    expect(() => parseConstValue(nested(8192))).toThrow(expect.objectContaining({ offset: 256 * open.length }));
+    expect(() => parseSchema('input I { x: Int = ' + nested(256) + ' }')).not.toThrow();
+  }
+});

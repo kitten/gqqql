@@ -3,7 +3,7 @@ import { requiresFragmentArguments, requiresIncrementalDelivery } from '@gqqql/a
 import { ParsedRoot } from '@gqqql/ast/internal';
 import { expect, test } from 'vitest';
 import { parseBounded, parseCounted, parseWithFragmentArguments, parserAdmissionBounds } from '../internal';
-import { parse, ParserLimitError } from '..';
+import { parse, parseConstValue, parseType, parseValue, ParserLimitError } from '..';
 
 test('a token-limit failure at a spread argument list is terminal', () => {
   const query = '{ ...F(n: 1) } fragment F($n: Int) on Query { one }';
@@ -118,4 +118,17 @@ test.each([10_000, Infinity])('bounds recursive descent even with maxSyntaxNesti
       expect(parseBounded('{ ok }', limits, proposal).definitions).toHaveLength(1);
     }
   }
+});
+
+test('guards standalone and counted recursion independently of request limits', () => {
+  const source = '{ f '.repeat(8192) + '}'.repeat(8192);
+  for (const read of [parse, parseWithFragmentArguments, (text: string) => parseCounted(text, false, Infinity)]) {
+    expect(() => read(source)).toThrow(expect.objectContaining({ limit: 'maxSyntaxNesting', offset: 256 * 4 }));
+    expect(() => read('{ f '.repeat(256) + '}'.repeat(256))).not.toThrow();
+  }
+  for (const read of [parseValue, parseConstValue, parseType]) {
+    expect(() => read('['.repeat(8192) + 'Int' + ']'.repeat(8192)))
+      .toThrow(expect.objectContaining({ limit: 'maxSyntaxNesting', offset: 256 }));
+  }
+  expect(parse('{' + 'f '.repeat(8192) + '}').definitions).toHaveLength(1);
 });
