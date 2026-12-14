@@ -824,7 +824,10 @@ export class Engine<Context> {
     let column: PendingColumn | undefined;
     for (let i = offset; i < records.length; i++) {
       const { source, data, position: parent } = records[i];
-      if (this.errors !== undefined && !isAlive(parent)) continue;
+      if (this.errors !== undefined && !isAlive(parent)) {
+        if (i === offset) quiet(first);
+        continue;
+      }
       const position = createPosition(parent, key, required, data);
       try {
         let value = i === offset ? first : plain
@@ -1176,7 +1179,10 @@ export class Engine<Context> {
     let column: PendingColumn | undefined;
     for (let index = prefetched?.[0] ?? 0; index < records.length; index++) {
       const record = records[index];
-      if (this.errors !== undefined && !isAlive(record.position)) continue;
+      if (this.errors !== undefined && !isAlive(record.position)) {
+        if (prefetched?.[0] === index) quiet(prefetched[1]);
+        continue;
+      }
       const position = createPosition(record.position, responseKey, required, record.data);
       if (timed && this.fieldExpired(position, prefetched?.[0] === index ? prefetched[1] : undefined)) continue;
       const parent = record.source;

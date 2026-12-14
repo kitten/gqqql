@@ -494,3 +494,25 @@ it('reads a shared loader row once for its surviving subscriber and skips a dead
   expect(shared).toHaveBeenCalledTimes(1);
   expect(select).toHaveBeenCalledTimes(1);
 });
+
+it('observes a prefetched plain resolver rejection after a synchronous abort', async () => {
+  const schema = buildTestSchema('type Query { box: Box } type Box { label: String }');
+  const document = parse('{ box { label } }');
+  expect(await unhandledRejections(async () => {
+    for (let i = 0; i < 3; i++) {
+      const controller = new AbortController();
+      const abort = () => {
+        controller.abort();
+        return Promise.reject(new Error('discarded'));
+      };
+      const result = await execute({
+        schema, document, signal: controller.signal,
+        plainResolvers: {
+          'Query.box': async () => ({}),
+          'Box.label': abort,
+        },
+      });
+      expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+    }
+  })).toEqual([]);
+});
