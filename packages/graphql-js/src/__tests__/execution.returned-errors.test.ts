@@ -152,3 +152,12 @@ test.each([
   expect(errors).toEqual(paths.map(path => ({ message: 'denied', path })));
   expect(calls).toEqual(expectedCalls);
 });
+
+test('preserves an explicit path on a returned field error', () => {
+  const cause = new shim.GraphQLError('denied', { path: ['supplied', 0], extensions: { code: 'FORBIDDEN' } });
+  const schema = shim.buildSchema('type Query { value: String }');
+  const result = shim.executeSync({ schema, document: shim.parse('{ alias: value }'), rootValue: { value: cause } });
+  expect(result.data).toEqual({ alias: null });
+  expect(result.errors).toMatchObject([{ message: 'denied', path: ['supplied', 0], extensions: { code: 'FORBIDDEN' } }]);
+  expect(result.errors![0].originalError).toBe(cause);
+});
