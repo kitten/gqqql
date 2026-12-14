@@ -81,3 +81,12 @@ test('keeps staged and ordinary binding separate on the same readonly document',
   expect((await delivery.subsequentResults.next()).value).toMatchObject({ incremental: [{ data: { b: 2 } }] });
   expect(executeSync(request)).toEqual({ data: { a: 1, b: 2 } });
 });
+
+test('finishes adapted arrays in the initial payload when the stream prefix covers them', async () => {
+  const schema = buildSchema('enum Color { RED } type Query { colors: [Color] }');
+  for (const colors of [[], ['RED']]) {
+    const document = parse('{ colors @stream(initialCount: ' + colors.length + ') }');
+    expect(await experimentalExecuteIncrementally({ schema, document, rootValue: { colors } }))
+      .toEqual({ data: { colors } });
+  }
+});

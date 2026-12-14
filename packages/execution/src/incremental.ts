@@ -4,6 +4,7 @@ import { formatError, type ResponseError } from '@gqqql/errors';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ArgumentCoercionPlan } from '@gqqql/values';
 import { compileArgumentCoercion } from '@gqqql/values/internal';
+import { MappedList } from './resolver-values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import {
@@ -194,7 +195,9 @@ export class IncrementalDelivery<Context> {
     if (typeof asyncIterator === 'function') {
       cursor = new ListCursor(asyncIterator.call(iterable), alive, scope);
     } else if (typeof iterator === 'function') {
-      const remaining = Array.isArray(value) && iterator === Array.prototype[Symbol.iterator] ? value.length : undefined;
+      const source = value instanceof MappedList ? value.source : value;
+      const remaining = Array.isArray(source) &&
+        (source === value ? iterator : source[Symbol.iterator]) === Array.prototype[Symbol.iterator] ? source.length : undefined;
       cursor = new ListCursor(iterator.call(iterable), alive, scope, remaining);
     } else {
       return undefined;

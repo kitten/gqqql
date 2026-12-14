@@ -164,6 +164,7 @@ failure can close cursors by boundary identity within a stage. Retain
 path-based pruning between stages and close all remaining sources on
 delivery cancellation.
 
+Keep the known length of an ordinary array through lazy item adaptation.
 A stream reads array entries on demand, so an entry can reject before
 its read or after the cursor closes. Creating a cursor over an array
 with any iterator attaches a no-op rejection handler to the
