@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,10 @@ assert(destination && process.argv.length === 3, 'Usage: pnpm --filter ./bench r
 const output = resolve(destination);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const engines = ['shim', 'stock'];
-const workspaces = {};
+const directory = mkdtempSync(join(tmpdir(), 'gqqql-score-'));
+process.on('exit', () => rmSync(directory, { recursive: true, force: true }));
+// NOTE(@kitten): Move only between siblings so pnpm’s relative links stay valid.
+const httpWorkspace = join(directory, 'http');
 const labels = new Map([
   ['hello', 'Hello'], ['wide', 'Wide'], ['variables', 'Wide with variables'],
   ['flat50000', 'Flat 50,000 defaults'], ['flat50000-callbacks', 'Flat 50,000 callbacks'],
@@ -19,29 +22,25 @@ const labels = new Map([
 ]);
 for (const engine of engines) {
   console.error('Prepare workspace ' + engine);
-  const workspace = mkdtempSync(join(tmpdir(), 'gqqql-compat-'));
+  const workspace = join(directory, engine);
   execFileSync('pnpm', [
     '--filter', './bench', 'run', 'compat', engine === 'shim' ? 'shim' : 'baseline',
     '--prepare-mercurius', '--destination', workspace,
   ], { cwd: root, stdio: 'inherit' });
-  workspaces[engine] = workspace;
 }
-
-const httpDirectory = mkdtempSync(join(tmpdir(), 'gqqql-score-'));
-const httpWorkspace = join(httpDirectory, 'http');
-process.on('exit', () => rmdirSync(httpDirectory));
 
 function run(boundary, engine, fixture, temperature, audit = false) {
   const direct = boundary === 'direct';
   const input = direct ? ['bench/scoreboard-direct.mjs', fixture, engine, temperature]
     : ['bench/scoreboard-http.mjs', 'measure', engine, fixture, temperature, ...(audit ? ['--check'] : [])];
-  if (!direct) renameSync(workspaces[engine], httpWorkspace);
+  const workspace = join(directory, engine);
+  if (!direct) renameSync(workspace, httpWorkspace);
   try {
     return JSON.parse(execFileSync(process.execPath, input, {
       cwd: direct ? root : httpWorkspace, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
     }));
   } finally {
-    if (!direct) renameSync(httpWorkspace, workspaces[engine]);
+    if (!direct) renameSync(httpWorkspace, workspace);
   }
 }
 

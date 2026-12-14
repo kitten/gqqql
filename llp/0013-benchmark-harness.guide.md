@@ -56,8 +56,10 @@ smoke timings do not establish parity.
 Compatibility preparation accepts an explicit empty destination through
 `--destination`; the gate supplies it directly instead of parsing diagnostic
 output. The shared fixture staging helper owns the probe and HTTP driver assets.
-Prepared directories remain available for investigation after a run. They install
-external consumer dependencies with `graphql` linked to the built workspace shim
+Keep both installed arms and the active HTTP path under one temporary
+parent. Rename between siblings to preserve relative workspace links.
+Remove the parity directory on exit. For manual inspection, prepare a separate
+fixture with `compat --destination`. Install external consumer dependencies with `graphql` linked to the built workspace shim
 or the pinned stock package. The native runtime links to its built workspace
 package; neither arm packs or installs gqqql tarballs. Build the workspace
 first. Shared output serialization, equality and hashing helpers run only in
