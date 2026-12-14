@@ -185,3 +185,28 @@ test('keeps scalar constants separate at distinct sites sharing a boolean node',
       .toEqual({ data: { echo: 'left:right' } });
   }
 });
+
+test('bounds the diagnostic for an oversized rejected literal within the default source ceilings', async () => {
+  const literal = '['.repeat(120) + '"""' + 'a\n'.repeat(60_000) + '"""' + ']'.repeat(120);
+  const query = 'query Q($value: Token = ' + literal + ') { single(value: $value) }';
+  const body = JSON.stringify({ query });
+  const rendering = literal.slice(0, 1024);
+  for (const [coerceLiteral, message] of [
+    [() => undefined, 'Expected value of type "Token", found: ' + rendering + '... (truncated).'],
+    [() => { throw new Error('Token rejected'); }, 'Invalid GraphQL input.'],
+  ] as const) {
+    const scalars = new Map([['Token', { coerceLiteral }]]);
+    const direct = await execute({ schema, document: parse(query), validate: true, scalars });
+    const reason = message === 'Invalid GraphQL input.' ? 'but encountered error "Token rejected"; found' : 'found';
+    expect(direct).toEqual({ errors: [{
+      message: 'Expected value of type "Token", ' + reason + ': ' + rendering + '... (truncated).',
+      extensions: { coordinate: 'Token' },
+    }] });
+    const runner = createRunner({ schema, scalars });
+    const response = await runner(new Request('http://localhost/graphql', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+    }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ errors: [{ message }] });
+  }
+});

@@ -1,6 +1,7 @@
 import { Kind } from '@gqqql/ast';
 import { formatError } from '@gqqql/errors';
-import { parse } from '@gqqql/query-parser';
+import { parse, parseValue } from '@gqqql/query-parser';
+import { print } from '@gqqql/printer';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { ruleCompletion } from '../integration';
@@ -375,4 +376,54 @@ it('keeps additive control local and refuses to certify interrupted or suppresse
   expect(proof.standard).toBe(false);
   expect(proof.rules.has(stop)).toBe(false);
   expect(proof.rules.has(record)).toBe(true);
+});
+
+const tokenSchema = schemaFromSDL(parseSchema('scalar Token type Query { single(value: Token): String }'));
+const limit = 1024;
+const truncated = '... (truncated)';
+const rejections = [
+  ['returns undefined', () => undefined, 'Expected value of type "Token", found: '],
+  ['throws', () => { throw new Error('Token rejected'); },
+    'Expected value of type "Token", but encountered error "Token rejected"; found: '],
+] as const;
+
+function rejectLiteral(literal: string, coerceLiteral: () => unknown) {
+  const document = parse('query Q($v: Token = ' + literal + ') { single(value: $v) }');
+  const scalars = new Map([['Token', { coerceLiteral }]]);
+  const issues = validate(tokenSchema, document, { scalars });
+  return issues.map(issue => issue.message);
+}
+
+it.each(rejections)('renders small rejected custom scalar literals completely when the hook %s', (_, hook, prefix) => {
+  const wide = '{ list: ["' + 'a'.repeat(36) + '", "' + 'b'.repeat(36) + '"], nested: { text: """first\nsecond""", ' +
+    'items: [' + '123456789, '.repeat(8) + '0], empty: [[], {}] } }';
+  for (const literal of [wide, '[1, 2.5, true, null, RED, "a"]', '{a: 1, b: [2, {c: "x"}]}', '[[], {}]', '1'.repeat(limit)]) {
+    expect(rejectLiteral(literal, hook)).toEqual([prefix + print(parseValue(literal)) + '.']);
+  }
+});
+
+it.each(rejections)('bounds nested and wide rejected literals when the hook %s', (_, hook, prefix) => {
+  for (const literal of [
+    '['.repeat(120) + '"""' + 'a\n'.repeat(60_000) + '"""' + ']'.repeat(120),
+    '[' + '1, '.repeat(50_000) + '1]', '1'.repeat(limit + 1), '{' + 'k'.repeat(100_000) + ': 1}',
+    '"' + 'a'.repeat(100_000) + '"', '"' + 'a'.repeat(limit - 2) + '😀'.repeat(8) + '"',
+    '""" ' + 'a'.repeat(100_000) + '"""',
+    '[' + '{a: ['.repeat(60) + '"' + 'x'.repeat(1200) + '"' + ']}'.repeat(60) + ']',
+  ]) {
+    const expected = print(parseValue(literal)).slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+    expect(rejectLiteral(literal, hook)).toEqual([prefix + expected + truncated + '.']);
+  }
+});
+
+it('escapes only the visible string prefix and keeps paired code units together', () => {
+  const [, hook, prefix] = rejections[0];
+  const long = 'x'.repeat(100_000);
+  for (const [literal, visible] of [
+    ['"' + '\\n'.repeat(100_000) + '"', '"' + '\\n'.repeat(511) + '\\'],
+    ['"""' + 'a'.repeat(1020) + '\\"""' + long + '"""', '"""' + 'a'.repeat(1020) + '\\'],
+    ['"""' + 'a'.repeat(1020) + '😀' + long + '"""', '"""' + 'a'.repeat(1020)],
+    ['"""\n' + long + '\n  last"""', '"""\n' + 'x'.repeat(1020)],
+  ]) {
+    expect(rejectLiteral(literal, hook)).toEqual([prefix + visible + truncated + '.']);
+  }
 });

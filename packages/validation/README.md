@@ -172,7 +172,7 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 
 - `rules`: replacement visitor-rule factories.
 - `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
-- `scalars`: scalar hooks keyed by scalar name.
+- `scalars`: scalar hooks keyed by scalar name. A rejection diagnostic quotes at most 1024 UTF-16 code units of the literal's rendering and marks a longer one with `... (truncated)`.
 - `[inputPlan]`: internal target for validated constants.
 - `literalError`: internal hook for supplied literal nodes.
 - `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.

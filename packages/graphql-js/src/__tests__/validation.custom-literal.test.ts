@@ -148,3 +148,21 @@ test('shares opaque literal results only within the combined request', async () 
     .toEqual({ data: { single: 'second' } });
   expect(token.coerceInputLiteral).toHaveBeenCalledTimes(4);
 });
+
+test('truncates the rendering of an oversized rejected literal', () => {
+  const literal = '['.repeat(120) + '"""' + 'a\n'.repeat(60_000) + '"""' + ']'.repeat(120);
+  const source = 'query Q($value: Token = ' + literal + ') { single(value: $value) }';
+  const rendering = literal.slice(0, 1024);
+  for (const throws of [true, false]) {
+    const schema = buildSchema(sdl);
+    const token = schema.getType('Token') as GraphQLScalarType;
+    token.parseLiteral = () => { if (throws) throw new Error('Token rejected'); };
+    const error = {
+      message: 'Expected value of type "Token", ' +
+        (throws ? 'but encountered error "Token rejected"; found: ' : 'found: ') + rendering + '... (truncated).',
+      extensions: { coordinate: 'Token' },
+    };
+    expect(validate(schema, parse(source)).map(issue => issue.toJSON())).toEqual([error]);
+    expect(JSON.parse(JSON.stringify(graphqlSync({ schema, source })))).toEqual({ errors: [error] });
+  }
+});

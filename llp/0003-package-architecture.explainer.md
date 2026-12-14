@@ -57,7 +57,8 @@ Typed `/internal` subpaths own parser admission and scanner limits, variable arg
 recipes, execution integration and deadline contracts. Consumers import those
 contracts rather than restating registry-symbol types or attaching hidden
 methods to public functions. The AST internal entry owns executable-root
-observation. Validation owns its standard-grammar switch. Shared entrypoints
+observation. Printer owns bounded literal rendering for diagnostics (LLP 0008).
+Validation owns its standard-grammar switch. Shared entrypoints
 are emitted from one package graph so private state is not duplicated.
 Builder depends on ast, schema, values and execution. It imports schema
 only through schema/internal and constructs native type nodes directly. Production

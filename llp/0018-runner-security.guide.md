@@ -419,6 +419,8 @@ messages bounded and avoid echoing untrusted source or downstream text.
 A limit rejection names its ceiling and never the offending token. The
 name ceiling bounds the names that validation diagnostics quote.
 A truncation at the validation error budget needs no extra error entry.
+Validation bounds the rejected custom scalar literal that a diagnostic
+quotes (LLP 0008).
 
 ## Shim boundary
 

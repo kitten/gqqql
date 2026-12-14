@@ -2,7 +2,7 @@ import { ruleCompletion, standardPass } from './integration';
 // @ref LLP 0008#design-notes
 import { EMPTY, Kind, requiresFragmentArguments, type Document, type ExecutableDefinition, type Node, type TypeSystemDefinition, type Value } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
-import { print } from '@gqqql/printer';
+import { printValuePrefix } from '@gqqql/printer/internal';
 import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
@@ -68,6 +68,15 @@ export interface ValidationOptions {
   readonly additionalRules?: readonly ValidationRule[];
   /** @internal */
   readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
+}
+
+// @ref LLP 0008#custom-scalar-literals
+function printScalarLiteral(literal: Value): string {
+  const limit = 1024;
+  const text = printValuePrefix(literal, limit + 1);
+  if (text.length <= limit) return text;
+  const last = text.charCodeAt(limit - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit) + '... (truncated)';
 }
 
 function causeMessage(cause: unknown): string {
@@ -167,7 +176,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     const coordinate = context.frame.input?.coordinate ?? name;
     const message = 'Expected value of type "' + name + '"' +
       (cause == null ? ', found' : ', but encountered error "' + causeMessage(cause) + '"; found') +
-      ': ' + print(literal) + '.';
+      ': ' + printScalarLiteral(literal) + '.';
     const issue = 'cause' in result.error ? { message, coordinate, cause } : { message, coordinate };
     report(options?.literalError?.(issue, literal) ?? issue, true);
   } : undefined;
