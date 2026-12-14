@@ -75,8 +75,8 @@ Do not insert a JavaScript forwarding adapter or temporary options object.
 Construct readonly native TypeRef expressions directly. Keep builder tags and
 terminal-ref witnesses off AST nodes. Types enforce input/output direction.
 Preserve terminal-ref identity for loader binding. Share no schema, coercion or
-scalar-hook state. Cache non-null expressions weakly by the original readonly
-TypeUse, including caller tuples, and retain that exact TypeUse as nonNull.type.
+scalar-hook state. Build a fresh non-null expression per call and retain the
+exact readonly TypeUse as nonNull.type. Reuse an existing expression directly.
 Do not clone tuple chains, freeze caller arrays or attach metadata to them.
 Named refs keep fresh identities. Reject malformed/cyclic expressions and duplicate
 outer non-null wrappers during construction. Public nonNull returns

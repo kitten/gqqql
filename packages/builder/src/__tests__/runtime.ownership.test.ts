@@ -110,9 +110,7 @@ it('shares immutable expressions across schemas without sharing scalar default c
   const t = createBuilder() as any;
   const Scoped = t.scalarRef()('ScopedExpression');
   const required = t.nonNull(Scoped);
-  expect(t.nonNull(Scoped)).toBe(required);
   const expression = t.nonNull([Scoped]);
-  expect(t.nonNull(expression.type)).toBe(expression);
   const query = t.object(t.objectRef()('Query'), {
     fields: (f: any) => ({
       value: f.field({ type: required, args: { values: t.arg({ type: expression, defaultLiteral: { kind: Kind.List, items: [{ kind: Kind.Int, value: '7' }] } }) }, resolve: (_: unknown, args: any) => args.values[0] }),
@@ -201,30 +199,30 @@ it('rejects subscription definitions as ordinary output and union providers', ()
 });
 
 
-it('interns non-null wrappers only by validated immutable type-use identity', () => {
+it('authenticates non-null expressions without interning caller refs', () => {
   const t = createBuilder();
   const Ref = t.objectRef<{ id: string }>()('InternedUser');
   const first = t.nonNull(Ref);
-  expect(t.nonNull(Ref)).toBe(first);
+  expect(t.nonNull(Ref)).not.toBe(first);
   expect(t.nonNull(t.objectRef<{ id: string }>()('InternedUser'))).not.toBe(first);
   const list = t.nonNull([t.nonNull(Ref)]);
-  expect(t.nonNull(list.type)).toBe(list);
+  expect(t.nonNull(list.type)).not.toBe(list);
   expect(() => (t as any).nonNull(first)).toThrow('already non-null');
   expect(() => (t as any).nonNull(list)).toThrow('already non-null');
   expect(() => (t as any).nonNull({ ...Ref })).toThrow('original builder type expression');
   expect(() => (t as any).nonNull({ ...first, type: t.string })).toThrow('original builder type expression');
 });
 
-it('reuses non-null wrappers by readonly caller tuple identity', () => {
+it('borrows readonly caller tuples without interning wrappers', () => {
   const t = createBuilder() as any;
   const raw = [t.int];
   const first = t.nonNull(raw);
-  expect(t.nonNull(raw)).toBe(first);
+  expect(t.nonNull(raw)).not.toBe(first);
   expect(first.type).toBe(raw);
   expect(Object.isFrozen(raw)).toBe(false);
   const child = [t.int], frozen = Object.freeze([child]);
   const required = t.nonNull(frozen);
-  expect(t.nonNull(frozen)).toBe(required);
+  expect(t.nonNull(frozen)).not.toBe(required);
   expect(required.type).toBe(frozen);
   expect(Object.isFrozen(child)).toBe(false);
 });

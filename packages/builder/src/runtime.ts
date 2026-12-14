@@ -115,7 +115,6 @@ function getRef(value: Ref | Definition): Ref {
   if (!value || value[refTag] !== true || value[ownerTag] !== value) throw new TypeError('Expected a builder ref');
   return value;
 }
-const nonNullTypes = new WeakMap<object, Use>();
 function compileUse(target: any, type: Use): void {
   if (!type || typeof type !== 'object') throw new TypeError('Invalid type use');
   // NOTE(@kitten): Brent's linked-chain check detects tuple cycles without a visited set.
@@ -137,13 +136,9 @@ function compileUse(target: any, type: Use): void {
   target[typeLeafTag] = current[typeLeafTag] ?? current;
 }
 function nonNull(type: Use): Use {
-  const cached = nonNullTypes.get(type);
-  if (cached) return cached;
   const wrapper: any = { [nonNullTag]: true, type };
   compileUse(wrapper, type);
-  const result = createNativeTypeRef(wrapper, Kind.NonNullType, wrapper, ownerTag);
-  nonNullTypes.set(type, result);
-  return result;
+  return createNativeTypeRef(wrapper, Kind.NonNullType, wrapper, ownerTag);
 }
 
 function makeInput(typeOverride: Ref | undefined, options: any = {}): InputField {
