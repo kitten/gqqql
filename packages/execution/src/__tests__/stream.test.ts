@@ -2,7 +2,7 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { expect, it, vi } from 'vitest';
 import { deadlineError } from '../deadline';
-import { responseStream } from '../stream';
+import { responseStream, StreamCancellation } from '../stream';
 
 it('delivers the event timeout and releases an overlapping source pull', async () => {
   const close = vi.fn(async () => ({ done: true, value: undefined } as const));
@@ -26,11 +26,14 @@ it('delivers the event timeout and releases an overlapping source pull', async (
   expect(close).toHaveBeenCalledOnce();
 });
 
-it.each([false, true])('orders a failed pull behind an event and honors return before delivery (%s)', async cancel => {
+it.each(['reject', 'block', 'cancel'])('orders a failed pull behind an event (%s)', async mode => {
   const first = deferredPromise<{ data: { n: number } }>();
   const failed = deferredPromise<void>();
   const cause = new Error('source');
-  const close = vi.fn(async () => { throw new Error('cleanup'); });
+  const close = vi.fn(async () => {
+    if (mode === 'block') return new Promise<never>(() => {});
+    throw new Error('cleanup');
+  });
   const next = vi.fn()
     .mockResolvedValueOnce({ done: false, value: 1 })
     .mockImplementationOnce(async () => { failed.resolve(); throw cause; });
@@ -44,7 +47,7 @@ it.each([false, true])('orders a failed pull behind an event and honors return b
   expect(close).not.toHaveBeenCalled();
   first.resolve({ data: { n: 1 } });
   expect(await a).toEqual({ done: false, value: { data: { n: 1 } } });
-  if (cancel) {
+  if (mode === 'cancel') {
     await expect(stream.return!()).rejects.toThrow('cleanup');
     expect((await b).done).toBe(true);
   } else {
@@ -53,4 +56,12 @@ it.each([false, true])('orders a failed pull behind an event and honors return b
   expect((await c).done).toBe(true);
   expect(next).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('shares the first default abort reason with a late signal observer', () => {
+  const cancellation = new StreamCancellation();
+  cancellation.abort();
+  cancellation.abort('later');
+  expect(cancellation.reason).toMatchObject({ name: 'AbortError' });
+  expect(cancellation.signal.reason).toBe(cancellation.reason);
 });

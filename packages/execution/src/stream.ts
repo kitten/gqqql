@@ -10,42 +10,40 @@ export function isSourceStream(value: unknown): value is AsyncIterable<unknown> 
     Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function';
 }
 
-interface Cancellable { abort(): void }
-
 export class StreamCancellation {
-  private active?: Set<Cancellable>;
-  private controller?: AbortController;
+  #active?: Set<() => void>;
+  #controller?: AbortController;
   #aborted = false;
   #reason?: unknown;
 
   get aborted(): boolean { return this.#aborted; }
-  get reason(): unknown { return this.#reason; }
+  get reason(): unknown { return this.#aborted && this.#reason === undefined ? this.signal.reason : this.#reason; }
 
   get signal(): AbortSignal {
-    if (!this.controller) {
-      this.controller = new AbortController();
-      if (this.aborted) this.controller.abort(this.reason);
+    if (!this.#controller) {
+      this.#controller = new AbortController();
+      if (this.aborted) this.#controller.abort(this.#reason);
     }
-    return this.controller.signal;
+    return this.#controller.signal;
   }
 
-  add(work: Cancellable): void {
-    if (this.aborted) work.abort();
-    else (this.active ??= new Set()).add(work);
+  add(abort: () => void): void {
+    if (this.aborted) abort();
+    else (this.#active ??= new Set()).add(abort);
   }
 
-  delete(work: Cancellable): void {
-    this.active?.delete(work);
+  delete(abort: () => void): void {
+    this.#active?.delete(abort);
   }
 
   abort(reason?: unknown): void {
     if (this.#aborted) return;
     this.#aborted = true;
     this.#reason = reason;
-    const active = this.active;
-    this.active = undefined;
-    this.controller?.abort(reason);
-    if (active) for (const work of active) work.abort();
+    const active = this.#active;
+    this.#active = undefined;
+    this.#controller?.abort(reason);
+    if (active) for (const abort of active) abort();
   }
 }
 
@@ -71,7 +69,10 @@ export function responseStream(
   let tail: Read | undefined;
   let pulling: Read | undefined;
 
-  function release(): void {
+  async function close(): Promise<typeof done> {
+    if (cancellation.aborted) return done;
+    signal?.removeEventListener('abort', abort);
+    cancellation.abort(signal?.reason);
     while (head) {
       head.resolve(done);
       const current = head;
@@ -79,13 +80,6 @@ export function responseStream(
       current.next = undefined;
     }
     tail = pulling = undefined;
-  }
-
-  async function close(cancelPending = true): Promise<typeof done> {
-    if (cancellation.aborted) return done;
-    signal?.removeEventListener('abort', abort);
-    cancellation.abort(signal?.reason);
-    if (cancelPending) release();
     if (!exhausted) await iterator.return?.();
     return done;
   }
@@ -102,8 +96,7 @@ export function responseStream(
     head = current.next;
     if (!head) tail = undefined;
     if ('error' in result) {
-      const reject = () => current.reject(result.error);
-      void close(false).then(reject, reject).finally(release);
+      try { current.reject(result.error); } finally { abort(); }
       return;
     }
     current.resolve(result);
@@ -158,7 +151,7 @@ export function responseStream(
         }
       });
     },
-    return: () => close(),
+    return: close,
     async throw(cause) {
       await close();
       throw cause;

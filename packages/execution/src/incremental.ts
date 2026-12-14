@@ -121,7 +121,7 @@ export class IncrementalDelivery<Context> {
     const deadline = options[operationDeadline];
     if (typeof deadline === 'number') options[operationDeadline] = this.deadline = new ExecutionDeadline(options.signal, deadline);
     else this.deadline = deadline;
-    if (parent) parent.add(this);
+    if (parent) parent.add(this.abort);
     else if (options.signal?.aborted) this.abort();
     else options.signal?.addEventListener('abort', this.abort, { once: true });
   }
@@ -466,12 +466,12 @@ export class IncrementalDelivery<Context> {
     return patches.length ? { hasNext: false, incremental: patches, completed } : { hasNext: false, completed };
   }
 
-  abort = (): void => {
+  private abort = (): void => {
     if (this.cancellation.aborted) return;
     this.deadline?.stop();
-    if (this.parent) this.parent.delete(this);
+    if (this.parent) this.parent.delete(this.abort);
     else this.options.signal?.removeEventListener('abort', this.abort);
-    this.cancellation.abort(this.parent?.reason ?? this.options.signal?.reason);
+    this.cancellation.abort(this.parent?.aborted ? this.parent.reason : this.options.signal?.reason);
     this.interrupt?.(end);
     this.interrupt = undefined;
     for (const source of this.sources) this.release(source);

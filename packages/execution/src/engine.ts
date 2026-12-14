@@ -424,7 +424,7 @@ export class Engine<Context> {
 
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
     const signal = this.options.signal;
-    if (this.cancellation) this.cancellation.add(this);
+    if (this.cancellation) this.cancellation.add(this.abort);
     else if (signal?.aborted) this.abort();
     else signal?.addEventListener('abort', this.abort, { once: true });
     if (root) {
@@ -458,7 +458,7 @@ export class Engine<Context> {
     });
   }
 
-  abort = () => {
+  private abort = () => {
     if (this.finished) return;
     if (isAlive(this.rootPosition)) {
       const deadline = this.options[operationDeadline];
@@ -581,7 +581,7 @@ export class Engine<Context> {
       (this.errors ??= []).push(deadlineError);
     }
     this.finished = true;
-    if (this.cancellation) this.cancellation.delete(this);
+    if (this.cancellation) this.cancellation.delete(this.abort);
     else this.options.signal?.removeEventListener('abort', this.abort);
     if (typeof deadline === 'object') deadline.activeSignal?.removeEventListener('abort', this.abort);
     if (!this.delivery && typeof deadline === 'object') deadline.stop();

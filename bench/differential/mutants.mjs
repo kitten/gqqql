@@ -163,8 +163,8 @@ export const surfaceMutants = [
     id: 'subscription-cleanup-overrides-source-error',
     suite: 'subscription.test.ts',
     file: 'packages/execution/src/stream.ts',
-    find: 'close(false).then(reject, reject).finally(release)',
-    replace: 'close(false).then(reject, current.reject).finally(release)',
+    find: 'try { current.reject(result.error); } finally { abort(); }',
+    replace: 'void close().then(() => current.reject(result.error), current.reject);',
   },
 ];
 
