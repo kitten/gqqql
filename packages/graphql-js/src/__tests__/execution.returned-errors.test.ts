@@ -7,7 +7,7 @@ type Library = typeof stock | typeof shim;
 
 const denied = new Error('denied');
 
-function build(library: Library, calls: string[]) {
+function build(library: Library, calls: string[], iterable = denied) {
   const {
     GraphQLEnumType, GraphQLInterfaceType, GraphQLList, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType,
     GraphQLSchema, GraphQLString, GraphQLUnionType,
@@ -16,17 +16,17 @@ function build(library: Library, calls: string[]) {
     calls.push(name);
     return 'ran';
   } });
-  const Node = new GraphQLInterfaceType({ name: 'Node', fields: { message: { type: GraphQLString } }, resolveType: () => 'Thing' });
+  const Node = new GraphQLInterfaceType({ name: 'Node', fields: { message: { type: GraphQLString } }, resolveType: () => { calls.push('resolveType'); return 'Thing'; } });
   const Thing = new GraphQLObjectType({
     name: 'Thing', interfaces: [Node],
     fields: { message: { type: GraphQLString }, name: { type: GraphQLString }, child: child('Thing.child') },
   });
   const Checked = new GraphQLObjectType({
-    name: 'Checked', isTypeOf: () => true, fields: { message: { type: GraphQLString }, child: child('Checked.child') },
+    name: 'Checked', isTypeOf: () => { calls.push('isTypeOf'); return true; }, fields: { message: { type: GraphQLString }, child: child('Checked.child') },
   });
-  const Either = new GraphQLUnionType({ name: 'Either', types: [Thing, Checked], resolveType: () => 'Thing' });
+  const Either = new GraphQLUnionType({ name: 'Either', types: [Thing, Checked], resolveType: () => { calls.push('resolveType'); return 'Thing'; } });
   const Color = new GraphQLEnumType({ name: 'Color', values: { RED: { value: 1 } } });
-  const Any = new GraphQLScalarType({ name: 'Any', serialize: value => ({ ...value as object }) });
+  const Any = new GraphQLScalarType({ name: 'Any', serialize: value => { calls.push('serialize'); return value; } });
   const returns = <T>(type: T) => ({ type, resolve: () => denied });
   const Query = new GraphQLObjectType({ name: 'Query', fields: {
     object: returns(Thing),
@@ -37,6 +37,7 @@ function build(library: Library, calls: string[]) {
     list: { type: new GraphQLList(Thing), resolve: () => [{ name: 'kept' }, denied, Promise.resolve(denied)] },
     requiredItems: { type: new GraphQLList(new GraphQLNonNull(Thing)), resolve: () => [{ name: 'kept' }, denied] },
     wholeList: returns(new GraphQLList(Thing)),
+    adapted: { type: new GraphQLList(Checked), resolve: () => Promise.resolve(iterable) },
     node: returns(Node),
     either: returns(Either),
     checked: returns(Checked),
@@ -59,70 +60,95 @@ function build(library: Library, calls: string[]) {
 
 const root = { property: denied, properties: [{ name: 'kept' }, denied] };
 
-interface Outcome {
-  readonly data: unknown;
-  readonly errors: unknown;
-  readonly calls: readonly string[];
-}
-
-async function run(library: Library, source: string): Promise<Outcome & { readonly result: stock.ExecutionResult }> {
-  const calls: string[] = [];
-  const execute = library.execute as typeof stock.execute;
-  const result = await execute({ schema: build(library, calls) as stock.GraphQLSchema, document: library.parse(source) as stock.DocumentNode, rootValue: root });
-  return { result, calls, data: result.data, errors: result.errors?.map(error => ({ message: error.message, path: error.path })) };
-}
+const kept = { name: 'kept', message: null };
 
 test.each([
-  '{ object { message name child } ok }',
-  '{ promised { message child } ok }',
-  '{ required { message child } ok }',
-  '{ property { message name child } ok }',
-  '{ properties { message name } ok }',
-  '{ list { message name child } }',
-  '{ requiredItems { message name } ok }',
-  '{ wholeList { message } ok }',
-  '{ node { message ... on Thing { name child } } }',
-  '{ either { ... on Thing { message child } ... on Checked { message child } } }',
-  '{ checked { message child } }',
-  '{ color any text ok }',
-  'mutation { guarded { message child } after }',
-])('treats a returned Error as a field error in %s', async source => {
-  const expected = await run(stock, source);
-  const actual = await run(shim, source);
-  expect(expected.errors).not.toBeUndefined();
-  expect({ data: actual.data, errors: actual.errors, calls: actual.calls })
-    .toEqual({ data: expected.data, errors: expected.errors, calls: expected.calls });
-  expect(JSON.stringify(actual.data)).not.toContain('denied');
-  for (const error of actual.result.errors!) expect(error.originalError).toBe(denied);
-});
-
-test('treats returned Errors as subscription source and event field errors', async () => {
-  for (const source of ['subscription { source { message } }', 'subscription { event { message } }', 'subscription { resolved { message } }']) {
-    const outcomes: unknown[] = [];
-    for (const library of [stock, shim] as const) {
-      const subscribe = library.subscribe as typeof stock.subscribe;
-      const result = await subscribe({ schema: build(library, []) as stock.GraphQLSchema, document: library.parse(source) as stock.DocumentNode });
-      const first = Symbol.asyncIterator in result ? (await result.next()).value as stock.ExecutionResult : result;
-      if (Symbol.asyncIterator in result) await result.return?.(undefined);
-      outcomes.push({ data: first.data, errors: first.errors?.map(error => error.message) });
-    }
-    expect(outcomes[1]).toEqual(outcomes[0]);
-    expect(outcomes[1]).toMatchObject({ errors: ['denied'] });
-  }
-});
-
-test('treats returned Errors as field errors in deferred and streamed work', async () => {
-  for (const source of ['{ ok ... @defer { object { message child } } }', '{ list @stream(initialCount: 0) { message name child } }']) {
+  { source: '{ object { message name child } ok }', data: { object: null, ok: 'ok' }, paths: [['object']] },
+  { source: '{ promised { message child } ok }', data: { promised: null, ok: 'ok' }, paths: [['promised']] },
+  { source: '{ required { message child } ok }', data: null, paths: [['required']] },
+  { source: '{ property { message name child } ok }', data: { property: null, ok: 'ok' }, paths: [['property']] },
+  { source: '{ rows: properties { message name } }', data: { rows: [kept, null] }, paths: [['rows', 1]] },
+  { source: '{ list { message name child } }', data: { list: [{ ...kept, child: 'ran' }, null, null] },
+    paths: [['list', 1], ['list', 2]], calls: ['Thing.child'] },
+  { source: '{ requiredItems { message name } ok }', data: { requiredItems: null, ok: 'ok' }, paths: [['requiredItems', 1]] },
+  { source: '{ wholeList { message } ok }', data: { wholeList: null, ok: 'ok' }, paths: [['wholeList']] },
+  { source: '{ node { message ... on Thing { name child } } }', data: { node: null }, paths: [['node']] },
+  { source: '{ either { ... on Thing { message child } ... on Checked { message child } } }', data: { either: null }, paths: [['either']] },
+  { source: '{ checked { message child } }', data: { checked: null }, paths: [['checked']] },
+  { source: '{ color any text ok }', data: { color: null, any: null, text: null, ok: 'ok' }, paths: [['color'], ['any'], ['text']] },
+  { source: '{ text }', data: { text: null }, paths: [['text']] },
+  { source: 'mutation { guarded { message child } after }', data: { guarded: null, after: 'ran' },
+    paths: [['guarded']], calls: ['Mutation.after'] },
+])('treats a returned Error as a field error in $source', async ({ source, data, paths, calls: expectedCalls }) => {
+  for (const library of [stock, shim]) {
     const calls: string[] = [];
-    const schema = build(shim, calls) as unknown as shim.GraphQLSchema;
-    const deferred = source.includes('@defer');
-    const result = await shim.experimentalExecuteIncrementally({ schema, document: shim.parse(source) });
-    if (!('initialResult' in result)) throw new Error('Expected incremental delivery.');
-    const payloads: unknown[] = [result.initialResult];
-    for await (const payload of result.subsequentResults) payloads.push(payload);
-    const text = JSON.stringify(payloads);
-    expect(text.match(/"message":"denied"/g)).toHaveLength(deferred ? 1 : 2);
-    expect(calls).toEqual(deferred ? [] : ['Thing.child']);
-    expect(text).not.toContain('"name":"Error"');
+    const execute = library.execute as typeof stock.execute;
+    const result = await execute({
+      schema: build(library, calls), document: library.parse(source) as stock.DocumentNode, rootValue: root,
+    });
+    expect(result.data).toEqual(data);
+    expect(result.errors?.map(({ message, path }) => ({ message, path })))
+      .toEqual(paths.map(path => ({ message: 'denied', path })));
+    for (const error of result.errors!) expect(error.originalError).toBe(denied);
+    expect(calls).toEqual(expectedCalls ?? []);
   }
+});
+
+test('rejects an iterable Error before adapting a checked list', async () => {
+  const calls: string[] = [];
+  const iterable = Object.assign(new Error('iterable'), {
+    *[Symbol.iterator]() { calls.push('iterator'); yield {}; },
+    async *[Symbol.asyncIterator]() { calls.push('asyncIterator'); yield {}; },
+  });
+  const schema = build(shim, calls, iterable) as unknown as shim.GraphQLSchema;
+  const result = await shim.execute({ schema, document: shim.parse('{ adapted { child } }') });
+  expect(result.data).toEqual({ adapted: null });
+  expect(result.errors).toMatchObject([{ message: 'iterable', path: ['adapted'] }]);
+  expect(result.errors![0].originalError).toBe(iterable);
+  expect(calls).toEqual([]);
+});
+
+test.each(['source', 'event', 'resolved'])('preserves returned subscription errors for %s', async field => {
+  for (const library of [stock, shim]) {
+    const calls: string[] = [];
+    const subscribe = library.subscribe as typeof stock.subscribe;
+    const document = library.parse('subscription { alias: ' + field + ' { message child } }') as stock.DocumentNode;
+    const result = await subscribe({ schema: build(library, calls), document });
+    expect(Symbol.asyncIterator in result).toBe(field !== 'source');
+    const first = Symbol.asyncIterator in result ? (await result.next()).value as stock.ExecutionResult : result;
+    if (Symbol.asyncIterator in result) await result.return?.(undefined);
+    expect(first.data).toEqual(field === 'source' ? undefined : { alias: null });
+    expect(first.errors).toHaveLength(1);
+    expect(first.errors![0].message).toBe('denied');
+    expect(first.errors![0].path).toEqual(field === 'source' && library === shim ? undefined : ['alias']);
+    expect(first.errors![0].originalError).toBe(denied);
+    expect(calls).toEqual([]);
+  }
+});
+
+test.each([
+  { source: '{ ok ... @defer { object { message child } } }', data: { ok: 'ok' }, paths: [['object']], calls: [] },
+  { source: '{ list @stream(initialCount: 0) { message name child } }', data: { list: [] },
+    paths: [['list', 1], ['list', 2]], calls: ['Thing.child'] },
+])('preserves returned error paths in $source', async ({ source, data, paths, calls: expectedCalls }) => {
+  const calls: string[] = [];
+  const schema = build(shim, calls) as unknown as shim.GraphQLSchema;
+  const result = await shim.experimentalExecuteIncrementally({ schema, document: shim.parse(source) });
+  if (!('initialResult' in result)) throw new Error('Expected incremental delivery.');
+  expect(result.initialResult.data).toEqual(data);
+  const errors = [];
+  const outputs = [];
+  for await (const payload of result.subsequentResults) {
+    for (const patch of payload.incremental ?? []) {
+      outputs.push(patch.data ?? patch.items);
+      for (const error of patch.errors ?? []) {
+        expect(error).toBeInstanceOf(shim.GraphQLError);
+        expect((error as shim.GraphQLError).originalError).toBe(denied);
+        errors.push({ message: error.message, path: error.path });
+      }
+    }
+  }
+  expect(outputs).toEqual(source.includes('@defer') ? [{ object: null }] : [[{ ...kept, child: 'ran' }], [null], [null]]);
+  expect(errors).toEqual(paths.map(path => ({ message: 'denied', path })));
+  expect(calls).toEqual(expectedCalls);
 });
