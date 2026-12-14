@@ -160,13 +160,10 @@ Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.
 Pass current variables to hook-dependent children of a mixed literal even
 when the child itself is constant. Evaluate omitted defaults lazily.
-Keep leaf programs local to execution or delivery.
-For consecutive uses of one field definition without scalar hooks or
-fragment arguments, compile its input slots once per run of aliases.
-Limit the reverse lookup to eight supplied and eight declared arguments.
+Share schema-derived coercion programs only with their existing schema or
+plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
-and errors in definition order and return a fresh record per alias. Keep
-the ordinary binder for wider fields and scoped or hook-dependent inputs.
+and errors in definition order and return a fresh record per alias.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
@@ -218,29 +215,12 @@ the request. Share completion, positions and deadline checks across
 the schedulers. Bind resolvers from the current request. Retain no
 scheduler state or callbacks on the recipe.
 
-For an untimed cursor group with one live parent, use
-a prepared dispatch descriptor for an ordinary argumentless field with
-a named leaf or concrete object result. The descriptor identifies the
-completion kind without retaining any resolver binding. At the field's
-dispatch turn, select a resolver using the same batch, rich, plain and
-fallback precedence and default-method behavior. Share
-batch dispatch and all exceptional and pending completion with
-ordinary execution. Write successful canonical built-in leaf results and
-synchronous concrete object results directly, enqueueing child selections
-without entering generic completion. Build a
-position whenever the callback needs a view or the result needs queueing,
-error or suspension handling. Timed and other ineligible fields use the
-ordinary field dispatcher.
-
-On the ordinary depth queue, dispatch fixed recipe groups by index.
-For untimed fields without rich, batch or fallback
-registries, use the prepared leaf descriptor to enter the ordinary
-primitive prefix loop directly. Use the same argument coercer before
-reading a plain resolver for a concrete root. Read the live registry
-at that field's turn. A callable default or a value that leaves the
-primitive prefix continues from the value already read, using ordinary
-view construction, completion and settlement. Finished primitive
-prefixes allocate neither a field position nor a resolver view.
+Choose prepared dispatch per field. An unrelated resolver registration
+must leave ordinary property reads eligible. Coerce arguments before
+reading callbacks, then apply batch, rich, plain and fallback precedence
+at the field’s turn. Preserve default methods, live registry reads and
+the same deadline, error and suspension boundaries as ordinary dispatch.
+Continue exceptional completion from the value already read.
 
 A response position carries its enclosing write target and ancestry. Output
 records are updated in place. In untimed per-object dispatch, let

@@ -740,3 +740,23 @@ test('keeps cost admission live when a prepared root already supplies its fields
   expect(value).not.toHaveBeenCalled();
   expect(findOperationRecipe(document, schema, null)).toBe(recipe);
 });
+
+test('keeps resolver precedence local to each prepared column', async () => {
+  const document = parse('{ row { one two } other: row { one two } }');
+  const read = vi.fn(() => () => 3);
+  const request = {
+    schema, document,
+    resolvers: {
+      'Query.row': () => ({ one: 1, two: 2 }),
+      get 'Row.two'() { return read(); },
+    },
+    plainResolvers: { 'Row.two': () => 4 },
+  };
+  for (let i = 0; i < 4; i++) {
+    read.mockClear();
+    const row = { one: 1, two: 3 };
+    expect(await execute(request)).toEqual({ data: { row, other: row } });
+    expect(read).toHaveBeenCalledTimes(2);
+  }
+  expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
+});

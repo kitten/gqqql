@@ -824,7 +824,9 @@ export class Engine<Context> {
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
       if (this.errors !== undefined || this.deadlineMisses || options[operationDeadline] !== undefined ||
-          options.batchResolvers || options.resolvers || options.fallbackResolver) {
+          options.fallbackResolver || field.coordinate && (
+            options.batchResolvers && Object.hasOwn(options.batchResolvers, field.coordinate) ||
+            options.resolvers && Object.hasOwn(options.resolvers, field.coordinate))) {
         this.resolveField(field, records, root);
         continue;
       }
