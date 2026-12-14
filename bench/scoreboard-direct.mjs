@@ -24,7 +24,7 @@ let parse, validate, run, compile;
 let parseCalls = 0, validateCalls = 0, compileCalls = 0, cacheHits = 0, freshSources = 0;
 let compileTotalMs = 0;
 const measureMs = Number(process.env.GQQQL_SCORE_LAP_MS ?? 330);
-const warmMs = Number(process.env.GQQQL_SCORE_WARM_MS ?? 500);
+const warmMs = Number(process.env.GQQQL_SCORE_WARM_MS ?? (phase === 'cold' ? 1000 : 500));
 const laps = Number(process.env.GQQQL_SCORE_LAPS ?? 3);
 const smoke = process.env.GQQQL_SCORE_CHECK === '1';
 assert(measureMs > 0 && warmMs > 0 && Number.isSafeInteger(laps) && laps > 0);

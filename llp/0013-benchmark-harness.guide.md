@@ -76,7 +76,9 @@ validation and execution for new text; JIT rows also charge compilation. Hot
 rows reuse parsed/validated documents; native hot execution may reuse eligible
 structural plans, while JIT hot execution reuses compiled operations. Ordinary
 direct timing excludes serialization. Nested defer drains and normalizes
-patches. Keep fresh and reused phases distinct.
+patches. Keep fresh and reused phases distinct. Warm fresh rows with new text
+throughout the longer warm-up window. For rotating runner benchmarks, warm
+each transport through at least two complete source rotations before sampling.
 
 [HTTP](../bench/scoreboard-http.mjs) includes encoding and the host
 boundary, reporting throughput and p99. Workspace shim/stock use Mercurius's
