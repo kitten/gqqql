@@ -128,9 +128,7 @@ type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.Enum
 
 export interface Coercion {
   rootFields?: readonly FieldPlan[];
-  readonly scalars: ReadonlyMap<string, ScalarHooks> | undefined;
-  lastType: Leaf | undefined;
-  lastPlan: LeafResultCoercionPlan | undefined;
+  leafPlan(type: Leaf): LeafResultCoercionPlan;
   arguments(field: FieldPlan): CoercionResult<Arguments>;
   leaf(type: Leaf, value: unknown): unknown;
 }
@@ -144,12 +142,16 @@ function primitive(type: Leaf) {
   }
 }
 
-function leafPlan(coercion: Coercion, type: Leaf): LeafResultCoercionPlan {
-  if (coercion.lastType !== type) {
-    coercion.lastPlan = compileLeafResultCoercion(type, coercion);
-    coercion.lastType = type;
-  }
-  return coercion.lastPlan!;
+interface LeafState {
+  readonly scalars: ReadonlyMap<string, ScalarHooks> | undefined;
+  plans: Map<Leaf, LeafResultCoercionPlan> | undefined;
+}
+
+function leafPlan(this: LeafState, type: Leaf): LeafResultCoercionPlan {
+  const plans = this.plans ??= new Map();
+  let plan = plans.get(type);
+  if (!plan) plans.set(type, plan = compileLeafResultCoercion(type, this));
+  return plan;
 }
 
 function coerceResult(plan: LeafResultCoercionPlan, value: unknown): unknown {
@@ -160,11 +162,12 @@ function coerceResult(plan: LeafResultCoercionPlan, value: unknown): unknown {
 
 function leaf(this: Coercion, type: Leaf, value: unknown): unknown {
   const builtin = primitive(type);
-  return builtin ? builtin(value) : coerceResult(leafPlan(this, type), value);
+  return builtin ? builtin(value) : coerceResult(this.leafPlan(type), value);
 }
 
-export function createCoercion(scalars: Coercion['scalars'], bind: Coercion['arguments']): Coercion {
-  return { scalars, arguments: bind, leaf, rootFields: undefined, lastType: undefined, lastPlan: undefined };
+export function createCoercion(scalars: LeafState['scalars'], bind: Coercion['arguments']): Coercion {
+  const coercion: Coercion & LeafState = { scalars, arguments: bind, leaf, leafPlan, rootFields: undefined, plans: undefined };
+  return coercion;
 }
 
 function isAlive(position: Position): boolean {
@@ -894,9 +897,7 @@ export class Engine<Context> {
       }
       const plain = lookup(options.plainResolvers, coordinate);
       if (step && step !== true) {
-        const prefix = plain
-          ? this.completePlainScalarPrefix(field, records, step, plain, args)
-          : this.completePropertyLeafPrefix(field, records, step);
+        const prefix = this.completeScalarPrefix(field, records, step, plain, args);
         if (prefix) this.resumePreparedColumn(field, records, plain, prefix);
       } else {
         this.resolvePreparedConcreteRoot(field, records[0], args, plain);
@@ -1074,14 +1075,6 @@ export class Engine<Context> {
           }
         } else if (typeof value !== 'object' && typeof value !== 'function') {
           if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
-          if (step.kind === Kind.ScalarType) {
-            switch (step.name) {
-              case 'Boolean': record.data[key] = canonicalBooleanResult(value); return;
-              case 'ID': record.data[key] = canonicalIDResult(value); return;
-              case 'Int': record.data[key] = canonicalIntResult(value); return;
-              case 'String': record.data[key] = canonicalStringResult(value); return;
-            }
-          }
           record.data[key] = this.coercion.leaf(step, value);
           return;
         }
@@ -1126,138 +1119,9 @@ export class Engine<Context> {
     return new PositionResolverView(plan, args, this.variables, position, this.basePath, this.signals, this.deliverySignal, this.recipe);
   }
 
-  private completePropertyLeafPrefix(
+  private completeScalarPrefix(
     field: FieldPlan, records: readonly Target[], leaf: Leaf,
-  ): readonly [index: number, property: unknown] | undefined {
-    const deadline = this.options[operationDeadline];
-    if (deadline === undefined && records.length >= 8 && leaf.kind === Kind.ScalarType) {
-      switch (leaf.name) {
-        case 'ID': return this.completePropertyIDPrefix(field, records);
-        case 'String': return this.completePropertyStringPrefix(field, records);
-        case 'Int': return this.completePropertyIntPrefix(field, records);
-        case 'Boolean': return this.completePropertyBooleanPrefix(field, records);
-      }
-    }
-    const key = field.responseKey;
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
-      if (this.errors !== undefined && !isAlive(record.position)) continue;
-      try {
-        const value = readFieldProperty(record.source, field.name);
-        if (value == null ? !field.nullable : typeof value === 'object' || typeof value === 'function') return [index, value];
-        const output = value == null ? null : this.coercion.leaf(leaf, value);
-        if (deadline !== undefined && deadlinePassed(deadline)) return [index, value];
-        record.data[key] = output;
-      } catch (cause) {
-        if (deadline !== undefined && deadlinePassed(deadline)) return [index, fieldFailure(cause)];
-        this.fail(this.fieldPosition(field, record), field, cause);
-      }
-    }
-  }
-
-  private completePropertyIDPrefix(
-    field: FieldPlan, records: readonly Target[],
-  ): readonly [index: number, property: unknown] | undefined {
-    const { responseKey: key, name } = field;
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
-      if (this.errors !== undefined && !isAlive(record.position)) continue;
-      try {
-        const source = record.source;
-        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
-          ? (source as Record<string, unknown>)[name] : undefined;
-        if (value == null) {
-          if (!field.nullable) return [index, value];
-          record.data[key] = null;
-        } else if (typeof value === 'object' || typeof value === 'function') {
-          return [index, value];
-        } else {
-          record.data[key] = canonicalIDResult(value);
-        }
-      } catch (cause) {
-        this.fail(this.fieldPosition(field, record), field, cause);
-      }
-    }
-  }
-
-  private completePropertyStringPrefix(
-    field: FieldPlan, records: readonly Target[],
-  ): readonly [index: number, property: unknown] | undefined {
-    const { responseKey: key, name } = field;
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
-      if (this.errors !== undefined && !isAlive(record.position)) continue;
-      try {
-        const source = record.source;
-        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
-          ? (source as Record<string, unknown>)[name] : undefined;
-        if (value == null) {
-          if (!field.nullable) return [index, value];
-          record.data[key] = null;
-        } else if (typeof value === 'object' || typeof value === 'function') {
-          return [index, value];
-        } else {
-          record.data[key] = canonicalStringResult(value);
-        }
-      } catch (cause) {
-        this.fail(this.fieldPosition(field, record), field, cause);
-      }
-    }
-  }
-
-  private completePropertyIntPrefix(
-    field: FieldPlan, records: readonly Target[],
-  ): readonly [index: number, property: unknown] | undefined {
-    const { responseKey: key, name } = field;
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
-      if (this.errors !== undefined && !isAlive(record.position)) continue;
-      try {
-        const source = record.source;
-        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
-          ? (source as Record<string, unknown>)[name] : undefined;
-        if (value == null) {
-          if (!field.nullable) return [index, value];
-          record.data[key] = null;
-        } else if (typeof value === 'object' || typeof value === 'function') {
-          return [index, value];
-        } else {
-          record.data[key] = canonicalIntResult(value);
-        }
-      } catch (cause) {
-        this.fail(this.fieldPosition(field, record), field, cause);
-      }
-    }
-  }
-
-  private completePropertyBooleanPrefix(
-    field: FieldPlan, records: readonly Target[],
-  ): readonly [index: number, property: unknown] | undefined {
-    const { responseKey: key, name } = field;
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
-      if (this.errors !== undefined && !isAlive(record.position)) continue;
-      try {
-        const source = record.source;
-        const value = source !== null && (typeof source === 'object' || typeof source === 'function')
-          ? (source as Record<string, unknown>)[name] : undefined;
-        if (value == null) {
-          if (!field.nullable) return [index, value];
-          record.data[key] = null;
-        } else if (typeof value === 'object' || typeof value === 'function') {
-          return [index, value];
-        } else {
-          record.data[key] = canonicalBooleanResult(value);
-        }
-      } catch (cause) {
-        this.fail(this.fieldPosition(field, record), field, cause);
-      }
-    }
-  }
-
-  private completePlainScalarPrefix(
-    field: FieldPlan, records: readonly Target[], leaf: Leaf,
-    resolve: PlainFieldResolver<Context>, args: Arguments,
+    resolve: PlainFieldResolver<Context> | undefined, args: Arguments,
   ): readonly [number, unknown] | undefined {
     const builtin = primitive(leaf);
     let plan: LeafResultCoercionPlan | undefined;
@@ -1268,10 +1132,10 @@ export class Engine<Context> {
       const { position, source, data } = records[i];
       if (this.errors !== undefined && !isAlive(position)) continue;
       try {
-        const value = resolve(source, args, this.context);
+        const value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
         if (value == null ? required : typeof value === 'object' || typeof value === 'function') return [i, value];
         const output = value == null ? null : builtin ? builtin(value)
-          : coerceResult(plan ??= leafPlan(this.coercion, leaf), value);
+          : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
         if (deadline !== undefined && deadlinePassed(deadline)) return [i, value];
         data[key] = output;
       } catch (cause) {
@@ -1285,7 +1149,7 @@ export class Engine<Context> {
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
-    const plain = !explicit && coordinates && lookup(this.options.plainResolvers, coordinates);
+    const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
     const type = field.definition.type;
@@ -1294,14 +1158,10 @@ export class Engine<Context> {
       (namedType?.kind === Kind.ScalarType || namedType?.kind === Kind.EnumType) ? namedType : undefined;
     const timed = this.options[operationDeadline] !== undefined;
     let prefetched: readonly [number, unknown] | undefined;
-    if (leaf && plain) {
-      prefetched = this.completePlainScalarPrefix(field, records, leaf, plain, valueArgs);
-      if (!prefetched) return;
-    } else if (leaf && useProperty && !resolve) {
-      prefetched = this.completePropertyLeafPrefix(field, records, leaf);
+    if (leaf && (plain || useProperty && !resolve)) {
+      prefetched = this.completeScalarPrefix(field, records, leaf, plain, valueArgs);
       if (!prefetched) return;
     }
-    const canonical = resolve && leaf?.kind === Kind.ScalarType ? leaf.name : undefined;
     const responseKey = field.responseKey;
     const required = !field.nullable;
     let pendingCount = 0;
@@ -1339,13 +1199,7 @@ export class Engine<Context> {
         if (!timed && leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           try {
-            switch (canonical) {
-              case 'Boolean': write(position, canonicalBooleanResult(value)); break;
-              case 'ID': write(position, canonicalIDResult(value)); break;
-              case 'Int': write(position, canonicalIntResult(value)); break;
-              case 'String': write(position, canonicalStringResult(value)); break;
-              default: write(position, this.coercion.leaf(leaf, value));
-            }
+            write(position, this.coercion.leaf(leaf, value));
           } catch (cause) {
             this.fail(position, field, cause);
           }

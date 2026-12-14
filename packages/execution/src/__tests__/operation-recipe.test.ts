@@ -2,6 +2,7 @@ import { executeValidated, operationCost, operationDeadline } from '../internal'
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 // @ref LLP 0009#operation-recipes
 import { Kind, type Operation } from '@gqqql/ast';
+import type { ScalarHooks } from '@gqqql/values';
 import { parse } from '@gqqql/query-parser';
 import * as validation from '@gqqql/validation/internal';
 import type { ValidationRule } from '@gqqql/validation';
@@ -49,6 +50,20 @@ test('reuses a bounded projection while checking nested resolver overrides on ev
     .toEqual({ data: { row: { one: 1, row: { alias: 3 } } } });
   expect(await execute(request)).toEqual(expected);
   expect(findOperationRecipe(document, schema, null)?.projection).toBe(projection);
+});
+
+test('binds alternating projected leaf types once per execution', async () => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Row { ratio: Float tag: Tag } enum Tag { A B }');
+  const document = parse('{ rows { ratio tag } }');
+  const root = { rows: [{ ratio: 0.5, tag: 'A' }, { ratio: 1, tag: 'B' }] };
+  const scalars = new Map<string, ScalarHooks>();
+  const get = vi.spyOn(scalars, 'get');
+  for (let i = 0; i < 2; i++) {
+    get.mockClear();
+    expect(await execute({ schema, document, root, scalars })).toEqual({ data: root });
+    expect(get.mock.calls.filter(([name]) => name === 'Float')).toHaveLength(1);
+  }
+  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates.has('Row.ratio')).toBe(true);
 });
 
 test('keeps oversized projection instructions out of an otherwise eligible recipe', async () => {
