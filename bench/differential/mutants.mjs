@@ -35,7 +35,7 @@ export const mutants = [
     id: 'coerce-default',
     file: 'packages/values/src/input.ts',
     find: '        ? cached ?? defaultValue()',
-    replace: '        ? absent',
+    replace: '        ? raw === undefined ? absent : cached ?? defaultValue()',
   },
   {
     id: 'coerce-empty-oneof',
