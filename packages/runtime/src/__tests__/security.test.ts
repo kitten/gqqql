@@ -1551,3 +1551,10 @@ describe('incremental label ceiling', () => {
     connection.closed();
   });
 });
+
+test('an unresolved root starts its own admission path after a resolved sibling', async () => {
+  const run = createRunner({ schema, security: { limits: { maxQueryRootKeys: 2, maxDepth: 2 } } });
+  const query = '{ child { value } missing { ... on Query { child { value } } } child { value } }';
+  const { result } = await run.runOperation({ query }, host);
+  expect(result.errors?.[0].message).toContain('missing');
+});

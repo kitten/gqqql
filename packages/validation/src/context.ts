@@ -259,7 +259,11 @@ export function createContext(
         frame.parentType = parentType;
         frame.field = frame.directive = frame.input = frame.objectType = undefined;
         frame.item = frame.supplied = frame.duplicates = frame.missing = undefined;
-        frame.admissionParent = undefined;
+        if (admission) {
+          frame.admissionDepth = frame.admissionLists = frame.admissionRepeats = 0;
+          frame.admissionIntrospection = false;
+          frame.admissionParent = undefined;
+        }
       } else if (external) {
         frame = { node, parentType };
       } else {
