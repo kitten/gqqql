@@ -59,7 +59,7 @@ contracts rather than restating registry-symbol types or attaching hidden
 methods to public functions. The AST internal entry owns executable-root
 observation. Validation owns its standard-grammar switch. Shared entrypoints
 are emitted from one package graph so private state is not duplicated.
-Builder depends on ast, schema, values, execution and printer. It imports schema
+Builder depends on ast, schema, values and execution. It imports schema
 only through schema/internal and constructs native type nodes directly. Production
 builder sources must not import either parser or the parsing typeRef helper,
 including renamed imports. Namespace/dynamic schema/internal access is disallowed

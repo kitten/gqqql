@@ -50,7 +50,6 @@
     "@gqqql/query-parser": "workspace:*"
   },
   "devDependencies": {
-    "@gqqql/schema-parser": "workspace:*",
     "vitest": "4.1.12"
   },
   "repository": {

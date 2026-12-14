@@ -242,8 +242,7 @@
     "@gqqql/schema": "workspace:*",
     "@gqqql/schema-parser": "workspace:*",
     "@gqqql/validation": "workspace:*",
-    "@gqqql/values": "workspace:*",
-    "@gqqql/visitor": "workspace:*"
+    "@gqqql/values": "workspace:*"
   },
   "typesVersions": {
     "*": {

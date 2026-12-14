@@ -434,7 +434,7 @@ The 500-type TypeScript compile-cost budget gate is deliberately skipped.
 
 ## Package integration
 
-Builder's production dependencies are ast, schema, values, execution and printer.
+Declare ast, schema, values and execution as production dependencies.
 Use schema/internal only; exclude both parsers, schema's public barrel and typeRef,
 including aliases/namespace/dynamic imports concealing it. Neither runtime nor shim
 depends on builder. LLP 0003 and check-graph own layer/import enforcement.
