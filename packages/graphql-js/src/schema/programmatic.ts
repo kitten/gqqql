@@ -9,6 +9,7 @@ import {
   isNonNullType, isObjectType, isScalarType, isUnionType,
   type GraphQLArgument, type GraphQLDirective, type GraphQLField, type GraphQLNamedType, type GraphQLType,
 } from './types';
+import { specifiedDirectives, standardDirectives } from './builtins';
 import { literalValue } from './values';
 
 export function collectTypes(
@@ -128,6 +129,7 @@ export function definitions(types: readonly GraphQLNamedType[]): TypeDefinition[
 }
 
 export function directiveDefinition(directive: GraphQLDirective): DirectiveDefinition {
+  if (specifiedDirectives.includes(directive)) return standardDirectives.get(directive.name)!;
   return {
     kind: Kind.DirectiveDefinition, name: directive.name, description: description(directive.description), extension: false,
     directives: applied([directive.astNode, ...directive.extensionASTNodes],

@@ -95,7 +95,8 @@ need to preserve their identities.
   coercion hooks. Route fields, directive arguments, introspection and meta
   fields through that same local scalar. Share standard views only while
   their references agree. Rebuild a config round trip from visible types,
-  roots and directive applications. Keep duplicate-name checks and leave
+  roots and directive applications. Preserve explicit directive omissions.
+  Check duplicate directive names even for standard signatures. Leave
   the shared scalar untouched. Compare introspection definitions by shape.
   Validate replacement records even under reserved names. Preserve argument
   applications on explicit overrides of standard directives. Untagged nodes

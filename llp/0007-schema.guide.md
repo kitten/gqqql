@@ -90,14 +90,20 @@ definition arrays, global source logs and document references.
 Require exact graph identity to read construction facts. Treat spreads,
 proxies and descriptor copies as structural imports. Take the visible roots,
 schema applications, members and directive signatures as input. Rebuild
-indexes, OneOf status, inheritance
-and build errors. Do not transfer per-record markers, original extension
+indexes, OneOf status, inheritance and build errors. Do not transfer per-record markers, original extension
 groups or validation proof from another schema. Compare reserved records with
 the standard definitions. Reconstitute each visible application on a standard
 scalar or directive as an extension in order. Check it against the receiving
 graph. Treat a nonstandard signature as a declaration. Explicit declarations
 in SDL and native type lists remain declarations even when a caller supplies
 a built-in record. Preserve the supplied root set across later extensions.
+
+Use the same config construction for imported graphs. A graph supplies its
+complete directive list, including an empty list. Authored SDL and config
+supply declarations in addition to profile defaults. Reserve names before
+recognising standard signatures. Retain the first definition and report
+duplicates. Resolve extension targets only from the graph and the current
+batch. Enabling a feature can supply its newly available targets (LLP 0017).
 
 Keep an imported graph with its default validation result. Run full validation
 for a foreign extension result. Only the builder may supply completed indexes

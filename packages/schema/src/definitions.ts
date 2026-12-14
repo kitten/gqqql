@@ -1,5 +1,5 @@
 // @ref LLP 0007#schema-model
-import { EMPTY, Kind, type DirectiveDefinition, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
+import { EMPTY, Kind, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
 import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, ordinaryIntrospection } from './builtins';
 import type { Directive, NamedType, Schema, TypeDefinition } from './model';
 
@@ -59,7 +59,7 @@ export function attachDefinitions(schema: Schema, facts: DefinitionFacts): void 
 
 const ordinaryType = ordinaryIntrospection.find(type => type.name === '__Type')!;
 const standardTypes = new Map([...builtinScalars, ...introspectionTypes].map(node => [node.name, node]));
-const standardDirectives = new Map([...builtinDirectives, ...incrementalDirectiveDefinitions].map(node => [node.name, node]));
+export const standardDirectives = new Map([...builtinDirectives, ...incrementalDirectiveDefinitions].map(node => [node.name, node]));
 
 export function isImplicit(schema: Schema, record: NamedType | Directive): boolean {
   const directive = record.kind === Kind.DirectiveDefinition;
@@ -99,7 +99,7 @@ export function* declarationSites(schema: Schema): Iterable<TypeSystemDefinition
 }
 
 // NOTE(@kitten): Compare only definition fields. Derived indexes and flags have no authority on import.
-function matches(expected: unknown, actual: unknown, skipApplications = false): boolean {
+export function matches(expected: unknown, actual: unknown, skipApplications = false): boolean {
   if (expected === actual) return true;
   if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
   if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length &&
@@ -108,43 +108,19 @@ function matches(expected: unknown, actual: unknown, skipApplications = false): 
     (skipApplications && key === 'directives') || matches(value, (actual as Record<string, unknown>)[key]));
 }
 
-function* importDefinition(node: Exclude<TypeSystemDefinition, SchemaDefinition>): Iterable<TypeSystemDefinition> {
-  const standard = node.kind === Kind.DirectiveDefinition ? standardDirectives.get(node.name) : standardTypes.get(node.name);
-  if (!standard) {
-    yield node;
-    return;
-  }
-  if ((node.kind === Kind.ScalarType || node.kind === Kind.DirectiveDefinition) &&
-      matches(standard, node, true)) {
-    for (const use of node.directives) {
-      const site = { name: node.name, extension: true, description: null, directives: [use] };
-      yield node.kind === Kind.ScalarType ? { ...site, kind: Kind.ScalarType }
-        : { ...site, kind: Kind.DirectiveDefinition, arguments: EMPTY, locations: EMPTY, repeatable: false };
+export function* importedTypes(types: Iterable<TypeDefinition>): Iterable<TypeDefinition> {
+  for (const node of types) {
+    const standard = standardTypes.get(node.name);
+    if (standard && node.kind === Kind.ScalarType && matches(standard, node, true)) {
+      for (const use of node.directives) yield { ...node, description: null, extension: true, directives: [use] };
+    } else if (!standard || (!matches(standard, node) && !(node.name === '__Type' && matches(ordinaryType, node)))) {
+      yield node;
     }
-  } else if (!matches(standard, node) && !(node.name === '__Type' && matches(ordinaryType, node))) {
-    yield node;
   }
 }
 
-export function hasProjection(schema: WithFacts): boolean {
-  return schema[surfaceKey]?.project === true;
-}
-
-export function foreignRoot(schema: WithFacts): Schema | undefined {
-  return !schema[surfaceKey]?.directives.length && schema.description === null && hasDefaultRoots(schema) ? schema : undefined;
-}
-
-export function* foreignDefinitions(schema: WithFacts): Iterable<TypeSystemDefinition> {
-  const directives = schema[surfaceKey]?.directives ?? EMPTY;
-  if (!foreignRoot(schema)) {
-    yield { ...explicitRoot(schema), directives };
-  }
-  yield* importedRecords(schema.types.values(), schema.directives.values());
-}
-
-export function* importedRecords(types: Iterable<TypeDefinition>, directives: Iterable<DirectiveDefinition>): Iterable<TypeSystemDefinition> {
-  for (const type of types) yield* importDefinition(type);
-  for (const directive of directives) yield* importDefinition(directive);
+export function schemaSurface(schema: WithFacts) {
+  return schema[surfaceKey] ?? { directives: EMPTY };
 }
 
 export function hasDefaultRoots(schema: Schema): boolean {

@@ -150,9 +150,8 @@ export class GraphQLSchema {
     current.native = importSchemaConfig({
       description: config.description, roots,
       types: definitions(Object.values(schema.getTypeMap())),
-      directives: directives.filter(directive => !specifiedDirectives.includes(directive)).map(directiveDefinition),
+      directives: directives.map(directiveDefinition),
     }, applied([schema.astNode, ...schema.extensionASTNodes]));
-    if (config.directives) current.native = selectDirectives(current.native, directives.map(directive => directive.name));
     if (!config.assumeValid) validateSchema(current.native);
     wrappers.set(current.native, schema);
     return current.native;

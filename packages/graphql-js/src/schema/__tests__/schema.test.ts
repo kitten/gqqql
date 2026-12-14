@@ -5,7 +5,7 @@ import { extendSchema as extendNativeSchema, schemaFromSDL, validateSchema as va
 import { profileSchemaFromNativeTypes } from '@gqqql/schema/internal';
 import * as language from '../../language';
 import { parse } from '../../language';
-import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
+import { buildClientSchema, buildSchema, extendSchema, introspectionFromSchema, getNamedType, GraphQLDirective, GraphQLSkipDirective, GraphQLSchema, toNativeSchema, GraphQLObjectType, GraphQLString, GraphQLInt, isScalarType, isEnumType, isInputObjectType, printSchema, wrapSchema } from '../index';
 
 test('schema views retain source metadata and directive defaults after extension', () => {
   const base = buildSchema(`
@@ -289,4 +289,19 @@ test('validates the visible definition of a replacement introspection type', () 
   const view = wrapSchema(extendNativeSchema(native, parseSchemaExtension('extend type Query { b: Int }')));
   expect(Object.keys((view.getType('__Type') as GraphQLObjectType).getFields())).toEqual(['x']);
   expect(() => new GraphQLSchema(view.toConfig()).getTypeMap()).not.toThrow();
+});
+
+test('checks all supplied directive names before recognising standard signatures', () => {
+  const config = buildSchema('type Query { x: Int }').toConfig();
+  const clone = () => new GraphQLDirective(GraphQLSkipDirective.toConfig());
+  const other = new GraphQLDirective({ name: 'skip', locations: ['FIELD'] });
+  for (const directives of [[clone(), clone()], [clone(), other], [other, clone()], [GraphQLSkipDirective, other]]) {
+    const shim = new GraphQLSchema({ ...config, directives });
+    const native = toNativeSchema(shim);
+    for (const graph of [native, extendNativeSchema(native, parseSchemaExtension('extend type Query { y: Int }'))]) {
+      expect(validateNativeSchema(graph).map(issue => issue.code)).toEqual(['directiveNamesUnique']);
+      expect(graph.directives.get('skip')?.arguments.map(arg => arg.name))
+        .toEqual(shim.getDirective('skip')!.args.map(arg => arg.name));
+    }
+  }
 });

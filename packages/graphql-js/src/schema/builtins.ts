@@ -5,6 +5,7 @@ import { toNativeNode } from '../language/index';
 import { DirectiveLocation, GraphQLDirective, GraphQLNonNull, GraphQLScalarType, isScalarType } from './types';
 
 const schema = schemaFromConfig({ types: [] });
+export const standardDirectives = schema.directives;
 const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
 
 function result(coercion: CoercionResult): any {

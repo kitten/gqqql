@@ -1,6 +1,5 @@
 import { Kind, type ConstValue, type Directive as DirectiveUse, type DirectiveDefinition, type TypeSystemDefinition } from '@gqqql/ast';
-import { builtinDirectives } from './builtins';
-import { declarations, declarationSites } from './definitions';
+import { declarations, declarationSites, standardDirectives } from './definitions';
 import { unwrapType, type Directive, type NamedType, type Schema } from './model';
 import { acceptsConstant, isRequired } from './validation-values';
 
@@ -115,8 +114,8 @@ export function directiveReachability(schema: Schema, includeExtensions: boolean
         definitions.set(node.name, node);
       }
     }
-    for (const node of builtinDirectives) {
-      if (!definitions.has(node.name)) definitions.set(node.name, node);
+    for (const [name, node] of standardDirectives) {
+      if (schema.directives.has(name) && !definitions.has(name)) definitions.set(name, node);
     }
   }
   const adjacency = new Map<Definition, readonly Definition[]>();

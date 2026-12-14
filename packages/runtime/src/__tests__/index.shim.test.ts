@@ -1,4 +1,4 @@
-import { buildSchema, experimentalExecuteIncrementally, graphql, parse, validate, wrapSchema } from '@gqqql/graphql-js';
+import { buildSchema, GraphQLSchema, toNativeSchema, GraphQLIncludeDirective, experimentalExecuteIncrementally, graphql, parse, validate, wrapSchema } from '@gqqql/graphql-js';
 import { expect, test } from 'vitest';
 import { createGraphQL } from '../index';
 
@@ -27,4 +27,22 @@ test('a bound shim incremental entry cannot enable an off profile', async () => 
   const enabled = await experimentalExecuteIncrementally({ schema: buildSchema(sdl), document, rootValue });
   expect(enabled).toHaveProperty('initialResult.data.values', [1]);
   if ('subsequentResults' in enabled) await enabled.subsequentResults.return?.();
+});
+
+test('preserves an empty or partial directive selection through import and extension', () => {
+  const api = createGraphQL();
+  const config = buildSchema('type Query { x: Int }').toConfig();
+  const document = api.parse('{ x @skip(if: true) }');
+  for (const directives of [[], [GraphQLIncludeDirective]]) {
+    const native = toNativeSchema(new GraphQLSchema({ ...config, directives }));
+    for (const graph of [native, { ...native }, { ...api.schemaFromSDL('type Query { x: Int }'), directives: native.directives }]) {
+      const child = api.extendSchema(graph, 'extend type Query { y: Int }');
+      for (const schema of [graph, child]) {
+        expect([...api.plan(schema, document).schema.directives.keys()]).toEqual(directives.map(node => node.name));
+        expect(api.validate(schema, document)[0]?.message).toContain('Unknown directive @skip');
+      }
+      const invalid = api.extendSchema(graph, 'directive @tag on DIRECTIVE_DEFINITION extend directive @skip @tag');
+      expect(invalid.buildErrors.map(issue => issue.code)).toEqual(['directiveExtensionDefined']);
+    }
+  }
 });
