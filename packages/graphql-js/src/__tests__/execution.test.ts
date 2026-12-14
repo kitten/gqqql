@@ -179,3 +179,23 @@ test('adapts single list arguments without probing omitted wrapper accessors', (
   expect(executeSync({ schema, document })).toEqual(expected);
   expect(reads).toBe(1);
 });
+
+test('keeps in-flight bindings stable while reading each live hook once per request', async () => {
+  const schema = buildSchema('type Query { row: Row } type Row { id: Int n: Int }');
+  const document = parse('{ row { id n } }');
+  const fields = (schema.getType('Row') as GraphQLObjectType).getFields();
+  let reads = 0;
+  let hook = () => 1;
+  Object.defineProperty(fields.n, 'resolve', { get() { reads++; return hook; } });
+  const request = { schema, document, rootValue: { row: Promise.resolve({ id: 3 }) } };
+  const first = execute(request);
+  const second = execute(request);
+  hook = () => 2;
+  const third = execute(request);
+  const fallback = execute({ ...request, fieldResolver: (source, _, __, info) =>
+    info.fieldName === 'id' ? 4 : source[info.fieldName] });
+  const expected = (n: number, id = 3) => ({ data: { row: { id, n } } });
+  expect(await Promise.all([first, second, third, fallback, execute(request)]))
+    .toEqual([expected(1), expected(1), expected(2), expected(2, 4), expected(2)]);
+  expect(reads).toBe(5);
+});

@@ -222,6 +222,7 @@ interface OperationRouting {
   readonly paths?: PathRecipe;
   readonly abstract?: ReadonlySet<GraphQLAbstractType>;
   readonly fields: readonly FieldRouting[];
+  bindings?: ResolverBindings;
 }
 
 interface BoundField {
@@ -233,6 +234,8 @@ interface BoundField {
 }
 
 interface ResolverBindings {
+  readonly fields: readonly BoundField[];
+  readonly subscriptionType: GraphQLObjectType | undefined;
   readonly resolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
   readonly subscribeResolvers?: Record<string, FieldResolver<ExecutionAdapter>>;
 }
@@ -352,32 +355,49 @@ function operationRouting(
 }
 
 function bindResolvers(
-  plan: OperationRouting, concrete: boolean, subscriptionType: GraphQLObjectType | undefined,
+  plan: OperationRouting, subscriptionType: GraphQLObjectType | undefined,
   fallback: ExecutionArgs['fieldResolver'], subscribeFallback: ExecutionArgs['subscribeFieldResolver'],
 ): ResolverBindings {
+  const reusable = !fallback && !subscribeFallback;
+  const prior = reusable ? plan.bindings : undefined;
+  let fields: BoundField[] | undefined = prior && prior.subscriptionType === subscriptionType ? undefined : [];
+  for (let i = 0; i < plan.fields.length; i++) {
+    const route = plan.fields[i];
+    const definition = route.fields[route.name];
+    const hook = definition.resolve ?? fallback;
+    const check = route.object?.isTypeOf;
+    const subscribe = route.parent === subscriptionType ? definition.subscribe ?? subscribeFallback : undefined;
+    const previous = prior?.fields[i];
+    if (previous && previous.definition === definition && previous.hook === hook &&
+        previous.check === check && previous.subscribe === subscribe) {
+      fields?.push(previous);
+    } else {
+      fields ??= prior!.fields.slice(0, i);
+      fields.push({ route, definition, hook, check, subscribe });
+    }
+  }
+  if (!fields) return prior!;
+
   let resolvers: ResolverBindings['resolvers'];
   let subscribeResolvers: ResolverBindings['subscribeResolvers'];
-  for (const route of plan.fields) {
-    const definition = route.fields[route.name];
-    const isSource = route.parent === subscriptionType;
-    const binding = {
-      route, definition, hook: definition.resolve ?? fallback, check: route.object?.isTypeOf,
-      subscribe: isSource ? definition.subscribe ?? subscribeFallback : undefined,
-    };
-    if (binding.hook || binding.check || route.enumOutput || route.composite && !concrete) {
+  for (const binding of fields) {
+    const { route, definition } = binding;
+    if (binding.hook || binding.check || route.enumOutput || route.composite && !plan.paths) {
       const hook = binding.hook;
       const bound: FieldResolver<ExecutionAdapter> = hook && !route.composite && !route.enumOutput
         ? (source, args, resolve, field) => resolve.resolveScalar(source, args, field, route, definition, hook)
         : (source, args, resolve, field) => resolve.resolve(source, args, field, binding);
       (resolvers ??= Object.create(null))[route.coordinate] = bound;
     }
-    if (isSource) {
+    if (route.parent === subscriptionType) {
       const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
         resolve.resolve(source, args, field, binding, true);
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }
   }
-  return { resolvers, subscribeResolvers };
+  const bindings = { fields, subscriptionType, resolvers, subscribeResolvers };
+  if (reusable) plan.bindings = bindings;
+  return bindings;
 }
 
 class LazyResolverInfo implements GraphQLResolveInfo {
@@ -670,7 +690,6 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     : owner.ordinary ??= compatibilitySchema(native, nativeDocument);
   const name = args.operationName ?? null;
   const planned = owner.operations.get(name) ?? operationRouting(schema, native, nativeDocument, routes, owner, name);
-  const concrete = planned.paths;
   const adapter = new ExecutionAdapter(
     args, routes, planned, mode === 'execute', mode === 'subscribe' ? new PathScope() : undefined,
     schema, document, contextValue, rootValue, variableValues,
@@ -680,7 +699,7 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     : undefined;
   const plan = args[inputPlan];
   const scalars = plan?.scalars ?? scalarHooks(schema);
-  const { resolvers, subscribeResolvers } = bindResolvers(planned, !!concrete,
+  const { resolvers, subscribeResolvers } = bindResolvers(planned,
     mode === 'subscribe' ? schema.getSubscriptionType() : undefined, args.fieldResolver,
     mode === 'subscribe' ? args.subscribeFieldResolver : undefined);
   const abstractResolvers: Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]> | undefined =

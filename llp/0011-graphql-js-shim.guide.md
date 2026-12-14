@@ -310,9 +310,10 @@ Leave directive outcomes, runtime types and variables to execution.
 Read current field records and installed resolve, subscribe, type and object
 hooks at execution entry. For default abstract resolution, bind the current
 `isTypeOf` checks of possible objects before asynchronous work starts.
-Bind the adapter, resolvers, `[defaultMethod]` and `[returnedErrors]` per
-request. Keep hooks, fallbacks, context, signals and paths local to the
-execution or delivery. Let the default property route handle
+Reuse schema callback bindings only on their operation route while field
+records, installed hooks and subscription source type match by identity.
+Keep each snapshot stable for overlapping executions. Keep request fallbacks,
+adapter state, context, signals and paths local to the execution or delivery. Let the default property route handle
 unbound fields. For concrete selections retain only composite path steps.
 Derive terminal keys and types from the resolver field. Record actual
 ancestors during dispatch when the selection has multiple possible paths.
