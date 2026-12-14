@@ -57,8 +57,7 @@ Choose bounded reuse for warm performance while preserving fresh throughput.
 Allocate a private sighting slot in
 the parser-owned document at construction. Set it on the first direct
 execution without touching the WeakMap or attaching a separate mark.
-For caller-supplied readonly roots, record the first sighting in the same
-WeakMap without modifying the document. Attempt bounded admission on
+Keep caller-supplied structural roots request-local. Attempt bounded admission on
 the second direct execution or the third eligible HTTP validation-stamp hit.
 Inline-profile execution observes the parser-owned sighting slot but never admits
 an ordinary recipe. Select inline completion at cold operation/recipe admission;

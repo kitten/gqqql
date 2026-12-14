@@ -206,11 +206,11 @@ function executeInline<Context>(request: ExecutionRequest<Context>, selected?: O
 }
 
 function executeOperation<Context>(
-  request: ExecutionRequest<Context>, selected?: Operation, reuse = false, parserSeen = false,
+  request: ExecutionRequest<Context>, selected?: Operation, reuse = false,
 ): PromiseOrValue<GraphQLResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
-  const prior = reuse ? findOperationRecipe(document, schema, selector, selected, parserSeen) : undefined;
+  const prior = reuse ? findOperationRecipe(document, schema, selector, selected) : undefined;
   try {
     if (!prior && schemaProfile(schema)?.incrementalDelivery) return executeInline(request, selected);
     const inputs = inputsFor(request);
@@ -237,8 +237,7 @@ function withGraph<Context>(request: ExecutionRequest<Context>): ExecutionReques
 export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrValue<GraphQLResult> {
   request = withGraph(request);
   if ((request as ExecutionIntegrationOptions<Context>)[defaultMethod]) return executeOperation(request);
-  const seen = observeDocument(request.document);
-  return executeOperation(request, undefined, seen !== false, seen);
+  return executeOperation(request, undefined, observeDocument(request.document) === true);
 }
 
 export function executeValidated<Context>(

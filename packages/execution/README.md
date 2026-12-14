@@ -32,7 +32,8 @@ The executor schedules sibling fields breadth-first and mutation roots serially.
 Plain resolvers receive parent, coerced arguments and context; rich resolvers also
 receive a native field view. Response paths and rich metadata are derived lazily.
 Treat parsed and caller-supplied documents as readonly. Supply a new document
-when definitions change. Eligible documents share structural plans by identity.
+when definitions change. Eligible parser-owned documents share structural plans by identity.
+Keep structural copies request-local.
 Request values, dynamic plans and completion state remain request-local.
 Ordinary execution supports synchronous iterable lists. Opt-in incremental
 execution also accepts asynchronous iterables.

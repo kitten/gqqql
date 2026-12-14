@@ -72,7 +72,7 @@ test('keeps the admitted recipe when a stamped runner document selects another o
   }
 });
 
-test('admits readonly structural documents by identity after full validation and operation selection', async () => {
+test('keeps structural documents request-local without extra recipe validation', async () => {
   const document = Object.freeze({ ...parse('query A { row { one } } query B { row { two } }') });
   const root = { row: { one: 1, two: 2 } };
   const request = { schema, document, root, operationName: 'A' };
@@ -81,21 +81,19 @@ test('admits readonly structural documents by identity after full validation and
     expect(await execute(request)).toEqual({ data: { row: { one: 1 } } });
     expect(validate).not.toHaveBeenCalled();
     expect(await execute(request)).toEqual({ data: { row: { one: 1 } } });
-    expect(validate).toHaveBeenCalledOnce();
-    expect(findOperationRecipe(document, schema, 'A')?.operation).toBe(document.definitions[0]);
+    expect(validate).not.toHaveBeenCalled();
     expect(await execute({ ...request, operationName: 'B' })).toEqual({ data: { row: { two: 2 } } });
     expect(await execute({ schema, document, root })).toHaveProperty('errors');
-    expect(validate).toHaveBeenCalledOnce();
+    expect(validate).not.toHaveBeenCalled();
   } finally {
     validate.mockRestore();
   }
 });
 
-test('rejects structural plan admission when an unselected operation fails validation', async () => {
+test('still checks unselected operations on explicit structural validation', async () => {
   const document = { ...parse('query A { row { one } } query B { unknown }') };
   const request = { schema, document, operationName: 'A' };
   for (let call = 0; call < 3; call++) expect(await execute(request)).toEqual({ data: { row: null } });
-  expect(findOperationRecipe(document, schema, 'A')).toBeUndefined();
   expect(await execute({ ...request, validate: true })).toHaveProperty('errors');
 });
 

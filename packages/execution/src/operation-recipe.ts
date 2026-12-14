@@ -74,12 +74,12 @@ interface Program extends CompiledRecipe {
 const programs = new WeakMap<ValidationDocument, 1 | 2 | SharedPlan>();
 
 export function findOperationRecipe(
-  document: ValidationDocument, schema: Schema, selector: string | null, selected?: Operation, parserSeen = false,
+  document: ValidationDocument, schema: Schema, selector: string | null, selected?: Operation,
 ): Program | null | undefined {
   const entry = programs.get(document);
   if (entry === undefined) {
-    if (parserSeen) return null;
-    programs.set(document, selected ? 1 : 2);
+    if (!selected) return null;
+    programs.set(document, 1);
     return;
   }
   if (entry === 2 || (!selected && entry === 1)) return null;
@@ -288,8 +288,8 @@ export function buildOperationRecipe(
   }
   if (!hasFixed) return;
   let fieldInputs: Map<FieldPlan, VariableArguments> | undefined;
-  for (const scope of scopes.values()) {
-    if (operation.operation.variables.length) for (const group of scope.groups) for (const field of group.fields) {
+  if (operation.operation.variables.length) for (const scope of scopes.values()) {
+    for (const group of scope.groups) for (const field of group.fields) {
       const definitions = field.definition.arguments;
       const bytes = (fieldInputs ? 0 : 96) + 64 + definitions.length * 64;
       if (!definitions.length || remaining < bytes) continue;
