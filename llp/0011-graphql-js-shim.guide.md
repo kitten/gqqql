@@ -232,7 +232,9 @@ parent type. Bound repeated traversal by selection set and concrete parent.
 Leave directive outcomes, runtime types and variables to execution.
 
 Read current field records and installed resolve, subscribe, type and object
-hooks at execution entry. Keep hooks, fallbacks, context, signals and paths
+hooks at execution entry. For default abstract resolution, bind the current
+`isTypeOf` checks of possible objects before asynchronous work starts.
+Keep hooks, fallbacks, context, signals and paths
 local to the execution or delivery. Let the default property route handle
 unbound fields. For concrete selections retain only composite path steps.
 Derive terminal keys and types from the resolver field. Record actual

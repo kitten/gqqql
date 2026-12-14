@@ -34,7 +34,7 @@ test('binds only hooks reachable through the selected operation and fragment con
   }
 });
 
-test('overlapping executions retain their abstract hooks, directive values and aliased paths', async () => {
+test.each(['resolveType', 'isTypeOf'])('overlapping executions retain their %s hooks, directive values and aliased paths', async hook => {
   const schema = buildSchema(`
     type Query { nodes: [Node] }
     interface Node { id: String }
@@ -47,7 +47,9 @@ test('overlapping executions retain their abstract hooks, directive values and a
   const node = schema.getType('Node') as GraphQLInterfaceType;
   const paths: GraphQLResolveInfo['path'][] = [];
   function run(first: boolean) {
-    node.resolveType = () => first ? 'A' : 'B';
+    const name = first ? 'A' : 'B';
+    if (hook === 'resolveType') node.resolveType = () => name;
+    else for (const type of schema.getPossibleTypes(node)) type.isTypeOf = () => type.name === name;
     return execute({
       schema, document, variableValues: { first }, rootValue: { nodes: Promise.resolve([{}]) },
       fieldResolver(source, _args, _context, info) {

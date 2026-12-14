@@ -131,14 +131,20 @@ export function defaultFieldResolver(
   }
 }
 
-export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (value, context, info, abstract) => {
-  const name = typeof value === 'object' && value !== null && '__typename' in value ? value.__typename : undefined;
-  if (typeof name === 'string') return name;
-  const possible = info.schema.getPossibleTypes(abstract);
-  const checks = possible.map(type => type.isTypeOf?.(value, context, info) ?? false);
-  const find = (success: readonly boolean[]) => possible[success.indexOf(true)]?.name;
-  return checks.some(pending) ? Promise.all(checks).then(find) : find(checks as boolean[]);
-};
+function defaultResolver(types?: readonly GraphQLObjectType[]): GraphQLTypeResolver<unknown, unknown> {
+  const hooks = types?.map(type => type.isTypeOf);
+  return (value, context, info, abstract) => {
+    const name = typeof value === 'object' && value !== null && '__typename' in value ? value.__typename : undefined;
+    if (typeof name === 'string') return name;
+    const possible = types ?? info.schema.getPossibleTypes(abstract);
+    const checks = possible.map((type, i) =>
+      (hooks ? hooks[i] : type.isTypeOf)?.call(type, value, context, info) ?? false);
+    const find = (success: readonly boolean[]) => possible[success.indexOf(true)]?.name;
+    return checks.some(pending) ? Promise.all(checks).then(find) : find(checks as boolean[]);
+  };
+}
+
+export const defaultTypeResolver = defaultResolver();
 
 function adaptedResult(
   type: GraphQLOutputType, value: unknown, context: unknown, info: () => GraphQLResolveInfo,
@@ -734,7 +740,8 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
   const abstractResolvers: Record<string, NonNullable<ExecutionRequest<ExecutionAdapter>['abstractResolvers']>[string]> | undefined =
     planned.abstract ? Object.create(null) : undefined;
   if (abstractResolvers) for (const type of planned.abstract!) {
-    const resolveType = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
+    const hook = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
+    const resolveType = hook === defaultTypeResolver ? defaultResolver(schema.getPossibleTypes(type)) : hook;
     abstractResolvers[type.name] = (value, _resolve, field) => {
       const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
       return resolveType(value, contextValue, adapter.info(field, parent, parent.getFields()[field.name].type, undefined), type);
