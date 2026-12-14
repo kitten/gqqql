@@ -47,6 +47,23 @@ test.each(['{}', '"""first\nsecond"""', '"""' + 'x'.repeat(71) + '"""', String.r
   },
 );
 
+test.each([0, 1])('skips scalar diagnostics beyond maxErrors %i', maxErrors => {
+  const schema = buildSchema(sdl);
+  const message = vi.fn(() => { throw new Error('discarded diagnostic'); });
+  const cause = Object.defineProperty({}, 'message', { get: message });
+  (schema.getType('Token') as GraphQLScalarType).parseLiteral = node => {
+    if (node.kind === Kind.STRING && node.value === 'hidden') throw cause;
+    return undefined;
+  };
+  const source = `{ ${maxErrors ? 'first: single(value: "visible")' : ''} single(value: "hidden") }`;
+  for (const document of [parse(source), parseLocated(source)]) {
+    const errors = validate(schema, document, undefined, { maxErrors });
+    expect(errors).toHaveLength(maxErrors + 1);
+    expect(errors[maxErrors].message).toBe('Too many validation errors, error limit reached. Validation aborted.');
+  }
+  expect(message).not.toHaveBeenCalled();
+});
+
 test('passes explicit scalar errors through without reading their messages', () => {
   const schema = buildSchema(sdl);
   const error = new GraphQLError('Invalid token');

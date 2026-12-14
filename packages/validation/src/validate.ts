@@ -53,7 +53,7 @@ export interface ValidationOptions {
   /** @internal */
   readonly [inputPlan]?: InputPlan;
   /** @internal */
-  readonly maskLiteralErrors?: boolean | ((cause: unknown) => boolean);
+  readonly maskLiteralErrors?: boolean | ((cause: unknown, reported: number) => boolean);
   /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   /** @internal */
@@ -176,7 +176,9 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     }
     const { cause } = result.error;
     const mask = options?.maskLiteralErrors;
-    if (mask && 'cause' in result.error && (mask === true || mask(cause))) return report(result.error, true);
+    if (typeof mask === 'function' ? mask(cause, errors?.length ?? 0) : mask && 'cause' in result.error) {
+      return report(result.error, true);
+    }
     const coordinate = context.frame.input?.coordinate ?? name;
     const message = 'Expected value of type "' + name + '"' +
       (cause == null ? ', found' : ', but encountered error "' + causeMessage(cause) + '"; found') +
