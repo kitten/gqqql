@@ -652,3 +652,14 @@ it.each([
     expect(schemaValidationRequired(result)).toBe(true);
   }
 });
+
+it('keeps the first field binding across an extension of a duplicate declaration', () => {
+  const graph = extendSchema(nativeQuery(), parseSchemaExtension(
+    'type P { x: Int x: String } extend type P { y: Int }',
+  ));
+  const owner = graph.types.get('P');
+  if (owner?.kind !== Kind.ObjectType) throw new Error('Expected P');
+  expect(owner.fieldMap.get('x')).toBe(owner.fields[0]);
+  expect(owner.fieldMap.get('y')).toBe(owner.fields[2]);
+  expect(validateSchema(graph).map(error => error.code)).toEqual(['fieldNamesUnique']);
+});

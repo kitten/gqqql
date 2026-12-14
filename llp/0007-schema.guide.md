@@ -247,7 +247,9 @@ coordinates only for reported failures.
 Reserve definitions for the entire batch before applying extensions. Group
 clauses by owner and append to one private draft per owner in clause order.
 Check a clause for duplicates independently of its collisions with earlier
-members. Finalize each owner once. Extension application owns checks against the
+members. Finalize each owner once. Seed an extended object’s field index directly
+from its existing bindings so the first declaration still wins on invalid
+inputs. Extension application owns checks against the
 previous definition (Spec §3.3.2, §3.5.6, §3.6.3, §3.7.1, §3.8.1, §3.9.1,
 §3.10.2, §3.13.6). Read directive application sites from their owners and
 final type relationships from the effective graph. Check directive definition

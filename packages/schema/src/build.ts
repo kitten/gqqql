@@ -633,7 +633,9 @@ function extendTypes(schema: Schema, { definitions: sites }: SchemaDocument): Sc
   for (const [name, group] of batch.groups ?? EMPTY) {
     const target = changes.get(name) ?? schema.types.get(name);
     if (!target || group.extensions.some(node => node.kind !== target.kind)) return;
-    const fields = target.kind === Kind.ObjectType ? new Map(target.fieldMap) : undefined;
+    // NOTE(@kitten): Iterate the first-wins index without allocating entry pairs.
+    const fields = target.kind === Kind.ObjectType ? new Map<string, Field>() : undefined;
+    if (target.kind === Kind.ObjectType) target.fieldMap.forEach((field, key) => fields!.set(key, field));
     const merged = overlay(target, group.extensions, schema.directives, errors, name, fields)!;
     if (merged.kind === Kind.ObjectType) changes.set(name, { ...merged, fieldMap: fields! });
     else if (merged.kind === Kind.EnumType) changes.set(name, { ...merged, valueMap: nameIndex(merged.values) });
