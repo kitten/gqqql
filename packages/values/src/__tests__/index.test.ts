@@ -472,6 +472,25 @@ it('keeps nested input failure paths independent when a plan is reused', () => {
   expect(JSON.parse(JSON.stringify(deep)).error.extensions.inputPath).toEqual([...Array(128).fill('next'), ...tail]);
 });
 
+it('isolates recursive input checks when a getter starts another coercion', () => {
+  const outer = compileInputCoercion(schema, parseType('Group'));
+  const inner = compileInputCoercion(schema, parseType('Group'));
+  let nested: CoercionResult | undefined;
+  let entered = false;
+  const input = {
+    get next() {
+      if (!entered) {
+        entered = true;
+        nested = inner.coerceInput(this);
+      }
+      return null;
+    },
+  };
+  const expected = { ok: true, value: { next: null } };
+  expect(outer.coerceInput(input)).toEqual(expected);
+  expect(nested).toEqual(expected);
+});
+
 it('releases active input ancestors after cycles and throwing getters', () => {
   const plan = compileInputCoercion(schema, parseType('Group'));
   const cycle: { next?: object } = {};

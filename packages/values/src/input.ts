@@ -3,7 +3,8 @@ import { inputType, type InputObject, type InputType, type Schema } from '@gqqql
 import { integerID, isConstant, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 
-type Coerce<T = CoercionResult> = (raw: unknown, variables?: ValueMap, slot?: InputSlot) => T;
+type Ancestors = Map<InputObject, Set<ValueMap>>;
+type Coerce<T = CoercionResult> = (raw: unknown, variables?: ValueMap, slot?: InputSlot, ancestors?: Ancestors) => T;
 type Step = CoercionResult | Generator<Step, CoercionResult, CoercionResult>;
 
 // NOTE(@kitten): Leaves finish directly. Lists, objects and defaults suspend at each child.
@@ -160,20 +161,20 @@ function record(raw: unknown): raw is ValueMap {
 
 function compileList(compile: () => Coerce<Step>): Coerce<Step> {
   let item: Coerce<Step> | undefined;
-  return function* (raw, variables, slot) {
+  return function* (raw, variables, slot, ancestors) {
     item ??= compile();
     const literal = raw as Value;
     const items = variables === undefined
       ? (Array.isArray(raw) ? raw : undefined)
       : (literal.kind === Kind.List ? literal.items : undefined);
     if (!items) {
-      const result = yield item(raw, variables, slot);
+      const result = yield item(raw, variables, slot, ancestors);
       return result.ok ? success([result.value]) : atInput(result, 0);
     }
     const values: unknown[] = [];
     for (let index = 0; index < items.length; index++) {
       const value: unknown = items[index];
-      const result = yield value === undefined ? item(null) : item(value, variables, slot?.children?.[index]);
+      const result = yield value === undefined ? item(null) : item(value, variables, slot?.children?.[index], ancestors);
       if (!result.ok) return atInput(result, index);
       values.push(result.value);
     }
@@ -310,7 +311,6 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     if (existing !== undefined) return existing;
 
     let slots: readonly (readonly [string, Coerce<Step>])[] | undefined;
-    let active: Set<ValueMap> | undefined;
     const fields = type.fieldMap;
     const oneOf = type.isOneOf;
     const display = `"${type.name}"`;
@@ -319,7 +319,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       return variables === undefined ? issue : atInput(issue, key);
     }
     const oneOfError = () => failure(`Expected exactly one non-null field of OneOf input ${display}.`);
-    const coerce: Coerce<Step> = function* (raw, variables, slot) {
+    const coerce: Coerce<Step> = function* (raw, variables, slot, ancestors) {
       let input: ValueMap;
       if (variables !== undefined) {
         const literal = raw as Value;
@@ -356,15 +356,19 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         }
       }
       slots ??= type.fields.map(field => [field.name, slotStep(field)] as const);
+      let active: Set<ValueMap> | undefined;
       if (variables === undefined) {
-        if (active?.has(input)) return failure('Input values form a cycle.');
-        (active ??= new Set()).add(input);
+        ancestors ??= new Map();
+        active = ancestors.get(type);
+        if (!active) ancestors.set(type, active = new Set());
+        if (active.has(input)) return failure('Input values form a cycle.');
+        active.add(input);
       }
       try {
         const values = map();
         for (let index = 0; index < slots.length; index++) {
           const [name, field] = slots[index];
-          const result = yield field(own(input, name), variables, slot?.children?.[name]);
+          const result = yield field(own(input, name), variables, slot?.children?.[name], ancestors);
           if (!result.ok) return atInput(result, name);
           if (result.value !== undefined) values[name] = result.value;
         }
@@ -373,7 +377,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         }
         return success(values);
       } finally {
-        if (variables === undefined) active!.delete(input);
+        active?.delete(input);
       }
     };
     objects.set(type, coerce);
@@ -407,7 +411,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       }
     }
 
-    return (raw, variables, slot) => {
+    return (raw, variables, slot, ancestors) => {
       const literal = raw as Value | undefined;
       if (variables !== undefined && literal?.kind === Kind.Variable) {
         const value = own(variables, literal.name);
@@ -418,7 +422,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (raw === null || (variables !== undefined && (raw as Value).kind === Kind.Null)) {
         return required ? nullError() : nil;
       }
-      const result = nonNull(raw, variables, slot);
+      const result = nonNull(raw, variables, slot, ancestors);
       return required && 'ok' in result && result.ok && result.value === null ? nullError() : result;
     };
   }
@@ -442,12 +446,12 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         active = false;
       }
     }
-    return (raw, variables, slot) => {
+    return (raw, variables, slot, ancestors) => {
       const literal = raw as Value | undefined;
       return raw === undefined || (variables !== undefined && literal?.kind === Kind.Variable &&
         own(variables, literal.name) === undefined)
         ? cached ?? defaultValue()
-        : coerce(raw, variables, slot);
+        : coerce(raw, variables, slot, ancestors);
     };
   }
 

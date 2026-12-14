@@ -149,6 +149,8 @@ Compile the list item position into its coercer so a missing variable
 becomes null there without a separate variable lookup by the list loop.
 Compile nested slots only when coercion reaches their object or list.
 Resume composite coercion and omitted defaults on an explicit stack.
+Scope raw input cycle checks to the current coercion and input type. A getter
+can start an independent coercion through the same compiled schema.
 Omitting an argument must not walk the input type graph.
 Use the enclosing input plan for validated argument and default constants
 (LLP 0008). Keep separate programs for differing concrete field signatures.
