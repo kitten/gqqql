@@ -1060,7 +1060,46 @@ test('classifies variable coercion crossing the deadline as input on decoded and
   expect(resolve).not.toHaveBeenCalled();
 });
 
-test('classifies shared argument binding at the deadline as input', async () => {
+test.each(['query', 'mutation'])('keeps completed %s fields when argument coercion expires', async operation => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const dataSchema = buildTestSchema(`
+    scalar Key
+    type Query { one: Int lookup(id: Key!): Int }
+    type Mutation { write: Int lookup(id: Key!): Int }
+  `);
+  const lookup = vi.fn(() => 2);
+  let writes = 0;
+  const run = createRunner({
+    schema: dataSchema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+    scalars: new Map([['Key', { coerceLiteral: (_, variables) => {
+      clock.mockReturnValue(10);
+      return variables.key;
+    } }]]),
+    plainResolvers: {
+      'Query.one': () => 1, 'Query.lookup': lookup,
+      'Mutation.write': async () => ++writes, 'Mutation.lookup': lookup,
+    },
+  });
+  const first = operation === 'query' ? 'one' : 'write';
+  const params = {
+    query: `${operation}($key: Int!) { ${first} late: lookup(id: { key: $key }) }`,
+    variables: { key: 7 },
+  };
+  const expected = { data: { [first]: 1, late: null }, errors: [{ ...timeout, path: ['late'] }] };
+  if (operation === 'query') {
+    expect(await run.runOperation(params, host)).toMatchObject({ phase: 'execution', result: expected });
+  } else {
+    const response = await run(new Request(endpoint, { method: 'POST', headers: {
+      ...bodyHeaders, Accept: 'application/graphql-response+json',
+    }, body: JSON.stringify(params) }));
+    expect(writes).toBe(1);
+    expect(response.status).toBe(294);
+    expect(await response.json()).toMatchObject(expected);
+  }
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+test('classifies shared argument binding at field dispatch as execution', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const dataSchema = buildTestSchema('type Query { lookup(id: Int! = 9): Int }');
   const resolve = vi.fn(() => 1);
@@ -1078,7 +1117,9 @@ test('classifies shared argument binding at the deadline as input', async () => 
     if (new Error().stack?.includes('Engine.resolveField') && ++insideField === 2) return 10;
     return 0;
   });
-  expect(await run.runOperation(params, host)).toMatchObject({ phase: 'input', result: { errors: [timeout] } });
+  expect(await run.runOperation(params, host)).toMatchObject({ phase: 'execution', result: {
+    data: { lookup: null }, errors: [{ ...timeout, path: ['lookup'] }],
+  } });
   expect(resolve).not.toHaveBeenCalled();
 });
 
