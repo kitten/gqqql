@@ -14,7 +14,7 @@ import {
 import type {
   CompletedResult, ExecutionResult, GraphQLResult, IncrementalPatch, IncrementalPayload, PendingResult, SubsequentIncrementalPayload,
 } from './response';
-import { deadlineExceeded, fieldTimeout, hasTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, type ExecutionDeadline } from './deadline';
+import { deadlineExceeded, fieldTimeout, hasTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions, ExecutionDeadline } from './deadline';
 
 type Read = IteratorResult<unknown>;
 type Source = Iterator<unknown> | AsyncIterator<unknown>;
@@ -119,7 +119,8 @@ export class IncrementalDelivery<Context> {
     private readonly parent?: StreamCancellation,
   ) {
     const deadline = options[operationDeadline];
-    this.deadline = typeof deadline === 'object' ? deadline : undefined;
+    if (typeof deadline === 'number') options[operationDeadline] = this.deadline = new ExecutionDeadline(options.signal, deadline);
+    else this.deadline = deadline;
     if (parent) parent.add(this);
     else if (options.signal?.aborted) this.abort();
     else options.signal?.addEventListener('abort', this.abort, { once: true });

@@ -388,13 +388,31 @@ it('preserves the delivery lifetime for signals first observed after a stage det
   expect((await output.next()).done).toBe(true);
 });
 
-it('keeps a numeric deadline on a frozen caller request when a stage suspends', async () => {
-  const request = Object.freeze({
-    schema, document: parse('{ health ... @defer { loose } }'),
-    root: { health: 'ok', loose: Promise.resolve([1]) },
-    [operationDeadline]: performance.now() + 1000,
-  });
-  const [, patch] = await payloads(await executeIncrementally(request));
-  expect(typeof request[operationDeadline]).toBe('number');
-  expect(patch).toEqual({ hasNext: false, incremental: [{ id: '0', data: { loose: [1] } }], completed: [{ id: '0' }] });
+it.each(['timeout', 'return'])('shares a frozen request’s numeric deadline until %s', async stop => {
+  vi.useFakeTimers();
+  try {
+    const next = vi.fn(() => new Promise<never>(() => {}));
+    const request = Object.freeze({
+      schema, document: parse('{ health loose @stream }'),
+      root: { health: Promise.resolve('ok'), loose: { [Symbol.asyncIterator]: () => ({ next }) } },
+      [operationDeadline]: performance.now() + 1000,
+    });
+    const output = stream(await executeIncrementally(request));
+    expect((await output.next()).value).toMatchObject({ data: { health: 'ok', loose: [] } });
+    expect(typeof request[operationDeadline]).toBe('number');
+    const patch = output.next();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(next).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(1);
+    if (stop === 'return') {
+      await output.return!();
+      expect((await patch).done).toBe(true);
+    } else {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await patch).value).toMatchObject({ hasNext: false, completed: [{ errors: [{ path: ['loose', 0] }] }] });
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
