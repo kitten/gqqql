@@ -159,6 +159,12 @@ non-negative initial count, stage eligibility, iterator exhaustion and
 position liveness govern which items can be published. Cancellation and
 boundary invalidation also apply after an asynchronous read.
 
+Index each live cursor by its nullable ancestors within its delivery.
+Release removes every registration before closing the source. A field
+failure can close cursors by boundary identity within a stage. Retain
+path-based pruning between stages and close all remaining sources on
+delivery cancellation.
+
 A stream reads array entries on demand, so an entry can reject before
 its read or after the cursor closes. Creating a cursor over an array
 with any iterator attaches a no-op rejection handler to the

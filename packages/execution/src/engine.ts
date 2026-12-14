@@ -142,8 +142,8 @@ function someAlive(work: { readonly positions: readonly Position[]; live?: numbe
 
 class SignalScopes {
   readonly #live = new Set<SignalScope>();
-  readonly #shared = new Set<SignalScope>();
-  readonly #byBoundary = new Map<Position, Set<SignalScope>>();
+  #shared?: Set<SignalScope>;
+  #byBoundary?: Map<Position, Set<SignalScope>>;
 
   [Symbol.iterator](): IterableIterator<SignalScope> {
     return this.#live.values();
@@ -156,13 +156,14 @@ class SignalScopes {
   add(scope: SignalScope): void {
     this.#live.add(scope);
     if (!scope.anchor) {
-      this.#shared.add(scope);
+      (this.#shared ??= new Set()).add(scope);
       return;
     }
+    const byBoundary = this.#byBoundary ??= new Map();
     for (let position = scope.anchor; position.parent; position = position.parent) {
       if (position.required) continue;
-      let scopes = this.#byBoundary.get(position);
-      if (!scopes) this.#byBoundary.set(position, scopes = new Set());
+      let scopes = byBoundary.get(position);
+      if (!scopes) byBoundary.set(position, scopes = new Set());
       scopes.add(scope);
     }
   }
@@ -170,20 +171,21 @@ class SignalScopes {
   delete(scope: SignalScope): void {
     if (!this.#live.delete(scope)) return;
     if (!scope.anchor) {
-      this.#shared.delete(scope);
+      this.#shared?.delete(scope);
       return;
     }
+    const byBoundary = this.#byBoundary!;
     for (let position = scope.anchor; position.parent; position = position.parent) {
       if (position.required) continue;
-      const scopes = this.#byBoundary.get(position);
-      if (scopes?.delete(scope) && !scopes.size) this.#byBoundary.delete(position);
+      const scopes = byBoundary.get(position);
+      if (scopes?.delete(scope) && !scopes.size) byBoundary.delete(position);
     }
   }
 
   clear(): void {
     this.#live.clear();
-    this.#shared.clear();
-    this.#byBoundary.clear();
+    this.#shared = undefined;
+    this.#byBoundary = undefined;
   }
 
   cancel(scope: SignalScope): void {
@@ -198,9 +200,9 @@ class SignalScopes {
       for (const scope of scopes) scope.controller.abort();
       return;
     }
-    const scopes = this.#byBoundary.get(boundary);
+    const scopes = this.#byBoundary?.get(boundary);
     if (scopes) for (const scope of scopes) this.cancel(scope);
-    for (const scope of this.#shared) if (!someAlive(scope)) this.cancel(scope);
+    if (this.#shared) for (const scope of this.#shared) if (!someAlive(scope)) this.cancel(scope);
   }
 }
 

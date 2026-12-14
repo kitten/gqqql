@@ -99,7 +99,7 @@ export class IncrementalDelivery<Context> {
   private readonly controller = new AbortController();
   private readonly work = new Map<string, Work>();
   private readonly sources = new Set<ListCursor>();
-  private readonly sourcesByBoundary = new Map<SourceScope, Set<ListCursor>>();
+  private sourcesByBoundary?: Map<SourceScope, Set<ListCursor>>;
   private directivePlans?: WeakMap<Directive, ArgumentCoercionPlan>;
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
@@ -201,10 +201,11 @@ export class IncrementalDelivery<Context> {
     }
     if (Array.isArray(value)) quiet(value);
     this.sources.add(cursor);
+    const index = this.sourcesByBoundary ??= new Map();
     for (let boundary: SourceScope | undefined = scope; boundary?.parent; boundary = boundary.parent) {
       if (boundary.required) continue;
-      let cursors = this.sourcesByBoundary.get(boundary);
-      if (!cursors) this.sourcesByBoundary.set(boundary, cursors = new Set());
+      let cursors = index.get(boundary);
+      if (!cursors) index.set(boundary, cursors = new Set());
       cursors.add(cursor);
     }
     return cursor;
@@ -212,17 +213,18 @@ export class IncrementalDelivery<Context> {
 
   release(cursor: ListCursor): void {
     if (this.sources.delete(cursor)) {
+      const index = this.sourcesByBoundary!;
       for (let boundary: SourceScope | undefined = cursor.scope; boundary?.parent; boundary = boundary.parent) {
         if (boundary.required) continue;
-        const cursors = this.sourcesByBoundary.get(boundary);
-        if (cursors?.delete(cursor) && !cursors.size) this.sourcesByBoundary.delete(boundary);
+        const cursors = index.get(boundary);
+        if (cursors?.delete(cursor) && !cursors.size) index.delete(boundary);
       }
     }
     cursor.close();
   }
 
   discardSources(boundary: SourceScope): void {
-    const cursors = this.sourcesByBoundary.get(boundary);
+    const cursors = this.sourcesByBoundary?.get(boundary);
     if (cursors) for (const cursor of cursors) this.release(cursor);
   }
 
