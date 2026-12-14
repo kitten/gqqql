@@ -96,7 +96,7 @@ function group(value: object | undefined, defaults: object, extra: readonly stri
   }
 }
 
-export function positiveLimit(value: number, name: string): number {
+function positiveLimit(value: number, name: string): number {
   if (value !== Infinity && (!Number.isSafeInteger(value) || value <= 0)) {
     throw new RangeError(name + ' must be a positive safe integer or Infinity.');
   }

@@ -1,3 +1,3 @@
 export { ruleCompletion, standardPass } from './integration';
-export { validate, type ValidationOptions as ValidationIntegrationOptions } from './validate';
+export { validate } from './validate';
 export { configured, groupBuiltInRules, on } from './rules';

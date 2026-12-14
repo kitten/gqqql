@@ -76,7 +76,7 @@ function analysis(context: Analyzed) {
 }
 
 export function recordReferences(
-  context: Analyzed, shareFragmentClosures: boolean, operationOnly = false, admitted?: AdmittedSpreads,
+  context: Analyzed, shareFragmentClosures: boolean, operationOnly: boolean, admitted?: AdmittedSpreads,
 ): Required<Pick<Visitor, 'enter'>> | undefined {
   const graph = context.references;
   if (!graph) return undefined;

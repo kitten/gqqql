@@ -35,7 +35,7 @@ validation has checked argument names, uniqueness and variable types. See
 Declarations and supporting aliases are available through the
 [source entrypoint](src/index.ts).
 
-All exports below come from `@gqqql/values`. `TypeRef`, `Value`, `ConstValue`,
+Import from `@gqqql/values` unless marked internal. `TypeRef`, `Value`, `ConstValue`,
 `InputValueDefinition`, `VariableDefinition`, `Argument` and `ScalarType` come
 from [`@gqqql/ast`](../ast/README.md); `Schema` and `Enum` come from
 [`@gqqql/schema`](../schema/README.md).

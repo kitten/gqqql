@@ -106,7 +106,7 @@ export function checkRequestBody(request: RunnerRequest | Request, maxBytes: num
   if (request.body !== null) return readFetchBody(request, maxBytes, true);
 }
 
-export async function readParameters(request: RunnerRequest | Request, trusted = false, maxBodyBytes = Infinity): Promise<RequestParameters> {
+export async function readParameters(request: RunnerRequest | Request, trusted: boolean, maxBodyBytes: number): Promise<RequestParameters> {
   if (request.method !== 'POST') {
     const url = request.url;
     const search = (typeof url === 'string' ? new URL(url) : url).searchParams;

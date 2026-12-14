@@ -114,7 +114,7 @@ ever comparing a binding.
 ## Validation API
 
 `validate(schema, document, options?)` returns native error records. The
-options are `rules` and `maxErrors`. An explicit rule array replaces the
+options are `rules`, `maxErrors` and `scalars`. An explicit rule array replaces the
 default schedule. An empty array or zero limit returns no errors. The count
 must be a non-negative safe integer or `Infinity` (the default). Hosts that need both standard rules and
 extra policy can set `validationRules` on `createRunner` (LLP 0016).

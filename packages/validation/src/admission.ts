@@ -29,7 +29,7 @@ export interface AdmissionPointer extends SchemaPointer {
 }
 
 export interface AdmissionPolicy {
-  readonly limits: DepthBudget & {
+  readonly limits: {
     readonly maxAliasesPerOperation: number;
     readonly maxDirectivesPerDocument: number;
     readonly maxDirectivesPerLocation: number;

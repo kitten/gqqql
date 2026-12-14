@@ -88,7 +88,7 @@ export class CachedDocument extends Parsed {
   }
 
   static validateStandard(
-    schema: Schema, document: Document, policy: ResolvedSecurity, recipes = false,
+    schema: Schema, document: Document, policy: ResolvedSecurity, recipes: boolean,
     additionalRules?: readonly ValidationRule[], parameters?: { [inputPlan]?: InputPlan },
     scalars?: ValidationOptions['scalars'], maskLiteralErrors?: boolean,
   ): readonly ErrorRecord[] {

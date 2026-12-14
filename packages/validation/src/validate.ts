@@ -7,7 +7,7 @@ import { schemaProfile, type Schema } from '@gqqql/schema/internal';
 import { type ScalarHooks } from '@gqqql/values';
 import { checkLiteral, inputPlan, type InputPlan, type InputSlot } from '@gqqql/values/internal';
 import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql/visitor';
-import { configured, createContext, onDocumentEnd, type BuiltInRule, type Frame, type RuleContext, type ValidationRule } from './context';
+import { configured, createContext, onDocumentEnd, type BuiltInRule, type Frame, type ValidationRule } from './context';
 import { AdmissionRejection, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
 import { groupBuiltInRules, indexRules } from './rules';

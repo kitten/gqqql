@@ -3,7 +3,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import { resolveSecurity } from '../security';
 import { withIncrementalDirectives } from '@gqqql/schema';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
 import { CachedDocument, standardValidationHit } from '../document';
 
@@ -19,8 +19,6 @@ vi.mock('@gqqql/execution/internal', async load => {
 const sdl = 'type Query { row: Row echo(value: Int): Int } type Row { id: Int label: String }';
 const schema = buildTestSchema(sdl);
 const host = { context: undefined };
-
-afterEach(() => vi.restoreAllMocks());
 
 test('admits a bounded recipe only on default FIFO stamp hits', async () => {
   const source = { query: '{ row { id } }' };

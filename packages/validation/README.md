@@ -128,10 +128,7 @@ A rule factory receiving fresh validation context and returning enter/leave visi
 ### `singletonListVariableUsages`
 
 ```ts
-type RuleHook = NonNullable<Visitor['enter']>;
-type BuiltInVisitor = { [K in keyof Visitor]: (...args: Parameters<RuleHook>) => typeof Next };
-type BuiltInValidationRule = (context: RuleContext) => BuiltInVisitor;
-export declare const singletonListVariableUsages: BuiltInValidationRule;
+export declare const singletonListVariableUsages: ValidationRule;
 ```
 
 Alternative variable-usage rule allowing singleton-to-list compatibility in addition to standard default-value handling. It is not installed by default.
@@ -139,7 +136,7 @@ Alternative variable-usage rule allowing singleton-to-list compatibility in addi
 ### `strictVariableUsages`
 
 ```ts
-export declare const strictVariableUsages: BuiltInValidationRule;
+export declare const strictVariableUsages: ValidationRule;
 ```
 
 Alternative variable-usage rule that disallows the nullable-variable/default-value exception at non-null or OneOf positions. It is not installed by default.
