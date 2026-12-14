@@ -3,9 +3,9 @@ export const mutants = [
   {
     id: 'parse-leading-zero',
     file: 'packages/query-parser/src/lexer.ts',
-    find: `  if (code === 48) code = state.source.charCodeAt(++cursor);
-  else do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));`,
-    replace: '  do { code = state.source.charCodeAt(++cursor); } while (isDigit(code));',
+    find: `  if (code === 48) code = source.charCodeAt(++cursor);
+  else do { code = source.charCodeAt(++cursor); } while (isDigit(code));`,
+    replace: '  do { code = source.charCodeAt(++cursor); } while (isDigit(code));',
   },
   {
     id: 'parse-newline-escape',

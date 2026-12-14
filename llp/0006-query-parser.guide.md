@@ -28,8 +28,8 @@ in place (LLP 0016).
 ## Design notes
 
 The parser uses recursive descent over a module-local cursor. Parsing is
-synchronous and invokes no application callbacks. Name and numeric scanning
-reuse the terminating character when skipping ignored tokens. Cursor
+synchronous and invokes no application callbacks. Name scanning
+reuses the terminating character when skipping ignored tokens. Cursor
 advance charges significant tokens. Delimiter consumption charges syntax
 nesting before grammar descent (LLP 0018). Coordinates
 use the name scanner without ignored-token skipping. Executable and SDL
