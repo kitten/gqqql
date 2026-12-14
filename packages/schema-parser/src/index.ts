@@ -6,7 +6,10 @@ import {
   type InputValueDefinition, type RootOperation, type SchemaDocument, type StringValue,
   type TypeSystemDefinition,
 } from '@gqqql/ast';
-import { atEnd, eat, expect, fail, finish, isNameStart, name, numericValue, peek, position, start, stringValue } from './lexer';
+import {
+  atEnd, consumePunctuator, eat, eatKeyword, expect, fail, finish, isNameStart,
+  name, numericValue, peek, position, start, stringValue,
+} from './lexer';
 import type { Argument, ConstValue, Directive, TypeRef } from '@gqqql/ast';
 
 const enum Punctuator {
@@ -32,7 +35,6 @@ const directiveLocations = new Set([
   'ARGUMENT_DEFINITION', 'INTERFACE', 'UNION', 'ENUM', 'ENUM_VALUE', 'INPUT_OBJECT',
   'INPUT_FIELD_DEFINITION', 'DIRECTIVE_DEFINITION',
 ]);
-const implementsKeyword = /implements(?![_0-9A-Za-z])/y;
 
 function readConstValue(depth = 0): ConstValue {
   const code = peek();
@@ -45,7 +47,7 @@ function readConstValue(depth = 0): ConstValue {
     case Punctuator.Quote:
       return stringValue();
     case Punctuator.LeftBracket: {
-      eat(code);
+      consumePunctuator();
       if (eat(Punctuator.RightBracket)) return { kind: Kind.List, items: EMPTY };
       const items: ConstValue[] = [];
       do {
@@ -54,7 +56,7 @@ function readConstValue(depth = 0): ConstValue {
       return { kind: Kind.List, items };
     }
     case Punctuator.LeftBrace: {
-      eat(code);
+      consumePunctuator();
       if (eat(Punctuator.RightBrace)) return { kind: Kind.Object, fields: EMPTY };
       const fields = [];
       do {
@@ -107,24 +109,6 @@ function readDescription(): StringValue | null {
   return peek() === Punctuator.Quote ? stringValue() : null;
 }
 
-function readList<T>(open: Punctuator, close: Punctuator, read: () => T): readonly T[] {
-  if (!eat(open)) return EMPTY;
-  const items: T[] = [];
-  do {
-    items.push(read());
-  } while (!eat(close));
-  return items;
-}
-
-function readSeparated<T>(separator: Punctuator, read: () => T): readonly T[] {
-  eat(separator);
-  const items: T[] = [];
-  do {
-    items.push(read());
-  } while (eat(separator));
-  return items;
-}
-
 function readInputValueDefinition(): InputValueDefinition {
   const description = readDescription();
   const field = name();
@@ -137,19 +121,36 @@ function readInputValueDefinition(): InputValueDefinition {
   };
 }
 
-function readArgumentsDefinition(): readonly InputValueDefinition[] {
-  return readList(Punctuator.LeftParen, Punctuator.RightParen, readInputValueDefinition);
+function readInputs(open: Punctuator, close: Punctuator): readonly InputValueDefinition[] {
+  if (!eat(open)) return EMPTY;
+  const inputs: InputValueDefinition[] = [];
+  do { inputs.push(readInputValueDefinition()); } while (!eat(close));
+  return inputs;
+}
+
+function readFields(): readonly FieldDefinition[] {
+  if (!eat(Punctuator.LeftBrace)) return EMPTY;
+  const items: FieldDefinition[] = [];
+  do { items.push(readFieldDefinition()); } while (!eat(Punctuator.RightBrace));
+  return items;
 }
 
 function readFieldDefinition(): FieldDefinition {
   const description = readDescription();
   const field = name();
-  const args = readArgumentsDefinition();
+  const args = readInputs(Punctuator.LeftParen, Punctuator.RightParen);
   expect(Punctuator.Colon);
   return {
     kind: Kind.FieldDefinition, name: field, description, arguments: args,
     type: readType(), directives: readDirectives(),
   };
+}
+
+function readEnumValues(): readonly EnumValueDefinition[] {
+  if (!eat(Punctuator.LeftBrace)) return EMPTY;
+  const items: EnumValueDefinition[] = [];
+  do { items.push(readEnumValueDefinition()); } while (!eat(Punctuator.RightBrace));
+  return items;
 }
 
 function readEnumValueDefinition(): EnumValueDefinition {
@@ -162,6 +163,13 @@ function readEnumValueDefinition(): EnumValueDefinition {
   return { kind: Kind.EnumValueDefinition, name: value, description, directives: readDirectives() };
 }
 
+function readRootOperations(): readonly RootOperation[] {
+  if (!eat(Punctuator.LeftBrace)) return EMPTY;
+  const items: RootOperation[] = [];
+  do { items.push(readRootOperation()); } while (!eat(Punctuator.RightBrace));
+  return items;
+}
+
 function readRootOperation(): RootOperation {
   const offset = position();
   const operation = name();
@@ -172,11 +180,11 @@ function readRootOperation(): RootOperation {
   return { kind: Kind.RootOperation, operation, type: name() };
 }
 
-function readInterfaces(source: string): readonly string[] {
-  implementsKeyword.lastIndex = position();
-  if (!implementsKeyword.test(source)) return EMPTY;
-  name();
-  return readSeparated(Punctuator.Ampersand, name);
+function readNames(separator: Punctuator): string[] {
+  eat(separator);
+  const names: string[] = [];
+  do { names.push(name()); } while (eat(separator));
+  return names;
 }
 
 function readDirectiveLocation(): string {
@@ -187,7 +195,6 @@ function readDirectiveLocation(): string {
 }
 
 function readSchemaDefinition(
-  source: string,
   keyword: string,
   description: StringValue | null,
   offset: number,
@@ -203,7 +210,7 @@ function readSchemaDefinition(
   switch (keyword) {
     case 'schema': {
       const directives = readDirectives();
-      const operations = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readRootOperation);
+      const operations = readRootOperations();
       if (!operations.length && (!extension || !directives.length)) {
         fail(extension ? 'schema directives or root operation types' : 'root operation types');
       }
@@ -218,9 +225,9 @@ function readSchemaDefinition(
     case 'type':
     case 'interface': {
       const type = name();
-      const interfaces = readInterfaces(source);
+      const interfaces = eatKeyword('implements') ? readNames(Punctuator.Ampersand) : EMPTY;
       const directives = readDirectives();
-      const fields = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readFieldDefinition);
+      const fields = readFields();
       if (extension && !interfaces.length && !directives.length && !fields.length) {
         fail('implemented interfaces, directives or fields');
       }
@@ -230,21 +237,21 @@ function readSchemaDefinition(
     case 'union': {
       const type = name();
       const directives = readDirectives();
-      const members = eat(Punctuator.Equals) ? readSeparated(Punctuator.Pipe, name) : EMPTY;
+      const members = eat(Punctuator.Equals) ? readNames(Punctuator.Pipe) : EMPTY;
       if (extension && !directives.length && !members.length) fail('union directives or members');
       return { kind: Kind.UnionType, name: type, description, extension, directives, members };
     }
     case 'enum': {
       const type = name();
       const directives = readDirectives();
-      const values = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readEnumValueDefinition);
+      const values = readEnumValues();
       if (extension && !directives.length && !values.length) fail('enum directives or values');
       return { kind: Kind.EnumType, name: type, description, extension, directives, values };
     }
     case 'input': {
       const type = name();
       const directives = readDirectives();
-      const fields = readList(Punctuator.LeftBrace, Punctuator.RightBrace, readInputValueDefinition);
+      const fields = readInputs(Punctuator.LeftBrace, Punctuator.RightBrace);
       if (extension && !directives.length && !fields.length) fail('input object directives or fields');
       return { kind: Kind.InputObjectType, name: type, description, extension, directives, fields };
     }
@@ -260,7 +267,7 @@ function readSchemaDefinition(
         };
       }
 
-      const args = readArgumentsDefinition();
+      const args = readInputs(Punctuator.LeftParen, Punctuator.RightParen);
       const directives = readDirectives();
       let onOffset = position();
       let on = name();
@@ -270,7 +277,9 @@ function readSchemaDefinition(
         on = name();
       }
       if (on !== 'on') fail('"on"', onOffset);
-      const locations = readSeparated(Punctuator.Pipe, readDirectiveLocation);
+      eat(Punctuator.Pipe);
+      const locations: string[] = [];
+      do { locations.push(readDirectiveLocation()); } while (eat(Punctuator.Pipe));
       return {
         kind: Kind.DirectiveDefinition, name: directive, description, extension,
         arguments: args, directives, repeatable, locations,
@@ -281,12 +290,12 @@ function readSchemaDefinition(
   }
 }
 
-function readSchema(source: string, allowExtension: boolean): SchemaDocument {
+function readSchema(allowExtension: boolean): SchemaDocument {
   const definitions: TypeSystemDefinition[] = [];
   do {
     const description = readDescription();
     const offset = position();
-    definitions.push(readSchemaDefinition(source, name(), description, offset, allowExtension));
+    definitions.push(readSchemaDefinition(name(), description, offset, allowExtension));
   } while (!atEnd());
   return { kind: Kind.SchemaDocument, definitions };
 }
@@ -301,11 +310,11 @@ function parseOne<T>(source: string, read: () => T): T {
 }
 
 export function parseSchema(source: string): SchemaDocument {
-  return parseOne(source, () => readSchema(source, false));
+  return parseOne(source, () => readSchema(false));
 }
 
 export function parseSchemaExtension(source: string): SchemaDocument {
-  return parseOne(source, () => readSchema(source, true));
+  return parseOne(source, () => readSchema(true));
 }
 
 export function parseConstValue(source: string): ConstValue {

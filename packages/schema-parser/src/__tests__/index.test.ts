@@ -70,7 +70,7 @@ test('Spec §3.1 extension documents accept definitions and every extension kind
 
 test.each([
   '', 'schema @tag', 'schema @tag {}', 'schema { read: Query }', 'type Query {}',
-  'type Query { f(): Int }', 'type Query { f: Int = 0 }', 'type Query implements &',
+  'type Query { f(): Int }', 'type Query { f: Int = 0 }', 'type Query implements &', 'type Query implements_Node',
   'enum State {}', 'enum State { true }', 'enum State { false }', 'enum State { null }',
   'input Filter {}', 'input Filter { a: Int = [$a] }', 'scalar Date @tag(x: {a: $a})',
   'directive @d on UNKNOWN', 'directive @d on FIELD |', 'directive @d on',
@@ -94,6 +94,14 @@ test('syntax errors use offsets in the original source', () => {
     offset: source.indexOf('null'),
   }));
   expect(parseSchema('type Query interface Node').definitions).toHaveLength(2);
+});
+
+test('keeps keyword boundaries, comments at EOF and mixed line endings in descriptions', () => {
+  const source = '"""\n  first\r\n    \r  last\n""" type T implements\ufeffA_0 & B # tail';
+  expect(parseSchema(source).definitions).toMatchObject([
+    { description: { value: 'first\n  \nlast' }, interfaces: ['A_0', 'B'] },
+  ]);
+  expect(() => parseConstValue('"a\\t😀\\')).toThrow(expect.objectContaining({ offset: 6 }));
 });
 
 test('constant readers preserve scalar spelling, Unicode, block normalization and ordered containers', () => {
