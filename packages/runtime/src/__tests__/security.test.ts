@@ -124,6 +124,13 @@ test.each([
   });
 });
 
+const unlimited = {
+  maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity, maxDepth: Infinity,
+  maxListDepth: Infinity, maxSelfReferences: Infinity, maxAliasesPerOperation: Infinity,
+  maxDirectivesPerDocument: Infinity, maxDirectivesPerLocation: Infinity, maxQueryRootKeys: Infinity,
+  maxMutationRootKeys: Infinity, maxExpandedSelections: Infinity, maxFieldMergeComparisons: Infinity,
+};
+
 describe('maxVariableListDepth', () => {
   const listSDL = `
     scalar JSON
@@ -201,12 +208,56 @@ describe('maxVariableListDepth', () => {
     for (const invalid of [0, -1, 1.5]) expect(() => limited(invalid)).toThrow(RangeError);
   });
 
+  test.each([
+    'type Query { field(arg: [[[Int!]!]!]): Int }',
+    'directive @tag(arg: [[[Int!]!]!]) on FIELD type Query { field: Int }',
+    'input Filter { arg: [[[Int!]!]!] } type Query { field(filter: Filter): Int }',
+  ])('derives the default from schema inputs in %s', source => {
+    expect(resolveSecurity(buildTestSchema(source), undefined, false).limits.maxVariableListDepth).toBe(3);
+  });
+
+  test('skips schema input traversal for trusted runners and explicit overrides', () => {
+    const directives = vi.spyOn(lists.directives, 'values');
+    resolveSecurity(lists, { limits: { maxVariableListDepth: 1 } }, false);
+    resolveSecurity(lists, undefined, true);
+    expect(directives).not.toHaveBeenCalled();
+    resolveSecurity(lists, undefined, false);
+    expect(directives).toHaveBeenCalledOnce();
+  });
+
+  test('keeps shared parses scoped to the runner and skips the ceiling for trusted documents', async () => {
+    const query = inList(3);
+    const variables = { v: [1] };
+    const parseCache = new Map();
+    const strict = createRunner({ schema: lists, parseCache });
+    const lax = createRunner({ schema: lists, parseCache, security: { limits: { maxVariableListDepth: 3 } } });
+    for (let i = 0; i < 2; i++) {
+      expect((await lax.runOperation({ query, variables }, host)).phase).toBe('execution');
+      expect(await strict.runOperation({ query, variables }, host)).toMatchObject(rejection);
+    }
+    const trusted = createRunner({ schema: lists, trustedDocuments: new Map([['deep', query]]) });
+    expect((await trusted.runOperation({ documentId: 'deep', variables }, host)).phase).toBe('execution');
+  });
+
   test('applies to fragment variable definitions', async () => {
     const schema = createGraphQL({ features: { fragmentArguments: true } }).schemaFromSDL(listSDL);
     const run = createRunner({ schema });
     const query = (depth: number) => '{ ...F(a: [0, 0]) } fragment F($a: ' + wrapped(depth) + ') on Query { events(after: [$a]) }';
     expect((await run.runOperation({ query: query(2) }, host)).phase).toBe('execution');
     expect(await run.runOperation({ query: query(3) }, host)).toMatchObject(rejection);
+  });
+
+  test('bounds declarations without compiling field admission', async () => {
+    const security = {
+      limits: unlimited,
+      introspection: {
+        maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity,
+        coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
+      },
+    };
+    expect(resolveSecurity(lists, security, false).validation.admission).toBeUndefined();
+    const run = createRunner({ schema: lists, security });
+    expect(await run.runOperation({ query: inList(3) }, host)).toMatchObject(rejection);
   });
 
   test('rejects over the WebSocket runner', async () => {
@@ -1214,13 +1265,6 @@ describe('incremental label ceiling', () => {
     'inline defer': (label: string) => '{ child { ... @defer(label: "' + label + '") { value } } }',
     'named defer': (label: string) => '{ child { ...F @defer(label: "' + label + '") } } fragment F on Item { value }',
   };
-  const unlimited = {
-    maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity, maxDepth: Infinity,
-    maxListDepth: Infinity, maxSelfReferences: Infinity, maxAliasesPerOperation: Infinity,
-    maxDirectivesPerDocument: Infinity, maxDirectivesPerLocation: Infinity, maxQueryRootKeys: Infinity,
-    maxMutationRootKeys: Infinity, maxExpandedSelections: Infinity, maxFieldMergeComparisons: Infinity,
-  };
-
   test.each(Object.entries(documents))('rejects an over-long %s label before any resolver runs', async (_, document) => {
     const resolve = vi.fn(() => 1);
     const run = createRunner({ schema: incremental, root: { child: {}, list: [{}] }, resolvers: { 'Item.value': resolve } });
@@ -1289,7 +1333,7 @@ describe('incremental label ceiling', () => {
     const lax = createRunner({ schema: incremental, parseCache });
     const strict = createRunner({ schema: incremental, parseCache, security: { limits: { [name]: 4 } } });
     const alone = createRunner({ schema: incremental, security: {
-      limits: { ...unlimited, [name]: 4 },
+      limits: { ...unlimited, maxVariableListDepth: Infinity, [name]: 4 },
       introspection: {
         maxDepth: Infinity, maxListDepth: Infinity, maxSelfReferences: Infinity,
         coordinateOverrides: { '__Type.ofType': { maxSelfReferences: Infinity } },
