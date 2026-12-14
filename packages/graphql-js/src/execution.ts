@@ -811,7 +811,7 @@ export function executeSync(args: ExecutionArgs): ExecutionResult {
 }
 
 function mapStream<T, U>(
-  source: AsyncIterableIterator<T>, convert: (value: T) => U, serial = false,
+  source: AsyncIterableIterator<T>, convert: (value: T) => U,
 ): AsyncGenerator<U, void, void> {
   let previous: Promise<unknown> = Promise.resolve();
   async function next() {
@@ -821,7 +821,6 @@ function mapStream<T, U>(
   const result = {
     [Symbol.asyncIterator]() { return this; },
     next() {
-      if (!serial) return next();
       const step = previous.then(next);
       previous = step.then(() => undefined, () => undefined);
       return step;
@@ -846,7 +845,7 @@ export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<Ex
       adapted.adapter.finish();
       adapted.adapter.resetPaths();
       return resultView(event);
-    }, true)
+    })
     : resultView(result));
 }
 
