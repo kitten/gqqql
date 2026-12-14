@@ -317,9 +317,10 @@ Reuse schema callback bindings only on their operation route while field
 records, installed hooks and subscription source type match by identity.
 Keep each snapshot stable for overlapping executions. Keep request fallbacks,
 adapter state, context, signals and paths local to the execution or delivery. Let the default property route handle
-unbound fields. For concrete selections retain only composite path steps.
-Derive terminal keys and types from the resolver field. Record actual
-ancestors during dispatch when the selection has multiple possible paths.
+unbound fields. Retain concrete composite path steps through inline and named fragments.
+Merge compatible steps by response key. Derive terminal keys and types
+from the resolver field. Record ancestors during dispatch only where
+abstract results or shared selections leave their types unresolved.
 The language bridge keeps weak native-to-shim and shim-to-native associations,
 including fragment-argument views and variable lists, for public identity.
 The fragment-signature and variable-usage indexes belong to one validation

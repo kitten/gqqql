@@ -249,3 +249,64 @@ test('reads the default abstract discriminator once and respects explicit type r
   expect(executeSync(request)).toEqual(b);
   expect(reads).toBe(2);
 });
+
+test('retains concrete and runtime ancestors across merged and shared fragments', () => {
+  const schema = buildSchema(`
+    type Query { rows: [Row] node: Node }
+    interface Node { child: Child }
+    type Row implements Node { child: Child }
+    type Child { leaf: Leaf }
+    type Leaf { value: Int }
+  `);
+  const document = parse(`
+    { a: rows { ...Shared ... on Row { x: child { leaf { value } } } }
+      b: rows { ...Shared }
+      node { ...Shared } }
+    fragment Shared on Row { x: child { leaf { value } } }
+  `);
+  const retained: GraphQLResolveInfo[] = [];
+  (schema.getType('Leaf') as GraphQLObjectType).getFields().value.resolve = (_, _args, _context, info) => {
+    retained.push(info);
+    return 1;
+  };
+  const row = { __typename: 'Row', child: { leaf: {} } };
+  const result = executeSync({ schema, document, rootValue: { rows: [row], node: row } });
+  const item = { x: { leaf: { value: 1 } } };
+  expect(result).toEqual({ data: { a: [item], b: [item], node: item } });
+  expect(retained).toHaveLength(3);
+  for (const info of retained) {
+    const path = info.path;
+    expect(path.typename).toBe('Leaf');
+    expect(path.prev).toMatchObject({ key: 'leaf', typename: 'Child', prev: { key: 'x', typename: 'Row' } });
+    const ancestor = path.prev!.prev!.prev!;
+    const root = ancestor.key === 0 ? ancestor.prev! : ancestor;
+    expect(root.typename).toBe('Query');
+    expect(['a', 'b', 'node']).toContain(root.key);
+  }
+});
+
+test('bounds routing through nested fragment diamonds even when no rows resolve', () => {
+  const schema = buildSchema('type Query { row: Row } type Row { next: Row id: Int }');
+  const fragments = Array.from({ length: 25 }, (_, i) =>
+    'fragment F' + i + ' on Row { a: next { ...F' + (i + 1) + ' } b: next { ...F' + (i + 1) + ' } }');
+  const document = parse('{ row { ...F0 } } ' + fragments.join(' ') + ' fragment F25 on Row { id }');
+  expect(executeSync({ schema, document })).toEqual({ data: { row: null } });
+});
+
+test('uses the selected parent for conflicting aliases in unchecked execution', () => {
+  const schema = buildSchema('type Query { a: A b: B } type A { child: Leaf } type B { child: Leaf } type Leaf { parent: String }');
+  const document = parse(`
+    query ($first: Boolean!) {
+      x: a @include(if: $first) { child { parent } }
+      x: b @skip(if: $first) { child { parent } }
+    }
+  `);
+  (schema.getType('Leaf') as GraphQLObjectType).getFields().parent.resolve = (_, _args, _context, info) =>
+    info.path.prev?.typename;
+  const rootValue = { a: { child: {} }, b: { child: {} } };
+  for (const first of [true, false]) {
+    expect(executeSync({ schema, document, rootValue, variableValues: { first } })).toEqual({
+      data: { x: { child: { parent: first ? 'A' : 'B' } } },
+    });
+  }
+});

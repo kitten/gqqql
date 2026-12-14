@@ -225,6 +225,7 @@ interface PathRecipe {
 interface OperationRouting {
   readonly operation?: NativeOperation;
   readonly paths?: PathRecipe;
+  readonly dynamic?: ReadonlySet<FieldRouting>;
   readonly abstract?: ReadonlySet<GraphQLAbstractType>;
   readonly fields: readonly FieldRouting[];
   bindings?: ResolverBindings;
@@ -301,20 +302,25 @@ function operationRouting(
   if (!root) return { fields: [] };
   const fields = new Set<FieldRouting>();
   let abstract: Set<GraphQLAbstractType> | undefined;
-  let visited: Map<SelectionSet, Set<NativeObject>> | undefined;
-  let paths: PathRecipe | undefined = { typename: root.name };
+  let visited: Map<SelectionSet, Map<NativeObject, PathRecipe | undefined>> | undefined;
+  let dynamic: Set<FieldRouting> | undefined;
+  const paths: PathRecipe = { typename: root.name };
   const work: { parent: NativeObject; set: SelectionSet; path?: PathRecipe }[] = [
     { parent: root, set: operation.selectionSet, path: paths },
   ];
 
-  function expand(parent: NativeObject, set: SelectionSet) {
-    paths = undefined;
+  function expand(parent: NativeObject, set: SelectionSet, path?: PathRecipe) {
     const expanded = visited ??= new Map();
     let types = expanded.get(set);
-    if (!types) expanded.set(set, types = new Set());
-    if (types.has(parent)) return;
-    types.add(parent);
-    work.push({ parent, set });
+    if (!types) expanded.set(set, types = new Map());
+    else if (types.has(parent)) {
+      // NOTE(@kitten): Revisit a shared fragment at most once to route its descendants dynamically.
+      const previous = types.get(parent);
+      if (!previous || previous === path) return;
+      path = undefined;
+    }
+    types.set(parent, path);
+    work.push({ parent, set, path });
   }
 
   for (const { parent, set, path } of work) {
@@ -330,7 +336,7 @@ function operationRouting(
         if (!target) continue;
         const condition = target.typeCondition;
         if (!condition || condition === parent.name || native.possibleTypes.get(condition)?.includes(parent)) {
-          expand(parent, target.selectionSet);
+          expand(parent, target.selectionSet, path);
         }
         continue;
       }
@@ -338,6 +344,7 @@ function operationRouting(
       if (!field) continue;
       const route = fieldRouting(schema, routes, parent.name + '.' + node.name);
       fields.add(route);
+      if (!path && route.composite) (dynamic ??= new Set()).add(route);
       const type = native.types.get(unwrapType(field.type));
       if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType) {
         (abstract ??= new Set()).add(schema.getType(type.name) as GraphQLAbstractType);
@@ -345,16 +352,20 @@ function operationRouting(
           expand(possible, node.selectionSet);
         }
       } else if (type?.kind === Kind.ObjectType && node.selectionSet) {
+        if (!path) {
+          expand(type, node.selectionSet);
+          continue;
+        }
         const key = node.alias ?? node.name;
-        if (paths && path && !path.children?.has(key)) {
-          const child = { typename: type.name };
-          (path.children ??= new Map()).set(key, child);
-          work.push({ parent: type, set: node.selectionSet, path: child });
-        } else expand(type, node.selectionSet);
+        const children = path.children ??= new Map();
+        let child = children.get(key);
+        if (!child) children.set(key, child = { typename: type.name });
+        if (child.typename === type.name) work.push({ parent: type, set: node.selectionSet, path: child });
+        else expand(type, node.selectionSet);
       }
     }
   }
-  const plan = { operation, paths, fields: [...fields], abstract };
+  const plan = { operation, paths, dynamic, fields: [...fields], abstract };
   owner.operations.set(name, plan);
   return plan;
 }
@@ -387,7 +398,7 @@ function bindResolvers(
   let subscribeResolvers: ResolverBindings['subscribeResolvers'];
   for (const binding of fields) {
     const { route, definition } = binding;
-    if (binding.hook || binding.check || route.enumOutput || route.composite && !plan.paths) {
+    if (binding.hook || binding.check || route.enumOutput || plan.dynamic?.has(route)) {
       const hook = binding.hook;
       const bound: FieldResolver<ExecutionAdapter> = hook && !route.composite && !route.enumOutput
         ? (source, args, resolve, field) => resolve.resolveScalar(source, args, field, route, definition, hook)
@@ -522,7 +533,7 @@ class ExecutionAdapter {
       let entry = entries.get(key);
       if (!entry) {
         const typename = isField
-          ? recipeType ?? (index === last ? parent.name : index === 0 ? this.schema.getQueryType()?.name : undefined)
+          ? index === last ? parent.name : recipeType
           : undefined;
         entry = { path: { prev, key, typename }, children: undefined };
         entries.set(key, entry);
@@ -591,10 +602,10 @@ class ExecutionAdapter {
   ): unknown {
     const { route, definition, check } = binding;
     const resolver = subscription ? binding.subscribe : binding.hook;
-    const { parent, name, composite, enumOutput } = route;
+    const { parent, name, enumOutput } = route;
     const adaptOutput = !subscription && (enumOutput || !!check);
     const type = definition.type;
-    const path = composite && !this.plan.paths ? this.recordPath(field, parent) : undefined;
+    const path = this.plan.dynamic?.has(route) ? this.recordPath(field, parent) : undefined;
     let callback: Function | null | undefined = resolver;
     let property: unknown;
     if (!callback && source !== null && (typeof source === 'object' || typeof source === 'function')) {
