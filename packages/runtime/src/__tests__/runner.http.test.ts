@@ -408,3 +408,12 @@ test('uses the JSON fallback only for single results with a mixed SSE offer', as
   expectContentType(subscription, 'text/event-stream');
   expect(await subscription.text()).toContain('"greeting":"Hi"');
 });
+
+test('respects JSON quality exclusions when a preferred stream falls back on a request error', async () => {
+  const run = createRunner({ schema });
+  for (const [quality, expected] of [['0.1', legacy], ['0', modern]]) {
+    const response = await run(post({ query: '{ unknown }' }, `text/event-stream, ${legacy};q=0.8, ${modern};q=${quality}`));
+    expect(response.status).toBe(422);
+    expectContentType(response, expected);
+  }
+});

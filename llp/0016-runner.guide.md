@@ -146,7 +146,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   `Accept` is absent and returns 406 when negotiation fails. HEAD runs the
   request and discards the body. Subscriptions reject HEAD with 406.
   Mutation requests via GET or HEAD stop before execution.
-- Apply the same negotiation rules to single and combined media ranges.
+- Parse Accept once per request. Apply the same negotiation rules to
+  single and combined media ranges, including transport and error fallbacks.
   For a 4xx response selected as legacy JSON, use modern JSON when
   the client did not accept modern JSON, including a legacy-only request.
   Response headers are supplied to the Fetch

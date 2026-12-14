@@ -4,7 +4,7 @@ type MediaRange = {
   readonly quality: number;
 };
 
-const mediaRange = /^[!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/i;
+const mediaRange = /^[!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/;
 const weight = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 
 function separator(header: string, start: number): number {
@@ -18,7 +18,17 @@ function separator(header: string, start: number): number {
   return header.length;
 }
 
-function parseRanges(header: string): MediaRange[] {
+function validRange(media: string) {
+  return mediaRange.test(media) && (!media.startsWith('*/') || media === '*/*');
+}
+
+export function parseAccept(header: string | undefined): string | MediaRange[] {
+  if (header === undefined || header === '*/*') return '*/*';
+  if (!header.includes(',') && !header.includes(';')) {
+    if (validRange(header)) return header;
+    const media = header.trim().toLowerCase();
+    return validRange(media) ? media : '';
+  }
   const ranges: MediaRange[] = [];
   let end = -1;
   while (end < header.length) {
@@ -42,7 +52,7 @@ function parseRanges(header: string): MediaRange[] {
       if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\(.)/g, '$1');
       (parameters ??= new Map()).set(key, key === 'charset' ? value.toLowerCase() : value);
     }
-    if (!mediaRange.test(media) || (media.startsWith('*/') && media !== '*/*')) continue;
+    if (!validRange(media)) continue;
     ranges.push({ media, parameters, quality });
   }
   return ranges;
@@ -64,34 +74,47 @@ export interface MediaOffer<T extends string> {
 export function negotiateMediaType<T extends string>(
   accept: string | undefined, offers: readonly MediaOffer<T>[],
 ): T | null {
-  const ranges = parseRanges(accept ?? '*/*');
+  return selectMediaType(parseAccept(accept), offers);
+}
+
+function specificity(type: string, offer: MediaOffer<string>): number {
+  if (type === offer.mediaType) return 2;
+  if (offer.explicit || !type.endsWith('/*')) return -1;
+  if (type === '*/*') return 0;
+  for (let i = 0; i < type.length - 1; i++) {
+    if (type.charCodeAt(i) !== offer.mediaType.charCodeAt(i)) return -1;
+  }
+  return 1;
+}
+
+export function selectMediaType<T extends string>(
+  ranges: string | readonly MediaRange[], offers: readonly MediaOffer<T>[],
+): T | null {
+  if (typeof ranges === 'string') {
+    if (!ranges) return null;
+    for (const offer of offers) if (specificity(ranges, offer) >= 0) return offer.mediaType;
+    return null;
+  }
   let winner: T | null = null;
   let winningQuality = 0;
   let winningOrder = Infinity;
   for (const offer of offers) {
-    let specificity = -1;
+    let selectedRank = -1;
     let parameterCount = -1;
     let selectedQuality = 0;
     let order = Infinity;
     rangesLoop: for (let i = 0; i < ranges.length; i++) {
       const { media: type, parameters: params, quality } = ranges[i];
-      let rank = 2;
-      if (type !== offer.mediaType) {
-        if (offer.explicit || !type.endsWith('/*')) continue;
-        if (type === '*/*') rank = 0;
-        else {
-          if (!offer.mediaType.startsWith(type.slice(0, -1))) continue;
-          rank = 1;
-        }
-      }
+      const rank = specificity(type, offer);
+      if (rank < 0) continue;
       const size = params?.size ?? 0;
-      if (rank < specificity || (rank === specificity && size <= parameterCount)) continue;
+      if (rank < selectedRank || (rank === selectedRank && size <= parameterCount)) continue;
       if (params) for (const [key, value] of params) {
         if (!offer.parameters || !Object.hasOwn(offer.parameters, key) || offer.parameters[key] !== value) {
           continue rangesLoop;
         }
       }
-      specificity = rank;
+      selectedRank = rank;
       parameterCount = size;
       selectedQuality = quality;
       order = i;

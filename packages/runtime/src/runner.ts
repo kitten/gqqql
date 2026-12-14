@@ -8,13 +8,13 @@ import { ParserLimitError } from '@gqqql/query-parser';
 import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { inputPlan } from '@gqqql/values/internal';
-import { jsonOffers, legacy, modern, negotiateMediaType, type MediaOffer } from './accept';
+import { jsonOffers, legacy, modern, parseAccept, selectMediaType, type MediaOffer } from './accept';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeFrames } from './encode-incremental';
 import { maskResult } from './masking';
 import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
-import { encodeMultipart, httpStatus, mediaType, serialize, type GraphQLMediaType } from './response';
+import { encodeMultipart, httpStatus, serialize, type GraphQLMediaType } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import type { RunnerSecurityPolicy } from './security';
 import { attachTransport, legacyContentType, modernContentType, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
@@ -53,6 +53,7 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
 const sse = 'text/event-stream';
 const multipart = 'multipart/mixed';
 const boundary = 'gqqql';
+const modernOffers = [jsonOffers[0]];
 const sseOffers = [{ mediaType: sse, parameters: { charset: 'utf-8' }, explicit: true }] as const;
 const multipartOffer = { mediaType: multipart, parameters: { boundary }, explicit: true } as const;
 const ordinaryOffers = [...jsonOffers, ...sseOffers];
@@ -252,8 +253,8 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
       return plain(reply, 400, 'The GraphQL preflight header is required.', signal);
     }
-    const accept = request.headers.get('Accept') ?? undefined;
-    const choice = negotiateMediaType(accept, offers);
+    const accept = parseAccept(request.headers.get('Accept') ?? undefined);
+    const choice = selectMediaType(accept, offers);
     if (!choice) {
       const message = 'No acceptable GraphQL response media type.';
       return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message) : plain(reply, 406, message, signal);
@@ -261,7 +262,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     let selected: Representation = choice;
 
     function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
-      const media = choice === legacy || choice === modern ? choice : mediaType(accept) ?? selected;
+      const media = choice === legacy || choice === modern ? choice : selectMediaType(accept, jsonOffers) ?? selected;
       const result = raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
       return measured('serialise', () => {
         if (media === sse && (status < 300 || status === 400 || status === 422)) {
@@ -273,7 +274,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         }
         if (media === sse) return plain(reply, status, result.errors?.[0]?.message ?? 'Request failed.', signal, allowed);
         const legacyFailure = media === legacy && status >= 400 &&
-          !negotiateMediaType(accept, [jsonOffers[0]]);
+          !selectMediaType(accept, modernOffers);
         return reply(status, (legacyFailure ? modern : media) + '; charset=utf-8', serialize(result), signal, allowed);
       });
     }
@@ -300,7 +301,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const subscription = operation.operation === 'subscription';
       if (subscription) {
-        if (method === 'HEAD' || (choice !== sse && !negotiateMediaType(accept, sseOffers))) {
+        if (method === 'HEAD' || (choice !== sse && !selectMediaType(accept, sseOffers))) {
           return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.', signal);
         }
         selected = sse;

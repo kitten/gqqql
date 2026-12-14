@@ -24,3 +24,10 @@ test.each([
 ] as const)('negotiates %s against explicit and ordinary offers', (accept, expected) => {
   expect(negotiateMediaType(accept, offers)).toBe(expected);
 });
+
+test.each(['*/*', 'text/*', 'tex/*', ' TEXT/EVENT-stream ', '*/png', 'text/', 'bad type/name', ''])(
+  'applies the same rules to %s alone and in a list', range => {
+    const candidates = [...offers, { mediaType: range }];
+    expect(negotiateMediaType(range, candidates)).toBe(negotiateMediaType(range + ',', candidates));
+  },
+);
