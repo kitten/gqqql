@@ -113,6 +113,10 @@ it('owns each extended builder policy map without changing the base or earlier e
   const before = { ...base.fieldPolicies };
   const first = extendSchema(base, parseSchemaExtension('type Other implements A { x:Int }'));
   const firstBefore = { ...first.fieldPolicies };
+  const sibling = extendSchema(base, parseSchemaExtension('type Sibling implements B { x:Int }'));
+  expect(sibling.fieldPolicies?.['Sibling.x']).toBe(base.fieldPolicies?.['B.x']);
+  expect(Object.hasOwn(sibling.fieldPolicies!, 'Other.x')).toBe(false);
+  expect(Object.hasOwn(first.fieldPolicies!, 'Sibling.x')).toBe(false);
   const second = extendSchema(first, parseSchemaExtension('extend type Query { extra:Int }'));
   const third = extendSchema(second, parseSchemaExtension('type Third implements A { x:Int }'));
   expect(first.fieldPolicies?.['Other.x']).toBe(base.fieldPolicies?.['A.x']);
@@ -133,7 +137,9 @@ it('checks builder policy conflicts and explicit overrides equivalently after ei
   for (const override of [false, true]) {
     const base = inheritedPolicyBuilder(override).schema;
     const before = { ...base.fieldPolicies };
-    const candidates = [base, extendSchema(base, parseSchemaExtension('extend type Query { extra:Int }')),
+    const copy = { ...base };
+    expect(schemaValidationRequired(copy)).toBe(true);
+    const candidates = [base, copy, extendSchema(base, parseSchemaExtension('extend type Query { extra:Int }')),
       extendSchema(base, parseSchemaExtension('directive @tag on OBJECT extend type Query @tag'))];
     for (const candidate of candidates) {
       const extend = () => extendSchema(candidate, parseSchemaExtension('extend type Item implements B'));
