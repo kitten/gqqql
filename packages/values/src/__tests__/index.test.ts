@@ -459,3 +459,15 @@ it('compiles foreign input types from visible OneOf applications and enum values
   expect(compileArgumentCoercion(copy, args, field.arguments).coerce().ok).toBe(false);
   expect(compileInputCoercion(schema, parseType('Color')).coerceInput('BLUE').ok).toBe(true);
 });
+
+it('keeps nested input failure paths independent when a plan is reused', () => {
+  const plan = compileInputCoercion(schema, parseType('Group'));
+  const child = { points: [[{ x: 'bad' }]] };
+  let group: object = child;
+  for (let i = 0; i < 128; i++) group = { next: group };
+  const deep = plan.coerceInput(group);
+  const shallow = plan.coerceInput(child);
+  const tail = ['points', 0, 0, 'x'];
+  expect(shallow).toMatchObject({ ok: false, error: { extensions: { inputPath: tail } } });
+  expect(JSON.parse(JSON.stringify(deep)).error.extensions.inputPath).toEqual([...Array(128).fill('next'), ...tail]);
+});

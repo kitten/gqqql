@@ -20,13 +20,32 @@ export function failure(message: string): CoercionFailure {
   return { ok: false, error: { message } };
 }
 
+class InputFailure implements CoercionFailure {
+  readonly ok = false;
+  readonly error: ErrorRecord;
+  readonly #segment: string | number;
+  readonly #cause: CoercionFailure;
+
+  constructor(cause: CoercionFailure, segment: string | number) {
+    this.#cause = cause;
+    this.#segment = segment;
+    const head = this;
+    this.error = { ...cause.error, extensions: {
+      get inputPath() {
+        const path = [];
+        let next: CoercionFailure = head;
+        while (next instanceof InputFailure) {
+          path.push(next.#segment);
+          next = next.#cause;
+        }
+        return path;
+      },
+    } };
+  }
+}
+
 export function atInput(result: CoercionFailure, segment: string | number): CoercionFailure {
-  const { error } = result;
-  const path = error.extensions?.inputPath as readonly (string | number)[] | undefined;
-  return {
-    ok: false,
-    error: { ...error, extensions: { ...error.extensions, inputPath: [segment, ...(path ?? [])] } },
-  };
+  return new InputFailure(result, segment);
 }
 
 const emptyRecord = {};

@@ -166,6 +166,8 @@ read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
 type, including nested input objects and lists. Repeated field dispatch can
 share coerced values. Treat opaque scalar results as immutable and pass
 them through unchanged. Never cache a failed coercion as a success.
+Link input error segments during propagation. Materialize the path only
+when a consumer reads it.
 
 Select accessor specialisation from general field-plan facts. Use fixed,
 handwritten accessors and price the work of choosing them on fresh requests
