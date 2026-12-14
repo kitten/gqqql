@@ -29,7 +29,8 @@
 `RunnerOptions` and `WebSocketOptions` accept `validateSchema?: boolean`, default
 `true`. Set it to `false` for production/serverless deployment only when CI
 validates the deployed schema and feature profile. Skip only the full startup
-schema-validation call. Validate the active schema on both HTTP and WebSocket
+schema-validation call. Rebuild foreign indexes and field policies even
+when skipping this check. Validate the active schema on both HTTP and WebSocket
 before deriving the subscription view. Removing incremental directives before
 validation can hide invalid definitions or extension applications.
 Typed builder schemas carry explicit construction provenance and skip this full

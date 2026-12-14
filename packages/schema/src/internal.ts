@@ -11,12 +11,12 @@ export { createSchemaPointer, getField, resolveCoordinate, type ResolvedCoordina
 export { printSchema } from './print';
 export { printSchemaFiltered } from './print';
 export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';
-export { schemaValidationRules, validateSchema, type SchemaValidationRule } from './validate';
-export { bindSchemaProfile, withSchemaProfile } from './build';
+export { schemaForUse, schemaValidationRules, validateSchema, type SchemaValidationRule } from './validate';
+export { bindSchemaProfile, importSchema, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
 /** @internal */
 export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTemplate, bindNativeField, bindNativeInput, createNativeType, mergeNativeTypes,
-  profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';
+  finishBuilderSchema, profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';
 export { schemaValidationRequired, markTypedSchema } from './model';
-export { attachProjections, ownerDefinitions, schemaDocumentDefinitions, schemaDefinition } from './definitions';
+export { ownsSchema, ownerDefinitions, schemaDocumentDefinitions, schemaDefinition } from './definitions';
 export { assertTypedSchema } from './typed-construction';
-export { fieldPolicyDeclarations, hasBoundPolicies } from './field-policies';
+export { fieldPolicyDeclarations } from './field-policies';

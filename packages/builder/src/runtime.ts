@@ -16,7 +16,7 @@ import {
   bindNativeField,
   bindNativeInput,
   mergeNativeTypes,
-  profileSchemaFromNativeTypes,
+  finishBuilderSchema,
   createNativeTypeRef,
   assertTypedSchema,
   markTypedSchema,
@@ -287,7 +287,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     if (first.role === 'loadable') addRegistry(registries, 'objectLoaders', d.ref.name, { loader: d.ref.loader, isKey: all.find(fragment => fragment.isKey)?.isKey ?? primitiveKey });
     types.push(native);
   }
-  const schema = profileSchemaFromNativeTypes({ types, roots: rootNames, description: config.description ?? null, fieldPolicies: policies }, profile);
+  const schema = finishBuilderSchema({ types, roots: rootNames, description: config.description ?? null, fieldPolicies: policies }, profile);
   assertTypedSchema(schema, literalDefaults);
   markTypedSchema(schema);
   const result: any = {

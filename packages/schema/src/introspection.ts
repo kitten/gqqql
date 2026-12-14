@@ -2,6 +2,7 @@
 import { Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { defaultDeprecationReason, scalarNames } from './builtins';
+import { schemaForUse } from './validate';
 import { possibleTypes, unwrapType, type NamedType, type Schema } from './model';
 
 export type IntrospectionValue = string | boolean | null | IntrospectionObject | readonly IntrospectionValue[];
@@ -69,13 +70,14 @@ function mentionedScalars(schema: Schema): ReadonlySet<string> {
 }
 
 export function introspectType(schema: Schema, name: string): IntrospectionObject | null {
+  schema = schemaForUse(schema);
   const type = schema.types.get(name);
   if (!type || (scalarSet.has(name) && !mentionedScalars(schema).has(name))) return null;
   return context(schema).type(type);
 }
 
 export function introspectSchema(schema: Schema): IntrospectionObject {
-  return context(schema).schema();
+  return context(schemaForUse(schema)).schema();
 }
 
 function context(schema: Schema) {

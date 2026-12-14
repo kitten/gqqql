@@ -10,7 +10,7 @@ import {
   extendSchema, profileSchemaFromConfig, profileSchemaFromIntrospection, profileSchemaFromSDL,
   schemaProfile, validateSchema, withoutIncrementalDirectives, type IntrospectionResult, type Schema, type SchemaConfig,
 } from '@gqqql/schema';
-import { bindSchemaProfile, hasBoundPolicies, withSchemaProfile } from '@gqqql/schema/internal';
+import { bindSchemaProfile, ownsSchema, withSchemaProfile } from '@gqqql/schema/internal';
 import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
@@ -21,18 +21,19 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
   const features = resolveFeatures(options?.features);
   const imports = new WeakMap<Schema, Schema>();
 
-  function bind(schema: Schema): Schema {
+  function bind(schema: Schema, check = true): Schema {
     const existing = schemaProfile(schema);
     if (existing) {
       if (existing !== features && (existing.fragmentArguments !== features.fragmentArguments ||
         existing.oneOf !== features.oneOf || existing.incrementalDelivery !== features.incrementalDelivery)) {
         throw new TypeError('The schema was built with a different feature profile.');
       }
-      if (hasBoundPolicies(schema)) return schema;
+      if (ownsSchema(schema)) return schema;
     }
     let bound = imports.get(schema);
     if (!bound) {
       bound = existing ? withSchemaProfile(schema, features) : bindSchemaProfile(schema, features);
+      if (check && !ownsSchema(schema)) validateSchema(bound);
       imports.set(schema, bound);
     }
     return bound;
@@ -86,10 +87,10 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return subscribeWithEventSchema(schema === bound.schema ? bound : { ...bound, schema }, bound.schema);
     },
     createRunner<Context>(options: RunnerOptions<Context>): ReturnType<typeof createRunner<Context>> {
-      return createRunner({ ...options, schema: bind(options.schema) });
+      return createRunner({ ...options, schema: bind(options.schema, options.validateSchema) });
     },
     createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {
-      return createWebSocketRunner({ ...options, schema: bind(options.schema) });
+      return createWebSocketRunner({ ...options, schema: bind(options.schema, options.validateSchema) });
     },
   });
 }

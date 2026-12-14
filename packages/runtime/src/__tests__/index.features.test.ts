@@ -1,4 +1,4 @@
-import { schemaFromSDL, validateSchema } from '@gqqql/schema';
+import { printSchema, schemaFromSDL, validateSchema } from '@gqqql/schema';
 import { parseSchemaExtension } from '@gqqql/schema-parser';
 import { Kind, type Document } from '@gqqql/ast';
 import { describe, expect, test, vi } from 'vitest';
@@ -383,4 +383,37 @@ test('ignores enumerable inspection getters on structural imports', () => {
   for (const api of [ordinary, createGraphQL({ features: { oneOf: false, incrementalDelivery: true } })]) {
     expect(api.validateSchema(schema)).toEqual([]);
   }
+});
+
+test.each(['defer', 'stream'])('reconstructs moved implicit @%s applications as extensions', name => {
+  const on = createGraphQL({ features: { incrementalDelivery: true } });
+  const source = 'type Query { q: Int } directive @tag on DIRECTIVE_DEFINITION';
+  const base = schemaFromSDL(parseSchemaExtension(source));
+  const extension = 'extend directive @' + name + ' @tag';
+  const donor = on.schemaFromSDL(parseSchemaExtension(source + ' ' + extension));
+  const directive = donor.directives.get(name)!;
+  for (const record of [directive, { ...directive }]) {
+    const copy = { ...base, directives: new Map(base.directives).set(name, record) };
+    const bound = on.plan(copy, on.parse('{ q }')).schema;
+    expect(on.validateSchema(copy)).toEqual([]);
+    for (const graph of [copy, bound, on.extendSchema(bound, 'extend type Query { x: String }')]) {
+      expect(printSchema(graph)).toContain(extension);
+      expect(printSchema(graph)).not.toContain('directive @' + name + '(');
+    }
+    expect(() => ordinary.validateSchema(copy)).toThrow(/disabled/);
+  }
+});
+
+test('rebuilds stale derived indexes even when a structural import has the requested profile', () => {
+  const base = ordinary.schemaFromSDL('type Query { old: Int }');
+  const query = base.types.get('Query');
+  if (query?.kind !== Kind.ObjectType) throw new Error('Expected Query');
+  const field = { ...query.fields[0], name: 'current' };
+  const copy = { ...base, types: new Map(base.types).set('Query', { ...query, fields: [field] }) };
+  const document = ordinary.parse('{ current }');
+  const bound = ordinary.plan(copy, document).schema;
+  expect(ordinary.plan(copy, document).schema).toBe(bound);
+  expect(ordinary.validate(copy, document)).toEqual([]);
+  expect(bound.possibleTypes.get('Query')?.[0]).toBe(bound.types.get('Query'));
+  expect(ordinary.validate(copy, ordinary.parse('{ old }'))).toHaveLength(1);
 });

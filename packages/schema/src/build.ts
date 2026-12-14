@@ -16,11 +16,13 @@ import {
   builtinScalars,
   incrementalDirectiveDefinitions,
   introspectionTypes,
+  ordinaryIntrospection,
   string,
 } from './builtins';
 import { fieldPolicyDeclarations, setFieldPolicies } from './field-policies';
 import {
-  attachDefinitions, declarationSites, definitionFacts, groupExtension, isImplicit, markImplicit, schemaDefinition,
+  attachDefinitions, declarationSites, definitionFacts, explicitRoot, foreignDefinitions, foreignRoot, groupExtension,
+  hasDefaultRoots, hasProjection, importedRecords, isImplicit,
   type DefinitionFacts,
 } from './definitions';
 import { reuseSchemaValidation, validateSchema } from './validate';
@@ -62,6 +64,7 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
   if ((current?.oneOf ?? true) !== profile.oneOf || (current?.incrementalDelivery ?? false) !== profile.incrementalDelivery) {
     throw new TypeError('The schema was built with a different feature profile.');
   }
+  if (!definitionFacts(schema)) return importSchema(schema, profile);
   const variant = schemaVariant(schema, { [profileKey]: profile });
   reuseSchemaValidation(schema, variant);
   return schemaValidationRequired(schema) ? variant : markTypedSchema(variant);
@@ -69,9 +72,10 @@ export function withSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
 
 function schemaVariant(schema: Schema, changes: Partial<ProfiledSchema>, facts = definitionFacts(schema)): Schema {
   const { description, roots, types, directives, possibleTypes, interfaceImplementations, buildErrors } = schema;
-  const variant = { description, roots, types, directives, possibleTypes, interfaceImplementations, buildErrors, ...changes };
+  const variant = { [profileKey]: schemaProfile(schema), description, roots, types, directives, possibleTypes,
+    interfaceImplementations, buildErrors, ...changes };
   if (schema.fieldPolicies) setFieldPolicies(variant, fieldPolicyDeclarations(schema)!, schema);
-  if (facts) attachDefinitions(variant, facts);
+  attachDefinitions(variant, facts!);
   return variant;
 }
 
@@ -80,11 +84,6 @@ export function schemaProfile(schema: Schema): FeatureProfile | undefined {
 }
 
 const ordinaryDirectives = builtinDirectives.filter((directive) => directive.name !== 'oneOf');
-const ordinaryIntrospection = introspectionTypes.map((type) =>
-  type.kind === Kind.ObjectType && type.name === '__Type'
-    ? { ...type, fields: type.fields.filter((field) => field.name !== 'isOneOf') }
-    : type,
-);
 
 export function assertProfileDirective(profile: FeatureProfile, name: string): void {
   if ((!profile.oneOf && name === 'oneOf') ||
@@ -196,8 +195,6 @@ function finalizeType(type: TypeDefinition): NamedType {
       };
     case Kind.EnumType:
       return { ...type, valueMap: nameIndex(type.values) };
-    case Kind.ScalarType:
-      return isImplicit(type) ? { ...type } : type;
     default:
       return type;
   }
@@ -210,18 +207,18 @@ function finalizeDirective(node: DirectiveDefinition, builtin: boolean): Directi
 const finalizedBuiltinTypes = new Map<TypeDefinition, NamedType>(
   [...new Set([...builtinScalars, ...introspectionTypes, ...ordinaryIntrospection])].map((type) => [
     type,
-    markImplicit(finalizeType(type)),
+    finalizeType(type),
   ]),
 );
 const ordinaryType = finalizedBuiltinTypes.get(ordinaryIntrospection.find(node => node.name === '__Type')!) as ObjectType;
 const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
   [...builtinDirectives, ...incrementalDirectiveDefinitions].map((directive) => [
     directive,
-    markImplicit(finalizeDirective(directive, true)),
+    finalizeDirective(directive, true),
   ]),
 );
 
-function* configDefinitions(config: SchemaConfig): Iterable<TypeSystemDefinition> {
+function* configDefinitions(config: SchemaConfig, applications?: TypeSystemDefinition['directives']): Iterable<TypeSystemDefinition> {
   if (config.roots !== undefined || config.description != null) {
     const roots =
       config.roots ??
@@ -234,15 +231,23 @@ function* configDefinitions(config: SchemaConfig): Iterable<TypeSystemDefinition
       kind: Kind.Schema,
       extension: false,
       description: config.description == null ? null : string(config.description),
-      directives: EMPTY,
+      directives: applications ?? EMPTY,
       operations: operations.flatMap((operation) => {
         const type = roots[operation];
         return type === undefined ? [] : [{ kind: Kind.RootOperation, operation, type }];
       }),
     };
   }
-  yield* config.types;
-  if (config.directives) yield* config.directives;
+  if (applications !== undefined) yield* importedRecords(config.types, config.directives ?? EMPTY);
+  else {
+    yield* config.types;
+    if (config.directives) yield* config.directives;
+  }
+}
+
+export function importSchemaConfig(config: SchemaConfig, applications: TypeSystemDefinition['directives']): Schema {
+  return buildSchemaFromDefinitions(configDefinitions(config, applications), undefined, config.fieldPolicies, true,
+    undefined, new Set(config.directives?.map(node => node.name)));
 }
 
 export function schemaFromConfig(config: SchemaConfig): SourceSchema {
@@ -261,9 +266,9 @@ export function finishNativeSchema(
   facts: DefinitionFacts,
 ): Schema {
   const directives = new Map<string, Directive>();
-  addDirectives(directives, profile.oneOf ? builtinDirectives : ordinaryDirectives);
-  if (profile.incrementalDelivery) addDirectives(directives, incrementalDirectiveDefinitions);
-  addTypes(types, builtinScalars, profile);
+  addDirectives(directives, facts, profile.oneOf ? builtinDirectives : ordinaryDirectives);
+  if (profile.incrementalDelivery) addDirectives(directives, facts, incrementalDirectiveDefinitions);
+  addTypes(types, facts, builtinScalars, profile);
   return finishSchema(types, directives, facts, profile, roots, description, errors, fieldPolicies);
 }
 
@@ -276,16 +281,17 @@ export function profileSchemaFromSDL(input: SchemaDocument, profile?: FeaturePro
   return buildSchemaFromDefinitions(input.definitions, profile, fieldPolicies, true) as SourceSchema;
 }
 
-function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>, profile: FeatureProfile | undefined,
-  fieldPolicies: Schema['fieldPolicies'], project: boolean, native?: Schema): Schema {
-  const facts: DefinitionFacts = { project };
+export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>, profile: FeatureProfile | undefined,
+  fieldPolicies: Schema['fieldPolicies'], project: boolean, native?: Pick<Schema, 'description' | 'roots'>,
+  available?: { has(name: string): boolean }): Schema {
+  const facts: DefinitionFacts = { project, fixedRoots: native !== undefined };
   let pending: TypeSystemDefinition[] | undefined;
   const typeDefinitions = new Map<string, TypeDefinition>();
   const directiveDefinitions = new Map<string, DirectiveDefinition>();
   const implicitScalars = new Map<string, TypeDefinition>(builtinScalars.map(type => [type.name, type]));
   const implicitDirectives = new Map((profile?.oneOf === false ? ordinaryDirectives : builtinDirectives).map(directive => [directive.name, directive]));
-  if (profile?.incrementalDelivery) {
-    for (const directive of incrementalDirectiveDefinitions) implicitDirectives.set(directive.name, directive);
+  for (const directive of incrementalDirectiveDefinitions) {
+    if (profile?.incrementalDelivery || (!profile && available?.has(directive.name))) implicitDirectives.set(directive.name, directive);
   }
   const buildErrors: SchemaError[] = [];
   const report = (code: string, message: string, coordinate?: string) => {
@@ -301,7 +307,7 @@ function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>,
     }
     switch (node.kind) {
       case Kind.Schema:
-        if (native) facts.schema ??= schemaDefinition(native);
+        if (native) facts.schema ??= explicitRoot(native);
         if (facts.schema) {
           (facts.duplicates ??= []).push(node);
           report('schemaDefinitionUnique', 'A schema can have only one definition.');
@@ -326,7 +332,7 @@ function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>,
   let mergedSchema = facts.schema;
   for (const extension of pending ?? EMPTY) {
     if (extension.kind === Kind.Schema) {
-      if (native) facts.schema ??= schemaDefinition(native);
+      if (native) facts.schema ??= explicitRoot(native);
       mergedSchema ??= facts.schema ?? {
         kind: Kind.Schema, extension: false, description: null, directives: EMPTY,
         operations: operations.flatMap(operation => typeDefinitions.has(defaultRoots[operation])
@@ -397,32 +403,32 @@ function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefinition>,
   for (const [name, node] of directiveDefinitions) {
     const builtin = name === 'oneOf' ? profile?.oneOf !== false
       : name === 'defer' || name === 'stream' ? profile?.incrementalDelivery === true : builtinDirectiveNames.has(name);
+    if (name === 'defer' || name === 'stream') (facts.overrides ??= new Set()).add('@' + name);
     directiveDefinitions.set(name, finalizeDirective(node, builtin));
   }
   const types = typeDefinitions as Map<string, NamedType>;
   const directives = directiveDefinitions as Map<string, Directive>;
-  addTypes(types, implicitScalars.values(), profile, facts.groups);
-  addDirectives(directives, implicitDirectives.values(), facts.groups);
+  addTypes(types, facts, implicitScalars.values(), profile);
+  addDirectives(directives, facts, implicitDirectives.values());
   return finishSchema(types, directives, facts, profile, mergedSchema ? roots : native?.roots ?? roots,
     mergedSchema?.description?.value ?? native?.description ?? null, buildErrors, fieldPolicies);
 }
 
-function addTypes(types: Map<string, NamedType>, scalars: Iterable<TypeDefinition>, profile?: FeatureProfile,
-  groups?: DefinitionFacts['groups']): void {
+function addTypes(types: Map<string, NamedType>, facts: DefinitionFacts, scalars: Iterable<TypeDefinition>, profile?: FeatureProfile): void {
   for (const type of scalars) {
-    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type) ??
-      markImplicit(finalizeType(type), groups?.get(type.name)?.extensions));
+    if (types.has(type.name)) (facts.overrides ??= new Set()).add(type.name);
+    else types.set(type.name, finalizedBuiltinTypes.get(type) ?? finalizeType(type));
   }
   for (const type of profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes) {
-    if (!types.has(type.name)) types.set(type.name, finalizedBuiltinTypes.get(type)!);
+    if (types.has(type.name)) (facts.overrides ??= new Set()).add(type.name);
+    else types.set(type.name, finalizedBuiltinTypes.get(type)!);
   }
 }
 
-function addDirectives(directives: Map<string, Directive>, implicit: Iterable<DirectiveDefinition>,
-  groups?: DefinitionFacts['groups']): void {
+function addDirectives(directives: Map<string, Directive>, facts: DefinitionFacts, implicit: Iterable<DirectiveDefinition>): void {
   for (const directive of implicit) {
-    if (!directives.has(directive.name)) directives.set(directive.name,
-      finalizedBuiltinDirectives.get(directive) ?? markImplicit(finalizeDirective(directive, true), groups?.get('@' + directive.name)?.extensions));
+    if (directives.has(directive.name)) (facts.overrides ??= new Set()).add('@' + directive.name);
+    else directives.set(directive.name, finalizedBuiltinDirectives.get(directive) ?? finalizeDirective(directive, true));
   }
 }
 
@@ -464,20 +470,40 @@ function finishSchema(
     buildErrors,
   };
   if (fieldPolicies) setFieldPolicies(schema, fieldPolicies);
+  if (facts.fixedRoots && facts.project && !facts.schema && !hasDefaultRoots(schema)) {
+    facts.schema = facts.merged = explicitRoot(schema);
+  }
   attachDefinitions(schema, facts);
   return schema;
+}
+
+// @ref LLP 0007#schema-model
+export function importSchema(schema: Schema, profile = schemaProfile(schema)): Schema {
+  if (definitionFacts(schema)) return schema;
+  return buildSchemaFromDefinitions(foreignDefinitions(schema), profile, fieldPolicyDeclarations(schema), hasProjection(schema),
+    foreignRoot(schema), schema.directives);
+}
+
+export function selectDirectives(schema: Schema, names: readonly string[]): Schema {
+  schema = importSchema(schema);
+  const directives = new Map<string, Directive>();
+  for (const name of names) {
+    const directive = schema.directives.get(name);
+    if (directive) directives.set(name, directive);
+  }
+  return schemaVariant(schema, { directives });
 }
 
 // @ref LLP 0017#control-surface
 export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Schema {
   if (schemaProfile(schema)) throw new TypeError('Expected an unbound schema.');
+  if (!definitionFacts(schema)) return importSchema(schema, profile);
   if (!profile.oneOf || !profile.incrementalDelivery) {
     for (const site of declarationSites(schema)) assertProfileDirectives(site, profile);
   }
   if (profile.oneOf && !profile.incrementalDelivery) return withSchemaProfile(schema, profile);
 
   const facts = definitionFacts(schema);
-  let groups: DefinitionFacts['groups'];
   let errors: SchemaError[] | undefined;
   const directives = new Map(schema.directives);
   let types = schema.types;
@@ -485,13 +511,9 @@ export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
   if (!profile.oneOf) {
     directives.delete('oneOf');
     const type = schema.types.get('__Type');
-    if (type && isImplicit(type)) {
+    if (type && isImplicit(schema, type)) {
       types = new Map(schema.types).set('__Type', ordinaryType);
       possibleTypes = new Map(schema.possibleTypes).set('__Type', [ordinaryType]);
-      const group = facts?.groups?.get('__Type');
-      if (group?.current === type) {
-        groups = new Map(facts?.groups).set('__Type', { ...group, current: ordinaryType });
-      }
     }
   }
   if (profile.incrementalDelivery) {
@@ -500,25 +522,21 @@ export function bindSchemaProfile(schema: Schema, profile: FeatureProfile): Sche
       const key = '@' + definition.name;
       const group = facts?.groups?.get(key);
       let current = authored ? { ...authored, builtin: true } : finalizedBuiltinDirectives.get(definition)!;
-      if (group && group.current === authored) {
-        if (!authored) {
-          // NOTE(@kitten): This profile supplies a previously missing extension target.
-          errors = (errors ?? schema.buildErrors).filter(issue =>
-            issue.code !== 'directiveExtensionDefined' || issue.coordinate !== key);
-          for (const extension of group.extensions) {
-            checkApplications(current, extension, directives, errors, key);
-            current = mergeDirectives(current, extension);
-          }
-          markImplicit(current, group.extensions);
+      if (group && !authored) {
+        // NOTE(@kitten): This profile supplies a previously missing extension target.
+        errors = (errors ?? schema.buildErrors).filter(issue =>
+          issue.code !== 'directiveExtensionDefined' || issue.coordinate !== key);
+        for (const extension of group.extensions) {
+          checkApplications(current, extension, directives, errors, key);
+          current = mergeDirectives(current, extension);
         }
-        (groups ??= new Map(facts?.groups)).set(key, { ...group, current });
       }
       directives.set(definition.name, current);
     }
   }
   return schemaVariant(schema, {
     [profileKey]: profile, directives, types, possibleTypes, buildErrors: errors ?? schema.buildErrors,
-  }, groups ? { ...facts, groups } : facts);
+  });
 }
 
 const incrementalSchemas = new WeakMap<Schema, Schema>();
@@ -526,7 +544,7 @@ const incrementalSchemas = new WeakMap<Schema, Schema>();
 // @ref LLP 0010#scope
 export function withIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
-  if (profile?.incrementalDelivery) return schema;
+  if (profile?.incrementalDelivery) return importSchema(schema);
   if (profile) throw new TypeError('Incremental delivery is disabled.');
   let variant = incrementalSchemas.get(schema);
   if (!variant) {
@@ -541,22 +559,30 @@ const subscriptionSchemas = new WeakMap<Schema, Schema>();
 /** @internal */
 export function withoutIncrementalDirectives(schema: Schema): Schema {
   const profile = schemaProfile(schema);
+  schema = importSchema(schema);
   if (!profile?.incrementalDelivery) return schema;
   let variant = subscriptionSchemas.get(schema);
   if (!variant) {
     const directives = new Map(schema.directives);
     directives.delete('defer');
     directives.delete('stream');
+    let facts = definitionFacts(schema)!;
+    if (facts.groups?.has('@defer') || facts.groups?.has('@stream')) {
+      const groups = new Map(facts.groups);
+      groups.delete('@defer');
+      groups.delete('@stream');
+      facts = { ...facts, groups };
+    }
     variant = schemaVariant(schema, {
       [profileKey]: resolveFeatures({
         [fragmentArgumentsOption]: profile.fragmentArguments,
         oneOf: profile.oneOf,
       }),
       directives,
-    });
+    }, facts);
     if (!schemaValidationRequired(schema) && incrementalDirectiveDefinitions.every(({ name }) => {
       const directive = schema.directives.get(name);
-      return directive && isImplicit(directive);
+      return directive && isImplicit(schema, directive);
     })) markTypedSchema(variant);
     subscriptionSchemas.set(schema, variant);
   }
@@ -570,7 +596,7 @@ function extendNativeFields(schema: Schema, extension: SchemaDocument): Schema |
   for (const node of extension.definitions) {
     if (node.kind !== Kind.ObjectType || !node.extension || node.interfaces.length || node.directives.length) return;
     const target = types.get(node.name);
-    if (target?.kind !== Kind.ObjectType || isImplicit(target) || target.interfaces.length) return;
+    if (target?.kind !== Kind.ObjectType || isImplicit(schema, target) || target.interfaces.length) return;
     const fields = [...target.fields], index = new Map(target.fieldMap);
     for (const field of node.fields) {
       if (index.has(field.name) || field.name.startsWith('__') || field.directives.length) return;
@@ -608,12 +634,17 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
     if (simple) return simple;
   }
   const facts = definitionFacts(schema);
-  const project = facts?.project === true;
+  const project = facts ? facts.project === true : hasProjection(schema);
+  const roots = facts ? (facts.fixedRoots && !facts.schema ? schema : undefined) : foreignRoot(schema);
   function* definitions() {
-    yield* declarationSites(schema);
+    yield* facts ? declarationSites(schema) : foreignDefinitions(schema);
     yield* extension.definitions;
   }
   const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicyDeclarations(schema), project,
-    project || facts?.schema ? undefined : schema);
-  return proven && !validateSchema(result).length ? markTypedSchema(result) : result;
+    roots, schema.directives);
+  if (proven || !facts) {
+    const errors = validateSchema(result);
+    if (proven && !errors.length) return markTypedSchema(result);
+  }
+  return result;
 }

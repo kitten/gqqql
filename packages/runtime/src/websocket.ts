@@ -46,9 +46,8 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
-  const { schema } = options;
-  const { schema: standardSchema, trusted, security, readDocument, checkDocument, deadlineAt, streaming } =
-    prepareRunner(options, schema);
+  const { active: schema, schema: standardSchema, trusted, security, readDocument, checkDocument, deadlineAt, streaming } =
+    prepareRunner(options);
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
     throw new RangeError('connectionInitWaitTimeout is outside the supported range.');

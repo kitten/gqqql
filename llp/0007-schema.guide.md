@@ -83,12 +83,23 @@ member order. Unrelated top-level declarations may move. Keep the input
 separately when authored order is needed. Use `document` for merged definitions.
 Keep explicit roots, duplicate declarations and the original definition and
 ordered applications for extended owners, including implicit built-ins and
-unresolved targets. Keep original extension sites with extended implicit
-records so moving a record into a structural input preserves its applications.
-Treat a replacement root map as authoritative for operation bindings. Preserve
-schema directive applications when replacing those bindings. Recover ordinary
-definitions from effective records. Avoid
-parallel definition arrays, global source logs and document references.
+unresolved targets. Keep this history private to the graph that established
+it. Recover ordinary definitions from effective records. Avoid parallel
+definition arrays, global source logs and document references.
+
+At a structural import, take the visible roots, schema applications, members
+and directive signatures as input. Rebuild indexes, OneOf status, inheritance
+and build errors. Do not transfer per-record markers, original extension
+groups or validation proof from another schema. Compare reserved records with
+the standard definitions. Reconstitute each visible application on a standard
+scalar or directive as an extension in order. Check it against the receiving
+graph. Treat a nonstandard signature as a declaration. Explicit declarations
+in SDL and native type lists remain declarations even when a caller supplies
+a built-in record. Preserve the supplied root set across later extensions.
+
+Keep an imported graph with its default validation result. Run full validation
+for a foreign extension result. Only the builder may supply completed indexes
+directly. Keep ownership independent of its private validation proof.
 
 ## Builder-owned configuration
 

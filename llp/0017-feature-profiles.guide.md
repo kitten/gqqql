@@ -58,7 +58,11 @@ their owning `/internal` subpaths.
 Accept schemas built by the same profile and reject a different bound
 profile. Import an unbound graph once per runtime with `bindSchemaProfile`.
 Check disabled directive names at declaration and application sites. Reuse
-the user records and policy declarations. A grammar-only variant shares the
+the user records and policy declarations of an owned graph. Reconstruct a
+foreign graph under the selected profile even if its profile already matches.
+Treat visible applications on standard incremental directives as extensions
+when binding. Remove their extension sites along with the directives when
+deriving the subscription view. A grammar-only variant shares the
 effective maps and any completed schema validation. When disabling OneOf,
 replace the introspection type and its possible-type entry and remove the
 built-in directive. When enabling incremental delivery, preserve authored

@@ -2,6 +2,7 @@
 import { EMPTY, Kind, type InputValueDefinition, type TypeRef, type TypeSystemDefinition } from '@gqqql/ast';
 import { directiveLocations, introspectionTypes, scalarNames } from './builtins';
 import { inputType, outputType, schemaValidationRequired, type Interface, type NamedType, type Object as ObjectType, type Schema, type SchemaError } from './model';
+import { importSchema } from './build';
 import { declarations, declarationSites, definitionFacts, extensions, isImplicit } from './definitions';
 import { appliedNames, directiveArgumentsFit, directiveReachability, schemaDirectiveSites, siteCoordinate, type DirectiveSite } from './validation-directives';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
@@ -18,7 +19,7 @@ const knownLocations = new Set<string>(directiveLocations);
 
 function* implementers(schema: Schema): Iterable<Implementer> {
   for (const type of schema.types.values()) {
-    if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(type)) yield type;
+    if ((type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) && !isImplicit(schema, type)) yield type;
   }
 }
 
@@ -288,7 +289,7 @@ const checks = {
   ], (schema, report) => {
     for (const type of schema.types.values()) {
       if (type.kind !== Kind.InputObjectType) continue;
-      const oneOf = type.isOneOf || (type.directives.length > 0 && hasDirective(type, 'oneOf'));
+      const oneOf = type.isOneOf;
       for (const field of type.fields) {
         if (report.inputFieldNameReserved && reserved(field.name)) {
           report.inputFieldNameReserved('Input field names cannot begin with "__".', type.name + '.' + field.name);
@@ -391,19 +392,25 @@ export const schemaValidationRules: readonly SchemaValidationRule[] = Object.fre
   ...checkNames,
 ]);
 
-const results = new WeakMap<Schema, readonly SchemaError[]>();
+const results = new WeakMap<Schema, { graph: Schema; errors: readonly SchemaError[] }>();
+
+export function schemaForUse(schema: Schema): Schema {
+  if (definitionFacts(schema)) return schema;
+  validateSchema(schema);
+  return results.get(schema)!.graph;
+}
 
 export function reuseSchemaValidation(schema: Schema, variant: Schema): void {
   const cached = results.get(schema);
-  if (cached) results.set(variant, cached);
+  if (cached) results.set(variant, { graph: variant, errors: cached.errors });
 }
 
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
-  if (rules === undefined) {
-    const cached = results.get(schema);
-    if (cached) return cached;
-  }
+  const cached = results.get(schema);
+  if (rules === undefined && cached) return cached.errors;
+  const input = schema;
+  schema = cached?.graph ?? importSchema(schema);
   const selected = rules === undefined ? null : new Set(rules);
   const errors = schema.buildErrors.filter(error => selected === null || selected.has(error.code as SchemaValidationRule));
   let previous: Family | undefined;
@@ -417,6 +424,10 @@ export function validateSchema(schema: Schema, rules?: readonly SchemaValidation
     }
   }
   const result = errors.length ? errors : EMPTY;
-  if (rules === undefined) results.set(schema, result);
+  if (rules === undefined) {
+    const entry = { graph: schema, errors: result };
+    results.set(input, entry);
+    if (input !== schema) results.set(schema, entry);
+  }
   return result;
 }

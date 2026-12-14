@@ -23,7 +23,7 @@ export function assertTypedSchema(schema: Schema, literalDefaults?: readonly Inp
     invalid((mutation === query ? mutation : subscription) + ': root operation types must be different.');
   let inputs = false;
   for (const type of schema.types.values()) {
-    if (isImplicit(type)) continue;
+    if (isImplicit(schema, type)) continue;
     if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType || type.kind === Kind.InputObjectType) {
       if (!type.fields.length) invalid(type.name + ' must define at least one field.');
       if (type.kind === Kind.InputObjectType) inputs = true;

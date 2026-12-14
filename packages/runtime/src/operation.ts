@@ -4,7 +4,7 @@ import { execute, executeIncrementally, type ExecutionRequest } from '@gqqql/exe
 import { executeValidated } from '@gqqql/execution/internal';
 import { parse, ParserLimitError } from '@gqqql/query-parser';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
-import { schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
+import { importSchema, schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
 import { validateAdditional, validateAdmission } from './admission';
 import { cacheableDocument, checkScalarDocument, createParseFIFO, openParser, provenDocument, validateStandard } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
@@ -29,8 +29,9 @@ function callHost<T>(call: () => T): T {
   }
 }
 
-export function prepareRunner<Context>(options: RunnerOptions<Context>, active: Schema,
+export function prepareRunner<Context>(options: RunnerOptions<Context>,
   http?: Pick<RunnerOptions<Context>, 'onPhase' | 'validationRules'>) {
+  const active = options.validateSchema === false ? importSchema(options.schema) : schemaForUse(options.schema);
   const onPhase = http?.onPhase;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
@@ -110,6 +111,6 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>, active: 
   const ordinary = useValidatedSelection ? executeValidated<Context> : execute<Context>;
   const inline = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request, { inline: true }) : ordinary;
   const streaming = incremental ? (request: ExecutionRequest<Context>) => executeIncrementally(request) : ordinary;
-  return { schema, incremental, trusted, security, measured, deadlineAt, checkDocument,
+  return { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument,
     readDocument: trusted ? registeredDocument : readDocument, inline, streaming };
 }

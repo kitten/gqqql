@@ -1,55 +1,44 @@
 // @ref LLP 0007#schema-model
-import { EMPTY, Kind, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
-import { builtinDirectives, incrementalDirectiveDefinitions, scalarNames } from './builtins';
-import type { Directive, NamedType, Schema } from './model';
-
-const implicit = Symbol.for('@gqqql/schema/v1/implicit');
-export function markImplicit<T extends NamedType | Directive>(record: T, sites: readonly TypeSystemDefinition[] = EMPTY): T {
-  return Object.defineProperty(record, implicit, { value: sites });
-}
-
-function implicitSites(record: NamedType | Directive): readonly TypeSystemDefinition[] {
-  return (record as { [implicit]?: readonly TypeSystemDefinition[] })[implicit] ?? EMPTY;
-}
-
-export function isImplicit(record: NamedType | Directive): boolean {
-  return Object.hasOwn(record, implicit);
-}
+import { EMPTY, Kind, type DirectiveDefinition, type SchemaDefinition, type SchemaDocument, type TypeSystemDefinition } from '@gqqql/ast';
+import { builtinDirectives, builtinScalars, incrementalDirectiveDefinitions, introspectionTypes, ordinaryIntrospection } from './builtins';
+import type { Directive, NamedType, Schema, TypeDefinition } from './model';
 
 type Group = {
   readonly base?: TypeSystemDefinition;
   readonly extensions: TypeSystemDefinition[];
-  current?: NamedType | Directive;
 };
 
 export interface DefinitionFacts {
   readonly project?: boolean;
-  roots?: Schema['roots'];
+  readonly fixedRoots?: boolean;
   schema?: SchemaDefinition;
   merged?: SchemaDefinition;
   groups?: Map<string, Group>;
   duplicates?: TypeSystemDefinition[];
+  overrides?: Set<string>;
 }
 
 const factsKey = Symbol.for('@gqqql/schema/v1/definition-facts');
-type WithFacts = Schema & { [factsKey]?: DefinitionFacts };
-export function definitionFacts(schema: Schema): DefinitionFacts | undefined {
-  const facts = (schema as WithFacts)[factsKey];
-  const roots = facts?.roots;
-  if (!facts || !roots || (!facts.project && !facts.schema)) return facts;
-  if ((facts.merged?.description?.value ?? null) === schema.description &&
-      (roots === schema.roots || operations.every(key => roots[key] === schema.roots[key]))) return facts;
+const surfaceKey = Symbol.for('@gqqql/schema/v1/schema-surface');
+type WithFacts = Schema & {
+  readonly [factsKey]?: { owner: Schema; facts: DefinitionFacts };
+  readonly [surfaceKey]?: { project?: boolean; directives: SchemaDefinition['directives'] };
+};
 
-  // NOTE(@kitten): A replacement root map supersedes earlier operation bindings, including extensions.
-  const root = explicitRoot(schema);
-  const base = { ...root, directives: facts.schema?.directives ?? EMPTY };
-  const merged = { ...root, directives: facts.merged?.directives ?? EMPTY };
-  const group = facts.groups?.get('');
-  if (!group) return { ...facts, roots: schema.roots, schema: base, merged };
-  const groups = new Map(facts.groups);
-  const extensions = group.extensions.filter(site => site.directives.length).map(site => ({ ...site, operations: EMPTY }));
-  groups.set('', { base, extensions, current: undefined });
-  return { ...facts, roots: schema.roots, schema: base, merged, groups };
+export function definitionFacts(schema: Schema): DefinitionFacts | undefined {
+  const binding = (schema as WithFacts)[factsKey];
+  if (!binding) return;
+  const { owner, facts } = binding;
+  if (owner === schema) return facts;
+  // NOTE(@kitten): A transparent inspection proxy may expose the same graph.
+  if (Object.hasOwn(schema, factsKey) && owner.types === schema.types && owner.directives === schema.directives &&
+      owner.roots === schema.roots && owner.description === schema.description && owner.fieldPolicies === schema.fieldPolicies &&
+      owner.possibleTypes === schema.possibleTypes && owner.interfaceImplementations === schema.interfaceImplementations &&
+      owner.buildErrors === schema.buildErrors) return facts;
+}
+
+export function ownsSchema(schema: Schema): boolean {
+  return definitionFacts(schema) !== undefined;
 }
 
 export function groupExtension(facts: DefinitionFacts, key: string, base: TypeSystemDefinition | undefined,
@@ -60,59 +49,49 @@ export function groupExtension(facts: DefinitionFacts, key: string, base: TypeSy
   group.extensions.push(extension);
 }
 
-function owner(schema: Schema, key: string) {
-  return key.startsWith('@') ? schema.directives.get(key.slice(1)) : schema.types.get(key);
-}
-
 export function attachDefinitions(schema: Schema, facts: DefinitionFacts): void {
-  if (facts.groups) for (const [key, group] of facts.groups) {
-    if (!Object.hasOwn(group, 'current')) group.current = owner(schema, key);
-  }
-  if (facts.project || facts.groups || facts.duplicates || facts.schema || facts.merged) {
-    facts.roots ??= schema.roots;
-    Object.defineProperty(schema, factsKey, { value: facts, enumerable: true });
+  Object.defineProperty(schema, factsKey, { value: { owner: schema, facts } });
+  const directives = facts.merged?.directives ?? EMPTY;
+  if (facts.project || directives.length) {
+    Object.defineProperty(schema, surfaceKey, { value: { project: facts.project, directives }, enumerable: true });
   }
   if (facts.project) attachProjections(schema);
 }
 
+const ordinaryType = ordinaryIntrospection.find(type => type.name === '__Type')!;
+const standardTypes = new Map([...builtinScalars, ...introspectionTypes].map(node => [node.name, node]));
+const standardDirectives = new Map([...builtinDirectives, ...incrementalDirectiveDefinitions].map(node => [node.name, node]));
+
+export function isImplicit(schema: Schema, record: NamedType | Directive): boolean {
+  const directive = record.kind === Kind.DirectiveDefinition;
+  return (directive ? standardDirectives : standardTypes).has(record.name) &&
+    !definitionFacts(schema)?.overrides?.has(directive ? '@' + record.name : record.name);
+}
+
 export function ownerDefinitions(schema: Schema, key: string): readonly TypeSystemDefinition[] {
   const facts = definitionFacts(schema);
-  const record = owner(schema, key);
   const group = facts?.groups?.get(key);
-  if (group && group.current === record) return group.base ? [group.base, ...group.extensions] : group.extensions;
+  if (group) return group.base ? [group.base, ...group.extensions] : group.extensions;
   if (!key) return facts?.schema ? [facts.schema] : EMPTY;
-  if (!record) return EMPTY;
-  return isImplicit(record) ? implicitSites(record) : [record];
+  const record = key.startsWith('@') ? schema.directives.get(key.slice(1)) : schema.types.get(key);
+  return record && !isImplicit(schema, record) ? [record] : EMPTY;
 }
 
 export function* declarations(schema: Schema): Iterable<TypeSystemDefinition> {
   const facts = definitionFacts(schema);
   if (facts?.schema) yield facts.schema;
   for (const type of schema.types.values()) {
-    if (isImplicit(type)) continue;
-    const group = facts?.groups?.get(type.name);
-    yield group && group.current === type && group.base ? group.base : type;
+    if (!isImplicit(schema, type)) yield facts?.groups?.get(type.name)?.base ?? type;
   }
   for (const directive of schema.directives.values()) {
-    if (isImplicit(directive)) continue;
-    const group = facts?.groups?.get('@' + directive.name);
-    yield group && group.current === directive && group.base ? group.base : directive;
+    if (!isImplicit(schema, directive)) yield facts?.groups?.get('@' + directive.name)?.base ?? directive;
   }
   if (facts?.duplicates) yield* facts.duplicates;
 }
 
-const implicitKeys = [...scalarNames, ...[...builtinDirectives, ...incrementalDirectiveDefinitions].map(node => '@' + node.name)];
-
 export function* extensions(schema: Schema): Iterable<TypeSystemDefinition> {
   const groups = definitionFacts(schema)?.groups;
-  if (groups) for (const [key, group] of groups) {
-    if (group.current === owner(schema, key)) yield* group.extensions;
-  }
-  // NOTE(@kitten): A structural copy can import a built-in record without its donor's owner table.
-  for (const key of implicitKeys) {
-    const record = owner(schema, key);
-    if (record && record.directives.length && groups?.get(key)?.current !== record) yield* implicitSites(record);
-  }
+  if (groups) for (const group of groups.values()) yield* group.extensions;
 }
 
 export function* declarationSites(schema: Schema): Iterable<TypeSystemDefinition> {
@@ -120,11 +99,67 @@ export function* declarationSites(schema: Schema): Iterable<TypeSystemDefinition
   yield* extensions(schema);
 }
 
+// NOTE(@kitten): Compare only definition fields. Derived indexes and flags have no authority on import.
+function matches(expected: unknown, actual: unknown, skipApplications = false): boolean {
+  if (expected === actual) return true;
+  if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
+  if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length &&
+    expected.every((value, index) => matches(value, actual[index]));
+  return Object.entries(expected).every(([key, value]) =>
+    (skipApplications && key === 'directives') || matches(value, (actual as Record<string, unknown>)[key]));
+}
+
+function* importDefinition(node: Exclude<TypeSystemDefinition, SchemaDefinition>): Iterable<TypeSystemDefinition> {
+  const standard = node.kind === Kind.DirectiveDefinition ? standardDirectives.get(node.name) : standardTypes.get(node.name);
+  if (!standard) {
+    yield node;
+    return;
+  }
+  if ((node.kind === Kind.ScalarType || node.kind === Kind.DirectiveDefinition) &&
+      matches(standard, node, true)) {
+    for (const use of node.directives) {
+      const site = { name: node.name, extension: true, description: null, directives: [use] };
+      yield node.kind === Kind.ScalarType ? { ...site, kind: Kind.ScalarType }
+        : { ...site, kind: Kind.DirectiveDefinition, arguments: EMPTY, locations: EMPTY, repeatable: false };
+    }
+  } else if (!matches(standard, node) && !(node.name === '__Type' && matches(ordinaryType, node))) {
+    yield node;
+  }
+}
+
+export function hasProjection(schema: WithFacts): boolean {
+  return schema[surfaceKey]?.project === true;
+}
+
+export function foreignRoot(schema: WithFacts): Schema | undefined {
+  return !schema[surfaceKey]?.directives.length && schema.description === null && hasDefaultRoots(schema) ? schema : undefined;
+}
+
+export function* foreignDefinitions(schema: WithFacts): Iterable<TypeSystemDefinition> {
+  const directives = schema[surfaceKey]?.directives ?? EMPTY;
+  if (!foreignRoot(schema)) {
+    yield { ...explicitRoot(schema), directives };
+  }
+  yield* importedRecords(schema.types.values(), schema.directives.values());
+}
+
+export function* importedRecords(types: Iterable<TypeDefinition>, directives: Iterable<DirectiveDefinition>): Iterable<TypeSystemDefinition> {
+  for (const type of types) yield* importDefinition(type);
+  for (const directive of directives) yield* importDefinition(directive);
+}
+
+export function hasDefaultRoots(schema: Schema): boolean {
+  const roots = [['query', 'Query'], ['mutation', 'Mutation'], ['subscription', 'Subscription']] as const;
+  return roots.every(([operation, name]) =>
+    schema.types.has(name) ? schema.roots[operation] === name : schema.roots[operation] === undefined,
+  );
+}
+
 export function* effectiveDefinitions(schema: Schema): Iterable<TypeSystemDefinition> {
   const root = definitionFacts(schema)?.merged;
   if (root) yield root;
-  for (const type of schema.types.values()) if (!isImplicit(type)) yield type;
-  for (const directive of schema.directives.values()) if (!isImplicit(directive)) yield directive;
+  for (const type of schema.types.values()) if (!isImplicit(schema, type)) yield type;
+  for (const directive of schema.directives.values()) if (!isImplicit(schema, directive)) yield directive;
 }
 
 export function schemaDocumentDefinitions(schema: Schema): readonly TypeSystemDefinition[] {
@@ -133,13 +168,13 @@ export function schemaDocumentDefinitions(schema: Schema): readonly TypeSystemDe
 
 export function schemaDefinition(schema: Schema): SchemaDefinition | undefined {
   const facts = definitionFacts(schema);
-  if (facts?.schema || facts?.project) return facts.schema;
+  if (facts?.schema || (facts?.project && !facts.fixedRoots)) return facts.schema;
   return explicitRoot(schema);
 }
 
 const operations = ['query', 'mutation', 'subscription'] as const;
 
-function explicitRoot(schema: Schema): SchemaDefinition {
+export function explicitRoot(schema: Pick<Schema, 'description' | 'roots'>): SchemaDefinition {
   return {
     kind: Kind.Schema, extension: false,
     description: schema.description === null ? null : { kind: Kind.String, value: schema.description, block: false },
@@ -176,7 +211,7 @@ function projectNode(node: TypeSystemDefinition): TypeSystemDefinition {
   }
 }
 
-export function attachProjections(schema: Schema): void {
+function attachProjections(schema: Schema): void {
   Object.defineProperties(schema, projections);
 }
 

@@ -23,7 +23,10 @@ Schemas are plain immutable records with name-keyed indexes and ordered
 metadata arrays. Builders collect schema errors; `validateSchema` reports them
 alongside semantic checks. Default validation is cached by schema identity;
 filtered validation is independent. Extension returns a new schema. The
-stateful schema pointer belongs to one traversal.
+stateful schema pointer belongs to one traversal. Keep the original schema
+when extending its authored declarations. A structural copy supplies only
+the visible graph. Imports reconstruct indexes and built-in applications
+without transferring validation proof or the original extension boundaries.
 
 See [LLP 0007](../../llp/0007-schema.guide.md) for the schema contract,
 [LLP 0017](../../llp/0017-feature-profiles.guide.md) for feature profiles and

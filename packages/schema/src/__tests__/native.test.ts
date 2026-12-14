@@ -527,3 +527,15 @@ it('validates applications carried by transplanted implicit scalars and directiv
   }
   expect(validateSchema(base)).toEqual([]);
 });
+
+it('derives structural native indexes from visible fields and checks nested profile constraints', () => {
+  const donor = schemaFromSDL(parseSchema('type Query { a: Int b: Int @stream }'));
+  const query = donor.types.get('Query');
+  if (query?.kind !== Kind.ObjectType) throw new Error('Expected Query');
+  const config = { roots: donor.roots, types: [query] };
+  expect(() => profileSchemaFromNativeTypes(config, profile)).toThrow(/@stream.*disabled/);
+  const graph = profileSchemaFromNativeTypes({ ...config, types: [{ ...query, fields: [query.fields[0]] }] }, profile);
+  const rebuilt = graph.types.get('Query');
+  expect(rebuilt?.kind === Kind.ObjectType && [...rebuilt.fieldMap.keys()]).toEqual(['a']);
+  expect(schemaValidationRequired(graph)).toBe(true);
+});

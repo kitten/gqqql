@@ -107,3 +107,9 @@ export const metaFields = [
 export function typeRef(source: string): TypeRef {
   return parseType(source);
 }
+
+export const ordinaryIntrospection = introspectionTypes.map((type) =>
+  type.kind === Kind.ObjectType && type.name === '__Type'
+    ? { ...type, fields: type.fields.filter((field) => field.name !== 'isOneOf') }
+    : type,
+);

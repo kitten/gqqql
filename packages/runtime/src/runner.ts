@@ -125,9 +125,9 @@ function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRe
 export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
   readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
 } {
-  const { schema: active, context, onPhase, formatResult, validationRules } = options;
-  const { schema, incremental, trusted, security, measured, deadlineAt, checkDocument, readDocument, inline, streaming } =
-    prepareRunner(options, active, { onPhase, validationRules });
+  const { context, onPhase, formatResult, validationRules } = options;
+  const { active, schema, incremental, trusted, security, measured, deadlineAt, checkDocument, readDocument, inline, streaming } =
+    prepareRunner(options, { onPhase, validationRules });
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
   const deadlines = security.deadlines;
   const enforceInputPolicies = active.fieldPolicies !== undefined || security.limits.maxOperationCost !== Infinity;

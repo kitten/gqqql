@@ -130,3 +130,36 @@ it('rejects a structural replacement using a reserved scalar name without duplic
     expect(validateSchema(graph, ['typeNameNotBuiltin']).map(issue => issue.coordinate)).toEqual(['Int']);
   }
 });
+
+it.each([
+  ['extend scalar Int @tag extend scalar Int @tag', 'extensionDirectivesNotReapplied'],
+  ['extend directive @skip @tag extend directive @skip @tag', 'directiveExtensionNotReapplied'],
+  ['extend scalar Int @specifiedBy(url: "x")', 'specifiedByNotBuiltin'],
+])('rechecks foreign built-in applications against the recipient for %s', (extension, code) => {
+  const source = 'type Query { x: Int } directive @tag on SCALAR | DIRECTIVE_DEFINITION';
+  const base = schemaFromSDL(parseSchemaExtension(source));
+  const donor = schemaFromSDL(parseSchemaExtension(source.replace('@tag on', '@tag repeatable on') + ' ' + extension));
+  for (const spread of [false, true]) {
+    const type = donor.types.get('Int')!;
+    const directive = donor.directives.get('skip')!;
+    const copy = {
+      ...base,
+      types: new Map(base.types).set('Int', spread ? { ...type } : type),
+      directives: new Map(base.directives).set('skip', spread ? { ...directive } : directive),
+    };
+    for (const graph of [copy, extendSchema(copy, parseSchemaExtension('extend type Query { y: Int }'))]) {
+      expect(validateSchema(graph).map(issue => issue.code)).toEqual([code]);
+      expect(validateSchema(graph)).toBe(validateSchema(graph));
+    }
+  }
+  expect(validateSchema(base)).toEqual([]);
+});
+
+it('uses the visible root set of a structural copy across later conventional root additions', () => {
+  const base = schemaFromSDL(parseSchemaExtension('schema { query: Query } type Query { a: Int }'));
+  const copy = { ...base };
+  const first = extendSchema(copy, parseSchemaExtension('extend type Query { b: Int }'));
+  const child = extendSchema(first, parseSchemaExtension('type Mutation { set: Int }'));
+  expect(child.roots).toEqual(base.roots);
+  expect(schemaFromSDL(child.source).roots).toEqual(base.roots);
+});

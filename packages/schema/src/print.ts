@@ -1,7 +1,8 @@
 import { Kind, type TypeSystemDefinition } from '@gqqql/ast';
 import { print } from '@gqqql/printer';
 import { scalarNames } from './builtins';
-import { effectiveDefinitions, extensions, isImplicit, schemaDefinition } from './definitions';
+import { importSchema } from './build';
+import { effectiveDefinitions, hasDefaultRoots, extensions, isImplicit, schemaDefinition } from './definitions';
 import type { Schema } from './model';
 
 const builtins = new Set<string>(scalarNames);
@@ -9,10 +10,8 @@ const builtins = new Set<string>(scalarNames);
 export const printSchema: (schema: Schema) => string = printSchemaFiltered;
 
 export function printSchemaFiltered(schema: Schema, include?: (definition: TypeSystemDefinition) => boolean): string {
-  const roots = [['query', 'Query'], ['mutation', 'Mutation'], ['subscription', 'Subscription']] as const;
-  const implicitRoots = roots.every(([operation, name]) =>
-    schema.types.has(name) ? schema.roots[operation] === name : schema.roots[operation] === undefined,
-  );
+  schema = importSchema(schema);
+  const implicitRoots = hasDefaultRoots(schema);
   const definitions: TypeSystemDefinition[] = [];
   for (const node of effectiveDefinitions(schema)) {
     if (node.kind === Kind.ScalarType && builtins.has(node.name)) continue;
@@ -26,7 +25,7 @@ export function printSchemaFiltered(schema: Schema, include?: (definition: TypeS
     if (node.kind === Kind.ScalarType && builtins.has(node.name)) definitions.push(node);
     if (node.kind === Kind.DirectiveDefinition) {
       const directive = schema.directives.get(node.name);
-      if (directive && isImplicit(directive)) definitions.push(node);
+      if (directive && isImplicit(schema, directive)) definitions.push(node);
     }
   }
   return print({ kind: Kind.SchemaDocument, definitions: include ? definitions.filter(include) : definitions });
