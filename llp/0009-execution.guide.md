@@ -387,7 +387,9 @@ failures in source order. Allow cancellation between deliveries, including
 when the next event has already settled. Release outstanding reads and
 cancel active events on unsubscribe. Close the source at most once and
 leave an exhausted iterator alone. Keep internal cancellation callbacks
-non-throwing so each pending operation receives cancellation.
+non-throwing so each pending operation receives cancellation. Scope ordinary
+event resolver signals to their work. Only incremental deliveries extend
+resolver signal lifetimes across detached stages (LLP 0010).
 
 A source-open failure is a request error without data or a response path.
 A rejected pull surfaces the original cause, even if iterator cleanup fails.

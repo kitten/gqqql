@@ -87,7 +87,8 @@ directives must be disableable, including via `if: false` or a variable. See the
 
 Run each deferred group or stream item through the ordinary breadth
 scheduler in a separate stage. Serialize consumer reads and admit one
-stage per read. Deliver a synchronous stage in the same turn.
+stage per read. Settle synchronous stages without waiting for a later
+event-loop task.
 Cancellation must release blocked reads and queued demand. Preserve the
 delivery lifetime and abort reason of resolver signals, including signals
 first accessed after stage detachment.

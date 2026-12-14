@@ -10,7 +10,19 @@ export function isSourceStream(value: unknown): value is AsyncIterable<unknown> 
     Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function';
 }
 
-export class StreamCancellation {
+export interface AbortSource {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(type: 'abort', abort: () => void, options: { once: true }): void;
+  removeEventListener(type: 'abort', abort: () => void): void;
+}
+
+export function onAbort(source: AbortSource | undefined, abort: () => void): void {
+  if (source?.aborted) abort();
+  else source?.addEventListener('abort', abort, { once: true });
+}
+
+export class StreamCancellation implements AbortSource {
   #active?: Set<() => void>;
   #controller?: AbortController;
   #aborted = false;
@@ -27,12 +39,11 @@ export class StreamCancellation {
     return this.#controller.signal;
   }
 
-  add(abort: () => void): void {
-    if (this.aborted) abort();
-    else (this.#active ??= new Set()).add(abort);
+  addEventListener(_type: 'abort', abort: () => void): void {
+    (this.#active ??= new Set()).add(abort);
   }
 
-  delete(abort: () => void): void {
+  removeEventListener(_type: 'abort', abort: () => void): void {
     this.#active?.delete(abort);
   }
 
@@ -133,8 +144,7 @@ export function responseStream(
     if (read === head && !yielding) publish();
   }
 
-  if (signal?.aborted) abort();
-  else signal?.addEventListener('abort', abort, { once: true });
+  onAbort(signal, abort);
 
   return {
     [Symbol.asyncIterator]() { return this; },

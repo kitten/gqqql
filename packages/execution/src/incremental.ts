@@ -4,7 +4,7 @@ import { formatError, type ResponseError } from '@gqqql/errors';
 import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ArgumentCoercionPlan } from '@gqqql/values';
 import { compileArgumentCoercion } from '@gqqql/values/internal';
-import { StreamCancellation } from './stream';
+import { onAbort, StreamCancellation, type AbortSource } from './stream';
 import { MappedList } from './resolver-values';
 import { Engine, type Coercion, type CollectedFields } from './engine';
 import { collectIncrementalFields, scopedVariables, type DeferredSelection, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
@@ -123,14 +123,12 @@ export class IncrementalDelivery<Context> {
     private readonly variables: Arguments,
     private readonly coercion: Coercion,
     private readonly inline: boolean,
-    private readonly parent?: StreamCancellation,
+    private readonly parent: AbortSource | undefined = options.signal,
   ) {
     const deadline = options[operationDeadline];
     if (typeof deadline === 'number') options[operationDeadline] = this.deadline = new ExecutionDeadline(options.signal, deadline);
     else this.deadline = deadline;
-    if (parent) parent.add(this.abort);
-    else if (options.signal?.aborted) this.abort();
-    else options.signal?.addEventListener('abort', this.abort, { once: true });
+    onAbort(parent, this.abort);
   }
 
   get partition(): boolean { return !this.inline && this.plan.operation.operation === 'query'; }
@@ -492,9 +490,8 @@ export class IncrementalDelivery<Context> {
   private abort = (): void => {
     if (this.cancellation.aborted) return;
     this.deadline?.stop();
-    if (this.parent) this.parent.delete(this.abort);
-    else this.options.signal?.removeEventListener('abort', this.abort);
-    this.cancellation.abort(this.parent?.aborted ? this.parent.reason : this.options.signal?.reason);
+    this.parent?.removeEventListener('abort', this.abort);
+    this.cancellation.abort(this.parent?.reason);
     while (this.head) {
       this.head.resolve(end);
       this.head = this.head.next;
