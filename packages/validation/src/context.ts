@@ -4,7 +4,7 @@ import {
   type Fragment, type InputValueDefinition, type Node, type TypeRef, type TypeSystemDefinition, type Value,
 } from '@gqqql/ast';
 import {
-  createSchemaPointer, inputType, type Directive, type InputType,
+  createSchemaPointer, inputType, type Directive, type Field, type InputType,
   isCompositeType, unwrapType, type OutputType, type Schema, type SchemaPointer,
 } from '@gqqql/schema/internal';
 import { Next, type Visitor } from '@gqqql/visitor';
@@ -73,26 +73,19 @@ export { configured, on, onDocumentEnd, type BuiltInRule } from './rules';
 class Position implements InputPosition {
   readonly type: TypeRef;
   readonly defaultValue: ConstValue | null;
-  readonly #object?: string;
-  readonly #field?: Frame['field'];
+  readonly #owner: Field | Directive | string;
   readonly #parent?: OutputType;
-  readonly #directive?: Directive;
   readonly #name: string;
-  constructor(input: InputValueDefinition, owner: Frame | string, readonly oneOf?: boolean) {
+  constructor(input: InputValueDefinition, owner: Field | Directive | string, parent?: OutputType, readonly oneOf?: boolean) {
     this.type = input.type;
     this.defaultValue = input.defaultValue;
-    // NOTE(@kitten): Variable diagnostics outlive the argument's parent frame.
-    if (typeof owner === 'string') this.#object = owner;
-    else {
-      this.#field = owner.field;
-      this.#parent = owner.parentType;
-      this.#directive = owner.directive;
-    }
     this.#name = input.name;
+    this.#owner = owner;
+    this.#parent = parent;
   }
   get coordinate() {
-    if (this.#object !== undefined) return this.#object + '.' + this.#name;
-    const owner = ownerCoordinate(this.#field, this.#parent, this.#directive);
+    if (typeof this.#owner === 'string') return this.#owner + '.' + this.#name;
+    const owner = ownerCoordinate(this.#owner, this.#parent);
     if (owner !== undefined) return owner + '(' + this.#name + ':)';
   }
 }
@@ -118,9 +111,9 @@ function supplied(frame: Frame, items: Supplied) {
   return values;
 }
 
-export function findSupplied(frame: Frame, items: Supplied, name: string) {
+export function findSupplied(frame: Frame, items: Supplied, name: string, end = items.length) {
   if (items.length > 8) return supplied(frame, items).get(name);
-  for (let i = 0; i < items.length; i++) if (items[i].name === name) return items[i].value;
+  for (let i = 0; i < end; i++) if (items[i].name === name) return items[i].value;
 }
 
 export function duplicateSupplied(frame: Frame, items: Supplied) {
@@ -128,12 +121,7 @@ export function duplicateSupplied(frame: Frame, items: Supplied) {
   else if (!frame.duplicates) {
     for (let i = 1; i < items.length; i++) {
       const name = items[i].name;
-      for (let j = 0; j < i; j++) {
-        if (items[j].name === name) {
-          (frame.duplicates ??= []).push(name);
-          break;
-        }
-      }
+      if (findSupplied(frame, items, name, i)) (frame.duplicates ??= []).push(name);
     }
   }
   return frame.duplicates ?? EMPTY;
@@ -141,12 +129,12 @@ export function duplicateSupplied(frame: Frame, items: Supplied) {
 
 export function frameOwner(frame: Readonly<Frame> | undefined): string | undefined {
   if (!frame) return;
-  return frame.owner ?? ownerCoordinate(frame.field, frame.parentType, frame.directive);
+  return frame.owner ?? ownerCoordinate(frame.field ?? frame.directive, frame.parentType);
 }
 
-function ownerCoordinate(field?: Frame['field'], parentType?: OutputType, directive?: Directive) {
-  if (field && parentType && !field.name.startsWith('__')) return parentType.name + '.' + field.name;
-  if (directive) return '@' + directive.name;
+function ownerCoordinate(owner?: Field | Directive, parent?: OutputType) {
+  if (owner?.kind === Kind.DirectiveDefinition) return '@' + owner.name;
+  if (owner && parent && !owner.name.startsWith('__')) return parent.name + '.' + owner.name;
 }
 
 export function reportUnknownField(name: string, parent: OutputType | undefined, report: RuleContext['report']): void {
@@ -173,8 +161,8 @@ let noFragments: ReadonlyMap<string, Fragment> | undefined;
 
 export function createContext(
   schema: Schema, document: RuleContext['document'], report: RuleContext['report'], fragmentArguments: boolean,
-  checkFields: boolean, checkScalarLiteral?: RuleContext['checkScalarLiteral'], options?: ValidationOptions,
-  external = !checkFields, maxErrors = Infinity, frames: Frame[] = [],
+  checkFields: boolean, checkScalarLiteral?: (name: string, literal: Value, frames: readonly Frame[], depth: number) => void,
+  options?: ValidationOptions, external = !checkFields, maxErrors = Infinity,
 ) {
   const admissionPolicy = options?.admission;
   const limits = checkFields ? options?.documentLimits : undefined;
@@ -205,6 +193,8 @@ export function createContext(
   let definition: ExecutableDefinition | undefined;
   let pointer: SchemaPointer | undefined;
 
+  const frames: Frame[] = [];
+  let depth = 0;
   const context: RuleContext = {
     schema,
     document,
@@ -215,10 +205,10 @@ export function createContext(
     loneAnonymousViolation: operations > 1 && anonymous > 0,
     multipleNamedOperations: operations - anonymous > 1,
     get definition() { return definition; },
-    get definitionChild() { return frames[2]?.node; },
-    get frame() { return frames[frames.length - 1]; },
-    get parent() { return frames[frames.length - 2]; },
-    checkScalarLiteral,
+    get definitionChild() { return depth > 2 ? frames[2].node : undefined; },
+    get frame() { return frames[depth - 1]; },
+    get parent() { return depth > 1 ? frames[depth - 2] : undefined; },
+    checkScalarLiteral: checkScalarLiteral && ((name, literal) => checkScalarLiteral(name, literal, frames, depth)),
     compareFields: options?.compareFields,
     flattenFields: options?.flattenFields,
     mergeComparisonLimit: admissionPolicy?.limits.maxFieldMergeComparisons,
@@ -226,35 +216,20 @@ export function createContext(
     report,
   };
 
-  function argumentInput(node: Argument, parent: Frame | undefined): InputPosition | undefined {
-    const input = (parent?.field ?? parent?.directive)?.argumentMap.get(node.name);
-    if (input) return new Position(input, parent!);
-  }
-
-  function objectFieldInput(node: Extract<Node, { kind: typeof Kind.ObjectField }>, parent: Frame | undefined): InputPosition | undefined {
-    const type = parent?.objectType;
-    if (type?.kind !== Kind.InputObjectType) return;
-    const field = type.fieldMap.get(node.name);
-    if (field) return new Position(field, type.name, type.isOneOf);
-  }
-
-  const findArgumentInput = fragmentArguments
-    ? (node: Argument, parent: Frame | undefined) => {
-      if (parent?.node.kind !== Kind.FragmentSpread) return argumentInput(node, parent);
-      const variable = fragments.get(parent.node.name)?.variables.find(item => item.name === node.name);
-      if (variable && inputType(schema, variable.type)) {
-        return { type: variable.type, defaultValue: variable.defaultValue };
-      }
-    }
-    : argumentInput;
-
-  const pool: Frame[] | undefined = external ? undefined : [];
   const enter: Required<Pick<Visitor, 'enter'>> = {
     enter(node) {
-      const previous = frames.length ? frames[frames.length - 1] : undefined;
+      const previous = depth ? frames[depth - 1] : undefined;
       const parentType = pointer?.current;
-      let frame = pool?.pop();
-      if (frame) {
+      let frame: Frame;
+      if (external) {
+        frame = frames[depth] = { node, parentType };
+      } else if (depth === frames.length) {
+        frame = frames[depth] = {
+          node, parentType, field: undefined, directive: undefined, input: undefined, objectType: undefined,
+          item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
+        };
+      } else {
+        frame = frames[depth];
         frame.node = node;
         frame.parentType = parentType;
         frame.field = frame.directive = frame.input = frame.objectType = undefined;
@@ -264,15 +239,6 @@ export function createContext(
           frame.admissionIntrospection = false;
           frame.admissionParent = undefined;
         }
-      } else if (external) {
-        frame = { node, parentType };
-      } else {
-        frame = {
-          node, parentType, field: undefined, directive: undefined, input: undefined, objectType: undefined,
-          item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
-          admissionDepth: 0, admissionLists: 0, admissionRepeats: 0,
-          admissionIntrospection: false, admissionParent: undefined,
-        };
       }
       switch (node.kind) {
         case Kind.Operation:
@@ -317,17 +283,33 @@ export function createContext(
           frame.directive = schema.directives.get(node.name);
           if (external && frame.directive) frame.owner = '@' + frame.directive.name;
           break;
-        case Kind.Argument:
-          frame.input = findArgumentInput(node, previous);
+        case Kind.Argument: {
+          if (fragmentArguments && previous?.node.kind === Kind.FragmentSpread) {
+            const variable = fragments.get(previous.node.name)?.variables.find(item => item.name === node.name);
+            if (variable && inputType(schema, variable.type)) {
+              frame.input = { type: variable.type, defaultValue: variable.defaultValue };
+            }
+          } else {
+            const owner = previous?.field ?? previous?.directive;
+            if (!owner) break;
+            const input = owner.argumentMap.get(node.name);
+            if (input) frame.input = new Position(input, owner, previous?.parentType);
+          }
           break;
+        }
         case Kind.VariableDefinition:
           if (variableListLimit !== Infinity) admitVariableType(node.type, variableListLimit);
           if (node.directives.length) admission?.countDirectives(node.directives.length);
           frame.input = { type: node.type, defaultValue: null };
           break;
-        case Kind.ObjectField:
-          frame.input = objectFieldInput(node, previous);
+        case Kind.ObjectField: {
+          const type = previous?.objectType;
+          if (type?.kind === Kind.InputObjectType) {
+            const field = type.fieldMap.get(node.name);
+            if (field) frame.input = new Position(field, type.name, undefined, type.isOneOf);
+          }
           break;
+        }
         default:
           if (previous?.node.kind === Kind.List && previous.input) {
             if (checkScalarLiteral) previous.item = (previous.item ?? -1) + 1;
@@ -339,20 +321,19 @@ export function createContext(
           }
           if (node.kind === Kind.Object && frame.input) frame.objectType = inputType(schema, frame.input.type);
       }
-      frames.push(frame);
+      depth++;
       return Next;
     },
   };
   const leave: Required<Pick<Visitor, 'leave'>> = {
     leave(node) {
-      if (node.kind === Kind.Field && node.selectionSet) admission?.leaveField(frames[frames.length - 1]);
+      if (node.kind === Kind.Field && node.selectionSet) admission?.leaveField(frames[depth - 1]);
       if (node.kind === Kind.Field || node.kind === Kind.InlineFragment) pointer?.leave();
       if (node.kind === Kind.Fragment || node.kind === Kind.Operation) {
         definition = undefined;
         pointer = undefined;
       }
-      const frame = frames.pop()!;
-      pool?.push(frame);
+      depth--;
       return Next;
     },
   };

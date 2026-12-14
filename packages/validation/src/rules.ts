@@ -19,7 +19,7 @@ export function on<K extends Kind>(
 export const onDocumentEnd = (prepare: (context: RuleContext) => (node: RuleContext['document']) => void) =>
   ({ ...on([Kind.Document], prepare), event: 'leave' as const });
 
-const configuredRules = new WeakMap<ValidationRule, ReturnType<typeof indexRules>>();
+export const configuredRules = new WeakMap<ValidationRule, ReturnType<typeof indexRules>>();
 
 export function indexRules(rules: readonly BuiltInRule[]) {
   const enter: number[][] = [];
@@ -69,8 +69,4 @@ function register(schedule: ReturnType<typeof indexRules>): ValidationRule {
   };
   configuredRules.set(factory, schedule);
   return factory;
-}
-
-export function isBuiltIn(rule: ValidationRule): boolean {
-  return configuredRules.has(rule);
 }

@@ -10,7 +10,7 @@ import { Next, compose, visit, visitAll, visitorsOf, type Visitor } from '@gqqql
 import { configured, createContext, onDocumentEnd, type BuiltInRule, type Frame, type ValidationRule } from './context';
 import { AdmissionRejection, type AdmissionPolicy } from './admission';
 import { incrementalDelivery } from './incremental';
-import { configuredSchedule, indexRules, isBuiltIn } from './rules';
+import { configuredRules, configuredSchedule, indexRules } from './rules';
 import { createMerging, mayMergeFields } from './merge';
 import {
   allVariableUsagesAreAllowed, allVariableUsesDefined, allVariablesUsed, fragmentNameUniqueness,
@@ -148,7 +148,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   let external = customRules !== undefined && !replacement;
   if (pending) for (const rule of pending) {
     if (proof?.rules.has(rule)) pending.delete(rule);
-    else if (!isBuiltIn(rule)) external = true;
+    else if (!configuredRules.has(rule)) external = true;
   }
   let errors: ErrorRecord[] | undefined;
   let limit: symbol | undefined;
@@ -159,14 +159,13 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
     issues.push(error);
     if (issues.length >= maxErrors) throw (limit ??= Symbol('validation error limit'));
   }
-  const frames: Frame[] = [];
   const scalars = options?.scalars;
-  const checkScalarLiteral = scalars?.size ? (name: string, literal: Value) => {
+  const checkScalarLiteral = scalars?.size ? (name: string, literal: Value, frames: readonly Frame[], depth: number) => {
     const result = checkLiteral(name, scalars.get(name), literal);
     if (!result) return;
     if (result.ok) {
       const inputs = options?.[inputPlan];
-      const slot = inputs && inputSlot(inputs, frames, frames.length - 2);
+      const slot = inputs && inputSlot(inputs, frames, depth - 2);
       if (slot) {
         slot.scalar = name;
         slot.result = result;
@@ -187,7 +186,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, standard, checkScalarLiteral, options, external, maxErrors, frames);
+  }, fragmentArguments, standard, checkScalarLiteral, options, external, maxErrors);
   const routes = replacement ?? (profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate));
