@@ -206,10 +206,10 @@ the ordinary scheduler.
 
 Dispatch the root before entering the cursor. For each descendant group,
 dispatch each prepared field in plan order across its parents before advancing.
-On a competing or unprepared group, a pending result or a lazy value,
-transfer queued work to the ordinary depth queue and use that queue for the rest of
-the request. Share completion, positions and deadline checks across
-the schedulers. Bind resolvers from the current request. Retain no
+On a competing or unprepared group, a pending result, a lazy value or
+ungrouped abstract resolution, transfer queued work to the ordinary depth
+queue and use that queue for the rest of the request. Share completion,
+positions and deadline checks across the schedulers. Bind resolvers from the current request. Retain no
 scheduler state or callbacks on the recipe.
 
 Choose prepared dispatch per field. An unrelated resolver registration
@@ -405,7 +405,9 @@ Store aliases as ordered own data properties, including `__proto__` and names pr
 ### Projector module
 
 Keep projection and operation recipe construction in separate private
-runtime chunks in both ESM and CommonJS builds.
+runtime chunks in both ESM and CommonJS builds. The projector chunk must
+contain only the projector and resolver value checks, be reachable from
+an entry point and have no dynamic imports or local runtime imports.
 
 Apply the same scalar, iterator and error semantics to projection and
 breadth completion. Fall back to ordinary completion when a projection

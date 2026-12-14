@@ -71,9 +71,6 @@
               "IncrementalDelivery.sources": "@ref LLP 0010#intent-and-status",
               "IncrementalDelivery.source/cursors": "@ref LLP 0010#execution-and-validation-decisions"
             },
-            "packages/execution/src/execute.ts": {
-              "primitiveCoercers": "@ref LLP 0009#field-plans"
-            },
             "packages/execution/src/request-field.ts": {
               "shapesBySchema": "@ref LLP 0005#reuse-and-retention",
               "fieldShapes/types": "@ref LLP 0005#reuse-and-retention",
