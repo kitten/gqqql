@@ -3,7 +3,7 @@ import { Kind } from '@gqqql/ast';
 import { unwrapType, type Field as SchemaField, type Object as ObjectType, type Schema } from '@gqqql/schema/internal';
 import type { FieldPlan } from './plan';
 
-type Shape = Pick<FieldPlan, 'definition' | 'parentType' | 'namedReturnType' | 'coordinate' | 'nullable'>;
+type Shape = Pick<FieldPlan, 'namedReturnType' | 'coordinate' | 'nullable'>;
 type TypeFields = WeakMap<ObjectType, WeakMap<SchemaField, Shape>>;
 const shapesBySchema = new WeakMap<Schema, TypeFields>();
 
@@ -20,7 +20,7 @@ export function fieldShape(
 ): Shape {
   let shape = cache.get(definition);
   if (!shape) cache.set(definition, shape = {
-    definition, parentType: type, namedReturnType: schema.types.get(unwrapType(definition.type)),
+    namedReturnType: schema.types.get(unwrapType(definition.type)),
     coordinate: definition.name.startsWith('__') ? undefined : type.name + '.' + definition.name,
     nullable: definition.type.kind !== Kind.NonNullType,
   });

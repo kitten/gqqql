@@ -139,16 +139,16 @@ export function planOperation(
 
 function fieldPlan(
   operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField,
-  shapes?: ReturnType<typeof fieldShapes>,
+  shapes?: ReturnType<typeof fieldShapes>, variables?: ValueMap,
 ): FieldPlan {
   const shape = shapes && fieldShape(shapes, operation.schema, type, definition);
-  const child = node.selectionSet ? scopeFor(operation.scopes, [node.selectionSet]) : undefined;
-  return shape
-    ? fieldRecord(node.name, node.alias ?? node.name, definition, type, shape.namedReturnType,
-      shape.coordinate, shape.nullable, node, child)
-    : fieldRecord(node.name, node.alias ?? node.name, definition, type, operation.schema.types.get(unwrapType(definition.type)),
-      node.name.startsWith('__') ? undefined : type.name + '.' + node.name, definition.type.kind !== Kind.NonNullType,
-      node, child);
+  const coordinate = shape ? shape.coordinate : node.name.startsWith('__') ? undefined : type.name + '.' + node.name;
+  const child = !node.selectionSet ? undefined : variables
+    ? boundScope(operation.bindings!, [{ set: node.selectionSet, variables }], coordinate)
+    : scopeFor(operation.scopes, [node.selectionSet]);
+  return fieldRecord(node.name, node.alias ?? node.name, definition, type,
+    shape ? shape.namedReturnType : operation.schema.types.get(unwrapType(definition.type)),
+    coordinate, shape ? shape.nullable : definition.type.kind !== Kind.NonNullType, node, child);
 }
 
 export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
@@ -246,13 +246,8 @@ function collect(
           if (requireKnownFields) throw requestProblem('A subscription root field is not defined by its schema.');
           continue;
         }
-        let field = fieldPlan(operation, type, node, definition, shapes);
-        if (bindings) {
-          if (node.selectionSet) field = { ...field, children: boundScope(bindings, [
-            { set: node.selectionSet, variables: currentVariables },
-          ], field.coordinate) };
-          bindings.fields.set(field, currentVariables);
-        }
+        const field = fieldPlan(operation, type, node, definition, shapes, bindings && currentVariables);
+        bindings?.fields.set(field, currentVariables);
         const key = field.responseKey;
         let slot = 0;
         if (indexes) slot = indexes.get(key) ?? fields.length;
@@ -309,13 +304,12 @@ function collect(
 function mergeFields(operation: OperationPlan, fields: readonly FieldPlan[], incremental: boolean): FieldPlan {
   const first = fields[0];
   const mergedNodes = fields.map(field => field.node);
-  const children = first.children ? mergedNodes.flatMap(node => node.selectionSet ? [node.selectionSet] : []) : undefined;
   const merged = {
     ...first,
     mergedNodes,
-    children: children ? (operation.bindings ? boundScope(operation.bindings, fields.flatMap(field =>
+    children: first.children ? (operation.bindings ? boundScope(operation.bindings, fields.flatMap(field =>
       field.children ? entriesFor(operation.bindings!, field.children) : []), first.coordinate) :
-      scopeFor(operation.scopes, children)) : undefined,
+      scopeFor(operation.scopes, mergedNodes.flatMap(node => node.selectionSet ? [node.selectionSet] : []))) : undefined,
     ...(incremental && { streamSuppressed: true }),
   };
   if (operation.bindings) {
