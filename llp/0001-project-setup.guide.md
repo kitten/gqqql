@@ -184,6 +184,8 @@ publishes a snapshot. The explicit phase and channel names share one family.
 The [CI workflow](../.github/workflows/ci.yml) installs with the frozen lockfile,
 generates the September 2026 fixture, then runs `verify` on main pushes and
 pull requests. It includes the strict oracle gate after the successful build.
+Workflows reference each action by full commit SHA with its release tag as a
+trailing comment.
 
 The [release workflow](../.github/workflows/release.yml) is manually dispatched
 from `main`. Canary mode creates an all-package snapshot release plan and
