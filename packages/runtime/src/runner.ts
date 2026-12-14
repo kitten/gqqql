@@ -8,16 +8,14 @@ import { ParserLimitError } from '@gqqql/query-parser';
 import type { Schema } from '@gqqql/schema/internal';
 import type { ValidationRule } from '@gqqql/validation';
 import { inputPlan } from '@gqqql/values/internal';
+import { jsonOffers, legacy, modern, negotiateMediaType, type MediaOffer } from './accept';
 import { standardValidationHit } from './document';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeEventStreamReply, encodeMultipartReply } from './encode-incremental';
 import { maskResult } from './masking';
 import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
-import {
-  encodeMultipart, httpStatus, mediaType, negotiateMediaType, serialize,
-  type GraphQLMediaType, type MediaOffer,
-} from './response';
+import { encodeMultipart, httpStatus, mediaType, serialize, type GraphQLMediaType } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
 import type { RunnerSecurityPolicy } from './security';
 import { attachTransport, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
@@ -53,15 +51,9 @@ export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<
   readonly security?: RunnerSecurityPolicy;
 }
 
-const modern = 'application/graphql-response+json';
-const legacy = 'application/json';
 const sse = 'text/event-stream';
 const multipart = 'multipart/mixed';
 const boundary = 'gqqql';
-const jsonOffers = [
-  { mediaType: modern, parameters: { charset: 'utf-8' } },
-  { mediaType: legacy, parameters: { charset: 'utf-8' } },
-] as const;
 const sseOffers = [{ mediaType: sse, parameters: { charset: 'utf-8' }, explicit: true }] as const;
 const multipartOffer = { mediaType: multipart, parameters: { boundary }, explicit: true } as const;
 const ordinaryOffers = [...jsonOffers, ...sseOffers];
@@ -260,12 +252,11 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 406, message) : plain(reply, 406, message, signal);
     }
     let selected: Representation = choice;
-    const json = selected === legacy || selected === modern ? selected : mediaType(accept);
 
     function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
+      const media = choice === legacy || choice === modern ? choice : mediaType(accept) ?? selected;
       const result = raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
       return measured('serialise', () => {
-        const media = json ?? selected;
         if (media === sse && (status < 300 || status === 400 || status === 422)) {
           return reply(200, sse + '; charset=utf-8', subscriptionEvents(prepend(result)), signal);
         }
@@ -302,7 +293,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       const subscription = operation.operation === 'subscription';
       if (subscription) {
-        if (method === 'HEAD' || !negotiateMediaType(accept, sseOffers)) {
+        if (method === 'HEAD' || (choice !== sse && !negotiateMediaType(accept, sseOffers))) {
           return plain(reply, 406, 'Subscriptions require Accept: text/event-stream.', signal);
         }
         selected = sse;

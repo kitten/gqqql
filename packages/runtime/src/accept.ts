@@ -52,6 +52,13 @@ function parseRanges(accept: string): MediaRange[] {
   return ranges;
 }
 
+export const modern = 'application/graphql-response+json';
+export const legacy = 'application/json';
+export const jsonOffers = [
+  { mediaType: modern, parameters: { charset: 'utf-8' } },
+  { mediaType: legacy, parameters: { charset: 'utf-8' } },
+] as const;
+
 export interface MediaOffer<T extends string> {
   readonly mediaType: T;
   readonly parameters?: Readonly<Record<string, string>>;

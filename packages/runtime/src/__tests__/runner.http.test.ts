@@ -394,3 +394,17 @@ test('decodes a bounded single Fetch chunk within its byte view', async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: { echo: 'Olá 🚀' } });
 });
+
+test('uses the JSON fallback only for single results with a mixed SSE offer', async () => {
+  const run = createRunner({
+    schema, root: { greeting: 'Hello' },
+    subscribeResolvers: { 'Subscription.greeting': async function* () { yield { greeting: 'Hi' }; } },
+  });
+  const accept = 'text/event-stream, application/json;q=0.5';
+  const query = await run(post({ query: '{ greeting }' }, accept));
+  expectContentType(query, legacy);
+  expect(await query.json()).toEqual({ data: { greeting: 'Hello' } });
+  const subscription = await run(post({ query: 'subscription { greeting }' }, accept));
+  expectContentType(subscription, 'text/event-stream');
+  expect(await subscription.text()).toContain('"greeting":"Hi"');
+});
