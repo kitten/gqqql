@@ -5,7 +5,7 @@ import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { expect, it, vi } from 'vitest';
 import { execute, executeIncrementally, lazy, type IncrementalExecutionResult, type IncrementalPayload } from '../index';
-import { operationDeadline } from '../internal';
+import { ExecutionDeadline, operationDeadline } from '../internal';
 
 const schema = withIncrementalDirectives(buildTestSchema(`
   scalar Tick
@@ -316,4 +316,80 @@ it('quiets a source item that arrives after its list was nulled or its stream wa
     expect(await payload).toEqual({ done: true, value: undefined });
     pull.resolve({ done: false, value: late() });
   })).toEqual([]);
+});
+
+it('observes a generator item pulled at expiry and closes without advancing', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const close = vi.fn();
+  const extra = vi.fn();
+  function* numbers() {
+    try {
+      clock.mockReturnValue(10);
+      yield late();
+      extra();
+    } finally { close(); }
+  }
+  try {
+    expect(await unhandledRejections(async () => {
+      expect(await execute({
+        schema, document: parse('{ numbers }'), root: { numbers: numbers() }, ...{ [operationDeadline]: 10 },
+      })).toMatchObject({ data: { numbers: null }, errors: [{ path: ['numbers'], extensions: { code: 'OPERATION_TIMEOUT' } }] });
+    })).toEqual([]);
+    expect(extra).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally { clock.mockRestore(); }
+});
+
+it('skips unread accessors and thenables while observing later stored rejections', async () => {
+  const get = vi.fn(() => { throw new Error('unexpected read'); });
+  const then = vi.fn();
+  expect(await unhandledRejections(async () => {
+    const strict = Object.defineProperty([null, 0, { then }, late()], 1, { get });
+    expect(await execute({ schema, document: parse('{ strict }'), root: { strict } }))
+      .toMatchObject({ data: { strict: null }, errors: [{ path: ['strict', 0] }] });
+    const numbers = Object.defineProperty([0, { then }, late()], 0, { get });
+    const output = stream(await executeIncrementally({
+      schema, document: parse('{ numbers @stream }'), root: { numbers },
+    }));
+    await output.next();
+    await output.return!();
+  })).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+  expect(then).not.toHaveBeenCalled();
+});
+
+it('reads a throwing list accessor once and observes the later rejection', async () => {
+  const get = vi.fn(() => { throw new Error('failed read'); });
+  expect(await unhandledRejections(async () => {
+    const numbers = Object.defineProperty([0, late()], 0, { get });
+    expect(await execute({ schema, document: parse('{ numbers }'), root: { numbers } }))
+      .toMatchObject({ data: { numbers: null }, errors: [{ message: 'failed read', path: ['numbers'] }] });
+  })).toEqual([]);
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('observes a late stream pull once when the deadline wins', async () => {
+  const deadline = new ExecutionDeadline(undefined, performance.now() + 60000);
+  const pull = deferred<IteratorResult<unknown>>();
+  const next = vi.fn(() => pull.promise);
+  const close = vi.fn(async () => ({ done: true, value: undefined }));
+  const get = vi.fn(late);
+  try {
+    expect(await unhandledRejections(async () => {
+      const numbers = { [Symbol.asyncIterator]: () => ({ next, return: close }) };
+      const output = stream(await executeIncrementally({
+        schema, document: parse('{ numbers @stream }'), root: { numbers }, ...{ [operationDeadline]: deadline },
+      }));
+      await output.next();
+      const patch = output.next();
+      await macrotasks();
+      deadline.expire();
+      expect((await patch).value).toMatchObject({ hasNext: false, completed: [{ errors: [{ path: ['numbers', 0] }] }] });
+      await output.return!();
+      pull.resolve({ done: false, get value() { return get(); } });
+    })).toEqual([]);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally { deadline.stop(); }
 });
