@@ -4,7 +4,7 @@ import { Kind, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
 import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
-import { EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
+import { compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
 import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import { onAbort, type AbortSource, type StreamCancellation } from './stream';
@@ -114,10 +114,47 @@ interface LoaderQueue<Context> {
   cache?: Map<LoaderSource<unknown, Context>, Map<unknown, LoaderEntry<Context>>>;
 }
 
+type Leaf = Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>;
+
 export interface Coercion {
   rootFields?: readonly FieldPlan[];
+  readonly scalars: ReadonlyMap<string, ScalarHooks> | undefined;
+  lastType: Leaf | undefined;
+  lastPlan: LeafResultCoercionPlan | undefined;
   arguments(field: FieldPlan): CoercionResult<Arguments>;
-  leaf(type: Extract<InputType, { kind: typeof Kind.ScalarType | typeof Kind.EnumType }>, value: unknown): unknown;
+  leaf(type: Leaf, value: unknown): unknown;
+}
+
+function primitive(type: Leaf) {
+  if (type.kind === Kind.ScalarType) switch (type.name) {
+    case 'Boolean': return canonicalBooleanResult;
+    case 'ID': return canonicalIDResult;
+    case 'Int': return canonicalIntResult;
+    case 'String': return canonicalStringResult;
+  }
+}
+
+function leafPlan(coercion: Coercion, type: Leaf): LeafResultCoercionPlan {
+  if (coercion.lastType !== type) {
+    coercion.lastPlan = compileLeafResultCoercion(type, coercion);
+    coercion.lastType = type;
+  }
+  return coercion.lastPlan!;
+}
+
+function coerceResult(plan: LeafResultCoercionPlan, value: unknown): unknown {
+  const result = plan.coerce(value);
+  if (!result.ok) throw result.error;
+  return result.value;
+}
+
+function leaf(this: Coercion, type: Leaf, value: unknown): unknown {
+  const builtin = primitive(type);
+  return builtin ? builtin(value) : coerceResult(leafPlan(this, type), value);
+}
+
+export function createCoercion(scalars: Coercion['scalars'], bind: Coercion['arguments']): Coercion {
+  return { scalars, arguments: bind, leaf, rootFields: undefined, lastType: undefined, lastPlan: undefined };
 }
 
 function isAlive(position: Position): boolean {
@@ -830,7 +867,7 @@ export class Engine<Context> {
         this.resolveField(field, records, root);
         continue;
       }
-      const step = (field as FieldPlan & { [dispatchStep]?: true | Parameters<Coercion['leaf']>[0] })[dispatchStep];
+      const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
       if (step && step !== true) {
         const plain = lookup(options.plainResolvers, field.coordinate!);
         const prefix = plain
@@ -975,7 +1012,7 @@ export class Engine<Context> {
   }
 
   protected dispatchPreparedStep(field: FieldPlan, records: readonly Target[]): void {
-    const step = (field as FieldPlan & { [dispatchStep]?: true | Parameters<Coercion['leaf']>[0] })[dispatchStep];
+    const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
     if (!step || records.length !== 1 ||
         this.options[operationDeadline] !== undefined || this.deadlineMisses) {
       this.resolveField(field, records);
@@ -1076,7 +1113,7 @@ export class Engine<Context> {
   }
 
   private completePropertyLeafPrefix(
-    field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
+    field: FieldPlan, records: readonly Target[], leaf: Leaf,
   ): readonly [index: number, property: unknown] | undefined {
     const deadline = this.options[operationDeadline];
     if (deadline === undefined && records.length >= 8 && leaf.kind === Kind.ScalarType) {
@@ -1205,9 +1242,11 @@ export class Engine<Context> {
   }
 
   private completePlainScalarPrefix(
-    field: FieldPlan, records: readonly Target[], leaf: Parameters<Coercion['leaf']>[0],
+    field: FieldPlan, records: readonly Target[], leaf: Leaf,
     resolve: PlainFieldResolver<Context>, args: Arguments,
   ): readonly [number, unknown] | undefined {
+    const builtin = primitive(leaf);
+    let plan: LeafResultCoercionPlan | undefined;
     const key = field.responseKey;
     const required = !field.nullable;
     const deadline = this.options[operationDeadline];
@@ -1217,7 +1256,8 @@ export class Engine<Context> {
       try {
         const value = resolve(source, args, this.context);
         if (value == null ? required : typeof value === 'object' || typeof value === 'function') return [i, value];
-        const output = value == null ? null : this.coercion.leaf(leaf, value);
+        const output = value == null ? null : builtin ? builtin(value)
+          : coerceResult(plan ??= leafPlan(this.coercion, leaf), value);
         if (deadline !== undefined && deadlinePassed(deadline)) return [i, value];
         data[key] = output;
       } catch (cause) {
@@ -1570,7 +1610,7 @@ export class Engine<Context> {
 
   private completeLeafArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, leaf: Parameters<Coercion['leaf']>[0],
+    args: Arguments, leaf: Leaf,
   ): void {
     const result: unknown[] = [];
     write(position, result);

@@ -1,13 +1,13 @@
 import { observeDocument } from '@gqqql/ast/internal';
 import { operationCost, preparedVariables, subscriptionEventDeadline, returnedErrors, type ExecutionIntegrationOptions } from './integration';
-import { Kind, type Operation, type ScalarType } from '@gqqql/ast';
+import { Kind, type Operation } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
-import { schemaForUse, schemaProfile, type Enum, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
+import { schemaForUse, schemaProfile, type Field as SchemaField, type Schema } from '@gqqql/schema/internal';
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
 import { standardPass, validate } from '@gqqql/validation/internal';
-import { EMPTY_VALUES, compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, type ValueMap } from '@gqqql/values';
-import { builtinPropertyResultCoercers, compileFieldInputs, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
-import { Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
+import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
+import { compileFieldInputs, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
+import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
@@ -74,7 +74,6 @@ function prepareOperation<Context>(
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
   const operation = template.hasFragmentArguments
     ? bindFragmentArguments(template, variables, inputs ??= new InputPlan(scalars), cost !== undefined) : template;
-  let leaves: WeakMap<Enum | ScalarType, LeafResultCoercionPlan> | undefined;
   let previous: SchemaField | undefined;
   let slots: ReturnType<typeof compileFieldInputs> | undefined;
   function coerceArguments(field: FieldPlan, values = variables) {
@@ -88,21 +87,9 @@ function prepareOperation<Context>(
     }
     return (inputs ??= new InputPlan(scalars)).arguments(request.schema, field.node, field.definition.arguments).coerce(values);
   }
-  const coercion: Coercion = {
-    arguments: template.hasFragmentArguments
-      ? field => coerceArguments(field, scopedVariables(operation, field, variables))
-      : fieldInputs ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments,
-    leaf(type, value) {
-      const builtin = type.kind === Kind.ScalarType ? primitiveCoercers.get(type.name) : undefined;
-      if (builtin) return builtin(value);
-      const plans = leaves ??= new WeakMap();
-      let leaf = plans.get(type);
-      if (!leaf) plans.set(type, leaf = compileLeafResultCoercion(type, request));
-      const result = leaf.coerce(value);
-      if (!result.ok) throw result.error;
-      return result.value;
-    },
-  };
+  const coercion = createCoercion(scalars, template.hasFragmentArguments
+    ? field => coerceArguments(field, scopedVariables(operation, field, variables))
+    : fieldInputs ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments);
   if (cost === undefined) return { operation, variables, coercion };
   const prepared = prepareFieldPolicies(operation, variables, coercion, cost);
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -117,66 +104,41 @@ function prepare<Context>(request: ExecutionRequest<Context>) {
   return prepareOperation(request, planOperation(schema, document, getOperation(document, operationName)), inputs);
 }
 
-type PlainRootEntry = <Context>(
-  request: ExecutionRequest<Context>,
+function noArguments() { return emptyArguments; }
+
+function tryPlainRoot<Context>(
+  request: ExecutionRequest<Context>, operation: OperationPlan,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
-) => PromiseOrValue<GraphQLResult> | undefined;
-
-const primitiveCoercers = new Map<string, (value: unknown) => unknown>([
-  ['Boolean', builtinPropertyResultCoercers.canonicalBooleanResult],
-  ['ID', builtinPropertyResultCoercers.canonicalIDResult],
-  ['Int', builtinPropertyResultCoercers.canonicalIntResult],
-  ['String', builtinPropertyResultCoercers.canonicalStringResult],
-]);
-
-function bindPlainRoot(operation: OperationPlan, scalars: ExecutionRequest<unknown>['scalars']): PlainRootEntry | null {
-  if (operation.hasFragmentArguments) return null;
+): PromiseOrValue<GraphQLResult> | undefined {
+  if (!request.plainResolvers || request.signal || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
   const field = rootFieldSchedule(operation);
-  if (!field?.coordinate || field.definition.arguments.length !== 0) return null;
+  if (!field?.coordinate || field.definition.arguments.length !== 0) return;
   const type = field.definition.type;
   const leaf = field.namedReturnType;
   if ((type.kind === Kind.NonNullType ? type.type : type).kind !== Kind.NamedType ||
-    leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return null;
+    leaf?.kind !== Kind.ScalarType && leaf?.kind !== Kind.EnumType) return;
   const { coordinate, responseKey } = field;
-  let coerce: LeafResultCoercionPlan | undefined;
-  const builtin = leaf.kind === Kind.ScalarType ? primitiveCoercers.get(leaf.name) : undefined;
-  const defaultCoercion: Coercion = {
-    arguments: () => emptyArguments,
-    leaf(_type, value) {
-      if (builtin) return builtin(value);
-      const result = (coerce ??= compileLeafResultCoercion(leaf, scalars && { scalars })).coerce(value);
-      if (!result.ok) throw result.error;
-      return result.value;
-    },
-  };
-  return (request, prepared) => {
-    if ((request.batchResolvers || request.resolvers) &&
-        (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
-    const resolver = lookup(request.plainResolvers, coordinate);
-    if (!resolver) return;
-    const coercion = prepared?.coercion ?? defaultCoercion;
-    let value: unknown;
-    try {
-      value = resolver(request.root, EMPTY_VALUES, request.context!);
-      if (value != null && typeof value !== 'object' && typeof value !== 'function') {
-        const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
-        data[responseKey] = !prepared && builtin ? builtin(value) : coercion.leaf(leaf, value);
-        if (deadlinePassed((request as DeadlineOptions)[operationDeadline])) {
-          data[responseKey] = null;
-          return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
-        }
-        return { data };
+  if ((request.batchResolvers || request.resolvers) &&
+      (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
+  const resolver = lookup(request.plainResolvers, coordinate);
+  if (!resolver) return;
+  const coercion = prepared?.coercion ?? createCoercion(request.scalars, noArguments);
+  let value: unknown;
+  try {
+    value = resolver(request.root, EMPTY_VALUES, request.context!);
+    if (value != null && typeof value !== 'object' && typeof value !== 'function') {
+      const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
+      data[responseKey] = coercion.leaf(leaf, value);
+      if (deadlinePassed((request as DeadlineOptions)[operationDeadline])) {
+        data[responseKey] = null;
+        return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
       }
-    } catch (cause) {
-      value = fieldFailure(cause);
+      return { data };
     }
-    return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion).runRootValue(field, value);
-  };
-}
-
-function plainRootEntry<Context>(request: ExecutionRequest<Context>, operation: OperationPlan): PlainRootEntry | null {
-  if (!request.plainResolvers || request.signal || operation.operation.operation !== 'query') return null;
-  return bindPlainRoot(operation, request.scalars);
+  } catch (cause) {
+    value = fieldFailure(cause);
+  }
+  return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion).runRootValue(field, value);
 }
 
 function executeTemplate<Context>(
@@ -186,7 +148,7 @@ function executeTemplate<Context>(
   const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
   if (direct) {
-    const result = plainRootEntry(request, template)?.(request);
+    const result = tryPlainRoot(request, template);
     if (result !== undefined) return result;
   }
   const prepared = prepareOperation(request, template, inputs, fieldInputs);
@@ -195,7 +157,7 @@ function executeTemplate<Context>(
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
   const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
     : cursor && !request.objectLoaders ? PreparedEngine : PreparedColumnEngine;
-  return (!direct && !operation.bindings ? plainRootEntry(request, operation)?.(request, prepared) : undefined) ??
+  return (!direct && !operation.bindings ? tryPlainRoot(request, operation, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion).run(request.root);
 }
 
