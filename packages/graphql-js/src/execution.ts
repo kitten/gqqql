@@ -594,23 +594,22 @@ class ExecutionAdapter {
     publicArgs: GraphQLField['args'], coerced: ValueMap, field: ResolverField,
   ): Record<string, unknown> {
     const nativeArgs = field.definition.arguments;
-    if (nativeArgs.length > 1) {
-      let layout = this.argumentLayout;
-      if (layout?.native !== nativeArgs || layout.public !== publicArgs) {
-        const ordered = nativeArgs.length === publicArgs.length &&
-          nativeArgs.every((argument, index) => argument.name === publicArgs[index].name);
-        layout = this.argumentLayout = {
-          native: nativeArgs, public: publicArgs,
-          scalar: ordered ? publicArgs.map(argument => {
-            const type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
-            const nullable: unknown = type instanceof GraphQLNonNull
-              ? Object.getOwnPropertyDescriptor(type, 'ofType')?.value : type;
-            return nullable instanceof GraphQLScalarType;
-          }) : undefined,
-        };
-      }
-      if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
+    let layout = this.argumentLayout;
+    if (layout?.native !== nativeArgs || layout.public !== publicArgs) {
+      const ordered = nativeArgs.length === publicArgs.length &&
+        nativeArgs.every((argument, index) => argument.name === publicArgs[index].name);
+      layout = this.argumentLayout = {
+        native: nativeArgs, public: publicArgs,
+        scalar: ordered ? publicArgs.map(argument => {
+          let type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
+          while (type instanceof GraphQLNonNull || type instanceof GraphQLList) {
+            type = Object.getOwnPropertyDescriptor(type, 'ofType')?.value;
+          }
+          return type instanceof GraphQLScalarType;
+        }) : undefined,
+      };
     }
+    if (layout.scalar) return this.writeArguments(publicArgs, coerced, layout.scalar);
     const args = Object.assign(createValueMap(), coerced);
     for (const argument of publicArgs) {
       const name = argument.name;
@@ -627,7 +626,7 @@ class ExecutionAdapter {
       const argument = publicArgs[index];
       const name = argument.name;
       const value = coerced[name];
-      if (value === undefined) continue;
+      if (value === undefined && !Object.hasOwn(coerced, name)) continue;
       args[name] = scalar[index] ? value : adaptInput(argument.type, value);
     }
     return args;

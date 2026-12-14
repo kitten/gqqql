@@ -164,3 +164,18 @@ test('retains lazy scalar info and fresh writable arguments for rest parameter r
     expect(info.returnType).toBe(field.type);
   });
 });
+
+test('adapts single list arguments without probing omitted wrapper accessors', () => {
+  const schema = buildSchema('type Query { f(xs: [[Int!]!]): Int }');
+  const field = schema.getQueryType()!.getFields().f;
+  const argument = field.args[0];
+  const type = argument.type;
+  let reads = 0;
+  field.resolve = (_, args) => Object.hasOwn(args, 'xs') ? args.xs[0][0] : 0;
+  const document = parse('{ a: f b: f(xs: [[2]]) c: f }');
+  const expected = { data: { a: 0, b: 2, c: 0 } };
+  expect(executeSync({ schema, document })).toEqual(expected);
+  Object.defineProperty(argument, 'type', { get() { reads++; return type; } });
+  expect(executeSync({ schema, document })).toEqual(expected);
+  expect(reads).toBe(1);
+});

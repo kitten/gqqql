@@ -273,8 +273,8 @@ outer record required by the shim's signature.
 The compatibility validation helper builds an outer execution options
 record with the selected operation and coerced variables.
 When checking eligibility for scalar argument adaptation, inspect the
-public argument's own type data property and its non-null wrapper's own
-inner type property. This avoids invoking a public getter for the probe.
+public argument’s own type data property and each list or non-null
+wrapper’s own inner type property. This avoids invoking a public getter for the probe.
 The ordinary adaptation path reads the type for arguments it adapts.
 
 ### Execution dictionaries
