@@ -338,7 +338,11 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       continue;
     }
     if (!directive) {
-      typeDefinitions.set(node.name, node);
+      const scalar = exact && node.kind === Kind.ScalarType && standardTypes.get(node.name);
+      if (scalar && matches(scalar, node, true)) {
+        typeDefinitions.set(node.name, scalar);
+        for (const use of node.directives) groupExtension(facts, { ...node, description: null, extension: true, directives: [use] });
+      } else typeDefinitions.set(node.name, node);
       continue;
     }
     const standard = standardDirectives.get(node.name);
@@ -358,11 +362,7 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
   if (exact) {
     for (const [name, standard] of standardTypes) {
       const node = typeDefinitions.get(name);
-      if (!node) continue;
-      if (node.kind === Kind.ScalarType && matches(standard, node, true)) {
-        for (const use of node.directives) groupExtension(facts, { ...node, description: null, extension: true, directives: [use] });
-      } else if (!matches(standard, node) && !(name === '__Type' && matches(ordinaryTypeDefinition, node))) continue;
-      typeDefinitions.delete(name);
+      if (node && (matches(standard, node) || (name === '__Type' && matches(ordinaryTypeDefinition, node)))) typeDefinitions.delete(name);
     }
   }
   for (const scalar of builtinScalars) {
@@ -501,7 +501,7 @@ export function schemaForUse(schema: Schema, check = true): Schema {
     for (const node of schema.types.values()) yield projectDefinition(node);
     for (const node of schema.directives.values()) yield projectDefinition(node);
   }
-  const graph = importSchemaConfig({ description: schema.description, roots, fieldPolicies: fieldPolicyDeclarations(schema) },
+  const graph = importSchemaConfig({ description: schema.description ?? null, roots, fieldPolicies: fieldPolicyDeclarations(schema) },
     projected(), schemaSurface(schema), 'flat');
   if (check) admission(schema, graph);
   return graph;

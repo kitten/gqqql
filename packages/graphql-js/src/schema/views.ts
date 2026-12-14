@@ -1,7 +1,7 @@
 import { EMPTY, Kind, type Directive as AppliedDirective, type InputValueDefinition, type TypeRef } from '@gqqql/ast';
 import type { Directive, Field, IntrospectionObject, Schema } from '@gqqql/schema';
 import { hasIntrospectionOverride, isImplicit, ownerDefinition, ownerExtensions } from '@gqqql/schema/internal';
-import { fromNativeNode, Kind as ViewKind, type DirectiveNode, type ConstValueNode } from '../language/index';
+import { fromNativeNode, Kind as ViewKind } from '../language/index';
 import { viewKind } from '../language/conversion';
 import { foundation, DEFAULT_DEPRECATION_REASON, specifiedDirectives, specifiedScalars } from './builtins';
 import type { GraphQLSchema, GraphQLSchemaConfig } from './schema';
@@ -20,10 +20,6 @@ function stringArgument(node: WithDirectives, name: string, argument: string) {
   return value?.kind === Kind.String ? value.value : undefined;
 }
 
-function nodeView<T>(node: Parameters<typeof fromNativeNode>[0]): T {
-  return fromNativeNode(node) as T;
-}
-
 function introspectionField(name: string): GraphQLField['resolve'] {
   return (source: IntrospectionObject, args) => source.read(name, args.includeDeprecated === true);
 }
@@ -33,7 +29,7 @@ type Binding = Partial<Pick<GraphQLField, 'resolve' | 'subscribe'> & Pick<GraphQ
   extensions: GraphQLField['extensions'];
   isTypeOf?: GraphQLObjectType['isTypeOf'];
   resolveType?: GraphQLInterfaceType['resolveType'];
-  astNode?: unknown;
+  astNode?: { readonly directives?: readonly unknown[] } | null;
   extensionASTNodes?: readonly { readonly directives?: readonly unknown[] }[];
   value?: unknown;
 };
@@ -106,7 +102,7 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     return {
       kind,
       ...('name' in node && typeof node.name === 'string' ? { name: { kind: ViewKind.NAME, value: node.name } } : null),
-      directives: node.directives.map(directive => nodeView<DirectiveNode>(directive)),
+      directives: node.directives.map(directive => fromNativeNode(directive)),
     } as T;
   }
 
@@ -123,7 +119,8 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
       extensionASTNodes: { enumerable: true, get() {
         if (extensions) return extensions;
         const originals = supplied?.extensionASTNodes ?? EMPTY;
-        let skip = 0;
+        // NOTE(@kitten): A supplied annotation on an implicit scalar becomes a native extension.
+        let skip = supplied?.astNode && !ownerDefinition(schema, name) ? supplied.astNode.directives?.length ?? 0 : 0;
         for (const node of originals) if (node.directives?.length) skip++;
         let nodes: unknown[] | undefined;
         for (const node of ownerExtensions(schema, name)) {
@@ -162,7 +159,7 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     return {
       type, description: node.description?.value, deprecationReason: deprecation(node), extensions: old?.extensions,
       get default() {
-        return old?.default ?? (literal === null ? undefined : defaultInput ??= { literal: nodeView<ConstValueNode>(literal) });
+        return old?.default ?? (literal === null ? undefined : defaultInput ??= { literal: fromNativeNode(literal) });
       },
       get defaultValue() {
         if (!initialized) {

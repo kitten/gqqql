@@ -6,7 +6,7 @@ import {
   finishBuilderSchema, ownerExtensions, schemaValidationRequired, selectDirectives,
 } from '@gqqql/schema/internal';
 import { parse, type ConstDirectiveNode } from '../../language';
-import { buildSchema, extendSchema, GraphQLDirective, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
+import { buildSchema, extendSchema, GraphQLDirective, GraphQLFloat, GraphQLScalarType, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
 
 type Site = { readonly directives?: readonly ConstDirectiveNode[] };
 function groups(owner: { astNode?: Site | null; extensionASTNodes: readonly Site[] }) {
@@ -121,4 +121,21 @@ test('keeps extension validation sites when importing application headers', () =
   const schema = buildSchema('input Choice { a: Int } type Query { x: Int } extend input Choice @oneOf', { assumeValidSDL: true });
   const rebuilt = toNativeSchema(new GraphQLSchema(schema.toConfig()));
   expect(validateSchema(rebuilt).map(issue => issue.code)).toContain('extensionOneOf');
+});
+
+test('applies annotations on specified scalars in caller order across imports and extensions', () => {
+  const config = buildSchema('directive @tag(n: Int) repeatable on SCALAR type Query { x: Int }').toConfig();
+  const [astNode, extension] = parse('scalar Float @tag(n: 1) extend scalar Float @tag(n: 2)').definitions;
+  if (astNode.kind !== 'ScalarTypeDefinition' || extension.kind !== 'ScalarTypeExtension') throw new Error('Expected Float');
+  const scalar = new GraphQLScalarType({ ...GraphQLFloat.toConfig(), astNode, extensionASTNodes: [extension] });
+  let schema = new GraphQLSchema({ ...config, types: [...config.types.filter(type => type.name !== 'Float'), scalar] });
+  for (const n of [3, 4]) {
+    const native = toNativeSchema(schema);
+    expect(validateSchema(native)).toEqual([]);
+    expect(native.types.get('Float')!.directives.map(use => use.arguments[0].value)).toMatchObject(
+      Array.from({ length: n - 1 }, (_, i) => ({ value: String(i + 1) })));
+    const next = extendSchema(schema, parse('extend scalar Float @tag(n: ' + n + ')'));
+    expect(groups(next.getType('Float')!)).toEqual(Array.from({ length: n }, (_, i) => [String(i + 1)]));
+    schema = new GraphQLSchema(next.toConfig());
+  }
 });
