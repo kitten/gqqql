@@ -1709,7 +1709,7 @@ it('settles implicit and hooked abstract names independently and validates possi
   }
 });
 
-it('uses one reindexed graph for a foreign plan, validation and execution', () => {
+it('reindexes a foreign schema at each standalone entry', () => {
   const base = buildTestSchema('type Query { old: Int }');
   const query = base.types.get('Query');
   if (query?.kind !== Kind.ObjectType) throw new Error('Expected Query');
@@ -1718,7 +1718,8 @@ it('uses one reindexed graph for a foreign plan, validation and execution', () =
   const document = parse('{ current }');
   const graph = plan(schema, document).schema;
   expect(graph).not.toBe(schema);
-  expect(plan(schema, document).schema).toBe(graph);
+  expect(plan(schema, document).schema).not.toBe(graph);
+  expect(plan(graph, document).schema).toBe(graph);
   expect(execute({ schema, document, root: { current: 42 }, validate: true })).toEqual({ data: { current: 42 } });
 });
 
