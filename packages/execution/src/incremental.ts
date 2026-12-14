@@ -73,6 +73,12 @@ class ListCursor {
   }
 }
 
+interface PayloadRead {
+  resolve(result: IteratorResult<IncrementalPayload>): void;
+  reject(error: unknown): void;
+  next?: PayloadRead;
+}
+
 interface WorkResult {
   readonly patch?: IncrementalPatch;
   readonly complete: boolean;
@@ -107,7 +113,8 @@ export class IncrementalDelivery<Context> {
   private selections?: WeakMap<SelectionScope, WeakMap<ObjectType, Selection>>;
   private nextId = 0;
   private readonly unannounced: Work[] = [];
-  private interrupt?: (result: typeof end) => void;
+  private head?: PayloadRead;
+  private tail?: PayloadRead;
   private readonly deadline: ExecutionDeadline | undefined;
 
   constructor(
@@ -367,40 +374,60 @@ export class IncrementalDelivery<Context> {
     }
 
     let initial: IncrementalPayload | undefined = { ...result, pending: announcements, hasNext: true };
-    let queued: Promise<unknown> = Promise.resolve();
-    const nextPayload = (): PromiseOrValue<IteratorResult<IncrementalPayload>> => {
-      if (this.cancellation.aborted) return end;
+    const finish = (payload: IteratorResult<IncrementalPayload>) => {
+      const read = this.head;
+      if (!read) return;
+      this.head = read.next;
+      read.resolve(payload);
+      if (!this.head) this.tail = undefined;
+      if (payload.done || !payload.value.hasNext) this.abort();
+      else if (this.head) queueMicrotask(advance);
+    };
+    const reject = (error: unknown) => {
+      if (!this.head) return;
+      this.head.reject(error);
+      this.head = this.head.next;
+      this.abort();
+    };
+    const advance = () => {
+      if (!this.head) return;
       if (initial) {
         const value = initial;
         initial = undefined;
-        return { done: false, value };
+        finish({ done: false, value });
+        return;
       }
-      const work = this.work.values().next().value;
-      if (!work) return end;
-      if (this.deadline?.expired()) return { done: false, value: this.completeTimedOut([], []) };
-      let outcome: PromiseOrValue<WorkResult>;
+      const work = this.work.values().next().value!;
       try {
-        outcome = work.advance(work.id);
+        if (this.deadline?.expired()) {
+          finish({ done: false, value: this.completeTimedOut([], []) });
+          return;
+        }
+        const outcome = work.advance(work.id);
+        if (pending(outcome)) {
+          Promise.resolve(outcome).then(
+            result => this.publish(work, result),
+            cause => this.failed(work, cause),
+          ).then(finish, reject);
+        } else finish(this.publish(work, outcome));
       } catch (cause) {
-        return this.failed(work, cause);
+        try { finish(this.failed(work, cause)); } catch (error) { reject(error); }
       }
-      if (!pending(outcome)) return this.publish(work, outcome);
-      return new Promise((resolve, reject) => {
-        if (this.cancellation.aborted) resolve(end);
-        else this.interrupt = resolve;
-        Promise.resolve(outcome).then(
-          result => this.publish(work, result),
-          cause => this.failed(work, cause),
-        ).then(resolve, reject);
-      });
     };
 
     const iterator: AsyncIterableIterator<IncrementalPayload> = {
       [Symbol.asyncIterator]() { return iterator; },
       next: () => {
-        const turn = queued.then(nextPayload);
-        queued = turn.catch(this.abort);
-        return turn;
+        if (this.cancellation.aborted) return Promise.resolve(end);
+        return new Promise<IteratorResult<IncrementalPayload>>((resolve, reject) => {
+          const read = { resolve, reject };
+          if (this.tail) this.tail.next = read;
+          else {
+            this.head = read;
+            queueMicrotask(advance);
+          }
+          this.tail = read;
+        });
       },
       return: async () => { initial = undefined; this.abort(); return end; },
     };
@@ -409,13 +436,11 @@ export class IncrementalDelivery<Context> {
 
   private failed(work: Work, cause: unknown): IteratorResult<IncrementalPayload> {
     if (this.cancellation.aborted) return end;
-    this.interrupt = undefined;
     if (cause !== inputDeadlineExceeded) throw cause;
     return this.publish(work, { ...this.timeoutWork(work), timedOut: true });
   }
 
   private publish(work: Work, outcome: WorkResult): IteratorResult<IncrementalPayload> {
-    this.interrupt = undefined;
     if (this.cancellation.aborted) return end;
     const { id } = work;
     const completed: CompletedResult[] = [];
@@ -433,7 +458,6 @@ export class IncrementalDelivery<Context> {
     }
     const pending = this.changes(completed, outcome.invalidate);
     const hasNext = this.work.size !== 0;
-    if (!hasNext) this.abort();
     const value: { -readonly [K in keyof SubsequentIncrementalPayload]: SubsequentIncrementalPayload[K] } = { hasNext };
     if (pending) value.pending = pending;
     if (outcome.patch) value.incremental = [outcome.patch];
@@ -462,7 +486,6 @@ export class IncrementalDelivery<Context> {
       if (patch) patches.push(patch);
       completed.push(errors?.length ? { id: work.id, errors } : { id: work.id });
     }
-    this.abort();
     return patches.length ? { hasNext: false, incremental: patches, completed } : { hasNext: false, completed };
   }
 
@@ -472,8 +495,11 @@ export class IncrementalDelivery<Context> {
     if (this.parent) this.parent.delete(this.abort);
     else this.options.signal?.removeEventListener('abort', this.abort);
     this.cancellation.abort(this.parent?.aborted ? this.parent.reason : this.options.signal?.reason);
-    this.interrupt?.(end);
-    this.interrupt = undefined;
+    while (this.head) {
+      this.head.resolve(end);
+      this.head = this.head.next;
+    }
+    this.tail = undefined;
     for (const source of this.sources) this.release(source);
     this.work.clear();
     this.unannounced.length = 0;

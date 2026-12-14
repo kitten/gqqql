@@ -1,3 +1,4 @@
+import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { parse } from '@gqqql/query-parser';
 import type { IncrementalPayload, SubsequentIncrementalPayload } from '../response';
@@ -267,18 +268,18 @@ it('discards deferred groups and closes a stream under a nulled object', async (
   expect(bio).not.toHaveBeenCalled();
 });
 
-it('releases blocked and queued reads on return without pulling ahead', async () => {
-  let start!: () => void;
-  const started = new Promise<void>(resolve => { start = resolve; });
-  let release!: (value: IteratorResult<number>) => void;
-  const blocked = new Promise<IteratorResult<number>>(resolve => { release = resolve; });
+it.each(['abort', 'return'])('releases queued reads and retained resolver signals on %s', async stop => {
+  const controller = new AbortController();
+  const started = deferredPromise<void>();
+  const blocked = deferredPromise<IteratorResult<number>>();
   const close = vi.fn(async () => ({ done: true, value: undefined }));
-  let signal: AbortSignal | undefined;
-  const next = vi.fn(() => { start(); return blocked; });
+  let readSignal!: () => AbortSignal;
+  const next = vi.fn(() => { started.resolve(); return blocked.promise; });
   const output = stream(await executeIncrementally({
-    schema, document: parse('{ strict @stream }'),
+    schema, document: parse('{ strict @stream }'), signal: controller.signal,
     resolvers: { 'Query.strict': (_parent, _args, _ctx, field) => {
-      signal = field.signal;
+      readSignal = () => field.signal;
+      if (stop === 'return') expect(readSignal().aborted).toBe(false);
       return { [Symbol.asyncIterator]: () => ({ next, return: close }) };
     } },
   }));
@@ -287,14 +288,16 @@ it('releases blocked and queued reads on return without pulling ahead', async ()
   expect(next).not.toHaveBeenCalled();
   const payload = output.next();
   const queued = output.next();
-  await started;
-  expect(await output.return!()).toEqual({ done: true, value: undefined });
+  await started.promise;
+  if (stop === 'abort') controller.abort('gone');
+  else expect(await output.return!()).toEqual({ done: true, value: undefined });
   expect(await payload).toEqual({ done: true, value: undefined });
   expect(await queued).toEqual({ done: true, value: undefined });
   expect(next).toHaveBeenCalledOnce();
-  expect(signal?.aborted).toBe(true);
+  expect(readSignal().aborted).toBe(true);
+  if (stop === 'abort') expect(readSignal().reason).toBe('gone');
   expect(close).toHaveBeenCalledTimes(1);
-  release({ done: false, value: 1 });
+  blocked.resolve({ done: false, value: 1 });
   expect(await output.next()).toEqual({ done: true, value: undefined });
 });
 
@@ -370,22 +373,6 @@ it.each(['next', 'then', 'second then'])('reports a later iterator %s failure wi
   ] }], hasNext: false });
   expect(returned).toHaveBeenCalledTimes(1);
   expect(initial.data).toEqual({ loose: [1] });
-});
-
-it('preserves the delivery lifetime for signals first observed after a stage detaches', async () => {
-  let read!: () => AbortSignal;
-  const controller = new AbortController();
-  const output = stream(await executeIncrementally({
-    schema, document: parse('{ loose @stream }'), signal: controller.signal,
-    resolvers: { 'Query.loose': (_root, _args, _context, field) => {
-      read = () => field.signal;
-      return [1, 2];
-    } },
-  }));
-  await output.next();
-  controller.abort('gone');
-  expect(read().reason).toBe('gone');
-  expect((await output.next()).done).toBe(true);
 });
 
 it.each(['timeout', 'return'])('shares a frozen request’s numeric deadline until %s', async stop => {
