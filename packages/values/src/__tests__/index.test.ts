@@ -333,3 +333,14 @@ describe('coercion plans', () => {
     }
   });
 });
+
+it('compiles foreign input types from visible OneOf applications and enum values', () => {
+  const choice = schema.types.get('Choice'), color = schema.types.get('Color');
+  if (choice?.kind !== Kind.InputObjectType || color?.kind !== Kind.EnumType) throw new Error('Expected Choice and Color');
+  const types = new Map(schema.types).set('Choice', { ...choice, isOneOf: false })
+    .set('Color', { ...color, values: [color.values[0]] });
+  const copy = { ...schema, types };
+  expect(compileInputCoercion(copy, parseType('Choice')).coerceInput({}).ok).toBe(false);
+  expect(compileInputCoercion(copy, parseType('Color')).coerceInput('BLUE').ok).toBe(false);
+  expect(compileInputCoercion(schema, parseType('Color')).coerceInput('BLUE').ok).toBe(true);
+});

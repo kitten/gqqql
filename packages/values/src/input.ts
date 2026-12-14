@@ -1,5 +1,5 @@
 import { Kind, type Argument, type ConstValue, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
-import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
+import { inputType, schemaForUse, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
 import { integerID, isFloat, isInt, isString, scalarInput, type CoercionOptions } from './scalars';
 import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
 
@@ -188,6 +188,7 @@ export function once<T>(evaluate: () => CoercionResult<T>): () => CoercionResult
 const defaultCompilers = new WeakMap<Schema, ReturnType<typeof inputCompiler>>();
 
 export function createInputCompiler(schema: Schema, options: CoercionOptions) {
+  schema = schemaForUse(schema);
   if (options.scalars !== undefined) return inputCompiler(schema, options);
   let compiler = defaultCompilers.get(schema);
   if (!compiler) defaultCompilers.set(schema, compiler = inputCompiler(schema, {}));
