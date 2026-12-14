@@ -1,17 +1,14 @@
 export type {
-  CompositeType, Directive, Enum, Field, InputObject, InputType, Interface, NamedType,
-  Object, OutputType, Schema, SourceSchema, SchemaConfig, SchemaError, TypeDefinition,
+  CompositeType, Directive, Enum, Field, InputObject, InputType, NamedType,
+  Object, OutputType, Schema,
 } from './model';
-export { inputType, isCompositeType, isInputType, isOutputType, outputType, possibleTypes, rootType, typesOverlap, unwrapType } from './model';
-export { typeRef } from './builtins';
+export { inputType, isCompositeType, isOutputType, outputType, possibleTypes, rootType, typesOverlap, unwrapType } from './model';
 export { extendSchema, schemaFromConfig, schemaFromSDL, validateSchema } from './build';
 /** @internal */
-export { profileSchemaFromSDL, profileSchemaFromConfig, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
-export { createSchemaPointer, getField, resolveCoordinate, type ResolvedCoordinate, type SchemaPointer } from './reference';
-export { printSchema } from './print';
-export { printSchemaFiltered } from './print';
-export { introspectSchema, introspectType, visibleType, type IntrospectionObject, type IntrospectionValue } from './introspection';
-export { schemaValidationRules, type SchemaValidationRule } from './validate';
+export { profileSchemaFromSDL, schemaProfile, withIncrementalDirectives, withoutIncrementalDirectives } from './build';
+export { createSchemaPointer, getField, type SchemaPointer } from './reference';
+export { printSchema, printSchemaFiltered } from './print';
+export { introspectSchema, introspectType, visibleType, type IntrospectionObject } from './introspection';
 export { bindSchemaProfile, finishBuilderSchema, ownsSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
 /** @internal */
 export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTemplate, bindNativeField, bindNativeInput, createNativeType, mergeNativeTypes,

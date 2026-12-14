@@ -55,13 +55,9 @@ without validation. Inspect delivery directives independently of grammar.
 
 The native parser, validator, Fetch runner and WebSocket runner have no
 separate feature options. The schema carries the selected profile.
-Select the profile once through the runtime or builder factory. Internal
-cross-package helpers include
-`profileSchemaFromSDL`, `profileSchemaFromConfig`,
-`profileSchemaFromIntrospection`, `schemaProfile` and
-`withoutIncrementalDirectives`. Workspace integrations import these helpers
-from `@gqqql/schema/internal`; parser and execution integration helpers use
-their owning `/internal` subpaths.
+Select the profile once through the runtime or builder factory. Import the profile constructors from `@gqqql/schema` in the runtime.
+Use `@gqqql/schema/internal` for ownership and binding. Import parser and
+execution integration helpers from their owning `/internal` subpaths.
 Accept schemas built by the same profile and reject a different bound
 profile. Import an owned unbound graph once per runtime with `bindSchemaProfile`.
 Check disabled directive names at declaration and application sites. Reject

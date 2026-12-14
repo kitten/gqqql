@@ -32,7 +32,7 @@ function isDigit(code: number): boolean {
   return code >= 48 && code <= 57;
 }
 
-export function skipIgnored(): void { advance(state.offset, state.source.charCodeAt(state.offset) | 0); }
+function skipIgnored(): void { advance(state.offset, state.source.charCodeAt(state.offset) | 0); }
 function advance(cursor: number, code: number): void {
   for (;;) {
     switch (code) {
@@ -80,7 +80,7 @@ export function name(): string {
   advance(cursor, code);
   return state.source.slice(start, cursor);
 }
-export function take(code: number): boolean {
+function take(code: number): boolean {
   if (state.source.charCodeAt(state.offset) !== code) return false;
   state.offset++;
   return true;
