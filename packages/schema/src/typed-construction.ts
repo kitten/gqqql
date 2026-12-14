@@ -24,6 +24,17 @@ export function assertTypedSchema(schema: Schema, literalDefaults?: readonly Inp
     if (type.kind === Kind.UnionType && !type.members.length) invalid(type.name + ' must define at least one union member.');
     if (type.kind === Kind.EnumType && !type.values.length) invalid(type.name + ' must define at least one enum value.');
   }
+  if (schema.interfaceImplementations.size) checkInterfaces(schema);
+  if (inputs) for (const type of uninhabitableInputs(schema)) invalid(type.name + ' has no finite input value.');
+  if (literalDefaults?.length) {
+    for (const field of literalDefaults) {
+      if (field.defaultValue !== null && !acceptsConstant(schema, field.type, field.defaultValue)) invalid(inputCoordinate(schema, field) + ': incompatible defaultLiteral.');
+    }
+    if (inputs) for (const coordinate of cyclicDefaults(schema)) invalid('Input defaults contain a cycle at ' + coordinate + '.');
+  }
+}
+
+function checkInterfaces(schema: Schema): void {
   const visited = new Set<Interface>(), active = new Set<Interface>();
   function visit(type: Interface): void {
     if (active.has(type)) invalid('Interface inheritance contains a cycle at ' + type.name + '.');
@@ -58,13 +69,6 @@ export function assertTypedSchema(schema: Schema, literalDefaults?: readonly Inp
         if (hasDirective(field, 'deprecated') && !hasDirective(expected, 'deprecated')) invalid(type.name + '.' + field.name + ' must preserve interface deprecation.');
       }
     }
-  }
-  if (inputs) for (const type of uninhabitableInputs(schema)) invalid(type.name + ' has no finite input value.');
-  if (literalDefaults?.length) {
-    for (const field of literalDefaults) {
-      if (field.defaultValue !== null && !acceptsConstant(schema, field.type, field.defaultValue)) invalid(inputCoordinate(schema, field) + ': incompatible defaultLiteral.');
-    }
-    if (inputs) for (const coordinate of cyclicDefaults(schema)) invalid('Input defaults contain a cycle at ' + coordinate + '.');
   }
 }
 
