@@ -525,6 +525,11 @@ export function bindSchemaProfile(input: Schema, profile: FeatureProfile, check 
 }
 
 function bindProfile(schema: Schema, profile: FeatureProfile): Schema {
+  if (!profile.incrementalDelivery) {
+    for (const { name } of incrementalDirectiveDefinitions) {
+      if (schema.directives.has(name)) assertProfileDirective(profile, name);
+    }
+  }
   if (!profile.oneOf || !profile.incrementalDelivery) {
     for (const site of declarationSites(schema)) assertProfileDirectives(site, profile);
   }

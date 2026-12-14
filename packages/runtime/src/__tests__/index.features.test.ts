@@ -383,6 +383,19 @@ test('ignores enumerable inspection getters on structural imports', () => {
   }
 });
 
+test.each([
+  ['defer', '(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT', '{ ... @defer { q } }'],
+  ['stream', '(if: Boolean! = true, label: String, initialCount: Int! = 0) on FIELD', '{ q @stream }'],
+])('rejects a visible standard @%s without applications on ordinary import', (name, signature, query) => {
+  const on = createGraphQL({ features: { incrementalDelivery: true } });
+  const base = schemaFromSDL(ordinary.parseSchema('type Query { q: [Int] } directive @' + name + signature));
+  for (const schema of [base, { ...base }]) {
+    expect(() => ordinary.validateSchema(schema)).toThrow('The @' + name + ' directive is disabled.');
+    expect(() => ordinary.validate(schema, ordinary.parse(query))).toThrow(/disabled/);
+    expect(on.validate(schema, on.parse(query))).toEqual([]);
+  }
+});
+
 test.each(['defer', 'stream'])('reconstructs moved implicit @%s applications as extensions', name => {
   const on = createGraphQL({ features: { incrementalDelivery: true } });
   const source = 'type Query { q: Int } directive @tag on DIRECTIVE_DEFINITION';
