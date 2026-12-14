@@ -226,7 +226,9 @@ export function createContext(
       } else if (depth === frames.length) {
         frame = frames[depth] = {
           node, parentType, field: undefined, directive: undefined, input: undefined, objectType: undefined,
-          item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
+          owner: undefined, item: undefined, supplied: undefined, duplicates: undefined, missing: undefined,
+          admissionDepth: 0, admissionLists: 0, admissionRepeats: 0,
+          admissionIntrospection: false, admissionParent: undefined,
         };
       } else {
         frame = frames[depth];

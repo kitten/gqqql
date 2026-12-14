@@ -34,11 +34,13 @@ Resolve configured factories in caller order on each call, including
 groups, subsets and repeated checks. Preserve their diagnostic order and
 keep configured completion distinct from standard validation.
 When every active rule is built in, traverse without paths and derive
-owner coordinates on demand. If any external visitor participates, expose
+owner coordinates on demand. Built-in checks may use frames only during
+their hooks. Retain schema members for deferred diagnostics and input
+positions. If any external visitor participates, expose
 full paths, stable frames and resolved owner coordinates. Compose visitors
 in order with independent traversal control. Check argument names at the
-resolved input position. A spread parameter with an invalid declared type still defines
-its argument name. Each call has fresh context and rule state.
+resolved input position. A spread parameter with an invalid declared type
+still defines its argument name. Each call has fresh context and rule state.
 
 Keep the runner's additional rules separate from public replacement lists.
 Prepare missing checks in one walk. Handle unknown fields and types
@@ -47,9 +49,10 @@ checks. Apply one error cap across the walk. Publish completed obligations
 only after traversal returns normally (LLP 0016).
 
 Count operations and anonymous definitions while indexing fragments.
-Share supplied names, first values and duplicate names on the active frame
-when arguments or input objects need multiple lookups. Keep omission
-distinct from explicit null and count authored entries for OneOf.
+Preserve the first supplied value and report each subsequent duplicate
+in authored order. Bound repeated scans of arguments and input fields
+to short lists. Keep omission distinct from explicit null and count
+authored entries for OneOf.
 
 ### Empty reference inputs at document exit
 

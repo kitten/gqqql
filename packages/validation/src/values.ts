@@ -1,6 +1,6 @@
 import { EMPTY, Kind, type ObjectValue, type Value } from '@gqqql/ast';
 import { inputType, type InputObject } from '@gqqql/schema/internal';
-import { duplicateSupplied, findSupplied, nullable, type Frame, type InputPosition, type RuleContext, on } from './context';
+import { duplicateSupplied, findSupplied, nullable, type Frame, type RuleContext, on } from './context';
 
 function inputObject(context: RuleContext): InputObject | undefined {
   const type = context.frame.objectType;
@@ -18,7 +18,9 @@ function missingFields(frame: Frame, value: ObjectValue, type: InputObject) {
   return frame.missing = missing ?? EMPTY;
 }
 
-function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeof Kind.Variable }>, position: InputPosition) {
+function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeof Kind.Variable }>) {
+  const position = context.frame.input;
+  if (!position) return true;
   if (node.kind === Kind.Null) return position.type.kind !== Kind.NonNullType;
   const type = nullable(position.type);
   if (type.kind === Kind.ListType && node.kind === Kind.List) return true;
@@ -54,9 +56,8 @@ function acceptsLiteral(context: RuleContext, node: Exclude<Value, { kind: typeo
 export const valuesOfCorrectType = on([
   Kind.Int, Kind.Float, Kind.String, Kind.Boolean, Kind.Null, Kind.Enum, Kind.List, Kind.Object,
 ], context => node => {
-  const input = context.frame.input;
-  if (input && !acceptsLiteral(context, node, input)) {
-    context.report('Literal cannot be coerced to its input type.', input.coordinate);
+  if (!acceptsLiteral(context, node)) {
+    context.report('Literal cannot be coerced to its input type.', context.frame.input?.coordinate);
   }
 });
 
