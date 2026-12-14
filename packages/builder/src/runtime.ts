@@ -18,8 +18,6 @@ import {
   mergeNativeTypes,
   finishBuilderSchema,
   createNativeTypeRef,
-  assertTypedSchema,
-  markTypedSchema,
   type NativeInputTemplate,
   type NativeFieldTemplate,
   type NamedType,
@@ -258,7 +256,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
       rootNames[role] = d.ref.name;
     }
   }
-  const types: NamedType[] = [], registries: Record<string, Record<string, unknown>> = {};
+  const types = new Map<string, NamedType>(), registries: Record<string, Record<string, unknown>> = {};
   let policies: Record<string, any> | undefined, scalars: Map<string, unknown> | undefined;
   let literalDefaults: InputValueDefinition[] | undefined;
   for (const d of groups.values()) {
@@ -285,11 +283,11 @@ function compileSchema(profile: FeatureProfile, config: any): any {
       if (fragment.literalDefaults) (literalDefaults ??= []).push(...fragment.literalDefaults);
     }
     if (first.role === 'loadable') addRegistry(registries, 'objectLoaders', d.ref.name, { loader: d.ref.loader, isKey: all.find(fragment => fragment.isKey)?.isKey ?? primitiveKey });
-    types.push(native);
+    if (builtins.has(native.name)) throw new TypeError('Invalid GraphQL schema: ' + native.name + ': A built-in scalar name is reserved.');
+    if (!profile.oneOf && native.kind === Kind.InputObjectType && native.isOneOf) throw new TypeError('The @oneOf directive is disabled.');
+    types.set(native.name, native);
   }
-  const schema = finishBuilderSchema({ types, roots: rootNames, description: config.description ?? null, fieldPolicies: policies }, profile);
-  assertTypedSchema(schema, literalDefaults);
-  markTypedSchema(schema);
+  const schema = finishBuilderSchema(types, rootNames, profile, config.description ?? null, policies, literalDefaults);
   const result: any = {
     schema,
     root: Object.hasOwn(config, 'root') ? config.root : {},

@@ -1,22 +1,15 @@
 // @ref LLP 0019#builder-composition-and-native-bundle
 import { Kind, type InputValueDefinition } from '@gqqql/ast';
 import { isImplicit } from './definitions';
-import type { Interface, Schema, SchemaError } from './model';
+import type { Interface, Schema } from './model';
 import { isSubtype, sameType } from './validate';
 import { acceptsConstant, cyclicDefaults, hasDirective, isRequired, uninhabitableInputs } from './validation-values';
 
-function invalid(message: string, original?: SchemaError): never {
-  const failure = new TypeError('Invalid GraphQL schema: ' + message);
-  if (original?.locations !== undefined) Object.assign(failure, { locations: original.locations });
-  if (original?.path !== undefined) Object.assign(failure, { path: original.path });
-  throw failure;
+function invalid(message: string): never {
+  throw new TypeError('Invalid GraphQL schema: ' + message);
 }
 
 export function assertTypedSchema(schema: Schema, literalDefaults?: readonly InputValueDefinition[]): void {
-  if (schema.buildErrors.length) {
-    const issue = schema.buildErrors[0];
-    invalid((issue.coordinate ? issue.coordinate + ': ' : '') + issue.message, issue);
-  }
   const { query, mutation, subscription } = schema.roots;
   if ((mutation !== undefined && mutation === query) ||
       (subscription !== undefined && (subscription === query || subscription === mutation)))

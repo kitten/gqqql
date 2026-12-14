@@ -3,9 +3,9 @@ import {
   EMPTY, Kind, type ConstValue, type FeatureProfile, type FieldDefinition,
   type InputValueDefinition, type OperationKind, type StringValue, type TypeRef,
 } from '@gqqql/ast';
-import { assertProfileDirective, buildSchemaFromDefinitions, finishNativeSchema } from './build';
+import { buildSchemaFromDefinitions } from './build';
 import { scalarNames } from './builtins';
-import { nameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type SchemaError, type TypeDefinition } from './model';
+import { nameIndex, nativeFieldRecord, nativeObjectRecord, unwrapType, type Field, type NamedType, type Schema, type TypeDefinition } from './model';
 
 type NamedKind = 'scalar' | 'enum' | 'input' | 'object' | 'interface' | 'union';
 export interface NativeTypeRef {
@@ -200,40 +200,14 @@ export function createNativeType(kind: TypeDefinition['kind'], name: string, des
   return native;
 }
 
-interface NativeConfig {
+export function profileSchemaFromNativeTypes(config: {
   readonly types: readonly NamedType[];
   readonly roots: Readonly<Partial<Record<OperationKind, string>>>;
   readonly description?: string | null;
   readonly fieldPolicies?: Schema['fieldPolicies'];
-}
-
-function checkConfig(config: NativeConfig): void {
+}, profile: FeatureProfile): Schema {
   if (config.roots === undefined) throw new TypeError('Produced schemas require explicit roots.');
   if (config.description != null && typeof config.description !== 'string') throw new TypeError('Description must be a string');
-}
-
-export function profileSchemaFromNativeTypes(config: NativeConfig, profile: FeatureProfile): Schema {
-  checkConfig(config);
   return buildSchemaFromDefinitions(config.types, profile, config.fieldPolicies, false,
     { roots: config.roots, description: config.description ?? null });
-}
-
-export function finishBuilderSchema(config: NativeConfig, profile: FeatureProfile): Schema {
-  checkConfig(config);
-  let duplicates: NamedType[] | undefined;
-  const definitions = new Map<string, NamedType>();
-  const errors: SchemaError[] = [];
-  for (const native of config.types) {
-    for (const directive of native.directives) assertProfileDirective(profile, directive.name);
-    if (definitions.has(native.name)) {
-      (duplicates ??= []).push(native);
-      errors.push({ code: 'typeNamesUnique', message: 'Duplicate type ' + native.name + '.', coordinate: native.name });
-    } else definitions.set(native.name, native);
-    if ((scalarNames as readonly string[]).includes(native.name))
-      errors.push({ code: 'typeNameNotBuiltin', message: 'A built-in scalar name is reserved.', coordinate: native.name });
-  }
-  const roots = config.roots;
-  const description = config.description ?? null;
-  return finishNativeSchema(definitions, roots, profile, description, errors, config.fieldPolicies,
-    { duplicates, fixedRoots: true });
 }

@@ -113,7 +113,8 @@ directly. Keep ownership independent of its private validation proof.
 
 Construct runnable native fields and named types through plain internal record
 constructors. Builder authenticates opaque products at its public boundary,
-consumes each caller field map once, and assembles graph indexes directly.
+consumes each caller field map once, and fills the final type map as it merges
+each group of definitions. Do not reindex those types at finalization.
 Share field/object construction and graph finalization with SDL; do not lower
 builder declarations into source AST and finalize them back into native records.
 

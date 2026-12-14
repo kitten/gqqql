@@ -12,11 +12,10 @@ export { printSchema } from './print';
 export { printSchemaFiltered } from './print';
 export { introspectSchema, introspectType, type IntrospectionObject, type IntrospectionValue } from './introspection';
 export { schemaValidationRules, type SchemaValidationRule } from './validate';
-export { bindSchemaProfile, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
+export { bindSchemaProfile, finishBuilderSchema, schemaForUse, importSchemaConfig, selectDirectives, withSchemaProfile } from './build';
 /** @internal */
 export { createNativeTypeRef, createNativeInputTemplate, createNativeFieldTemplate, bindNativeField, bindNativeInput, createNativeType, mergeNativeTypes,
-  finishBuilderSchema, profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';
-export { schemaValidationRequired, markTypedSchema } from './model';
+  profileSchemaFromNativeTypes, type NativeTypeRef, type NativeInputTemplate, type NativeFieldTemplate } from './native';
+export { schemaValidationRequired } from './model';
 export { hasIntrospectionOverride, isImplicit, ownerDefinitions, schemaDocumentDefinitions, schemaDefinition } from './definitions';
-export { assertTypedSchema } from './typed-construction';
 export { fieldPolicyDeclarations } from './field-policies';

@@ -6,6 +6,7 @@ import {
   resolveFeatures,
   type DirectiveDefinition,
   type FeatureProfile,
+  type InputValueDefinition,
   type OperationKind,
   type FieldDefinition,
   type SchemaDocument,
@@ -25,6 +26,7 @@ import {
   type DefinitionFacts,
 } from './definitions';
 import { checkSchema, type SchemaValidationRule } from './validate';
+import { assertTypedSchema } from './typed-construction';
 import { acceptsConstant } from './validation-values';
 import {
   indexPossibleTypes,
@@ -83,13 +85,13 @@ export function schemaProfile(schema: Schema): FeatureProfile | undefined {
   return (schema as ProfiledSchema)[profileKey];
 }
 
-const ordinaryDirectives = builtinDirectives.filter((directive) => directive.name !== 'oneOf');
+function enabled(name: string, profile?: FeatureProfile): boolean {
+  if (name === 'oneOf') return profile?.oneOf !== false;
+  return (name !== 'defer' && name !== 'stream') || profile?.incrementalDelivery === true;
+}
 
-export function assertProfileDirective(profile: FeatureProfile, name: string): void {
-  if ((!profile.oneOf && name === 'oneOf') ||
-      (!profile.incrementalDelivery && (name === 'defer' || name === 'stream'))) {
-    throw new TypeError('The @' + name + ' directive is disabled.');
-  }
+function assertProfileDirective(profile: FeatureProfile, name: string): void {
+  if (!enabled(name, profile)) throw new TypeError('The @' + name + ' directive is disabled.');
 }
 
 function assertProfileDirectives(node: TypeSystemDefinition, profile: FeatureProfile): void {
@@ -212,7 +214,7 @@ const finalizedBuiltinTypes = new Map<TypeDefinition, NamedType>(
 );
 const ordinaryType = finalizedBuiltinTypes.get(ordinaryIntrospection.find(node => node.name === '__Type')!) as ObjectType;
 const finalizedBuiltinDirectives = new Map<DirectiveDefinition, Directive>(
-  [...builtinDirectives, ...incrementalDirectiveDefinitions].map((directive) => [
+  [...standardDirectives.values()].map((directive) => [
     directive,
     finalizeDirective(directive, true),
   ]),
@@ -251,16 +253,20 @@ export function profileSchemaFromConfig(config: SchemaConfig, profile?: FeatureP
 }
 
 // @ref LLP 0007#schema-model
-export function finishNativeSchema(
-  types: Map<string, NamedType>, roots: Partial<Record<OperationKind, string>>, profile: FeatureProfile,
-  description: string | null, errors: SchemaError[], fieldPolicies: Schema['fieldPolicies'],
-  facts: DefinitionFacts,
+export function finishBuilderSchema(
+  types: Map<string, NamedType>, roots: Schema['roots'], profile: FeatureProfile, description: string | null,
+  fieldPolicies: Schema['fieldPolicies'], literalDefaults?: readonly InputValueDefinition[],
 ): Schema {
+  if (description !== null && typeof description !== 'string') throw new TypeError('Description must be a string');
   const directives = new Map<string, Directive>();
-  addDirectives(directives, facts, profile.oneOf ? builtinDirectives : ordinaryDirectives);
-  if (profile.incrementalDelivery) addDirectives(directives, facts, incrementalDirectiveDefinitions);
+  for (const directive of finalizedBuiltinDirectives.values()) {
+    if (enabled(directive.name, profile)) directives.set(directive.name, directive);
+  }
+  const facts: DefinitionFacts = { fixedRoots: true };
   addTypes(types, facts, builtinScalars, profile);
-  return finishSchema(types, directives, facts, profile, roots, description, errors, fieldPolicies);
+  const schema = finishSchema(types, directives, facts, profile, roots, description, [], fieldPolicies);
+  assertTypedSchema(schema, literalDefaults);
+  return markTypedSchema(schema);
 }
 
 export function schemaFromSDL(input: SchemaDocument, options?: { readonly fieldPolicies?: Schema['fieldPolicies'] }): SourceSchema {
@@ -332,9 +338,9 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
 
   if (available !== 'exact') {
     for (const [name, node] of standardDirectives) {
-      const enabled = name === 'oneOf' ? profile?.oneOf !== false
-        : name === 'defer' || name === 'stream' ? profile?.incrementalDelivery : true;
-      if ((available ? available.has(name) : enabled) && !directiveDefinitions.has(name)) directiveDefinitions.set(name, node);
+      if (!directiveDefinitions.has(name) && (available ? available.has(name) : enabled(name, profile))) {
+        directiveDefinitions.set(name, node);
+      }
     }
   }
   let mergedSchema = facts.schema;
@@ -427,13 +433,6 @@ function addTypes(types: Map<string, NamedType>, facts: DefinitionFacts, scalars
   for (const type of profile?.oneOf === false ? ordinaryIntrospection : introspectionTypes) {
     if (types.has(type.name)) (facts.overrides ??= new Set()).add(type.name);
     else types.set(type.name, finalizedBuiltinTypes.get(type)!);
-  }
-}
-
-function addDirectives(directives: Map<string, Directive>, facts: DefinitionFacts, implicit: Iterable<DirectiveDefinition>): void {
-  for (const directive of implicit) {
-    if (directives.has(directive.name)) (facts.overrides ??= new Set()).add('@' + directive.name);
-    else directives.set(directive.name, finalizedBuiltinDirectives.get(directive) ?? finalizeDirective(directive, true));
   }
 }
 
