@@ -63,6 +63,8 @@ export interface ValidationOptions {
   /** @internal */
   readonly incrementalLabelLimit?: number;
   /** @internal */
+  readonly variableListLimit?: number;
+  /** @internal */
   readonly additionalRules?: readonly ValidationRule[];
   /** @internal */
   readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
@@ -171,8 +173,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   } : undefined;
   const { context, enter, leave, operations, admission } = createContext(schema, document, (message, coordinate) => {
     report(coordinate === undefined ? { message } : { message, coordinate });
-  }, fragmentArguments, standard, checkScalarLiteral, options?.compareFields, options?.admission,
-  Boolean(customRules || extra), maxErrors, frames, options?.incrementalLabelLimit);
+  }, fragmentArguments, standard, checkScalarLiteral, options, Boolean(customRules || extra), maxErrors, frames);
   const defaults = profile?.incrementalDelivery
     ? (context.fragments.size ? incrementalSchedule : incrementalMergeGate)
     : (context.fragments.size ? standardSchedule : standardMergeGate);

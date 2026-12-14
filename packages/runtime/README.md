@@ -381,6 +381,7 @@ interface Limits extends ParserLimits, DepthPolicy {
   readonly maxMutationRootKeys: number;
   readonly maxExpandedSelections: number;
   readonly maxFieldMergeComparisons: number;
+  readonly maxVariableListDepth: number;
   readonly maxValidationErrors: number;
   readonly maxOperationCost: number;
 }
@@ -417,8 +418,14 @@ type IntrospectionPolicy = DepthPolicy & { readonly mode: IntrospectionMode };
 | `maxMutationRootKeys` | 10 distinct response keys |
 | `maxExpandedSelections` | 100,000 per operation |
 | `maxFieldMergeComparisons` | 100,000 per document |
+| `maxVariableListDepth` | Deepest list nesting of any schema input position, at least 1; list wrappers per variable definition |
 | `maxValidationErrors` | 20 returned errors |
 | `maxOperationCost` | `Infinity`; weighted field/list work |
+
+`maxVariableListDepth` is derived from the schema's field arguments, input
+object fields and directive arguments. Variables used directly at schema-defined
+positions fit this default. Set a higher value for deeper lists inside custom
+scalar literals, including values forwarded through fragment arguments.
 
 Bounded introspection defaults to depth 15, list depth 3, recurrence 2 and
 `__Type.ofType` recurrence 9. Trusted registries skip open-text demand ceilings

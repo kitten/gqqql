@@ -4,7 +4,8 @@ import { parseSchema } from '@gqqql/schema-parser';
 import { expect, test } from 'vitest';
 import type { AdmissionPolicy } from '../admission';
 import { createContext } from '../context';
-import { specifiedRules, validate } from '../index';
+import { ruleCompletion } from '../integration';
+import { specifiedRules, validate, type ValidationRule } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
 function policy(maxExpandedSelections = Infinity): AdmissionPolicy {
@@ -43,7 +44,39 @@ test('admission counts every repeated spread in the expanded selection budget', 
 
 test('fragment-free admission does not allocate shared spread facts', () => {
   const { admission } = createContext(schema, parse('{ value }'), () => {}, false, true,
-    undefined, undefined, policy());
+    undefined, { admission: policy() });
   expect(admission).toBeDefined();
   expect(admission?.summaries).toBeUndefined();
+});
+
+test('admission bounds list wrappers in variable definitions', () => {
+  const lists = schemaFromSDL(parseSchema('scalar Any type Query { value(n: [[Int!]!]): Int any(input: Any): Int }'));
+  const rejected = [{
+    message: 'GraphQL document exceeds maxVariableListDepth.', extensions: { code: 'OPERATION_LIMIT_EXCEEDED' },
+  }];
+  const check = (source: string, variableListLimit?: number) => validate(lists, parse(source), { variableListLimit });
+  expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 2)).toEqual([]);
+  expect(check('query ($v: [[Int!]!]!) { value(n: $v) }', 1)).toEqual(rejected);
+  expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }', 2)).toEqual(rejected);
+  expect(check('query ($v: [[[Int]]]) { any(input: { key: $v }) }', 2)).toEqual(rejected);
+  expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }', 3)).toEqual([]);
+  expect(check('query ($v: [[[Int]]]) { any(input: [$v]) }')).toEqual([]);
+});
+
+test('only reads the variable ceiling for outstanding standard validation', () => {
+  const document = parse('query ($v: Int) { value(n: $v) }');
+  const completion = { standard: false, rules: new WeakSet<ValidationRule>() };
+  let reads = 0;
+  const additionalRules: ValidationRule[] = [];
+  const options = {
+    [ruleCompletion]: completion, additionalRules,
+    get variableListLimit() { reads++; return 1; },
+  };
+  expect(validate(schema, document, options)).toEqual([]);
+  expect(completion.standard).toBe(true);
+  const rule = () => ({});
+  additionalRules.push(rule);
+  expect(validate(schema, document, options)).toEqual([]);
+  expect(completion.rules.has(rule)).toBe(true);
+  expect(reads).toBe(1);
 });

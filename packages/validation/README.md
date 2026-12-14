@@ -164,6 +164,7 @@ export interface ValidationOptions {
   readonly compareFields?: () => void;
   readonly admission?: AdmissionPolicy;
   readonly incrementalLabelLimit?: number;
+  readonly variableListLimit?: number;
 }
 ```
 
@@ -176,6 +177,7 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `literalError`: internal hook for supplied literal nodes.
 - `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
 - `admission`: internal runner admission policy.
+- `variableListLimit`: internal runner ceiling on list wrappers per variable declaration.
 - `incrementalLabelLimit`: internal runner ceiling on `@defer`/`@stream` label code units.
 
 ### `specifiedRules`
