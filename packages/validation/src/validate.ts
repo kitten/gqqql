@@ -59,6 +59,8 @@ export interface ValidationOptions {
   /** @internal */
   readonly compareFields?: () => void;
   /** @internal */
+  readonly flattenFields?: (work: number) => void;
+  /** @internal */
   readonly admission?: AdmissionPolicy;
   /** @internal */
   readonly incrementalLabelLimit?: number;

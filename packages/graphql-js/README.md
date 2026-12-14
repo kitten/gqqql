@@ -47,6 +47,9 @@ package boundary. ESM, CommonJS and supported deep imports share constructors an
 function identities. The shim does not generate JavaScript at runtime. It targets
 the implemented GraphQL.js 17.1 surface, rather than every internal module or API.
 Native runner security ceilings and masking do not apply to standalone shim calls.
+Standalone validation applies its own fixed [field merge budget](../../llp/0011-graphql-js-shim.guide.md#field-merge-budget).
+`parse` applies a token or source-length limit only when `maxTokens` or
+`maxSourceLength` is passed.
 
 [LLP 0011](../../llp/0011-graphql-js-shim.guide.md) describes the compatibility
 surface; [LLP 0017](../../llp/0017-feature-profiles.guide.md) describes feature-bound
@@ -70,6 +73,7 @@ integration coverage.
 | Validation | Standard rule visitors and custom rules use the GraphQL.js traversal | Standard rules use gqqql validation; custom visitors use the shim's `ValidationContext` and `TypeInfo`. Shim-parsed documents reuse completed static checks by schema and rule identity in default modes. Parallel composites run on every call. Keep request-specific checks outside validation. |
 | Extra validation rule errors | Extra and specified rule errors are interleaved in document traversal order. | Specified rule errors come first. `maxErrors` can retain a different diagnostic. See [the pinned shim tests](src/__tests__/index.test.ts). |
 | Directive and alias-conflict errors below a leaf | An alias conflict in the invalid selection set is reported before an unknown directive on one of the fields. | Directive validation runs before document-exit field merging. At `maxErrors: 2`, the shim keeps the leaf error and the directive error before truncation. GraphQL.js keeps the leaf error and the alias conflict. See [the pinned shim test](src/__tests__/index.test.ts). |
+| Field merge work budget | `OverlappingFieldsCanBeMergedRule` ends validation with `Validation aborted.` after a bounded amount of merge work. Errors reported earlier in its traversal are kept. | `validate` returns `Validation aborted.` alone when merge work exceeds 500,000 units. The count covers comparisons, scope expansion, cross-scope scans and fragment binding analysis. A directly invoked rule throws the error. A wide fragment spread into many selection sets can exceed the shim budget even when GraphQL.js accepts it. See [the field merge budget](../../llp/0011-graphql-js-shim.guide.md#field-merge-budget) and [the pinned shim tests](src/__tests__/validation.merge-budget.test.ts). |
 | Split subscription execution | Exposes standalone source and selected-event execution | See [the subscription boundary](../../llp/0011-graphql-js-shim.guide.md#subscription-boundary). |
 | Incremental delivery | GraphQL.js exposes current and legacy incremental APIs | `experimentalExecuteIncrementally` adapts the current format. Legacy incremental execution is outside the supported surface. |
 | Feature profiles | GraphQL.js exposes standalone fragment argument and incremental entry points. | The standalone shim translates those entry points. For wrapped runtime schemas, see [LLP 0017](../../llp/0017-feature-profiles.guide.md#profile-boundaries). |

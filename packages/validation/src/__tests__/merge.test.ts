@@ -187,6 +187,20 @@ describe('Spec §5.3.2', () => {
     expect(issues.map(issue => issue.coordinate)).toEqual(['Box.name', 'Box.label']);
   });
 
+  it('reports flattened selections and scanned scope pairs to the work hook', () => {
+    const document = parse(`
+      { first: box { name ...A } second: box { ...A } first: box { label } }
+      fragment A on Box { name name count }
+    `);
+    const work: number[] = [];
+    let comparisons = 0;
+    validate(schema, document, {
+      rules: [specifiedRules.fieldSelectionMerging], compareFields: () => comparisons++, flattenFields: units => work.push(units),
+    });
+    expect(work).toEqual([3, 4, 2, 2, 4]);
+    expect(comparisons).toBe(6);
+  });
+
   it('reports one conflict across multiple paths, even with cyclic or missing spreads', () => {
     expect(conflicts(`
       query A { box { ...Left ...Right } }

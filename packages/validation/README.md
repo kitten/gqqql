@@ -97,6 +97,7 @@ export interface RuleContext {
   readonly parent: Readonly<Frame> | undefined;
   readonly checkScalarLiteral?: (name: string, literal: Value) => void;
   readonly compareFields?: () => void;
+  readonly flattenFields?: (work: number) => void;
   readonly mergeComparisonLimit?: number;
   readonly incrementalLabelLimit?: number;
   report(message: string, coordinate?: string): void;
@@ -115,6 +116,7 @@ Per-validation schema position, definition/fragment indexes and diagnostic sink 
 - `frame`: current schema-position frame.
 - `parent`: preceding frame, when present.
 - `checkScalarLiteral`: internal custom scalar literal diagnostic hook.
+- `compareFields`, `flattenFields`: internal field-merge work hooks.
 - `mergeComparisonLimit`: internal field-merge budget.
 - `incrementalLabelLimit`: internal `@defer`/`@stream` label ceiling.
 - `report`: append a diagnostic with optional coordinate.
@@ -162,6 +164,7 @@ export interface ValidationOptions {
   readonly maskLiteralErrors?: boolean;
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   readonly compareFields?: () => void;
+  readonly flattenFields?: (work: number) => void;
   readonly admission?: AdmissionPolicy;
   readonly incrementalLabelLimit?: number;
   readonly variableListLimit?: number;
@@ -176,6 +179,8 @@ Optional rule selection, error cap and custom-scalar hooks. Other exposed member
 - `[inputPlan]`: internal target for validated constants.
 - `literalError`: internal hook for supplied literal nodes.
 - `maskLiteralErrors`: omit discarded scalar details when the runner masks a thrown failure.
+- `compareFields`: internal hook called before each field-merge comparison.
+- `flattenFields`: internal hook receiving field-merge flattening and scanning work.
 - `admission`: internal runner admission policy.
 - `variableListLimit`: internal runner ceiling on list wrappers per variable declaration.
 - `incrementalLabelLimit`: internal runner ceiling on `@defer`/`@stream` label code units.
