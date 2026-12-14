@@ -56,6 +56,18 @@ it('§3.1 resolves forward references and extends types in document order', () =
   expect(printSchema(extended)).toContain('id: ID!');
 });
 
+it('shares owned fields on extension and rebuilds indexes for supplied fields', () => {
+  const base = schemaFromSDL(parseSchema('type Query { first(n: Int): Int } type Other { id: ID }'));
+  const extension = parseSchemaExtension('extend type Query { second(n: Int): Int }');
+  const node = extension.definitions[0];
+  if (node.kind !== Kind.ObjectType) throw new Error('Expected Query.');
+  const field = { ...node.fields[0], argumentMap: new Map() };
+  const child = extendSchema(base, { ...extension, definitions: [{ ...node, fields: [field] }] });
+  expect(child.types.get('Other')).toBe(base.types.get('Other'));
+  expect(rootType(child, 'query')!.fields[0]).toBe(rootType(base, 'query')!.fields[0]);
+  expect(rootType(child, 'query')!.fields[1].argumentMap.get('n')).toBe(field.arguments[0]);
+});
+
 it('borrows children of shallow-frozen SDL definitions without freezing them', () => {
   const input = parseSchema('scalar Other type Query { scaled(n: Int = 2): Int }');
   const caller = Object.freeze(input.definitions[1]);

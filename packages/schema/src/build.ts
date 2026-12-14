@@ -196,12 +196,20 @@ function fieldRecord(field: FieldDefinition): Field {
   return nativeFieldRecord(field.name, field.description, field.type, field.arguments, field.directives);
 }
 
-function finalizeType(type: TypeDefinition): NamedType {
+function finalizeType(type: TypeDefinition, previous?: NamedType): NamedType {
   switch (type.kind) {
     case Kind.ObjectType:
     case Kind.InterfaceType: {
-      const fields = type.fields.map(fieldRecord);
-      return nativeObjectRecord(type.kind, type.name, type.description, type.extension, type.interfaces, fields, type.directives);
+      const existing = previous?.kind === type.kind ? previous.fields : undefined;
+      const fields = new Array<Field>(type.fields.length);
+      const index = type.fields.length ? new Map<string, Field>() : undefined;
+      for (let i = 0; i < type.fields.length; i++) {
+        const field = type.fields[i];
+        const record = existing?.[i] === field ? existing[i] : fieldRecord(field);
+        fields[i] = record;
+        if (!index!.has(record.name)) index!.set(record.name, record);
+      }
+      return nativeObjectRecord(type.kind, type.name, type.description, type.extension, type.interfaces, fields, type.directives, index);
     }
     case Kind.InputObjectType:
       return {
@@ -415,8 +423,13 @@ export function buildSchemaFromDefinitions(definitions: Iterable<TypeSystemDefin
       if (typeDefinitions.has(name)) roots[operation] = name;
     }
   }
-  for (const [name, node] of typeDefinitions) typeDefinitions.set(name, finalizeType(node));
+  const owned = base && !exact ? base : undefined;
+  for (const [name, node] of typeDefinitions) {
+    const previous = owned?.types.get(name);
+    if (previous !== node) typeDefinitions.set(name, finalizeType(node, previous));
+  }
   for (const [name, node] of directiveDefinitions) {
+    if (owned?.directives.get(name) === node) continue;
     const builtin = standardDirectives.has(name) && enabled(name, profile);
     directiveDefinitions.set(name, finalizedBuiltinDirectives.get(node) ?? finalizeDirective(node, builtin));
   }
@@ -443,7 +456,7 @@ function finishSchema(
   for (const type of types.values()) {
     if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType) {
       if (type.kind === Kind.ObjectType) possible.set(type.name, [type]);
-      for (const name of new Set(type.interfaces)) {
+      for (const name of type.interfaces.length > 1 ? new Set(type.interfaces) : type.interfaces) {
         const implementing = implementations.get(name);
         if (implementing) implementing.push(type);
         else implementations.set(name, [type]);
@@ -452,14 +465,15 @@ function finishSchema(
       const members = type.members.map(name => types.get(name)).filter(
         (type): type is ObjectType => type?.kind === Kind.ObjectType,
       );
+      indexPossibleTypes(members);
       possible.set(type.name, members);
     }
   }
   for (const [name, children] of implementations) {
-    possible.set(name, children.filter((type): type is ObjectType => type.kind === Kind.ObjectType));
+    const members = children.filter((type): type is ObjectType => type.kind === Kind.ObjectType);
+    indexPossibleTypes(members);
+    possible.set(name, members);
   }
-
-  for (const members of possible.values()) indexPossibleTypes(members);
 
   const schema = {
     description,
@@ -485,7 +499,7 @@ export function ownsSchema(schema: Schema): boolean {
   return !!definitionFacts(schema);
 }
 
-export function schemaForUse(schema: Schema, check = true): Schema {
+export function schemaForUse(schema: Schema, _check?: boolean): Schema {
   if (definitionFacts(schema)) return schema;
   const roots: Partial<Record<OperationKind, string>> = {};
   for (const operation of operations) {
@@ -496,15 +510,13 @@ export function schemaForUse(schema: Schema, check = true): Schema {
     for (const node of schema.types.values()) yield projectDefinition(node);
     for (const node of schema.directives.values()) yield projectDefinition(node);
   }
-  const graph = importSchemaConfig({ description: schema.description ?? null, roots, fieldPolicies: fieldPolicyDeclarations(schema) },
+  return importSchemaConfig({ description: schema.description ?? null, roots, fieldPolicies: fieldPolicyDeclarations(schema) },
     projected(), schemaSurface(schema), 'flat');
-  if (check) validateSchema(graph);
-  return graph;
 }
 
 export function validateSchema(schema: Schema, rules?: readonly SchemaValidationRule[]): readonly SchemaError[] {
   if (!schemaValidationRequired(schema)) return EMPTY;
-  const graph = schemaForUse(schema, false);
+  const graph = schemaForUse(schema);
   if (rules) return checkSchema(graph, rules);
   const cached = results.get(graph);
   if (cached) return cached;
@@ -534,18 +546,13 @@ export function selectDirectives(schema: Schema, names: readonly string[]): Sche
     if (directive) directives.set(name, directive);
   }
   const variant = directiveSelection(schema, directives, schemaProfile(schema));
-  if (directives.size === schema.directives.size) return preserveValidation(schema, variant);
-  validateSchema(variant);
-  return variant;
+  return directives.size === schema.directives.size ? preserveValidation(schema, variant) : variant;
 }
 
 // @ref LLP 0017#control-surface
-export function bindSchemaProfile(input: Schema, profile: FeatureProfile, check = true): Schema {
+export function bindSchemaProfile(input: Schema, profile: FeatureProfile, _check?: boolean): Schema {
   if (schemaProfile(input)) throw new TypeError('Expected an unbound schema.');
-  const schema = schemaForUse(input, false);
-  const bound = bindProfile(schema, profile);
-  if (check && schema !== input) validateSchema(bound);
-  return bound;
+  return bindProfile(schemaForUse(input), profile);
 }
 
 function bindProfile(schema: Schema, profile: FeatureProfile): Schema {
@@ -685,8 +692,7 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
     const local = extendTypes(schema, extension);
     if (local) return local;
   }
-  const foreign = !definitionFacts(schema);
-  schema = schemaForUse(schema, false);
+  schema = schemaForUse(schema);
   const facts = definitionFacts(schema)!;
   function* definitions() {
     yield* declarationSites(schema);
@@ -695,6 +701,5 @@ export function extendSchema(schema: Schema, extension: SchemaDocument): Schema 
   const result = buildSchemaFromDefinitions(definitions(), schemaProfile(schema), fieldPolicyDeclarations(schema),
     !!facts.project, facts.fixedRoots && !facts.schema ? schema : undefined, schema);
   if (proven || facts.repair) return proveExtension(result, checkSchema(result));
-  if (foreign) validateSchema(result);
   return result;
 }

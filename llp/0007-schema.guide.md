@@ -117,9 +117,9 @@ before binding the receiving profile. Only retained records participate in
 feature checks. Enabling a feature can supply its newly available targets
 (LLP 0017).
 
-Keep an imported graph with its default validation result. Run full validation
-for a foreign extension result. Only the builder may supply completed indexes
-directly. Keep ownership independent of its private validation proof.
+Validate imports and their extensions in full when validation is requested.
+Retain the default result on the admitted graph. Only the builder may supply
+completed indexes directly. Keep ownership independent of its private validation proof.
 
 ## Builder-owned configuration
 
@@ -164,9 +164,9 @@ Stream shim definitions and applied-directive extensions through the same
 owner grouping step used for SDL. Preserve application order for cache
 policies and keep sites distinct for extension validation. Never infer those groups from foreign
 construction state. Preserve an unchanged directive selection by identity.
-Carry existing validation across a pure reorder of the same records. Check
-changed membership and drop the groups of removed directives. Keep explicit
-definition applications on matching standard directive signatures when the
+Carry existing validation across a pure reorder of the same records.
+Invalidate validation results when membership changes and drop the groups
+of removed directives. Keep explicit definition applications on matching standard directive signatures when the
 import supplies extension groups separately.
 Diagnostic or representative output never justifies another construction layer.
 Preserve explicit error locations/paths; new builder errors name coordinates.
