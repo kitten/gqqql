@@ -49,7 +49,7 @@ const isInt = (value: unknown): value is number =>
 const isFloat = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
-function isString(value: unknown): value is string {
+function scanString(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   for (let index = 0; index < value.length; index++) {
     const first = value.charCodeAt(index);
@@ -61,9 +61,9 @@ function isString(value: unknown): value is string {
 }
 
 const isWellFormed = (String.prototype as { isWellFormed?: (this: string) => boolean }).isWellFormed;
-const isResultString = typeof isWellFormed === 'function'
+const isString = typeof isWellFormed === 'function'
   ? (value: unknown): value is string => typeof value === 'string' && isWellFormed.call(value)
-  : isString;
+  : scanString;
 
 function integerID(value: unknown): string | undefined {
   if (typeof value === 'bigint') return value.toString();
@@ -138,7 +138,7 @@ function invalidResult(name: string): string {
 }
 
 function stringOrIntegerID(value: unknown): string | undefined {
-  return isResultString(value) ? value : integerID(value);
+  return isString(value) ? value : integerID(value);
 }
 
 function canonicalIDResult(value: unknown): string {
@@ -148,7 +148,7 @@ function canonicalIDResult(value: unknown): string {
 }
 
 function canonicalStringResult(value: unknown): string {
-  if (isResultString(value)) return value;
+  if (isString(value)) return value;
   throw { message: invalidResult('String') };
 }
 
@@ -180,7 +180,7 @@ export function scalarResult(name: string, hooks: ScalarHooks | undefined, raw: 
       if (isFloat(raw)) return success(raw);
       break;
     case 'String':
-      if (isResultString(raw)) return success(raw);
+      if (isString(raw)) return success(raw);
       break;
     case 'Boolean':
       if (typeof raw === 'boolean') return success(raw);
