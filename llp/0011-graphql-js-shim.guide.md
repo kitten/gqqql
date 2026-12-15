@@ -276,6 +276,9 @@ traversal map before the callback so the next alias sees live enum values.
 Rebuild just the changed branches with null-prototype input records.
 Share compatible lists and objects, including in `info.variableValues`.
 Pass opaque scalar values through without inspecting them.
+Return variable coercion errors through the result, including a null input
+map when definitions require a lookup. Keep public enum projections separate
+from the native variable values still in use by execution.
 For parser-owned variable lists, read type syntax from native definitions
 and construct fresh public wrappers for each variable signature. Read the
 public default literal only when present. Standalone caller-supplied lists use their current

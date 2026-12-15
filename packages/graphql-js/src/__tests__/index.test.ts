@@ -1686,3 +1686,16 @@ test('requires a synchronous string discriminator on objects for default abstrac
   expect(result.data).toEqual({ rows: [null, null] });
   expect(result.errors?.map(error => error.path)).toEqual([['rows', 0], ['rows', 1]]);
 });
+
+test('returns the stock variable error for a null input map only when definitions need it', () => {
+  const sdl = 'type Query { value: Int }';
+  const source = 'query($n: Int = 1) { value }';
+  const schema = buildSchema(sdl);
+  const definitions = getOperationAST(parse(source))!.variableDefinitions!;
+  const reference = stock.getOperationAST(stock.parse(source))!.variableDefinitions!;
+  const expected = stock.getVariableValues(stock.buildSchema(sdl), reference, null!);
+  const result = getVariableValues(schema, definitions, null);
+  expect(result.errors?.[0].originalError).toBeInstanceOf(TypeError);
+  expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
+  expect(getVariableValues(schema, [], null)).toEqual({ variableValues: { coerced: {}, sources: {} } });
+});
