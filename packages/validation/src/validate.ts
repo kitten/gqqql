@@ -57,6 +57,8 @@ export interface ValidationOptions {
   /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
   /** @internal */
+  readonly onMergeLimit?: () => never;
+  /** @internal */
   readonly workLimitError?: (message: string) => ErrorRecord;
   /** @internal */
   readonly admission?: AdmissionPolicy;
@@ -233,7 +235,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
       }
       if (node.kind === Kind.Variable || node.kind === Kind.FragmentSpread) references?.enter(node, defaultVisitInfo);
       if (context.merging === true && node.kind === Kind.SelectionSet && (context.fragments.size || mayMergeFields(node))) {
-        context.merging = createMerging(context, workLimitError);
+        context.merging = createMerging(context, options?.onMergeLimit ?? workLimitError);
       }
       if (node.kind === Kind.SelectionSet || node.kind === Kind.Field ||
           node.kind === Kind.InlineFragment || node.kind === Kind.FragmentSpread) {

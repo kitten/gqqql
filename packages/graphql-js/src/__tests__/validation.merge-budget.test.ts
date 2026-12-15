@@ -273,3 +273,10 @@ test('shortens only the unknown field and retains the full schema coordinate', (
     extensions: { coordinate: parent },
   }]);
 });
+
+test('keeps the error count cutoff when a delegated rule fills the native text budget', () => {
+  const document = parse('{ ' + ('x'.repeat(250) + ' ').repeat(300) + '}');
+  const delegate: ValidationRule = context => FieldsOnCorrectTypeRule(context);
+  expect(json(validate(schema, document, [delegate], { maxErrors: 1 })))
+    .toEqual(json(validate(schema, document, [FieldsOnCorrectTypeRule], { maxErrors: 1 })));
+});
