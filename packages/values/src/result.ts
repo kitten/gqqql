@@ -25,12 +25,15 @@ class InputFailure implements CoercionFailure {
   readonly error: ErrorRecord;
   readonly #segment: string | number;
   readonly #cause: CoercionFailure;
+  readonly #extensions: ErrorRecord['extensions'];
 
   constructor(cause: CoercionFailure, segment: string | number) {
     this.#cause = cause;
     this.#segment = segment;
+    this.#extensions = cause instanceof InputFailure ? cause.#extensions : cause.error.extensions;
     const head = this;
     this.error = { ...cause.error, extensions: {
+      ...this.#extensions,
       get inputPath() {
         const path = [];
         let next: CoercionFailure = head;

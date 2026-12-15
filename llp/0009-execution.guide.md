@@ -181,6 +181,7 @@ their input objects and lists as each owned container is completed. Include
 defaults and fragment bindings. Freeze each container shallowly so diagnostics
 never traverse caller inputs or opaque scalar results. Keep sharing and
 identity unchanged in every mode. See LLP 0011 for shim adaptation.
+Preserve input error extensions when adding `inputPath`.
 Link input error segments during propagation. Materialize the path only
 when a consumer reads it.
 

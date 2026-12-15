@@ -1,3 +1,4 @@
+import { atInput } from '../result';
 import { coerceVariables, compileFieldInputs, isConstant } from '../internal';
 import { Kind } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
@@ -623,4 +624,9 @@ it('retains list indices on failures below the recursion bound', () => {
   for (let i = 0; i < 100; i++) node = { children: [{ n: i }, node] };
   const path = Array.from({ length: 100 }, () => ['children', 1]).flat();
   expect(plan.coerceInput(node)).toMatchObject({ ok: false, error: { extensions: { inputPath: [...path, 'n'] } } });
+});
+
+it('preserves extensions alongside the lazy input path', () => {
+  const cause = { ok: false, error: { message: 'bad', extensions: { code: 'BAD' } } } as const;
+  expect(atInput(atInput(cause, 0), 'items').error.extensions).toEqual({ code: 'BAD', inputPath: ['items', 0] });
 });
