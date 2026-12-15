@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { IncomingMessage, OutgoingHttpHeader, RequestListener, ServerResponse } from 'node:http';
-import type { Http2ServerRequest } from 'node:http2';
+import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
 import { legacyContentType, modernContentType, isPayloadTooLarge, PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
 
 const empty = new Uint8Array(0);
@@ -23,7 +23,7 @@ function requestBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
 function hasFixedBodyFrame(incoming: IncomingMessage, length: number): boolean {
   if (incoming.httpVersionMajor !== 1 || !Number.isSafeInteger(length)) return false;
   const socket = incoming.socket;
-  const server: unknown = 'server' in socket ? socket.server : undefined;
+  const server: unknown = socket && 'server' in socket ? socket.server : undefined;
   if (!server || typeof server !== 'object' || !('maxHeadersCount' in server)) return false;
   const raw = incoming.rawHeaders;
   const maxHeaderEntries = (typeof server.maxHeadersCount === 'number' ? server.maxHeadersCount : 1_000) << 1;
@@ -298,6 +298,9 @@ async function writeStream(
 // @ref LLP 0016#shape
 export function createNodeHandler(
   handle: (request: Request) => Response | Promise<Response>,
+): RequestListener & ((incoming: Http2ServerRequest, outgoing: Http2ServerResponse) => void);
+export function createNodeHandler(
+  handle: (request: Request) => Response | Promise<Response>,
 ): RequestListener {
   const direct = transportFor(handle);
   return async (incoming, outgoing) => {
@@ -316,7 +319,7 @@ export function createNodeHandler(
       const rawTarget = (incoming as IncomingMessage & { originalUrl?: string }).originalUrl ?? incoming.url ?? '/';
       const originForm = rawTarget === '*' || rawTarget.startsWith('/');
       const headers = incoming.headers;
-      const protocol = 'encrypted' in incoming.socket && incoming.socket.encrypted ? 'https://' : 'http://';
+      const protocol = incoming.socket && 'encrypted' in incoming.socket && incoming.socket.encrypted ? 'https://' : 'http://';
       const host = headers[':authority'] ?? headers.host ?? 'localhost';
       const origin = protocol + host;
       const target = rawTarget === '*' ? '/*' : rawTarget;

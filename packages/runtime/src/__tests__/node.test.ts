@@ -861,3 +861,16 @@ test('abandons an incomplete native POST before resolving fields', async () => {
   expect(await response.text()).toBe('{"data":{"greeting":"Olá 🚀"}}');
   expect(greeting).toHaveBeenCalledOnce();
 });
+
+test('accepts a mock request without a socket', async () => {
+  const { incoming, outgoing, socket } = pendingResponse();
+  Object.defineProperty(incoming, 'socket', { value: undefined });
+  const handle = vi.fn(() => new Response(null));
+  try {
+    await createNodeHandler(handle)(incoming, outgoing);
+    expect(handle).toHaveBeenCalledOnce();
+    expect(outgoing.statusCode).toBe(200);
+  } finally {
+    socket.destroy();
+  }
+});
