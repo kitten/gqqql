@@ -71,6 +71,33 @@ test('checks incremental directives on bound and unbound shim schemas against na
   }
 });
 
+test('accepts disabled subscription directives and valid incremental queries with nullable conditions', () => {
+  const declared = `
+    directive @defer(if: Boolean = true) on INLINE_FRAGMENT | FRAGMENT_SPREAD
+    directive @stream(if: Boolean = true) on FIELD
+    type Query { value: Int values: [Int] }
+    type Subscription { event: Event }
+    type Event { values: [Int] }
+  `;
+  const native = incremental.schemaFromSDL(declared);
+  const schemas = [shim.buildSchema(declared), shim.wrapSchema(native)];
+  const current = stock.buildSchema(declared);
+  const previous = legacy.buildSchema(declared);
+  for (const [source, currentCount] of [
+    ['subscription { event { values @stream(if: null) } }', 1],
+    ['subscription { event { values @stream(if: false) } }', 0],
+    ['subscription S($var: Boolean!) { event { values @stream(if: $var) } }', 0],
+    ['subscription S($skip: Boolean!) { event { ...F @skip(if: $skip) } } fragment F on Event { values @stream }', 0],
+    ['{ values @stream ... @defer { value } }', 0],
+  ] as const) {
+    assert.deepEqual(incremental.validate(native, incremental.parse(source)), [], source);
+    const document = shim.parse(source);
+    for (const schema of schemas) assert.deepEqual(shim.validate(schema, document), [], source);
+    assert.deepEqual(legacy.validate(previous, legacy.parse(source)), [], source);
+    assert.equal(stock.validate(current, stock.parse(source)).length, currentCount, source);
+  }
+});
+
 test.each(profileSeeds)('fragment arguments with seed %i', async seed => {
   const { source, invalid, merges, requests } = fragmentFixture(seed);
   assert.throws(() => ordinary.parse(source));
