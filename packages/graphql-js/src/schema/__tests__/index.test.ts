@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import {
-  typeFromAST, visit, buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema, toNativeNode, validateSchema, type TypeNode,
+  astFromValue, GraphQLInt, GraphQLList, GraphQLObjectType, GraphQLSchema, type GraphQLInputType,
+  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema,
+  toNativeNode, typeFromAST, validateSchema, valueFromAST, valueFromASTUntyped, visit, type TypeNode,
 } from '../../index';
 
 const depth = 12000;
@@ -32,19 +34,47 @@ test('compares deep interface argument and return types', () => {
   expect(validateSchema(buildSchema('interface A' + field + ' type Query implements A' + field))).toEqual([]);
 });
 
-test('prints a caller-built list type without recursive conversion', () => {
+test('prints, resolves and visits a caller-built list type iteratively', () => {
   let type: TypeNode = { kind: Kind.NAMED_TYPE, name: { kind: Kind.NAME, value: 'Int' } };
   for (let i = 0; i < depth; i++) type = { kind: Kind.LIST_TYPE, type };
   const text = '['.repeat(depth) + 'Int' + ']'.repeat(depth);
   expect(print(type)).toBe(text);
   expect(print(fromNativeNode(toNativeNode(type)))).toBe(text);
+  const schema = buildSchema(source);
+  expect(String(typeFromAST(schema, type))).toBe(text);
+  const edited = visit(type, { Name(node) { return { ...node, value: 'Missing' }; } });
+  expect(typeFromAST(schema, edited)).toBeUndefined();
 });
 
-test('resolves and visits type ASTs from callers', () => {
-  const schema = buildSchema(source);
-  let root: TypeNode = { kind: Kind.NAMED_TYPE, name: { kind: Kind.NAME, value: 'Int' } };
-  for (let i = 0; i < depth; i++) root = { kind: Kind.LIST_TYPE, type: root };
-  expect(String(typeFromAST(schema, root))).toBe(print(root));
-  const edited = visit(root, { Name(node) { return { ...node, value: 'Missing' }; } });
-  expect(typeFromAST(schema, edited)).toBeUndefined();
+test('coerces singleton defaults through deeply wrapped lists', () => {
+  const schema = buildSchema('type Query { a(x: ' + wrapped + ' = 1): Int }');
+  const argument = schema.getQueryType()!.getFields().a.args[0];
+  const literal = { kind: Kind.INT, value: '1' } as const;
+  expect(astFromValue(1, argument.type)).toEqual(literal);
+  for (let value of [valueFromAST(literal, argument.type), argument.defaultValue]) {
+    for (let i = 0; i < depth; i++) value = (value as unknown[])[0];
+    expect(value).toBe(1);
+  }
+});
+
+test('converts explicit nested list defaults in both directions', () => {
+  let type: GraphQLInputType = GraphQLInt;
+  let input: unknown = 1;
+  for (let i = 0; i < depth; i++) {
+    type = new GraphQLList(type);
+    input = [input];
+  }
+  const text = '['.repeat(depth) + '1' + ']'.repeat(depth);
+  const literal = astFromValue(input, type)!;
+  expect(print(fromNativeNode(toNativeNode(literal)))).toBe(text);
+  for (let value of [valueFromAST(literal, type), valueFromASTUntyped(literal)]) {
+    for (let i = 0; i < depth; i++) value = (value as unknown[])[0];
+    expect(value).toBe(1);
+  }
+  const query = new GraphQLObjectType({ name: 'Query', fields: {
+    a: { type: GraphQLInt, args: { x: { type, defaultValue: input } } },
+  } });
+  const schema = new GraphQLSchema({ query });
+  expect(validateSchema(schema)).toEqual([]);
+  expect(printSchema(schema)).toContain(' = ' + text);
 });

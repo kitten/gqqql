@@ -76,7 +76,8 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
         if (!isNode(entered)) return entered;
         source = entered;
       }
-      stack.push({ source, key, index: 0, fields: visitorKeys[source.kind] ?? [] });
+      const fields = visitorKeys[source.kind] as readonly string[] | undefined;
+      stack.push({ source, key, index: 0, fields: fields ?? [] });
     } else {
       if (!Array.isArray(source)) throw new TypeError('Invalid AST child at ' + key);
       stack.push({ source, key, index: 0 });

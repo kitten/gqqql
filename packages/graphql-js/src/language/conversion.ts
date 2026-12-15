@@ -7,6 +7,7 @@ import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateN
 import type { GraphQLSchema } from '../schema/index';
 import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
+import { foldLists } from './lists';
 
 export type NativeDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
@@ -198,6 +199,11 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   const existing = lazy ? views.get(native) : undefined;
   if (existing) return existing;
 
+  if (!lazy && native.kind === NativeKind.List) {
+    return foldLists<Value, undefined, ValueNode>(native, undefined, item => item.kind === NativeKind.List
+      ? { items: item.items, context: undefined }
+      : { value: fromNativeNode(item) }, values => ({ kind: Kind.LIST, values }))!;
+  }
   if (!lazy && (native.kind === NativeKind.ListType || native.kind === NativeKind.NonNullType)) {
     const wrappers = [];
     while (native.kind !== NativeKind.NamedType) {
@@ -300,6 +306,15 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (original) return original as Node;
 
   switch (node.kind) {
+    case Kind.LIST:
+      return foldLists<ValueNode, undefined, Value>(node, undefined, item =>
+        item.kind === Kind.LIST && !nativeByView.has(item)
+          ? { items: item.values, context: undefined }
+          : { value: convert(item) as Value }, (items, source) => {
+        const result = { kind: NativeKind.List, items } as const;
+        if (convert === convertForeignNode && 'loc' in source) viewByNative.set(result, source);
+        return result;
+      })!;
     case Kind.LIST_TYPE:
     case Kind.NON_NULL_TYPE: {
       const wrappers = [];

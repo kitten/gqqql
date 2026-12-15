@@ -255,8 +255,6 @@
               "adapt/abstractResolvers": "@ref LLP 0011#execution-dictionaries"
             },
             "packages/graphql-js/src/value.ts": {
-              "valueFromASTUntyped/object": "@ref LLP 0011#execution-dictionaries",
-              "valueFromAST/value": "@ref LLP 0011#execution-dictionaries",
               "project/copy": "@ref LLP 0011#execution-dictionaries",
               "variableMetadata/sources": "@ref LLP 0011#execution-dictionaries",
               "variableMetadata/coerced": "@ref LLP 0011#execution-dictionaries",

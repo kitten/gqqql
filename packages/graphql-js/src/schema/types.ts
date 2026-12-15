@@ -8,7 +8,7 @@ import type {
 } from '../language/index';
 import { toNativeNode } from '../language/conversion';
 import type { GraphQLFieldResolver, GraphQLIsTypeOfFn, GraphQLTypeResolver } from '../execution';
-import { untypedValue, replaceVariables } from './untyped';
+import { valueFromASTUntyped, replaceVariables } from './untyped';
 
 type Maybe<T> = T | null | undefined;
 export type Thunk<T> = T | (() => T);
@@ -334,7 +334,7 @@ export class GraphQLScalarType<TInternal = any, TExternal = any> extends Named<S
         const literal = replaceVariables(toNativeNode(node), variables);
         return literal === undefined ? undefined : this.coerceInputLiteral(literal);
       }
-      return this.coerceInputValue(untypedValue(node, variables));
+      return this.coerceInputValue(valueFromASTUntyped(node, variables));
     });
     if (!config.parseLiteral) Object.defineProperty(this.parseLiteral, defaultParser, { value: true });
   }

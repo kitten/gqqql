@@ -2,11 +2,13 @@ import { Kind as NativeKind, type VariableDefinition as NativeVariable, type Typ
 import { coerceVariables, createValueMap } from '@gqqql/values/internal';
 import { GraphQLError, fromErrorRecord } from './error';
 import { toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
+import { foldLists } from './language/lists';
+import { inputLiteral } from './schema/values';
 import { nativeVariableDefinitions } from './language/conversion';
 import {
   GraphQLEnumType, GraphQLInputObjectType, GraphQLList, GraphQLNonNull, GraphQLScalarType, GraphQLSchema,
   getNamedType, isInputType, scalarHooks, toNativeSchema,
-  type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedType, type GraphQLType,
+  type GraphQLDirective, type GraphQLField, type GraphQLInputType, type GraphQLNamedInputType, type GraphQLNamedType, type GraphQLType,
 } from './schema/index';
 
 type ObjMap = Readonly<Record<string, unknown>>;
@@ -26,23 +28,7 @@ function own(values: ObjMap | null | undefined, name: string): unknown {
   return values && Object.hasOwn(values, name) ? values[name] : undefined;
 }
 
-export function valueFromASTUntyped(node: ValueNode, variables?: ObjMap | null): unknown {
-  switch (node.kind) {
-    case 'NullValue': return null;
-    case 'IntValue':
-    case 'FloatValue': return Number(node.value);
-    case 'StringValue':
-    case 'BooleanValue':
-    case 'EnumValue': return node.value;
-    case 'Variable': return own(variables, node.name.value);
-    case 'ListValue': return node.values.map(value => valueFromASTUntyped(value, variables));
-    case 'ObjectValue': {
-      const object = Object.create(null) as Record<string, unknown>;
-      for (const field of node.fields) object[field.name.value] = valueFromASTUntyped(field.value, variables);
-      return object;
-    }
-  }
-}
+export { valueFromASTUntyped } from './schema/untyped';
 
 export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType | undefined {
   let wrappers: TypeNode['kind'][] | undefined;
@@ -62,35 +48,27 @@ export function typeFromAST(schema: GraphQLSchema, node: TypeNode): GraphQLType 
 
 export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLInputType, variables?: ObjMap | null): unknown {
   if (!node) return undefined;
-  if (type instanceof GraphQLNonNull) {
-    if (node.kind === 'NullValue') return undefined;
-    const value = valueFromAST(node, type.ofType, variables);
-    return value === null ? undefined : value;
-  }
-  if (node.kind === 'Variable') return own(variables, node.name.value);
-  if (node.kind === 'NullValue') return null;
-  if (type instanceof GraphQLList) {
-    if (node.kind !== 'ListValue') {
-      const value = valueFromAST(node, type.ofType, variables);
-      return value === undefined ? undefined : [value];
-    }
-    const list: unknown[] = [];
-    for (const entry of node.values) {
-      if (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined &&
-          !(type.ofType instanceof GraphQLNonNull)) {
-        list.push(null);
-        continue;
-      }
-      const value = valueFromAST(entry, type.ofType, variables);
-      if (value === undefined) return undefined;
-      list.push(value);
-    }
-    return list;
-  }
+  return foldLists<ValueNode, GraphQLInputType, unknown>(node, type, (node, type, inList) => {
+    const required = type instanceof GraphQLNonNull;
+    const nullable = required ? type.ofType : type;
+    let value: unknown;
+    if (node.kind === 'Variable') {
+      value = own(variables, node.name.value);
+      if (value === undefined && inList && !required) value = null;
+    } else if (node.kind === 'NullValue') value = null;
+    else if (nullable instanceof GraphQLList) {
+      return { items: node.kind === 'ListValue' ? node.values : [node], context: nullable.ofType };
+    } else value = namedValue(node, nullable, variables);
+    if (value === undefined || (required && value === null)) return;
+    return { value };
+  }, items => items);
+}
+
+function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: ObjMap | null): unknown {
   if (type instanceof GraphQLInputObjectType) {
     if (node.kind !== 'ObjectValue') return undefined;
     const supplied = new Map(node.fields.map(field => [field.name.value, field.value]));
-    const value = Object.create(null) as Record<string, unknown>;
+    const value = createValueMap();
     for (const field of Object.values(type.getFields())) {
       const entry = supplied.get(field.name);
       const missing = !entry || (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined);
@@ -111,7 +89,7 @@ export function valueFromAST(node: ValueNode | null | undefined, type: GraphQLIn
   }
   if (type instanceof GraphQLEnumType) return node.kind === 'EnumValue' ? type.getValue(node.value)?.value : undefined;
   try {
-    return (type as GraphQLScalarType).parseLiteral(node, variables ?? undefined);
+    return type.parseLiteral(node, variables ?? undefined);
   } catch {
     return undefined;
   }
@@ -366,16 +344,13 @@ export function getDirectiveValues(
 }
 
 export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode | null {
-  if (type instanceof GraphQLNonNull) return value == null ? null : astFromValue(value, type.ofType);
-  if (value === null) return { kind: 'NullValue' };
-  if (value === undefined) return null;
-  if (type instanceof GraphQLList) {
-    if (!Array.isArray(value)) return astFromValue(value, type.ofType);
-    const values = value.map(item => astFromValue(item, type.ofType));
-    return values.every(item => item !== null) ? { kind: 'ListValue', values } : null;
-  }
+  return inputLiteral<ValueNode | null>(value, type, () => ({ kind: 'NullValue' }), null, namedAST, values =>
+    values.every(item => item !== null) ? { kind: 'ListValue', values } : null) ?? null;
+}
+
+function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | undefined {
   if (type instanceof GraphQLInputObjectType) {
-    if (typeof value !== 'object') return null;
+    if (typeof value !== 'object') return;
     const fields = [];
     for (const field of Object.values(type.getFields())) {
       const item = astFromValue(own(value as ObjMap, field.name), field.type);
@@ -384,7 +359,7 @@ export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode 
     return { kind: 'ObjectValue', fields };
   }
   if (type instanceof GraphQLEnumType) return { kind: 'EnumValue', value: type.serialize(value) };
-  const scalar = (type as GraphQLScalarType).serialize(value);
+  const scalar = type.serialize(value);
   if (typeof scalar === 'boolean') return { kind: 'BooleanValue', value: scalar };
   if (typeof scalar === 'string') {
     if (type.name === 'ID' && /^-?(?:0|[1-9][0-9]*)$/.test(scalar)) return { kind: 'IntValue', value: scalar };
@@ -393,5 +368,4 @@ export function astFromValue(value: unknown, type: GraphQLInputType): ValueNode 
   if (typeof scalar === 'number' && Number.isFinite(scalar)) {
     return { kind: Number.isInteger(scalar) ? 'IntValue' : 'FloatValue', value: String(scalar) };
   }
-  return null;
 }
