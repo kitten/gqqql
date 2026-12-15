@@ -803,15 +803,19 @@ class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
   #tail?: Promise<EventStep>;
   #pending = 0;
 
-  constructor(
-    private readonly source: AsyncIterableIterator<GraphQLResult>,
-    private readonly adapter: ExecutionAdapter,
-    private readonly signal: AbortSignal | undefined,
-  ) {}
+  readonly #source: AsyncIterableIterator<GraphQLResult>;
+  readonly #adapter: ExecutionAdapter;
+  readonly #signal: AbortSignal | undefined;
+
+  constructor(source: AsyncIterableIterator<GraphQLResult>, adapter: ExecutionAdapter, signal?: AbortSignal) {
+    this.#source = source;
+    this.#adapter = adapter;
+    this.#signal = signal;
+  }
 
   [Symbol.asyncIterator](): this { return this; }
 
-  readonly #pull = () => this.source.next().then(this.#view, this.#failed);
+  readonly #pull = () => this.#source.next().then(this.#view, this.#failed);
 
   readonly #failed = (cause: unknown): never => {
     if (!--this.#pending) this.#tail = undefined;
@@ -820,10 +824,10 @@ class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
 
   readonly #view = (step: IteratorResult<GraphQLResult>): EventStep => {
     if (!--this.#pending) this.#tail = undefined;
-    this.signal?.throwIfAborted();
+    this.#signal?.throwIfAborted();
     if (step.done) return { done: true, value: undefined };
-    this.adapter.finish();
-    this.adapter.resetPaths();
+    this.#adapter.finish();
+    this.#adapter.resetPaths();
     const value = resultView(step.value);
     return value === step.value ? step as IteratorYieldResult<ExecutionResult> : { done: false, value };
   };
@@ -834,12 +838,12 @@ class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
   }
 
   async return(): Promise<EventStep> {
-    await this.source.return?.().catch(() => undefined);
+    await this.#source.return?.().catch(() => undefined);
     return { done: true, value: undefined };
   }
 
   async throw(cause: unknown): Promise<never> {
-    this.adapter.thrown = { cause };
+    this.#adapter.thrown = { cause };
     await this.return();
     throw cause;
   }
