@@ -2,7 +2,8 @@ import { parse } from '@gqqql/query-parser';
 import { withIncrementalDirectives, schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { describe, expect, it } from 'vitest';
-import { specifiedRules, validate } from '../index';
+import { validate } from '../internal';
+import { specifiedRules } from '../index';
 import { policy } from './policy';
 
 const schema = schemaFromSDL(parseSchema(`

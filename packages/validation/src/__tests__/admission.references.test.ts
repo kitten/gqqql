@@ -7,7 +7,8 @@ import { expect, test } from 'vitest';
 import { policy } from './policy';
 import { createContext } from '../context';
 import { ruleCompletion } from '../integration';
-import { specifiedRules, validate, type ValidationRule } from '../index';
+import { validate } from '../internal';
+import { specifiedRules, type ValidationRule } from '../index';
 
 const schema = schemaFromSDL(parseSchema('type Query { value(n: Int): Int }'));
 

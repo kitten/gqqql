@@ -3,8 +3,8 @@ import { EMPTY, type Document } from '@gqqql/ast';
 import { sharedArray } from '@gqqql/ast/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { Schema } from '@gqqql/schema/internal';
-import { specifiedRules, type ValidationOptions, type ValidationRule } from '@gqqql/validation';
-import { ruleCompletion, standardPass, validate } from '@gqqql/validation/internal';
+import { specifiedRules, type ValidationRule } from '@gqqql/validation';
+import { ruleCompletion, standardPass, validate, type ValidationOptions } from '@gqqql/validation/internal';
 import { InputPlan, inputPlan } from '@gqqql/values/internal';
 import type { ResolvedSecurity } from './security';
 

@@ -85,7 +85,7 @@ interface AdmissionFrame {
   admissionIntrospection?: boolean;
   admissionParent?: AdmissionFrame;
 }
-interface Frame extends AdmissionFrame {
+export interface Frame extends AdmissionFrame {
   node: Node;
   directive?: Directive;
   input?: InputPosition;
@@ -153,16 +153,19 @@ Combined native document shape accepted by executable validation; type-system de
 ### `ValidationOptions`
 
 ```ts
-export interface ValidationOptions {
-  readonly rules?: readonly ValidationRule[];
+export type ValidationOptions = {
   readonly maxErrors?: number;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-}
+} & (
+  | { readonly rules?: readonly ValidationRule[]; readonly additionalRules?: never }
+  | { readonly rules?: never; readonly additionalRules?: readonly ValidationRule[] }
+);
 ```
 
 Optional rule selection, error cap and custom-scalar hooks.
 
-- `rules`: replacement visitor-rule factories.
+- `rules` replaces the default schedule.
+- `additionalRules` appends to the default schedule. Choose one of these options.
 - `maxErrors`: non-negative safe integer or Infinity; default Infinity. Other numbers throw RangeError.
 - `scalars`: scalar hooks keyed by scalar name. A rejection diagnostic bounds the rendered literal and hook message separately, marking shortened text with `... (truncated)`.
 ### `specifiedRules`

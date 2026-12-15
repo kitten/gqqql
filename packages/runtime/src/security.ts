@@ -1,7 +1,7 @@
 // @ref LLP 0018#construction-and-scope
 import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
 import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
-import type { ValidationOptions } from '@gqqql/validation';
+import type { ValidationOptions } from '@gqqql/validation/internal';
 
 export interface DepthLimits {
   readonly maxDepth: number;

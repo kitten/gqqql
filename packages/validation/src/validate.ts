@@ -26,7 +26,7 @@ import {
 } from './structure';
 import { inputObjectFieldNames, inputObjectFieldUniqueness, inputObjectRequiredFields, valuesOfCorrectType } from './values';
 
-export type { InputPosition, RuleContext, ValidationRule } from './context';
+export type { Frame, InputPosition, RuleContext, ValidationRule } from './context';
 export { singletonListVariableUsages, strictVariableUsages };
 export type ValidationDocument = Document<ExecutableDefinition | TypeSystemDefinition>;
 
@@ -50,27 +50,18 @@ export interface ValidationOptions {
   readonly rules?: readonly ValidationRule[];
   readonly maxErrors?: number;
   readonly scalars?: ReadonlyMap<string, ScalarHooks>;
-  /** @internal */
   readonly [inputPlan]?: InputPlan;
-  /** @internal */
   readonly maskLiteralErrors?: boolean | ((cause: unknown, reported: number) => boolean);
-  /** @internal */
   readonly literalError?: (issue: ErrorRecord, literal: Value) => ErrorRecord;
-  /** @internal */
   readonly onMergeLimit?: () => never;
-  /** @internal */
   readonly workLimitError?: (message: string) => ErrorRecord;
-  /** @internal */
   readonly admission?: AdmissionPolicy;
-  /** @internal */
   readonly documentLimits?: {
     readonly maxDiagnosticCodeUnits?: number;
     readonly maxIncrementalLabelCodeUnits?: number;
     readonly maxVariableListDepth?: number;
   };
-  /** @internal */
   readonly additionalRules?: readonly ValidationRule[];
-  /** @internal */
   readonly [ruleCompletion]?: { standard: boolean; readonly rules: WeakSet<ValidationRule> };
 }
 
@@ -279,7 +270,6 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
   return errors ?? (standard ? standardPass : EMPTY);
 }
 
-/** @internal */
 export declare namespace validate {
   interface Options extends ValidationOptions {
     readonly traversal?: {

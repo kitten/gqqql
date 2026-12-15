@@ -5,6 +5,7 @@ import { print } from '@gqqql/printer';
 import { schemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
 import { InputPlan, inputPlan } from '@gqqql/values/internal';
+import { validate as validateInternal } from '../internal';
 import { ruleCompletion } from '../integration';
 import { Break, Next, Skip, compose } from '@gqqql/visitor';
 import { expect, it } from 'vitest';
@@ -401,7 +402,7 @@ it('keeps additive control local and refuses to certify interrupted or suppresse
   const proof = { standard: false, rules: new WeakSet<ValidationRule>() };
   const options = { additionalRules: [stop, record], [ruleCompletion]: proof };
   expect(validate(schema, document, { ...options, maxErrors: 0 })).toEqual([]);
-  expect(validate(schema, document, { ...options, rules: [] })).toEqual([]);
+  expect(validateInternal(schema, document, { ...options, rules: [] })).toEqual([]);
   expect(visited).toEqual([]);
   expect(proof.standard).toBe(false);
   expect(validate(schema, document, options)).toHaveLength(1);
@@ -501,7 +502,7 @@ it('starts each sibling list at zero even when scalar coercion re-enters validat
     return true;
   } }]]);
   const inputs = new InputPlan(scalars);
-  expect(validate(graph, document, { [inputPlan]: inputs, scalars })).toEqual([]);
+  expect(validateInternal(graph, document, { [inputPlan]: inputs, scalars })).toEqual([]);
   const slots = inputs.program(field).children!;
   expect(Object.keys(slots.a.children!)).toEqual(['0', '1']);
   expect(Object.keys(slots.b.children!)).toEqual(['0']);
@@ -573,4 +574,13 @@ it('preserves custom rule text and schema coordinates within the diagnostic budg
     { message: 'Host ' + parent, coordinate: parent + '.value' },
     { message: 'Field missing is not defined on ' + parent + '.', coordinate: parent },
   ]);
+});
+
+it('appends additional rules to standard checks and replaces them with explicit rules', () => {
+  const rule: ValidationRule = context => ({
+    enter(node) { if (node.kind === Kind.Field) context.report('custom'); },
+  });
+  const document = parse('{ missing }');
+  expect(validate(schema, document, { additionalRules: [rule] })).toHaveLength(2);
+  expect(validate(schema, document, { rules: [rule] }).map(error => error.message)).toEqual(['custom']);
 });
