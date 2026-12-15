@@ -1161,8 +1161,9 @@ export class Engine<Context> {
         } else value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
         if (this.rootPosition.dead) { quiet(value); return; }
         const owned = view && viewPosition(view, false)?.ownedSignals;
+        // NOTE(@kitten): Rich Float columns also check the deadline before coercion.
         if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-            rich && (!builtin || owned) && deadline !== undefined && deadlinePassed(deadline)) {
+            rich && deadline !== undefined && (!builtin || builtin === canonicalFloatResult || owned) && deadlinePassed(deadline)) {
           return [i, value, view && viewPosition(view, true)];
         }
         if (owned) this.releaseSignals(owned);

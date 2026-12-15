@@ -1915,6 +1915,21 @@ test('an unresolved root starts its own admission path after a resolved sibling'
   expect(result.errors?.[0].message).toContain('missing');
 });
 
+test.each(['query', 'mutation'])('checks the deadline on both sides of rich Float coercion in a %s', async operation => {
+  const schema = buildTestSchema('type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const run = createRunner({
+    schema, root: { rows: [{}, {}] }, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
+    resolvers: { 'Row.f': () => { clock.mockReturnValueOnce(0).mockReturnValue(10); return 1; } },
+  });
+  const response = await run(post(operation + ' { rows { kind: __typename f } }'));
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { rows: [{ kind: 'Row', f: null }, { kind: 'Row', f: null }] },
+    errors: [0, 1].map(index => ({ ...argumentTimeout, path: ['rows', index, 'f'] })),
+  });
+});
+
 test.each([false, true])('enforces deadlines on warm scalar and trusted plans (trusted %s)', async trusted => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const schema = buildTestSchema(`
