@@ -2,7 +2,7 @@
 import type { Document, Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
-import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, pending, subscribeWithEventSchema } from '@gqqql/execution/internal';
+import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, subscribeWithEventSchema } from '@gqqql/execution/internal';
 import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
 import type { ValidationRule } from '@gqqql/validation';
@@ -93,18 +93,6 @@ async function rejectPost<Output>(
 
 function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
-}
-
-async function settleContext<T>(value: T, signal: AbortSignal, expires: number): Promise<T> {
-  // NOTE(@kitten): Keep the same settlement and dispatch turns as a watched context.
-  const expired = performance.now() >= expires;
-  const failure = signal.aborted ? signal.reason : expired ? deadlineExceeded : undefined;
-  const result = await value;
-  const late = performance.now() >= expires;
-  if (failure !== undefined) throw failure;
-  if (signal.aborted) throw signal.reason;
-  if (late) throw deadlineExceeded;
-  return result;
 }
 
 function requestTargetBytes(request: RunnerRequest | Request): number | undefined {
@@ -202,6 +190,10 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
       throw cause;
     }
+  }
+
+  async function produceContext(request: RunnerRequest | Request, fetchRequest?: () => Promise<Request>) {
+    return context!(fetchRequest ? await fetchRequest() : request as Request);
   }
 
   function events<Output>(
@@ -306,27 +298,10 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
 
       phase = 'input';
       const expires = deadlineAt(operation);
+      if (expires !== undefined && context) deadline = new ExecutionDeadline(signal, expires);
       if (onPhase) callHost(() => onPhase('plan', selection));
-      let value: Context | undefined;
-      if (context) {
-        let work: Promise<Context> | undefined;
-        try {
-          if (fetchRequest) work = fetchRequest().then(context);
-          else {
-            const produced = context(request as Request);
-            // NOTE(@kitten): Adopt even native promises before racing the deadline.
-            if (pending(produced)) work = new Promise(resolve => resolve(produced));
-            else value = produced;
-          }
-        } catch (cause) {
-          work = Promise.reject(cause);
-        }
-        if (expires === undefined) value = await (work ?? value);
-        else if (work) {
-          deadline = new ExecutionDeadline(signal, expires);
-          value = await deadline.wait(work);
-        } else value = await settleContext(value, signal, expires);
-      }
+      const pending = context && produceContext(request, fetchRequest);
+      const value = pending && await (deadline ? deadline.wait(pending) : pending);
       const controller = subscription ? new AbortController() : undefined;
       const execution = executionRequest(activeSchema, document, parameters, value, controller?.signal ?? signal, deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;

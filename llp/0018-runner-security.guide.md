@@ -329,14 +329,13 @@ LLP 0009 and LLP 0010.
 Use a monotonic deadline and compose its abort signal with the caller or
 transport signal. Default to 15,000 ms for queries and 60,000 ms for
 mutations, including defer and stream from the originating operation.
-Carry the absolute deadline through synchronous context creation without
-arming a timer. Check expiry at context return and settlement, including
-on failure. Preserve the ordering of context adoption, cancellation and
-resolver dispatch so a queued abort can still prevent a mutation write.
-Preserve the original expiry when a transport or executor takes ownership of it.
-Check it before publishing timed-out work. Allocate a deadline scope when work
-suspends or when context preparation or incremental delivery needs it.
-Arm a timer only for pending work. Check the same absolute deadline
+Check expiry at context return and settlement, including on failure.
+Preserve the ordering of context adoption, cancellation and resolver
+dispatch so a queued abort can still prevent a mutation write. Keep the
+context deadline active through execution so it takes precedence over
+equal-time cancellation scheduled by a resolver.
+Preserve the original expiry when a transport or executor takes ownership
+of it. Check it before publication. Check the same absolute deadline
 when pending work fulfills or rejects, even if its timer has not fired.
 Take the entry sample before input preparation and the exit sample after
 synchronous execution for a direct scalar root without cancellation. For
@@ -553,8 +552,9 @@ Exercise pagination/bulk success and rejection before resolver I/O, masking
 for initial/incremental/WS subscription results, and deadline/disconnect races
 for defer, stream and subscriptions, including late results and iterator cleanup.
 Preserve the entry/completion monotonic clock samples: synchronous work may
-never yield to a timer. An ordinary synchronous success needs no deadline scope,
-controller, timer or masking copy; transport cancellation remains monitored.
+never yield to a timer. A synchronous success without context preparation
+needs no deadline scope, controller, timer or masking copy. Continue to
+monitor transport cancellation.
 
 ### Deep 18 host policy
 
