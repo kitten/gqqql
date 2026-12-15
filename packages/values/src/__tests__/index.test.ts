@@ -285,6 +285,26 @@ describe('coercion plans', () => {
     }
   });
 
+  it('binds and evaluates deeply nested list items with live variables', () => {
+    const depth = 12000;
+    const type = '['.repeat(depth) + 'Int!' + ']'.repeat(depth);
+    const schema = schemaFromSDL(parseSchema('type Query { f(x: ' + type + '): Int }'));
+    const field = rootType(schema, 'query')!.fieldMap.get('f')!;
+    let nested = parseValue('$x');
+    for (let i = 1; i < depth; i++) nested = { kind: Kind.List, items: [nested] };
+    const literal = { kind: Kind.List, items: [parseValue('$missing'), nested] } as const;
+    const plan = compileArgumentCoercion(schema, field.arguments, [{ kind: Kind.Argument, name: 'x', value: literal }]);
+    for (const x of [1, 2]) {
+      const list = value(plan.coerce({ x })).x as unknown[];
+      expect(list[0]).toBeNull();
+      let item = list[1];
+      for (let i = 1; i < depth; i++) item = (item as unknown[])[0];
+      expect(item).toBe(x);
+    }
+    const result = plan.coerce();
+    expect(!result.ok && result.error.extensions?.inputPath).toHaveLength(depth + 1);
+  });
+
   it('passes current variables to a constant scalar child of a mixed input', () => {
     const options: CoercionOptions = {
       scalars: new Map([['Opaque', { coerceLiteral: (_, variables) => variables.n }]]),

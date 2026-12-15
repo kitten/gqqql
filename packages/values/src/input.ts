@@ -551,7 +551,69 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     return (variables: ValueMap) => coerce(literal, variables);
   }
 
-  function bindLiteral(type: TypeRef, literal: Value): Bound {
+  type Branch = {
+    fields: readonly InputValueDefinition[] | undefined;
+    length: number;
+    child(index: number): Bound | Branch;
+  };
+  type Group = { fields: Branch['fields']; items: (Bound | Group)[] };
+
+  function evaluate(root: Group, variables: ValueMap): CoercionResult {
+    const stack: { group: Group; index: number; output: Record<string, unknown> | unknown[] }[] = [];
+    let current: Bound | Group = root;
+    for (;;) {
+      while ('items' in current) {
+        stack.push({ group: current, index: 0, output: current.fields ? map() : [] });
+        current = current.items[0];
+      }
+      let result = typeof current === 'function' ? current(variables) : current;
+      while (stack.length) {
+        const frame = stack[stack.length - 1];
+        const { group, index, output } = frame;
+        if (!result.ok) result = atInput(result, group.fields?.[index].name ?? index);
+        else {
+          if (Array.isArray(output)) output.push(result.value);
+          else if (result.value !== undefined) output[group.fields![index].name] = result.value;
+          if (++frame.index < group.items.length) {
+            current = group.items[frame.index];
+            break;
+          }
+          result = success(output);
+        }
+        stack.pop();
+      }
+      if (!stack.length) return result;
+    }
+  }
+
+  function bindSlot(definition: Definition, literal: Value | undefined): Bound {
+    const stack: { branch: Branch; group: Group }[] = [];
+    let current = prepareSlot(definition, literal);
+    for (;;) {
+      while ('child' in current) {
+        if (!current.length) {
+          current = success(current.fields ? map() : []);
+          break;
+        }
+        stack.push({ branch: current, group: { fields: current.fields, items: [] } });
+        current = current.child(0);
+      }
+      let result: Bound | Group = current;
+      while (stack.length) {
+        const { branch, group } = stack[stack.length - 1];
+        const index = group.items.push(result);
+        if (index < branch.length) {
+          current = branch.child(index);
+          break;
+        }
+        stack.pop();
+        result = group.items.some(item => !('ok' in item)) ? group : evaluate(group, EMPTY_VALUES);
+      }
+      if (!stack.length) return 'items' in result ? variables => evaluate(result, variables) : result;
+    }
+  }
+
+  function bindLiteral(type: TypeRef, literal: Value): Bound | Branch {
     const required = type.kind === Kind.NonNullType;
     const nullable = required ? type.type : type;
     const named = nullable.kind === Kind.ListType ? undefined : inputType(schema, nullable);
@@ -561,20 +623,15 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     if (nullable.kind === Kind.ListType) {
       const item = nullable.type;
       if (literal.kind !== Kind.List) return bindFallback(type, literal);
-      const items = literal.items.map(entry => entry.kind === Kind.Variable
-        ? bindVariable(item, entry, item.kind === Kind.NonNullType ? nullError() : nil)
-        : bindLiteral(item, entry));
-      function evaluate(variables: ValueMap): CoercionResult {
-        const values: unknown[] = [];
-        for (let index = 0; index < items.length; index++) {
-          const bound = items[index];
-          const result = typeof bound === 'function' ? bound(variables) : bound;
-          if (!result.ok) return atInput(result, index);
-          values.push(result.value);
-        }
-        return success(values);
-      }
-      return items.some(bound => typeof bound === 'function') ? evaluate : evaluate(EMPTY_VALUES);
+      return {
+        fields: undefined, length: literal.items.length,
+        child(index) {
+          const entry = literal.items[index];
+          return entry.kind === Kind.Variable
+            ? bindVariable(item, entry, item.kind === Kind.NonNullType ? nullError() : nil)
+            : bindLiteral(item, entry);
+        },
+      };
     }
 
     if (named?.kind === Kind.InputObjectType) {
@@ -587,9 +644,13 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
         if (supplied.has(field.name) || !fields.has(field.name)) return bindFallback(type, literal);
         supplied.set(field.name, field.value);
       }
-      return bindValues(named.fields.map(field => [
-        field.name, bindSlot(field, supplied.get(field.name)),
-      ]));
+      return {
+        fields: named.fields, length: named.fields.length,
+        child(index) {
+          const field = named.fields[index];
+          return prepareSlot(field, supplied.get(field.name));
+        },
+      };
     }
     return isPureLeaf(named) ? compileType(type)(literal, EMPTY_VALUES) : bindFallback(type, literal);
   }
@@ -599,7 +660,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     return named?.kind === Kind.ScalarType && isBuiltin(named.name);
   }
 
-  function bindSlot(definition: Definition, literal: Value | undefined): Bound {
+  function prepareSlot(definition: Definition, literal: Value | undefined): Bound | Branch {
     const { type, defaultValue } = definition;
     if (literal !== undefined && literal.kind !== Kind.Variable) return bindLiteral(type, literal);
     if (defaultValue === null) {
