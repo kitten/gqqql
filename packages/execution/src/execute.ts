@@ -168,9 +168,7 @@ function executeOperation<Context>(
   const selector = (selected ? selected.name : request.operationName) ?? null;
   const prior = reuse ? findOperationRecipe(document, schema, selector, selected) : undefined;
   try {
-    if (!prior && schemaProfile(schema)?.incrementalDelivery) {
-      return deliver(request.validate === undefined ? { ...request, validate: false } : request, true, selected);
-    }
+    if (!prior && schemaProfile(schema)?.incrementalDelivery) return deliver(request, true, selected);
     const inputs = inputsFor(request);
     const checked = selected || (prior && !request.validate) ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
@@ -216,22 +214,21 @@ export function executeIncrementally<Context>(
   request: ExecutionRequest<Context>,
   options?: { readonly inline?: boolean },
 ): PromiseOrValue<IncrementalExecutionResult> {
-  return deliver(withGraph(request), options?.inline === true);
+  request = withGraph(request);
+  if (!schemaProfile(request.schema)?.incrementalDelivery) return requestError([requestProblem('Incremental delivery is disabled.')]);
+  if (!request.validate && request.validate !== false) request = { ...request, validate: true };
+  return deliver(request, options?.inline === true);
 }
 
 function deliver<Context>(request: ExecutionRequest<Context>, inline: true, selected?: Operation): PromiseOrValue<GraphQLResult>;
 function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): PromiseOrValue<IncrementalExecutionResult>;
 function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean, selected?: Operation): PromiseOrValue<IncrementalExecutionResult> {
-  const validation = typeof request.validate === 'object' ? request.validate : undefined;
   try {
-    const profile = schemaProfile(request.schema);
-    if (!profile?.incrementalDelivery) throw requestProblem('Incremental delivery is disabled.');
-    const options = { ...request, validate: request.validate === false ? false : validation ?? true };
-    const prepared = prepare(options, selected);
+    const prepared = prepare(request, selected);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;
     if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-    return new IncrementalDelivery(operation, options, variables, coercion, inline, (options as DeadlineOptions)[operationDeadline]).run(request.root);
+    return new IncrementalDelivery(operation, request, variables, coercion, inline, (request as DeadlineOptions)[operationDeadline]).run(request.root);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
