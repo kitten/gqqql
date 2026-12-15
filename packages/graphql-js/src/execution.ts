@@ -667,7 +667,7 @@ class ExecutionAdapter {
     return args;
   }
 
-  thrown?: { cause: unknown };
+  declare thrown?: { cause: unknown };
 
   subscriptionSource(value: unknown): unknown {
     if (!value || typeof value !== 'object' || value instanceof Error ||
