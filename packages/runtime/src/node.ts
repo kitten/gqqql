@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { IncomingMessage, OutgoingHttpHeader, RequestListener, ServerResponse } from 'node:http';
+import type { Http2ServerRequest } from 'node:http2';
 import { legacyContentType, modernContentType, isPayloadTooLarge, PayloadTooLarge, transportFor, type Reply, type RunnerBody } from './transport';
 
 const empty = new Uint8Array(0);
@@ -302,7 +303,7 @@ export function createNodeHandler(
 ): RequestListener {
   const direct = transportFor(handle);
   return async (incoming, outgoing) => {
-    const http2 = incoming.httpVersionMajor === 2;
+    const http2 = incoming.httpVersionMajor === 2 ? incoming as IncomingMessage & Http2ServerRequest : undefined;
     const controller = new AbortController();
     const { signal } = controller;
     const abortIfIncomplete = () => {
@@ -324,7 +325,7 @@ export function createNodeHandler(
       if (originForm && lazyOrigin === undefined) target = new URL(origin).origin + target;
       else if (!URL.canParse(origin)) throw new TypeError('Invalid Host.');
       const bodyBytes = Number(headers['content-length']);
-      const framedBody = http2 || bodyBytes > 0 || Boolean(headers['transfer-encoding']);
+      const framedBody = http2 ? !http2.stream.endAfterHeaders : bodyBytes > 0 || Boolean(headers['transfer-encoding']);
       const hasBody = method !== 'GET' && method !== 'HEAD' && framedBody;
       let response: NodeReply;
       if (direct) {

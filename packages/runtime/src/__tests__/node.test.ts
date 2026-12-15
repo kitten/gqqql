@@ -533,6 +533,25 @@ test.each(['context', 'custom'])('builds a Fetch request from HTTP/2 headers for
   }
 });
 
+test.each(['GET', 'get', 'head'])('accepts bodyless HTTP/2 %s on direct and Fetch paths', async method => {
+  const run = createRunner({ schema, root });
+  for (const handle of [run, (request: Request) => run(request)]) {
+    const client = await http2Client(createNodeHandler(handle));
+    try {
+      const stream = client.request({
+        ':method': method, ':path': '/' + query('{ greeting }'), 'graphql-require-preflight': '1',
+      }, { endStream: true });
+      const [headers] = await once(stream, 'response');
+      expect(headers[':status']).toBe(200);
+      let text = '';
+      for await (const chunk of stream) text += chunk;
+      expect(text).toBe(method === 'head' ? '' : JSON.stringify({ data: { greeting: root.greeting } }));
+    } finally {
+      client.destroy();
+    }
+  }
+});
+
 test('reads and limits HTTP/2 DATA without Content-Length', async () => {
   const body = JSON.stringify({ query: 'mutation { greet }' });
   const greet = vi.fn(() => 'done');
