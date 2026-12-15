@@ -104,8 +104,6 @@ function numbers<Key extends string>(defaults: Record<Key, number>, input?: Part
   ])) as Record<Key, number>;
 }
 
-const emptyOverrides: ReadonlyMap<OutputType, ReadonlyMap<Field, DepthLimits>> = new Map();
-
 function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: CoordinateOverrides | undefined, introspection: boolean) {
   if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input))) {
     throw new TypeError('Expected a coordinate override record.');
@@ -137,14 +135,13 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     entries.set(field, mapped);
   }
   let { maxDepth, maxListDepth, maxSelfReferences } = defaults;
-  const overridesByType = fields ?? emptyOverrides;
-  for (const entries of overridesByType.values()) for (const limits of entries.values()) {
+  if (fields) for (const entries of fields.values()) for (const limits of entries.values()) {
     maxDepth = Math.min(maxDepth, limits.maxDepth);
     maxListDepth = Math.min(maxListDepth, limits.maxListDepth);
     maxSelfReferences = Math.min(maxSelfReferences, limits.maxSelfReferences);
   }
   return {
-    defaults, fields: overridesByType, maxDepth, maxListDepth, maxSelfReferences,
+    defaults, fields, maxDepth, maxListDepth, maxSelfReferences,
     bounded: maxDepth !== Infinity || maxListDepth !== Infinity || maxSelfReferences !== Infinity,
   };
 }
@@ -221,8 +218,8 @@ function compileFieldAdmission(
   function compile(type: OutputType): AdmissionFields {
     const fields: AdmissionFields = new Map();
     if (!isCompositeType(type)) return fields;
-    const service = ordinary.fields.get(type);
-    const inspection = introspection.fields.get(type);
+    const service = ordinary.fields?.get(type);
+    const inspection = introspection.fields?.get(type);
     function add(field: Field, introspectionRoot = false): void {
       let listDepth = 0;
       let ref = field.type;
