@@ -599,6 +599,23 @@ test.each(['GET', 'HEAD'])('requires the configured preflight header on %s for b
   }
 });
 
+test.each(['GET', 'HEAD', 'POST'])('rejects a relative Fetch URL on %s before dispatch', async method => {
+  const context = vi.fn();
+  for (const maxRequestTargetBytes of [8192, Infinity]) {
+    const run = createRunner({ schema, context, security: { http: { maxRequestTargetBytes } } });
+    const request = new Request(endpoint, {
+      method, headers: { ...preflight, ...bodyHeaders, Accept: 'application/json' },
+      body: method === 'POST' ? JSON.stringify({ query: '{ one }' }) : undefined,
+    });
+    Object.defineProperty(request, 'url', { value: '/graphql?query=%7Bone%7D' });
+    const response = await run(request);
+    expect(response.status).toBe(400);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    expect(await response.text()).toBe(method === 'HEAD' ? '' : 'Invalid request URL.');
+  }
+  expect(context).not.toHaveBeenCalled();
+});
+
 describe('byte ceilings', () => {
   const json = JSON.stringify({ query: '{ one }' });
   const url = endpoint + '?query=%7B+one+%7D';

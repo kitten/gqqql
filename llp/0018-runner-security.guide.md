@@ -55,7 +55,9 @@ no runtime guarantee for invalid schemas.
 
 ### Adapter
 
-Check the HTTP request target before parsing parameters. Count bytes in the
+Check the HTTP request target before parsing parameters. Reject relative Fetch
+URLs with a plain bad request response even when the target limit is disabled.
+Count bytes in the
 path and query, including percent escapes. Count the original target as
 received by Node and the serialized target visible to the Fetch Request.
 Raw wire enforcement before Fetch URL normalization stays with the host.

@@ -95,13 +95,14 @@ function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
 }
 
-function requestTargetBytes(request: RunnerRequest | Request): number {
+function requestTargetBytes(request: RunnerRequest | Request): number | undefined {
   if ('targetBytes' in request && request.targetBytes !== undefined) return request.targetBytes;
   const href = typeof request.url === 'string' ? request.url : request.url.href;
   const start = href.startsWith('https://') ? href.indexOf('/', 8) :
     href.startsWith('http://') ? href.indexOf('/', 7) : -1;
   if (start < 0) {
-    const url = new URL(href);
+    const url = URL.parse(href);
+    if (!url) return;
     return new TextEncoder().encode(url.pathname + url.search).byteLength;
   }
   const fragment = href.indexOf('#', start);
@@ -216,7 +217,12 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       }
     }
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return plain(reply, 405, 'Method not allowed.', signal, allow);
-    if (security.http.maxRequestTargetBytes !== Infinity && requestTargetBytes(request) > security.http.maxRequestTargetBytes) {
+    const targetBytes = requestTargetBytes(request);
+    if (targetBytes === undefined) {
+      const message = 'Invalid request URL.';
+      return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 400, message) : plain(reply, 400, message, signal);
+    }
+    if (targetBytes > security.http.maxRequestTargetBytes) {
       const message = 'The request target is too large.';
       return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message) : plain(reply, 414, message, signal);
     }
