@@ -60,13 +60,12 @@ function checkRequest<Context>(request: ExecutionRequest<Context>, inputs?: Inpu
 
 function prepareOperation<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, inputs?: InputPlan,
-  recipe?: CompiledRecipe,
+  recipe?: CompiledRecipe, deadline = (request as DeadlineOptions)[operationDeadline],
 ) {
   const { scalars } = request;
   const coerced = template.operation.variables.length
     ? coerceVariables(request.schema, template.operation.variables, request.variables, inputs ?? request)
     : emptyArguments;
-  const deadline = (request as DeadlineOptions)[operationDeadline];
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
   const variables = finishInput(coerced.value);
@@ -109,7 +108,11 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
   const checked = checkRequest(request, inputs);
   if (typeof checked !== 'boolean') return checked;
   const { schema, document, operationName } = request;
-  return prepareOperation(request, planOperation(schema, document, getOperation(document, operationName)), inputs);
+  const options = request as ExecutionIntegrationOptions<Context>;
+  const budget = options[subscriptionEventDeadline];
+  const deadline = options[operationDeadline] ?? (options[operationCost] !== undefined && budget !== undefined && budget !== Infinity
+    ? performance.now() + budget : undefined);
+  return prepareOperation(request, planOperation(schema, document, getOperation(document, operationName)), inputs, undefined, deadline);
 }
 
 function noArguments() { return emptyArguments; }
@@ -279,6 +282,7 @@ function prepareSubscription<Context>(
       throw requestProblem('A subscription must select exactly one non-meta root field.');
     }
   } catch (error) {
+    if (error === inputDeadlineExceeded) return { errors: [deadlineError] };
     if (error instanceof FragmentArgumentError) return requestError([error.error]);
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);

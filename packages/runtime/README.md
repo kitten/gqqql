@@ -357,7 +357,7 @@ All groups are optional and omitted fields retain defaults. Numeric ceilings/dea
 
 - `limits`: parser and operation work limits listed below.
 - `introspection`: `mode` (`'bounded'` for open text, `'manifest'` for trusted IDs, or explicit `'deny'`) and depth/list/recurrence overrides. Denial still allows `__typename`.
-- `deadlines`: `queryMs` (15,000), `mutationMs` (60,000), `subscriptionEventMs` (15,000 per event).
+- `deadlines`: `queryMs` (15,000), `mutationMs` (60,000), `subscriptionEventMs` (15,000 separately for input policy preparation and each event).
 - `http`: `maxBodyBytes` (1,048,576), `maxRequestTargetBytes` (8,192 encoded bytes), `preflightHeader` (`'GraphQL-Require-Preflight'`). The header name is checked at construction.
 - `maskErrors`: defaults to `true`; unexpected resolver failures become `INTERNAL_SERVER_ERROR`. Safe-error markers preserve application messages. Admission errors retain their structured codes.
 

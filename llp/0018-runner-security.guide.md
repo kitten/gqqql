@@ -310,9 +310,10 @@ scope that reaches it. Where a validated walk charges no cost, without a
 finite ceiling or below a zero multiplicity, walk each merged set alone.
 Open each set, fragment binding and concrete type combination once. This
 keeps that walk linear in the selection sets and fragment bindings.
-Bindings from fragment arguments can still grow with spreads and depth.
-Admission limits bound them for untrusted documents. Trusted documents
-are fixed at registration. Do not reuse subtree costs from
+Fragment bindings can grow with expanded spread paths even within
+admission limits. Share operation variables across bindings (LLP 0017)
+and check the deadline throughout traversal, including for trusted
+documents. Do not reuse subtree costs from
 below a zero multiplicity. Walk a set first checked there once more when
 a charged path reaches it. The runner marks its requests as validated.
 Documents that the runner did not mark as validated keep ordered merged
@@ -346,8 +347,10 @@ Use `performance.now()` in the same monotonic clock domain as asynchronous
 expiry. Skip deadline sampling when the
 deadline is `Infinity`. Leave optional phase measurements at their own
 boundaries.
-No payload or patch restarts that deadline. Start a 15,000 ms event
-deadline when a subscription source yields an event for execution. Carry
+No payload or patch restarts that deadline. When subscription input policies
+or cost checks apply, give input preparation its own `subscriptionEventMs`
+budget. Report expiry as a request error before opening the source.
+Start a fresh deadline when a subscription source yields an event. Carry
 it through that event's incremental work. The caller signal covers source
 startup and idle time between events. Forward HTTP disconnects during
 startup and let the response writer own cancellation after handoff.
@@ -620,7 +623,7 @@ native AST provenance.
 | Deadline group | `deadlines` |
 | Query deadline | `queryMs` · 15,000 ms |
 | Mutation deadline | `mutationMs` · 60,000 ms |
-| Subscription deadline | `subscriptionEventMs` · 15,000 ms per event |
+| Subscription deadline | `subscriptionEventMs` · 15,000 ms independently for policy preparation and each event |
 | Adapter group | `http` |
 | Body ceiling | `maxBodyBytes` · 1,048,576 bytes |
 | URL ceiling | `maxRequestTargetBytes` · 8,192 encoded bytes |

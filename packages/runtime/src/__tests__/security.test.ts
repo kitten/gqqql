@@ -768,6 +768,38 @@ test.each(['input', 'execution'])('masks subscription %s failures consistently o
   }
 });
 
+test.each(['sse', 'ws'])('expires subscription policy traversal before opening the %s source', async transport => {
+  const api = createGraphQL({ features: { fragmentArguments: true } });
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const policy = { get pagination() { clock.mockReturnValue(10); return { sizeArgument: 'n' }; } };
+  const schema = api.schemaFromSDL(api.parseSchema(`
+    type Query { one: Int }
+    type Subscription { item: Item }
+    type Item { page(n: Int): [Item] value: Int }
+  `), { fieldPolicies: { 'Item.page': policy } });
+  const source = vi.fn();
+  const options = { schema, security: { deadlines: { subscriptionEventMs: 10 } }, fallbackSubscribeResolver: source };
+  const query = 'subscription { item { ...F(n: 1) } } fragment F($n: Int!) on Item { page(n: $n) { value } }';
+  if (transport === 'ws') {
+    const frames: unknown[] = [];
+    const connection = api.createWebSocketRunner(options)({
+      protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text)); },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    clock.mockReturnValue(0);
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+    connection.closed();
+    expect(frames.at(-1)).toMatchObject({ type: 'error', payload: [timeout] });
+  } else {
+    const run = api.createRunner(options);
+    clock.mockReturnValue(0);
+    const response = await run(post(query, 'text/event-stream'));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toMatch(/event: next.*OPERATION_TIMEOUT.*event: complete/s);
+  }
+  expect(source).not.toHaveBeenCalled();
+});
+
 test('masks WebSocket subscription execution errors and bounds each event after it is yielded', async () => {
   const closeSource = vi.fn();
   let signal: AbortSignal | undefined;
