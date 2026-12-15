@@ -157,7 +157,8 @@ Decided: native AST nodes use plain records:
   returned values as readonly. Use `readonly` types where expressible and
   assume no mutation elsewhere. Do not copy to tolerate later writes.
   Require a specific uncertain boundary for a freeze. Guard it with
-  `process.env.NODE_ENV === 'development'` and test both modes. The
+  `process.env.NODE_ENV === 'development'` and test both modes. Keep freezes
+  disabled when the host supplies no `process` or no `process.env`. The
   [source lint](../scripts/lint/gqqql.mjs) requires each freeze site to be
   listed explicitly. Freeze the shared empty AST list in development when
   it is created. Use the same shallow guard only on arrays the library owns.

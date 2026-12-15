@@ -11,7 +11,7 @@ import type { ResolvedSecurity } from './security';
 const scalarRules = [specifiedRules.valuesOfCorrectType];
 type Completion = NonNullable<ValidationOptions[typeof ruleCompletion]> & { inputs?: InputPlan };
 
-const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
+const development = globalThis.process?.env?.NODE_ENV === 'development';
 
 function freezeTree(root: Document): void {
   const pending: object[] = [root];

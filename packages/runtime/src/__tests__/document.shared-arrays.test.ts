@@ -29,3 +29,15 @@ test.each(['production', 'development'])('guards shared AST lists and validation
     if (mode === 'development') expect(() => Array.prototype.push.call(list, {})).toThrow(TypeError);
   }
 });
+
+test('imports shared arrays and input values without freezing them when process.env is absent', async () => {
+  vi.resetModules();
+  vi.stubGlobal('process', Object.create(process, { env: { value: undefined } }));
+  const [{ EMPTY }, { EMPTY_VALUES }, { standardValidationHit }] = await Promise.all([
+    import('@gqqql/ast'), import('@gqqql/values'), import('../document'),
+  ]).finally(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  for (const value of [EMPTY, EMPTY_VALUES, standardValidationHit]) expect(Object.isFrozen(value)).toBe(false);
+});

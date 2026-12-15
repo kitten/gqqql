@@ -54,7 +54,7 @@ export function map(): Record<string, unknown> {
   return { ...emptyRecord, __proto__: null };
 }
 
-const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
+const development = globalThis.process?.env?.NODE_ENV === 'development';
 
 // @ref LLP 0009#field-plans
 export function finishInput<T extends object>(value: T): T {

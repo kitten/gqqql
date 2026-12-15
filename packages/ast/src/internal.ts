@@ -2,7 +2,7 @@
 import { Kind } from './kind';
 import type { Document, ExecutableDefinition, TypeSystemDefinition } from './index';
 
-const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
+const development = globalThis.process?.env?.NODE_ENV === 'development';
 
 export function sharedArray<T>(items: readonly T[]): readonly T[] {
   if (development) Object.freeze(items);
