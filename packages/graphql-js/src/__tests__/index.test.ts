@@ -1269,6 +1269,21 @@ test('executes native introspection across fragment selections', () => {
   }
 });
 
+test('keeps introspection results independent when paths share schema views', () => {
+  const sdl = 'type Query { child(a: Status, b: Status): Query } enum Status { OK OLD @deprecated }';
+  const schema = buildSchema(sdl);
+  const source = '{ __schema { types { fields { type { fields { args { type { enumValues { name } } } } } } } } }';
+  const document = parse(source);
+  expect(validate(schema, document)).toEqual([]);
+  const result = executeSync({ schema, document });
+  expect(result).toEqual(stock.executeSync({ schema: stock.buildSchema(sdl), document: stock.parse(source) }));
+  const status = parse('{ __type(name: "Status") { a: enumValues { name } b: enumValues(includeDeprecated: true) { name } } }');
+  const { a, b } = executeSync({ schema, document: status }).data!.__type as { a: unknown[]; b: unknown[] };
+  expect(a).toEqual([{ name: 'OK' }]);
+  expect(b).toEqual([{ name: 'OK' }, { name: 'OLD' }]);
+  expect(a[0]).not.toBe(b[0]);
+});
+
 test('reports validation truncation only when an additional issue exceeds maxErrors', () => {
   const schema = buildSchema('type Query { value: String }');
   const options = { maxErrors: 1 };

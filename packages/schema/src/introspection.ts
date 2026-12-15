@@ -52,13 +52,6 @@ function specifiedByURL(record: NamedType) {
   return record.kind === Kind.ScalarType && !scalarNames.has(record.name) ? stringArgument(record, 'specifiedBy', 'url') : null;
 }
 
-function view(typeName: string, read: IntrospectionObject['read']): IntrospectionObject {
-  return {
-    typeName,
-    read: (field, includeDeprecated) => field === '__typename' ? typeName : read(field, includeDeprecated),
-  };
-}
-
 function visible<T extends Deprecatable, U>(items: Iterable<T>, includeDeprecated: boolean | undefined, project: (item: T) => U): U[] {
   const result: U[] = [];
   for (const item of items) if (includeDeprecated || !hasDirective(item, 'deprecated')) result.push(project(item));
@@ -271,9 +264,21 @@ function context(schema: Schema) {
   const oneOf = schemaProfile(schema)?.oneOf !== false;
   const reason = defaultReason(schema);
 
+  type Subject = Schema | NamedType | TypeRef | (Described & Deprecatable);
+  const views = new Map<Subject, IntrospectionObject>();
+
+  function view(node: Subject, typeName: string, read: IntrospectionObject['read']): IntrospectionObject {
+    let value = views.get(node);
+    if (!value) {
+      value = { typeName, read: (field, includeDeprecated) => field === '__typename' ? typeName : read(field, includeDeprecated) };
+      views.set(node, value);
+    }
+    return value;
+  }
+
   function ref(typeRef: TypeRef): IntrospectionObject | null {
     if (typeRef.kind === Kind.NamedType) return named(schema, typeRef.name, type);
-    return view('__Type', field => {
+    return view(typeRef, '__Type', field => {
       if (field === 'kind') return wrappingKind(typeRef);
       if (field === 'ofType') return ref(typeRef.type);
       if (field === 'isOneOf' && !oneOf) return undefined;
@@ -282,7 +287,7 @@ function context(schema: Schema) {
   }
 
   function described(typeName: string, node: Described & Deprecatable, extra?: IntrospectionObject['read']): IntrospectionObject {
-    return view(typeName, (field, includeDeprecated) => {
+    return view(node, typeName, (field, includeDeprecated) => {
       switch (field) {
         case 'name': return node.name;
         case 'description': return node.description?.value ?? null;
@@ -302,7 +307,7 @@ function context(schema: Schema) {
   });
 
   function type(record: NamedType): IntrospectionObject {
-    return view('__Type', (field, includeDeprecated) => {
+    return view(record, '__Type', (field, includeDeprecated) => {
       switch (field) {
         case 'kind': return typeKinds[record.kind];
         case 'name': return record.name;
@@ -327,7 +332,7 @@ function context(schema: Schema) {
 
   return {
     type,
-    schema: () => view('__Schema', (field, includeDeprecated) => {
+    schema: () => view(schema, '__Schema', (field, includeDeprecated) => {
       switch (field) {
         case 'description': return schema.description;
         case 'queryType': return named(schema, schema.roots.query, type);

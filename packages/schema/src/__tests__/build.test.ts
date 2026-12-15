@@ -426,6 +426,30 @@ it('§4 keeps introspection order, filters deprecation, and distinguishes wrappe
   expect(names(meta.read('directives'))).toContain('label');
 });
 
+it('bounds lazy introspection views by schema members across recursive paths', () => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { left(status: Status): Query right(status: Status): Query }
+    enum Status { OK OLD @deprecated }
+  `));
+  const root = introspectType(schema, 'Query')!;
+  const views = new Set<IntrospectionObject>();
+  for (const field of items(root.read('fields'))) {
+    const parent = object(field.read('type'));
+    views.add(parent);
+    for (const child of items(parent.read('fields'))) {
+      const [argument] = items(child.read('args'));
+      const status = object(argument.read('type'));
+      for (const view of [child, argument, status, ...items(status.read('enumValues')), ...items(status.read('enumValues', true))]) {
+        views.add(view);
+      }
+      expect(names(status.read('enumValues'))).toEqual(['OK']);
+      expect(names(status.read('enumValues', true))).toEqual(['OK', 'OLD']);
+    }
+  }
+  expect(views.size).toBe(8);
+  expect(views.has(root)).toBe(true);
+});
+
 it('reads each introspection list once and rejects malformed lists', () => {
   let reads = 0;
   const query = { name: 'Query', kind: 'OBJECT' as const, get fields() { reads++; return []; } };
