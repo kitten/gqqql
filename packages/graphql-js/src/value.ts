@@ -131,14 +131,15 @@ function projections(state: ProjectionState, type: GraphQLInputType) {
 
 const directProjectionDepth = 16;
 
-function projectDirect(
-  type: GraphQLInputType, value: unknown, depth: number, state: ProjectionState,
-): unknown {
+export function adaptInput(type: GraphQLInputType, value: unknown, depth = 0, state?: ProjectionState): unknown {
   if (value == null) return value;
   if (type instanceof GraphQLNonNull) type = type.ofType;
   if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
   if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
-
+  if (!state) {
+    if (type instanceof GraphQLList && getNamedType(type) instanceof GraphQLScalarType) return value;
+    state = { root: value, rootType: type };
+  }
   if (depth === directProjectionDepth) return projectIterative(type, value, state);
   // NOTE(@kitten): Keep the first nested container inline until a second needs the traversal map.
   if (depth && value === state.root && type === state.rootType) return value;
@@ -161,7 +162,7 @@ function projectDirect(
       const field = fields[key];
       if (!field || getNamedType(field.type) instanceof GraphQLScalarType) continue;
       const item = input[key];
-      const next = projectDirect(field.type, item, depth + 1, state);
+      const next = adaptInput(field.type, item, depth + 1, state);
       if (item !== next) copy = project(input, copy, key, next);
     }
     result = copy ?? input;
@@ -170,7 +171,7 @@ function projectDirect(
     let copy: unknown[] | undefined;
     for (let i = 0; i < value.length; i++) {
       const item = value[i];
-      const next = projectDirect(inner, item, depth + 1, state);
+      const next = adaptInput(inner, item, depth + 1, state);
       if (copy || item !== next) (copy ??= value.slice(0, i)).push(next);
     }
     result = copy ?? value;
@@ -236,70 +237,45 @@ function projectIterative(type: GraphQLInputType, value: unknown, state: Project
   }
 }
 
-export function adaptInput(type: GraphQLInputType, value: unknown): unknown {
-  if (value == null) return value;
-  if (type instanceof GraphQLNonNull) type = type.ofType;
-  if (type instanceof GraphQLEnumType) return type.getValue(String(value))?.value;
-  if (typeof value !== 'object' || getNamedType(type) instanceof GraphQLScalarType) return value;
-  return projectDirect(type, value, 0, { root: value, rootType: type });
-}
-
 // @ref LLP 0011#variable-and-argument-adaptation
 export function variableMetadata(
-  schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined, values: ObjMap,
-  native: readonly NativeVariable[] | null | undefined = nativeVariableDefinitions(nodes),
-  coerced = createValueMap(),
+  schema: GraphQLSchema, nodes: readonly VariableDefinitionNode[], inputs: ObjMap | null | undefined,
+  definitions: readonly NativeVariable[], coerced: Record<string, unknown>, values: ObjMap = coerced,
 ): VariableValues {
-  const stableTypes = native && schema.getType === GraphQLSchema.prototype.getType;
+  const stableTypes = schema.getType === GraphQLSchema.prototype.getType;
   const sources = createValueMap() as Record<string, VariableValues['sources'][string]>;
   let lastName: string | undefined;
   let lastType: GraphQLNamedType | undefined;
   let wrappers: TypeRef['kind'][] | undefined;
   let projectValues = false;
-  for (let index = 0; index < nodes.length; index++) {
-    let name: string;
-    let type: GraphQLInputType;
-    let literal: ConstValueNode | undefined;
-    const entry = native?.[index];
-    if (entry) {
-      name = entry.name;
-      const required = entry.type.kind === NativeKind.NonNullType;
-      let ref: TypeRef = required ? entry.type.type : entry.type;
-      let depth = 0;
-      while (ref.kind !== NativeKind.NamedType) {
-        (wrappers ??= [])[depth++] = ref.kind;
-        ref = ref.type;
-      }
-      if (!stableTypes || ref.name !== lastName) {
-        lastName = ref.name;
-        lastType = schema.getType(lastName);
-      }
-      if (!(lastType instanceof GraphQLScalarType)) {
-        if (!isInputType(lastType)) {
-          delete coerced[name];
-          continue;
-        }
-        projectValues = true;
-      }
-      type = lastType;
-      while (depth) {
-        if (wrappers![--depth] === NativeKind.ListType) type = new GraphQLList(type);
-        else if (!(type instanceof GraphQLNonNull)) type = new GraphQLNonNull(type);
-      }
-      if (required) type = new GraphQLNonNull(type);
-      literal = entry.defaultValue === null ? undefined : nodes[index].defaultValue;
-    } else {
-      const node = nodes[index];
-      name = node.variable.name.value;
-      const resolved = typeFromAST(schema, node.type);
-      if (!isInputType(resolved)) {
+  for (let index = 0; index < definitions.length; index++) {
+    const entry = definitions[index];
+    const name = entry.name;
+    const required = entry.type.kind === NativeKind.NonNullType;
+    let ref: TypeRef = required ? entry.type.type : entry.type;
+    let depth = 0;
+    while (ref.kind !== NativeKind.NamedType) {
+      (wrappers ??= [])[depth++] = ref.kind;
+      ref = ref.type;
+    }
+    if (!stableTypes || ref.name !== lastName) {
+      lastName = ref.name;
+      lastType = schema.getType(lastName);
+    }
+    if (!(lastType instanceof GraphQLScalarType)) {
+      if (!isInputType(lastType)) {
         delete coerced[name];
         continue;
       }
-      type = resolved;
-      if (!(getNamedType(type) instanceof GraphQLScalarType)) projectValues = true;
-      literal = node.defaultValue;
+      projectValues = true;
     }
+    let type: GraphQLInputType = lastType;
+    while (depth) {
+      if (wrappers![--depth] === NativeKind.ListType) type = new GraphQLList(type);
+      else if (!(type instanceof GraphQLNonNull)) type = new GraphQLNonNull(type);
+    }
+    if (required) type = new GraphQLNonNull(type);
+    const literal = entry.defaultValue === null ? undefined : nodes[index].defaultValue;
     const signature = { name, type, default: literal && { literal } };
     sources[name] = inputs && Object.hasOwn(inputs, name) ? { signature, value: inputs[name] } : { signature };
     if (coerced !== values && values[name] !== undefined) coerced[name] = values[name];
@@ -345,12 +321,11 @@ export function getVariableValues(
     }
     return { errors };
   }
-  const native = nativeVariableDefinitions(nodes);
-  const definitions = native ?? nodes.map(node => toNativeNode(node) as NativeVariable);
+  const definitions = nativeVariableDefinitions(nodes) ?? nodes.map(node => toNativeNode(node) as NativeVariable);
   const scalars = scalarHooks(schema);
   const result = coerceVariables(toNativeSchema(schema), definitions, inputs, scalars.size ? { scalars } : undefined);
   if (!result.ok) return { errors: [fromErrorRecord(result.error)] };
-  return { variableValues: variableMetadata(schema, nodes, inputs, result.value, native ?? null, result.value) };
+  return { variableValues: variableMetadata(schema, nodes, inputs, definitions, result.value) };
 }
 
 export function getArgumentValues(

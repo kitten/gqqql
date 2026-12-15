@@ -561,7 +561,9 @@ class ExecutionAdapter {
     const definitions = operation.variableDefinitions;
     if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
     let values: VariableValues | undefined;
-    const read = () => values ??= variableMetadata(this.schema, definitions, this.variableValues, coerced);
+    const read = () => values ??= variableMetadata(
+      this.schema, definitions, this.variableValues, this.plan.operation!.variables, createValueMap(), coerced,
+    );
     return this.variables = {
       get sources() { return read().sources; },
       get coerced() { return read().coerced; },
