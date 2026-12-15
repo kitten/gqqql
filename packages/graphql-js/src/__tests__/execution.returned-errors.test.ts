@@ -193,3 +193,15 @@ test('only inherits resolver extensions from Error instances', async () => {
   if (!('errors' in subscription)) throw new Error('Expected source failure.');
   expect(subscription.errors?.[0].extensions).toEqual({});
 });
+
+test.each([false, true])('contains inspection errors in returned Errors (promised: %s)', async deferred => {
+  const schema = shim.buildSchema('type Query { bad: String ok: String }');
+  const failure = new Error('extensions failed');
+  const error = Object.defineProperty(new Error('denied'), 'extensions', { get() { throw failure; } });
+  const result = await shim.execute({
+    schema, document: shim.parse('{ bad ok }'), rootValue: { bad: deferred ? Promise.resolve(error) : error, ok: 'safe' },
+  });
+  expect(result.data).toEqual({ bad: null, ok: 'safe' });
+  expect(result.errors?.[0].path).toEqual(['bad']);
+  expect(result.errors?.[0].originalError).toBe(failure);
+});

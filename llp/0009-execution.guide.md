@@ -351,9 +351,10 @@ abstract member. Native runtime forwards the registry unchanged.
 
 Inherit resolver extensions only from `Error` instances. Pass argument
 coercion extensions directly from the diagnostic record.
-If inspecting a resolver failure throws, propagate that exception through
-the execution call or its promise. Never strand the operation in a detached
-promise callback.
+Apply the same field recovery before and after suspension. If inspecting
+a failure throws, preserve sibling data wherever field completion can
+recover. Propagate only exceptions that escape recovery through the
+execution call or its promise before a queued drain can publish a result.
 
 A returned `Error` is an ordinary value to native resolvers; use `fieldFailure`.
 An internal integration option completes returned `Error` values as field

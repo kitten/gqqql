@@ -7,9 +7,9 @@ import { operationDeadline } from '../deadline';
 
 const schema = buildTestSchema('type Query { left: Node right: Node } type Node { value: Int required: Int! child: Node }');
 
-it('contains errors inspecting an abstract resolver failure during lazy completion', async () => {
+it.each([false, true])('contains inspection errors during lazy abstract resolution (async batch: %s)', async deferred => {
   const schema = buildTestSchema('type Query { item: Item sibling: Int } interface Item { id: Int } type Row implements Item { id: Int }');
-  const loader = createLoader({ batch: () => [{}] });
+  const loader = createLoader({ batch: () => deferred ? Promise.resolve([{}]) : [{}] });
   const cause = Object.defineProperty(new Error('resolution failed'), 'extensions', {
     get() { throw new Error('extensions failed'); },
   });
@@ -19,6 +19,31 @@ it('contains errors inspecting an abstract resolver failure during lazy completi
   })).toEqual({
     data: { item: null, sibling: 2 },
     errors: [{ message: 'extensions failed', path: ['item'], extensions: { coordinate: 'Query.item' } }],
+  });
+});
+
+it.each([false, true])('keeps sibling data when a loader failure cannot be inspected (async batch: %s)', async deferred => {
+  const cause = { get message(): never { throw new Error('message failed'); } };
+  const loader = createLoader({ batch: () => {
+    if (deferred) return Promise.reject(cause);
+    throw cause;
+  } });
+  expect(await execute({
+    schema, document: parse('{ left { value } right { value } }'), root: { left: loader.load(1), right: { value: 2 } },
+  })).toEqual({
+    data: { left: null, right: { value: 2 } },
+    errors: [{ message: 'message failed', path: ['left'], extensions: { coordinate: 'Query.left' } }],
+  });
+});
+
+it.each([false, true])('contains inspection errors in fieldFailure values (promised: %s)', async deferred => {
+  const failure = fieldFailure({ get message(): never { throw new Error('message failed'); } });
+  expect(await execute({
+    schema, document: parse('{ left { value } right { value } }'),
+    root: { left: deferred ? Promise.resolve(failure) : failure, right: { value: 2 } },
+  })).toEqual({
+    data: { left: null, right: { value: 2 } },
+    errors: [{ message: 'message failed', path: ['left'], extensions: { coordinate: 'Query.left' } }],
   });
 });
 

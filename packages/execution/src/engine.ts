@@ -1884,14 +1884,14 @@ export class Engine<Context> {
         try {
           this.complete(field.definition.type, position, value, field, args);
         } catch (cause) {
-          this.fail(position, field, cause);
+          this.resume(() => this.fail(position, field, cause));
         }
         this.requestDrain();
       },
       cause => {
         if (!this.takeColumnPosition(column, slot, position)) return;
         if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-        this.fail(position, field, cause);
+        this.resume(() => this.fail(position, field, cause));
         this.requestDrain();
       },
     );
@@ -1917,6 +1917,15 @@ export class Engine<Context> {
     return true;
   }
 
+  private resume(callback: () => void): void {
+    try {
+      callback();
+    } catch (cause) {
+      this.abort();
+      this.completion?.reject(cause);
+    }
+  }
+
   private finishTicket(ticket: Pending, finish: () => void): boolean {
     if (this.finished) return false;
     if (deadlinePassed(this.deadline)) {
@@ -1926,7 +1935,7 @@ export class Engine<Context> {
     }
     if (!this.active?.delete(ticket)) return false;
     if (this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
-    finish();
+    this.resume(finish);
     this.requestDrain();
     return true;
   }
@@ -1944,20 +1953,13 @@ export class Engine<Context> {
 
   private fail(position: Position, field: FieldPlan, cause: unknown, extensions?: ErrorRecord['extensions']): void {
     if (!isAlive(position)) return;
-    try {
-      if (cause instanceof Error && 'extensions' in cause) {
-        const value = cause.extensions;
-        if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-          extensions = value as Readonly<Record<string, unknown>>;
-        }
+    if (cause instanceof Error && 'extensions' in cause) {
+      const value = cause.extensions;
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        extensions = value as Readonly<Record<string, unknown>>;
       }
-      (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
-    } catch (error) {
-      if (!this.completion) throw error;
-      this.abort();
-      this.completion.reject(error);
-      return;
     }
+    (this.errors ??= []).push({ message: message(cause), path: this.responsePath(position), coordinate: field.coordinate, cause, extensions });
     this.nullPosition(position);
   }
 
@@ -2079,7 +2081,7 @@ export class Engine<Context> {
     const finish = (callback: () => void) => {
       if (!this.finished && deadlinePassed(this.deadline)) this.missDeadline(positions);
       if (this.active?.delete(ticket) && this.pendingIndex) this.unindexTicket(ticket, this.pendingIndex);
-      callback();
+      this.resume(callback);
       this.cancelDeadSignals(signals);
       if (!this.finished) this.requestDrain();
     };
