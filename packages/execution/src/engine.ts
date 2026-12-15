@@ -594,7 +594,9 @@ export class Engine<Context> {
   runRootValue(field: FieldPlan, value: unknown, plain?: PlainFieldResolver<Context>): PromiseOrValue<ExecutionResult> {
     const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
     if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
-    if (this.rootPosition.dead) quiet(value);
+    if (this.cancellation && !plain && isFieldFailure(value) && !deadlinePassed(this.deadline)) {
+      this.fail(this.fieldPosition(field, target), field, failureCause(value));
+    } else if (this.rootPosition.dead) quiet(value);
     else if (this.cancellation && plain) {
       // NOTE(@kitten): Resume at the ordinary row checks before inspecting a returned thenable.
       this.resolveRows(field, [target], EMPTY_VALUES, plain, undefined, true, undefined, [0, value]);

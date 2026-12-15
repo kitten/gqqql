@@ -132,19 +132,24 @@ function bindPlainRoot<Context>(
   if ((request.batchResolvers || request.resolvers) &&
       (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
   let resolver = lookup(request.plainResolvers, coordinate);
-  if (!resolver || cancellation && deadlinePassed(deadline)) return;
+  if (!resolver) return;
+  const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
+  if (cancellation && deadlinePassed(deadline)) {
+    data[responseKey] = null;
+    return { data: field.nullable ? data : null, errors: [formatError(fieldTimeout([responseKey]))] };
+  }
   const coercion = prepared?.coercion ?? createCoercion(request.scalars, noArguments);
   let value: unknown;
   try {
     value = resolver(request.root, EMPTY_VALUES, request.context!);
     if (!cancellation?.aborted && (value == null ? cancellation && field.nullable : typeof value !== 'object' && typeof value !== 'function')) {
-      const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
       data[responseKey] = value == null ? null : coercion.leaf(leaf, value);
-      if (!cancellation?.aborted) {
-        if (deadlinePassed(deadline)) {
+      if (deadlinePassed(deadline)) {
+        if (!cancellation) {
           data[responseKey] = null;
           return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
         }
+      } else if (!cancellation?.aborted) {
         return cancellation && deadlinePassed(deadline) ? { data, errors: [deadlineError] } : { data };
       }
     }

@@ -234,12 +234,36 @@ test.each([2, 3, 4])('checks a cancellable plain root at sample %i', async cutof
   const request = post('{ one }');
   time.start(cutoff);
   const response = await run(request);
-  time.stop();
+  expect(time.stop()).toBe(cutoff === 2 ? 2 : 4);
   expect(one).toHaveBeenCalledTimes(cutoff === 2 ? 0 : 1);
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({
     data: { one: cutoff === 4 ? 1 : null }, errors: [cutoff === 4 ? timeout : fieldTimeout],
   });
+});
+
+test.each(['abort', 'expire', 'throw'])('checks completion and settlement when scalar serialization ends in %s', async mode => {
+  const schema = buildTestSchema('scalar Token type Query { one: Token }');
+  const controller = new AbortController();
+  const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const coerceResult = vi.fn(() => {
+    if (mode === 'abort') controller.abort();
+    else time.mockReturnValue(10);
+    if (mode === 'throw') throw new Error('late');
+    return 'ok';
+  });
+  const run = createRunner({
+    schema, security, plainResolvers: { 'Query.one': () => 'ok' }, scalars: new Map([['Token', { coerceResult }]]),
+  });
+  const request = post('{ one }', 'application/json', controller.signal);
+  time.mockClear();
+  const response = await run(request);
+  expect(time).toHaveBeenCalledTimes(4);
+  expect(coerceResult).toHaveBeenCalledOnce();
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual(mode === 'abort'
+    ? { data: null, errors: [{ message: 'Execution was aborted.' }] }
+    : { data: { one: null }, errors: [fieldTimeout] });
 });
 
 test('discards a cancellable plain root thenable after its deadline', async () => {
