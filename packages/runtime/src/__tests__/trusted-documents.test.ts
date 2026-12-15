@@ -37,7 +37,7 @@ test('a trusted runner takes an immutable snapshot and reuses admitted source an
   expect(await result(run, { documentId: 'read', operationName: 'Greeting' }))
     .toEqual([200, { data: { greeting: 'Hello' } }]);
   expect(await result(run, { documentId: 'new' })).toEqual([422, { errors: [{ message: 'Unknown documentId.' }] }]);
-  expect(phases).toEqual(new Set(['parse', 'plan', 'execute', 'serialise']));
+  expect(phases).toEqual(new Set(['parse', 'plan', 'execute', 'serialize']));
 });
 
 test('query text, missing identifiers, and unregistered identifiers never reach execution', async () => {
@@ -99,9 +99,14 @@ test('registration verifies the SHA-256 of exact UTF-8 source text before servin
   const root = { greeting: 'Hello' };
   const valid = createRunner({ schema, root, trustedDocuments: new Map([[id, source]]) });
   const invalid = createRunner({ schema, root, trustedDocuments: new Map([[id, source + '\n'], ['other', '{ greeting }']]) });
+  await expect(valid.ready).resolves.toBeUndefined();
+  await expect(invalid.ready).rejects.toThrow(/SHA-256/);
   for (let i = 0; i < 2; i++) {
     expect(await result(valid, { documentId: id })).toEqual([200, { data: { greeting: 'Hello' } }]);
-    expect((await invalid(post({ documentId: 'other' }))).status).toBe(500);
+    const response = await invalid(post({ documentId: 'other' }));
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+    await expect(invalid.runOperation({ documentId: 'other' }, {})).rejects.toThrow(/SHA-256/);
   }
   expect(() => createRunner({ schema, trustedDocuments: new Map([['sha256:bad', source]]) })).toThrow(/SHA-256/);
 });
@@ -148,7 +153,7 @@ test('registers additional rules once per required profile and never replays a t
   const active = withIncrementalDirectives(schema);
   const source = 'query A { greeting } subscription S { greeting } query B { greeting }';
   const run = createRunner({
-    schema: active, validationRules: [rule], trustedDocuments: new Map([['both', source]]),
+    schema: active, additionalRules: [rule], trustedDocuments: new Map([['both', source]]),
   });
   expect(rule).toHaveBeenCalledTimes(2);
   for (const operationName of ['A', 'B']) {
@@ -156,7 +161,7 @@ test('registers additional rules once per required profile and never replays a t
   }
   expect(rule).toHaveBeenCalledTimes(2);
   expect(() => createRunner({
-    schema, validationRules: [rule], trustedDocuments: new Map([['bad', '{ missing }']]),
+    schema, additionalRules: [rule], trustedDocuments: new Map([['bad', '{ missing }']]),
   })).toThrow(/Invalid trusted document/);
   expect(rule).toHaveBeenCalledTimes(3);
 });

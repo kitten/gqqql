@@ -16,3 +16,26 @@ test('startup schema validation is available on both runners and feature-bound f
   expectTypeOf<'validate'>().not.toExtend<keyof RunnerOptions>();
   expectTypeOf<'validate'>().not.toExtend<keyof WebSocketOptions>();
 });
+
+test('context follows the declared type at construction and on decoded calls', () => {
+  const graphql = createGraphQL();
+  const schema = graphql.schemaFromSDL('type Query { value: Int }');
+  type Context = { readonly id: string };
+  // @ts-expect-error
+  createRunner<Context>({ schema });
+  // @ts-expect-error
+  graphql.createRunner<Context>({ schema });
+  const runner = graphql.createRunner({ schema, context: () => ({ id: 'request' }) });
+  const body = { query: '{ value }', extensions: null, variables: null, operationName: null };
+  // @ts-expect-error
+  runner.runOperation(body, {});
+  runner.runOperation(body, { context: { id: 'decoded' } });
+  const optional = createRunner<Context | undefined>({ schema, parseCache: { get: () => undefined, set() {} } });
+  optional.runOperation({ documentId: 'registered' }, {});
+  // @ts-expect-error
+  optional.runOperation({ variables: {} }, {});
+  // @ts-expect-error
+  optional.runOperation({ query: '{ value }', variables: [] }, {});
+  // @ts-expect-error
+  createRunner({ schema, validationRules: [] });
+});

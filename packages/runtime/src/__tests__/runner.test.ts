@@ -25,11 +25,12 @@ test('labels decoded outcomes and passes the original resolver error to formatti
       expect(actual).toBe(host);
       const error = result.errors?.[0];
       if (!error || responseErrorCause(error) !== failure) return result;
-      return { ...result, errors: [markSafeError({ message: actual.context.requestId, path: error.path })] };
+      return { ...result, errors: [markSafeError({ message: actual.context!.requestId, path: error.path })] };
     },
   );
   const { runOperation: run } = createRunner({
     schema,
+    context: () => host.context,
     resolvers: {
       'Query.echo': (_, args, context) => context.prefix + args.text,
       'Query.failure': () => { throw failure; },
@@ -51,6 +52,7 @@ test('labels decoded outcomes and passes the original resolver error to formatti
     [{ query }, 'input'],
     [{ query: 'subscription { changes }' }, 'operation'],
   ] as const) {
+    // @ts-expect-error
     expect(await run(input, host)).toMatchObject({ phase, result: { errors: [expect.any(Object)] } });
   }
   expect(await run({ query: 'mutation { change }' }, host)).toMatchObject({
@@ -67,7 +69,7 @@ test('runs additional checks on invalid documents and retries rejections', async
   const context = undefined;
   const rules = [policy];
   const resolvers = { 'Query.echo': () => 'ok' };
-  const { runOperation: restricted } = createRunner({ schema, resolvers, validationRules: rules });
+  const { runOperation: restricted } = createRunner({ schema, resolvers, additionalRules: rules });
   const { runOperation: ordinary } = createRunner({ schema, resolvers });
   const query = { query: '{ echo(text: "x") }' };
   expect(await restricted({ query: '{ absent }' }, { context })).toMatchObject({ phase: 'validation' });
@@ -93,7 +95,7 @@ test('visits invalid fields with their paths and owners and keeps successful che
       return 0;
     },
   }));
-  const { runOperation } = createRunner({ schema, validationRules: [inspect] });
+  const { runOperation } = createRunner({ schema, additionalRules: [inspect] });
   const host = { context: undefined };
   for (let n = 0; n < 2; n++) {
     expect((await runOperation({ query: '{ absent }' }, host)).phase).toBe('validation');
@@ -112,7 +114,7 @@ test('visits invalid fields with their paths and owners and keeps successful che
 
 test('reuses the first parse of exact source in the shared FIFO without refreshing its insertion position', async () => {
   const rule = vi.fn<ValidationRule>(() => ({}));
-  const run = createRunner({ schema, validationRules: [rule] });
+  const run = createRunner({ schema, additionalRules: [rule] });
   const host = { context: undefined };
   const first = { query: '{ failure }' };
   const request = () => new Request('http://localhost/graphql?' + new URLSearchParams(first), { headers: { 'GraphQL-Require-Preflight': '1' } });
@@ -193,13 +195,13 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
     }
     if (phase === 'validation') expect(['Denied', null]).toContain(operation?.name);
     if (!result.errors) return result;
-    return { ...result, errors: result.errors.map(error => markSafeError({ message: host.context.requestId, path: error.path })) };
+    return { ...result, errors: result.errors.map(error => markSafeError({ message: host.context!.requestId, path: error.path })) };
   });
   const run = createRunner({
     schema,
     context: createContext,
     resolvers: { 'Query.failure': () => { throw failure; } },
-    validationRules: [rule],
+    additionalRules: [rule],
     formatResult,
   });
 
@@ -220,6 +222,7 @@ test('shares validation policy and formats decoded, Fetch, and native Node resul
       [{ query: 'query ($x: String!) { echo(text: $x) }' }, 422, 'input'],
       [[], 422, 'request'],
     ] as const) {
+      // @ts-expect-error
       const decoded = await run.runOperation(parsedBody, { context, signal });
       expect(decoded.phase).toBe(phase);
       const init = { method: 'POST', headers, body: JSON.stringify(parsedBody) };
@@ -249,12 +252,13 @@ test('enforces trusted-document admission and policy for decoded requests', asyn
   const host = { context: undefined };
   expect(await run.runOperation({ documentId: 'allowed' }, host)).toMatchObject({ result: { data: { failure: 'ok' } } });
   for (const body of [{ query }, { documentId: 'unknown' }, { documentId: 'allowed', query }]) {
+    // @ts-expect-error
     expect(await run.runOperation(body, host)).toMatchObject({ phase: 'request', result: { errors: [expect.any(Object)] } });
   }
   expect(() => createRunner({
     schema,
     trustedDocuments,
-    validationRules: [context => {
+    additionalRules: [context => {
       context.report('Registration policy');
       return {};
     }],

@@ -281,7 +281,7 @@ test('reports selection once after validation and before context on warm, decode
   for (const request of [post(body), post({ query: 'subscription { greeting }' }, 'text/event-stream')]) {
     const response = await run(request);
     expect(await response.text()).toContain('Hello');
-    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'context', 'execute', 'serialise']);
+    expect(phases.splice(0)).toEqual(['parse', 'validate', 'plan', 'context', 'execute', 'serialize']);
   }
 });
 

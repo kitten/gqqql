@@ -130,7 +130,7 @@ ever comparing a binding.
 options are `rules`, `maxErrors` and `scalars`. An explicit rule array replaces the
 default schedule. An empty array or zero limit returns no errors. The count
 must be a non-negative safe integer or `Infinity` (the default). Hosts that need both standard rules and
-extra policy can set `validationRules` on `createRunner` (LLP 0016).
+extra policy can set `additionalRules` on `createRunner` (LLP 0016).
 Pass the same resolved limits to bounded parsing and standard validation
 for client-authored source (LLP 0018). Check labels and variable types
 even when no field admission analysis is needed.

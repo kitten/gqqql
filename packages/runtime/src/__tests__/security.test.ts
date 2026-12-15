@@ -209,7 +209,7 @@ describe('maxVariableListDepth', () => {
 
   test.each([
     ['default policy', {}],
-    ['configured rules', { validationRules: [() => ({})] }],
+    ['configured rules', { additionalRules: [() => ({})] }],
     ['scalar hooks', { scalars: new Map([['JSON', { coerceLiteral: () => null }]]) }],
   ] as const)('rejects variables nested beyond every schema input position with %s', async (_, options) => {
     const run = createRunner({ schema: lists, ...options });
@@ -365,7 +365,7 @@ test('rechecks failed admission on each use of a cached parse', async () => {
 test('rejects repeated expansion and merge overflows before publishing passes for fused visitors', async () => {
   const rule = vi.fn(() => ({}));
   const run = createRunner({
-    schema, validationRules: [rule], security: { limits: { maxExpandedSelections: 4, maxFieldMergeComparisons: 1 } },
+    schema, additionalRules: [rule], security: { limits: { maxExpandedSelections: 4, maxFieldMergeComparisons: 1 } },
   });
   for (const [query, name] of [
     ['{ ...F ...F ...F } fragment F on Query { one }', 'maxExpandedSelections'],
@@ -849,7 +849,7 @@ test.each([undefined, () => false])('keeps the originating deadline through defe
   const { withIncrementalDirectives } = await import('@gqqql/schema');
   const defers = vi.fn<() => never>(() => { throw new Error('private patch failure'); });
   const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
-  const run = createRunner({
+  const run = createRunner<false | undefined>({
     schema: withIncrementalDirectives(schema), context, security: { deadlines: { queryMs: 15 } },
     root: { one: 1, child: {}, list: {
       [Symbol.asyncIterator]() {
@@ -1283,7 +1283,7 @@ test('rejects a charged subscription policy walk over type-conditioned merged sc
 
 test('masks WebSocket validation callback exceptions that resemble syntax diagnostics', async () => {
   const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private rule details' };
-  const run = createWebSocketRunner({ schema, validationRules: [() => { throw cause; }] });
+  const run = createWebSocketRunner({ schema, additionalRules: [() => { throw cause; }] });
   const terminal = deferredPromise<unknown>();
   const connection = run({
     protocol: graphqlTransportWs,
@@ -1944,7 +1944,7 @@ describe('incremental label ceiling', () => {
     const configured = [
       strict, alone,
       createRunner({ schema: incremental, security, parseCache: false }),
-      createRunner({ schema: incremental, security, validationRules: [() => ({})] }),
+      createRunner({ schema: incremental, security, additionalRules: [() => ({})] }),
       createRunner({ schema: incremental, security, scalars: new Map([['Int', { coerceLiteral: () => 1 }]]) }),
     ];
     for (const document of Object.values(documents)) {
@@ -2397,4 +2397,11 @@ test('zero disables each deadline independently', () => {
   expect(resolveSecurity(schema, { deadlines }, false).deadlines).toEqual({
     queryMs: Infinity, mutationMs: Infinity, subscriptionEventMs: Infinity,
   });
+});
+
+test('runner factories reject a plain scalar registry', () => {
+  for (const create of [createRunner, createWebSocketRunner]) {
+    // @ts-expect-error
+    expect(() => create({ schema, scalars: {} })).toThrow(/scalars.*Map/);
+  }
 });

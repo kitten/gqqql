@@ -26,7 +26,7 @@ test('admits a bounded recipe only for eligible default FIFO documents', async (
   for (const options of [
     { parseCache: new Map() },
     { parseCache: false as const },
-    { validationRules: [() => ({})] },
+    { additionalRules: [() => ({})] },
     { trustedDocuments: new Map([['row', source.query]]), parseCache: false as const },
   ]) {
     const excluded = createRunner({ schema, ...options });
@@ -129,6 +129,7 @@ test('shares readonly selections and merges while resolving abstract values with
   const sets: object[] = [];
   const run = createRunner({
     schema,
+    context: () => ({ type: 'First' }),
     resolvers: {
       'Query.item': (_, __, value: { type: string }, field) => {
         expect(views.has(field)).toBe(false);

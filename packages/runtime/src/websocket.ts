@@ -28,7 +28,7 @@ export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionReque
   readonly validateSchema?: boolean;
   readonly security?: RunnerSecurityPolicy;
   readonly trustedDocuments?: ReadonlyMap<string, string>;
-  readonly validationRules?: readonly ValidationRule[];
+  readonly additionalRules?: readonly ValidationRule[];
 }
 
 export interface WebSocketConnection {

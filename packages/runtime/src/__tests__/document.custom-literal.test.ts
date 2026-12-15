@@ -98,7 +98,7 @@ test('retries rejected scalar checks and keeps successful opaque values within t
   const check = vi.fn((): unknown => token).mockReturnValueOnce(undefined);
   const rule = vi.fn(() => ({}));
   const root = { single: ({ value }: { value: unknown }) => value === token ? 'first' : 'second' };
-  const first = createRunner({ schema, root, validationRules: [rule], scalars: new Map([['Token', { coerceLiteral: check }]]) });
+  const first = createRunner({ schema, root, additionalRules: [rule], scalars: new Map([['Token', { coerceLiteral: check }]]) });
   expect((await first.runOperation({ query }, host)).phase).toBe('validation');
   for (let index = 0; index < 2; index++) {
     expect((await first.runOperation({ query }, host)).result.data).toEqual({ single: 'first' });

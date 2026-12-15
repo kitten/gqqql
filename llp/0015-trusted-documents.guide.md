@@ -40,8 +40,9 @@ hexadecimal SHA-256 of the exact UTF-8 source. Every transport awaits all
 digest checks before serving any registered operation. A syntax or validation
 failure throws during construction. A failed asynchronous digest check
 prevents the registry from serving. HTTP requests that reach the registry
-receive a generic 500 and decoded calls reject. Release the readiness promise only after
-all digests pass. A failed check blocks the registry for its lifetime.
+receive a generic 500 and decoded calls reject. Expose the digest promise as `runner.ready` so startup
+can await verification and inspect failures. It resolves immediately when
+there are no digests. Stop awaiting it on requests after successful verification. A failed check blocks the registry for its lifetime.
 
 ## Verification and completion
 

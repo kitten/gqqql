@@ -61,7 +61,7 @@ test('a completed stateful rule persists only on its admitted parent', async () 
   let deny = false;
   const configured = createRunner({
     schema, parseCache,
-    validationRules: [context => {
+    additionalRules: [context => {
       if (deny) context.report('Denied');
       return {};
     }],
@@ -255,7 +255,7 @@ test('leaves eviction to host maps and never retains parses with caching disable
 test('eviction and oversized bypass never revoke registration or replay admission', async () => {
   const trustedDocuments = new Map([['small', query], ['full', padded('full', limit)], ['large', padded('large', limit + 1)]]);
   const rule = vi.fn(() => ({}));
-  const run = createRunner({ schema, trustedDocuments, validationRules: [rule] });
+  const run = createRunner({ schema, trustedDocuments, additionalRules: [rule] });
   rule.mockClear();
   async function operation(documentId: string) {
     const result = await run.runOperation({ documentId }, host);
@@ -289,4 +289,15 @@ test.each(['production', 'development'])('guards deep parser output only in deve
   const read = CachedDocument.createParseFIFO(() => root, policy);
   expect(read(query)).toBe(root);
   expect(Object.isFrozen(leaf)).toBe(mode === 'development');
+});
+
+test('uses a get/set cache with host-controlled retention', async () => {
+  let retained: Document | undefined;
+  const set = vi.fn((_key: string, document: Document) => { retained = document; });
+  const run = createRunner({ schema, parseCache: { get: () => retained, set } });
+  const first = await run.runOperation(input, {});
+  expect((await run.runOperation(input, {})).operation).toBe(first.operation);
+  retained = undefined;
+  expect((await run.runOperation(input, {})).operation).not.toBe(first.operation);
+  expect(set).toHaveBeenCalledTimes(2);
 });

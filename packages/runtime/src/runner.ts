@@ -1,52 +1,63 @@
 // @ref LLP 0016#shape
-import type { Document, Operation } from '@gqqql/ast';
+import type { Operation } from '@gqqql/ast';
 import { formatError, isSyntaxError, type ErrorRecord } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
 import { deadlineError, deadlineExceeded, ExecutionDeadline, inputDeadlineExceeded, subscribeWithEventSchema } from '@gqqql/execution/internal';
-import type { ExecutionRequest, GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
+import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
-import type { ValidationRule } from '@gqqql/validation';
 import { jsonOffers, legacy, modern, parseAccept, selectMediaType, type MediaOffer } from './accept';
 import { callHost, HostCallbackFailure, prepareRunner, type OperationParameters } from './operation';
+import type { RunnerSettings } from './options';
 import { formatIncremental, type ResultFormatter } from './format';
 import { encodeFrames } from './encode-incremental';
 import { maskResult } from './masking';
 import { assertParameters, checkRequestBody, HTTPRequestError, readParameters } from './request';
 import { encodeMultipart, httpStatus, serialize, type GraphQLMediaType } from './response';
 import { prepend, streamBody, subscriptionEvents } from './stream';
-import type { RunnerSecurityPolicy } from './security';
 import { attachTransport, legacyContentType, modernContentType, isPayloadTooLarge, type Reply, type RunnerRequest } from './transport';
 
-export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialise';
+export type RunnerPhase = 'parse' | 'validate' | 'plan' | 'execute' | 'serialize';
 export type FetchHandler = (request: Request) => Promise<Response>;
-export type { RunnerSecurityPolicy } from './security';
+export type {
+  CoordinateOverrides, Deadlines, DepthLimits, DepthPolicy, HTTPPolicy, IntrospectionMode, IntrospectionPolicy,
+  Limits, RunnerSecurityPolicy,
+} from './security';
 export { markSafeError } from './masking';
 
-type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution';
+export type OperationPhase = 'request' | 'parse' | 'operation' | 'validation' | 'input' | 'execution';
 
-interface OperationContext<Context> {
-  readonly context: Context;
+type ContextOption<Context, Value> = undefined extends Context
+  ? { readonly context?: Value }
+  : { readonly context: Value };
+
+export type OperationContext<Context = unknown> = ContextOption<Context, Context> & {
   readonly signal?: AbortSignal;
-}
+};
 
-interface OperationResult {
+type ParsedBody = ({ readonly query: string; readonly documentId?: never } |
+  { readonly documentId: string; readonly query?: never }) & {
+  readonly operationName?: string | null;
+  readonly variables?: Readonly<Record<string, unknown>> | null;
+  readonly extensions?: Readonly<Record<string, unknown>> | null;
+};
+
+export type Runner<Context = unknown> = FetchHandler & {
+  readonly ready: Promise<void>;
+  readonly runOperation: (parsedBody: ParsedBody, host: OperationContext<Context>) => Promise<OperationResult>;
+};
+
+export interface OperationResult {
   readonly phase: OperationPhase;
   readonly operation?: Operation;
   readonly result: GraphQLResult;
 }
 
-export interface RunnerOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
-  'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
-  readonly context?: (request: Request) => PromiseOrValue<Context>;
-  readonly trustedDocuments?: ReadonlyMap<string, string>;
-  readonly parseCache?: Map<string, Document> | false;
-  readonly onPhase?: (phase: RunnerPhase, durationMs: number) => void;
-  readonly validationRules?: readonly ValidationRule[];
-  readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context>) => GraphQLResult;
-  /** @ref LLP 0016#startup-schema-validation */
-  readonly validateSchema?: boolean;
-  readonly security?: RunnerSecurityPolicy;
+interface HTTPSettings<Context> extends RunnerSettings<Context> {
+  readonly formatResult?: (outcome: OperationResult, host: OperationContext<Context | undefined>) => GraphQLResult;
 }
+
+export type RunnerOptions<Context = unknown> = HTTPSettings<Context> &
+  ContextOption<Context, (request: Request) => PromiseOrValue<Context>>;
 
 const sse = 'text/event-stream';
 const multipart = 'multipart/mixed';
@@ -115,12 +126,10 @@ function requestProblem(phase: OperationPhase, cause: unknown): cause is ErrorRe
     (phase === 'operation' && isRequestProblem(cause));
 }
 
-export function createRunner<Context = unknown>(options: RunnerOptions<Context>): FetchHandler & {
-  readonly runOperation: (parsedBody: unknown, host: OperationContext<Context>) => Promise<OperationResult>;
-} {
-  const { context, onPhase, formatResult, validationRules } = options;
+export function createRunner<Context = unknown>(options: RunnerOptions<Context>): Runner<Context> {
+  const { context, onPhase, formatResult } = options;
   const { active, schema, incremental, trusted, security, measured, deadlineAt, executionRequest, checkDocument, readDocument, canReuse, inline, streaming } =
-    prepareRunner(options, { onPhase, validationRules });
+    prepareRunner<Context>(options, !!formatResult);
   const offers: readonly MediaOffer<Representation>[] = incremental ? incrementalOffers : ordinaryOffers;
 
   async function formatHTTP<Output>(
@@ -201,7 +210,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     phase: OperationPhase, format?: ResultFormatter, abort?: () => void,
   ) {
     const maskPhase = security.maskErrors && !formatResult ? phase : undefined;
-    return measured('serialise', () =>
+    return measured('serialize', () =>
       reply(200, sse + '; charset=utf-8', subscriptionEvents(source, format, maskPhase, abort), signal));
   }
 
@@ -242,7 +251,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     function single(raw: GraphQLResult, status = httpStatus(raw), allowed?: string): Output {
       const media = choice === legacy || choice === modern ? choice : selectMediaType(accept, jsonOffers) ?? selected;
       const result = raw.errors?.length && security.maskErrors && !formatResult ? maskResult(raw, phase) : raw;
-      return measured('serialise', () => {
+      return measured('serialize', () => {
         if (media === sse && (status < 300 || status === 400 || status === 422)) {
           return reply(200, sse + '; charset=utf-8', subscriptionEvents(prepend(result)), signal);
         }
@@ -364,7 +373,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const payloads = prepend<IncrementalPayload>(payload, subsequent);
       const mask = security.maskErrors && !formatResult;
       const chunks = encodeFrames(payloads, mask, stream === multipart ? boundary : undefined);
-      const serialiseStart = onPhase ? performance.now() : 0;
+      const serializeStart = onPhase ? performance.now() : 0;
       let first: IteratorResult<Uint8Array<ArrayBuffer>>;
       try {
         first = await chunks.next();
@@ -377,7 +386,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         stream === multipart ? multipart + '; boundary="' + boundary + '"' : sse + '; charset=utf-8',
         prepend(first.value, chunks), signal);
       streamOwnsDeadline = deadline !== undefined;
-      onPhase?.('serialise', performance.now() - serialiseStart);
+      onPhase?.('serialize', performance.now() - serializeStart);
       return response;
     } catch (cause) {
       if (phase === 'request' && isPayloadTooLarge(cause)) return plain(reply, 413, 'The request body is too large.', signal);
@@ -408,6 +417,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
     return request.method === 'HEAD' ? response.then(stripHeadBody) : response;
   }, handle, security.http.maxBodyBytes);
   return Object.assign(handler, {
+    ready: trusted?.ready ?? Promise.resolve(),
     runOperation: formatResult
       ? async (parsedBody: unknown, host: OperationContext<Context>) => {
         const outcome = await runOperation(parsedBody, host);

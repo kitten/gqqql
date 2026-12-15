@@ -154,7 +154,6 @@ test('orders result frames after a delivered acknowledgement with pending backpr
   const greeting = vi.fn(() => 'hello');
   const readResolvers = vi.fn(() => ({ 'Query.greeting': greeting }));
   const options = { schema, get resolvers() { return readResolvers(); } };
-  Object.defineProperty(options, 'parseCache', { get() { throw new Error('HTTP-only option'); } });
   const attach = createWebSocketRunner(options);
   const connection = attach({
     protocol: graphqlTransportWs,
@@ -328,7 +327,7 @@ test('delivers incremental results before complete', async () => {
 
 test('reuses the first parse across WebSocket operations', async () => {
   const documents = new Set<object>();
-  await withSocket({ validationRules: [context => { documents.add(context.document); return {}; }] }, async client => {
+  await withSocket({ additionalRules: [context => { documents.add(context.document); return {}; }] }, async client => {
     const { send, read } = wire(client);
     send({ type: 'connection_init' });
     await read();

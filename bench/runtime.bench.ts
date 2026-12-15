@@ -79,7 +79,7 @@ for (const [name, settings] of [
     schema: schemaFromSDL(parseSchema('scalar Date type Query { echo(n: Int!): Date! }')),
     scalars: new Map([['Date', { coerceResult: (value: unknown) => 'day ' + value }]]),
   }],
-  ['additional rule', { validationRules: [() => ({})] }],
+  ['additional rule', { additionalRules: [() => ({})] }],
 ] as const) {
   const runner = createRunner({ ...options, ...settings });
   const input = { query: 'query Echo($n:Int!){echo(n:$n)}', variables: { n: 7 } };

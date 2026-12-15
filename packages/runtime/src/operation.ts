@@ -11,7 +11,8 @@ import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, 
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { CachedDocument, standardValidationHit } from './document';
 import { HTTPRequestError, type RequestParameters } from './request';
-import type { RunnerOptions, RunnerPhase } from './runner';
+import type { RunnerSettings } from './options';
+import type { RunnerPhase } from './runner';
 import { resolveSecurity } from './security';
 import { registerTrustedDocuments } from './trusted-documents';
 
@@ -33,10 +34,12 @@ export function callHost<T>(call: () => T): T {
 
 const unlimited = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntaxNesting: Infinity };
 
-export function prepareRunner<Context>(options: RunnerOptions<Context>,
-  http?: Pick<RunnerOptions<Context>, 'onPhase' | 'validationRules'>) {
+export function prepareRunner<Context>(options: RunnerSettings<Context>, formatting = false) {
+  if (options.scalars !== undefined && !(options.scalars instanceof Map)) {
+    throw new TypeError('scalars must be a Map of scalar names to hooks.');
+  }
   const active = schemaForUse(options.schema);
-  const onPhase = http?.onPhase;
+  const { onPhase, additionalRules, parseCache: suppliedCache } = options;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;
   if (options.validateSchema !== false && schemaValidationRequired(active)) {
@@ -49,12 +52,10 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const limits = options.trustedDocuments === undefined ? security.limits : unlimited;
   const trackBounds = security.validation.admission !== undefined;
   const parseQuery = (source: string) => parseBounded(source, limits, profile?.fragmentArguments === true, trackBounds);
-  const configured = http ?? options;
-  const extraRules = configured.validationRules?.length ? configured.validationRules : undefined;
+  const extraRules = additionalRules?.length ? additionalRules : undefined;
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
       security.denyIntrospection);
-  const suppliedCache = http ? options.parseCache : undefined;
   const configuredParseCache = trusted && suppliedCache !== false ? undefined : suppliedCache;
   const allowRecipe = configuredParseCache === undefined && !extraRules;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
@@ -121,7 +122,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
 
   function validate(schema: Schema, document: Document, parameters: OperationParameters) {
     return CachedDocument.validateStandard(schema, document, security, allowRecipe, extraRules, parameters,
-      options.scalars, security.maskErrors && !options.formatResult);
+      options.scalars, security.maskErrors && !formatting);
   }
 
   function checkDocument(schema: Schema, document: Document, parameters: OperationParameters) {
