@@ -2,8 +2,10 @@ import { fragmentArgumentsOption, Kind, resolveFeatures, type Value } from '@gqq
 import { parseWithFragmentArguments as parse } from '@gqqql/query-parser/internal';
 import { profileSchemaFromSDL } from '@gqqql/schema/internal';
 import { parseSchema } from '@gqqql/schema-parser';
+import { InputPlan } from '@gqqql/values/internal';
 import { expect, it, vi } from 'vitest';
 import { execute, executeIncrementally, subscribe } from '../index';
+import { bindFragmentArguments, collectFields, plan, scopedVariables } from '../plan';
 import type { Arguments } from '../resolvers';
 
 const schema = profileSchemaFromSDL(parseSchema(`
@@ -13,6 +15,22 @@ const schema = profileSchemaFromSDL(parseSchema(`
   type Subscription { item(n: Int): Item }
   type Item { echo(n: Int = 9): Int, token(value: Token): String }
 `), resolveFeatures({ [fragmentArgumentsOption]: true, incrementalDelivery: true }));
+
+it('binds nested spreads without enumerating operation variables', () => {
+  const document = parse(`
+    query($show: Boolean!) { ...Left(n: 1) ...Right(yes: $show) }
+    fragment Left($n: Int!) on Query { ...Shared(n: $n) }
+    fragment Right($yes: Boolean!) on Query { other @include(if: $yes) }
+    fragment Shared($n: Int!) on Query { item(n: $n) @include(if: $show) { echo } }
+  `);
+  const ownKeys = vi.fn(Reflect.ownKeys);
+  const variables = new Proxy<Arguments>({ show: true }, { ownKeys });
+  const operation = bindFragmentArguments(plan(schema, document), variables, new InputPlan(), true);
+  const fields = collectFields(operation, operation.root, operation.rootType, variables);
+  expect(fields.map(field => field.name)).toEqual(['item', 'other']);
+  expect(ownKeys).not.toHaveBeenCalled();
+  expect(InputPlan.variable(scopedVariables(operation, fields[0], variables), 'n')).toBe(1);
+});
 
 it('collects each merged field detail with its own variables and spread visits', async () => {
   const item = vi.fn((_source: unknown, _args: Arguments) => ({}));

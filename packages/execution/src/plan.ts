@@ -7,7 +7,7 @@ import {
   getField, hasPossibleType, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
-import { finishInput, type InputPlan } from '@gqqql/values/internal';
+import { InputPlan } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
@@ -157,7 +157,7 @@ export function appliesTo(schema: Schema, type: ObjectType, condition: string | 
 
 export function literal(value: Value | undefined, variables: Readonly<Record<string, unknown>>): unknown {
   if (!value) return undefined;
-  return value.kind === Kind.Variable ? (Object.hasOwn(variables, value.name) ? variables[value.name] : undefined) :
+  return value.kind === Kind.Variable ? InputPlan.variable(variables, value.name) :
     value.kind === Kind.Boolean || value.kind === Kind.String ? value.value : undefined;
 }
 
@@ -441,12 +441,7 @@ function fragmentVariables(
   const plan = bindings.inputs.arguments(operation.schema, spread, fragment.variables);
   const result = plan.coerce(caller);
   if (!result.ok) throw new FragmentArgumentError(result.error);
-  const values = Object.assign(Object.create(null), bindings.variables);
-  for (const { name } of fragment.variables) {
-    if (Object.hasOwn(result.value, name)) values[name] = result.value[name];
-    else delete values[name];
-  }
-  finishInput(values);
+  const values = bindings.inputs.fragmentScope(fragment.variables, bindings.variables, result.value);
   if (bindings.prepared) {
     if (!prepared) bindings.prepared.set(spread, prepared = new WeakMap());
     prepared.set(caller, values);

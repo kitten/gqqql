@@ -167,7 +167,9 @@ Compile and reuse request-local input slots only when consecutive
 eligible aliases share a field definition. Limit reuse to short declared and supplied
 argument lists because each slot scans the supplied arguments. Use
 ordinary binding for larger lists, scalar hooks or fragment arguments.
-Fragment bindings are part of the argument scope (LLP 0017).
+Resolve fragment variables in their lexical scope (LLP 0017). Materialize
+the visible null-prototype record only for a custom scalar literal hook.
+Reuse that record within the binding.
 Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
 type, including nested input objects and lists. Repeated field dispatch can

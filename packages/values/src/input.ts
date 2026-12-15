@@ -243,11 +243,44 @@ interface Program extends InputSlot {
   alternatives?: WeakMap<readonly Definition[], ArgumentCoercionPlan>;
 }
 
+// @ref LLP 0017#fragment-argument-semantics
+class FragmentScope {
+  readonly [name: string]: unknown;
+  private visible?: ValueMap;
+
+  constructor(
+    readonly declared: ReadonlySet<string>, readonly operation: ValueMap, readonly locals: ValueMap,
+  ) {}
+
+  // NOTE(@kitten): Only custom scalar hooks receive the whole record.
+  record(): ValueMap {
+    if (this.visible) return this.visible;
+    const values = Object.assign(map(), this.operation, this.locals);
+    for (const name of this.declared) if (!Object.hasOwn(this.locals, name)) delete values[name];
+    return this.visible = finishInput(values);
+  }
+}
+
 // @ref LLP 0009#field-plans
 export class InputPlan {
   private programs?: WeakMap<Field | FragmentSpread | VariableDefinition, Program>;
+  private declarations?: WeakMap<readonly VariableDefinition[], ReadonlySet<string>>;
 
   constructor(readonly scalars?: CoercionOptions['scalars']) {}
+
+  fragmentScope(definitions: readonly VariableDefinition[], operation: ValueMap, locals: ValueMap): ValueMap {
+    const declarations = this.declarations ??= new WeakMap();
+    let names = declarations.get(definitions);
+    if (!names) declarations.set(definitions, names = new Set(definitions.map(variable => variable.name)));
+    return new FragmentScope(names, operation, locals);
+  }
+
+  static variable(variables: ValueMap, name: string): unknown {
+    if (variables instanceof FragmentScope) {
+      return own(variables.declared.has(name) ? variables.locals : variables.operation, name);
+    }
+    return own(variables, name);
+  }
 
   program(owner: Field | FragmentSpread | VariableDefinition): Program {
     const programs = this.programs ??= new WeakMap();
@@ -471,7 +504,8 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
             const value = builtinInput(name, raw, variables === undefined ? undefined : raw as Value);
             return value === undefined ? state.fail(failure(`Expected an input value of type "${name}".`)) : value;
           }
-          const result = slot?.scalar === name ? slot.result! : scalarInput(name, hooks, raw, variables);
+          const result = slot?.scalar === name ? slot.result! : scalarInput(name, hooks, raw,
+            hooks?.coerceLiteral && variables instanceof FragmentScope ? variables.record() : variables);
           return result.ok ? result.value : state.fail(result);
         };
       } else {
@@ -482,7 +516,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     return (state, depth, raw, variables, slot) => {
       const literal = raw as Value | undefined;
       if (variables !== undefined && literal?.kind === Kind.Variable) {
-        const value = own(variables, literal.name);
+        const value = InputPlan.variable(variables, literal.name);
         if (required && value == null) return state.fail(nullError());
         return listItem && value === undefined ? null : value;
       }
@@ -510,7 +544,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     return (state, depth, raw, variables, slot) => {
       const literal = raw as Value | undefined;
       if (raw !== undefined && !(variables !== undefined && literal?.kind === Kind.Variable &&
-          own(variables, literal.name) === undefined)) return coerce(state, depth, raw, variables, slot);
+          InputPlan.variable(variables, literal.name) === undefined)) return coerce(state, depth, raw, variables, slot);
       if (cached !== undefined) return cached;
       const active = state.defaults ??= new Set();
       if (active.has(definition)) return state.fail(failure('Input defaults form a cycle.'));
@@ -540,7 +574,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     }
     const name = literal.name;
     return (variables: ValueMap) => {
-      const value = own(variables, name);
+      const value = InputPlan.variable(variables, name);
       if (value === undefined && omitted !== undefined) return typeof omitted === 'function' ? omitted(variables) : omitted;
       return required && value == null ? nullError() : success(value);
     };

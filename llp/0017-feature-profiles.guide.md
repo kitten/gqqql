@@ -117,7 +117,10 @@ Follow this proposal reading rather than GraphQL.js 17.1 where they differ.
 A spread evaluates inputs in the caller scope. The callee sees its own
 declared fragment variables and operation variables, with local
 declarations shadowing operation variables. Caller's other locals do not
-leak into the callee. Coerce omissions, defaults, nulls and argument
+leak into the callee. Layer each binding over the operation variables.
+Resolve names without enumerating the operation record. Preserve the
+visible own keys and their order when scalar hooks enumerate the scope.
+Coerce omissions, defaults, nulls and argument
 values using the draft's input-position rules. Carry the resulting scope
 into field arguments, directives and nested spreads.
 
