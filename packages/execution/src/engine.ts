@@ -1952,18 +1952,18 @@ export class Engine<Context> {
   }
 
   private deliverLoader(entry: Deferred<Context>, value: unknown): void {
-    if (this.finished || (this.errors || this.deadlineMisses) && !isAlive(entry.position)) {
+    const { type, position, field, args, fieldValue } = entry;
+    if (this.finished || (this.errors || this.deadlineMisses) && !isAlive(position)) {
       quiet(value);
       return;
     }
-    if (this.deadline !== undefined && this.fieldExpired(entry.position, value)) return;
+    if (this.deadline !== undefined && this.fieldExpired(position, value)) return;
     try {
       const select = getLazySelect(entry.lazy);
-      if (select && !isFieldFailure(value)) value = select(value);
+      this.complete(type, position, isFieldFailure(value) || !select ? value : select(value), field, args, fieldValue);
     } catch (cause) {
-      value = fieldFailure(cause);
+      this.complete(type, position, fieldFailure(cause), field, args, fieldValue);
     }
-    this.complete(entry.type, entry.position, value, entry.field, entry.args, entry.fieldValue);
   }
 
   private publishLoaders(entries: readonly Deferred<Context>[]): void {

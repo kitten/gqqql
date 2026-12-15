@@ -6,6 +6,22 @@ import { createLoader, execute, fieldFailure } from '../index';
 import { operationDeadline } from '../deadline';
 
 const schema = buildTestSchema('type Query { left: Node right: Node } type Node { value: Int required: Int! child: Node }');
+
+it('contains errors inspecting an abstract resolver failure during lazy completion', async () => {
+  const schema = buildTestSchema('type Query { item: Item sibling: Int } interface Item { id: Int } type Row implements Item { id: Int }');
+  const loader = createLoader({ batch: () => [{}] });
+  const cause = Object.defineProperty(new Error('resolution failed'), 'extensions', {
+    get() { throw new Error('extensions failed'); },
+  });
+  expect(await execute({
+    schema, document: parse('{ item { id } sibling }'), root: { item: loader.load(1), sibling: 2 },
+    abstractResolvers: { Item: () => { throw cause; } },
+  })).toEqual({
+    data: { item: null, sibling: 2 },
+    errors: [{ message: 'extensions failed', path: ['item'], extensions: { coordinate: 'Query.item' } }],
+  });
+});
+
 it('keeps a deduplicated batch signal live until all destinations are dead', async () => {
   const fetch = deferredPromise<readonly number[]>();
   const failure = deferredPromise<number>();
