@@ -2036,13 +2036,15 @@ test.each(['query', 'mutation'])('checks the deadline on both sides of rich Floa
 
 test.each([[false, false], [false, true], [true, false], [true, true]])('enforces warm deadlines (trusted %s, incremental %s)', async (trusted, incremental) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const schema = buildTestSchema(`
+  const source = parseSchema(`
     scalar Key
-    type Query { one: Int list: [Row] item: Item row: Row }
+    type Query { one: Int list: [Row] item: Item row: Row other(n: Int): [Row] }
     type Mutation { one: Int }
     interface Item { value: Int }
     type Row implements Item { value: Int }
   `);
+  const schema = schemaFromSDL(source);
+  const unrelated = schemaFromSDL(source, { fieldPolicies: { 'Query.other': { pagination: { sizeArgument: 'n' } } } });
   for (const [query, data, path] of [
     ['{ one }', { one: null }, ['one']],
     ['mutation { one }', { one: null }, ['one']],
@@ -2062,7 +2064,10 @@ test.each([[false, false], [false, true], [true, false], [true, true]])('enforce
       root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
       resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
     };
-    const runners = [createRunner(options), createRunner({ ...options, context: () => undefined })];
+    const runners = [
+      createRunner(options), createRunner({ ...options, context: () => undefined }),
+      createRunner({ ...options, schema: incremental ? withIncrementalDirectives(unrelated) : unrelated }),
+    ];
     if (trusted) runners.push(createRunner({ ...options, parseCache: new Map() }));
     const params = trusted ? { documentId: 'id' } : { query };
     for (const run of runners) {
@@ -2302,4 +2307,41 @@ test('reports expiry after completing a warm incremental-profile scalar root', a
   expect((await run.runOperation({ query: '{ one }' }, host)).result).toEqual({
     data: { one: 1 }, errors: [argumentTimeout],
   });
+});
+
+test('retains input deadline checks for each fixed policy-free scope and at handoff', async () => {
+  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } } });
+  const child = vi.fn(() => ({ value: 1 }));
+  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 } }, plainResolvers: { 'Query.child': child } });
+  const query = '{ child { value } }';
+  for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
+  child.mockClear();
+  const clock = vi.spyOn(performance, 'now');
+  for (const cutoff of [2, 3, 4]) {
+    const request = post(query);
+    let count = 0;
+    clock.mockImplementation(() => ++count >= cutoff ? 10 : 0);
+    const response = await run(request);
+    expect(response.status).toBe(408);
+    expect(await response.json()).toEqual({ errors: [argumentTimeout] });
+  }
+  expect(child).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('checks an inherited policy on a warm abstract selection (conditional %s)', async conditional => {
+  const schema = schemaFromSDL(parseSchema(`
+    type Query { entry: Entry }
+    interface Entry { page(n: Int): [Int] }
+    type Row implements Entry { page(n: Int): [Int] }
+  `), { fieldPolicies: { 'Entry.page': { pagination: { sizeArgument: 'n' } } } });
+  const entry = vi.fn(() => ({ __typename: 'Row', page: [] }));
+  const run = createRunner({ schema, plainResolvers: { 'Query.entry': entry }, security: { deadlines: { queryMs: Infinity } } });
+  const query = conditional ? 'query($show: Boolean!, $n: Int) { entry { page(n: $n) @include(if: $show) } }'
+    : 'query($n: Int) { entry { page(n: $n) } }';
+  for (let i = 0; i < 6; i++) await run.runOperation({ query, variables: { show: false, n: 1 } }, host);
+  entry.mockClear();
+  expect(await run.runOperation({ query, variables: { show: true, n: -1 } }, host)).toMatchObject({
+    phase: 'input', result: { errors: [{ extensions: { code: 'INPUT_LIMIT_EXCEEDED' } }] },
+  });
+  expect(entry).not.toHaveBeenCalled();
 });

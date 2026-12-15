@@ -294,6 +294,10 @@ operation ceiling. Sum weights for selected work with list multiplicity
 from declared effective sizes. Where a safe finite multiplier cannot be
 inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
+Omit policy traversal only with an unlimited cost ceiling and proof that
+every reachable selection is fixed and no concrete field has a pagination
+or bulk ID policy. Preserve every scope and final input deadline check.
+When the scope count depends on selection merging, retain the timed walk.
 Check the operation deadline during policy traversal. Where cost is
 charged, visit each ordered merged selection scope, fragment binding and
 concrete type combination once per request. Charge its subtree cost at

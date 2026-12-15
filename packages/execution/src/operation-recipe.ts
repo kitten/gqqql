@@ -52,10 +52,11 @@ interface SharedPlan {
 }
 
 type VariableArguments = NonNullable<ReturnType<typeof compileArgumentRecipe>>;
-export type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
+type ArgumentRecipes = ReadonlyMap<FieldPlan, VariableArguments>;
 
-
-interface CompiledRecipe {
+export interface CompiledRecipe {
+  readonly policyFree: boolean;
+  readonly policyScopes: number | undefined;
   readonly projectionBudget: number;
   readonly read: OperationRecipe;
   readonly fieldInputs: ArgumentRecipes | undefined;
@@ -233,6 +234,9 @@ export function buildOperationRecipe(
     bucket.push(baked);
     return baked;
   }
+  let policyFree = true;
+  let policyScopes: number | undefined = 0;
+  const policies = operation.schema.fieldPolicies;
   const queue = [{ scope: operation.root, type: operation.rootType }];
   const visited = new Map<SelectionScope, Set<ObjectType>>();
   const setsSeen = new Set<SelectionSet>();
@@ -245,6 +249,8 @@ export function buildOperationRecipe(
     if (!types) visited.set(scope, types = new Set());
     if (types.has(type)) continue;
     types.add(type);
+    if (scope.sets.length > 1) policyScopes = undefined;
+    else if (policyScopes !== undefined) policyScopes++;
     setsSeen.clear();
     inspection.push(...scope.sets);
     let fixed = true;
@@ -264,10 +270,15 @@ export function buildOperationRecipe(
         }
       }
     }
-    if (!fixed) continue;
+    if (!fixed) {
+      policyFree = false;
+      continue;
+    }
     const fields: DispatchField[] = [];
     for (const shape of collect(operation, scope, type, EMPTY_VALUES)) {
-      const { children } = shape;
+      const { children, coordinate } = shape;
+      const policy = coordinate && policies?.[coordinate];
+      if (policy && (policy.pagination || policy.bulkIds)) policyFree = false;
       remaining -= 264 + (shape.coordinate?.length ?? 0) * 2 +
         ((shape.mergedNodes?.length ?? 0) + (children?.sets.length ?? 0)) * 8;
       if (remaining < 0) return;
@@ -299,5 +310,5 @@ export function buildOperationRecipe(
       remaining -= bytes;
     }
   }
-  return { read: lookupRecipe(index), fieldInputs, projectionBudget: remaining };
+  return { read: lookupRecipe(index), fieldInputs, policyFree, policyScopes, projectionBudget: remaining };
 }

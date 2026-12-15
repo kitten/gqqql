@@ -11,7 +11,7 @@ import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coer
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
-import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type ArgumentRecipes } from './operation-recipe';
+import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type CompiledRecipe } from './operation-recipe';
 import {
   defaultField, fieldFailure, hasObjectLoader, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverOptions, type ResolverRegistry,
@@ -60,7 +60,7 @@ function checkRequest<Context>(request: ExecutionRequest<Context>, inputs?: Inpu
 
 function prepareOperation<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, inputs?: InputPlan,
-  fieldInputs?: ArgumentRecipes,
+  recipe?: CompiledRecipe,
 ) {
   const { scalars } = request;
   const coerced = template.operation.variables.length
@@ -89,8 +89,15 @@ function prepareOperation<Context>(
   }
   const coercion = createCoercion(scalars, template.hasFragmentArguments
     ? field => coerceArguments(field, scopedVariables(operation, field, variables))
-    : fieldInputs ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments);
+    : recipe?.fieldInputs ? bindArgumentRecipes(recipe.fieldInputs, variables, coerceArguments) : coerceArguments);
   if (cost === undefined) return { operation, variables, coercion };
+  if (cost === Infinity && recipe?.policyFree && (deadline === undefined || recipe.policyScopes !== undefined)) {
+    if (deadline !== undefined) {
+      // NOTE(@kitten): Preserve one clock check per concrete scope and the final input check.
+      for (let i = 0; i <= recipe.policyScopes!; i++) if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+    }
+    return { operation, variables, coercion };
+  }
   const prepared = prepareFieldPolicies(operation, variables, coercion, cost, deadline,
     (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true);
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
@@ -146,16 +153,17 @@ function bindPlainRoot<Context>(
 
 function executeTemplate<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, inputs: InputPlan | undefined,
-  cancellation: AbortSource | undefined, asyncLists: boolean, fieldInputs?: ArgumentRecipes, cursor?: boolean,
+  cancellation: AbortSource | undefined, asyncLists: boolean, recipe?: CompiledRecipe, cursor?: boolean,
 ): PromiseOrValue<GraphQLResult> {
   const deadline = (request as DeadlineOptions)[operationDeadline];
+  const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
   const direct = template.operation.variables.length === 0 &&
-    (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
+    (cost === undefined || cost === Infinity && recipe?.policyFree && deadline === undefined);
   if (direct) {
     const result = bindPlainRoot(request, template, cancellation, asyncLists);
     if (result !== undefined) return result;
   }
-  const prepared = prepareOperation(request, template, inputs, fieldInputs);
+  const prepared = prepareOperation(request, template, inputs, recipe);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
@@ -192,7 +200,7 @@ export function executeValidated<Context>(
     if (typeof checked !== 'boolean') return checked;
     if (prior) {
       const cursor = !!prior.cursorTarget && !hasObjectLoader(request.objectLoaders, prior.cursorTarget);
-      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, asyncLists, prior.fieldInputs, cursor);
+      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, asyncLists, prior, cursor);
     }
     const operation = selected ?? getOperation(document, selector);
     const delivery = asyncLists && (!inline || requiresIncrementalDelivery(document));
@@ -208,7 +216,7 @@ export function executeValidated<Context>(
     const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(template, selector, asyncLists,
       valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
-    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, inputs, cancellation, asyncLists, recipe?.fieldInputs);
+    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, inputs, cancellation, asyncLists, recipe);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
