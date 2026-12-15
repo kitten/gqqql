@@ -1,4 +1,4 @@
-import { Kind, type ConstValue, type Value } from '@gqqql/ast';
+import { Kind, type ConstValue, type ObjectField, type Value } from '@gqqql/ast';
 import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } from './result';
 
 export interface ScalarHooks {
@@ -14,11 +14,22 @@ export interface CoercionOptions {
 }
 
 export function isConstant(value: Value): value is ConstValue {
-  switch (value.kind) {
-    case Kind.Variable: return false;
-    case Kind.List: return value.items.every(isConstant);
-    case Kind.Object: return value.fields.every(field => isConstant(field.value));
-    default: return true;
+  const stack: { items: readonly (Value | ObjectField)[]; index: number }[] = [];
+  for (;;) {
+    if (value.kind === Kind.Variable) return false;
+    if (value.kind === Kind.List || value.kind === Kind.Object) {
+      stack.push({ items: value.kind === Kind.List ? value.items : value.fields, index: 0 });
+    }
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      if (frame.index < frame.items.length) {
+        const item = frame.items[frame.index++];
+        value = item.kind === Kind.ObjectField ? item.value : item;
+        break;
+      }
+      stack.pop();
+    }
+    if (!stack.length) return true;
   }
 }
 

@@ -1,4 +1,4 @@
-import { coerceVariables, compileFieldInputs } from '../internal';
+import { coerceVariables, compileFieldInputs, isConstant } from '../internal';
 import { Kind } from '@gqqql/ast';
 import { parse, parseType, parseValue } from '@gqqql/query-parser';
 import { rootType, schemaFromSDL } from '@gqqql/schema/internal';
@@ -275,6 +275,14 @@ describe('coercion plans', () => {
       });
     }
     expect(coerceLiteral).toHaveBeenCalledTimes(4);
+  });
+
+  it('finds variables at the bottom of deeply nested lists', () => {
+    for (const leaf of ['1', '$x']) {
+      let literal = parseValue(leaf);
+      for (let i = 0; i < 12000; i++) literal = { kind: Kind.List, items: [literal] };
+      expect(isConstant(literal)).toBe(leaf === '1');
+    }
   });
 
   it('passes current variables to a constant scalar child of a mixed input', () => {
