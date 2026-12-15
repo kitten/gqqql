@@ -1678,3 +1678,11 @@ test('keeps aliased introspection in fragments live after a capped native traver
   expect(validate(schema, document, rules, { maxErrors: 1 })[1].message).toContain('limit reached');
   expect(validate(schema, document, rules).map(error => error.message)).toContain('Maximum introspection depth exceeded');
 });
+
+test('requires a synchronous string discriminator on objects for default abstract resolution', () => {
+  const schema = buildSchema('interface I { n: Int } type X implements I { n: Int } type Query { rows: [I] }');
+  const rootValue = { rows: [Object.assign(() => {}, { __typename: 'X' }), { __typename: Promise.resolve('X') }] };
+  const result = executeSync({ schema, document: parse('{ rows { __typename } }'), rootValue });
+  expect(result.data).toEqual({ rows: [null, null] });
+  expect(result.errors?.map(error => error.path)).toEqual([['rows', 0], ['rows', 1]]);
+});
