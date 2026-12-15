@@ -124,7 +124,8 @@ eligibility on each projection. Retain no request data.
 
 Use one field collector for direct selections, directives, fragments and
 scoped bindings. Append plans in first-seen response-key order. Scan the
-ordered plans for matching keys until a ninth distinct key needs an index.
+ordered plans for matching keys while the group is small. Build an index
+only when another distinct key would exceed the scan limit.
 Track and merge only the keys selected more than once. Reuse field plans
 already compiled for the same concrete type. Look up a single unconditional
 root field directly. Dispatch multi-field roots through the ordinary
@@ -162,8 +163,10 @@ Share schema-derived coercion programs only with their existing schema or
 plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
 and errors in definition order and return a fresh record per alias.
-Bound linear argument searches to small argument lists. Preserve hook and
-scope semantics when reusing bindings across aliases.
+Compile and reuse request-local input slots only once aliases repeat
+the same field definition. Limit reuse to short declared and supplied
+argument lists because each slot scans the supplied arguments. Use
+ordinary binding for larger lists, scalar hooks or fragment arguments.
 Fragment bindings are part of the argument scope (LLP 0017).
 Argumentless native calls share the readonly empty map. Pass arguments as
 read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
@@ -180,9 +183,12 @@ handwritten accessors and price the work of choosing them on fresh requests
 ## Executor
 
 Take the shallowest ready wave. At that depth, group work by selection scope
-and concrete type and preserve insertion order. Dispatch fields across their
-ready parents, with one batch call for the group. The mutation root advances
-serially. Loaders drain at the current boundary before the next ready depth.
+and concrete type and preserve insertion order. As with response keys,
+scan a short array of groups to avoid allocating maps for small waves.
+Index larger waves by scope and then type to bound repeated searches.
+Dispatch fields across their ready parents, with one batch call for the
+group. The mutation root advances serially. Loaders drain at the current
+boundary before the next ready depth.
 Pending results settle independently. Null propagation follows the nearest
 nullable ancestor and invalidates its descendants immediately.
 
