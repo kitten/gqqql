@@ -337,7 +337,7 @@ test('applies more specific Accept weights even when a wildcard would accept the
 });
 
 test('returns a non-GraphQL 500 when no well-formed response can be produced (HTTP §5.4)', async () => {
-  const run = createRunner({ schema, context: () => { throw new Error('broken context'); } });
+  const run = createRunner({ schema, formatResult: () => { throw new Error('broken formatter'); } });
   const response = await run(post({ query: '{ greeting }' }, modern));
   expect(response.status).toBe(500);
   expectContentType(response, 'text/plain');

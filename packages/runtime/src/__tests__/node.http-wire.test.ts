@@ -82,7 +82,7 @@ test('rejects mutations over GET with Allow and without executing', async () => 
   expect(change).not.toHaveBeenCalled();
 });
 
-test('rejects unacceptable media and reserves plain 500 for unformable responses', async () => {
+test('rejects unacceptable media and sends context failures as masked GraphQL errors', async () => {
   echo.mockClear();
   const query = '{ echo(text: "hello") }';
   const refused = await get(query, {}, 'text/plain');
@@ -90,9 +90,9 @@ test('rejects unacceptable media and reserves plain 500 for unformable responses
   await refused.text();
   expect(echo).not.toHaveBeenCalled();
   const broken = await post({ query }, modern, { 'x-fail-context': '1' });
-  expect(broken.status).toBe(500);
-  expect(broken.headers.get('content-type')).toMatch(/^text\/plain/);
-  await broken.text();
+  expect(broken.status).toBe(422);
+  expect(broken.headers.get('content-type')).toBe(modern + '; charset=utf-8');
+  expect(await broken.json()).toMatchObject({ errors: [{ message: 'Internal server error.' }] });
   expect(echo).not.toHaveBeenCalled();
 });
 

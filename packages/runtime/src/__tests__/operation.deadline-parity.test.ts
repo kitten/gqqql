@@ -183,9 +183,9 @@ test.each([0, 6])('publishes all timeouts before iterator cleanup can abort the 
 
 test.each([
   ['return', 0, 3, 408], ['return', 1, 3, 408], ['return', 2, 4, 294], ['return', 3, 6, 200],
-  ['throw', 0, 3, 408], ['throw', 1, 3, 408], ['throw', 2, 3, 500],
+  ['throw', 0, 3, 408], ['throw', 1, 3, 408], ['throw', 2, 3, 422],
   ['resolve', 2, 3, 408], ['resolve', 3, 3, 408], ['resolve', 4, 4, 294], ['resolve', 5, 6, 200],
-  ['reject', 2, 3, 408], ['reject', 3, 3, 408], ['reject', 4, 3, 500],
+  ['reject', 2, 3, 408], ['reject', 3, 3, 408], ['reject', 4, 3, 422],
 ] as const)('preserves Fetch context %s ordering at microtask %i', async (mode, delay, samples, expiryStatus) => {
   const schema = buildTestSchema('type Query { one: Int } type Mutation { one: Int }');
   const time = vi.spyOn(performance, 'now');
@@ -215,6 +215,7 @@ test.each([
     expect(response.status).toBe(status);
     expect(one).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
     if (status === 408) expect(await response.json()).toEqual({ errors: [timeout] });
+    else if (status === 422) expect(await response.json()).toEqual({ errors: [{ message: 'late' }] });
     else if (status === 500) expect(await response.text()).toBe('Unable to produce a GraphQL response.');
     else if (status === 200) expect(await response.json()).toEqual({ data: { one: 1 } });
     else {

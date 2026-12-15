@@ -138,21 +138,37 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   ): Promise<Output> {
     const { signal } = request;
     try {
-      const value = context && await context(fetchRequest ? await fetchRequest() : request as Request);
-      return send(formatOutcome(outcome, { context: value as Context, signal }));
+      let value: Context | undefined;
+      if (context) {
+        const input = fetchRequest ? await fetchRequest() : request as Request;
+        try {
+          value = await context(input);
+        } catch (cause) {
+          return send(contextFailure(cause, outcome.operation, signal));
+        }
+      }
+      return send(formatOutcome(outcome, { context: value, signal }));
     } catch {
       return plain(reply, 500, 'Unable to produce a GraphQL response.', signal);
     }
   }
 
-  function formatOutcome(outcome: OperationResult, host: OperationContext<Context>): GraphQLResult {
+  function contextFailure(cause: unknown, operation: Operation | undefined, signal: AbortSignal): GraphQLResult {
+    if (cause instanceof HostCallbackFailure || cause === deadlineExceeded ||
+      (signal.aborted && signal.reason === cause)) throw cause;
+    const message = cause instanceof Error ? cause.message : 'Request context creation failed.';
+    const result = { errors: [formatError({ message, cause })] };
+    return formatResult ? formatOutcome({ phase: 'request', operation, result }, { signal }) : result;
+  }
+
+  function formatOutcome(outcome: OperationResult, host: OperationContext<Context | undefined>): GraphQLResult {
     const formatted = formatResult!(outcome, host);
     return formatted.errors?.length && security.maskErrors
       ? maskResult(formatted, outcome.phase, outcome.result) : formatted;
   }
 
   function executionFormatter(operation: Operation, value: Context | undefined, signal: AbortSignal): ResultFormatter {
-    const host = { context: value as Context, signal };
+    const host = { context: value, signal };
     return result => formatOutcome({ phase: 'execution', operation, result }, host);
   }
 
@@ -202,7 +218,14 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
   }
 
   async function produceContext(request: RunnerRequest | Request, fetchRequest?: () => Promise<Request>) {
-    return context!(fetchRequest ? await fetchRequest() : request as Request);
+    if (!fetchRequest) return context!(request as Request);
+    let input: Request;
+    try {
+      input = await fetchRequest();
+    } catch (cause) {
+      throw new HostCallbackFailure(cause);
+    }
+    return context!(input);
   }
 
   function events<Output>(
@@ -309,8 +332,17 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const expires = deadlineAt(operation);
       if (expires !== undefined && context) deadline = new ExecutionDeadline(signal, expires);
       if (onPhase) callHost(() => onPhase('plan', selection));
-      const pending = context && produceContext(request, fetchRequest);
-      const value = pending && await (deadline ? deadline.wait(pending) : pending);
+      let value: Context | undefined;
+      if (context) {
+        const pending = produceContext(request, fetchRequest);
+        try {
+          value = await (deadline ? deadline.wait(pending) : pending);
+        } catch (cause) {
+          const failure = contextFailure(cause, operation, signal);
+          phase = 'request';
+          return subscription ? events(reply, signal, prepend(failure), phase) : single(failure);
+        }
+      }
       const controller = subscription ? new AbortController() : undefined;
       const execution = executionRequest(activeSchema, document, parameters, value, controller?.signal ?? signal, deadline ?? expires);
       const executeStart = onPhase ? performance.now() : 0;
@@ -326,7 +358,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
             return events(reply, signal, result, phase, format, abort);
           }
           const failure = formatResult
-            ? formatOutcome({ phase, operation, result }, { context: value as Context, signal }) : result;
+            ? formatOutcome({ phase, operation, result }, { context: value, signal }) : result;
           return events(reply, signal, prepend(failure), phase);
         } finally {
           signal.removeEventListener('abort', abort);
@@ -339,7 +371,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       const result = 'then' in work ? await work : work;
       onPhase?.('execute', performance.now() - executeStart);
       if (!('next' in result)) {
-        if (formatResult) return single(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value as Context, signal }));
+        if (formatResult) return single(formatOutcome({ phase: resultPhase(result), operation, result }, { context: value, signal }));
         if (!onPhase && (selected === modern || selected === legacy) && Object.hasOwn(result, 'data') && !result.errors?.length) {
           return reply(200, selected === modern ? modernContentType : legacyContentType, serialize(result), signal);
         }

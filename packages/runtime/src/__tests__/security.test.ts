@@ -1085,8 +1085,8 @@ test.each([
 ])('does not expose context exceptions shaped like engine or adapter diagnostics', async cause => {
   const run = createRunner({ schema, context: () => { throw cause; } });
   const response = await run(post('{ one }'));
-  expect(response.status).toBe(500);
-  expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ errors: [masked] });
 });
 
 test('does not report parse observer and host cache exceptions as client syntax errors', async () => {
