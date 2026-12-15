@@ -138,11 +138,13 @@ test.each(['directiveReferencesItselfIndirectly', 'directiveExtensionReferencesP
       if (value?.kind === Kind.DirectiveDefinition) visits++;
       return get.call(this, value);
     };
+    let errors;
     try {
-      expect(validateSchema(schema, [rule])).toEqual([]);
+      errors = validateSchema(schema, [rule]);
     } finally {
       Map.prototype.get = get;
     }
+    expect(errors).toEqual([]);
     expect(visits).toBeGreaterThan(0);
     expect(visits).toBeLessThan(size * 10);
   },
@@ -160,5 +162,25 @@ test('reports all missing ancestors in owner and implements order', () => {
     ['Query', 'Implementing B also requires implementing A.'],
     ['Query', 'Implementing C also requires implementing A.'],
     ['Other', 'Implementing B also requires implementing A.'],
+  ]);
+});
+
+test('keeps direct self-use separate from indirect definition and extension cycles', () => {
+  const schema = schemaFromSDL(parseSchemaExtension(`
+    type Query { a: Int }
+    directive @a @a on DIRECTIVE_DEFINITION
+    directive @b @b @c on DIRECTIVE_DEFINITION
+    directive @c @b on DIRECTIVE_DEFINITION
+    directive @d on DIRECTIVE_DEFINITION
+    extend directive @a @a
+    extend directive @d @d @a
+    extend directive @a @d
+  `));
+  expect(validateSchema(schema).map(error => [error.code, error.coordinate])).toEqual([
+    ['directiveExtensionNotReapplied', '@a'], ['directiveExtensionUsesPrevious', '@a'],
+    ['directiveExtensionUsesPrevious', '@d'],
+    ['directiveUsesItself', '@a'], ['directiveUsesItself', '@b'],
+    ['directiveReferencesItselfIndirectly', '@b'], ['directiveReferencesItselfIndirectly', '@c'],
+    ['directiveExtensionReferencesPrevious', '@a'], ['directiveExtensionReferencesPrevious', '@d'],
   ]);
 });

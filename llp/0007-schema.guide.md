@@ -293,8 +293,8 @@ final type relationships from the effective graph. Check directive definition
 cycles against original directives and extended types. Check directive
 extension cycles against extended directives and types (Spec §3.13 and §3.13.6).
 Compute strongly connected components iteratively within each graph. Keep
-direct self-use separate from indirect cycles. An extension closes a cycle
-when its owner and the applied directive belong to the same component.
+direct self-use separate from indirect cycles. Report an indirect extension
+cycle only when distinct owner and applied directives share a component.
 Profile enforcement uses the same directive
 sites, checking a directive definition's name first and nested applications
 before their owners. Schema validation checks owners before their children.
