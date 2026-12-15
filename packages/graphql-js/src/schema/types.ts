@@ -297,9 +297,12 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
   getValue(name: string): GraphQLEnumValue | undefined { return this.#valueMap()[name]; }
 
   coerceOutputValue(value: unknown): string {
-    const entry = this.getValues().find(entry => Object.is(entry.value, value) || entry.value === value);
-    if (!entry) throw new TypeError(`Invalid output value for enum ${this.name}.`);
-    return entry.name;
+    const entries = this.getValues();
+    for (let i = 0, length = entries.length; i < length; i++) {
+      const entry = entries[i];
+      if (Object.is(entry.value, value) || entry.value === value) return entry.name;
+    }
+    throw new TypeError(`Invalid output value for enum ${this.name}.`);
   }
 
   coerceInputValue(value: unknown): any {

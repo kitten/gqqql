@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  buildSchema, execute, executeSync, parse, type GraphQLObjectType,
+  buildSchema, execute, executeSync, parse, type GraphQLEnumType, type GraphQLObjectType,
 } from '../index';
 
 test('keeps predicate order and later failures after a synchronous match', async () => {
@@ -37,4 +37,19 @@ test('keeps composite callback arguments fresh across alternating fields and ali
   const row = { a: { value: 1 }, b: { value: 2 }, again: { value: 3 } };
   expect(executeSync({ schema, document, rootValue: { rows: [{}, {}] } })).toEqual({ data: { rows: [row, row] } });
   expect(calls.size).toBe(6);
+});
+
+test('serializes live enum values and preserves failures on individual list items', async () => {
+  const schema = buildSchema('enum State { A B } type Query { states: [State] }');
+  const state = schema.getType('State') as GraphQLEnumType;
+  const document = parse('{ states }');
+  const result = executeSync({ schema, document, rootValue: { states: ['A', 'bad'] } });
+  expect(result.data).toEqual({ states: ['A', null] });
+  expect(result.errors?.[0]).toMatchObject({
+    message: 'Invalid output value for enum State.', path: ['states', 1], originalError: expect.any(TypeError),
+  });
+  state.getValue('A')!.value = NaN;
+  state.getValue('B')!.value = -0;
+  const states = [NaN, Promise.resolve(0), null];
+  expect(await execute({ schema, document, rootValue: { states } })).toEqual({ data: { states: ['A', 'B', null] } });
 });

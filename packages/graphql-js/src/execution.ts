@@ -155,7 +155,6 @@ function resolveByPredicate(types?: readonly GraphQLObjectType[]): GraphQLTypeRe
       const type = possible[i];
       const result = (hooks ? hooks[i] : type.isTypeOf)?.call(type, value, context, info) ?? false;
       if (result === true && first < 0) first = i;
-      // Later predicates can fail even after a match. Inspect thenables after all hooks have run.
       if (typeof result !== 'boolean') (checks ??= new Array(possible.length).fill(false))[i] = result;
     }
     if (!checks?.some(pending)) return possible[first]?.name;
@@ -170,16 +169,17 @@ export const defaultTypeResolver: GraphQLTypeResolver<unknown, unknown> = (value
   typeName(value) ?? checkPossibleTypes(value, context, info, abstract);
 
 function adaptedResult(
-  type: GraphQLOutputType, value: unknown, context: unknown, info: () => GraphQLResolveInfo,
+  type: GraphQLOutputType, value: unknown, context: unknown, info: (() => GraphQLResolveInfo) | undefined,
   check: GraphQLIsTypeOfFn<unknown, unknown> | undefined,
 ): unknown {
   if (type instanceof GraphQLNonNull) return adaptedResult(type.ofType, value, context, info, check);
   if (value == null) return value;
   if (type instanceof GraphQLEnumType) {
-    return map(value, result => result == null || result instanceof Error ? result : type.serialize(result));
+    if (!pending(value)) return value instanceof Error ? value : type.serialize(value);
+    return Promise.resolve(value).then(result => result == null || result instanceof Error ? result : type.serialize(result));
   }
   if (type instanceof GraphQLObjectType && check) {
-    return map(value, object => object == null || object instanceof Error ? object : map(check(object, context, info()), matches => {
+    return map(value, object => object == null || object instanceof Error ? object : map(check(object, context, info!()), matches => {
       if (!matches) throw new GraphQLError('Expected value to resolve to type "' + type.name + '".');
       return object;
     }));
@@ -622,7 +622,8 @@ class ExecutionAdapter {
     if (!callback) {
       if (!adaptOutput) return property;
       let resolverInfo: GraphQLResolveInfo | undefined;
-      return adaptedResult(type, property, this.contextValue, () => resolverInfo ??= this.info(field, parent, type, path), check);
+      return adaptedResult(type, property, this.contextValue,
+        check ? () => resolverInfo ??= this.info(field, parent, type, path) : undefined, check);
     }
 
     const nativeArgs = field.definition.arguments;
@@ -630,7 +631,7 @@ class ExecutionAdapter {
     const resolverInfo = this.info(field, parent, type, path);
     const value: unknown = resolver ? resolver(source, argsMap, this.contextValue, resolverInfo)
       : callback.call(source, argsMap, this.contextValue, resolverInfo);
-    return adaptOutput ? adaptedResult(type, value, this.contextValue, () => resolverInfo, check) : value;
+    return adaptOutput ? adaptedResult(type, value, this.contextValue, check ? () => resolverInfo : undefined, check) : value;
   }
 
   private adaptArguments(
@@ -643,11 +644,12 @@ class ExecutionAdapter {
       const ordered = nativeArgs.length === publicArgs.length &&
         nativeArgs.every((argument, index) => argument.name === publicArgs[index].name);
       const scalar = ordered ? publicArgs.map(argument => {
-        let type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
-        while (type instanceof GraphQLNonNull || type instanceof GraphQLList) {
-          type = Object.getOwnPropertyDescriptor(type, 'ofType')?.value;
+        const type: unknown = Object.getOwnPropertyDescriptor(argument, 'type')?.value;
+        let nullable = type;
+        while (nullable instanceof GraphQLNonNull || nullable instanceof GraphQLList) {
+          nullable = Object.getOwnPropertyDescriptor(nullable, 'ofType')?.value;
         }
-        return type instanceof GraphQLScalarType;
+        return nullable instanceof GraphQLScalarType;
       }) : undefined;
       layout = { native: nativeArgs, public: publicArgs, scalar, allScalar: !!scalar?.every(Boolean) };
       if (!this.argumentLayout || this.argumentLayout.native === nativeArgs) this.argumentLayout = layout;
