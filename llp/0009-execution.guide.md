@@ -163,8 +163,8 @@ Share schema-derived coercion programs only with their existing schema or
 plan owner. Bind custom scalar hooks to the current execution or delivery.
 Read the last supplied occurrence on unchecked documents, apply defaults
 and errors in definition order and return a fresh record per alias.
-Compile and reuse request-local input slots only once aliases repeat
-the same field definition. Limit reuse to short declared and supplied
+Compile and reuse request-local input slots only when consecutive
+eligible aliases share a field definition. Limit reuse to short declared and supplied
 argument lists because each slot scans the supplied arguments. Use
 ordinary binding for larger lists, scalar hooks or fragment arguments.
 Fragment bindings are part of the argument scope (LLP 0017).
