@@ -171,9 +171,10 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Evict oldest entries until it fits both caps. Subtract each
   stored charge on eviction. A hit returns the same tree without refreshing
   its position or charging again. Keep registration independent of FIFO
-  residency (LLP 0015). With trusted documents enabled, bypass any supplied host
-  parse cache. Otherwise a supplied HTTP parse cache receives readonly parsed ASTs on the first successful parse and controls
-  eviction. Prefix its exact-source key with the effective profile bit mask
+  residency (LLP 0015). Disable retention when HTTP sets `parseCache: false`.
+  For trusted documents, ignore a supplied host map and keep the runner FIFO.
+  For open HTTP requests with a host map, store the readonly AST after the
+  first successful parse and leave eviction to the host. Prefix its exact-source key with the effective profile bit mask
   and `:`. Bits 1, 2 and 4 represent fragment arguments, OneOf and incremental
   delivery. Require an exact source and runner-policy parser proof before
   accepting a result from the host cache. Reparse when the proof is absent

@@ -67,15 +67,29 @@ test('ordinary runners continue to require query text', async () => {
   expect((await result(run, { documentId: 'read' }))[0]).toBe(422);
 });
 
-test('trusted execution uses the admitted source even if the host parse cache disagrees', async () => {
+test('trusted HTTP requests share the runner FIFO and bypass the host parse cache', async () => {
   const source = '{ greeting }';
+  const parseCache = new Map([['2:' + source, parse('{ __typename }')]]);
+  const read = vi.spyOn(parseCache, 'get');
+  const write = vi.spyOn(parseCache, 'set');
+  const operations: unknown[] = [];
   const run = createRunner({
     schema,
     root: { greeting: 'Hello' },
     trustedDocuments: new Map([['read', source]]),
-    parseCache: new Map([['2:' + source, parse('{ __typename }')]]),
+    parseCache,
+    formatResult(outcome) {
+      operations.push(outcome.operation);
+      return outcome.result;
+    },
   });
-  expect(await result(run, { documentId: 'read' })).toEqual([200, { data: { greeting: 'Hello' } }]);
+  for (let i = 0; i < 2; i++) {
+    expect(await result(run, { documentId: 'read' })).toEqual([200, { data: { greeting: 'Hello' } }]);
+  }
+  expect(operations[0]).toBeDefined();
+  expect(operations[1]).toBe(operations[0]);
+  expect(read).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
 });
 
 test('registration verifies the SHA-256 of exact UTF-8 source text before serving any entry', async () => {

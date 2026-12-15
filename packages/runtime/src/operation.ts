@@ -51,7 +51,8 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
   const trusted = options.trustedDocuments === undefined ? undefined :
     registerTrustedDocuments(options.trustedDocuments, schema, active, incremental, parseQuery, extraRules, options.scalars,
       security.denyIntrospection);
-  const configuredParseCache = http ? options.parseCache : undefined;
+  const suppliedCache = http ? options.parseCache : undefined;
+  const configuredParseCache = trusted && suppliedCache !== false ? undefined : suppliedCache;
   const allowRecipe = http !== undefined && configuredParseCache === undefined && !incremental && !extraRules;
   const parseCachePrefix = ((profile?.fragmentArguments ? 1 : 0) |
     (profile?.oneOf !== false ? 2 : 0) | (incremental ? 4 : 0)) + ':';
@@ -101,7 +102,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
 
   const read = configuredParseCache === undefined
     ? CachedDocument.createParseFIFO(parseQuery, security)
-    : configuredParseCache === false || trusted ? parseQuery
+    : configuredParseCache === false ? parseQuery
     : (source: string) => {
       if (source.length > security.limits.maxSourceCodeUnits) throw new ParserLimitError('maxSourceCodeUnits', source, 0);
       const key = parseCachePrefix + source;
