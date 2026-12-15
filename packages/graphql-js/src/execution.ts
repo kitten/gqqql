@@ -520,7 +520,7 @@ class ExecutionAdapter {
   recordPath(field: ResolverField, parent: GraphQLObjectType, scope = this.readPathScope()): ResponsePath {
     const keys = field.path();
     const last = keys.length - 1;
-    const terminal = this.compactPaths && this.plan.paths && field.children === undefined ? keys[last] : undefined;
+    const terminal = this.compactPaths && field.children === undefined ? keys[last] : undefined;
     const end = terminal === undefined ? last : last - 1;
     let prev: ResponsePath | undefined;
     let entries = scope.index ??= new Map();
@@ -532,9 +532,7 @@ class ExecutionAdapter {
       if (isField) recipe = recipe?.children?.get(key);
       let entry = entries.get(key);
       if (!entry) {
-        const typename = isField
-          ? index === last ? parent.name : recipeType
-          : undefined;
+        const typename = !isField ? undefined : index === last ? parent.name : recipeType;
         entry = { path: { prev, key, typename }, children: undefined };
         entries.set(key, entry);
       }
@@ -723,9 +721,10 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
     planned.abstract ? Object.create(null) : undefined;
   if (abstractResolvers) for (const type of planned.abstract!) {
     const hook = type.resolveType ?? args.typeResolver ?? defaultTypeResolver;
-    const resolveType = hook === defaultTypeResolver ? resolveByPredicate(schema.getPossibleTypes(type)) : hook;
+    const useDefault = hook === defaultTypeResolver;
+    const resolveType = useDefault ? resolveByPredicate(schema.getPossibleTypes(type)) : hook;
     abstractResolvers[type.name] = (value, _resolve, field) => {
-      if (hook === defaultTypeResolver) {
+      if (useDefault) {
         const name = typeName(value);
         if (name !== undefined) return name;
       }

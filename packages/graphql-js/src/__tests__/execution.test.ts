@@ -273,16 +273,28 @@ test('retains concrete and runtime ancestors across merged and shared fragments'
   const result = executeSync({ schema, document, rootValue: { rows: [row], node: row } });
   const item = { x: { leaf: { value: 1 } } };
   expect(result).toEqual({ data: { a: [item], b: [item], node: item } });
-  expect(retained).toHaveLength(3);
-  for (const info of retained) {
-    const path = info.path;
+  const roots = retained.map(({ path }) => {
     expect(path.typename).toBe('Leaf');
     expect(path.prev).toMatchObject({ key: 'leaf', typename: 'Child', prev: { key: 'x', typename: 'Row' } });
     const ancestor = path.prev!.prev!.prev!;
     const root = ancestor.key === 0 ? ancestor.prev! : ancestor;
     expect(root.typename).toBe('Query');
-    expect(['a', 'b', 'node']).toContain(root.key);
-  }
+    return root.key;
+  });
+  expect(roots.sort()).toEqual(['a', 'b', 'node']);
+});
+
+test('retains the mutation root type through a named fragment', () => {
+  const schema = buildSchema(`
+    schema { query: Read mutation: Write }
+    type Read { id: Int }
+    type Write { save: Row }
+    type Row { root: String }
+  `);
+  const document = parse('mutation { saved: save { ...Root } } fragment Root on Row { root }');
+  (schema.getType('Row') as GraphQLObjectType).getFields().root.resolve = (_, _args, _context, info) =>
+    info.path.prev?.typename;
+  expect(executeSync({ schema, document, rootValue: { save: {} } })).toEqual({ data: { saved: { root: 'Write' } } });
 });
 
 test('bounds routing through nested fragment diamonds even when no rows resolve', () => {
