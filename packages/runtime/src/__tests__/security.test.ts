@@ -1644,7 +1644,7 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const schema = buildTestSchema(`
     scalar Key
-    type Query { one: Int list: [Row] item: Item }
+    type Query { one: Int list: [Row] item: Item row: Row }
     type Mutation { one: Int }
     interface Item { value: Int }
     type Row implements Item { value: Int }
@@ -1652,6 +1652,7 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
   for (const [query, data, path] of [
     ['{ one }', { one: null }, ['one']],
     ['mutation { one }', { one: null }, ['one']],
+    ['{ row { value } }', { row: { value: null } }, ['row', 'value']],
     ['{ list { value } }', { list: [{ value: null }] }, ['list', 0, 'value']],
     ['{ item { value } }', { item: { value: null } }, ['item', 'value']],
   ] as const) {
@@ -1664,7 +1665,7 @@ test.each([false, true])('enforces deadlines on warm scalar and trusted plans (t
       schema, security: { deadlines: { queryMs: 10, mutationMs: 10 } },
       trustedDocuments: trusted ? new Map([['id', query]]) : undefined,
       scalars: new Map([['Key', { coerceInput: String }]]),
-      root: { list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
+      root: { row: {}, list: [{}], item: {} }, abstractResolvers: { Item: () => 'Row' },
       resolvers: { 'Query.one': resolve, 'Mutation.one': resolve, 'Row.value': resolve },
     });
     const params = trusted ? { documentId: 'id' } : { query };

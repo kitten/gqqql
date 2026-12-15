@@ -972,8 +972,8 @@ export class Engine<Context> {
 
   protected dispatchPreparedStep(field: FieldPlan, records: readonly Target[]): void {
     const step = (field as FieldPlan & { [dispatchStep]?: true | Leaf })[dispatchStep];
-    if (!step || records.length !== 1 ||
-        this.deadline !== undefined || this.deadlineMisses) {
+    const deadline = this.deadline;
+    if (!step || records.length !== 1 || this.deadlineMisses || deadlinePassed(deadline)) {
       this.resolveField(field, records);
       return;
     }
@@ -1011,6 +1011,11 @@ export class Engine<Context> {
         } else value = property;
       }
       if (this.rootPosition.dead) { quiet(value); return; }
+      if (deadline !== undefined && deadlinePassed(deadline)) {
+        this.missDeadline([position ?? this.fieldPosition(field, record)]);
+        quiet(value);
+        return;
+      }
       if (step !== true) {
         if (value == null) {
           if (!required) {
@@ -1020,7 +1025,9 @@ export class Engine<Context> {
           }
         } else if (typeof value !== 'object' && typeof value !== 'function') {
           if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
-          record.data[key] = this.coercion.leaf(step, value);
+          const output = this.coercion.leaf(step, value);
+          if (deadline !== undefined && deadlinePassed(deadline)) this.missDeadline([position ?? this.fieldPosition(field, record)]);
+          else record.data[key] = output;
           return;
         }
       }
@@ -1034,6 +1041,7 @@ export class Engine<Context> {
           return;
         }
         position ??= createPosition(record.position, key, required, record.data);
+        if (deadline !== undefined && this.fieldExpired(position)) return;
         const data: Data = { ...emptyResponse, __proto__: null };
         record.data[key] = data;
         if (field.children) this.enqueueRecords(field.children, field.namedReturnType as ObjectType, { position, source: value, data });
@@ -1049,6 +1057,7 @@ export class Engine<Context> {
       }
     } catch (cause) {
       position ??= createPosition(record.position, key, required, record.data);
+      if (deadline !== undefined && this.fieldExpired(position)) return;
       if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
       this.fail(position, field, cause);
     }
@@ -1086,11 +1095,11 @@ export class Engine<Context> {
           value = rich(source, args, this.context, view);
         } else value = resolve ? resolve(source, args, this.context) : readFieldProperty(source, field.name);
         if (this.rootPosition.dead) { quiet(value); return; }
+        const owned = view && viewPosition(view, false)?.ownedSignals;
         if ((value == null ? required : typeof value === 'object' || typeof value === 'function') ||
-            rich && deadline !== undefined && deadlinePassed(deadline)) {
+            rich && (!builtin || owned) && deadline !== undefined && deadlinePassed(deadline)) {
           return [i, value, view && viewPosition(view, true)];
         }
-        const owned = view && viewPosition(view, false)?.ownedSignals;
         if (owned) this.releaseSignals(owned);
         const output = value == null ? null : builtin ? builtin(value)
           : coerceResult(plan ??= this.coercion.leafPlan(leaf), value);
@@ -1167,13 +1176,10 @@ export class Engine<Context> {
         }
         if (this.rootPosition.dead) { quiet(value); return; }
         if (timed && this.fieldExpired(position, value)) continue;
-        if (!timed && leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
+        if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
-          try {
-            write(position, this.coercion.leaf(leaf, value));
-          } catch (cause) {
-            this.fail(position, field, cause);
-          }
+          const output = this.coercion.leaf(leaf, value);
+          if (!timed || !this.fieldExpired(position)) write(position, output);
           continue;
         }
         if (timed) write(position, null);

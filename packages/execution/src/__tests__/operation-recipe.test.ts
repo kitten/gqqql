@@ -863,3 +863,36 @@ test('reports a timed out abstract item when reading its type throws at the dead
     });
   } finally { clock.mockRestore(); }
 });
+
+test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])('times out a warm prepared step during %s', phase => {
+  const schema = buildTestSchema('scalar Token type Query { row: Row } type Row { one: Int next: Row token: Token }');
+  const object = phase === 'object';
+  const document = parse(object ? '{ row { one next { one } } }' : '{ row { one token } }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  let late = false;
+  const expire = () => { if (late) clock.mockReturnValue(10); };
+  const request = {
+    schema, document, root: { row: { one: 1 } }, [operationDeadline]: 10,
+    resolvers: {
+      'Row.next': () => { expire(); return { one: 2 }; },
+      'Row.token': () => {
+        if (phase === 'null' || phase === 'throw') expire();
+        if (late && phase === 'throw') throw new Error('late');
+        return phase === 'null' ? null : 'ok';
+      },
+    },
+    scalars: new Map([['Token', { coerceResult: () => {
+      expire();
+      if (late && phase === 'coerceThrow') throw new Error('late');
+      return 'ok';
+    } }]]),
+  };
+  try {
+    for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
+    expect(findOperationRecipe(document, schema, null)?.cursor).toBe(true);
+    late = true;
+    const key = object ? 'next' : 'token';
+    expect(execute(request)).toEqual({ data: { row: { one: 1, [key]: null } },
+      errors: [{ message: 'The GraphQL operation deadline was exceeded.', path: ['row', key], extensions: { code: 'OPERATION_TIMEOUT' } }] });
+  } finally { clock.mockRestore(); }
+});
