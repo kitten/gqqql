@@ -984,6 +984,23 @@ test('charges a shared subtree at each effective page size, including zero', asy
   });
 });
 
+test('charges nested pages under every implementation of an abstract type', async () => {
+  const schema = schemaFromSDL(parseSchema(`
+    interface Entry { list(n: Int): [Entry] value: Int }
+    type A implements Entry { list(n: Int): [Entry] value: Int }
+    type B implements Entry { list(n: Int): [Entry] value: Int }
+    type Query { entry: Entry }
+  `), { fieldPolicies: { 'Entry.list': { pagination: { sizeArgument: 'n' } }, 'B.value': { costWeight: 2 } } });
+  const query = '{ entry { list(n: 2) { list(n: 3) { value } } } }';
+  // NOTE(@kitten): 1 + 2 * 2 + 2 * 2 * 2 * 3 + 2 * 2 * 6 * (1 + 2)
+  const accepted = createRunner({ schema, security: { limits: { maxOperationCost: 101 } } });
+  expect((await accepted.runOperation({ query }, host)).phase).toBe('execution');
+  const rejected = createRunner({ schema, security: { limits: { maxOperationCost: 100 } } });
+  expect(await rejected.runOperation({ query }, host)).toMatchObject({
+    phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+  });
+});
+
 test('stops policy preparation when the operation deadline expires', async () => {
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const later = vi.fn(() => 1);
