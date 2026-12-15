@@ -66,6 +66,7 @@ export interface DepthPlan {
 export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan | null {
   const program = (operation.scopes as RecipeScopeIndex)[recipeKey]?.program;
   if (program?.projection !== undefined) return program.projection;
+  // NOTE(@kitten): The base includes the retained targets array. Charge each reference in fieldsFor.
   const builder: ProjectionBuilder = { coordinates: new Set(), targets: [], bytes: 160 };
   const output = compile(operation, field, field.definition.type, builder);
   const projection = output ? { output, coordinates: builder.coordinates, targets: builder.targets } : null;
