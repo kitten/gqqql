@@ -6,7 +6,7 @@ import { OutputKind, type Instruction, type Output } from './projector';
 
 interface ProjectionBuilder {
   readonly coordinates: Set<string>;
-  readonly targets: string[];
+  readonly targets: ObjectType[];
   bytes: number;
 }
 
@@ -16,7 +16,7 @@ function fieldsFor(
   if (type.name.startsWith('__')) return;
   const fields = directScopeFields(plan, scope, type);
   if (!fields) return;
-  builder.targets.push(type.name);
+  builder.targets.push(type);
   builder.bytes += 8;
   const program: Instruction[] = [];
   for (const field of fields) {
@@ -60,7 +60,7 @@ function compile(
 export interface DepthPlan {
   readonly output: Output;
   readonly coordinates: ReadonlySet<string>;
-  readonly targets: readonly string[];
+  readonly targets: readonly ObjectType[];
 }
 
 export function depthPlan(operation: OperationPlan, field: FieldPlan): DepthPlan | null {

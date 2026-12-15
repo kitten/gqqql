@@ -10,7 +10,7 @@ import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFie
 import { onAbort, type AbortSource, type StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
 import { canProjectArrays } from './projector';
-import { tryDepthCompletion } from './depth';
+import { hasObjectLoader, tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
   fieldFailure, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
@@ -376,6 +376,10 @@ class AbstractResolverView extends PositionResolverView implements ResolverField
   get signal() { return this.positionSignal(0); }
   get path() { return this.#path ??= this.pathAt.bind(this); }
   get signalAt() { return this.#signalAt ??= this.positionSignal.bind(this); }
+}
+
+function arrayCapacity(length: number): number {
+  return Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
 }
 
 function createPosition(
@@ -1255,9 +1259,9 @@ export class Engine<Context> {
           if (named.kind === Kind.ObjectType && !lookup(loaders, named.name) ||
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
               !lookup(this.options.abstractResolvers, named.name) &&
-              !(loaders && this.plan.schema.possibleTypes.get(named.name)?.some(type => lookup(loaders, type.name)))) {
+              !(loaders && hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name)))) {
             this.completeObjectArray(itemType, required, position, value, field, args,
-              named.kind === Kind.ObjectType ? named : named.name, iterator === Array.prototype[Symbol.iterator]);
+              named.kind === Kind.ObjectType ? named : named.name, iterator === arrayIterator);
             return;
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
@@ -1410,8 +1414,7 @@ export class Engine<Context> {
     const isLazyEntry = isLazy<Context>;
     const isPendingEntry = pending;
     const returnedErrors = this.returnedErrors;
-    const length = standardIterator ? entries.length : 0;
-    const capacity = Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
+    const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
     const result = new Array<unknown>(capacity);
     const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;
     const records = !groups && scope ? new Array<Target>(capacity) : undefined;
@@ -1490,8 +1493,7 @@ export class Engine<Context> {
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
     args: Arguments, leaf: Leaf, standardIterator: boolean,
   ): void {
-    const length = standardIterator ? entries.length : 0;
-    const capacity = Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
+    const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
     const result = new Array<unknown>(capacity);
     write(position, result);
     const timed = this.deadline !== undefined;

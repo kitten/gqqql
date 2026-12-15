@@ -1,10 +1,18 @@
 import { Kind } from '@gqqql/ast';
+import type { Object as ObjectType } from '@gqqql/schema/internal';
 import { depthPlan } from './depth-plan';
 import type { Coercion } from './engine';
 import { returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import type { FieldPlan, OperationPlan } from './plan';
 import { bail, canProjectArrays, project } from './projector';
 import { lookup, type ResolverOptions } from './resolvers';
+
+export function hasObjectLoader<Context>(
+  loaders: ResolverOptions<Context>['objectLoaders'], targets: readonly ObjectType[] | undefined,
+): boolean {
+  if (loaders && targets) for (const type of targets) if (lookup(loaders, type.name)) return true;
+  return false;
+}
 
 export function tryDepthCompletion<Context>(
   plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,
@@ -23,10 +31,7 @@ export function tryDepthCompletion<Context>(
       }
     }
     const program = depthPlan(plan, field);
-    if (!program) return;
-    if (objectLoaders) {
-      for (const target of program.targets) if (lookup(objectLoaders, target)) return;
-    }
+    if (!program || hasObjectLoader(objectLoaders, program.targets)) return;
     if (resolvers || plainResolvers || batchResolvers) {
       for (const coordinate of program.coordinates) {
         if (resolvers && Object.hasOwn(resolvers, coordinate) ||
