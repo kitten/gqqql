@@ -98,9 +98,11 @@ test('registration verifies the SHA-256 of exact UTF-8 source text before servin
   const id = 'sha256:' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const root = { greeting: 'Hello' };
   const valid = createRunner({ schema, root, trustedDocuments: new Map([[id, source]]) });
-  expect(await result(valid, { documentId: id })).toEqual([200, { data: { greeting: 'Hello' } }]);
   const invalid = createRunner({ schema, root, trustedDocuments: new Map([[id, source + '\n'], ['other', '{ greeting }']]) });
-  expect((await invalid(post({ documentId: 'other' }))).status).toBe(500);
+  for (let i = 0; i < 2; i++) {
+    expect(await result(valid, { documentId: id })).toEqual([200, { data: { greeting: 'Hello' } }]);
+    expect((await invalid(post({ documentId: 'other' }))).status).toBe(500);
+  }
   expect(() => createRunner({ schema, trustedDocuments: new Map([['sha256:bad', source]]) })).toThrow(/SHA-256/);
 });
 

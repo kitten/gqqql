@@ -47,7 +47,12 @@ export function registerTrustedDocuments(
     admitted.set(id, source);
   }
 
-  const ready = digests.length ? Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(() => {}) : undefined;
-  void ready?.catch(() => {});
-  return { sources: admitted, ready };
+  const registry = { sources: admitted, ready: undefined as Promise<void> | undefined };
+  if (digests.length) {
+    registry.ready = Promise.all(digests.map(([id, source]) => verifyDigest(id, source))).then(() => {
+      registry.ready = undefined;
+    });
+    void registry.ready.catch(() => {});
+  }
+  return registry;
 }
