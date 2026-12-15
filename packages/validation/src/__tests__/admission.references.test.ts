@@ -95,10 +95,19 @@ test('bounds shared fragment expansion independently of the comparison ceiling',
     expect(validate(schema, document, { admission })).toEqual(aborted);
   }
   expect(validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] })).toEqual(aborted);
+});
 
+test('stops expansion across fragment argument bindings without any field pairs', () => {
   const scoped = profileSchemaFromSDL(parseSchema('type Query { value(n: Int): Int }'),
     resolveFeatures({ fragmentArguments: true }));
-  const withArguments = parseWithFragmentArguments(operations.join(' ').replaceAll('...Tail', '...Tail(n: 1)') +
-    ' fragment Tail($n: Int) on Query { value(n: $n) ' + fields.join(' ') + ' }');
-  expect(validate(scoped, withArguments, { admission: base })).toEqual(aborted);
+  const fields = Array.from({ length: 1024 }, (_, i) => `f${i}: value(n: $n)`);
+  const tail = ' fragment Tail($n: Int) on Query { ' + fields.join(' ') + ' }';
+  const operations = Array.from({ length: 512 }, (_, i) =>
+    `query Q${i} { ...F${i} } fragment F${i} on Query { ...Tail(n: ${i}) }`);
+  const small = parseWithFragmentArguments(operations.slice(0, 2).join(' ') + tail);
+  const large = parseWithFragmentArguments(operations.join(' ') + tail);
+  for (const admission of [undefined, policy()]) {
+    expect(validate(scoped, small, { admission })).toEqual([]);
+    expect(validate(scoped, large, { admission })).toEqual([{ message: 'Validation aborted.' }]);
+  }
 });
