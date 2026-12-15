@@ -85,6 +85,8 @@ export function loaderConfiguration<Key, Context>(source: LoaderSource<Key, Cont
     ? source[loaderTag] as { readonly cache: boolean; readonly cacheKey?: (key: Key) => unknown } : undefined;
 }
 
+const missingResult = Symbol('missing result');
+
 /** Orders rows by the requested keys and returns a field failure for each missing row by default. */
 export function orderResults<Key, Result, CacheKey = Key, Missing extends Result | FieldFailure | null = Result | FieldFailure | null>(
   keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
@@ -98,21 +100,32 @@ export function orderResults<Key, Result, CacheKey = Key>(
   keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
   options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Result | FieldFailure | null },
 ): readonly (Result | FieldFailure | null)[] {
-  const normalize: (key: Key) => unknown = options?.cacheKey ?? ((key: Key) => key);
-  const normalizedKeys = options?.cacheKey ? keys.map(key => normalize(key)) : keys;
-  const requested = new Set(normalizedKeys);
-  const rows = new Map<unknown, Result>();
+  const normalize = options?.cacheKey;
+  const normalized = normalize && new Array<Key | CacheKey>(keys.length);
+  const rows = new Map<Key | CacheKey, Result | typeof missingResult>();
+  for (let index = 0; index < keys.length; index++) {
+    if (!(index in keys)) continue;
+    const key = normalize ? normalize(keys[index]) : keys[index];
+    if (normalized) normalized[index] = key;
+    rows.set(key, missingResult);
+  }
   for (const value of values) {
-    const key = normalize(keyOf(value));
-    if (!requested.has(key)) continue;
-    if (rows.has(key)) throw new TypeError('Duplicate result key.');
+    const raw = keyOf(value);
+    const key = normalize ? normalize(raw) : raw;
+    const existing = rows.get(key);
+    if (existing === undefined && !rows.has(key)) continue;
+    if (existing !== missingResult) throw new TypeError('Duplicate result key.');
     rows.set(key, value);
   }
-  return keys.map((key, index) => {
-    const normalized = normalizedKeys[index];
-    return rows.has(normalized) ? rows.get(normalized)! : options?.missing
-      ? options.missing(key) : fieldFailure(new TypeError('No result for loader key.'));
-  });
+  const results = new Array<Result | FieldFailure | null>(keys.length);
+  const requested = normalized ?? keys;
+  for (let index = 0; index < keys.length; index++) {
+    if (!(index in keys)) continue;
+    const row = rows.get(requested[index])!;
+    results[index] = row !== missingResult ? row : options?.missing
+      ? options.missing(keys[index]) : fieldFailure(new TypeError('No result for loader key.'));
+  }
+  return results;
 }
 
 export function isLazy<Context>(value: unknown): value is LazyValue<unknown, Context> {
@@ -139,8 +152,40 @@ export function validateLazy<Key, Context>(value: LazyValue<Key, Context>): void
 export class MappedList {
   constructor(readonly source: Iterable<unknown>, private readonly convert: (entry: unknown) => unknown) {}
 
-  *[Symbol.iterator]() {
-    for (const entry of this.source) yield this.convert(entry);
+  [Symbol.iterator](): Iterator<unknown> {
+    const list = this;
+    let iterator: Iterator<unknown> | undefined;
+    let next: Iterator<unknown>['next'];
+    let done = false;
+    return {
+      next() {
+        if (done) return { done: true, value: undefined };
+        done = true;
+        if (!iterator) {
+          iterator = list.source[Symbol.iterator]();
+          next = iterator.next;
+        }
+        const step = Reflect.apply(next, iterator, []);
+        if (Object(step) !== step) throw new TypeError('Invalid iterator result.');
+        if (step.done) return { done: true, value: undefined };
+        const entry = step.value;
+        try {
+          const value = list.convert(entry);
+          done = false;
+          return { done: false, value };
+        } catch (cause) {
+          try { iterator.return?.(); } catch {}
+          throw cause;
+        }
+      },
+      return() {
+        if (!done) {
+          done = true;
+          iterator?.return?.();
+        }
+        return { done: true, value: undefined };
+      },
+    };
   }
 }
 
