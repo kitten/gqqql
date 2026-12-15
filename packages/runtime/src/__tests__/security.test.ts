@@ -32,6 +32,16 @@ const limitCode = 'OPERATION_LIMIT_EXCEEDED';
 const timeout = { extensions: { code: 'OPERATION_TIMEOUT' } };
 const masked = { message: 'Internal server error.', extensions: { code: 'INTERNAL_SERVER_ERROR' } };
 
+test('accounts for the widest output before first visiting its parent scope', async () => {
+  const schema = buildTestSchema('type Query { row: Row } type Row { values: [[[Int!]!]!]! }');
+  const run = createRunner({ schema, security: { limits: { maxListDepth: 2 } } });
+  for (const query of ['{ row { values } }', '{ row { alias: values } }']) {
+    expect(await run.runOperation({ query }, host)).toMatchObject({
+      phase: 'validation', result: { errors: [{ message: 'GraphQL document exceeds maxListDepth.' }] },
+    });
+  }
+});
+
 test('does not echo an operation selector supplied outside the parsed source', async () => {
   const request = { query: 'query Q { one }', operationName: 'other'.repeat(1024) };
   const { result } = await createRunner({ schema }).runOperation(request, host);

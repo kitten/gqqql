@@ -1,5 +1,5 @@
 // @ref LLP 0018#construction-and-scope
-import { Kind, type InputValueDefinition } from '@gqqql/ast';
+import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
 import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
@@ -98,18 +98,21 @@ function positiveLimit(value: number, name: string): number {
 }
 
 function numbers<Key extends string>(defaults: Record<Key, number>, input?: Partial<Record<NoInfer<Key>, number>>): Record<Key, number> {
+  if (input === undefined) return { ...defaults };
   return Object.fromEntries((Object.keys(defaults) as Key[]).map(key => [
-    key, positiveLimit(input?.[key] === undefined ? defaults[key] : input[key], key),
+    key, positiveLimit(input[key] === undefined ? defaults[key] : input[key], key),
   ])) as Record<Key, number>;
 }
+
+const emptyOverrides: ReadonlyMap<OutputType, ReadonlyMap<Field, DepthLimits>> = new Map();
 
 function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: CoordinateOverrides | undefined, introspection: boolean) {
   if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input))) {
     throw new TypeError('Expected a coordinate override record.');
   }
-  const fields = new Map<OutputType, Map<Field, DepthLimits>>();
+  let fields: Map<OutputType, Map<Field, DepthLimits>> | undefined;
   function overrides(type: OutputType): Map<Field, DepthLimits> {
-    let values = fields.get(type);
+    let values = (fields ??= new Map()).get(type);
     if (!values) fields.set(type, values = new Map());
     return values;
   }
@@ -119,7 +122,7 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     const field = isOutputType(type) && getField(schema, type, 'ofType');
     if (field) overrides(type).set(field, { ...defaults, maxSelfReferences: 9 });
   }
-  for (const [coordinate, config] of Object.entries(input ?? {})) {
+  if (input) for (const [coordinate, config] of Object.entries(input)) {
     const [typeName, fieldName, extra] = coordinate.split('.');
     const type = schema.types.get(typeName);
     const field = extra === undefined && fieldName && isOutputType(type) && getField(schema, type, fieldName);
@@ -134,25 +137,32 @@ function compileDepthPolicy(schema: Schema, defaults: DepthLimits, input: Coordi
     entries.set(field, mapped);
   }
   let { maxDepth, maxListDepth, maxSelfReferences } = defaults;
-  for (const entries of fields.values()) for (const limits of entries.values()) {
+  const overridesByType = fields ?? emptyOverrides;
+  for (const entries of overridesByType.values()) for (const limits of entries.values()) {
     maxDepth = Math.min(maxDepth, limits.maxDepth);
     maxListDepth = Math.min(maxListDepth, limits.maxListDepth);
     maxSelfReferences = Math.min(maxSelfReferences, limits.maxSelfReferences);
   }
   return {
-    defaults, fields, maxDepth, maxListDepth, maxSelfReferences,
+    defaults, fields: overridesByType, maxDepth, maxListDepth, maxSelfReferences,
     bounded: maxDepth !== Infinity || maxListDepth !== Infinity || maxSelfReferences !== Infinity,
   };
+}
+
+function listWidth(ref: TypeRef): number {
+  let lists = 0;
+  while (ref.kind !== Kind.NamedType) {
+    if (ref.kind === Kind.ListType) lists++;
+    ref = ref.type;
+  }
+  return lists;
 }
 
 function inputListDepth(schema: Schema): number {
   let depth = 1;
   function measure(inputs: readonly InputValueDefinition[]): void {
     for (const input of inputs) {
-      let lists = 0;
-      for (let ref = input.type; ref.kind !== Kind.NamedType; ref = ref.type) {
-        if (ref.kind === Kind.ListType) lists++;
-      }
+      const lists = listWidth(input.type);
       if (lists > depth) depth = lists;
     }
   }
@@ -170,37 +180,47 @@ function depthLimits({ maxDepth, maxListDepth, maxSelfReferences }: DepthLimits)
   return { maxDepth, maxListDepth, maxSelfReferences };
 }
 
+type AdmissionFields = Map<string, {
+  readonly field: Field;
+  readonly next: Scope | undefined;
+  readonly listDepth: number;
+  readonly introspectionRoot: boolean;
+  readonly ordinary: DepthLimits;
+  readonly introspection: DepthLimits;
+}>;
+
+class Scope {
+  private compiled?: AdmissionFields;
+
+  constructor(readonly type: OutputType, private readonly compile: (type: OutputType) => AdmissionFields) {}
+
+  get fields() {
+    return this.compiled ??= this.compile(this.type);
+  }
+}
+
 function compileFieldAdmission(
   schema: Schema, ordinary: ReturnType<typeof compileDepthPolicy>, introspection: ReturnType<typeof compileDepthPolicy>,
 ) {
-  interface Scope {
-    readonly type: OutputType;
-    readonly fields: Map<string, {
-      readonly field: Field;
-      readonly next: Scope | undefined;
-      readonly listDepth: number;
-      readonly introspectionRoot: boolean;
-      readonly ordinary: DepthLimits;
-      readonly introspection: DepthLimits;
-    }>;
-  }
   const scopes = new Map<OutputType, Scope>();
-  const byName = new Map<string, Scope>();
-  const empty: Scope['fields'] = new Map();
   const maxDepth = Math.min(ordinary.maxDepth, introspection.maxDepth);
   const maxListDepth = Math.min(ordinary.maxListDepth, introspection.maxListDepth);
   const maxSelfReferences = Math.min(ordinary.maxSelfReferences, introspection.maxSelfReferences);
   let maxListWidth = 0;
   for (const type of schema.types.values()) {
     if (!isOutputType(type)) continue;
-    const scope: Scope = { type, fields: isCompositeType(type) ? new Map() : empty };
-    scopes.set(type, scope);
-    byName.set(type.name, scope);
+    scopes.set(type, new Scope(type, compile));
+    if (type.kind !== Kind.ObjectType && type.kind !== Kind.InterfaceType) continue;
+    const fields = type.fields;
+    for (let i = 0; i < fields.length; i++) {
+      const lists = listWidth(fields[i].type);
+      if (lists > maxListWidth) maxListWidth = lists;
+    }
   }
-  let typename: Field | undefined;
-  for (const scope of scopes.values()) {
-    const { type } = scope;
-    if (!isCompositeType(type)) continue;
+
+  function compile(type: OutputType): AdmissionFields {
+    const fields: AdmissionFields = new Map();
+    if (!isCompositeType(type)) return fields;
     const service = ordinary.fields.get(type);
     const inspection = introspection.fields.get(type);
     function add(field: Field, introspectionRoot = false): void {
@@ -210,20 +230,21 @@ function compileFieldAdmission(
         if (ref.kind === Kind.ListType) listDepth++;
         ref = ref.type;
       }
-      maxListWidth = Math.max(maxListWidth, listDepth);
-      scope.fields.set(field.name, {
-        field, next: byName.get(ref.name), listDepth, introspectionRoot,
+      const next = schema.types.get(ref.name);
+      fields.set(field.name, {
+        field, next: isOutputType(next) ? scopes.get(next) : undefined, listDepth, introspectionRoot,
         ordinary: service?.get(field) ?? ordinary.defaults,
         introspection: inspection?.get(field) ?? introspection.defaults,
       });
     }
     if (type.kind !== Kind.UnionType) type.fieldMap.forEach(field => add(field));
-    add(typename ??= getField(schema, type, '__typename')!);
-    if (type.name !== schema.roots.query) continue;
+    add(getField(schema, type, '__typename')!);
+    if (type.name !== schema.roots.query) return fields;
     const schemaField = getField(schema, type, '__schema');
     if (schemaField) add(schemaField, true);
     const typeField = getField(schema, type, '__type');
     if (typeField) add(typeField, true);
+    return fields;
   }
   return {
     scopes, proofDepth: { maxDepth, maxListDepth, maxSelfReferences }, maxListWidth,
