@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import {
   astFromValue, GraphQLInt, GraphQLList, GraphQLObjectType, GraphQLSchema, type GraphQLInputType,
-  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, print, printSchema,
-  toNativeNode, typeFromAST, validateSchema, valueFromAST, valueFromASTUntyped, visit, type TypeNode,
+  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, parse, print, printSchema,
+  toNativeNode, typeFromAST, validate, validateSchema, valueFromAST, valueFromASTUntyped, visit, type TypeNode,
 } from '../../index';
 
 const depth = 12000;
@@ -32,6 +32,18 @@ test('materializes every wrapper in introspection order', () => {
 test('compares deep interface argument and return types', () => {
   const field = ' { a(arg: ' + wrapped + '): ' + wrapped + ' }';
   expect(validateSchema(buildSchema('interface A' + field + ' type Query implements A' + field))).toEqual([]);
+});
+
+test('validates a caller-built variable against a deeply wrapped schema argument', () => {
+  const schema = buildSchema('type Query { a(x: ' + wrapped + '): Int }');
+  const document = parse('query($x: Int) { a(x: $x) }');
+  const operation = document.definitions[0];
+  if (operation.kind !== Kind.OPERATION_DEFINITION) throw new Error('Expected operation');
+  const name = { kind: Kind.NAME, value: 'Int' } as const;
+  let type: TypeNode = { kind: Kind.NON_NULL_TYPE, type: { kind: Kind.NAMED_TYPE, name } };
+  for (let i = 0; i < depth; i++) type = { kind: Kind.NON_NULL_TYPE, type: { kind: Kind.LIST_TYPE, type } };
+  const variable = { ...operation.variableDefinitions![0], type };
+  expect(validate(schema, { ...document, definitions: [{ ...operation, variableDefinitions: [variable] }] })).toEqual([]);
 });
 
 test('prints, resolves and visits a caller-built list type iteratively', () => {
