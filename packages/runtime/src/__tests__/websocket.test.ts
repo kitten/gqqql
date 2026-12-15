@@ -455,6 +455,49 @@ test('cancels a synchronous result before publication and during a pending write
   connection.closed();
 });
 
+test.each(['{ greeting }', 'mutation { closeBook }'])(
+  'aborts pending resolver work on complete and disconnect for %s', async query => {
+    const signals: AbortSignal[] = [];
+    const frames: string[] = [];
+    const coordinate = query.startsWith('mutation') ? 'Mutation.closeBook' : 'Query.greeting';
+    const connection = createWebSocketRunner({
+      schema,
+      resolvers: { [coordinate]: (_, __, ___, field) => {
+        signals.push(field.signal);
+        return new Promise(() => {});
+      } },
+    })({ protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(text); } });
+    await connection.receive('{"type":"connection_init"}');
+    const subscribe = JSON.stringify({ type: 'subscribe', id: '1', payload: { query } });
+    for (let i = 0; i < 4; i++) {
+      await connection.receive(subscribe);
+      expect(signals[i]).toBeInstanceOf(AbortSignal);
+      expect(signals[i].aborted).toBe(false);
+      if (i === 3) connection.closed();
+      else await connection.receive('{"type":"complete","id":"1"}');
+      expect(signals[i].aborted).toBe(true);
+    }
+    expect(frames).toEqual(['{"type":"connection_ack"}']);
+  },
+);
+
+test('handles a rejected acknowledgement even if closing the failed socket throws', async () => {
+  const close = vi.fn(() => { throw new Error('close failed'); });
+  const connection = createWebSocketRunner({ schema })({
+    protocol: graphqlTransportWs, send: () => Promise.reject(new Error('send failed')), close,
+  });
+  await connection.receive('{"type":"connection_init"}');
+  expect(close).toHaveBeenCalledExactlyOnceWith(1011, 'Unable to send GraphQL response');
+});
+
+test('rejects receive when the host throws closing a malformed frame', async () => {
+  const error = new Error('close failed');
+  const connection = createWebSocketRunner({ schema })({
+    protocol: graphqlTransportWs, send: vi.fn(), close() { throw error; },
+  });
+  await expect(connection.receive('?')).rejects.toBe(error);
+});
+
 test('drops late results when a canceled operation ID is reused', async () => {
   const { promise: started, resolve: start } = deferredPromise<void>();
   const { promise: late, resolve: settle } = deferredPromise<string>();

@@ -17,7 +17,7 @@ import {
   type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
-import { isSourceStream, responseStream, type StreamCancellation } from './stream';
+import { isSourceStream, responseStream, type AbortSource, type StreamCancellation } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
 import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
@@ -111,7 +111,7 @@ function bindPlainRoot<Context>(
   request: ExecutionRequest<Context>, operation: OperationPlan,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
-  if (!request.plainResolvers || request.signal || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
+  if (!request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
   const field = rootFieldSchedule(operation);
   if (!field?.coordinate || field.definition.arguments.length !== 0) return;
   const type = field.definition.type;
@@ -144,11 +144,11 @@ function bindPlainRoot<Context>(
 
 function executeTemplate<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, inputs: InputPlan | undefined,
-  fieldInputs?: ArgumentRecipes, cursor?: boolean,
+  cancellation: AbortSource | undefined, fieldInputs?: ArgumentRecipes, cursor?: boolean,
 ): PromiseOrValue<GraphQLResult> {
   const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
-  if (direct) {
+  if (direct && !cancellation) {
     const result = bindPlainRoot(request, template);
     if (result !== undefined) return result;
   }
@@ -158,12 +158,12 @@ function executeTemplate<Context>(
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
   const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
     : cursor ? PreparedEngine : PreparedColumnEngine;
-  return (!direct && !operation.bindings ? bindPlainRoot(request, operation, prepared) : undefined) ??
-    new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline]).run(request.root);
+  return (!cancellation && !direct && !operation.bindings ? bindPlainRoot(request, operation, prepared) : undefined) ??
+    new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline], cancellation).run(request.root);
 }
 
 function executeOperation<Context>(
-  request: ExecutionRequest<Context>, selected?: Operation, reuse = false,
+  request: ExecutionRequest<Context>, selected?: Operation, reuse = false, cancellation: AbortSource | undefined = request.signal,
 ): PromiseOrValue<GraphQLResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
@@ -175,14 +175,14 @@ function executeOperation<Context>(
     if (typeof checked !== 'boolean') return checked;
     if (prior) {
       const cursor = !!prior.cursorTarget && !hasObjectLoader(request.objectLoaders, prior.cursorTarget);
-      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, prior.fieldInputs, cursor);
+      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, prior.fieldInputs, cursor);
     }
     const template = planOperation(schema, document, selected ?? getOperation(document, selector), !!selected, prior === undefined);
-    if (prior === undefined) return executeTemplate(request, template, inputs);
+    if (prior === undefined) return executeTemplate(request, template, inputs, cancellation);
     const valid = checked || !validate(schema, document).length;
     const recipe = rememberOperationRecipe(template, selector,
       valid ? buildOperationRecipe(template, collectFields, appliesTo) : undefined);
-    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, inputs, recipe?.fieldInputs);
+    return executeTemplate(request, recipe ? useOperationRecipe(schema, document, recipe) : template, inputs, cancellation, recipe?.fieldInputs);
   } catch (error) {
     if (!isRequestProblem(error)) throw error;
     return requestError([error]);
@@ -200,9 +200,9 @@ export function execute<Context>(request: ExecutionRequest<Context>): PromiseOrV
 }
 
 export function executeValidated<Context>(
-  request: ExecutionRequest<Context>, reuse: boolean, selected: Operation,
+  request: ExecutionRequest<Context>, reuse: boolean, selected: Operation, cancellation?: StreamCancellation,
 ): PromiseOrValue<GraphQLResult> {
-  return executeOperation(request, selected, reuse);
+  return executeOperation(request, selected, reuse, cancellation);
 }
 
 
