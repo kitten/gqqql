@@ -9,8 +9,8 @@ import type { GraphQLSchema, GraphQLSchemaConfig } from './schema';
 import {
   GraphQLDirective, GraphQLEnumType, GraphQLInputObjectType, GraphQLInterfaceType, GraphQLList,
   getNamedType, GraphQLNonNull, GraphQLObjectType, GraphQLScalarType, GraphQLUnionType, isEnumType, isInputObjectType,
-  isInterfaceType, isObjectType, isScalarType, isUnionType, makeArgument, viewFields, members, defaultParser,
-  type DirectiveLocation, type GraphQLArgument, type GraphQLArgumentConfig, type GraphQLField, type GraphQLFieldMap,
+  isInterfaceType, isObjectType, isScalarType, isUnionType, viewFields, members, defaultParser,
+  type DirectiveLocation, type GraphQLArgument, type GraphQLEnumValue, type GraphQLField, type GraphQLFieldMap,
   type GraphQLInputType, type GraphQLNamedType, type GraphQLNullableType, type GraphQLOutputType, type GraphQLType,
 } from './types';
 import { readLiteral } from './values';
@@ -19,6 +19,25 @@ type WithDirectives = { readonly directives: readonly AppliedDirective[] };
 function stringArgument(directive: AppliedDirective | undefined, argument: string) {
   const value = directive?.arguments.find(item => item.name === argument)?.value;
   return value?.kind === Kind.String ? value.value : undefined;
+}
+
+const noMetadata = { enumerable: true, configurable: true, get() { return undefined; } };
+
+function lazyDefault(argument: GraphQLArgument, key: 'default' | 'defaultValue', read: () => unknown) {
+  let initialized = false;
+  let value: unknown;
+  Object.defineProperty(argument, key, {
+    get() {
+      if (!initialized) {
+        value = read();
+        initialized = true;
+      }
+      return value;
+    },
+    set(input) {
+      Object.defineProperty(this, key, { value: input, writable: true, enumerable: true, configurable: true });
+    },
+  });
 }
 
 function introspectionField(name: string): GraphQLField['resolve'] {
@@ -113,6 +132,13 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     } as T;
   }
 
+  function member<T extends object>(record: T, node: Parameters<typeof metadataNode>[0] & WithDirectives,
+    authored: boolean, astNode: Binding['astNode']) {
+    return Object.defineProperty(record, 'astNode', !authored || (!astNode && !node.directives.length)
+      ? noMetadata
+      : { enumerable: true, configurable: true, get() { return astNode ??= metadataNode(node); } });
+  }
+
   function config<T extends object>(base: T, name: string) {
     const supplied = previous?.get(name);
     let astNode = supplied?.astNode;
@@ -161,28 +187,26 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
       (fallback?.kind === Kind.String ? fallback.value : DEFAULT_DEPRECATION_REASON);
   }
 
-  function input(node: InputValueDefinition, parent: string, authored = true): GraphQLArgumentConfig {
+  function makeViewArgument(node: InputValueDefinition, parent: string, authored: boolean): GraphQLArgument {
     const old = previous?.get(parent + '.' + node.name);
     const type = ref(node.type) as GraphQLInputType;
     const literal = node.defaultValue;
-    let initialized = false;
-    let value: unknown;
-    let astNode = old?.astNode as GraphQLArgumentConfig['astNode'];
-    let defaultInput: GraphQLArgumentConfig['default'];
-    return {
-      type, description: node.description?.value, deprecationReason: deprecation(node), extensions: old?.extensions,
-      get default() {
-        return old?.default ?? (literal === null ? undefined : defaultInput ??= { literal: fromNativeNode(literal) });
-      },
-      get defaultValue() {
-        if (!initialized) {
-          value = old && 'defaultValue' in old ? old.defaultValue : literal === null ? undefined : readLiteral(type, literal);
-          initialized = true;
-        }
-        return value;
-      },
-      get astNode() { return authored ? astNode ??= metadataNode(node) : undefined; },
-    };
+    const result: GraphQLArgument = member({
+      name: node.name, type, description: node.description?.value,
+      default: old?.default, defaultValue: old?.defaultValue,
+      deprecationReason: deprecation(node), extensions: old?.extensions ?? Object.create(null),
+    }, node, authored, old?.astNode);
+    if (literal !== null) {
+      if (!old?.default) lazyDefault(result, 'default', () => ({ literal: fromNativeNode(literal) }));
+      if (!old || !('defaultValue' in old)) lazyDefault(result, 'defaultValue', () => readLiteral(type, literal));
+    }
+    return result;
+  }
+
+  function inputs(entries: readonly InputValueDefinition[], parent: string, authored: boolean) {
+    const result: Record<string, GraphQLArgument> = Object.create(null);
+    for (const node of entries) result[node.name] = makeViewArgument(node, parent, authored);
+    return result;
   }
 
   function fields(entries: readonly Field[], parent: string, authored: boolean) {
@@ -190,15 +214,13 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     for (const node of entries) {
       const key = parent + '.' + node.name;
       const oldField = previous?.get(key);
-      let astNode = oldField?.astNode as GraphQLField['astNode'];
-      result[node.name] = {
+      result[node.name] = member({
         name: node.name, type: ref(node.type) as GraphQLOutputType, description: node.description?.value,
         deprecationReason: deprecation(node), extensions: oldField?.extensions ?? Object.create(null),
-        args: node.arguments.map(arg => makeArgument(input(arg, key, authored), arg.name)),
+        args: node.arguments.length ? node.arguments.map(arg => makeViewArgument(arg, key, authored)) : EMPTY,
         resolve: oldField?.resolve ?? (authored ? undefined : introspectionField(node.name)),
         subscribe: oldField?.subscribe,
-        get astNode() { return authored ? astNode ??= metadataNode(node) : undefined; },
-      };
+      }, node, authored, oldField?.astNode);
     }
     return result;
   }
@@ -254,23 +276,24 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
         break;
       case Kind.EnumType:
         view = new GraphQLEnumType(config({
-          ...common, values: () => Object.fromEntries(node.values.map(value => {
-            const entry = previous?.get(name + '.' + value.name);
-            let astNode = entry?.astNode as import('./types').GraphQLEnumValueConfig['astNode'];
-            return [value.name, {
-              value: entry?.value, extensions: entry?.extensions,
-              description: value.description?.value, deprecationReason: deprecation(value),
-              get astNode() { return authored ? astNode ??= metadataNode(value) : undefined; },
-            }];
-          })),
+          ...common, values: viewFields(() => {
+            const result: Record<string, GraphQLEnumValue> = Object.create(null);
+            for (const value of node.values) {
+              const entry = previous?.get(name + '.' + value.name);
+              result[value.name] = member({
+                name: value.name, value: entry?.value === undefined ? value.name : entry.value,
+                description: value.description?.value, deprecationReason: deprecation(value),
+                extensions: entry?.extensions ?? Object.create(null),
+              }, value, authored, entry?.astNode);
+            }
+            return result;
+          }),
         }, name));
         break;
       case Kind.InputObjectType:
         view = new GraphQLInputObjectType(config({
           ...common, isOneOf: node.isOneOf,
-          fields: () => Object.fromEntries(node.fields.map(field => [
-            field.name, input(field, name, authored),
-          ])),
+          fields: viewFields(() => inputs(node.fields, name, authored)),
         }, name));
         break;
     }
@@ -289,10 +312,7 @@ export function createViews(schema: Schema, previous?: Map<string, Binding>, sha
     return new GraphQLDirective(config({
       name: node.name, description: node.description?.value, locations: node.locations as readonly DirectiveLocation[],
       isRepeatable: node.repeatable, deprecationReason: deprecation(node), extensions: old?.extensions,
-      get args() {
-        return Object.fromEntries(node.arguments.map(arg =>
-          [arg.name, input(arg, '@' + node.name, !implicit)]));
-      },
+      args: viewFields(() => inputs(node.arguments, '@' + node.name, !implicit)),
     }, '@' + node.name));
   }
 

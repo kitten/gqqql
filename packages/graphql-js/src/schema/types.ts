@@ -86,7 +86,7 @@ export interface GraphQLArgument extends GraphQLArgumentConfig {
   defaultValue: unknown;
 }
 
-export function makeArgument(config: GraphQLArgumentConfig, name: string): GraphQLArgument {
+function makeArgument(config: GraphQLArgumentConfig, name: string): GraphQLArgument {
   return {
     name, type: config.type, description: config.description,
     get default() { return config.default; },
@@ -132,12 +132,15 @@ function argumentConfigs(args: readonly GraphQLArgument[]): GraphQLFieldConfigAr
 export const members = Symbol('materialized members');
 export const defaultParser = Symbol('default literal parser');
 const direct = Symbol('native fields');
-export function viewFields(read: () => GraphQLFieldMap<any, any>) { return { [direct]: read }; }
+export function viewFields<T>(read: () => Record<string, T>) { return { [direct]: read }; }
 
-function makeFields<TSource, TContext>(fields: GraphQLFieldConfigMap<TSource, TContext> &
-  { [direct]?: () => GraphQLFieldMap<TSource, TContext> }): GraphQLFieldMap<TSource, TContext> {
-  if (fields[direct]) return fields[direct]();
-  return mapEntries(fields, (config, name) => ({
+function makeMembers<T, U>(config: Record<string, T> & { [direct]?: () => Record<string, U> },
+  project: (value: T, name: string) => U): Record<string, U> {
+  return config[direct] ? config[direct]() : mapEntries(config, project);
+}
+
+function makeFields<TSource, TContext>(fields: GraphQLFieldConfigMap<TSource, TContext>): GraphQLFieldMap<TSource, TContext> {
+  return makeMembers(fields, (config, name) => ({
     name, type: config.type, description: config.description,
     args: Object.values(mapEntries(config.args ?? {}, makeArgument)),
     resolve: config.resolve, subscribe: config.subscribe, deprecationReason: config.deprecationReason,
@@ -247,7 +250,7 @@ export class GraphQLInputObjectType extends Named<InputObjectTypeDefinitionNode,
     this.isOneOf = config.isOneOf ?? false;
   }
 
-  getFields(): GraphQLInputFieldMap { return this[members] ??= mapEntries(evaluate(this.config.fields), makeArgument); }
+  getFields(): GraphQLInputFieldMap { return this[members] ??= makeMembers(evaluate(this.config.fields), makeArgument); }
 
   toConfig() {
     return {
@@ -283,7 +286,7 @@ export class GraphQLEnumType extends Named<EnumTypeDefinitionNode, EnumTypeExten
   constructor(private readonly config: GraphQLEnumTypeConfig) { super(config); }
 
   #valueMap() {
-    return this[members] ??= mapEntries(evaluate(this.config.values), (value, name) => ({
+    return this[members] ??= makeMembers(evaluate(this.config.values), (value, name) => ({
       name, value: value.value === undefined ? name : value.value, description: value.description,
       deprecationReason: value.deprecationReason, extensions: value.extensions ?? Object.create(null),
       get astNode() { return value.astNode; },
@@ -537,7 +540,7 @@ export class GraphQLDirective extends Named<DirectiveDefinitionNode, DirectiveEx
     this.deprecationReason = config.deprecationReason;
   }
 
-  get args() { return this[members] ??= Object.values(mapEntries(this.config.args ?? {}, makeArgument)); }
+  get args() { return this[members] ??= Object.values(makeMembers(this.config.args ?? {}, makeArgument)); }
   toString(): string { return '@' + this.name; }
 
   toConfig() {
