@@ -5,7 +5,7 @@ import {
 } from '@gqqql/ast';
 import { requiresFragmentArguments } from '@gqqql/ast/internal';
 import {
-  getField, hasPossibleType, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
+  getField, hasPossibleType, rootType, schemaForUse, schemaProfile, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
 import { InputPlan } from '@gqqql/values/internal';
@@ -127,6 +127,8 @@ export function plan(schema: Schema, document: ValidationDocument, operationName
   return planOperation(schemaForUse(schema), document, getOperation(document, operationName));
 }
 
+const emptyFragments: ReadonlyMap<string, Fragment> = new Map();
+
 export function planOperation(
   schema: Schema, document: ValidationDocument, operation: Operation, validated = false, indexed = false,
 ): OperationPlan {
@@ -137,30 +139,30 @@ export function planOperation(
   }
   const root = rootType(schema, operation.operation);
   if (!root) throw requestProblem('The schema has no ' + operation.operation + ' root.');
-  const fragments = new Map<string, Fragment>();
+  let fragments: Map<string, Fragment> | undefined;
   for (const definition of document.definitions) {
-    if (definition.kind === Kind.Fragment && !fragments.has(definition.name)) fragments.set(definition.name, definition);
+    if (definition.kind !== Kind.Fragment) continue;
+    fragments ??= new Map();
+    if (!fragments.has(definition.name)) fragments.set(definition.name, definition);
   }
   const scopes = indexed && !hasFragmentArguments && operation.operation === 'query' ? new RequestScopeIndex() :
     { rest: new WeakMap<SelectionSet, ScopeIndex>() };
   const rootScope = scopes instanceof RequestScopeIndex
     ? { sets: [operation.selectionSet], concrete: new WeakMap() }
     : scopeFor(scopes, [operation.selectionSet]);
-  return { schema, document, operation, rootType: root, root: rootScope, fragments, scopes, hasFragmentArguments };
+  return { schema, document, operation, rootType: root, root: rootScope, fragments: fragments ?? emptyFragments, scopes, hasFragmentArguments };
 }
 
 function fieldPlan(
   operation: OperationPlan, type: ObjectType, node: Field, definition: SchemaField,
-  shapes?: ReturnType<typeof fieldShapes>, variables?: ValueMap,
+  shapes = fieldShapes(operation.schema, type), variables?: ValueMap,
 ): FieldPlan {
-  const shape = shapes && fieldShape(shapes, operation.schema, type, definition);
-  const coordinate = shape ? shape.coordinate : node.name.startsWith('__') ? undefined : type.name + '.' + node.name;
+  const { coordinate, namedReturnType, nullable } = fieldShape(shapes, operation.schema, type, definition);
   const child = !node.selectionSet ? undefined : variables
     ? boundScope(operation.bindings!, [{ set: node.selectionSet, variables }], coordinate)
     : scopeFor(operation.scopes, [node.selectionSet]);
   return fieldRecord(node.name, node.alias ?? node.name, definition, type,
-    shape ? shape.namedReturnType : operation.schema.types.get(unwrapType(definition.type)),
-    coordinate, shape ? shape.nullable : definition.type.kind !== Kind.NonNullType, node, child);
+    namedReturnType, coordinate, nullable, node, child);
 }
 
 export function appliesTo(schema: Schema, type: ObjectType, condition: string | null): boolean {
@@ -176,7 +178,13 @@ export function literal(value: Value | undefined, variables: Readonly<Record<str
 function allows(directives: readonly Directive[], variables: Readonly<Record<string, unknown>>): boolean {
   for (const directive of directives) {
     if (directive.name !== 'skip' && directive.name !== 'include') continue;
-    const value = literal(directive.arguments.find(arg => arg.name === 'if')?.value, variables);
+    let value: unknown;
+    for (const arg of directive.arguments) {
+      if (arg.name === 'if') {
+        value = literal(arg.value, variables);
+        break;
+      }
+    }
     if (directive.name === 'skip' ? value === true : value !== true) return false;
   }
   return true;
@@ -232,7 +240,7 @@ export function collectFields(
   let visited: Set<string> | undefined;
   let visitedDefers: Set<Directive> | undefined;
   let pending: { set: SelectionSet; variables: ValueMap; index: number }[] | undefined;
-  const shapes = local ? fieldShapes(operation.schema, type) : undefined;
+  const shapes = fieldShapes(operation.schema, type);
   for (let entry = 0; entry < scope.sets.length; entry++) {
     let set = scope.sets[entry];
     let currentVariables = entries?.[entry].variables ?? variables;
