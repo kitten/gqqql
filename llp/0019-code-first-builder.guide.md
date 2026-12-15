@@ -55,7 +55,8 @@ const DateTime = t.scalarRef<Date, Date, string>()('DateTime');
 
 Refs carry name/domain witnesses, never fields. Declare them before recursive
 field callbacks; self-referencing initializers cause circular inference. Reject
-widened names. Reuse exact ref objects when recalling definitions.
+widened names. Diagnose a missing empty call in `t.objectRef<Model>()('Name')`
+with the curried form. Reuse exact ref objects when recalling definitions.
 
 Use `[Type]` for lists and `t.nonNull(Type)` for non-null wrappers:
 
@@ -125,14 +126,19 @@ possible concrete objects, never another interface. Preserve those names and
 guaranteed interface edges through recall. An open interface array or conditional
 edge does not prove that an object implements that interface. If interface resolveType is omitted, require a
 valid literal __typename discriminant on its model. Union members must cover
-the declared union model in both directions and resolveType must choose a member.
+the declared union model in both directions. A supplied resolveType must choose
+a member. When omitted, require a literal __typename naming a member on every
+union model variant and let native abstract resolution read it.
 
 Treat a standalone definition as one fragment. Apply the same identity
 and role checks to standalone and merged definitions.
 
-Recall the same ref to make independent fragments, or recall a prior definition
-to accumulate its fields. Only fragments supplied to schema participate. Preserve
-prior interface edges, dependencies and abstract resolver-name witnesses. Reject
+For objects, loadable objects, interfaces and subscriptions, reuse the same ref
+to make independent fragments or recall a prior definition to accumulate fields.
+Enum, union, scalar and input definitions are complete. Require their original
+refs and reject definition recall before invoking any field callback.
+Only fragments supplied to schema participate. Preserve prior interface
+edges, dependencies and abstract resolver-name witnesses. Reject
 duplicate coordinates, conflicting refs/roles, mismatched feature profiles and
 invalid finished-field modes. Interfaces declare fields/args/policies only;
 reject resolve, batch and subscribe there. Concrete coordinates own callbacks.
@@ -212,11 +218,10 @@ across builders; a richer supplied context can satisfy a narrower requirement.
 These are phantom types, not runtime callbacks or wrappers. Runtime field records
 also retain their creation profile and assembly rejects mixed-profile fields.
 
-Evaluate conditional diagnostics after map/default inference. Private diagnostic
-rest tuples avoid contextual widening and recursive type instantiation; valid
-calls still take the ordinary documented arguments. Invalid calls do not acquire
-a third user-facing continuation or escape hatch. Retain only derived signatures,
-dependencies and metadata, not complete callback/config types.
+Evaluate conditional diagnostics after map/default inference. Intersect the
+configuration with `NoInfer` checks so failures name the affected field,
+argument or type without suggesting an extra argument. Retain only derived
+signatures, dependencies and metadata, not complete callback/config types.
 
 ## Inputs and defaults
 
@@ -238,7 +243,8 @@ Definite default:undefined/defaultLiteral:undefined means omission, not a presen
 undefined default.
 
 Use `defaultLiteral: ConstValue` for custom scalars and named input objects,
-including nested objects with custom-scalar fields. default and defaultLiteral
+including lists of either and nested objects with custom-scalar fields. Name
+defaultLiteral in type diagnostics for unsupported defaults. default and defaultLiteral
 are mutually exclusive. Reject variables recursively and statically exclude a
 top-level Kind.Null for known non-null uses. Check structural default-literal
 compatibility once the native graph exists. Custom-scalar literals remain opaque;
@@ -430,8 +436,8 @@ requirements. Consume expected-error directives; do not hide errors behind casts
 
 Overloaded conditional callback signatures do not always retain return literals.
 Use typed producers or as const for enum arrays/model discriminants when needed;
-do not widen declared domains to accept arbitrary strings. Diagnostic tuples may
-report a missing argument while their private branded type carries the field error.
+do not widen declared domains to accept arbitrary strings. Keep diagnostics on
+the supplied configuration and preserve callback contextual typing.
 
 ## Package integration
 

@@ -101,11 +101,12 @@ function ref(kind: string, name: string, loader?: any): Ref {
   return createNativeTypeRef(value, Kind.NamedType, name, kind as Ref['nativeKind'], ownerTag);
 }
 function getRef(value: Ref | Definition): Ref {
+  if (!value || typeof value !== 'object') throw new TypeError('Expected a builder ref or definition');
   if (definitionTag in value) {
     if (value[ownerTag] !== value) throw new TypeError('Expected an original builder definition');
     return value.ref;
   }
-  if (!value || value[refTag] !== true || value[ownerTag] !== value) throw new TypeError('Expected a builder ref');
+  if (value[refTag] !== true || value[ownerTag] !== value) throw new TypeError('Expected a builder ref');
   return value;
 }
 function needsDefinition(ref: Ref): boolean {
@@ -147,7 +148,13 @@ function makeInput(typeOverride: Ref | undefined, options: any = emptyOptions): 
   const literal = options.defaultLiteral;
   if (literal !== undefined) result.literal = true;
   compileUse(result, type, options.nonNull === true);
-  return createNativeInputTemplate(result, result, options.default, literal,
+  const value = options.default;
+  if (value !== undefined) {
+    const leaf = result[typeLeafTag] as Ref;
+    if (leaf.kind === 'input' || leaf.kind === 'scalar' && !builtins.has(leaf.name))
+      throw new TypeError(leaf.name + ': named inputs and custom scalars require defaultLiteral');
+  }
+  return createNativeInputTemplate(result, result, value, literal,
     options.description, ownerTag);
 
 }
@@ -229,7 +236,7 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   const groups = new Map<string, Definition>();
   function add(d: Definition) {
     if (!d || d[definitionTag] !== true || d[ownerTag] !== d) throw new TypeError('Expected an original builder definition');
-    if (d.profile !== profile && !sameProfile(d.profile, profile)) throw new TypeError('Cannot combine builder feature profiles');
+    if (d.profile !== profile && !sameProfile(d.profile, profile)) throw new TypeError('Cannot combine builder feature profiles for ' + d.ref.name);
     const prior = groups.get(d.ref.name);
     if (prior && prior.ref !== d.ref) throw new TypeError('Conflicting refs for type ' + d.ref.name);
     groups.set(d.ref.name, prior && prior !== d ? mergeDefinitions(prior, d) : d);
@@ -239,7 +246,9 @@ function compileSchema(profile: FeatureProfile, config: any): any {
   const rootNames: Partial<Record<OperationKind, string>> = { query: query.ref.name };
   if (mutation) { add(mutation); rootNames.mutation = mutation.ref.name; }
   if (subscription) { add(subscription); rootNames.subscription = subscription.ref.name; }
-  for (const type of config.types) add(type);
+  const definitions = config.types;
+  if (!Array.isArray(definitions)) throw new TypeError('schema requires a types tuple. Use types: [] when only roots are declared.');
+  for (const type of definitions) add(type);
   const types = new Map<string, NamedType>(), registries: Record<string, Record<string, unknown>> = {};
   let policies: Record<string, any> | undefined, scalars: Map<string, unknown> | undefined;
   let literalDefaults: InputValueDefinition[] | undefined;
@@ -248,8 +257,10 @@ function compileSchema(profile: FeatureProfile, config: any): any {
     const first = (fragments ? fragments[0] : d) as Fragment;
     const count = fragments?.length ?? 1;
     if (count > 1 && (first.role === 'enum' || first.role === 'union' || first.role === 'scalar'))
-      throw new TypeError((first.role === 'enum' ? 'Invalid enum ' : 'Duplicate ' + first.role + ' ') + d.ref.name);
+      throw new TypeError('Duplicate ' + first.role + ' definition for ' + d.ref.name);
     const native = fragments && fragments.length > 1 ? mergeNativeTypes(fragments.map(fragment => fragment.native)) : first.native;
+    if (count > 1 && first.role === 'input')
+      throw new TypeError('Duplicate input definition for ' + d.ref.name);
     for (let i = 0; i < count; i++) {
       const fragment = fragments ? fragments[i] : first;
       for (const r of fragment.refs) {
@@ -283,7 +294,9 @@ function compileSchema(profile: FeatureProfile, config: any): any {
 }
 const objectName = ref.bind(null, 'object');
 function objectRef(name?: string, loader?: any): Ref | ((name: string) => Ref) {
-  return name === undefined ? objectName : ref('object', name, loader);
+  if (name === undefined) return objectName;
+  if (loader === undefined) throw new TypeError("Use t.objectRef<Model>()('Name') or t.objectRef(name, loader)");
+  return ref('object', name, loader);
 }
 
 function interfaceName(name: string): Ref { return ref('interface', name); }
@@ -319,12 +332,14 @@ function checkRecalledFields(name: string, fragments: readonly Fragment[]): void
 function defineType(tools: BuilderTools, role: string, reference: Ref | Definition, config: any): Definition {
   if (ownerTag in config) throw new TypeError('Expected type configuration, not a finished builder value');
   const { profile, scalars } = tools;
-  const previous = definitionTag in reference ? reference : undefined;
   const r = getRef(reference);
+  const previous = definitionTag in reference ? reference : undefined;
   if (previous && previous.profile !== profile && !sameProfile(previous.profile, profile))
-    throw new TypeError('Cannot combine builder feature profiles');
+    throw new TypeError('Cannot combine builder feature profiles for ' + r.name);
   if (previous && (previous.fragments ? previous.fragments[0] : previous).role !== role)
-    throw new TypeError('Cannot change definition roles through recall');
+    throw new TypeError('Cannot change definition roles through recall for ' + r.name);
+  if (previous && (role === 'input' || role === 'enum' || role === 'scalar' || role === 'union'))
+    throw new TypeError('Cannot recall ' + role + ' ' + r.name + '. Pass the original ref and define it once.');
   const interfaces = config.interfaces;
   if (role === 'subscription' && interfaces?.length) throw new TypeError('Subscription types cannot implement interfaces');
   let refs: Set<Ref> | undefined;
@@ -334,7 +349,7 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
     const memberNames = role === 'union' ? new Set<string>() : undefined;
     for (const value of values) {
       const member = getRef(value);
-      if (memberNames?.has(member.name)) throw new TypeError('Duplicate union member ' + member.name);
+      if (memberNames?.has(member.name)) throw new TypeError('Duplicate union member ' + member.name + ' in ' + r.name);
       memberNames?.add(member.name);
       (refs ??= new Set()).add(member);
     }
@@ -377,8 +392,8 @@ function defineType(tools: BuilderTools, role: string, reference: Ref | Definiti
       continue;
     }
     const output = field as Field;
-    if (!output || output[fieldTag] !== true || output[ownerTag] !== output) throw new TypeError('Expected an original output field');
-    if (output.profile !== profile && !sameProfile(output.profile, profile)) throw new TypeError('Cannot combine field feature profiles');
+    if (!output || output[fieldTag] !== true || output[ownerTag] !== output) throw new TypeError('Expected an original output field for ' + r.name + '.' + name);
+    if (output.profile !== profile && !sameProfile(output.profile, profile)) throw new TypeError('Cannot combine field feature profiles at ' + r.name + '.' + name);
     const leaf = output[typeLeafTag];
     if (needsDefinition(leaf)) (refs ??= new Set()).add(leaf);
     if (output.argumentRefs) for (const ref of output.argumentRefs) (refs ??= new Set()).add(ref);
