@@ -20,6 +20,27 @@ function messages(source: string, rule?: ValidationRule) {
 }
 
 describe('fragment arguments', () => {
+  it.each(['value', '...F'])('compares deeply nested list arguments on %s', field => {
+    for (const last of [1, 2]) {
+      const document = parseWithFragmentArguments(`
+        { box { ${field}(n: 1) ${field}(n: ${last}) } }
+        fragment F($n: Int) on Box { value(n: $n) }
+      `);
+      const box = document.definitions[0].selectionSet.selections[0];
+      if (box.kind !== Kind.Field) throw new Error('Expected box');
+      for (const selection of box.selectionSet!.selections) {
+        if (selection.kind === Kind.InlineFragment) throw new Error('Expected argument');
+        const argument = selection.arguments[0];
+        let value = argument.value;
+        for (let i = 0; i < 12000; i++) value = { kind: Kind.List, items: [value] };
+        Object.assign(argument, { value });
+      }
+      const errors = validate(schema, document, { rules: [specifiedRules.fieldSelectionMerging] });
+      expect(errors).toHaveLength(last - 1);
+      if (last === 2) expect(errors[0].message).toContain('different arguments');
+    }
+  });
+
   it.each([false, true])('checks nested branches without unfolding each binding (paired: %s)', paired => {
     const recursiveSchema = profileSchemaFromSDL(
       parseSchema('type Query { value(a: Int, b: Int): Int child: Query }'),

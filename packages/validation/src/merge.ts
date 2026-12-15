@@ -1,5 +1,5 @@
 // @ref LLP 0008#design-notes
-import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpread, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
+import { EMPTY, Kind, type Argument, type Field, type Fragment, type FragmentSpread, type ObjectField, type Selection, type SelectionSet, type TypeRef, type Value } from '@gqqql/ast';
 import { isCompositeType, type CompositeType, type Schema } from '@gqqql/schema/internal';
 import { comparisonBudget } from './admission';
 import type { RuleContext } from './context';
@@ -63,46 +63,60 @@ interface Occurrence {
   readonly children: Scope | undefined;
 }
 
+type NamedValue = Argument | ObjectField;
+type Entries = readonly NamedValue[] | readonly Value[];
+
 function sameNamedValues(
-  left: readonly { readonly name: string; readonly value: Value }[],
-  right: readonly { readonly name: string; readonly value: Value }[],
+  left: readonly NamedValue[], right: readonly NamedValue[],
   spend?: RuleContext['flattenFields'], leftLocals?: Locals, rightLocals?: Locals,
 ): boolean {
   if (left === right && leftLocals === rightLocals) return true;
   if (left.length !== right.length) return false;
-  if (left.length) spend?.(left.length);
-  let byName: Map<string, Value> | undefined;
-  for (let index = 0; index < left.length; index++) {
-    const item = left[index];
-    let other: Value | undefined = right[index].value;
-    if (item.name !== right[index].name) {
-      if (!byName) {
-        byName = new Map();
-        for (let i = right.length - 1; i >= 0; i--) byName.set(right[i].name, right[i].value);
-      }
-      other = byName.get(item.name);
+  if (!left.length) return true;
+  spend?.(left.length);
+  type Frame = { left: Entries; right: Entries; index: number; byName: Map<string, Value> | undefined };
+  const stack: Frame[] = [{ left, right, index: 0, byName: undefined }];
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    if (frame.index === frame.left.length) {
+      stack.pop();
+      continue;
     }
-    if (!other || !sameValue(item.value, other, spend, leftLocals, rightLocals)) return false;
+    const index = frame.index++;
+    const entry = frame.left[index];
+    let a: Value;
+    let b: Value | undefined;
+    if (entry.kind === Kind.Argument || entry.kind === Kind.ObjectField) {
+      const fields = frame.right as readonly NamedValue[];
+      a = entry.value;
+      if (entry.name === fields[index].name) b = fields[index].value;
+      else {
+        if (!frame.byName) {
+          frame.byName = new Map();
+          for (let i = fields.length - 1; i >= 0; i--) frame.byName.set(fields[i].name, fields[i].value);
+        }
+        b = frame.byName.get(entry.name);
+      }
+    } else {
+      a = entry;
+      b = frame.right[index] as Value;
+    }
+    if (!b || a.kind !== b.kind) return false;
+    if (a === b && leftLocals === rightLocals) continue;
+    if (a.kind === Kind.Variable && b.kind === Kind.Variable) {
+      if ((leftLocals?.get(a.name) ?? a.name) !== (rightLocals?.get(b.name) ?? b.name)) return false;
+    } else if (a.kind === Kind.List && b.kind === Kind.List) {
+      if (a.items.length !== b.items.length) return false;
+      spend?.(a.items.length);
+      stack.push({ left: a.items, right: b.items, index: 0, byName: undefined });
+    } else if (a.kind === Kind.Object && b.kind === Kind.Object) {
+      if (a.fields === b.fields && leftLocals === rightLocals) continue;
+      if (a.fields.length !== b.fields.length) return false;
+      if (a.fields.length) spend?.(a.fields.length);
+      stack.push({ left: a.fields, right: b.fields, index: 0, byName: undefined });
+    } else if ('value' in a && 'value' in b && a.value !== b.value) return false;
   }
   return true;
-}
-
-function sameValue(left: Value, right: Value, spend?: RuleContext['flattenFields'], leftLocals?: Locals, rightLocals?: Locals): boolean {
-  if (left === right && leftLocals === rightLocals) return true;
-  switch (left.kind) {
-    case Kind.Null:
-      return right.kind === Kind.Null;
-    case Kind.Variable:
-      return right.kind === Kind.Variable && (leftLocals?.get(left.name) ?? left.name) === (rightLocals?.get(right.name) ?? right.name);
-    case Kind.List:
-      if (right.kind !== Kind.List || left.items.length !== right.items.length) return false;
-      spend?.(left.items.length);
-      return left.items.every((value, index) => sameValue(value, right.items[index], spend, leftLocals, rightLocals));
-    case Kind.Object:
-      return right.kind === Kind.Object && sameNamedValues(left.fields, right.fields, spend, leftLocals, rightLocals);
-    default:
-      return right.kind === left.kind && left.value === right.value;
-  }
 }
 
 function compatibleTypes(schema: Schema, left: TypeRef | undefined, right: TypeRef | undefined): boolean {
@@ -394,32 +408,48 @@ interface MatchedSites {
 
 function spreadArguments(args: readonly Argument[], locals: Locals, spend?: (work: number) => void): { key: string; usesLocal: boolean } {
   let usesLocal = false;
-  function valueKey(value: Value): unknown {
+  type Frame = { items: Entries; fields: readonly NamedValue[] | undefined; parts: string[] };
+  const stack: Frame[] = [{ items: args, fields: args, parts: [] }];
+  spend?.(args.length);
+  for (;;) {
+    const { items, fields, parts } = stack[stack.length - 1];
+    const index = parts.length;
+    if (index === items.length) {
+      stack.pop();
+      const ordered = fields ? fields.map(({ name }, i) => [name, parts[i]] as const)
+        .sort(([a], [b]) => a < b ? -1 : Number(a > b))
+        .map(([name, part]) => '[' + JSON.stringify(name) + ',' + part + ']') : parts;
+      const key = '[' + ordered.join(',') + ']';
+      if (!stack.length) return { key, usesLocal };
+      stack[stack.length - 1].parts.push('[' + (fields ? Kind.Object : Kind.List) + ',' + key + ']');
+      continue;
+    }
+    if (fields) spend?.(fields[index].name.length);
+    const value = fields ? fields[index].value : items[index] as Value;
     switch (value.kind) {
       case Kind.Variable: {
         spend?.(value.name.length);
         const local = locals.get(value.name);
         if (local !== undefined) usesLocal = true;
-        return [value.kind, local ?? value.name];
+        parts.push(JSON.stringify([value.kind, local ?? value.name]));
+        break;
       }
-      case Kind.Object: return [value.kind, keyed(value.fields)];
+      case Kind.Object:
+        spend?.(value.fields.length);
+        stack.push({ items: value.fields, fields: value.fields, parts: [] });
+        break;
       case Kind.List:
         spend?.(value.items.length);
-        return [value.kind, value.items.map(valueKey)];
-      case Kind.Null: return [value.kind];
+        stack.push({ items: value.items, fields: undefined, parts: [] });
+        break;
+      case Kind.Null:
+        parts.push('[' + value.kind + ']');
+        break;
       default:
         if (spend && typeof value.value === 'string') spend(value.value.length);
-        return [value.kind, value.value];
+        parts.push(JSON.stringify([value.kind, value.value]));
     }
   }
-  function keyed(items: readonly { name: string; value: Value }[]) {
-    spend?.(items.length);
-    return items.map(({ name, value }) => {
-      spend?.(name.length);
-      return [name, valueKey(value)] as const;
-    }).sort(([left], [right]) => left < right ? -1 : Number(left > right));
-  }
-  return { key: JSON.stringify(keyed(args)), usesLocal };
 }
 
 function checkScopedFieldMerging(
