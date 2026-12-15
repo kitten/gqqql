@@ -181,15 +181,15 @@ test.each([0, 6])('publishes all timeouts before iterator cleanup can abort the 
   });
 });
 
-test.each(['return', 'throw', 'handoff'])('expires a synchronous Fetch context on %s before dispatch', async mode => {
+test.each(['return', 'throw', 'handoff', 'throw at handoff'])('expires a synchronous Fetch context on %s before dispatch', async mode => {
   const time = vi.spyOn(performance, 'now').mockReturnValue(0);
   const one = vi.fn(() => 1);
   const run = createRunner({
     schema: plain, security, plainResolvers: { 'Query.one': one },
     context() {
-      if (mode === 'handoff') queueMicrotask(() => { time.mockReturnValue(10); });
+      if (mode.endsWith('handoff')) queueMicrotask(() => { time.mockReturnValue(10); });
       else time.mockReturnValue(10);
-      if (mode === 'throw') throw new Error('late');
+      if (mode.startsWith('throw')) throw new Error('late');
       return false;
     },
   });
@@ -228,4 +228,22 @@ test('discards a cancellable plain root thenable after its deadline', async () =
   expect(response.status).toBe(294);
   expect(await response.json()).toEqual({ data: { one: null }, errors: [fieldTimeout] });
   expect(then).not.toHaveBeenCalled();
+});
+
+test('keeps the Fetch deadline through synchronous context and streamed leaf coercion', async () => {
+  const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const schema = withIncrementalDirectives(buildTestSchema('scalar Token type Query { tokens: [Token] }'));
+  const run = createRunner({
+    schema, security, context: () => { time.mockReturnValue(4); return false; },
+    root: { tokens: ['late'] },
+    scalars: new Map([['Token', { coerceResult() { time.mockReturnValue(10); return 'late'; } }]]),
+  });
+  const response = await run(post('{ tokens @stream }', 'text/event-stream'));
+  expect(response.status).toBe(200);
+  const frames = (await response.text()).split('\n').filter(line => line.startsWith('data: {'));
+  expect(frames.map(line => JSON.parse(line.slice(6)))).toEqual([
+    { data: { tokens: [] }, pending: [{ id: '0', path: ['tokens'] }], hasNext: true },
+    { incremental: [{ id: '0', subPath: [0], items: [null], errors: [{ ...timeout, path: ['tokens', 0] }] }],
+      completed: [{ id: '0' }], hasNext: false },
+  ]);
 });

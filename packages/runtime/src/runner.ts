@@ -95,6 +95,11 @@ function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
 }
 
+function checkContextDeadline(signal: AbortSignal, expires: number): void {
+  if (signal.aborted) throw signal.reason;
+  if (performance.now() >= expires) throw deadlineExceeded;
+}
+
 function requestTargetBytes(request: RunnerRequest | Request): number | undefined {
   if ('targetBytes' in request && request.targetBytes !== undefined) return request.targetBytes;
   const href = typeof request.url === 'string' ? request.url : request.url.href;
@@ -297,20 +302,22 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (onPhase) callHost(() => onPhase('plan', selection));
       let value: Context | undefined;
       if (context) {
+        let produced: PromiseOrValue<Context>;
+        let waiting: boolean;
         try {
-          const produced = fetchRequest ? fetchRequest().then(context) : context(request as Request);
-          if (expires !== undefined && pending(produced)) {
-            deadline = new ExecutionDeadline(signal, expires);
-            value = await deadline.wait(produced);
-          } else {
-            if (expires !== undefined && performance.now() >= expires) throw deadlineExceeded;
-            value = await produced;
-          }
-        } finally {
-          if (expires !== undefined && !deadline) {
-            if (signal.aborted) throw signal.reason;
-            if (performance.now() >= expires) throw deadlineExceeded;
-          }
+          produced = fetchRequest ? fetchRequest().then(context) : context(request as Request);
+          waiting = expires !== undefined && pending(produced);
+        } catch (cause) {
+          produced = Promise.reject(cause);
+          waiting = true;
+        }
+        if (expires !== undefined && waiting) {
+          deadline = new ExecutionDeadline(signal, expires);
+          value = await deadline.wait(produced);
+        } else {
+          if (expires !== undefined) checkContextDeadline(signal, expires);
+          value = await produced;
+          if (expires !== undefined) checkContextDeadline(signal, expires);
         }
       }
       const controller = subscription ? new AbortController() : undefined;
