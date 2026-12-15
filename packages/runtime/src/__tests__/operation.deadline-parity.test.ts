@@ -115,3 +115,40 @@ test('checks a resolved promise before and after publishing its scalar', async (
     expect(result).toEqual(cutoff === 6 ? { data: { one: null }, errors: [fieldTimeout] } : { data: { one: 1 }, errors: [timeout] });
   }
 });
+
+test('settles a synchronously nulled stream before dispatching its sibling', async () => {
+  const time = clock();
+  const vs = { *[Symbol.iterator]() { time.start(5); yield null; } };
+  const run = createRunner({ schema, security, root: { vs, one: 1 } });
+  const response = await run(post('{ vs @stream(initialCount: 1) one }', 'text/event-stream'));
+  expect(time.stop()).toBe(6);
+  expect(response.status).toBe(200);
+  expect(JSON.parse((await response.text()).split('\n')[1].slice(6))).toEqual({
+    data: { vs: null, one: null },
+    errors: [{ message: 'Cannot return null for non-nullable field Query.vs.', path: ['vs', 0], extensions: { coordinate: 'Query.vs' } }, fieldTimeout],
+  });
+});
+
+test.each([0, 6])('publishes all timeouts before iterator cleanup can abort the request after %i runs', async warm => {
+  const time = clock();
+  const controller = new AbortController();
+  const vs = { [Symbol.asyncIterator]() {
+    return {
+      next: () => new Promise(() => {}),
+      return() { controller.abort('cleanup'); return Promise.resolve({ done: true }); },
+    };
+  } };
+  let expire = false;
+  const run = createRunner({ schema, security, resolvers: {
+    'Query.one': () => { if (expire) time.start(1); return 1; },
+    'Query.vs': () => expire ? vs : [1],
+  } });
+  const input = { query: '{ vs one }' };
+  for (let i = 0; i < warm; i++) await run.runOperation(input, host);
+  expire = true;
+  const { result } = await run.runOperation(input, { ...host, signal: controller.signal });
+  time.stop();
+  expect(result).toEqual({
+    data: null, errors: [{ ...timeout, path: ['vs'] }, fieldTimeout, { message: 'Execution was aborted.' }],
+  });
+});

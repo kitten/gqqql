@@ -687,9 +687,10 @@ export class Engine<Context> {
         for (const ticket of this.active) {
           for (const position of ticket.positions) if (position && isAlive(position)) misses.add(position);
           if ('remaining' in ticket) ticket.positions.length = 0;
-          else ticket.cursor?.close();
+          // NOTE(@kitten): Keep cursors until null propagation, since return() can abort the request.
+          else if (ticket.cursor) continue;
+          this.active.delete(ticket);
         }
-        this.active.clear();
       }
       this.pendingIndex = undefined;
       if (this.lazyQueue?.pending) {
@@ -777,7 +778,7 @@ export class Engine<Context> {
         this.resolveField(next, [serial.target]);
       }
     }
-    if (this.active?.size) return undefined;
+    if (this.hasPendingWork()) return undefined;
     const deadline = this.deadline;
     if (this.deadlineMisses?.size) {
       const errors = this.errors ??= [];
@@ -801,8 +802,12 @@ export class Engine<Context> {
     return this.errors ? { data, errors: this.errors.map(formatError) } : { data };
   }
 
+  private hasPendingWork(): boolean {
+    return !this.deadlineMisses && !!this.active?.size;
+  }
+
   private canAdvanceMutation(): boolean {
-    return this.serial !== undefined && isAlive(this.rootPosition) && !this.active?.size &&
+    return this.serial !== undefined && isAlive(this.rootPosition) && !this.hasPendingWork() &&
       this.serial.index < this.serial.fields.length;
   }
 
@@ -1760,7 +1765,7 @@ export class Engine<Context> {
     };
     try {
       const work = read();
-      if (!isAlive(position)) {
+      if (work && !isAlive(position)) {
         quiet(work);
         cursor.close();
         return true;
