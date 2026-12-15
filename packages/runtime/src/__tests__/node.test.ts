@@ -710,9 +710,32 @@ test('closes a pending incremental list source when a multipart client disconnec
   expect(finish).toHaveBeenCalledOnce();
 });
 
+function pendingResponse() {
+  const socket = new Socket();
+  let flush!: (error?: Error | null) => void;
+  socket._write = (_data, _encoding, callback) => { flush = callback; };
+  socket.on('error', () => {});
+  const incoming = new IncomingMessage(socket);
+  incoming.method = 'GET';
+  incoming.url = '/' + query(subscription);
+  incoming.headers = { host: 'localhost', accept: sse, 'graphql-require-preflight': '1' };
+  incoming.httpVersionMajor = incoming.httpVersionMinor = 1;
+  incoming.complete = true;
+  incoming.push(null);
+  const outgoing = new ServerResponse(incoming);
+  outgoing.assignSocket(socket);
+  return { incoming, outgoing, socket, fail: (error: Error) => flush(error) };
+}
+
+function thenableError() {
+  const promise = Promise.resolve();
+  return Object.assign(new Error('write failed'), { then: vi.fn(promise.then.bind(promise)) });
+}
+
 test.each([
   ['disconnect', 'blocked'], ['disconnect', 'finite'],
   ['callback error', 'blocked'], ['callback error', 'finite'],
+  ['thenable error', 'blocked'], ['thenable error', 'finite'],
 ])('cancels an accepted SSE write on %s before advancing a %s source', async (failure, source) => {
   const release = deferredPromise<void>();
   const events: string[] = [];
@@ -729,32 +752,42 @@ test.each([
     } },
   }));
 
-  const socket = new Socket();
-  let flush!: (error?: Error | null) => void;
-  socket._write = (_data, _encoding, callback) => { flush = callback; };
-  socket.on('error', () => {});
-  const incoming = new IncomingMessage(socket);
-  incoming.method = 'GET';
-  incoming.url = '/' + query(subscription);
-  incoming.headers = { host: 'localhost', accept: sse, 'graphql-require-preflight': '1' };
-  incoming.httpVersionMajor = incoming.httpVersionMinor = 1;
-  incoming.complete = true;
-  incoming.push(null);
-  const outgoing = new ServerResponse(incoming);
-  outgoing.assignSocket(socket);
+  const { incoming, outgoing, socket, fail } = pendingResponse();
   const write = vi.spyOn(outgoing, 'write');
   try {
     const settled = Promise.resolve(handler(incoming, outgoing)).then(() => events.push('settled'));
     await new Promise(resolve => setImmediate(resolve));
     expect(write).toHaveReturnedWith(true);
     if (failure === 'disconnect') outgoing.destroy();
-    else flush(new Error('write failed'));
+    else fail(failure === 'thenable error' ? thenableError() : new Error('write failed'));
     await settled;
     expect(events).toEqual(['abort', 'finally', 'settled']);
     expect(outgoing.writableEnded).toBe(false);
     expect(write).toHaveBeenCalledOnce();
   } finally {
     release.resolve();
+    socket.destroy();
+  }
+});
+
+test.each([16, 128 * 1024])('preserves the callback error when canceling a borrowed %i-byte write', async size => {
+  const { incoming, outgoing, socket, fail } = pendingResponse();
+  const error = thenableError();
+  const cancel = vi.fn();
+  const handler = createNodeHandler(() => new Response(new ReadableStream({
+    start(stream) { stream.enqueue(new Uint8Array(size)); },
+    cancel,
+  })));
+  try {
+    const settled = Promise.resolve(handler(incoming, outgoing));
+    await new Promise(resolve => setImmediate(resolve));
+    fail(error);
+    await settled;
+    expect(error.then).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(cancel.mock.calls[0][0]).toBe(error);
+    expect(outgoing.writableEnded).toBe(false);
+  } finally {
     socket.destroy();
   }
 });
