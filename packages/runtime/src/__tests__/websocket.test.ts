@@ -578,3 +578,69 @@ test.each([
     expect((await close)[0]).toBe(code);
   }, protocol);
 });
+
+test('uses the initialization payload for connection context and forwards cache and phase options', async () => {
+  const phases: string[] = [];
+  const cache = new Map();
+  const init = vi.fn(async payload => payload.name);
+  const frames: unknown[] = [];
+  const attach = createWebSocketRunner<string>({
+    schema, parseCache: cache, onPhase: phase => phases.push(phase), onConnectionInit: init,
+    resolvers: { 'Query.greeting': (_root, _args, context) => context },
+  });
+  const connection = attach({
+    protocol: graphqlTransportWs, send(text) { frames.push(JSON.parse(text)); }, close: vi.fn(),
+  }, 'fallback');
+  await connection.receive('{"type":"connection_init","payload":{"name":"hello"}}');
+  await connection.receive('{"type":"subscribe","id":"a","payload":{"query":"{ greeting }"}}');
+  connection.closed();
+  expect(init).toHaveBeenCalledExactlyOnceWith({ name: 'hello' });
+  expect(frames).toEqual([
+    { type: 'connection_ack' },
+    { type: 'next', id: 'a', payload: { data: { greeting: 'hello' } } },
+    { type: 'complete', id: 'a' },
+  ]);
+  expect(cache.size).toBe(1);
+  expect(phases).toEqual(['parse', 'validate', 'plan', 'execute', 'serialize']);
+});
+
+test('rejects failed initialization without sending sensitive diagnostics or acknowledging', async () => {
+  const close = vi.fn();
+  const send = vi.fn();
+  const connection = createWebSocketRunner<unknown>({
+    schema, onConnectionInit: async () => { throw new Error('private'); },
+  })({ protocol: graphqlTransportWs, close, send });
+  await connection.receive('{"type":"connection_init"}');
+  expect(close).toHaveBeenCalledExactlyOnceWith(4403, 'Forbidden');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('keeps a subscription unauthorized while connection context is pending', async () => {
+  const close = vi.fn();
+  const send = vi.fn();
+  const pending = deferredPromise<void>();
+  const connection = createWebSocketRunner({
+    schema, onConnectionInit: () => pending.promise,
+  })({ protocol: graphqlTransportWs, close, send });
+  const init = connection.receive('{"type":"connection_init"}');
+  await Promise.resolve();
+  await connection.receive('{"type":"subscribe","id":"a","payload":{"query":"{ greeting }"}}');
+  pending.resolve();
+  await init;
+  expect(close).toHaveBeenCalledExactlyOnceWith(4401, 'Unauthorized');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['{', 'JSON'],
+  ['[]', 'object'],
+  ['{"type":"connection_init","payload":[]}', 'payload'],
+  ['{"type":"subscribe","id":"a","payload":{"query":"{ greeting }","variables":[]}}', 'variables'],
+  ['{"type":"subscribe","id":1}', 'string'],
+  ['{"type":"unknown","id":"a"}', 'type'],
+])('identifies the cause of a malformed WebSocket frame %#', async (frame, cause) => {
+  const close = vi.fn();
+  const connection = createWebSocketRunner({ schema })({ protocol: graphqlTransportWs, close, send: vi.fn() });
+  await connection.receive(frame);
+  expect(close).toHaveBeenCalledWith(4400, expect.stringContaining(cause));
+});

@@ -2,13 +2,12 @@
 import { formatError, isSyntaxError } from '@gqqql/errors';
 import { getOperation, isRequestProblem } from '@gqqql/execution';
 import { deadlineError, inputDeadlineExceeded, StreamCancellation, subscribeWithEventSchema } from '@gqqql/execution/internal';
-import type { ExecutionRequest, GraphQLResult, IncrementalPayload } from '@gqqql/execution';
+import type { GraphQLResult, IncrementalPayload, PromiseOrValue } from '@gqqql/execution';
 import { ParserLimitError } from '@gqqql/query-parser';
-import type { ValidationRule } from '@gqqql/validation';
 import { prepareRunner, type OperationParameters } from './operation';
+import type { RunnerOptions } from './runner';
 import { maskDelivery, maskResult } from './masking';
 import { assertParameters, HTTPRequestError } from './request';
-import type { RunnerSecurityPolicy } from './security';
 
 export type { RunnerSecurityPolicy } from './security';
 export { markSafeError } from './masking';
@@ -21,15 +20,10 @@ export interface GraphQLWebSocket {
   close(code: number, reason: string): void;
 }
 
-export interface WebSocketOptions<Context = unknown> extends Omit<ExecutionRequest<Context>,
-  'document' | 'operationName' | 'variables' | 'validate' | 'signal' | 'context'> {
+export type WebSocketOptions<Context = unknown> = Omit<RunnerOptions<Context>, 'context' | 'formatResult'> & {
   readonly connectionInitWaitTimeout?: number;
-  /** @ref LLP 0016#startup-schema-validation */
-  readonly validateSchema?: boolean;
-  readonly security?: RunnerSecurityPolicy;
-  readonly trustedDocuments?: ReadonlyMap<string, string>;
-  readonly additionalRules?: readonly ValidationRule[];
-}
+  readonly onConnectionInit?: (payload: Readonly<Record<string, unknown>> | null | undefined) => PromiseOrValue<Context>;
+};
 
 export interface WebSocketConnection {
   receive(message: string): Promise<void>;
@@ -49,14 +43,16 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function createWebSocketRunner<Context = unknown>(options: WebSocketOptions<Context>) {
-  const { active: schema, schema: standardSchema, incremental, trusted, security, readDocument, checkDocument, canReuse, deadlineAt, executionRequest, streaming } =
-    prepareRunner(options);
+  const { active: schema, schema: standardSchema, incremental, trusted, security, measured, readDocument, checkDocument, canReuse, deadlineAt, executionRequest, streaming } =
+    prepareRunner<Context>(options);
+  const { onConnectionInit, onPhase } = options;
   const timeout = options.connectionInitWaitTimeout ?? 3000;
   if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2_147_483_647) {
-    throw new RangeError('connectionInitWaitTimeout is outside the supported range.');
+    throw new RangeError('connectionInitWaitTimeout must be a finite delay from 0 to 2147483647 milliseconds.');
   }
 
-  return (socket: GraphQLWebSocket, context?: Context): WebSocketConnection => {
+  function attach(socket: GraphQLWebSocket, ...args: undefined extends Context ? [context?: Context] : [context: Context]): WebSocketConnection;
+  function attach(socket: GraphQLWebSocket, context?: Context): WebSocketConnection {
     const active = new Map<string, Operation>();
     let acknowledgement: Promise<void> | undefined;
     let acknowledgementDispatched = false;
@@ -110,6 +106,12 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     function executeOp(id: string, payload: OperationParameters, operation: Operation) {
       const encodedId = JSON.stringify(id);
       const nextPrefix = '{"type":"next","id":' + encodedId + ',"payload":';
+      function next(result: GraphQLResult | IncrementalPayload) {
+        const payload = security.maskErrors ? maskDelivery(result) : result;
+        const json = onPhase ? measured('serialize', () => JSON.stringify(payload)) : JSON.stringify(payload);
+        if (!operation.cancelled) return send(nextPrefix + json + '}');
+      }
+
       function terminal(type: 'error' | 'complete', errors?: readonly unknown[]) {
         if (operation.cancelled) return;
         // NOTE(@kitten): Encoding can throw after this ID has been released.
@@ -131,8 +133,6 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
       }
 
       async function drain(delivery: AsyncIterator<GraphQLResult | IncrementalPayload>) {
-        operation.iterator = delivery;
-        if (operation.cancelled) return abort(operation);
         while (!operation.cancelled) {
           const step = await delivery.next();
           if (operation.cancelled) return;
@@ -140,7 +140,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
             operation.iterator = undefined;
             return terminal('complete');
           }
-          const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskDelivery(step.value) : step.value) + '}');
+          const sent = next(step.value);
           if (sent) await sent;
         }
       }
@@ -158,7 +158,9 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         let admitting = true;
         try {
           const document = readDocument(payload.documentKey);
+          const planStart = onPhase ? performance.now() : 0;
           const selected = getOperation(document, payload.operationName);
+          const selection = onPhase ? performance.now() - planStart : 0;
           admitting = false;
           const activeSchema = selected.operation === 'subscription' ? standardSchema : schema;
           const issues = checkDocument(activeSchema, document, payload);
@@ -168,21 +170,34 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           }
           const signal = incremental || selected.operation === 'subscription' ? operation.cancellation.signal : undefined;
           const request = executionRequest(activeSchema, document, payload, context, signal, deadlineAt(selected));
+          onPhase?.('plan', selection);
+          if (operation.cancelled) return;
+          const executeStart = onPhase ? performance.now() : 0;
           let phase: 'input' | 'execution' = 'input';
           const work = selected.operation === 'subscription'
             ? subscribeWithEventSchema(request, schema, () => { phase = 'execution'; })
             : streaming(request, canReuse(document, payload, issues), selected, operation.cancellation);
 
+          function completeAfter(sent: void | Promise<void>) {
+            if (sent) void sent.then(() => terminal('complete'));
+            else terminal('complete');
+          }
+
           function publish(result: Awaited<typeof work>) {
-            if ('next' in result) return void drain(result).catch(failed);
-            if (operation.cancelled) return;
             try {
+              if ('next' in result) {
+                operation.iterator = result;
+                if (operation.cancelled) return abort(operation);
+              }
+              if (operation.cancelled) return;
+              onPhase?.('execute', performance.now() - executeStart);
+              if ('next' in result) return void drain(result).catch(failed);
               if (!('data' in result)) {
                 return terminal('error', (security.maskErrors ? maskResult(result, phase) : result).errors);
               }
+              if (onPhase) return completeAfter(next(result));
               const sent = send(nextPrefix + JSON.stringify(security.maskErrors ? maskResult(result) : result) + '}');
-              if (sent) void sent.then(() => terminal('complete'));
-              else terminal('complete');
+              completeAfter(sent);
             } catch (cause) {
               failed(cause);
             }
@@ -212,28 +227,37 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     function dispatch(text: string) {
       if (disconnected) return;
       let message: unknown;
-      try { message = JSON.parse(text); } catch { }
-      if (!record(message)) return close(4400, 'Invalid message');
+      try { message = JSON.parse(text); } catch { return close(4400, 'Expected valid JSON'); }
+      if (!record(message)) return close(4400, 'Expected a message object');
 
       try {
         const { type, id, payload } = message;
         if (type === 'connection_init' || type === 'ping' || type === 'pong') {
-          if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
+          if (payload != null && !record(payload)) return close(4400, 'Expected an object or null for payload');
           // NOTE(@kitten): Match await's ordering for synchronous writes and promises from other realms.
           if (type === 'ping') return Promise.resolve(send(payload === undefined ? '{"type":"pong"}' : JSON.stringify({ type: 'pong', payload })));
           if (type === 'pong') return;
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);
           // NOTE(@kitten): Frame delivery and completion of the host send can occur on different turns.
-          acknowledgement = Promise.resolve().then(() => {
+          function acknowledge() {
             acknowledgementDispatched = true;
             return send('{"type":"connection_ack"}');
-          }).then(() => {
-            acknowledged = true;
-          });
+          }
+          const pending = onConnectionInit ? resolved.then(async () => {
+            if (disconnected) return;
+            try {
+              context = await onConnectionInit(payload);
+            } catch {
+              return close(4403, 'Forbidden');
+            }
+            return acknowledge();
+          }) : resolved.then(acknowledge);
+          acknowledgement = pending.then(() => { acknowledged = true; });
           return acknowledgement;
         }
-        if (typeof id !== 'string') return close(4400, 'Invalid operation ID');
+        if (type !== 'subscribe' && type !== 'complete') return close(4400, 'Unsupported message type');
+        if (typeof id !== 'string') return close(4400, 'Expected a string operation ID');
         if (type === 'complete') {
           const operation = active.get(id);
           if (operation) {
@@ -242,12 +266,11 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
           }
           return;
         }
-        if (type !== 'subscribe') return close(4400, 'Invalid message');
         let parameters: OperationParameters;
         try {
           parameters = assertParameters(payload, trusted !== undefined);
-        } catch {
-          return close(4400, 'Invalid message');
+        } catch (cause) {
+          return close(4400, cause instanceof HTTPRequestError ? cause.message : 'Invalid subscribe payload');
         }
         if (!acknowledgementDispatched) return close(4401, 'Unauthorized');
         if (active.has(id)) return close(4409, 'Operation ID already subscribed');
@@ -260,5 +283,6 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
     }
 
     return { receive, closed };
-  };
+  }
+  return attach;
 }
