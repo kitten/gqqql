@@ -360,6 +360,28 @@ test.each([
   connection.closed();
 });
 
+test('closes with 1011 when a queued admission error cannot be encoded', async () => {
+  const ack = deferredPromise<void>();
+  const close = vi.fn();
+  const send = vi.fn(() => ack.promise);
+  const connection = createWebSocketRunner({ schema })({ protocol: graphqlTransportWs, send, close });
+  const pending = connection.receive('{"type":"connection_init"}');
+  await Promise.resolve();
+  expect(send).toHaveBeenCalledExactlyOnceWith('{"type":"connection_ack"}');
+  await connection.receive('{"type":"subscribe","id":"q","payload":{"query":"{"}}');
+  const encode = vi.spyOn(JSON, 'stringify').mockImplementationOnce(() => { throw new TypeError('Encoding failed'); });
+  try {
+    ack.resolve();
+    await pending;
+    await new Promise(resolve => setImmediate(resolve));
+    expect(encode.mock.calls[0][0]).toMatchObject({ type: 'error', id: 'q' });
+    expect(close).toHaveBeenCalledExactlyOnceWith(1011, 'Unable to send GraphQL response');
+  } finally {
+    encode.mockRestore();
+    connection.closed();
+  }
+});
+
 test('closes with 1011 when a source failure cannot be encoded', async () => {
   const failure = markSafeError({ message: 'Failed', extensions: { value: 1n } });
   const closed = deferredPromise<[number, string]>();

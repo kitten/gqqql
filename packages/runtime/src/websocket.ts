@@ -148,7 +148,7 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         if (trusted?.ready) await trusted.ready;
       }
 
-      if (!acknowledged || trusted?.ready) void ready().then(start, failed);
+      if (!acknowledged || trusted?.ready) void ready().then(start, failed).catch(sendFailed);
       else start();
 
       function start() {
