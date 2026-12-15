@@ -407,7 +407,7 @@ function bindResolvers(
     }
     if (route.parent === subscriptionType) {
       const bound: FieldResolver<ExecutionAdapter> = (source, args, resolve, field) =>
-        resolve.resolve(source, args, field, binding, true);
+        map(resolve.resolve(source, args, field, binding, true), value => resolve.subscriptionSource(value));
       (subscribeResolvers ??= Object.create(null))[route.coordinate] = bound;
     }
   }
@@ -667,6 +667,24 @@ class ExecutionAdapter {
     return args;
   }
 
+  thrown?: { cause: unknown };
+
+  subscriptionSource(value: unknown): unknown {
+    if (!value || typeof value !== 'object' || value instanceof Error ||
+        !(Symbol.asyncIterator in value) || typeof value[Symbol.asyncIterator] !== 'function') return value;
+    const source = value as AsyncIterable<unknown>;
+    return {
+      [Symbol.asyncIterator]: () => {
+        const iterator = source[Symbol.asyncIterator]();
+        // NOTE(@kitten): Native cancellation closes the source through return, even for throw.
+        return {
+          next: () => iterator.next(),
+          return: () => this.thrown && iterator.throw ? iterator.throw(this.thrown.cause) : iterator.return?.(),
+        };
+      },
+    };
+  }
+
   resetPaths(): void {
     this.subscriptionPaths = new PathScope();
   }
@@ -779,42 +797,60 @@ export function executeSync(args: ExecutionArgs): ExecutionResult {
   return result;
 }
 
-function mapStream<T, U>(
-  source: AsyncIterableIterator<T>, convert: (value: T) => U,
-): AsyncGenerator<U, void, void> {
-  let previous: Promise<unknown> = Promise.resolve();
-  async function next() {
-    const step = await source.next();
-    return step.done ? { done: true, value: undefined } as const : { done: false, value: convert(step.value) } as const;
-  }
-  const result = {
-    [Symbol.asyncIterator]() { return this; },
-    next() {
-      const step = previous.then(next);
-      previous = step.then(() => undefined, () => undefined);
-      return step;
-    },
-    async return() {
-      await source.return?.();
-      return { done: true, value: undefined } as const;
-    },
-    async throw(cause: unknown) {
-      await source.return?.();
-      throw cause;
-    },
-    async [Symbol.asyncDispose]() { await result.return(); },
+type EventStep = IteratorResult<ExecutionResult, void>;
+
+class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
+  #tail?: Promise<EventStep>;
+  #pending = 0;
+
+  constructor(
+    private readonly source: AsyncIterableIterator<GraphQLResult>,
+    private readonly adapter: ExecutionAdapter,
+    private readonly signal: AbortSignal | undefined,
+  ) {}
+
+  [Symbol.asyncIterator](): this { return this; }
+
+  readonly #pull = () => this.source.next().then(this.#view, this.#failed);
+
+  readonly #failed = (cause: unknown): never => {
+    if (!--this.#pending) this.#tail = undefined;
+    throw cause;
   };
-  return result;
+
+  readonly #view = (step: IteratorResult<GraphQLResult>): EventStep => {
+    if (!--this.#pending) this.#tail = undefined;
+    this.signal?.throwIfAborted();
+    if (step.done) return { done: true, value: undefined };
+    this.adapter.finish();
+    this.adapter.resetPaths();
+    const value = resultView(step.value);
+    return value === step.value ? step as IteratorYieldResult<ExecutionResult> : { done: false, value };
+  };
+
+  next(): Promise<EventStep> {
+    this.#pending++;
+    return this.#tail = this.#tail ? this.#tail.then(this.#pull, this.#pull) : this.#pull();
+  }
+
+  async return(): Promise<EventStep> {
+    await this.source.return?.().catch(() => undefined);
+    return { done: true, value: undefined };
+  }
+
+  async throw(cause: unknown): Promise<never> {
+    this.adapter.thrown = { cause };
+    await this.return();
+    throw cause;
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> { await this.return(); }
 }
 
 export function subscribe(args: ExecutionArgs): PromiseOrValue<AsyncGenerator<ExecutionResult, void, void> | ExecutionResult> {
   const adapted = adapt(args, 'subscribe');
   return map(subscribeNative(adapted.request), result => 'next' in result
-    ? mapStream(result, event => {
-      adapted.adapter.finish();
-      adapted.adapter.resetPaths();
-      return resultView(event);
-    })
+    ? new MappedStream(result, adapted.adapter, adapted.request.signal)
     : resultView(result));
 }
 

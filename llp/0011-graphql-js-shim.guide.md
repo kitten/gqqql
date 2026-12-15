@@ -121,9 +121,9 @@ need to preserve their identities.
   through untouched. graphql-js resolvers are adapted onto gqqql's per-object
   form, with `info` built from the field plan. The shim records concrete
   parent types alongside native response keys so `info.path` includes
-  ancestors across deferred work and streamed list items. The shim processes
-  subscription pulls in source order with a fresh path table for each
-  event. A resolver result, awaited value, list item or subscription source
+  ancestors across deferred work and streamed list items. Keep retained
+  subscription paths local to each event. A resolver result, awaited value,
+  list item or subscription source
   that is an `Error` is that field's error, as in GraphQL.js. The value
   becomes `originalError` and its descendants never run. The shim requests
   this from the native engine at every completion path, including projected
@@ -355,10 +355,13 @@ can retain its view after execution or a later subscription event.
 
 ### Subscription boundary
 
-`subscribe` adapts native source opening and serial event pulls.
-Event-local path state stays with the event. Retain pathless native
-setup errors for returned errors as for thrown source failures. Event
-field failures carry their response path.
+Deliver subscription events in source order. Queue overlapping pulls only.
+Cancel pending work promptly on return, throw, disposal or external abort.
+Close the source once. Forward a thrown cause to the source’s throw method
+when available, otherwise use return. Preserve the caller’s cause across
+cleanup failures and reject aborted pulls with the signal’s reason.
+Retain pathless native setup errors for returned errors as for thrown
+source failures. Event field failures carry their response path.
 
 ## Verification and completion
 

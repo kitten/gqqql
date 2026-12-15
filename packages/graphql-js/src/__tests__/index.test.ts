@@ -1699,3 +1699,49 @@ test('returns the stock variable error for a null input map only when definition
   expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
   expect(getVariableValues(schema, [], null)).toEqual({ variableValues: { coerced: {}, sources: {} } });
 });
+
+test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapping subscription pulls on %s', async mode => {
+  const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
+  const controller = new AbortController();
+  const reason = new Error('cancel');
+  const close = vi.fn(async () => { throw new Error('cleanup'); });
+  const fail = vi.fn(async () => { throw new Error('cleanup'); });
+  const next = vi.fn(() => new Promise<never>(() => {}));
+  schema.getSubscriptionType()!.getFields().n.subscribe = async () => ({
+    [Symbol.asyncIterator]() { return this; },
+    next, return: close, throw: mode === 'fallback' ? undefined : fail,
+  });
+  const stream = await subscribe({ schema, document: parse('subscription { n }'), abortSignal: controller.signal });
+  if (!('next' in stream)) throw new Error('Expected a subscription');
+  const pulls = [stream.next(), stream.next()];
+  await Promise.resolve();
+  expect(next).toHaveBeenCalledOnce();
+  if (mode === 'abort') controller.abort(reason);
+  else if (mode === 'dispose') await (stream as typeof stream & AsyncDisposable)[Symbol.asyncDispose]();
+  else if (mode === 'return') expect((await stream.return()).done).toBe(true);
+  else await expect(stream.throw(reason)).rejects.toBe(reason);
+  for (const pull of [...pulls, stream.next()]) {
+    if (mode === 'abort') await expect(pull).rejects.toBe(reason);
+    else expect((await pull).done).toBe(true);
+  }
+  await stream.return();
+  expect(next).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledTimes(mode === 'throw' ? 0 : 1);
+  expect(fail).toHaveBeenCalledTimes(mode === 'throw' ? 1 : 0);
+  if (mode === 'throw') expect(fail).toHaveBeenCalledWith(reason);
+});
+
+test('settles queued subscription pulls after the source fails', async () => {
+  const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
+  const failure = new Error('source failed');
+  schema.getSubscriptionType()!.getFields().n.subscribe = async function* () {
+    yield { n: 1 };
+    throw failure;
+  };
+  const stream = await subscribe({ schema, document: parse('subscription { n }') });
+  if (!('next' in stream)) throw new Error('Expected a subscription');
+  const [first, second, third] = await Promise.allSettled([stream.next(), stream.next(), stream.next()]);
+  expect(first).toEqual({ status: 'fulfilled', value: { done: false, value: { data: { n: 1 } } } });
+  expect(second).toEqual({ status: 'rejected', reason: failure });
+  expect(third).toEqual({ status: 'fulfilled', value: { done: true, value: undefined } });
+});
