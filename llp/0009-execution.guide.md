@@ -225,7 +225,9 @@ must leave ordinary property reads eligible. Coerce arguments before
 reading callbacks, then apply batch, rich, plain and fallback precedence
 at the field’s turn. Preserve default methods, live registry reads and
 the same deadline, error and suspension boundaries as ordinary dispatch.
-Continue exceptional completion from the value already read.
+Complete the synchronous scalar prefix directly to avoid allocating a
+position for each simple result. Resume ordinary completion at the first
+row that needs it, reusing the value and any position already obtained.
 
 A response position carries its enclosing write target and ancestry.
 Preserve response order across suspension, timeouts and null propagation.
@@ -490,7 +492,9 @@ An eligible single query root can complete a closed concrete default-property
 subtree into private output storage. Admission uses the selected coordinates
 and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
-Read each projected property once. Dispatch by output kind and let the
+Read each projected property once. Unroll short runs of fields to reduce
+loop overhead. Check for the end of the selection after each field so
+partial runs need no separate path. Dispatch by output kind and let the
 canonical built-in scalar coercers check their inputs.
 A failed attempt discards private output. Ordinary completion still owns
 callback dispatch and error publication.
