@@ -74,10 +74,18 @@ export function loaderConfiguration<Key, Context>(source: LoaderSource<Key, Cont
     ? source[loaderTag] as { readonly cache: boolean; readonly cacheKey?: (key: Key) => unknown } : undefined;
 }
 
+export function orderResults<Key, Result, CacheKey = Key, Missing extends Result | FieldFailure | null = Result | FieldFailure | null>(
+  keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
+  options: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing: (key: Key) => Missing },
+): readonly (Result | Missing)[];
+export function orderResults<Key, Result, CacheKey = Key, Missing extends Result | FieldFailure | null = Result | FieldFailure>(
+  keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
+  options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Missing },
+): readonly (Result | Missing | FieldFailure)[];
 export function orderResults<Key, Result, CacheKey = Key>(
   keys: readonly Key[], values: Iterable<Result>, keyOf: (value: Result) => Key,
-  options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Result | FieldFailure },
-): readonly (Result | FieldFailure)[] {
+  options?: { readonly cacheKey?: (key: Key) => CacheKey; readonly missing?: (key: Key) => Result | FieldFailure | null },
+): readonly (Result | FieldFailure | null)[] {
   const normalize: (key: Key) => unknown = options?.cacheKey ?? ((key: Key) => key);
   const normalizedKeys = options?.cacheKey ? keys.map(key => normalize(key)) : keys;
   const requested = new Set(normalizedKeys);

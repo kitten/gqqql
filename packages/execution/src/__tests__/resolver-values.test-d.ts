@@ -48,6 +48,12 @@ test('keeps legacy function loaders, canonical keys and ordering types', () => {
     cacheKey: id => id.toUpperCase(), missing: id => fieldFailure(id),
   });
   expectTypeOf(ordered).toEqualTypeOf<readonly (Row | FieldFailure)[]>();
+  const nullable = orderResults(['one'], [{ id: 'one', name: 'One' }], row => row.id, {
+    cacheKey: id => id.toUpperCase(), missing: () => null,
+  });
+  expectTypeOf(nullable).toEqualTypeOf<readonly (Row | null)[]>();
+  const defaults = orderResults(['one'], [{ id: 'one', name: 'One' }], row => row.id);
+  expectTypeOf(defaults).toEqualTypeOf<readonly (Row | FieldFailure)[]>();
   // @ts-expect-error
   orderResults([1], [{ id: 'one' }], row => row.id);
   expectTypeOf(fieldFailure('failure')).toEqualTypeOf<FieldFailure>();

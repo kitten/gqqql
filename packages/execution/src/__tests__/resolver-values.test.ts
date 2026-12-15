@@ -45,6 +45,7 @@ it('returns per-key failures for missing rows and allows a missing-row policy', 
   expect(isFieldFailure(values[0])).toBe(true);
   expect(orderResults(['missing'], [], (row: { id: string }) => row.id,
     { missing: id => ({ id }) })).toEqual([{ id: 'missing' }]);
+  expect(orderResults(['missing'], [{ id: 'present' }], row => row.id, { missing: () => null })).toEqual([null]);
   const failure = fieldFailure('missing');
   expect(orderResults(['missing'], [], (row: { id: string }) => row.id,
     { missing: () => failure })[0]).toBe(failure);
