@@ -228,3 +228,24 @@ it('checks the next callback deadline after null propagation cancels a sibling',
     });
   } finally { clock.mockRestore(); }
 });
+
+it.each([false, true])('expires the list during leaf coercion (custom iterator=%s)', custom => {
+  const schema = buildTestSchema('scalar Value type Query { values: [Value] }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const close = vi.fn();
+  const values = [1, 2];
+  if (custom) values[Symbol.iterator] = function* (): Generator<number, undefined> {
+    try { yield 1; yield 2; } finally { close(); }
+  };
+  const coerceResult = vi.fn(() => { clock.mockReturnValue(10); return 1; });
+  try {
+    expect(execute({
+      schema, document: parse('{ values }'), root: { values }, scalars: new Map([['Value', { coerceResult }]]),
+      ...{ [operationDeadline]: 10 },
+    })).toMatchObject({
+      data: { values: null }, errors: [{ path: ['values'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+    expect(coerceResult).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(custom ? 1 : 0);
+  } finally { clock.mockRestore(); }
+});

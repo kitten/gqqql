@@ -1316,6 +1316,7 @@ export class Engine<Context> {
         const required = itemType.kind === Kind.NonNullType;
         const named = (required ? itemType.type : itemType).kind === Kind.NamedType
           ? field.namedReturnType : undefined;
+        let leaf: Leaf | undefined;
         if (named && Array.isArray(value)) {
           const loaders = this.options.objectLoaders;
           if (named.kind === Kind.ObjectType && !hasObjectLoader(loaders, named) ||
@@ -1326,9 +1327,11 @@ export class Engine<Context> {
             return;
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
-            this.completeLeafArray(itemType, required, position, value, field, args, named,
-              iterator === arrayIterator && canProjectArrays());
-            return;
+            if (iterator === arrayIterator && canProjectArrays()) {
+              this.completeLeafArray(itemType, required, position, value, field, args, named);
+              return;
+            }
+            leaf = named;
           }
         }
         const result: unknown[] = [];
@@ -1343,7 +1346,18 @@ export class Engine<Context> {
           const index = result.length;
           result.push(null);
           const child = createPosition(position, index, required, result);
-          this.complete(itemType, child, entry, field, args, false);
+          if (leaf && entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
+            try {
+              const output = this.coercion.leaf(leaf, entry);
+              if (timed && this.listExpired(position)) {
+                quiet(value);
+                break;
+              }
+              result[index] = output;
+            } catch (cause) {
+              this.fail(child, field, cause);
+            }
+          } else this.complete(itemType, child, entry, field, args, false);
           if (this.errors !== undefined && !isAlive(position)) {
             quiet(value);
             break;
@@ -1566,26 +1580,27 @@ export class Engine<Context> {
 
   private completeLeafArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, leaf: Leaf, standardIterator: boolean,
+    args: Arguments, leaf: Leaf,
   ): void {
-    const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
-    const result = new Array<unknown>(capacity);
+    const result = new Array<unknown>(arrayCapacity(entries.length));
     write(position, result);
     const timed = this.deadline !== undefined;
     const builtin = primitive(leaf);
     let plan: LeafResultCoercionPlan | undefined;
-    const accept = (entry: unknown, index: number) => {
+    let index = 0;
+    for (; index < entries.length; index++) {
+      const entry = entries[index];
       if (timed && this.listExpired(position)) {
         quiet(entry);
         quiet(entries);
-        return false;
+        return;
       }
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
           const output = builtin ? builtin(entry) : coerceResult(plan ??= this.coercion.leafPlan(leaf), entry);
           if (timed && this.listExpired(position)) {
             quiet(entries);
-            return false;
+            return;
           }
           result[index] = output;
         } catch (cause) {
@@ -1599,15 +1614,8 @@ export class Engine<Context> {
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
-        return false;
+        return;
       }
-      return true;
-    };
-    let index = 0;
-    if (standardIterator) {
-      for (; index < entries.length; index++) if (!accept(entries[index], index)) return;
-    } else {
-      for (const entry of entries) if (!accept(entry, index++)) return;
     }
     result.length = index;
   }
