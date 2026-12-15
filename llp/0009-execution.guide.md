@@ -492,10 +492,10 @@ An eligible single query root can complete a closed concrete default-property
 subtree into private output storage. Admission uses the selected coordinates
 and the request's resolver registries. Custom scalar leaves, conditional
 or unsupported child shapes and staged work use ordinary breadth completion.
-Read each projected property once. Unroll short runs of fields to reduce
-loop overhead. Check for the end of the selection after each field so
-partial runs need no separate path. Dispatch by output kind and let the
-canonical built-in scalar coercers check their inputs.
+Resolve selected `__typename` from the concrete parent type without reading
+a source property. Preserve individual field deadlines and response paths
+for timed selections containing it. Use canonical built-in scalar coercion
+for projected results.
 A failed attempt discards private output. Ordinary completion still owns
 callback dispatch and error publication.
 

@@ -52,6 +52,32 @@ test('reuses a bounded projection while checking nested resolver overrides on ev
   expect(findOperationRecipe(document, schema, null)?.projection).toBe(projection);
 });
 
+test('projects concrete type names without reading source discriminators', async () => {
+  const document = parse('{ row { __typename one row { kind: __typename } } }');
+  const read = vi.fn(() => 'Wrong');
+  const row = { get __typename() { return read(); }, one: 1 };
+  const request = { schema, document, root: { row: Object.assign(Object.create(row), { row }) } };
+  const expected = { data: { row: { __typename: 'Row', one: 1, row: { kind: 'Row' } } } };
+  for (let i = 0; i < 2; i++) expect(await execute(request)).toEqual(expected);
+  expect(findOperationRecipe(document, schema, null)?.projection?.coordinates).toEqual(new Set(['Row.one', 'Row.row']));
+  expect(await execute({ ...request, plainResolvers: { 'Row.one': () => 1 } })).toEqual(expected);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test('retains timed sibling paths after warming a concrete type projection', () => {
+  const document = parse('{ row { kind: __typename one } }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const root = { row: { get one() { clock.mockReturnValue(10); return 1; } } };
+    for (let i = 0; i < 2; i++) execute({ schema, document, root });
+    clock.mockReturnValue(0);
+    expect(execute({ schema, document, root, ...{ [operationDeadline]: 10 } })).toMatchObject({
+      data: { row: { kind: 'Row', one: null } },
+      errors: [{ path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally { clock.mockRestore(); }
+});
+
 test('binds alternating projected leaf types once per execution', async () => {
   const schema = buildTestSchema('type Query { rows: [Row] } type Row { ratio: Float tag: Tag } enum Tag { A B }');
   const document = parse('{ rows { ratio tag } }');

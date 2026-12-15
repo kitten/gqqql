@@ -20,8 +20,9 @@ function fieldsFor(
   builder.bytes += 8;
   const program: Instruction[] = [];
   for (const field of fields) {
-    if (!field.coordinate || field.definition.arguments.length !== 0) return;
-    builder.coordinates.add(field.coordinate);
+    if (field.definition.arguments.length !== 0) return;
+    if (field.coordinate) builder.coordinates.add(field.coordinate);
+    else if (field.name !== '__typename') return;
     builder.bytes += 96 + field.responseKey.length * 2;
     const output = compile(plan, field, field.definition.type, builder);
     if (!output) return;
@@ -35,6 +36,7 @@ function compile(
   plan: OperationPlan, field: FieldPlan, type: TypeRef, builder: ProjectionBuilder,
 ): Output | undefined {
   builder.bytes += 48;
+  if (field.name === '__typename') return { kind: OutputKind.Typename, required: true, value: field.parentType.name };
   const required = type.kind === Kind.NonNullType;
   const shape = required ? type.type : type;
   if (shape.kind === Kind.ListType) {

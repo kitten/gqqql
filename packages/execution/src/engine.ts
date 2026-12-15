@@ -1,6 +1,6 @@
 import { defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
 // @ref LLP 0009#executor
-import { Kind, type TypeRef } from '@gqqql/ast';
+import { Kind, type SelectionSet, type TypeRef } from '@gqqql/ast';
 import { formatError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
 import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
@@ -53,6 +53,13 @@ interface Target {
   readonly position: Position;
   readonly source: unknown;
   readonly data: Data;
+}
+
+function selectsTypename(set: SelectionSet): boolean {
+  for (const node of set.selections) {
+    if (node.kind === Kind.Field && (node.name === '__typename' || node.selectionSet && selectsTypename(node.selectionSet))) return true;
+  }
+  return false;
 }
 
 function recordsOf(target: Target | Target[]): Target[] {
@@ -1163,6 +1170,12 @@ export class Engine<Context> {
     field: FieldPlan, records: readonly Target[], valueArgs: Arguments, explicit: FieldResolver<Context> | undefined,
   ): void {
     const coordinates = field.coordinate;
+    if (coordinates === undefined && field.name === '__typename' && this.deadline === undefined) {
+      for (const record of records) {
+        if (!this.errors || isAlive(record.position)) record.data[field.responseKey] = field.parentType.name;
+      }
+      return;
+    }
     const plain = !explicit && coordinates ? lookup(this.options.plainResolvers, coordinates) : undefined;
     const useProperty = coordinates !== undefined && !field.parentType.name.startsWith('__');
     const resolve = explicit ?? (useProperty && !plain ? this.options.fallbackResolver : undefined);
@@ -1437,6 +1450,8 @@ export class Engine<Context> {
     if (position.parent !== this.rootPosition || this.delivery ||
         this.plan.operation.operation !== 'query' ||
         field !== rootFieldSchedule(this.plan)) return false;
+    // NOTE(@kitten): Timed meta-fields need their own response positions on expiry.
+    if (this.deadline !== undefined && field.node.selectionSet && selectsTypename(field.node.selectionSet)) return false;
     const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);
     if (projected === undefined) return false;
     if (this.deadline !== undefined && this.fieldExpired(position)) return true;
