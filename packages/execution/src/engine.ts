@@ -56,8 +56,13 @@ interface Target {
 }
 
 function selectsTypename(set: SelectionSet): boolean {
-  for (const node of set.selections) {
-    if (node.kind === Kind.Field && (node.name === '__typename' || node.selectionSet && selectsTypename(node.selectionSet))) return true;
+  const remaining = [set];
+  while (remaining.length) {
+    for (const node of remaining.pop()!.selections) {
+      if (node.kind !== Kind.Field) continue;
+      if (node.name === '__typename') return true;
+      if (node.selectionSet) remaining.push(node.selectionSet);
+    }
   }
   return false;
 }
