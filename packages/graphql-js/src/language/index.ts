@@ -117,23 +117,25 @@ export function getOperationAST(
   return selected?.kind === NativeKind.Operation ? viewNativeNode(selected) as OperationDefinitionNode : selected ?? null;
 }
 
+const nativeSpread = NativeKind.FragmentSpread;
+
+function collectSpreads(set: SelectionSet | SelectionSetNode, spreads: string[]): void {
+  for (const selection of set.selections) {
+    if (selection.kind === nativeSpread) spreads.push(selection.name);
+    else if (selection.kind === 'FragmentSpread') spreads.push(selection.name.value);
+    else if (selection.selectionSet) collectSpreads(selection.selectionSet, spreads);
+  }
+}
+
 export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
   const definitions = parsedDocument(document)?.definitions ?? document.definitions;
   const fragmentSpreads = new Map<string, readonly string[]>();
   const operations = new Map<NativeOperation | OperationDefinitionNode, readonly string[]>();
-  const pending: (SelectionSet | SelectionSetNode)[] = [];
   for (const node of definitions) {
     if (node.kind !== NativeKind.Fragment && node.kind !== NativeKind.Operation &&
         node.kind !== Kind.FRAGMENT_DEFINITION && node.kind !== Kind.OPERATION_DEFINITION) continue;
     const spreads: string[] = [];
-    pending.push(node.selectionSet);
-    while (pending.length) {
-      for (const selection of pending.pop()!.selections) {
-        if (selection.kind === NativeKind.FragmentSpread) spreads.push(selection.name);
-        else if (selection.kind === Kind.FRAGMENT_SPREAD) spreads.push(selection.name.value);
-        else if (selection.selectionSet) pending.push(selection.selectionSet);
-      }
-    }
+    collectSpreads(node.selectionSet, spreads);
     if (node.kind === NativeKind.Fragment) fragmentSpreads.set(node.name, spreads);
     else if (node.kind === Kind.FRAGMENT_DEFINITION) fragmentSpreads.set(node.name.value, spreads);
     else operations.set(node, spreads);

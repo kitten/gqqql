@@ -328,3 +328,33 @@ it('reports structural nesting at the opener across native, counted and token pa
   expect(() => parse(prefix + value + ' }')).toThrow(nesting(prefix.length + 255));
   expect(parse('{ f }', { maxTokens: 3 }).tokenCount).toBe(3);
 });
+
+it('separates shared subtrees in depth-first order and fails on a cyclic selection set', () => {
+  const document = structuredClone(parse('{ a { ...F } b c } fragment F on Query { x }'));
+  const set = getOperationAST(document)!.selectionSet;
+  const [a, b, c] = set.selections;
+  if (a.kind !== Kind.FIELD || b.kind !== Kind.FIELD || c.kind !== Kind.FIELD) throw new Error('Expected fields');
+  set.selections = [
+    { ...a, selectionSet: set },
+    { ...b, get selectionSet(): never { throw new Error('Reached a sibling after a cycle'); } },
+  ];
+  expect(() => separateOperations(document)).toThrow(expect.objectContaining({
+    name: 'RangeError', message: 'Maximum call stack size exceeded',
+  }));
+
+  const selections = a.selectionSet!.selections;
+  const reads: string[] = [];
+  function branch(name: string) {
+    return {
+      kind: Kind.SELECTION_SET,
+      get selections() { reads.push(name); return selections; },
+    } as const;
+  }
+  const shared = branch('shared');
+  const tree = structuredClone(parse('{ a b c } fragment F on Query { x }'));
+  getOperationAST(tree)!.selectionSet.selections = [
+    { ...a, selectionSet: shared }, { ...b, selectionSet: shared }, { ...c, selectionSet: branch('other') },
+  ];
+  expect(separateOperations(tree)[''].definitions[1]).toBe(tree.definitions[1]);
+  expect(reads).toEqual(['shared', 'shared', 'other']);
+});
