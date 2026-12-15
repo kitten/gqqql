@@ -2,6 +2,7 @@ import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { withIncrementalDirectives } from '@gqqql/schema/internal';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
+import * as operation from '../operation';
 
 const plain = buildTestSchema('type Query { one: Int row: Row rows: [Row] vs: [Int!] } type Row { value: Int }');
 const schema = withIncrementalDirectives(plain);
@@ -78,6 +79,40 @@ test.each([
     data: { row: { value: cutoff === 7 ? null : 1 } },
     ...(cutoff < 10 && { errors: [cutoff === 7 ? { ...timeout, path: ['row', 'value'] } : timeout] }),
   });
+});
+
+test.each(['text/event-stream', 'multipart/mixed', 'application/json'])('checks every deadline for %s after untimed staged reuse', async accept => {
+  const time = clock();
+  const query = '{ row { value } }';
+  const value = vi.fn(() => 1);
+  const settings = {
+    schema, root: { row: {} }, resolvers: { 'Row.value': value },
+    security: { ...security, limits: { maxOperationCost: 10 } },
+  };
+  // NOTE(@kitten): Keep the same FIFO and validation proof when switching from untimed to timed requests.
+  const prepared = operation.prepareRunner(settings);
+  const deadline = vi.fn(prepared.deadlineAt).mockReturnValue(undefined);
+  vi.spyOn(operation, 'prepareRunner').mockReturnValueOnce({ ...prepared, deadlineAt: deadline });
+  const run = createRunner(settings);
+  for (let i = 0; i < 5; i++) await (await run(post(query, 'text/event-stream'))).text();
+  deadline.mockImplementation(prepared.deadlineAt);
+
+  async function sample(runner: typeof run, cutoff: number) {
+    const request = post(query, accept);
+    value.mockClear();
+    time.start(cutoff);
+    const response = await runner(request);
+    return { samples: time.stop(), calls: value.mock.calls.length, status: response.status, body: await response.text() };
+  }
+  const end = accept === 'application/json' ? 13 : 15;
+  for (let cutoff = 2; cutoff <= end + 1; cutoff++) {
+    const cold = await sample(createRunner(settings), cutoff);
+    const warm = await sample(run, cutoff);
+    expect(warm).toEqual(cold);
+    expect(warm.samples).toBe(Math.min(cutoff, end));
+    expect(warm.status).toBe(cutoff <= 4 ? 408 : accept === 'text/event-stream' || cutoff > end ? 200 : 294);
+    expect(warm.body.includes(timeout.message)).toBe(cutoff <= end);
+  }
 });
 
 test('staged responses check every collection scope after inline recipe reuse', async () => {
