@@ -426,7 +426,9 @@ function validateRules(
       ? validationPasses(documentAST, schema) : undefined;
   if (rules === specifiedRules && known?.has(specifiedRules)) return [];
   const issues = runRules(schema, documentAST, rules, options, max, known);
-  if (rules === specifiedRules && known && max > 0 && !issues.length && known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) {
+  // NOTE(@kitten): Only literal hooks and the independent depth visitor can withhold a successful specified pass.
+  if (rules === specifiedRules && known && max > 0 && !issues.length &&
+      known.has(ValuesOfCorrectTypeRule) && known.has(MaxIntrospectionDepthRule)) {
     known.add(specifiedRules);
   }
   return issues;

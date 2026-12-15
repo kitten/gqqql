@@ -111,6 +111,9 @@ function project(input: ObjMap, previous: Record<string, unknown> | undefined, k
 interface ProjectionState {
   readonly root: object;
   readonly rootType: GraphQLInputType;
+  first?: object;
+  firstType?: GraphQLInputType;
+  result?: object;
   projections?: Map<GraphQLInputType, Map<object, object>>;
 }
 
@@ -120,6 +123,7 @@ function projections(state: ProjectionState, type: GraphQLInputType) {
   if (!seen) {
     seen = new Map<object, object>();
     if (type === state.rootType) seen.set(state.root, state.root);
+    if (type === state.firstType) seen.set(state.first!, state.result ?? state.first!);
     byType.set(type, seen);
   }
   return seen;
@@ -136,8 +140,13 @@ function projectDirect(
   if (typeof value !== 'object' || type instanceof GraphQLScalarType) return value;
 
   if (depth === directProjectionDepth) return projectIterative(type, value, state);
-  const projected = depth ? projections(state, type) : undefined;
-  if (projected) {
+  // NOTE(@kitten): Keep the first nested container inline until a second needs the traversal map.
+  if (depth && value === state.root && type === state.rootType) return value;
+  if (depth && !state.first) {
+    state.first = value;
+    state.firstType = type;
+  } else if (depth) {
+    const projected = projections(state, type);
     const seen = projected.get(value);
     if (seen) return seen;
     projected.set(value, value);
@@ -166,7 +175,10 @@ function projectDirect(
     }
     result = copy ?? value;
   }
-  if (result !== value) projected?.set(value, result);
+  if (depth && result !== value) {
+    if (state.projections) projections(state, type).set(value, result);
+    else state.result = result;
+  }
   return result;
 }
 
