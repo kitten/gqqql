@@ -233,7 +233,6 @@
           "error",
           {
             "packages/execution/src/engine.ts": {
-              "releasedTarget": "@ref LLP 0009#result-representation",
               "Engine.constructor/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.dispatchPreparedStep/data/leading-spread": "@ref LLP 0009#result-representation",
               "Engine.completeObjectArray/data/leading-spread": "@ref LLP 0009#result-representation",
