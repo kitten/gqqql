@@ -294,9 +294,9 @@ interface ResolverState {
   signals?: SignalScopes;
 }
 
-let viewPosition: (view: LazyPositionResolverView, materialize: boolean) => Position | undefined;
+let viewPosition: (view: PositionResolverView, materialize: boolean) => Position | undefined;
 
-class LazyPositionResolverView implements ResolverField {
+class PositionResolverView {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
   readonly #state: ResolverState;
@@ -338,16 +338,14 @@ class LazyPositionResolverView implements ResolverField {
   get args() { return this.#args; }
   get variables() { return this.#state.variables; }
 
-  get signal() { return this.signalAt(0); }
-
-  path(index = 0): ResponsePath {
+  protected pathAt(index = 0): ResponsePath {
     const current = viewPosition(this, true)!;
     const position = index === 0 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     return fullPath(position, this.#state.basePath);
   }
 
-  signalAt(index: number): AbortSignal {
+  protected positionSignal(index: number): AbortSignal {
     const current = viewPosition(this, true)!;
     if (index === 0) return this.#signal ??= this.#createSignal(current);
     const position = index === -1 ? current : [current][index];
@@ -361,6 +359,21 @@ class LazyPositionResolverView implements ResolverField {
   #createSignal(position: Position): AbortSignal {
     return signalFor([position], position.ownedSignals ??= [], this.#state, position);
   }
+}
+
+class LazyPositionResolverView extends PositionResolverView implements ResolverField {
+  get signal() { return this.signalAt(0); }
+  path(index?: number) { return this.pathAt(index); }
+  signalAt(index: number) { return this.positionSignal(index); }
+}
+
+class AbstractResolverView extends PositionResolverView implements ResolverField {
+  #path?: ResolverField['path'];
+  #signalAt?: ResolverField['signalAt'];
+
+  get signal() { return this.positionSignal(0); }
+  get path() { return this.#path ??= this.pathAt.bind(this); }
+  get signalAt() { return this.#signalAt ??= this.positionSignal.bind(this); }
 }
 
 function createPosition(
@@ -820,7 +833,7 @@ export class Engine<Context> {
     for (const scope of owned) this.views!.signals!.delete(scope);
   }
 
-  private resolverField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned?: SignalScope[]): ResolverField {
+  private batchField(plan: FieldPlan, args: Arguments, positions: readonly Position[], owned: SignalScope[]): ResolverField {
     const state = this.resolverState();
     const { basePath, recipe } = state;
     let batch: AbortSignal | undefined;
@@ -833,13 +846,12 @@ export class Engine<Context> {
         return fullPath(position, basePath);
       },
       index => {
-        const scopes = owned ?? (positions[0].ownedSignals ??= []);
-        if (index === -1) return batch ??= signalFor(positions, scopes, state);
+        if (index === -1) return batch ??= signalFor(positions, owned, state);
         const position = positions[index];
         if (!position) throw new RangeError('Invalid resolver batch index.');
         const signals = perPosition ??= new Map();
         let signal = signals.get(index);
-        if (!signal) signals.set(index, signal = signalFor([position], scopes, state, position));
+        if (!signal) signals.set(index, signal = signalFor([position], owned, state, position));
         return signal;
       },
       positions.length === 1 ? 0 : -1,
@@ -923,7 +935,7 @@ export class Engine<Context> {
     }
     if (!positions.length) return;
     const signals: SignalScope[] = [];
-    const access = this.resolverField(field, args, positions, signals);
+    const access = this.batchField(field, args, positions, signals);
     try {
       this.settle(batch(access, parents, this.context), positions, values => {
         this.releaseSignals(signals);
@@ -1305,7 +1317,7 @@ export class Engine<Context> {
       this.settleAbstractName(position, value, field, abstractName, name);
       return;
     }
-    const name = resolve(value, this.context, this.resolverField(field, args, [position]));
+    const name = resolve(value, this.context, new AbstractResolverView(field, args, this.resolverState(), position));
     this.settleAbstractName(position, value, field, abstractName, name);
   }
 

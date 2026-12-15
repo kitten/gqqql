@@ -342,8 +342,8 @@ path and signal access. The view retains its own position when kept by the
 resolver. Materialise scalar positions on demand. Use the same position
 for metadata, failure and suspension without replaying a callback.
 Build paths and per-position signals only when read. Use the receiving
-field view for per-object methods. Keep indexed path and signal methods
-callable without a receiver for batch and abstract resolvers. Plain
+field view for per-object methods. For batch and abstract resolvers, expose stable path and signal methods
+on demand and keep them callable without a receiver. Plain
 resolvers take parent, arguments and context without a field view.
 The shim adapts rich views to its compatibility surface (LLP 0011).
 Read metadata through the view, including `field.path()`, `field.signal`
