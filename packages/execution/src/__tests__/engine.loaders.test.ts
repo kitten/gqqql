@@ -311,13 +311,32 @@ it('checks nested loadable targets against the current registry on a reused proj
   }
 });
 
-it('rejects bare keys of possible members in implicitly resolved abstract arrays', () => {
+it('reads only the resolved abstract member’s loader and locates registration failures at that item', async () => {
+  const schema = buildTestSchema(`
+    type Query { rows: [Item] } interface Item { id: Int }
+    type A implements Item { id: Int } type B implements Item { id: Int }
+  `);
+  const a = { id: 1 };
+  const request = {
+    schema, document: parse('{ rows { id } }'),
+    abstractResolvers: { Item: (row: unknown) => row === a ? 'A' : 'B' },
+    objectLoaders: { get B(): never { throw new Error('loader config'); } },
+  };
+  for (const rows of [[], [a]]) expect(await execute({ ...request, root: { rows } })).toEqual({ data: { rows } });
+  expect(await execute({ ...request, root: { rows: [a, { id: 2 }] } })).toEqual({
+    data: { rows: [a, null] },
+    errors: [{ message: 'loader config', path: ['rows', 1], extensions: { coordinate: 'Query.rows' } }],
+  });
+});
+
+it.each([false, true])('rejects bare keys of abstract array members (explicit resolver=%s)', explicit => {
   const schema = buildTestSchema('type Query { rows: [Result] } union Result = Row | Other type Row { value: Int } type Other { id: ID }');
   const document = parse('{ rows { __typename } }');
   const key = { __typename: 'Row', id: 1 };
   const loader = createLoader({ batch: (keys: readonly unknown[]) => keys });
-  const result = execute({ schema, document, root: { rows: [{ __typename: 'Other' }, key] },
+  const result = execute({ schema, document, root: { rows: [{ __typename: 'Other' }, key, { __typename: 'Row' }] },
+    abstractResolvers: explicit ? { Result: value => (value as { __typename: string }).__typename } : undefined,
     objectLoaders: { Row: { loader, isKey: value => value === key } } });
-  expect(result).toMatchObject({ data: { rows: [{ __typename: 'Other' }, null] },
+  expect(result).toMatchObject({ data: { rows: [{ __typename: 'Other' }, null, { __typename: 'Row' }] },
     errors: [{ path: ['rows', 1], message: 'Abstract type Result cannot return a bare loader key.' }] });
 });

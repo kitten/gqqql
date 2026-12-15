@@ -14,7 +14,7 @@ import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
   fieldFailure, hasObjectLoader, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
-  type Arguments, type BatchResolver, type FieldResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
+  type AbstractResolver, type Arguments, type BatchResolver, type FieldResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
 import { IndexedResolverView } from './indexed-resolver-view';
@@ -1327,12 +1327,16 @@ export class Engine<Context> {
         let leaf: Leaf | undefined;
         if (named && Array.isArray(value)) {
           const loaders = this.options.objectLoaders;
-          if (named.kind === Kind.ObjectType && !hasObjectLoader(loaders, named) ||
-              (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
-              !(loaders && hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name)))) {
-            this.completeObjectArray(itemType, required, position, value, field, args,
-              named.kind === Kind.ObjectType ? named : named.name, iterator === arrayIterator);
+          if (named.kind === Kind.ObjectType && !hasObjectLoader(loaders, named)) {
+            this.completeObjectArray(itemType, required, position, value, field, args, named, iterator === arrayIterator);
             return;
+          }
+          if (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) {
+            const resolve = lookup(this.options.abstractResolvers, named.name);
+            if (resolve || !loaders || !hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name))) {
+              this.completeObjectArray(itemType, required, position, value, field, args, named.name, iterator === arrayIterator, resolve);
+              return;
+            }
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
             if (iterator === arrayIterator && canProjectArrays()) {
@@ -1401,7 +1405,10 @@ export class Engine<Context> {
     }
   }
 
-  protected resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+  protected useQueue(): void {}
+
+  private resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
+    this.useQueue();
     if (typeof value !== 'object' && typeof value !== 'function')
       throw new TypeError('Abstract type ' + abstractName + ' must resolve from an object.');
     write(position, null);
@@ -1447,18 +1454,22 @@ export class Engine<Context> {
   private completeAbstract(position: Position, value: unknown, field: FieldPlan, abstractName: string, name: unknown): void {
     if (this.errors !== undefined && !isAlive(position)) return;
     const object = this.abstractObject(position, field, abstractName, name);
-    if (!object) return;
-    const loadable = this.options.objectLoaders && lookup(this.options.objectLoaders, object.name);
-    if (loadable?.isKey(value)) {
-      this.fail(position, field, 'Abstract type ' + abstractName + ' cannot return a bare loader key.');
-      return;
+    if (object && this.acceptsAbstractValue(position, field, abstractName, object, value)) {
+      this.completeObject(position, value, object, field.children);
     }
-    this.completeObject(position, value, object, field.children);
   }
 
-  protected completeLazy(
+  private acceptsAbstractValue(position: Position, field: FieldPlan, abstractName: string, object: ObjectType, value: unknown): boolean {
+    const loadable = this.options.objectLoaders && lookup(this.options.objectLoaders, object.name);
+    if (!loadable?.isKey(value)) return true;
+    this.fail(position, field, 'Abstract type ' + abstractName + ' cannot return a bare loader key.');
+    return false;
+  }
+
+  private completeLazy(
     type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
   ): void {
+    this.useQueue();
     validateLazy(value);
     write(position, null);
     const lazyQueue: LoaderQueue<Context> = this.lazyQueue ??= {};
@@ -1493,7 +1504,7 @@ export class Engine<Context> {
 
   private completeObjectArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, object: ObjectType | string, standardIterator: boolean,
+    args: Arguments, object: ObjectType | string, standardIterator: boolean, resolve?: AbstractResolver<Context>,
   ): void {
     const scope = field.children;
     if (typeof object !== 'string' && scope && this.projectRoot(position, field, entries)) return;
@@ -1503,7 +1514,6 @@ export class Engine<Context> {
     const returnedErrors = this.returnedErrors;
     const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
     const result = new Array<unknown>(capacity);
-    const resolve = typeof object === 'string' && lookup(this.options.abstractResolvers, object);
     const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;
     const records = !groups && scope ? new Array<Target>(capacity) : undefined;
     let count = 0;
@@ -1538,6 +1548,7 @@ export class Engine<Context> {
           this.fail(child, field, entry);
         } else if (typeof object === 'string') {
           result[index] = null;
+          if (resolve) this.useQueue();
           if (typeof entry !== 'object' && typeof entry !== 'function')
             throw new TypeError('Abstract type ' + object + ' must resolve from an object.');
           const name = resolve
@@ -1552,11 +1563,9 @@ export class Engine<Context> {
               break;
             }
             let group = groups!.get(name);
-            if (!group) {
-              const type = this.abstractObject(child, field, object, name);
-              if (type) groups!.set(name, group = { type, records: [] });
-            }
-            if (group) {
+            const type = group?.type ?? this.abstractObject(child, field, object, name);
+            if (type && this.acceptsAbstractValue(child, field, object, type, entry)) {
+              if (!group) groups!.set(name, group = { type, records: [] });
               const data: Data = { ...emptyResponse, __proto__: null };
               result[index] = data;
               group.records.push({ position: child, source: entry, data });
@@ -1707,10 +1716,11 @@ export class Engine<Context> {
     this.settlePending(value, positions, success, failure, depth);
   }
 
-  protected settlePending<T>(
+  private settlePending<T>(
     value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
     depth = 1,
   ): void {
+    this.useQueue();
     if (this.rootPosition.dead) {
       quiet(value, depth);
       return;
@@ -1743,10 +1753,11 @@ export class Engine<Context> {
     });
   }
 
-  protected settleColumn(
+  private settleColumn(
     value: PromiseLike<unknown>, column: PendingColumn, position: Position,
     field: FieldPlan, args: Arguments,
   ): void {
+    this.useQueue();
     const slot = column.positions.length;
     column.positions.push(position);
     if (column.remaining++ === 0) (this.active ??= new Set()).add(column);
@@ -2198,38 +2209,11 @@ export class PreparedEngine<Context> extends DirectRecipeEngine<Context> {
     return super.drain();
   }
 
-  private useQueue(): void {
+  protected override useQueue(): void {
     this.queued = true;
     const ready = this.ready;
     if (!ready) return;
     this.ready = undefined;
     super.enqueueRecords(ready.scope, ready.type, ready.records);
-  }
-
-  protected override resolveAbstract(position: Position, value: NonNullable<unknown>, field: FieldPlan, args: Arguments, abstractName: string): void {
-    this.useQueue();
-    super.resolveAbstract(position, value, field, args, abstractName);
-  }
-
-  protected override completeLazy(
-    type: TypeRef, position: Position, value: LazyValue<unknown, Context>, field: FieldPlan, args: Arguments, fieldValue: boolean,
-  ): void {
-    this.useQueue();
-    super.completeLazy(type, position, value, field, args, fieldValue);
-  }
-
-  protected override settlePending<T>(
-    value: PromiseLike<T>, positions: readonly Position[], success: (value: T) => void, failure: (cause: unknown) => void,
-    depth?: number,
-  ): void {
-    this.useQueue();
-    super.settlePending(value, positions, success, failure, depth);
-  }
-
-  protected override settleColumn(
-    value: PromiseLike<unknown>, column: PendingColumn, position: Position, field: FieldPlan, args: Arguments,
-  ): void {
-    this.useQueue();
-    super.settleColumn(value, column, position, field, args);
   }
 }

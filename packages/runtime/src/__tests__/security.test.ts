@@ -1915,6 +1915,32 @@ test('an unresolved root starts its own admission path after a resolved sibling'
   expect(result.errors?.[0].message).toContain('missing');
 });
 
+test.each([5, 6])('preserves the deadline after a warmed abstract list discriminator at sample %i', async cutoff => {
+  const schema = buildTestSchema(`
+    type Query { box: Box } type Box { rows: [Item] }
+    interface Item { n: Int } type Row implements Item { n: Int }
+  `);
+  let samples: number | undefined;
+  let limit = Infinity;
+  vi.spyOn(performance, 'now').mockImplementation(() => samples !== undefined && ++samples >= limit ? 10 : 0);
+  const run = createRunner({
+    schema, root: { box: { rows: [{}] } }, security: { deadlines: { queryMs: 10 } },
+    abstractResolvers: { Item: () => { samples = 0; return 'Row'; } },
+    resolvers: { 'Row.n': () => 3 },
+  });
+  const query = '{ box { rows { n } } }';
+  for (let i = 0; i < 5; i++) expect((await run(post(query))).status).toBe(200);
+  expect(samples).toBe(6);
+  samples = undefined;
+  limit = cutoff;
+  const response = await run(post(query));
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { box: { rows: [{ n: cutoff === 5 ? null : 3 }] } },
+    errors: [cutoff === 5 ? { ...argumentTimeout, path: ['box', 'rows', 0, 'n'] } : argumentTimeout],
+  });
+});
+
 test.each(['query', 'mutation'])('checks the deadline on both sides of rich Float coercion in a %s', async operation => {
   const schema = buildTestSchema('type Query { rows: [Row] } type Mutation { rows: [Row] } type Row { f: Float }');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);

@@ -214,11 +214,12 @@ the ordinary scheduler.
 
 Dispatch the root before entering the cursor. For each descendant group,
 dispatch each prepared field in plan order across its parents before advancing.
-On a competing or unprepared group, a pending result, a lazy value or
-ungrouped abstract resolution, transfer queued work to the ordinary depth
-queue and use that queue for the rest of the request. Share completion,
-positions and deadline checks across the schedulers. Bind resolvers from the current request. Retain no
-scheduler state or callbacks on the recipe.
+Transfer queued work to the ordinary depth queue on a competing or
+unprepared group, a pending result, a lazy value, ungrouped abstract
+resolution or a call to the request’s abstract resolver. Use that queue
+for the rest of the request. Share completion, positions and deadline
+checks across the schedulers. Bind resolvers from the current request.
+Retain no scheduler state or callbacks on the recipe.
 
 Choose prepared dispatch per field. An unrelated resolver registration
 must leave ordinary property reads eligible. Coerce arguments before
@@ -241,10 +242,11 @@ failures. Validate abstract membership before dispatch. Keep grouping
 local to the execution and observe pending values on discarded branches.
 Group synchronous abstract array results by the concrete type returned
 by the request resolver or, in its absence, the implicit discriminator.
-Settle pending names independently and retain ordinary key classification
-when any possible concrete type has an object loader. Observe the same
-list admission and item deadlines during grouping as during ordinary
-completion.
+Settle pending names independently. When a request resolver selects a
+member, validate membership before checking that member’s loader.
+Confine lookup and key classification failures to the resolved item.
+Observe the same list admission and item deadlines during grouping as
+during ordinary completion.
 
 ### Loader scopes and loadable objects
 
