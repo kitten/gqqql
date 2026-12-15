@@ -224,16 +224,22 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   const kind = override ?? viewKind(native);
   if (kind === undefined) throw new TypeError('Unknown native AST kind: ' + native.kind);
   const node: Record<string, unknown> = { kind };
-  const source = native as unknown as Record<string, unknown>;
-  for (const [key, shape, nativeKey = key] of layouts[kind][1]) {
-    const stored = source[nativeKey];
-    const field = Array.isArray(stored) && !stored.length && isOptionalList(kind, key) ? undefined : stored;
-    if (field == null) {
-      node[key] = undefined;
-    } else if (lazy && shape !== 'scalar') {
-      defineLazy(node, key, field, shape);
-    } else {
-      node[key] = fromField(field, shape, false);
+  if (lazy && native.kind === NativeKind.Document) {
+    defineLazy(node, 'definitions', native.definitions, 'nodes');
+  } else if (lazy && native.kind === NativeKind.SelectionSet) {
+    defineLazy(node, 'selections', native.selections, 'nodes');
+  } else {
+    const source = native as unknown as Record<string, unknown>;
+    for (const [key, shape, nativeKey = key] of layouts[kind][1]) {
+      const stored = source[nativeKey];
+      const field = Array.isArray(stored) && !stored.length && isOptionalList(kind, key) ? undefined : stored;
+      if (field == null) {
+        node[key] = undefined;
+      } else if (lazy && shape !== 'scalar') {
+        defineLazy(node, key, field, shape);
+      } else {
+        node[key] = fromField(field, shape, false);
+      }
     }
   }
   if (tokenCount !== undefined) node.tokenCount = tokenCount;
