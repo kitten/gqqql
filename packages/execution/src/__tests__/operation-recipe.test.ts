@@ -414,7 +414,7 @@ test('selects the cursor for one fixed concrete root group even beside scalar fi
     const request = { schema: localSchema, document, root };
     const expected = await execute(request);
     for (let i = 0; i < 3; i++) expect(await execute(request)).toEqual(expected);
-    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ cursor });
+    expect(findOperationRecipe(document, localSchema, null)).toMatchObject({ cursorTarget: cursor ? { name: 'Item' } : undefined });
   }
 });
 
@@ -521,7 +521,7 @@ test('selects a late batch resolver before reading the rich registry in a single
     expect(await execute(request)).toEqual({ data: { row: { set: 1, value: 2, last: 3 } } });
     expect(calls).toEqual(['set', 'read batch', 'read rich', 'call rich', 'last']);
   }
-  expect(findOperationRecipe(document, localSchema, null)?.cursor).toBe(true);
+  expect(findOperationRecipe(document, localSchema, null)?.cursorTarget?.name).toBe('Row');
   install = true;
   calls.length = 0;
   const result = execute(request);
@@ -782,7 +782,7 @@ test('keeps resolver precedence local to each prepared column', async () => {
     expect(await execute(request)).toEqual({ data: { row, other: row } });
     expect(read).toHaveBeenCalledTimes(2);
   }
-  expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
 });
 
 test('groups abstract array rows without replaying names or moving response slots', async () => {
@@ -818,7 +818,7 @@ test('reports argument errors before inspecting prepared resolver registrations'
   });
   const request = { schema, document };
   for (let i = 0; i < 3; i++) await execute(request);
-  expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
+  expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
   const result = await execute({ ...request, resolvers: registry, variables: { n: null } });
   expect(result.errors?.map(error => error.path)).toEqual([['a'], ['b']]);
 });
@@ -835,7 +835,7 @@ test.each(['query', 'mutation'])('stops a timed %s inside a column and preserves
   try {
     const request = { schema, document, root, [operationDeadline]: 10 };
     for (let i = 0; i < 2; i++) execute(request);
-    if (operation === 'query') expect(findOperationRecipe(document, schema, null)?.cursor).toBe(false);
+    if (operation === 'query') expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
     const value = vi.fn((row: unknown) => {
       if (row === 2) clock.mockReturnValue(10);
       return row;
@@ -889,7 +889,7 @@ test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])('times out a war
   };
   try {
     for (let i = 0; i < 3; i++) expect(execute(request)).not.toHaveProperty('errors');
-    expect(findOperationRecipe(document, schema, null)?.cursor).toBe(true);
+    expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe('Row');
     late = true;
     const key = object ? 'next' : 'token';
     expect(execute(request)).toEqual({ data: { row: { one: 1, [key]: null } },
@@ -916,7 +916,7 @@ for (const cursor of [true, false]) {
     };
     try {
       for (let i = 0; i < 3; i++) expect(await execute(request)).not.toHaveProperty('errors');
-      expect(findOperationRecipe(document, schema, null)?.cursor).toBe(cursor);
+      expect(findOperationRecipe(document, schema, null)?.cursorTarget?.name).toBe(cursor ? 'Row' : undefined);
       late = true;
       const result = await execute(request);
       expect(result).toMatchObject({ data: { row: { token: null, one: null } }, errors: [

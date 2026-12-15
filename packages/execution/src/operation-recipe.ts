@@ -63,7 +63,7 @@ interface CompiledRecipe {
 
 interface Program extends CompiledRecipe {
   projection?: DepthPlan | null;
-  readonly cursor: boolean;
+  readonly cursorTarget: ObjectType | undefined;
   readonly operation: Operation;
   readonly root: RecipeScope;
   readonly rootType: ObjectType;
@@ -96,17 +96,19 @@ export function rememberOperationRecipe(
   let program: Program | undefined;
   if (root && compiled) {
     const fields = root.fields(template.rootType);
-    let objectRoots = 0;
-    let abstractRoot = false;
+    let cursorTarget: ObjectType | undefined;
     if (fields) {
-      for (const field of fields) {
-        const kind = field.namedReturnType?.kind;
-        if (kind === Kind.ObjectType) objectRoots++;
-        else if (kind === Kind.InterfaceType || kind === Kind.UnionType) abstractRoot = true;
+      for (const { namedReturnType: type } of fields) {
+        if (type?.kind === Kind.InterfaceType || type?.kind === Kind.UnionType ||
+            type?.kind === Kind.ObjectType && cursorTarget) {
+          cursorTarget = undefined;
+          break;
+        }
+        if (type?.kind === Kind.ObjectType) cursorTarget = type;
       }
     }
     program = { ...compiled, projection: undefined, operation: template.operation, root, rootType: template.rootType,
-      fragments: template.fragments, cursor: objectRoots === 1 && !abstractRoot };
+      fragments: template.fragments, cursorTarget };
   }
   programs.set(template.document, { schema: new WeakRef(template.schema), selector, operation: template.operation, program });
   return program;
