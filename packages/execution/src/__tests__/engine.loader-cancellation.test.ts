@@ -353,6 +353,25 @@ it('stops normalization and backend dispatch when a cache key exhausts the deadl
   }
 });
 
+it('keeps queued timeouts in loader order before the wave detaches', () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const schema = buildTestSchema('type Query { a: Int b: Int c: Int d: Int }');
+  const batch = vi.fn((keys: readonly string[]) => keys.map(() => 1));
+  const first = createLoader({ batch });
+  const second = createLoader({ batch });
+  try {
+    const result = execute({
+      schema, document: parse('{ a b c d }'), ...{ [operationDeadline]: 10 },
+      root: { a: first.load('a'), b: second.load('b'), c: first.load('c'), get d() { clock.mockReturnValue(10); return 1; } },
+    });
+    expect(result).toMatchObject({
+      data: { a: null, b: null, c: null, d: null },
+      errors: ['a', 'c', 'b', 'd'].map(key => ({ path: [key], extensions: { code: 'OPERATION_TIMEOUT' } })),
+    });
+    expect(batch).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});
+
 it('orders detached flush timeouts by destination across interleaved loader sources', () => {
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);

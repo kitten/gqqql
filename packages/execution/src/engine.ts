@@ -622,7 +622,9 @@ export class Engine<Context> {
       }
       this.pendingIndex = undefined;
       if (this.lazyQueue?.pending) {
-        for (const entry of this.lazyQueue.pending.ordered) if (isAlive(entry.position)) misses.add(entry.position);
+        for (const requests of this.lazyQueue.pending.sources.values()) {
+          for (const entry of requests) if (isAlive(entry.position)) misses.add(entry.position);
+        }
         this.lazyQueue.pending = undefined;
       }
       const signals = this.views?.signals;
