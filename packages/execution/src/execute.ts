@@ -19,7 +19,7 @@ import {
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
 import { isSourceStream, responseStream, type AbortSource, type StreamCancellation } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
-import { deadlineError, deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
+import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
   readonly schema: Schema;
@@ -108,10 +108,12 @@ function prepareEventOperation<Context>(request: ExecutionRequest<Context>) {
 function noArguments() { return emptyArguments; }
 
 function bindPlainRoot<Context>(
-  request: ExecutionRequest<Context>, operation: OperationPlan, cancellation: AbortSource | undefined,
+  request: ExecutionRequest<Context>, operation: OperationPlan, cancellation: AbortSource | undefined, asyncLists: boolean,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
   if (cancellation || !request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
+  const deadline = (request as DeadlineOptions)[operationDeadline];
+  if (asyncLists && deadline !== undefined) return;
   const field = rootFieldSchedule(operation);
   if (!field?.coordinate || field.definition.arguments.length !== 0) return;
   const type = field.definition.type;
@@ -122,8 +124,7 @@ function bindPlainRoot<Context>(
   if ((request.batchResolvers || request.resolvers) &&
       (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
   const resolver = lookup(request.plainResolvers, coordinate);
-  const deadline = (request as DeadlineOptions)[operationDeadline];
-  if (!resolver || deadlinePassed(deadline)) return;
+  if (!resolver) return;
   const coercion = prepared?.coercion ?? createCoercion(request.scalars, noArguments);
   let value: unknown;
   try {
@@ -135,8 +136,7 @@ function bindPlainRoot<Context>(
         data[responseKey] = null;
         return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
       }
-      // NOTE(@kitten): Expiry at publication preserves the completed scalar, as in Engine.drain.
-      return deadlinePassed(deadline) ? { data, errors: [deadlineError] } : { data };
+      return { data };
     }
   } catch (cause) {
     value = fieldFailure(cause);
@@ -148,20 +148,22 @@ function executeTemplate<Context>(
   request: ExecutionRequest<Context>, template: OperationPlan, inputs: InputPlan | undefined,
   cancellation: AbortSource | undefined, asyncLists: boolean, fieldInputs?: ArgumentRecipes, cursor?: boolean,
 ): PromiseOrValue<GraphQLResult> {
+  const deadline = (request as DeadlineOptions)[operationDeadline];
   const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
   if (direct) {
-    const result = bindPlainRoot(request, template, cancellation);
+    const result = bindPlainRoot(request, template, cancellation, asyncLists);
     if (result !== undefined) return result;
   }
   const prepared = prepareOperation(request, template, inputs, fieldInputs);
   if ('errors' in prepared) return prepared;
   const { operation, variables, coercion } = prepared;
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
-  const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
+  // NOTE(@kitten): Timed async-list execution needs the per-row dispatch and settlement checks.
+  const Scheduler = cursor === undefined || operation.operation.operation !== 'query' || (asyncLists && deadline !== undefined) ? Engine
     : cursor ? PreparedEngine : PreparedColumnEngine;
-  return (!direct && !operation.bindings ? bindPlainRoot(request, operation, cancellation, prepared) : undefined) ??
-    new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline], cancellation, asyncLists).run(request.root);
+  return (!direct && !operation.bindings ? bindPlainRoot(request, operation, cancellation, asyncLists, prepared) : undefined) ??
+    new Scheduler(operation, request, variables, coercion, deadline, cancellation, asyncLists).run(request.root);
 }
 
 export type IncrementalExecutionResult = GraphQLResult | AsyncIterableIterator<IncrementalPayload>;
@@ -177,7 +179,7 @@ export function executeValidated<Context>(
 ): PromiseOrValue<IncrementalExecutionResult> {
   const { schema, document } = request;
   const selector = (selected ? selected.name : request.operationName) ?? null;
-  const prior = reuse ? findOperationRecipe(document, schema, selector, selected) : undefined;
+  const prior = reuse && inline ? findOperationRecipe(document, schema, selector, selected) : undefined;
   try {
     const asyncLists = prior?.asyncLists ?? (schemaProfile(schema)?.incrementalDelivery === true);
     const mode = request.validate;
@@ -193,7 +195,7 @@ export function executeValidated<Context>(
       return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, cancellation, asyncLists, prior.fieldInputs, cursor);
     }
     const operation = selected ?? getOperation(document, selector);
-    const delivery = asyncLists && requiresIncrementalDelivery(document);
+    const delivery = asyncLists && (!inline || requiresIncrementalDelivery(document));
     const template = planOperation(schema, document, operation, validated, !delivery && prior === undefined);
     if (delivery) {
       const prepared = prepareOperation(request, template, inputs);

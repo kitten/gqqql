@@ -1,0 +1,117 @@
+import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { withIncrementalDirectives } from '@gqqql/schema';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createRunner } from '../runner';
+
+const plain = buildTestSchema('type Query { one: Int row: Row rows: [Row] vs: [Int!] } type Row { value: Int }');
+const schema = withIncrementalDirectives(plain);
+const security = { deadlines: { queryMs: 10 }, maskErrors: false };
+const host = { context: undefined };
+const timeout = { message: 'The GraphQL operation deadline was exceeded.', extensions: { code: 'OPERATION_TIMEOUT' } };
+const fieldTimeout = { ...timeout, path: ['one'] };
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+function clock() {
+  let count = 0;
+  let cutoff = Infinity;
+  vi.spyOn(performance, 'now').mockImplementation(() => ++count >= cutoff ? 10 : 0);
+  return {
+    start(at: number) { count = 0; cutoff = at; },
+    stop() { cutoff = Infinity; return count; },
+  };
+}
+
+function post(query: string, accept = 'application/json') {
+  return new Request('http://localhost/graphql', {
+    method: 'POST', headers: { 'content-type': 'application/json', accept }, body: JSON.stringify({ query }),
+  });
+}
+
+test.each(['row', 'rows'])('checks %s before dispatch, after completion and at publication on recipe hits', async field => {
+  const time = clock();
+  const value = vi.fn(() => 1);
+  const run = createRunner({ schema, security, root: { row: {}, rows: [{}] }, resolvers: { 'Row.value': value } });
+  const query = '{ ' + field + ' { value } }';
+  const list = field === 'rows';
+  const end = list ? 11 : 10;
+  const path = list ? ['rows', 0, 'value'] : ['row', 'value'];
+  for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
+  for (const cutoff of [end - 3, end - 1, end]) {
+    const request = post(query);
+    value.mockClear();
+    time.start(cutoff);
+    const response = await run(request);
+    expect(time.stop()).toBe(cutoff);
+    expect(value).toHaveBeenCalledTimes(cutoff === end - 3 ? 0 : 1);
+    expect(response.status).toBe(294);
+    const row = { value: cutoff === end ? 1 : null };
+    expect(await response.json()).toEqual({
+      data: { [field]: list ? [row] : row }, errors: [cutoff === end ? timeout : { ...timeout, path }],
+    });
+  }
+});
+
+test('staged responses check every collection scope after inline recipe reuse', async () => {
+  const time = clock();
+  const run = createRunner({ schema, security, root: { row: {} }, resolvers: { 'Row.value': () => 1 } });
+  const query = '{ row { value } }';
+  for (let i = 0; i < 6; i++) await run.runOperation({ query }, host);
+  const request = post(query, 'text/event-stream');
+  time.start(11);
+  const response = await run(request);
+  expect(time.stop()).toBe(11);
+  expect(response.status).toBe(200);
+  expect(JSON.parse((await response.text()).split('\n')[1].slice(6))).toEqual({
+    data: { row: { value: null } }, errors: [{ ...timeout, path: ['row', 'value'] }],
+  });
+});
+
+test.each([plain, schema])('preserves the scalar deadline boundaries for each schema profile %#', async active => {
+  const time = clock();
+  const one = vi.fn(() => 1);
+  const run = createRunner({ schema: active, security, plainResolvers: { 'Query.one': one } });
+  const input = { query: '{ one }' };
+  for (let i = 0; i < 6; i++) await run.runOperation(input, host);
+  for (const cutoff of [2, 3, 4, 5]) {
+    one.mockClear();
+    time.start(cutoff);
+    const { result } = await run.runOperation(input, host);
+    const incremental = active === schema;
+    expect(time.stop()).toBe(incremental && cutoff > 2 ? 4 : 2);
+    expect(one).toHaveBeenCalledTimes(incremental && cutoff === 2 ? 0 : 1);
+    if (cutoff <= (incremental ? 3 : 2)) {
+      expect(result).toEqual({ data: { one: null }, errors: [fieldTimeout] });
+    } else if (incremental && cutoff === 4) {
+      expect(result).toEqual({ data: { one: 1 }, errors: [timeout] });
+    } else {
+      expect(result).toEqual({ data: { one: 1 } });
+    }
+  }
+});
+
+test('checks the deadline before subscribing to a returned thenable', async () => {
+  const time = clock();
+  const then = vi.fn((resolve: (value: number) => void) => resolve(1));
+  const run = createRunner({ schema, security, plainResolvers: { 'Query.one': () => {
+    time.start(1);
+    return { then };
+  } } });
+  const { result } = await run.runOperation({ query: '{ one }' }, host);
+  expect(time.stop()).toBe(1);
+  expect(then).not.toHaveBeenCalled();
+  expect(result).toEqual({ data: { one: null }, errors: [fieldTimeout] });
+});
+
+test('checks a resolved promise before and after publishing its scalar', async () => {
+  const time = clock();
+  for (const cutoff of [6, 7]) {
+    const run = createRunner({ schema, security, plainResolvers: { 'Query.one': () => {
+      time.start(cutoff);
+      return Promise.resolve(1);
+    } } });
+    const { result } = await run.runOperation({ query: '{ one }' }, host);
+    expect(time.stop()).toBe(cutoff);
+    expect(result).toEqual(cutoff === 6 ? { data: { one: null }, errors: [fieldTimeout] } : { data: { one: 1 }, errors: [timeout] });
+  }
+});
