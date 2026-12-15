@@ -1,17 +1,19 @@
 // @ref LLP 0003#error-records
+import { hasResponseErrorCause, safeError } from '../internal';
 import { expect, it } from 'vitest';
 import {
-  formatError, hasResponseErrorCause, isSyntaxError, markSafeError, responseErrorCause, safeError, syntaxError, syntaxLocation,
+  formatError, isSyntaxError, markSafeError, responseErrorCause, syntaxError, syntaxLocation,
 } from '../index';
 
-it('counts a split CRLF once and preserves columns at UTF-16 boundaries and past EOF', () => {
+it('counts a split CRLF once and preserves columns at UTF-16 boundaries and clamps past EOF', () => {
   const at = (offset: number) => syntaxLocation(syntaxError('x\r\n😀', offset, 'bad'));
   expect(at(-1)).toEqual({ line: 1, column: 1 });
   expect(at(2)).toEqual({ line: 2, column: 1 });
   expect(at(3)).toEqual({ line: 2, column: 1 });
   expect(at(4)).toEqual({ line: 2, column: 2 });
   expect(at(5)).toEqual({ line: 2, column: 2 });
-  expect(at(7)).toEqual({ line: 2, column: 4 });
+  expect(at(7)).toEqual({ line: 2, column: 2 });
+  expect(syntaxLocation({ source: 'a\nb', offset: Infinity })).toEqual({ line: 2, column: 2 });
 });
 
 it('rules out non-syntax values before reading their message', () => {

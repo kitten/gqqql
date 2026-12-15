@@ -20,23 +20,13 @@ console.log(formatError(error));
 
 ## API Reference
 
-Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/errors/src/index.ts); internal helpers are marked below.
+Exports come from the [package entrypoint](https://github.com/kitten/gqqql/blob/main/packages/errors/src/index.ts).
 
 ### `formatError(error: ErrorRecord): ResponseError`
 
 - `error`: Native diagnostic record.
 
 Returns a new response error. Explicit locations take precedence over derived syntax locations. Coordinates merge into `extensions.coordinate`; an own `cause` is retained in a private identity map rather than serialized.
-
-### `hasResponseErrorCause(error: ResponseError): boolean`
-
-- `error`: A response error produced by `formatError`.
-
-Internal predicate distinguishing an absent cause from a stored `undefined` cause.
-
-### `safeError(error: unknown): ResponseError | undefined`
-
-Internal lookup for the message and extensions authorized for disclosure.
 
 ### `isSyntaxError(error: unknown): error is SyntaxErrorRecord`
 
@@ -62,9 +52,9 @@ Returns its retained cause, or `undefined` when no cause is stored.
 
 Returns a syntax-error record without computing line and column.
 
-### `syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation`
+### `syntaxLocation({ source, offset }: { readonly source: string; readonly offset: number }): SourceLocation`
 
-- `source`, `offset`: Fields destructured from a syntax-error record.
+- `source`, `offset`: Source text and a UTF-16 offset clamped to the source bounds.
 
 Returns a one-based line and Unicode-scalar column; CRLF counts as one line terminator.
 

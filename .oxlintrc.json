@@ -141,7 +141,7 @@
             "packages/builder/src/runtime.ts": {
               "builders": "@ref LLP 0017#profile-boundaries"
             },
-            "packages/errors/src/index.ts": {
+            "packages/errors/src/state.ts": {
               "causes": "@ref LLP 0003#error-records",
               "safeErrors": "@ref LLP 0003#error-records"
             },

@@ -183,7 +183,9 @@ path; the schema coordinate (Spec §2.14) of the
 element involved, where there is one; extensions; and the cause for a thrown
 resolver error). They are
 collected in a context and returned as data. Formatting a syntax error computes its line and column
-(LLP 0000). The shim provides `GraphQLError`. Tie-breaker: performance.
+(LLP 0000). `syntaxLocation` needs only the source and UTF-16 offset.
+Clamp the scan to the source bounds. Keep cause-presence and safe-error
+lookups on the internal errors entry, sharing state with the formatter. The shim provides `GraphQLError`. Tie-breaker: performance.
 
 Validation and execution errors without supplied positions omit `locations`. Spec §7.1.6 makes them
 a SHOULD for errors tied to a point in the document, so this is a conscious,

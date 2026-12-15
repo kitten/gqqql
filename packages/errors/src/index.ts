@@ -1,4 +1,6 @@
 // @ref LLP 0003#error-records
+import { causes, safeErrors } from './state';
+
 export interface ErrorRecord {
   readonly message: string;
   readonly locations?: readonly SourceLocation[];
@@ -27,9 +29,6 @@ export interface ResponseError {
   readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
-const causes = new WeakMap<ResponseError, unknown>();
-const safeErrors = new WeakMap<object, ResponseError>();
-
 export function markSafeError<ErrorValue extends { readonly message: string }>(
   error: ErrorValue, extensions?: ResponseError['extensions'],
 ): ErrorValue {
@@ -40,18 +39,8 @@ export function markSafeError<ErrorValue extends { readonly message: string }>(
   return error;
 }
 
-/** @internal */
-export function safeError(error: unknown): ResponseError | undefined {
-  return typeof error === 'object' && error !== null ? safeErrors.get(error) : undefined;
-}
-
 export function responseErrorCause(error: ResponseError): unknown {
   return causes.get(error);
-}
-
-/** @internal */
-export function hasResponseErrorCause(error: ResponseError): boolean {
-  return causes.has(error);
 }
 
 export function syntaxError(source: string, offset: number, message: string): SyntaxErrorRecord {
@@ -71,7 +60,7 @@ export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
   return hasSyntaxLocation(error) && 'message' in error && typeof error.message === 'string';
 }
 
-export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
+export function syntaxLocation({ source, offset }: Pick<SyntaxErrorRecord, 'source' | 'offset'>): SourceLocation {
   const prefix = source.slice(0, Math.max(0, offset));
   let line = 1, start = 0;
   for (let lf = prefix.indexOf('\n'); lf !== -1; lf = prefix.indexOf('\n', start)) {
@@ -83,7 +72,7 @@ export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLoc
     if (cr >= start) start = cr + 1;
   }
   let column = 1;
-  for (let index = start; index < offset; index++) {
+  for (let index = start; index < prefix.length; index++) {
     if (source.codePointAt(index)! > 0xffff) index++;
     column++;
   }

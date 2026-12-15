@@ -3,9 +3,9 @@ import { expect, it, vi } from 'vitest';
 it.each(['development', 'production'])('checks returned errors during native field completion (%s)', async mode => {
   vi.stubEnv('NODE_ENV', mode);
   vi.resetModules();
-  const [{ execute }, { returnedErrors }, { parse }, { buildTestSchema }, { responseErrorCause, safeError }] = await Promise.all([
+  const [{ execute }, { returnedErrors }, { parse }, { buildTestSchema }, { responseErrorCause }, { safeError }] = await Promise.all([
     import('../index'), import('../integration'), import('@gqqql/query-parser'), import('../../../../verification/helpers/schema'),
-    import('@gqqql/errors'),
+    import('@gqqql/errors'), import('@gqqql/errors/internal'),
   ]).finally(() => {
     vi.unstubAllEnvs();
     vi.resetModules();

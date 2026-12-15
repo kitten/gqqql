@@ -1,7 +1,6 @@
 // @ref LLP 0018#execution-and-delivery
-import {
-  formatError, hasResponseErrorCause, responseErrorCause, safeError, type ResponseError,
-} from '@gqqql/errors';
+import { formatError, responseErrorCause, type ResponseError } from '@gqqql/errors';
+import { hasResponseErrorCause, safeError } from '@gqqql/errors/internal';
 import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 
 export { markSafeError } from '@gqqql/errors';
