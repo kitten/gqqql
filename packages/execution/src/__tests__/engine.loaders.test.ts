@@ -283,3 +283,27 @@ it('stops loader dispatch and thenable adoption after synchronous cancellation',
     expect(then).not.toHaveBeenCalled();
   }
 });
+
+it('checks nested loadable targets against the current registry on a reused projection', () => {
+  const schema = buildTestSchema('type Query { box: Box } type Box { row: Row } type Row { value: Int }');
+  const document = parse('{ box { row { value } } }');
+  const key = { value: 1 };
+  const root = { box: { row: key } };
+  const loader = createLoader({ batch: (keys: readonly unknown[]) => keys.map(() => ({ value: 2 })) });
+  const adapter = { loader, isKey: (value: unknown) => value === key };
+  for (const target of ['Other', 'Other', 'Other', 'Row', 'Other', 'Row']) {
+    expect(execute({ schema, document, root, objectLoaders: { [target]: adapter } }))
+      .toEqual({ data: { box: { row: { value: target === 'Row' ? 2 : 1 } } } });
+  }
+});
+
+it('rejects bare keys of possible members in implicitly resolved abstract arrays', () => {
+  const schema = buildTestSchema('type Query { rows: [Result] } union Result = Row | Other type Row { value: Int } type Other { id: ID }');
+  const document = parse('{ rows { __typename } }');
+  const key = { __typename: 'Row', id: 1 };
+  const loader = createLoader({ batch: (keys: readonly unknown[]) => keys });
+  const result = execute({ schema, document, root: { rows: [{ __typename: 'Other' }, key] },
+    objectLoaders: { Row: { loader, isKey: value => value === key } } });
+  expect(result).toMatchObject({ data: { rows: [{ __typename: 'Other' }, null] },
+    errors: [{ path: ['rows', 1], message: 'Abstract type Result cannot return a bare loader key.' }] });
+});

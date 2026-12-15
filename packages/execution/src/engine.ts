@@ -1025,8 +1025,8 @@ export class Engine<Context> {
         }
       }
       const deferred = pending(value);
-      if (step === true && !deferred && (value == null ? !required : !isFieldFailure(value) && !isLazy(value) &&
-          !(this.returnedErrors && value instanceof Error))) {
+      if (step === true && !deferred && !lookup(this.options.objectLoaders, field.namedReturnType!.name) &&
+          (value == null ? !required : !isFieldFailure(value) && !isLazy(value) && !(this.returnedErrors && value instanceof Error))) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         if (this.errors !== undefined && !isAlive(record.position)) return;
         if (value == null) {
@@ -1245,9 +1245,11 @@ export class Engine<Context> {
         const named = (required ? itemType.type : itemType).kind === Kind.NamedType
           ? field.namedReturnType : undefined;
         if (named && Array.isArray(value)) {
-          if (!this.options.objectLoaders && (named.kind === Kind.ObjectType ||
+          const loaders = this.options.objectLoaders;
+          if (named.kind === Kind.ObjectType && !lookup(loaders, named.name) ||
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
-              !this.options.abstractResolvers)) {
+              !lookup(this.options.abstractResolvers, named.name) &&
+              !(loaders && this.plan.schema.possibleTypes.get(named.name)?.some(type => lookup(loaders, type.name)))) {
             this.completeObjectArray(itemType, required, position, value, field, args,
               named.kind === Kind.ObjectType ? named : named.name, iterator === Array.prototype[Symbol.iterator]);
             return;
@@ -1381,7 +1383,7 @@ export class Engine<Context> {
   }
 
   private projectRoot(position: Position, field: FieldPlan, value: unknown): boolean {
-    if (position.parent !== this.rootPosition || this.delivery || this.options.objectLoaders ||
+    if (position.parent !== this.rootPosition || this.delivery ||
         this.plan.operation.operation !== 'query' ||
         field !== rootFieldSchedule(this.plan)) return false;
     const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion);

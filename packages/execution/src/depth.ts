@@ -4,13 +4,13 @@ import type { Coercion } from './engine';
 import { returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import type { FieldPlan, OperationPlan } from './plan';
 import { bail, canProjectArrays, project } from './projector';
-import type { ResolverOptions } from './resolvers';
+import { lookup, type ResolverOptions } from './resolvers';
 
 export function tryDepthCompletion<Context>(
   plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,
 ): unknown {
   if (options.fallbackResolver || !canProjectArrays()) return;
-  const { resolvers, plainResolvers, batchResolvers } = options;
+  const { resolvers, plainResolvers, batchResolvers, objectLoaders } = options;
   try {
     if (resolvers || plainResolvers || batchResolvers) {
       const first = field.children?.sets[0].selections[0];
@@ -24,6 +24,9 @@ export function tryDepthCompletion<Context>(
     }
     const program = depthPlan(plan, field);
     if (!program) return;
+    if (objectLoaders) {
+      for (const target of program.targets) if (lookup(objectLoaders, target)) return;
+    }
     if (resolvers || plainResolvers || batchResolvers) {
       for (const coordinate of program.coordinates) {
         if (resolvers && Object.hasOwn(resolvers, coordinate) ||

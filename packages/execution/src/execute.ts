@@ -156,7 +156,7 @@ function executeTemplate<Context>(
   const { operation, variables, coercion } = prepared;
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
   const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
-    : cursor && !request.objectLoaders ? PreparedEngine : PreparedColumnEngine;
+    : cursor ? PreparedEngine : PreparedColumnEngine;
   return (!direct && !operation.bindings ? bindPlainRoot(request, operation, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline]).run(request.root);
 }

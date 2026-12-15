@@ -231,7 +231,8 @@ Preserve first-seen group order, iterator order, item paths and per-item
 failures. Validate abstract membership before dispatch. Keep grouping
 local to the execution and observe pending values on discarded branches.
 Group abstract arrays directly only for implicit `__typename` resolution
-without abstract resolver or object loader registries. Observe the same
+when the abstract type has no resolver and none of its possible concrete
+types has an object loader. Observe the same
 list admission and item deadlines during grouping as during ordinary
 completion.
 
@@ -312,10 +313,10 @@ continuation state off ordinary calls and preserves the loader-free allocation
 shape. Never mark application objects; child/list positions start unmarked.
 Preserve full objects, promises/lazy/failure values and null propagation. Do not
 create per-field wrappers. Lists, callable defaults and batch entries use this
-same completion. Select the prepared-column scheduler once when objectLoaders
-is supplied, keeping adapter admission out of the per-step cursor loop.
-Disable projected/direct-object shortcuts for loadable targets
-unless they perform equivalent adaptation; retain ordinary no-loader paths.
+same completion. Choose the scheduler independently of loader registration.
+Require equivalent adaptation at every loadable concrete target, including
+nested targets of a projection. Keep unrelated registrations from disabling
+direct completion.
 Abstract values must first become actual objects, including callable objects;
 read their implicit __typename consistently. A bare key cannot select a concrete
 abstract member. Native runtime forwards the registry unchanged.
@@ -342,8 +343,8 @@ path and signal access. The view retains its own position when kept by the
 resolver. Materialise scalar positions on demand. Use the same position
 for metadata, failure and suspension without replaying a callback.
 Build paths and per-position signals only when read. Use the receiving
-field view for per-object methods. For batch and abstract resolvers, expose stable path and signal methods
-on demand and keep them callable without a receiver. Plain
+field view for per-object methods. For batch and abstract resolvers, expose stable
+path and signal methods that remain callable without a receiver. Plain
 resolvers take parent, arguments and context without a field view.
 The shim adapts rich views to its compatibility surface (LLP 0011).
 Read metadata through the view, including `field.path()`, `field.signal`
