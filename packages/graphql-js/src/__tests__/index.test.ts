@@ -1901,3 +1901,18 @@ test('shares clean incremental fragment walks and repeats violations per operati
     'Directive @stream must be disabled in a subscription.',
   ]);
 });
+
+test('selection replacement invalidates ancestor conversions and validation passes', () => {
+  const schema = buildSchema('type Query { child: Query a: Int b: Int }');
+  const document = parse('{ child { a } }');
+  const original = toNativeDocument(document);
+  expect(validate(schema, document)).toEqual([]);
+  const child = getOperationAST(document)!.selectionSet.selections[0];
+  if (child.kind !== Kind.FIELD) throw new Error('Expected a field');
+  const set = child.selectionSet!;
+  set.selections = getOperationAST(parse('{ missing }'))!.selectionSet.selections;
+  expect(toNativeDocument(document)).not.toBe(original);
+  expect(validate(schema, document)).toHaveLength(1);
+  set.selections = getOperationAST(parse('{ b }'))!.selectionSet.selections;
+  expect(executeSync({ schema, document, rootValue: { child: { b: 7 } } })).toEqual({ data: { child: { b: 7 } } });
+});

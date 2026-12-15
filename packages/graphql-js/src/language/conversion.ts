@@ -4,7 +4,7 @@ import type {
   ConstValue, Document, ExecutableDefinition, Node, SchemaCoordinate, SchemaDocument,
   TypeRef, TypeSystemDefinition, Value, VariableDefinition as NativeVariable,
 } from '@gqqql/ast';
-import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, TypeNode, ValueNode, VariableDefinitionNode } from './ast';
+import type { ASTNode, ConstValueNode, DocumentNode, NameNode, SchemaCoordinateNode, SelectionNode, TypeNode, ValueNode, VariableDefinitionNode } from './ast';
 import type { GraphQLSchema } from '../schema/index';
 import type { ValidationRule } from '../validation';
 import { Kind } from './kinds';
@@ -114,7 +114,11 @@ class DocumentView {
   constructor(readonly native: NativeDocument) {}
 }
 
-const nativeByView = new WeakMap<ASTNode, Node | DocumentView>();
+class BranchView {
+  constructor(readonly native: Node, readonly parent: ASTNode) {}
+}
+
+const nativeByView = new WeakMap<ASTNode, Node | DocumentView | BranchView>();
 const viewByNative = new WeakMap<Node, ASTNode>();
 const fragmentArgumentViewByNative = new WeakMap<Node, ASTNode>();
 const nativeVariableLists = new WeakMap<readonly unknown[], readonly NativeVariable[]>();
@@ -125,13 +129,32 @@ export function nativeVariableDefinitions(nodes: readonly VariableDefinitionNode
 
 type Projection = Shape | 'fragmentArgument';
 
-function defineLazy(target: object, key: string | number, field: NonNullable<unknown>, shape: Projection): void {
+// @ref LLP 0011#resolver-routing-by-coordinate
+function replaceSelections(this: ASTNode, selections: readonly SelectionNode[]) {
+  Object.defineProperty(this, 'selections', { value: selections, writable: true, configurable: true, enumerable: true });
+  let node = this;
+  for (;;) {
+    const view = nativeByView.get(node);
+    if (!view) break;
+    nativeByView.delete(node);
+    viewByNative.delete(view instanceof BranchView || view instanceof DocumentView ? view.native : view);
+    if (!(view instanceof BranchView)) break;
+    node = view.parent;
+  }
+}
+
+function defineLazy(
+  target: object, key: string | number, field: NonNullable<unknown>, shape: Projection, parent?: ASTNode,
+): void {
   let pending = true;
   Object.defineProperty(target, key, {
     enumerable: true,
+    configurable: key === 'selections',
+    set: key === 'selections' ? replaceSelections : undefined,
     get() {
       if (pending) {
-        const value = fromField(field, shape, true);
+        const owner = key === 'selectionSet' || key === 'selections' || key === 'definitions' ? target as ASTNode : parent;
+        const value = fromField(field, shape, true, owner);
         if (key === 'variableDefinitions') {
           nativeVariableLists.set(value as readonly VariableDefinitionNode[], field as readonly NativeVariable[]);
         }
@@ -143,11 +166,11 @@ function defineLazy(target: object, key: string | number, field: NonNullable<unk
   });
 }
 
-function list(items: readonly (Node | string)[], shape: Projection, lazy: boolean): readonly unknown[] {
+function list(items: readonly (Node | string)[], shape: Projection, lazy: boolean, parent?: ASTNode): readonly unknown[] {
   if (!lazy) return items.map(item => fromField(item, shape, false));
   if (!items.length) return EMPTY;
   const result = new Array(items.length);
-  for (let index = 0; index < items.length; index++) defineLazy(result, index, items[index], shape);
+  for (let index = 0; index < items.length; index++) defineLazy(result, index, items[index], shape, parent);
   return result;
 }
 
@@ -162,11 +185,11 @@ function publicWrapper(kind: typeof Kind.NAMED_TYPE | typeof Kind.VARIABLE, name
   return node;
 }
 
-function fromField(value: NonNullable<unknown>, shape: Projection, lazy: boolean): NonNullable<unknown> {
+function fromField(value: NonNullable<unknown>, shape: Projection, lazy: boolean, parent?: ASTNode): NonNullable<unknown> {
   switch (shape) {
     case 'scalar': return value;
-    case 'node': return fromNative(value as Node, lazy);
-    case 'nodes': return list(value as readonly Node[], 'node', lazy);
+    case 'node': return fromNative(value as Node, lazy, undefined, undefined, parent);
+    case 'nodes': return list(value as readonly Node[], 'node', lazy, parent);
     case 'fragmentArguments': return list(value as readonly Node[], 'fragmentArgument', lazy);
     case 'fragmentArgument': return fromNative(value as Node, lazy, Kind.FRAGMENT_ARGUMENT);
     case 'name': return publicName(value as string);
@@ -198,10 +221,13 @@ export function viewKind(native: Node) {
   return 'extension' in native && native.extension ? extensions[native.kind] : nativeKinds[native.kind];
 }
 
-function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number): ASTNode {
+function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount?: number, parent?: ASTNode): ASTNode {
   const views = override === Kind.FRAGMENT_ARGUMENT ? fragmentArgumentViewByNative : viewByNative;
   const existing = lazy ? views.get(native) : undefined;
-  if (existing) return existing;
+  if (existing) {
+    if (parent && nativeByView.get(existing) === native) nativeByView.set(existing, new BranchView(native, parent));
+    return existing;
+  }
 
   if (!lazy && native.kind === NativeKind.List) {
     return foldLists<Value, undefined, ValueNode>(native, undefined, item => item.kind === NativeKind.List
@@ -246,7 +272,8 @@ function fromNative(native: Node, lazy: boolean, override?: ViewKind, tokenCount
   if (tokenCount !== undefined) node.tokenCount = tokenCount;
   const result = node as unknown as ASTNode;
   if (lazy) {
-    nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native) : native);
+    nativeByView.set(result, native.kind === NativeKind.Document ? new DocumentView(native)
+      : parent ? new BranchView(native, parent) : native);
     // NOTE(@kitten): The parent getter owns each occurrence of a shared constant.
     if (native.kind !== NativeKind.Boolean && native.kind !== NativeKind.Null) views.set(native, result);
   }
@@ -307,7 +334,7 @@ function convertNode(node: ASTNode, convert: Convert): Node | string {
   if (node.kind === Kind.NAME) return node.value;
   if (node.kind === Kind.DOCUMENT) return toNativeDocument(node);
   const original = nativeByView.get(node);
-  if (original) return original as Node;
+  if (original) return original instanceof BranchView ? original.native : original as Node;
 
   switch (node.kind) {
     case Kind.LIST:

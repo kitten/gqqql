@@ -2,7 +2,7 @@ import { Kind as NativeKind, type Operation as NativeOperation, type SelectionSe
 import { print as printNative } from '@gqqql/printer';
 import { scanNumber } from '@gqqql/query-parser/internal';
 import type { ASTNode, DefinitionNode, DocumentNode, OperationDefinitionNode } from './ast';
-import { parsedDocument, toNativeNode, viewNativeNode, type NativeDocument } from './conversion';
+import { parsedDocument, toNativeNode, type NativeDocument } from './conversion';
 import { Kind } from './kinds';
 import { isPunctuatorTokenKind, Lexer } from './lexer';
 import { Source, Token } from './source';
@@ -103,19 +103,20 @@ export function getOperationAST(
   document: DocumentNode, operationName?: string | null,
 ): OperationDefinitionNode | null {
   const definitions = parsedDocument(document)?.definitions ?? document.definitions;
-  let selected: NativeOperation | OperationDefinitionNode | undefined;
-  for (const definition of definitions) {
+  let selected: OperationDefinitionNode | undefined;
+  for (let index = 0; index < definitions.length; index++) {
+    const definition = definitions[index];
     if (definition.kind !== NativeKind.Operation && definition.kind !== Kind.OPERATION_DEFINITION) continue;
     if (operationName != null) {
       const name = definition.kind === NativeKind.Operation ? definition.name : definition.name?.value;
       if (name !== operationName) continue;
-      selected = definition;
-      break;
     }
     if (selected) return null;
-    selected = definition;
+    selected = definition.kind === NativeKind.Operation
+      ? document.definitions[index] as OperationDefinitionNode : definition;
+    if (operationName != null) break;
   }
-  return selected?.kind === NativeKind.Operation ? viewNativeNode(selected) as OperationDefinitionNode : selected ?? null;
+  return selected ?? null;
 }
 
 function collectNativeSpreads(set: SelectionSet, spreads: string[]): void {
@@ -135,7 +136,7 @@ function collectFragments(
   return fragments;
 }
 
-function separateNativeOperations(document: NativeDocument): Record<string, DocumentNode> {
+function separateNativeOperations(document: NativeDocument, owner: DocumentNode): Record<string, DocumentNode> {
   const fragmentSpreads = new Map<string, readonly string[]>();
   const operations = new Map<NativeOperation, readonly string[]>();
   for (const node of document.definitions) {
@@ -150,9 +151,10 @@ function separateNativeOperations(document: NativeDocument): Record<string, Docu
   for (const [operation, spreads] of operations) {
     const fragments = collectFragments(spreads, fragmentSpreads);
     const definitions: DefinitionNode[] = [];
-    for (const node of document.definitions) {
+    for (let index = 0; index < document.definitions.length; index++) {
+      const node = document.definitions[index];
       if (node === operation || (node.kind === NativeKind.Fragment && fragments.has(node.name))) {
-        definitions.push(viewNativeNode(node) as DefinitionNode);
+        definitions.push(owner.definitions[index]);
       }
     }
     separated[operation.name ?? ''] = { kind: Kind.DOCUMENT, definitions };
@@ -162,7 +164,7 @@ function separateNativeOperations(document: NativeDocument): Record<string, Docu
 
 export function separateOperations(document: DocumentNode): Record<string, DocumentNode> {
   const native = parsedDocument(document);
-  if (native) return separateNativeOperations(native);
+  if (native) return separateNativeOperations(native, document);
   const fragmentSpreads = new Map<string, readonly string[]>();
   const operations = new Map<OperationDefinitionNode, readonly string[]>();
   for (const node of document.definitions) {
