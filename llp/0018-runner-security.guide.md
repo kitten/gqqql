@@ -330,9 +330,10 @@ Use a monotonic deadline and compose its abort signal with the caller or
 transport signal. Default to 15,000 ms for queries and 60,000 ms for
 mutations, including defer and stream from the originating operation.
 Carry the absolute deadline through synchronous context creation without
-arming a timer. Check expiry on both return and failure, and again before
-handing a successful context to execution. Preserve
-the original expiry when a transport or executor takes ownership of it.
+arming a timer. Check expiry at context return and settlement, including
+on failure. Preserve the ordering of context adoption, cancellation and
+resolver dispatch so a queued abort can still prevent a mutation write.
+Preserve the original expiry when a transport or executor takes ownership of it.
 Check it before publishing timed-out work. Allocate a deadline scope when work
 suspends or when context preparation or incremental delivery needs it.
 Arm a timer only for pending work. Check the same absolute deadline

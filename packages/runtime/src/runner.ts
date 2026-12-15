@@ -95,9 +95,16 @@ function errorResult(message: string): GraphQLResult {
   return { errors: [{ message }] };
 }
 
-function checkContextDeadline(signal: AbortSignal, expires: number): void {
+async function settleContext<T>(value: T, signal: AbortSignal, expires: number): Promise<T> {
+  // NOTE(@kitten): Keep the same settlement and dispatch turns as a watched context.
+  const expired = performance.now() >= expires;
+  const failure = signal.aborted ? signal.reason : expired ? deadlineExceeded : undefined;
+  const result = await value;
+  const late = performance.now() >= expires;
+  if (failure !== undefined) throw failure;
   if (signal.aborted) throw signal.reason;
-  if (performance.now() >= expires) throw deadlineExceeded;
+  if (late) throw deadlineExceeded;
+  return result;
 }
 
 function requestTargetBytes(request: RunnerRequest | Request): number | undefined {
@@ -302,23 +309,23 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       if (onPhase) callHost(() => onPhase('plan', selection));
       let value: Context | undefined;
       if (context) {
-        let produced: PromiseOrValue<Context>;
-        let waiting: boolean;
+        let work: Promise<Context> | undefined;
         try {
-          produced = fetchRequest ? fetchRequest().then(context) : context(request as Request);
-          waiting = expires !== undefined && pending(produced);
+          if (fetchRequest) work = fetchRequest().then(context);
+          else {
+            const produced = context(request as Request);
+            // NOTE(@kitten): Adopt even native promises before racing the deadline.
+            if (pending(produced)) work = new Promise(resolve => resolve(produced));
+            else value = produced;
+          }
         } catch (cause) {
-          produced = Promise.reject(cause);
-          waiting = true;
+          work = Promise.reject(cause);
         }
-        if (expires !== undefined && waiting) {
+        if (expires === undefined) value = await (work ?? value);
+        else if (work) {
           deadline = new ExecutionDeadline(signal, expires);
-          value = await deadline.wait(produced);
-        } else {
-          if (expires !== undefined) checkContextDeadline(signal, expires);
-          value = await produced;
-          if (expires !== undefined) checkContextDeadline(signal, expires);
-        }
+          value = await deadline.wait(work);
+        } else value = await settleContext(value, signal, expires);
       }
       const controller = subscription ? new AbortController() : undefined;
       const execution = executionRequest(activeSchema, document, parameters, value, controller?.signal ?? signal, deadline ?? expires);

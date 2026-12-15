@@ -22,9 +22,9 @@ function clock() {
   };
 }
 
-function post(query: string, accept = 'application/json') {
+function post(query: string, accept = 'application/json', signal?: AbortSignal) {
   return new Request('http://localhost/graphql', {
-    method: 'POST', headers: { 'content-type': 'application/json', accept }, body: JSON.stringify({ query }),
+    method: 'POST', signal, headers: { 'content-type': 'application/json', accept }, body: JSON.stringify({ query }),
   });
 }
 
@@ -181,22 +181,48 @@ test.each([0, 6])('publishes all timeouts before iterator cleanup can abort the 
   });
 });
 
-test.each(['return', 'throw', 'handoff', 'throw at handoff'])('expires a synchronous Fetch context on %s before dispatch', async mode => {
-  const time = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const one = vi.fn(() => 1);
-  const run = createRunner({
-    schema: plain, security, plainResolvers: { 'Query.one': one },
-    context() {
-      if (mode.endsWith('handoff')) queueMicrotask(() => { time.mockReturnValue(10); });
-      else time.mockReturnValue(10);
-      if (mode.startsWith('throw')) throw new Error('late');
-      return false;
-    },
-  });
-  const response = await run(post('{ one }'));
-  expect(response.status).toBe(408);
-  expect(await response.json()).toEqual({ errors: [timeout] });
-  expect(one).not.toHaveBeenCalled();
+test.each([
+  ['return', 0, 3, 408], ['return', 1, 3, 408], ['return', 2, 4, 294], ['return', 3, 6, 200],
+  ['throw', 0, 3, 408], ['throw', 1, 3, 408], ['throw', 2, 3, 500],
+  ['resolve', 2, 3, 408], ['resolve', 3, 3, 408], ['resolve', 4, 4, 294], ['resolve', 5, 6, 200],
+  ['reject', 2, 3, 408], ['reject', 3, 3, 408], ['reject', 4, 3, 500],
+] as const)('preserves Fetch context %s ordering at microtask %i', async (mode, delay, samples, expiryStatus) => {
+  const schema = buildTestSchema('type Query { one: Int } type Mutation { one: Int }');
+  const time = vi.spyOn(performance, 'now');
+  for (const abort of [false, true]) {
+    const controller = new AbortController();
+    const one = vi.fn(() => 1);
+    const run = createRunner({
+      schema, security: { deadlines: { mutationMs: 10 }, maskErrors: false },
+      plainResolvers: { 'Mutation.one': one },
+      context() {
+        function interrupt(steps: number) {
+          if (steps) queueMicrotask(() => interrupt(steps - 1));
+          else if (abort) controller.abort();
+          else time.mockReturnValue(10);
+        }
+        interrupt(delay);
+        if (mode === 'throw') throw new Error('late');
+        if (mode === 'reject') return Promise.reject(new Error('late'));
+        return mode === 'resolve' ? Promise.resolve(false) : false;
+      },
+    });
+    const request = post('mutation { one }', 'application/json', controller.signal);
+    time.mockClear().mockReturnValue(0);
+    const response = await run(request);
+    expect(time).toHaveBeenCalledTimes(samples);
+    const status = abort && expiryStatus === 408 ? 500 : expiryStatus;
+    expect(response.status).toBe(status);
+    expect(one).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+    if (status === 408) expect(await response.json()).toEqual({ errors: [timeout] });
+    else if (status === 500) expect(await response.text()).toBe('Unable to produce a GraphQL response.');
+    else if (status === 200) expect(await response.json()).toEqual({ data: { one: 1 } });
+    else {
+      expect(await response.json()).toEqual(abort
+        ? { data: null, errors: [{ message: 'Execution was aborted.' }] }
+        : { data: { one: null }, errors: [fieldTimeout] });
+    }
+  }
 });
 
 test.each([2, 3, 4])('checks a cancellable plain root at sample %i', async cutoff => {
