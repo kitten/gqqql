@@ -948,6 +948,57 @@ test('does not report parse observer and host cache exceptions as client syntax 
   }
 });
 
+test.each([false, true])('shares abstract policy work across paths with fragment arguments %s', async fragmentArguments => {
+  const api = createGraphQL({ features: { fragmentArguments } });
+  const read = vi.fn(() => undefined);
+  const policy = { get pagination() { return read(); }, costWeight: 1 };
+  const schema = api.schemaFromSDL(api.parseSchema(`
+    interface Entry { next: Entry count(ids: [ID]): Int }
+    type A implements Entry { next: Entry count(ids: [ID]): Int }
+    type B implements Entry { next: Entry count(ids: [ID]): Int }
+    type Query { entry: Entry }
+  `), { fieldPolicies: { 'Entry.count': policy } });
+  const run = api.createRunner({ schema, root: { entry: null },
+    security: { limits: { maxOperationCost: fragmentArguments ? Infinity : 15 } } });
+  read.mockClear();
+  const query = fragmentArguments
+    ? '{ entry { ...F(ids: [1]) } } fragment F($ids: [ID]) on Entry { next { next { count(ids: $ids) } } }'
+    : '{ entry { next { next { count(ids: [1]) } } } }';
+  expect((await run.runOperation({ query }, host)).phase).toBe('execution');
+  expect(read).toHaveBeenCalledTimes(2);
+  if (!fragmentArguments) {
+    const lower = api.createRunner({ schema, security: { limits: { maxOperationCost: 14 } } });
+    expect(await lower.runOperation({ query }, host)).toMatchObject({
+      phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+    });
+  }
+});
+
+test('charges a shared subtree at each effective page size, including zero', async () => {
+  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.page': { pagination: { sizeArgument: 'n' } } } });
+  const run = createRunner({ schema, security: { limits: { maxOperationCost: 7 } } });
+  const query = 'query($n: Int) { page(n: 2) { ...F } other: page(n: $n) { ...F } } fragment F on Item { child { value } }';
+  expect((await run.runOperation({ query, variables: { n: 0 } }, host)).phase).toBe('execution');
+  expect(await run.runOperation({ query, variables: { n: 1 } }, host)).toMatchObject({
+    phase: 'input', result: { errors: [{ extensions: { code: limitCode } }] },
+  });
+});
+
+test('stops policy preparation when the operation deadline expires', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const later = vi.fn(() => 1);
+  const first = { get costWeight() { clock.mockReturnValue(10); return 1; } };
+  const second = { get costWeight() { return later(); } };
+  const schema = schemaFromSDL(input, { fieldPolicies: { 'Query.one': first, 'Query.two': second } });
+  const run = createRunner({ schema, security: { deadlines: { queryMs: 10 }, limits: { maxOperationCost: 10 } } });
+  clock.mockReturnValue(0);
+  later.mockClear();
+  expect(await run.runOperation({ query: '{ one two }' }, host)).toMatchObject({
+    phase: 'input', result: { errors: [timeout] },
+  });
+  expect(later).not.toHaveBeenCalled();
+});
+
 test('input-only policy checks distinguish concrete types when abstract paths reuse a scope', async () => {
   const abstractSchema = schemaFromSDL(parseSchema(`
     interface Entry { next: Entry count(ids: [ID]): Int }

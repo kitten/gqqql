@@ -283,8 +283,10 @@ operation ceiling. Sum weights for selected work with list multiplicity
 from declared effective sizes. Where a safe finite multiplier cannot be
 inferred, require a declared bound or reject the costed operation.
 Conservatively bound unresolved type branches and conditional delivery.
-When checking only input policies without fragment argument bindings,
-visit each selection scope and concrete type once per request.
+Check the operation deadline during policy traversal. Visit each ordered
+selection scope, fragment binding and concrete type combination once per
+request. Charge its subtree cost at each use with the incoming list
+multiplicity. Check input policies even when that multiplicity is zero.
 Resolve costs and applicable input policies before invoking any field
 resolver, including before the first mutation write. Include declared
 fields reached via fragments and incremental selections. Reuse those

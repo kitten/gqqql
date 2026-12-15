@@ -91,7 +91,7 @@ function prepareOperation<Context>(
     ? field => coerceArguments(field, scopedVariables(operation, field, variables))
     : fieldInputs ? bindArgumentRecipes(fieldInputs, variables, coerceArguments) : coerceArguments);
   if (cost === undefined) return { operation, variables, coercion };
-  const prepared = prepareFieldPolicies(operation, variables, coercion, cost);
+  const prepared = prepareFieldPolicies(operation, variables, coercion, cost, deadline);
   if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
   return 'message' in prepared ? requestError([prepared]) : { operation, variables, coercion: prepared };
 }

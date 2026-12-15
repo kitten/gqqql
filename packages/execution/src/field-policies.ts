@@ -3,6 +3,7 @@ import { Kind, type Field } from '@gqqql/ast';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { Field as SchemaField, Object as ObjectType } from '@gqqql/schema/internal';
 import { type CoercionResult, type ValueMap } from '@gqqql/values';
+import { deadlinePassed, inputDeadlineExceeded, type DeadlineOptions, type operationDeadline } from './deadline';
 import type { Coercion } from './engine';
 import { RecipeScope } from './operation-recipe';
 import { collectFields, FragmentArgumentError, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
@@ -21,8 +22,38 @@ interface AppliedField {
   readonly pageSize?: number;
 }
 
+interface BindingIndex {
+  readonly next: Map<object, BindingIndex>;
+  scope?: SelectionScope;
+}
+
+function policyScope(index: BindingIndex, operation: OperationPlan, scope: SelectionScope): SelectionScope {
+  const entries = operation.bindings?.scopes.get(scope);
+  if (!entries) return scope;
+  // NOTE(@kitten): Bound scopes are fresh views. Match the ordered sets and their binding identities.
+  for (const { set, variables } of entries) {
+    for (const key of [set, variables]) {
+      let next = index.next.get(key);
+      if (!next) index.next.set(key, next = { next: new Map() });
+      index = next;
+    }
+  }
+  return index.scope ??= scope;
+}
+
+interface Visit {
+  readonly scope: SelectionScope;
+  readonly concrete: ObjectType;
+  readonly parent?: Visit;
+  readonly size: number;
+  readonly multiplier: number;
+  readonly totals: Map<ObjectType, number>;
+  cost?: number;
+}
+
 export function prepareFieldPolicies(
   operation: OperationPlan, variables: ValueMap, coercion: Coercion, ceiling: number,
+  deadline: DeadlineOptions[typeof operationDeadline],
 ): Coercion | ErrorRecord {
   const policies = operation.schema.fieldPolicies;
   let applied: WeakMap<Field, WeakMap<SchemaField, WeakMap<ValueMap, AppliedField>>> | undefined;
@@ -73,28 +104,39 @@ export function prepareFieldPolicies(
   }
 
   let cost = 0;
-  const checked = ceiling === Infinity && !operation.bindings ? new Map<SelectionScope, Set<ObjectType>>() : undefined;
-  const pending: { scope: SelectionScope; concrete: ObjectType; multiplier: number }[] = [
-    { scope: operation.root, concrete: operation.rootType, multiplier: 1 },
+  const checked = new Map<SelectionScope, Map<ObjectType, number>>();
+  const bindings = operation.bindings && { next: new Map<object, BindingIndex>() };
+  const pending: Visit[] = [
+    { scope: operation.root, concrete: operation.rootType, size: 1, multiplier: 1, totals: new Map() },
   ];
   try {
     while (pending.length) {
-      const { scope, concrete, multiplier } = pending.pop()!;
-      if (checked) {
-        let types = checked.get(scope);
-        if (!types) checked.set(scope, types = new Set());
-        if (types.has(concrete)) continue;
-        types.add(concrete);
+      if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
+      const visit = pending[pending.length - 1];
+      const { scope, concrete, multiplier, parent, size, totals } = visit;
+      // NOTE(@kitten): Cache the cost per item. Charge each path in full, including shared subtrees.
+      const unit = visit.cost ?? totals.get(concrete);
+      if (unit !== undefined) {
+        if (visit.cost !== undefined) totals.set(concrete, unit);
+        else if (multiplier) {
+          cost += multiplier * unit;
+          if (cost > ceiling) return costIssue();
+        }
+        if (parent && size) parent.cost! += size * unit;
+        pending.pop();
+        continue;
       }
+      visit.cost = 0;
       const root = scope === operation.root && concrete === operation.rootType;
       const single = root && operation.operation.operation === 'query' && rootFieldSchedule(operation);
       const fields = single ? [single] : collectFields(operation, scope, concrete, variables);
       if (root && !(scope instanceof RecipeScope)) coercion.rootFields = fields;
       for (const field of fields) {
+        if (deadlinePassed(deadline)) throw inputDeadlineExceeded;
         const policy = field.coordinate && policies?.[field.coordinate];
         const applied = policy && (policy.pagination || policy.bulkIds) ? check(field) : undefined;
         if (applied && !applied.result.ok) return applied.result.error;
-        let childMultiplier = multiplier;
+        let page = 1;
         if (ceiling !== Infinity) {
           let lists = 0;
           for (let type = field.definition.type; type.kind !== Kind.NamedType; type = type.type) {
@@ -102,19 +144,22 @@ export function prepareFieldPolicies(
           }
           if (lists) {
             if (lists !== 1 || applied?.pageSize === undefined) return costIssue();
-            childMultiplier *= applied.pageSize;
+            page = applied.pageSize;
           }
-          cost += Math.max(multiplier, childMultiplier) * (policy ? policy.costWeight ?? 1 : 1);
+          const weight = Math.max(1, page) * (policy ? policy.costWeight ?? 1 : 1);
+          visit.cost += weight;
+          cost += multiplier * weight;
           if (cost > ceiling) return costIssue();
         }
         const { children, namedReturnType } = field;
         if (!children || !namedReturnType) continue;
-        if (namedReturnType.kind === Kind.ObjectType) {
-          pending.push({ scope: children, concrete: namedReturnType, multiplier: childMultiplier });
-        } else {
-          for (const type of operation.schema.possibleTypes.get(namedReturnType.name) ?? []) {
-            pending.push({ scope: children, concrete: type, multiplier: childMultiplier });
-          }
+        const key = bindings ? policyScope(bindings, operation, children) : children;
+        let costs = checked.get(key);
+        if (!costs) checked.set(key, costs = new Map());
+        const types = namedReturnType.kind === Kind.ObjectType ? [namedReturnType] :
+          operation.schema.possibleTypes.get(namedReturnType.name) ?? [];
+        for (const type of types) {
+          pending.push({ scope: children, concrete: type, parent: visit, size: page, multiplier: multiplier * page, totals: costs });
         }
       }
     }
