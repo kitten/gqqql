@@ -4,9 +4,11 @@ import { EMPTY_VALUES, failure, success, type CoercionResult, type ValueMap } fr
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
-  /** @internal */
-  readonly coerceConstant?: (literal: ConstValue) => unknown;
   readonly coerceResult?: (value: unknown) => unknown;
+}
+
+export interface InternalScalarHooks extends ScalarHooks {
+  readonly coerceConstant?: (literal: ConstValue) => unknown;
 }
 
 export interface CoercionOptions {
@@ -33,7 +35,7 @@ export function isConstant(value: Value): value is ConstValue {
   }
 }
 
-export function checkLiteral(name: string, scalar: ScalarHooks | undefined, literal: Value) {
+export function checkLiteral(name: string, scalar: InternalScalarHooks | undefined, literal: Value) {
   if (!scalar?.coerceLiteral || !isConstant(literal)) return;
   return scalar.coerceConstant
     ? hookResult(name, () => scalar.coerceConstant!(literal))
@@ -163,7 +165,6 @@ function canonicalBooleanResult(value: unknown): boolean {
   throw { message: invalidResult('Boolean') };
 }
 
-/** @internal */
 export const builtinPropertyResultCoercers = {
   canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult,
 } as const;

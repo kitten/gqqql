@@ -131,16 +131,14 @@ Custom scalar hook registry keyed by scalar name.
 export interface ScalarHooks {
   readonly coerceInput?: (value: unknown) => unknown;
   readonly coerceLiteral?: (literal: Value, variables: ValueMap) => unknown;
-  readonly coerceConstant?: (literal: ConstValue) => unknown;
   readonly coerceResult?: (value: unknown) => unknown;
 }
 ```
 
-Custom scalar coercion callbacks. Returning `undefined` rejects an input; thrown values become failure causes. Missing required hooks also produce failures. `coerceConstant` is currently annotated `@internal`.
+Custom scalar coercion callbacks. Returning `undefined` rejects an input; thrown values become failure causes. Missing required hooks also produce failures.
 
 - `coerceInput(value)`: convert a supplied transport value to an internal scalar value.
 - `coerceLiteral(literal, variables)`: convert an AST literal using the already-coerced variable map.
-- `coerceConstant`: internal constant-literal hook.
 - `coerceResult`: convert a resolver internal value to its scalar result.
 
 ### `coerceVariables(schema: Schema, definitions: readonly VariableDefinition[], variables?: ValueMap, options?: CoercionOptions): CoercionResult<ValueMap>`

@@ -125,6 +125,10 @@ resolve live upstream source before a build. Build plugins clear that condition
 and set `rootDir: './src'`, consuming ordered dependency declarations. TypeScript
 diagnostics fail the build. Bundle from real paths and retain portable package
 names. Treat private shared types without a public re-export as a build failure.
+Strip internal declarations during bundling. Keep workspace integration
+exports on typed internal entries so dependent package builds can consume them.
+Map dependency subpaths referenced by root declarations through `typesVersions`
+for Node10 resolution. Check those roots alongside the NodeNext consumers.
 Before cutting an export, check both declaration formats, inferred signatures,
 deep imports and built consumers. A source search alone misses type witnesses.
 

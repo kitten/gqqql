@@ -339,7 +339,6 @@ export function parse(source: string): Document {
   return parseOne(source, readExecutableRoot);
 }
 
-/** @internal */
 export function parseWithFragmentArguments(source: string): Document {
   return parseOne(source, readDocument, true, undefined, false, true);
 }
@@ -351,7 +350,6 @@ function readDocumentWithBounds(): Document {
   return document;
 }
 
-/** @internal */
 export function parseBounded(source: string, limits: ParserLimits, fragmentArguments: boolean, trackBounds = false): Document {
   const bounds = trackBounds && limits.maxTokens !== Infinity && limits.maxSyntaxNesting !== Infinity;
   const read = bounds ? readDocumentWithBounds : readDocument;
@@ -366,14 +364,12 @@ function tokenLimits(maxTokens: number, maxComments?: number): ScannerLimits {
   return { maxTokens, maxComments, maxSourceCodeUnits: Infinity };
 }
 
-/** @internal */
 export function parseCounted(source: string, fragmentArguments: boolean, maxTokens: number, maxComments?: number) {
   // NOTE(@kitten): A finite ceiling enables counting even when only comments are limited.
   const limits = tokenLimits(Math.min(maxTokens, source.length), maxComments);
   return parseOne(source, readCountedDocument, true, limits, false, fragmentArguments);
 }
 
-/** @internal */
 export function parseStandalone(source: string, mode: 'value' | 'const' | 'type', maxTokens: number, maxComments?: number): Value | TypeRef {
   const limits = maxTokens === Infinity && maxComments === undefined ? undefined : tokenLimits(maxTokens, maxComments);
   const read = mode === 'value' ? readInputValue : mode === 'const' ? readConstValue : readType;

@@ -30,9 +30,9 @@ declare class ParserLimitError extends Error {
         code: string;
     };
     readonly locations: SourceLocation[];
-    readonly limit: keyof ParserLimits | 'maxComments';
+    readonly limit: keyof ScannerLimits;
     readonly offset: number;
-    constructor(limit: keyof ParserLimits | 'maxComments', source: string, offset: number);
+    constructor(limit: keyof ScannerLimits, source: string, offset: number);
 }
 ```
 
@@ -95,6 +95,11 @@ Returns a native `Value`; invalid or trailing input throws a syntax-error record
 - `source`: Executable source that may use fragment arguments.
 
 Internal entry returning a native document. It accepts ordinary syntax, fragment variables and spread arguments in one pass.
+
+### `type ScannerLimits`
+
+The limit keys accepted by `ParserLimitError` include the parser limits and
+`maxComments`. The scanner makes `maxSyntaxNesting` optional.
 
 ### `interface ParserLimits`
 

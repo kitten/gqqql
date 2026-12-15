@@ -6,7 +6,7 @@ import { dts } from 'rollup-plugin-dts';
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const tsconfig = './tsconfig.json';
-const declarationOptions = { customConditions: [], rootDir: './src', preserveSymlinks: false };
+const declarationOptions = { stripInternal: true, customConditions: [], rootDir: './src', preserveSymlinks: false };
 const outputPath = path => {
   const file = posix.relative('dist', path);
   if (!file || file.startsWith('../')) throw new Error('Export targets must be files under dist/: ' + path);

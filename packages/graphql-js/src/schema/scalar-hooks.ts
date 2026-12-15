@@ -1,5 +1,5 @@
 import { Kind } from '@gqqql/ast';
-import type { ScalarHooks } from '@gqqql/values';
+import type { ScalarHooks } from '@gqqql/values/internal';
 import { fromNativeNode } from '../language/index';
 import { specifiedScalars } from './builtins';
 import { toNativeSchema, type GraphQLSchema } from './schema';
