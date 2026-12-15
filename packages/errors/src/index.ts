@@ -66,20 +66,15 @@ export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
 }
 
 export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
-  const prefix = source.slice(0, offset);
+  const prefix = source.slice(0, Math.max(0, offset));
   let line = 1, start = 0;
-  let cr = prefix.indexOf('\r');
-  let lf = prefix.indexOf('\n');
-  while (cr !== -1 || lf !== -1) {
-    if (cr !== -1 && (lf === -1 || cr < lf)) {
-      start = cr + 1;
-      cr = prefix.indexOf('\r', start);
-      if (start === lf) lf = prefix.indexOf('\n', ++start);
-    } else {
-      start = lf + 1;
-      lf = prefix.indexOf('\n', start);
-    }
+  for (let lf = prefix.indexOf('\n'); lf !== -1; lf = prefix.indexOf('\n', start)) {
     line++;
+    start = lf + 1;
+  }
+  for (let cr = prefix.indexOf('\r'); cr !== -1; cr = prefix.indexOf('\r', cr + 1)) {
+    if (prefix.charCodeAt(cr + 1) !== 10) line++;
+    if (cr >= start) start = cr + 1;
   }
   let column = 1;
   for (let index = start; index < offset; index++) {
