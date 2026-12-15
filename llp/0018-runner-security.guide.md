@@ -623,7 +623,7 @@ native AST provenance.
 | Deadline group | `deadlines` |
 | Query deadline | `queryMs` · 15,000 ms |
 | Mutation deadline | `mutationMs` · 60,000 ms |
-| Subscription deadline | `subscriptionEventMs` · 15,000 ms independently for policy preparation and each event |
+| Subscription deadline | Apply `subscriptionEventMs` independently to input policy preparation and each event |
 | Adapter group | `http` |
 | Body ceiling | `maxBodyBytes` · 1,048,576 bytes |
 | URL ceiling | `maxRequestTargetBytes` · 8,192 encoded bytes |
