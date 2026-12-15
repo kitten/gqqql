@@ -114,6 +114,13 @@ test('keeps returned errors local when replacing a resolver on a reused list que
   expect(executeSync(request)).toEqual(success);
 });
 
+test('leaves document validation to the caller at both execution entries', async () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const request = { schema, document: parse('{ value unknown }'), rootValue: { value: 1 } };
+  expect(await execute(request)).toEqual({ data: { value: 1 } });
+  expect(await experimentalExecuteIncrementally(request)).toEqual({ data: { value: 1 } });
+});
+
 test('keeps staged and ordinary binding separate on the same readonly document', async () => {
   const schema = buildSchema('type Query { a: Int b: Int }');
   const document = parse('{ a ... @defer { b } }');
