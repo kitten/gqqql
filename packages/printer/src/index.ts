@@ -168,6 +168,14 @@ function render(node: Node, indent: string): string {
       return node.name;
     case Kind.ListType:
     case Kind.NonNullType: {
+      const required = node.kind === Kind.NonNullType;
+      const list = required ? node.type : node;
+      if (list.kind === Kind.NamedType) return list.name + '!';
+      const item = list.type;
+      if (item.kind === Kind.NamedType) return '[' + item.name + (required ? ']!' : ']');
+      if (item.kind === Kind.NonNullType && item.type.kind === Kind.NamedType) {
+        return '[' + item.type.name + (required ? '!]!' : '!]');
+      }
       let lists = 0, suffix = '';
       while (node.kind !== Kind.NamedType) {
         if (node.kind === Kind.ListType) lists++;

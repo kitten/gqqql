@@ -5,6 +5,9 @@ import { print } from '../index';
 
 const string = (value: string, block = false): StringValue => ({ kind: Kind.String, value, block });
 const textType = { kind: Kind.NamedType, name: 'String' } as const;
+const requiredText = { kind: Kind.NonNullType, type: textType } as const;
+const list = { kind: Kind.ListType, type: textType } as const;
+const requiredItems = { kind: Kind.ListType, type: requiredText } as const;
 const emptySet = { kind: Kind.SelectionSet, selections: [] } as const;
 const directive = { kind: Kind.Directive, name: 'marker', arguments: [] } as const;
 
@@ -14,6 +17,17 @@ function field(value: StringValue): Field {
     arguments: [{ kind: Kind.Argument, name: 'arg', value }],
   };
 }
+
+test.each<[Node, string]>([
+  [requiredText, 'String!'],
+  [list, '[String]'],
+  [requiredItems, '[String!]'],
+  [{ kind: Kind.NonNullType, type: list }, '[String]!'],
+  [{ kind: Kind.NonNullType, type: requiredItems }, '[String!]!'],
+  [{ kind: Kind.ListType, type: { kind: Kind.NonNullType, type: requiredItems } }, '[[String!]!]'],
+])('prints type %j', (node, expected) => {
+  expect(print(node)).toBe(expected);
+});
 
 test.each<[Node, string]>([
   [{ kind: Kind.TypeCoordinate, name: 'Query' }, 'Query'],
