@@ -416,48 +416,29 @@ function bindResolvers(
   return bindings;
 }
 
-class LazyResolverInfo implements GraphQLResolveInfo {
-  readonly #adapter: ExecutionAdapter;
-  readonly #source: ResolverField;
-  readonly #parent: GraphQLObjectType;
-  readonly #type: GraphQLOutputType;
-  #path: ResponsePath | PathScope | undefined;
-  #nodes: readonly FieldNode[] | undefined;
-  #signal: GraphQLResolveInfo['getAbortSignal'] | undefined;
-
-  constructor(
-    adapter: ExecutionAdapter, source: ResolverField, parent: GraphQLObjectType,
-    type: GraphQLOutputType, path?: ResponsePath | PathScope,
-  ) {
-    this.#adapter = adapter;
-    this.#source = source;
-    this.#parent = parent;
-    this.#type = type;
-    this.#path = path;
-  }
-
-  get fieldName() { return this.#source.node.name; }
-  get fieldNodes() { return this.#nodes ??= publicFieldNodes(this.#source); }
-  get returnType() { return this.#type; }
-  get parentType() { return this.#parent; }
-  get path() {
-    const path = this.#path;
-    if (path && !(path instanceof PathScope)) return path;
-    return this.#path = this.#adapter.recordPath(this.#source, this.#parent, path);
-  }
-  get schema() { return this.#adapter.schema; }
-  get fragments() { return this.#adapter.readFragments(); }
-  get rootValue() { return this.#adapter.rootValue; }
-  get operation() { return this.#adapter.readOperation(); }
-  get variableValues() { return this.#adapter.variableInfo(this.operation, this.#source.variables); }
-  get getAbortSignal() {
-    if (!this.#signal) {
-      const source = this.#source;
-      this.#signal = () => source.signal;
-    }
-    return this.#signal;
-  }
-  get getAsyncHelpers() { return this.#adapter.readAsyncHelpers(); }
+// @ref LLP 0011#lazy-resolver-info
+function lazyResolverInfo(
+  adapter: ExecutionAdapter, source: ResolverField, parentType: GraphQLObjectType,
+  returnType: GraphQLOutputType, path?: ResponsePath | PathScope,
+): GraphQLResolveInfo {
+  let nodes: readonly FieldNode[] | undefined;
+  return {
+    fieldName: source.node.name,
+    get fieldNodes() { return nodes ??= publicFieldNodes(source); },
+    returnType,
+    parentType,
+    get path() {
+      if (path && !(path instanceof PathScope)) return path;
+      return path = adapter.recordPath(source, parentType, path);
+    },
+    schema: adapter.schema,
+    get fragments() { return adapter.readFragments(); },
+    rootValue: adapter.rootValue,
+    get operation() { return adapter.readOperation(); },
+    get variableValues() { return adapter.variableInfo(this.operation, source.variables); },
+    getAbortSignal: () => source.signal,
+    get getAsyncHelpers() { return adapter.readAsyncHelpers(); },
+  };
 }
 
 function publicFieldNodes(field: ResolverField): readonly FieldNode[] {
@@ -593,7 +574,7 @@ class ExecutionAdapter {
   info(
     field: ResolverField, parent: GraphQLObjectType, type: GraphQLOutputType, path: ResponsePath | undefined,
   ): GraphQLResolveInfo {
-    return new LazyResolverInfo(this, field, parent, type, path ?? this.subscriptionPaths);
+    return lazyResolverInfo(this, field, parent, type, path ?? this.subscriptionPaths);
   }
 
   resolve(

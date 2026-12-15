@@ -585,7 +585,7 @@ test('builds stable resolver info for multiple roots, arguments and nested field
   expect(second.fieldNodes[0].alias?.value).toBe('second');
   for (const info of [item, first, second, child]) {
     expect(Object.getPrototypeOf(info)).toBe(Object.getPrototypeOf(first));
-    expect(Object.hasOwn(info, 'path')).toBe(false);
+    expect(Object.hasOwn(info, 'path')).toBe(true);
     expect(info.fieldNodes).toBe(info.fieldNodes);
     expect(info.path).toBe(info.path);
     expect(info.variableValues).toBe(item.variableValues);
@@ -804,7 +804,7 @@ test('keeps retained lazy info in the subscription event that created it', async
   expect(firstA.path.prev).not.toBe(secondA.path.prev);
   expect(firstA.path.prev).toEqual({ prev: undefined, key: 'event', typename: 'Subscription' });
   expect(sourceInfo?.path).toEqual(firstA.path.prev);
-  expect({ ...firstA }).toEqual({});
+  expect({ ...firstA }.path).toBe(firstA.path);
   expect(Object.getPrototypeOf(sourceInfo)).toBe(Object.getPrototypeOf(firstA));
 });
 
@@ -1124,8 +1124,13 @@ test('passes lazy resolver info for merged fields with the original request cont
     expect(info.fieldNodes[0]).toBe(info.operation.selectionSet.selections[0]);
     expect(responsePathAsArray(info.path)).toEqual(['alias']);
     expect(info.variableValues.coerced.id).toBe('123');
-    expect({ ...info }).toEqual({});
-    expect(Object.getOwnPropertyDescriptor(info, 'path')).toBeUndefined();
+    const copy = { ...info };
+    expect(copy.path).toBe(info.path);
+    expect(copy.fieldNodes).toBe(info.fieldNodes);
+    expect(copy.schema).toBe(schema);
+    expect(copy.fieldName).toBe('label');
+    expect(copy.getAbortSignal).toBe(info.getAbortSignal);
+    expect(copy.getAsyncHelpers).toBe(info.getAsyncHelpers);
     return 'ok';
   });
   definition.resolve = resolve;
