@@ -89,18 +89,38 @@ export function visitAll(
   node: Node,
   visitor: { enter(node: Node): void; leave(node: Node): void },
 ): void {
-  visitor.enter(node);
-  const keys = children[node.kind];
-  for (let i = 0; i < keys.length; i++) {
-    const child = childAt(node, keys[i]);
-    if (child === null) continue;
-    if (isList(child)) {
-      for (let index = 0; index < child.length; index++) visitAll(child[index], visitor);
-    } else {
-      visitAll(child, visitor);
+  const stack: { node: Node; key: number; list?: readonly Node[]; index: number }[] = [];
+  let depth = 0;
+  descend: for (;;) {
+    visitor.enter(node);
+    let key = 0;
+    for (;;) {
+      const keys = children[node.kind];
+      while (key < keys.length) {
+        const child = childAt(node, keys[key++]);
+        if (child === null) continue;
+        const list = isList(child) ? child : undefined;
+        if (list && !list.length) continue;
+        const frame = stack[depth++] ??= { node, key, list, index: 0 };
+        frame.node = node;
+        frame.key = key;
+        frame.list = list;
+        frame.index = 0;
+        node = list ? list[0] : child as Node;
+        continue descend;
+      }
+      visitor.leave(node);
+      if (!depth) return;
+      const frame = stack[depth - 1];
+      if (frame.list && ++frame.index < frame.list.length) {
+        node = frame.list[frame.index];
+        continue descend;
+      }
+      depth--;
+      node = frame.node;
+      key = frame.key;
     }
   }
-  visitor.leave(node);
 }
 
 const compositions = new WeakMap<Visitor, readonly Visitor[]>();
@@ -124,48 +144,8 @@ interface ActiveVisitor extends VisitorLink {
   readonly index: number;
 }
 
-function visitSingle(root: Node, visitor: Visitor): void {
-  const path: (string | number)[] = [];
-  const info: VisitInfo = { path };
-
-  function walk(node: Node): boolean {
-    const flow = visitor.enter?.(node, info);
-    if (flow === Break) return false;
-    if (flow === Skip) return true;
-
-    for (const key of children[node.kind]) {
-      const child = childAt(node, key);
-      if (child === null) continue;
-      path.push(key);
-      if (isList(child)) {
-        for (let i = 0; i < child.length; i++) {
-          path.push(i);
-          const more = walk(child[i]);
-          path.pop();
-          if (!more) {
-            path.pop();
-            return false;
-          }
-        }
-      } else if (!walk(child)) {
-        path.pop();
-        return false;
-      }
-      path.pop();
-    }
-    return visitor.leave?.(node, info) !== Break;
-  }
-
-  walk(root);
-}
-
 export function visit(root: Node, visitor: Visitor): void {
-  // @ref LLP 0006#design-notes
-  const visitors = compositions.get(visitor);
-  if (!visitors || visitors.length === 1) {
-    visitSingle(root, visitors?.[0] ?? visitor);
-    return;
-  }
+  const visitors = visitorsOf(visitor);
   const active: VisitorLink = { next: null };
   for (let i = visitors.length - 1; i >= 0; i--) {
     active.next = { visitor: visitors[i], index: i, next: active.next };
@@ -173,7 +153,8 @@ export function visit(root: Node, visitor: Visitor): void {
   const path: (string | number)[] = [];
   const info: VisitInfo = { path };
 
-  function walk(node: Node): void {
+  const stack: { node: Node; key: number; list?: readonly Node[]; index: number; skipped: ActiveVisitor | null }[] = [];
+  function enter(node: Node) {
     let previous = active;
     let skipped: ActiveVisitor | null = null;
     let lastSkipped: ActiveVisitor | null = null;
@@ -192,26 +173,43 @@ export function visit(root: Node, visitor: Visitor): void {
       }
     }
 
-    if (active.next) {
-      for (const key of children[node.kind]) {
-        const child = childAt(node, key);
-        if (child === null) continue;
-        path.push(key);
-        if (isList(child)) {
-          for (let i = 0; active.next && i < child.length; i++) {
-            path.push(i);
-            walk(child[i]);
-            path.pop();
-          }
-        } else {
-          walk(child);
-        }
-        path.pop();
-        if (!active.next) break;
+    stack.push({ node, key: 0, index: 0, skipped });
+  }
+
+  if (active.next) enter(root);
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    const { node } = frame;
+    const keys = children[node.kind];
+    if (frame.list) {
+      path.pop();
+      if (active.next && frame.index < frame.list.length) {
+        path.push(frame.index);
+        enter(frame.list[frame.index++]);
+        continue;
       }
+      frame.list = undefined;
+      path.pop();
+    }
+    if (active.next && frame.key < keys.length) {
+      const key = keys[frame.key++];
+      const child = childAt(node, key);
+      if (child === null) continue;
+      if (isList(child)) {
+        if (!child.length) continue;
+        frame.list = child;
+        frame.index = 1;
+        path.push(key, 0);
+        enter(child[0]);
+      } else {
+        path.push(key);
+        enter(child);
+      }
+      continue;
     }
 
-    previous = active;
+    let skipped = frame.skipped;
+    let previous = active;
     for (let current = active.next; current; current = previous.next) {
       if (current.visitor.leave?.(node, info) === Break) {
         previous.next = current.next;
@@ -229,9 +227,9 @@ export function visit(root: Node, visitor: Visitor): void {
       previous = skipped;
       skipped = next;
     }
+    stack.pop();
+    if (stack.length && !stack[stack.length - 1].list) path.pop();
   }
-
-  if (active.next) walk(root);
 }
 
 export type Folder = {
@@ -240,32 +238,40 @@ export type Folder = {
 
 export function fold<K extends Kind>(root: Node & { readonly kind: K }, folder: Folder): NodeByKind[K];
 export function fold(root: Node, folder: Folder): Node {
-  function transform(node: Node): Node {
-    let copy: Node | undefined;
-    for (const key of children[node.kind]) {
-      const child = childAt(node, key);
+  type Frame = {
+    node: Node; key: number; copy?: Node;
+    list?: readonly Node[]; items?: Node[]; index: number;
+  };
+  const stack: Frame[] = [{ node: root, key: 0, index: 0 }];
+  for (;;) {
+    const frame = stack[stack.length - 1];
+    const keys = children[frame.node.kind];
+    if (frame.key < keys.length) {
+      const child = childAt(frame.node, keys[frame.key++]);
       if (child === null) continue;
-      const replacement = isList(child) ? transformList(child) : transform(child);
-      if (replacement !== child) {
-        copy ??= { ...node };
-        Object.assign(copy, { [key]: replacement });
-      }
+      if (isList(child)) {
+        if (!child.length) continue;
+        frame.list = child;
+        frame.index = 0;
+        stack.push({ node: child[0], key: 0, index: 0 });
+      } else stack.push({ node: child, key: 0, index: 0 });
+      continue;
     }
-
-    const result = copy ?? node;
+    const result = frame.copy ?? frame.node;
     const hook = folder[result.kind] as ((node: Node) => Node | undefined) | undefined;
-    return hook?.(result) ?? result;
+    const replacement = hook?.(result) ?? result;
+    stack.pop();
+    if (!stack.length) return replacement;
+    const parent = stack[stack.length - 1];
+    const key = children[parent.node.kind][parent.key - 1];
+    if (parent.list) {
+      if (replacement !== frame.node) (parent.items ??= parent.list.slice())[parent.index] = replacement;
+      if (++parent.index < parent.list.length) {
+        stack.push({ node: parent.list[parent.index], key: 0, index: 0 });
+        continue;
+      }
+      if (parent.items) Object.assign(parent.copy ??= { ...parent.node }, { [key]: parent.items });
+      parent.list = parent.items = undefined;
+    } else if (replacement !== frame.node) Object.assign(parent.copy ??= { ...parent.node }, { [key]: replacement });
   }
-
-  function transformList(list: readonly Node[]): readonly Node[] {
-    let copy: Node[] | undefined;
-    for (let i = 0; i < list.length; i++) {
-      const replacement = transform(list[i]);
-      if (replacement !== list[i]) copy ??= list.slice();
-      if (copy) copy[i] = replacement;
-    }
-    return copy ?? list;
-  }
-
-  return transform(root);
 }

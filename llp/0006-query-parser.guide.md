@@ -61,7 +61,8 @@ maps supplied offsets to UTF-16 columns (LLP 0011).
 The [visitor](../packages/visitor/src/index.ts) composes enter and leave
 callbacks with independent Next, Skip and Break control. Use `visitorsOf`
 to observe each member of a composed rule without losing that control. The folder handles
-replacement nodes. The [printer](../packages/printer/src/index.ts) renders
+replacement nodes. Traverse and fold caller-supplied trees with explicit stacks.
+The [printer](../packages/printer/src/index.ts) renders
 both executable and type-system ASTs.
 
 ## Verification and completion

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Kind } from '@gqqql/ast';
-import type { Field, SelectionSet } from '@gqqql/ast';
-import { Break, Next, Skip, compose, fold, visit, visitorsOf } from '../index';
+import type { Field, SelectionSet, TypeRef } from '@gqqql/ast';
+import { Break, Next, Skip, compose, fold, visit, visitAll, visitorsOf } from '../index';
 import type { Visitor } from '../index';
 
 function field(name: string, selectionSet: SelectionSet | null = null): Field {
@@ -202,4 +202,25 @@ test('fold runs bottom-up and copies only ancestors and lists on the edited path
     expect(changedBranch.arguments).toBe(branch.arguments);
     expect(changedBranch.directives).toBe(branch.directives);
   }
+});
+
+test('visits and folds type wrappers without nesting calls', () => {
+  let root: TypeRef = { kind: Kind.NamedType, name: 'Int' };
+  const depth = 12000;
+  for (let i = 0; i < depth; i++) root = { kind: Kind.ListType, type: root };
+  let count = 0;
+  visitAll(root, { enter() { count++; }, leave() { count++; } });
+  expect(count).toBe((depth + 1) * 2);
+  const visitor: Visitor = { enter(node, info) {
+    if (node.kind === Kind.NamedType) count = info.path.length;
+    return Next;
+  } };
+  for (const rule of [visitor, compose(visitor, { enter: () => Skip })]) {
+    count = 0;
+    visit(root, rule);
+    expect(count).toBe(depth);
+  }
+  let edited: TypeRef = fold(root, { [Kind.NamedType]: node => ({ ...node, name: 'ID' }) });
+  while (edited.kind !== Kind.NamedType) edited = edited.type;
+  expect(edited.name).toBe('ID');
 });
