@@ -98,7 +98,7 @@ function positiveLimit(value: number, name: string): number {
 }
 
 function numbers<Key extends string>(defaults: Record<Key, number>, input?: Partial<Record<NoInfer<Key>, number>>): Record<Key, number> {
-  if (input === undefined) return { ...defaults };
+  if (input === undefined) return defaults;
   return Object.fromEntries((Object.keys(defaults) as Key[]).map(key => [
     key, positiveLimit(input[key] === undefined ? defaults[key] : input[key], key),
   ])) as Record<Key, number>;
@@ -252,10 +252,7 @@ function compileFieldAdmission(
 export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | undefined, trusted: boolean): ResolvedSecurity {
   group(options, {}, ['limits', 'introspection', 'deadlines', 'http', 'maskErrors']);
   const { limits, introspection, deadlines, http, maskErrors = true } = options ?? {};
-  const defaults = {
-    ...defaultLimits,
-    get maxVariableListDepth() { return trusted ? Infinity : inputListDepth(schema); },
-  };
+  const defaults = { ...defaultLimits, maxVariableListDepth: Infinity };
   group(limits, defaults, ['coordinateOverrides']);
   group(introspection, defaultIntrospection, ['coordinateOverrides', 'mode']);
   group(deadlines, defaultDeadlines);
@@ -272,6 +269,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
     throw new TypeError('preflightHeader must be a browser-settable, non-safelisted HTTP header name.');
   }
 
+  if (!trusted && limits?.maxVariableListDepth === undefined) defaults.maxVariableListDepth = inputListDepth(schema);
   const limitPolicy = numbers(defaults, limits);
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = numbers(defaultIntrospection, introspection);
