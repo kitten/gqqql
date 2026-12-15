@@ -9,6 +9,7 @@ import { builtinPropertyResultCoercers } from '@gqqql/values/internal';
 import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFieldSchedule, type FieldPlan, type OperationPlan, type SelectionScope } from './plan';
 import { onAbort, type AbortSource, type StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
+import { canProjectArrays } from './projector';
 import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
@@ -24,6 +25,7 @@ import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fie
 const { canonicalBooleanResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
 
 const pendingColumnThreshold = 64;
+const arrayIterator = Array.prototype[Symbol.iterator];
 
 
 const releasedTarget: Data = {};
@@ -1251,7 +1253,8 @@ export class Engine<Context> {
             return;
           }
           if (named.kind === Kind.ScalarType || named.kind === Kind.EnumType) {
-            this.completeLeafArray(itemType, required, position, value, field, args, named);
+            this.completeLeafArray(itemType, required, position, value, field, args, named,
+              iterator === arrayIterator && canProjectArrays());
             return;
           }
         }
@@ -1477,38 +1480,49 @@ export class Engine<Context> {
 
   private completeLeafArray(
     type: TypeRef, required: boolean, position: Position, entries: readonly unknown[], field: FieldPlan,
-    args: Arguments, leaf: Leaf,
+    args: Arguments, leaf: Leaf, standardIterator: boolean,
   ): void {
-    const result: unknown[] = [];
+    const length = standardIterator ? entries.length : 0;
+    const capacity = Number.isSafeInteger(length) && length > 0 ? Math.min(length, 65536) : 0;
+    const result = new Array<unknown>(capacity);
     write(position, result);
     const timed = this.deadline !== undefined;
-    for (const entry of entries) {
+    const builtin = primitive(leaf);
+    let plan: LeafResultCoercionPlan | undefined;
+    const accept = (entry: unknown, index: number) => {
       if (timed && this.listExpired(position)) {
         quiet(entry);
         quiet(entries);
-        break;
+        return false;
       }
-      const index = result.length;
-      result.push(null);
       if (entry != null && typeof entry !== 'object' && typeof entry !== 'function') {
         try {
-          const output = this.coercion.leaf(leaf, entry);
+          const output = builtin ? builtin(entry) : coerceResult(plan ??= this.coercion.leafPlan(leaf), entry);
           if (timed && this.listExpired(position)) {
             quiet(entries);
-            break;
+            return false;
           }
           result[index] = output;
         } catch (cause) {
           this.fail(createPosition(position, index, required, result), field, cause);
         }
       } else {
-        this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+        result[index] = null;
+        if (entry != null || required) this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
-        break;
+        return false;
       }
+      return true;
+    };
+    let index = 0;
+    if (standardIterator) {
+      for (; index < entries.length; index++) if (!accept(entries[index], index)) return;
+    } else {
+      for (const entry of entries) if (!accept(entry, index++)) return;
     }
+    result.length = index;
   }
 
   private completeIncrementalList(

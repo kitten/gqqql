@@ -1958,3 +1958,16 @@ it('resumes a scalar column at the same resolver position without replay', async
   expect(await result).toMatchObject({ data: null, errors: [{ message: 'Execution was aborted.' }] });
   expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
 });
+
+it('completes sparse leaf arrays across the capacity limit and honors custom iteration', async () => {
+  const schema = buildTestSchema('type Query { values: [Int] tags: [Tag] } enum Tag { A B }');
+  const values = new Array<unknown>(65538);
+  values[1] = Promise.resolve(2);
+  values[65537] = 7;
+  const tags = Object.assign(['A'], { *[Symbol.iterator]() { yield 'B'; yield null; yield 'A'; } });
+  const result = await execute({ schema, document: parse('{ values tags }'), root: { values, tags } });
+  const expected = new Array<number | null>(values.length).fill(null);
+  expected[1] = 2;
+  expected[65537] = 7;
+  expect(result).toEqual({ data: { values: expected, tags: ['B', null, 'A'] } });
+});
