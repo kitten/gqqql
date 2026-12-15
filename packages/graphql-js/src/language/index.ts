@@ -35,10 +35,15 @@ function nameStart(code: number): boolean {
   return code === 95 || ((code | 32) >= 97 && (code | 32) <= 122);
 }
 
+const punctuatorCodes = new Uint8Array(128);
+for (const kind of Object.values(TokenKind)) {
+  if (kind.length === 1 && isPunctuatorTokenKind(kind)) punctuatorCodes[kind.charCodeAt(0)] = 1;
+}
+
 /** Compacts GraphQL source by removing comments and redundant separators. */
 export function stripIgnoredCharacters(source: string | Source): string {
-  const input = typeof source === 'string' ? new Source(source) : source;
-  const { body } = input;
+  const body = typeof source === 'string' ? source : source.body;
+  let input = typeof source === 'string' ? undefined : source;
   let compact = '';
   let previousIsValue = false;
   scan: for (let i = 0; i < body.length;) {
@@ -48,12 +53,15 @@ export function stripIgnoredCharacters(source: string | Source): string {
     if (code === 35) {
       while (i < body.length && body[i] !== '\r' && body[i] !== '\n') {
         const point = body.codePointAt(i)!;
-        if (point >= 0xd800 && point <= 0xdfff) throw languageSyntaxError(input, i, 'Invalid Unicode source character.');
+        if (point >= 0xd800 && point <= 0xdfff) {
+          throw languageSyntaxError(input ?? new Source(body), i, 'Invalid Unicode source character.');
+        }
         i += point > 0xffff ? 2 : 1;
       }
       continue;
     }
-    if (isPunctuatorTokenKind(body[start] as TokenKind)) {
+    const name = nameStart(code);
+    if (!name && punctuatorCodes[code]) {
       if (code === 46 && body.startsWith('...', start)) {
         if (previousIsValue) compact += ' ';
         i += 2;
@@ -64,7 +72,7 @@ export function stripIgnoredCharacters(source: string | Source): string {
     }
     if (previousIsValue) compact += ' ';
     previousIsValue = true;
-    if (nameStart(code)) {
+    if (name) {
       while (i < body.length) {
         const next = body.charCodeAt(i);
         if (!nameStart(next) && (next < 48 || next > 57)) break;
@@ -72,7 +80,7 @@ export function stripIgnoredCharacters(source: string | Source): string {
       }
     } else if (code === 45 || (code >= 48 && code <= 57)) {
       try { i = start + scanNumber(body, start).value.length; }
-      catch (error) { rethrowSyntaxError(error, input); }
+      catch (error) { rethrowSyntaxError(error, input ?? new Source(body)); }
     } else {
       if (code === 34 && !body.startsWith('"""', start)) {
         while (i < body.length) {
@@ -84,7 +92,7 @@ export function stripIgnoredCharacters(source: string | Source): string {
           if (next === 92 || next < 32 || next >= 0xd800) break;
         }
       }
-      const lexer = new Lexer(input);
+      const lexer = new Lexer(input ??= new Source(body));
       lexer.token = new Token(TokenKind.SOF, start, start, 0, 0);
       const token = lexer.advance();
       i = token.end;
