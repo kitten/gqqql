@@ -206,6 +206,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   context factory runs, it receives a real Fetch Request with the URL,
   headers, disconnect signal and POST body state it would receive through
   Fetch. Custom handlers and wrappers receive real Fetch objects.
+  Use HTTP/2 `:authority` for the URL when present and omit pseudo-headers
+  from Fetch headers.
 - Both kinds of handler use the same Node response writer. It streams encoded
   frames with Node write backpressure, preserves separate cookies and
   custom status text where supported, and cancels the producer on disconnect,

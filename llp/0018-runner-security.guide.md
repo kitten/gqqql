@@ -88,7 +88,8 @@ When the raw HTTP/1 header view confirms one matching Content-Length
 and no Transfer-Encoding, Node bounds the body before it reaches the
 reader. Use that framing proof to skip counting each chunk. Keep actual
 byte counting when the raw header view may be truncated, framing is
-ambiguous or the request uses chunked transfer coding. Reuse the
+ambiguous or the request uses chunked transfer coding. Count HTTP/2 DATA
+with or without a declared length, including on ignored bodies. Reuse the
 accumulated bytes when concatenating a counted body. Fetch Requests can
 pair an independent body stream with the header, so keep counting their
 actual bytes. See [HTTP body framing](references.md#body-framing).

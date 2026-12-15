@@ -453,6 +453,59 @@ test('aborts an idle subscription on HTTP/2 reset while the session stays open',
   }
 });
 
+test.each(['context', 'custom'])('builds a Fetch request from HTTP/2 headers for %s handlers', async mode => {
+  const body = JSON.stringify({ query: '{ greeting }' });
+  const inspect = vi.fn((request: Request) => [request.url, request.headers.get('x-test'), request.bodyUsed]);
+  const client = await http2Client(createNodeHandler(mode === 'context'
+    ? createRunner({ schema, root, context: inspect })
+    : async request => {
+      inspect(request);
+      return new Response(await request.text());
+    }));
+  try {
+    const stream = client.request({
+      ':method': 'POST', ':authority': 'example.test', ':path': '/graphql', 'x-test': 'value',
+      'content-type': 'application/json', 'content-length': body.length,
+    });
+    stream.end(body);
+    const [headers] = await once(stream, 'response');
+    expect(headers[':status']).toBe(200);
+    expect(inspect.mock.results[0].value).toEqual(['http://example.test/graphql', 'value', mode === 'context']);
+    let text = '';
+    for await (const chunk of stream) text += chunk;
+    expect(text).toBe(mode === 'context' ? JSON.stringify({ data: { greeting: root.greeting } }) : body);
+  } finally {
+    client.destroy();
+  }
+});
+
+test('reads and limits HTTP/2 DATA without Content-Length', async () => {
+  const body = JSON.stringify({ query: 'mutation { greet }' });
+  const greet = vi.fn(() => 'done');
+  const client = await http2Client(createNodeHandler(createRunner({
+    schema, plainResolvers: { 'Mutation.greet': greet }, security: { http: { maxBodyBytes: body.length } },
+  })));
+  try {
+    for (const method of ['POST', 'GET', 'HEAD']) {
+      const stream = client.request({ ':method': method, 'content-type': 'application/json' }, { endStream: false });
+      stream.write(body);
+      stream.end(' ');
+      const [headers] = await once(stream, 'response');
+      expect(headers[':status']).toBe(413);
+      stream.resume();
+    }
+    expect(greet).not.toHaveBeenCalled();
+    const stream = client.request({ ':method': 'POST', 'content-type': 'application/json' });
+    stream.write(body);
+    stream.end();
+    const [headers] = await once(stream, 'response');
+    expect(headers[':status']).toBe(200);
+    expect(greet).toHaveBeenCalledOnce();
+  } finally {
+    client.destroy();
+  }
+});
+
 test('aborts an idle native subscription and closes its source on disconnect', async () => {
   const pulling = deferredPromise<void>();
   const aborted = deferredPromise<unknown>();

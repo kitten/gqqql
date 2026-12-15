@@ -180,6 +180,7 @@ function fetchRequest(
 ): Request {
   const headers = new Headers();
   for (const [name, values] of Object.entries(incoming.headers)) {
+    if (name.startsWith(':')) continue;
     if (Array.isArray(values)) {
       for (const value of values) headers.append(name, value);
     } else if (values !== undefined) {
@@ -301,6 +302,7 @@ export function createNodeHandler(
 ): RequestListener {
   const direct = transportFor(handle);
   return async (incoming, outgoing) => {
+    const http2 = incoming.httpVersionMajor === 2;
     const controller = new AbortController();
     const { signal } = controller;
     const abortIfIncomplete = () => {
@@ -316,13 +318,13 @@ export function createNodeHandler(
       const originForm = rawTarget === '*' || rawTarget.startsWith('/');
       const headers = incoming.headers;
       const protocol = 'encrypted' in incoming.socket && incoming.socket.encrypted ? 'https://' : 'http://';
-      const origin = protocol + (headers.host ?? 'localhost');
+      const origin = protocol + (headers[':authority'] ?? headers.host ?? 'localhost');
       const lazyOrigin = direct && method === 'POST' && originForm ? origin : undefined;
       let target = rawTarget === '*' ? '/*' : rawTarget;
       if (originForm && lazyOrigin === undefined) target = new URL(origin).origin + target;
       else if (!URL.canParse(origin)) throw new TypeError('Invalid Host.');
       const bodyBytes = Number(headers['content-length']);
-      const framedBody = bodyBytes > 0 || Boolean(headers['transfer-encoding']);
+      const framedBody = http2 || bodyBytes > 0 || Boolean(headers['transfer-encoding']);
       const hasBody = method !== 'GET' && method !== 'HEAD' && framedBody;
       let response: NodeReply;
       if (direct) {
@@ -357,7 +359,7 @@ export function createNodeHandler(
       if (outgoing.destroyed) abortIfIncomplete();
       if (signal.aborted || outgoing.destroyed) return;
 
-      outgoing.statusMessage = response.statusText;
+      if (!http2) outgoing.statusMessage = response.statusText;
       outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
 
       if (method === 'HEAD' || body === null) outgoing.end();
@@ -375,7 +377,7 @@ export function createNodeHandler(
           outgoing.writeHead(response.status, response.fields as OutgoingHttpHeader[]);
           outgoing.end(method === 'HEAD' ? undefined : response.body as string);
         } else {
-          outgoing.statusMessage = '';
+          if (!http2) outgoing.statusMessage = '';
           outgoing.writeHead(errorStatus).end();
         }
       }
