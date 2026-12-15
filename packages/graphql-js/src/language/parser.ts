@@ -1,4 +1,4 @@
-import { fragmentArgumentsOption } from '@gqqql/ast';
+import { fragmentArgumentsOption, Kind as NativeKind } from '@gqqql/ast';
 import { maxParserNesting } from '@gqqql/ast/internal';
 import { isSyntaxError } from '@gqqql/errors';
 import { ParserLimitError, parse as nativeExecutable, parseSchemaCoordinate as nativeCoordinate } from '@gqqql/query-parser';
@@ -65,6 +65,32 @@ function readNative<T>(source: Source, read: (text: string) => T, start = 0, end
   }
 }
 
+// NOTE(@kitten): SDL limits literals separately. Bound the combined nesting before handing off.
+function withinNestingBound(body: string): boolean {
+  const delimiters = /[()[\]{}"]|#[^\r\n]*/g;
+  let depth = 0;
+  for (let match = delimiters.exec(body); match; match = delimiters.exec(body)) {
+    const token = match[0][0];
+    if (token === '#') continue;
+    if (token === '"') {
+      const block = body.startsWith('"""', match.index);
+      let end = match.index + (block ? 3 : 1);
+      if (block) {
+        end = body.indexOf('"""', end);
+        while (end !== -1 && body[end - 1] === '\\') end = body.indexOf('"""', end + 3);
+        if (end === -1) return false;
+        end += 3;
+      } else {
+        while (end < body.length && body[end] !== '"') end += body[end] === '\\' ? 2 : 1;
+        end++;
+      }
+      delimiters.lastIndex = end;
+    } else if (token === ')' || token === ']' || token === '}') depth--;
+    else if (++depth > maxParserNesting) return false;
+  }
+  return true;
+}
+
 export function parse(source: string | Source, options?: ParseOptions): DocumentNode {
   const input = asSource(source);
   if (options?.lexer) return new Parser(input, options).parseDocument();
@@ -80,6 +106,14 @@ export function parse(source: string | Source, options?: ParseOptions): Document
     return viewNativeDocument((fragments ? nativeFragmentExecutable : nativeExecutable)(input.body));
   } catch (error) {
     if (!isSyntaxError(error)) rethrowLimited(error, input, limit);
+    if (!limited && withinNestingBound(input.body)) {
+      try {
+        const { definitions } = nativeSchema(input.body);
+        return viewNativeDocument({ kind: NativeKind.Document, definitions });
+      } catch (cause) {
+        if (!isSyntaxError(cause)) throw cause;
+      }
+    }
     const parser = new Parser(input, options);
     return viewParsedDocument(parser.parseDocument(), limited ? parser.tokenCount : undefined);
   }

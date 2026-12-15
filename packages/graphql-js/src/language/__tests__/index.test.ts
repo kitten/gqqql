@@ -1,4 +1,5 @@
 import { Kind as NativeKind } from '@gqqql/ast';
+import { maxParserNesting } from '@gqqql/ast/internal';
 import { parseWithFragmentArguments } from '@gqqql/query-parser/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -21,6 +22,32 @@ it('compacts ignored tokens without merging lexical tokens or altering string va
   expect(stripIgnoredCharacters('1 ...F')).toBe('1 ...F');
 });
 
+it('keeps escaped strings, comments and lexical diagnostics intact during compaction', () => {
+  expect(stripIgnoredCharacters('a_1 # 🌍\r\n "a\\"b" -2.3e+4 ...X .')).toBe('a_1 "a\\"b" -2.3e+4 ...X.');
+  for (const text of ['# bad\ud800', '"bad\\uDEAD"', '"unterminated', '01', '?']) {
+    const input = new Source('query Q {\n ' + text);
+    const lexer = new Lexer(input);
+    try {
+      while (lexer.advance().kind !== TokenKind.EOF) continue;
+      expect.unreachable();
+    } catch (cause) {
+      const { message, positions } = cause as { message: string; positions: number[] };
+      expect(() => stripIgnoredCharacters(input)).toThrow(expect.objectContaining({ message, positions, source: input }));
+    }
+  }
+});
+
+it('keeps SDL nesting and token limits across definitions, arguments and literal defaults', () => {
+  const deep = '['.repeat(maxParserNesting - 1) + '1' + ']'.repeat(maxParserNesting - 1);
+  const text = 'type T { f(x: Int = ' + deep + '): Int }';
+  for (const prefix of ['', '# ]})\n', '"escaped \\" ]})" ', '"""block ]})""" ']) {
+    expect(() => parse(prefix + text)).toThrow('GraphQL source exceeds maxSyntaxNesting.');
+  }
+  expect(() => parse(text, { maxTokens: 2 })).toThrow('Document contains more than 2 tokens.');
+  const sdl = 'input I { a: [Int!] = [1] } extend input I { b: String }';
+  expect(parse(sdl)).toEqual({ ...parse(sdl, { maxTokens: 100 }), tokenCount: undefined });
+});
+
 it('separates each operation with its reachable fragments in source order', () => {
   const document = parse('type Query { value: Int } fragment A on Query { ...B } ' +
     'query __proto__ { ...A } fragment B on Query { ...A value } query Other { value }');
@@ -29,6 +56,12 @@ it('separates each operation with its reachable fragments in source order', () =
   expect(separated.__proto__.definitions).toEqual([
     document.definitions[1], document.definitions[2], document.definitions[3],
   ]);
+  for (const source of [document, structuredClone(document)]) {
+    const result = separateOperations(source);
+    expect(result.__proto__.definitions[0]).toBe(source.definitions[1]);
+    expect(result.__proto__.definitions[1]).toBe(source.definitions[2]);
+    expect(result.__proto__.definitions[2]).toBe(source.definitions[3]);
+  }
   expect(separated.Other.definitions).toEqual([document.definitions[4]]);
   expect(separateOperations(parse('{ value }'))[''].definitions).toHaveLength(1);
   expect(isTypeDefinitionNode(document.definitions[0])).toBe(true);
@@ -45,6 +78,8 @@ describe('AST compatibility', () => {
     const definition = getOperationAST(document);
     expect(definition).toBe(document.definitions[0]);
     expect(definition?.name).toBe(definition?.name);
+    expect(Object.getOwnPropertyDescriptor(definition!.selectionSet.selections, '0')?.get).toBeTypeOf('function');
+    expect(Object.getOwnPropertyDescriptor(definition!.variableDefinitions![0].variable, 'name')?.get).toBeTypeOf('function');
     expect(document).not.toHaveProperty('loc');
     expect(definition).not.toHaveProperty('loc');
     expect(toNativeDocument(document)).toBe(native);
