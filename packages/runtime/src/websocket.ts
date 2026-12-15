@@ -219,7 +219,8 @@ export function createWebSocketRunner<Context = unknown>(options: WebSocketOptio
         const { type, id, payload } = message;
         if (type === 'connection_init' || type === 'ping' || type === 'pong') {
           if (payload != null && !record(payload)) return close(4400, 'Invalid payload');
-          if (type === 'ping') return send(payload === undefined ? '{"type":"pong"}' : JSON.stringify({ type: 'pong', payload }));
+          // NOTE(@kitten): Keep chained pings behind already queued results.
+          if (type === 'ping') return send(payload === undefined ? '{"type":"pong"}' : JSON.stringify({ type: 'pong', payload })) ?? resolved;
           if (type === 'pong') return;
           if (acknowledgement) return close(4429, 'Too many initialisation requests');
           clearTimeout(timer);

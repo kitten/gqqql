@@ -96,6 +96,20 @@ test('acknowledges, echoes ping payload, executes requests and sends terminal er
   });
 });
 
+test.each(['complete', 'ping'])('publishes a same-turn query before %s chained to a synchronous pong', async type => {
+  const frames: string[] = [];
+  const connection = createWebSocketRunner({ schema, root: { greeting: 'hello' } })({
+    protocol: graphqlTransportWs, close: vi.fn(), send(text) { frames.push(JSON.parse(text).type); },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  const follow = connection.receive('{"type":"ping"}').then(() =>
+    connection.receive(type === 'complete' ? '{"type":"complete","id":"q"}' : '{"type":"ping"}'));
+  await connection.receive('{"type":"subscribe","id":"q","payload":{"query":"{ greeting }"}}');
+  await follow;
+  expect(frames).toEqual(['connection_ack', 'pong', 'next', 'complete', ...(type === 'ping' ? ['pong'] : [])]);
+  connection.closed();
+});
+
 test('rejects an operation received before the acknowledgement write starts', async () => {
   const send = vi.fn();
   const close = vi.fn();
