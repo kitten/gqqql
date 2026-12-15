@@ -108,10 +108,10 @@ function prepare<Context>(request: ExecutionRequest<Context>, selected?: Operati
 function noArguments() { return emptyArguments; }
 
 function bindPlainRoot<Context>(
-  request: ExecutionRequest<Context>, operation: OperationPlan,
+  request: ExecutionRequest<Context>, operation: OperationPlan, cancellation: AbortSource | undefined,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
-  if (!request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
+  if (cancellation || !request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
   const field = rootFieldSchedule(operation);
   if (!field?.coordinate || field.definition.arguments.length !== 0) return;
   const type = field.definition.type;
@@ -148,8 +148,8 @@ function executeTemplate<Context>(
 ): PromiseOrValue<GraphQLResult> {
   const direct = template.operation.variables.length === 0 &&
     (request as ExecutionIntegrationOptions<Context>)[operationCost] === undefined;
-  if (direct && !cancellation) {
-    const result = bindPlainRoot(request, template);
+  if (direct) {
+    const result = bindPlainRoot(request, template, cancellation);
     if (result !== undefined) return result;
   }
   const prepared = prepareOperation(request, template, inputs, fieldInputs);
@@ -158,7 +158,7 @@ function executeTemplate<Context>(
   if (operation.operation.operation === 'subscription') throw requestProblem('Subscriptions use subscribe().');
   const Scheduler = cursor === undefined || operation.operation.operation !== 'query' ? Engine
     : cursor ? PreparedEngine : PreparedColumnEngine;
-  return (!cancellation && !direct && !operation.bindings ? bindPlainRoot(request, operation, prepared) : undefined) ??
+  return (!direct && !operation.bindings ? bindPlainRoot(request, operation, cancellation, prepared) : undefined) ??
     new Scheduler(operation, request, variables, coercion, (request as DeadlineOptions)[operationDeadline], cancellation).run(request.root);
 }
 
