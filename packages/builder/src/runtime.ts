@@ -309,12 +309,13 @@ type BuilderTools = {
 };
 function primitiveKey(value: unknown): boolean { return typeof value === 'string' || typeof value === 'number'; }
 function checkRecalledFields(name: string, fragments: readonly Fragment[]): void {
-  const keys = new Set<string>();
-  for (const fragment of fragments) {
-    const type = fragment.native;
-    if ('fields' in type) for (const field of type.fields) {
-      if (keys.has(field.name)) throw new TypeError('Duplicate field ' + name + '.' + field.name);
-      keys.add(field.name);
+  const added = fragments[fragments.length - 1].native;
+  if (!('fields' in added)) return;
+  for (const field of added.fields) {
+    for (let i = 0; i < fragments.length - 1; i++) {
+      const prior = fragments[i].native;
+      if ('fieldMap' in prior && prior.fieldMap.has(field.name))
+        throw new TypeError('Duplicate field ' + name + '.' + field.name);
     }
   }
 }
