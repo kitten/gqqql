@@ -1,6 +1,6 @@
 // @ref LLP 0018#construction-and-scope
 import { Kind, type TypeRef, type InputValueDefinition } from '@gqqql/ast';
-import { getField, isCompositeType, isOutputType, schemaValidationRequired, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
+import { getField, isCompositeType, isOutputType, type Field, type OutputType, type Schema } from '@gqqql/schema/internal';
 import type { ValidationOptions } from '@gqqql/validation';
 
 interface DepthLimits {
@@ -283,8 +283,7 @@ export function resolveSecurity(schema: Schema, options: RunnerSecurityPolicy | 
   const ordinaryDepth = depthLimits(limitPolicy);
   const introspectionDepth = numbers(defaultIntrospection, introspection);
   const ordinary = compileDepthPolicy(schema, ordinaryDepth, limits?.coordinateOverrides, false);
-  const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides,
-    !trusted || introspection?.coordinateOverrides !== undefined || schemaValidationRequired(schema));
+  const inspection = compileDepthPolicy(schema, introspectionDepth, introspection?.coordinateOverrides, !trusted);
   const denyIntrospection = mode === 'deny';
   const inspectAdmission = denyIntrospection || ordinary.bounded || inspection.bounded ||
     limitPolicy.maxAliasesPerOperation !== Infinity || limitPolicy.maxDirectivesPerDocument !== Infinity ||
