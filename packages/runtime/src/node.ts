@@ -304,7 +304,7 @@ export function createNodeHandler(
     const controller = new AbortController();
     const { signal } = controller;
     const abortIfIncomplete = () => {
-      if (!outgoing.writableFinished) controller.abort();
+      if (!outgoing.writableEnded || !outgoing.writableFinished) controller.abort();
     };
     outgoing.once('close', abortIfIncomplete);
 

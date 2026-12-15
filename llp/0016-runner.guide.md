@@ -208,7 +208,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Fetch. Custom handlers and wrappers receive real Fetch objects.
 - Both kinds of handler use the same Node response writer. It streams encoded
   frames with Node write backpressure, preserves separate cookies and
-  custom status text, and cancels the producer on a disconnect. Hosts own
+  custom status text where supported, and cancels the producer on disconnect,
+  including an HTTP/2 stream reset while the session stays open. Hosts own
   endpoint routing, CORS, request-level authorization and quotas outside the
   runner's HTTP body and request-target ceilings. The
   runner never stores response data across requests.

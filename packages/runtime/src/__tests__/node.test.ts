@@ -2,6 +2,7 @@ import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
 import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
+import { connect, constants, createServer as createHttp2Server } from 'node:http2';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
@@ -413,6 +414,43 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
     'event: next\ndata: {"data":{"greeting":"' + event + '"}}\n\n' +
     'event: next\ndata: {"data":{"greeting":"last"}}\n\nevent: complete\ndata:\n\n',
   );
+});
+
+async function http2Client(handler: RequestListener) {
+  const server = createHttp2Server().on('request', handler).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+  const client = connect('http://127.0.0.1:' + address.port);
+  client.once('close', () => server.close());
+  return client;
+}
+
+test('aborts an idle subscription on HTTP/2 reset while the session stays open', async () => {
+  const pulling = deferredPromise<AbortSignal>();
+  const closed = vi.fn();
+  const client = await http2Client(createNodeHandler(createRunner({
+    schema,
+    subscribeResolvers: { 'Subscription.greeting': async function* (_root, _args, _context, field) {
+      try {
+        yield { greeting: 'first' };
+        pulling.resolve(field.signal);
+        await once(field.signal, 'abort');
+      } finally {
+        closed();
+      }
+    } },
+  })));
+  try {
+    const stream = client.request({ ':path': '/' + query(subscription), accept: sse, 'graphql-require-preflight': '1' });
+    await once(stream, 'data');
+    const signal = await pulling.promise;
+    stream.close(constants.NGHTTP2_CANCEL);
+    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    expect(closed).toHaveBeenCalledOnce();
+  } finally {
+    client.destroy();
+  }
 });
 
 test('aborts an idle native subscription and closes its source on disconnect', async () => {
