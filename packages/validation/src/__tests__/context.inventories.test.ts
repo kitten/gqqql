@@ -77,3 +77,31 @@ test('variable-free shared fragments need no per-operation lookups to find unuse
   ]);
   expect(lookup).not.toHaveBeenCalled();
 });
+
+test('checks repeated fragment positions once per operation across multiple spread roots', () => {
+  const queries = Array.from({ length: 24 }, (_, i) => 'query Q' + i + '($a: Int, $b: Int) { ...A ...B }');
+  const doc = parse(`
+    ${queries.join('\n')}
+    fragment A on Query { value(n: 1, list: [${'$a $b '.repeat(64)}]) }
+    fragment B on Query { other: value(n: 2) }
+  `);
+  let reads = 0;
+  for (const definition of doc.definitions) for (const variable of definition.variables) {
+    const type = variable.type;
+    Object.defineProperty(variable, 'type', { get: () => (reads++, type) });
+  }
+  expect(validate(schema, doc)).toEqual([]);
+  expect(reads).toBeLessThan(queries.length * 20);
+});
+
+test('reports incompatible shared positions in authored order including repeats', () => {
+  const doc = parse(`
+    query Good($a: Int, $b: Int) { ...F }
+    query Bad($a: String, $b: String) { ...F }
+    fragment F on Query { value(n: 1, list: [$a $b $a $b]) }
+  `);
+  const ruleset = [rules.allVariableUsagesAreAllowed];
+  const issues = validate(schema, doc, { rules: ruleset });
+  expect(issues.map(issue => issue.message.split(' ')[1])).toEqual(['$a', '$b', '$a', '$b']);
+  expect(validate(schema, doc, { rules: ruleset, maxErrors: 3 })).toEqual(issues.slice(0, 3));
+});

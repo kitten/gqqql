@@ -227,7 +227,7 @@ export function validate(schema: Schema, document: ValidationDocument, options?:
         }
       }
     }
-    const references = recordReferences(context, !fragmentArguments && operations > 1, !context.fragments.size, admission?.summaries);
+    const references = recordReferences(context, operations > 1, !context.fragments.size, admission?.summaries);
     function start(node: Node) {
       enter.enter(node, defaultVisitInfo);
       if (traversal && node.kind === Kind.Field && (node.name === '__schema' || node.name === '__type')) {

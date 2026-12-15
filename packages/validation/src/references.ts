@@ -9,6 +9,7 @@ type AdmittedSpreads = ReadonlyMap<ExecutableDefinition, { readonly spreads: str
 interface References {
   readonly spreads: string[];
   readonly usages: Usage[];
+  constraints?: readonly Usage[];
 }
 interface Usage {
   readonly name: string;
@@ -19,8 +20,25 @@ interface Usage {
 
 type Analyzed = RuleContext & { references?: ReturnType<typeof references> };
 
+function constraints(usages: readonly Usage[]): readonly Usage[] {
+  const seen = new Map<TypeRef | undefined, Map<string, number>>();
+  const distinct: Usage[] = [];
+  for (const usage of usages) {
+    const { name, position } = usage;
+    const type = position?.type;
+    let names = seen.get(type);
+    if (!names) seen.set(type, names = new Map());
+    const state = 1 << (Number(!!position?.oneOf) * 2 + Number(position?.defaultValue != null));
+    const previous = names.get(name) ?? 0;
+    if (previous & state) continue;
+    names.set(name, previous | state);
+    distinct.push(usage);
+  }
+  return distinct.length === usages.length ? usages : distinct;
+}
+
 function references(context: RuleContext) {
-  let shared: { root: Fragment; uses: readonly Usage[] } | undefined;
+  let shared: { root: Fragment; uses: readonly References[] } | undefined;
   function add(definition: ExecutableDefinition): References {
     let found = graph.facts?.get(definition);
     if (!found) {
@@ -29,7 +47,7 @@ function references(context: RuleContext) {
     }
     return found;
   }
-  function reachable(root: ExecutableDefinition, visit: (usage: Usage) => boolean) {
+  function reachable(root: ExecutableDefinition, visit: (entry: References) => boolean) {
     const seen = new Set<ExecutableDefinition>();
     const pending = [root];
     while (pending.length) {
@@ -38,7 +56,12 @@ function references(context: RuleContext) {
       seen.add(definition);
       const entry = graph.facts?.get(definition);
       if (!entry) continue;
-      if (!entry.usages.every(visit)) return;
+      if (entry.usages.length) {
+        if (graph.shareFragmentClosures && definition.kind === Kind.Fragment && entry.usages.length > 1) {
+          entry.constraints ??= constraints(entry.usages);
+        }
+        if (!visit(entry)) return;
+      }
       for (let i = entry.spreads.length - 1; i >= 0; i--) {
         const fragment = context.fragments.get(entry.spreads[i]);
         if (fragment) pending.push(fragment);
@@ -52,16 +75,16 @@ function references(context: RuleContext) {
       if (fragment) used.add(fragment);
     }
   }
-  function usages(operation: Operation, visit: (usage: Usage) => boolean) {
+  function usages(operation: Operation, visit: (entry: References) => boolean) {
     const entry = graph.facts?.get(operation);
-    if (!entry || graph.operationOnly || !entry.spreads.length) return entry?.usages.every(visit);
+    if (!entry || graph.operationOnly || !entry.spreads.length) return entry && visit(entry);
     if (!graph.shareFragmentClosures || entry.spreads.length !== 1 || entry.usages.length) return reachable(operation, visit);
     const fragment = context.fragments.get(entry.spreads[0]);
     if (!fragment) return;
     if (shared?.root !== fragment) {
-      const uses: Usage[] = [];
-      reachable(fragment, usage => {
-        uses.push(usage);
+      const uses: References[] = [];
+      reachable(fragment, entry => {
+        uses.push(entry);
         return true;
       });
       shared = { root: fragment, uses };
@@ -266,16 +289,27 @@ function checkVariables(context: RuleContext, graph: ReturnType<typeof reference
     const defined = new Map<string, VariableDefinition>();
     for (const variable of variables) defined.set(variable.name, variable);
     const used = new Set<string>();
-    graph.usages(definition, usage => {
-      const { name, position, local } = usage;
-      const variable = local ?? defined.get(name);
-      if (!local) {
-        if (!variable && undefinedUses && !used.has(name) && undefinedUses.length < limit) undefinedUses.push(usage);
-        used.add(name);
-      }
-      if (variable && position) for (const mode of modes) {
-        const failures = checks[mode]!;
-        if (failures.length < limit && !allowed(variable, position, mode)) failures.push(usage);
+    graph.usages(definition, entry => {
+      let usages = entry.constraints ?? entry.usages;
+      for (let i = 0; i < usages.length && leading.length < limit; i++) {
+        const usage = usages[i];
+        const { name, position, local } = usage;
+        const variable = local ?? defined.get(name);
+        if (!local) {
+          if (!variable && undefinedUses && !used.has(name) && undefinedUses.length < limit) undefinedUses.push(usage);
+          used.add(name);
+        }
+        if (variable && position) for (const mode of modes) {
+          const failures = checks[mode]!;
+          if (failures.length >= limit || allowed(variable, position, mode)) continue;
+          if (usages !== entry.usages) {
+            // NOTE(@kitten): Replay incompatible positions in authored order, including duplicates.
+            usages = entry.usages;
+            i = -1;
+            break;
+          }
+          failures.push(usage);
+        }
       }
       return leading.length < limit;
     });
