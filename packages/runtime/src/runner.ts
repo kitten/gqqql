@@ -316,6 +316,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
         if (!onPhase && (selected === modern || selected === legacy) && Object.hasOwn(result, 'data') && !result.errors?.length) {
           return reply(200, selected === modern ? modernContentType : legacyContentType, serialize(result), signal);
         }
+        if (result.errors?.length) phase = resultPhase(result);
         return single(result);
       }
       const initial = await result.next();

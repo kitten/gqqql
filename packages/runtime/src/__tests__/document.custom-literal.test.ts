@@ -147,6 +147,11 @@ test('masks unmarked variable scalar hooks without changing their input phase', 
   expect(result.result).toEqual({ errors: [{
     message: 'Invalid GraphQL input.', extensions: { code: 'INTERNAL_SERVER_ERROR' },
   }] });
+  const response = await run(new Request('http://localhost/graphql', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request),
+  }));
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual(result.result);
 });
 
 test('reads fresh variables for a scalar child of an admitted mixed argument', async () => {
