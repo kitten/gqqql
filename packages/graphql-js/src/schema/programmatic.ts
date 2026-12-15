@@ -15,51 +15,53 @@ import {
 import { specifiedDirectives, standardDirectives } from './builtins';
 import { literalValue } from './values';
 
-class PendingFields {
-  constructor(readonly owner: GraphQLObjectType | GraphQLInterfaceType) {}
-}
+type Children =
+  | { types: Iterator<GraphQLNamedType>; owner?: GraphQLObjectType | GraphQLInterfaceType }
+  | { fields: GraphQLField[]; index: number; current?: GraphQLField }
+  | { inputs: Iterator<GraphQLArgument> };
 
 export function collectTypes(
   explicit: readonly GraphQLNamedType[], roots: readonly (GraphQLNamedType | null | undefined)[], directives: readonly GraphQLDirective[],
 ): GraphQLNamedType[] {
   const seen = new Map<string, GraphQLNamedType>();
-  const stack: (GraphQLType | PendingFields)[] = [];
-  function pushFields(fields: Record<string, GraphQLField>) {
-    const values = Object.values(fields);
-    for (let i = values.length - 1; i >= 0; i--) {
-      const field = values[i];
-      for (let j = field.args.length - 1; j >= 0; j--) stack.push(field.args[j].type);
-      stack.push(field.type);
+  const stack: Children[] = [];
+  function enter(type: GraphQLType) {
+    const named = getNamedType(type);
+    const previous = seen.get(named.name);
+    if (previous === named) return;
+    if (previous) throw new TypeError(`Schema contains multiple types named "${named.name}".`);
+    seen.set(named.name, named);
+    if (isObjectType(named) || isInterfaceType(named)) {
+      stack.push({ types: named.getInterfaces()[Symbol.iterator](), owner: named });
+    } else if (isUnionType(named)) {
+      stack.push({ types: named.getTypes()[Symbol.iterator]() });
+    } else if (isInputObjectType(named)) {
+      stack.push({ inputs: Object.values(named.getFields()).values() });
     }
   }
   function collect(type: GraphQLType) {
-    stack.push(type);
+    enter(type);
     while (stack.length) {
-      const edge = stack.pop()!;
-      if (edge instanceof PendingFields) {
-        pushFields(edge.owner.getFields());
-        continue;
-      }
-      const named = getNamedType(edge);
-      const previous = seen.get(named.name);
-      if (previous === named) continue;
-      if (previous) throw new TypeError(`Schema contains multiple types named "${named.name}".`);
-      seen.set(named.name, named);
-      if (isObjectType(named) || isInterfaceType(named)) {
-        const interfaces = named.getInterfaces();
-        if (!interfaces.length) pushFields(named.getFields());
+      const frame = stack[stack.length - 1];
+      if ('types' in frame) {
+        const next = frame.types.next();
+        if (!next.done) enter(next.value);
         else {
-          // NOTE(@kitten): Finish interfaces before evaluating the fields thunk.
-          stack.push(new PendingFields(named));
-          for (let i = interfaces.length - 1; i >= 0; i--) stack.push(interfaces[i]);
+          stack.pop();
+          if (frame.owner) stack.push({ fields: Object.values(frame.owner.getFields()), index: 0 });
         }
-      } else if (isUnionType(named)) {
-        const types = named.getTypes();
-        for (let i = types.length - 1; i >= 0; i--) stack.push(types[i]);
-      } else if (isInputObjectType(named)) {
-        const fields = Object.values(named.getFields());
-        for (let i = fields.length - 1; i >= 0; i--) stack.push(fields[i].type);
-      }
+      } else if ('inputs' in frame) {
+        const next = frame.inputs.next();
+        if (next.done) stack.pop();
+        else enter(next.value.type);
+      } else if (frame.current) {
+        const args = frame.current.args;
+        frame.current = undefined;
+        if (args.length) stack.push({ inputs: args[Symbol.iterator]() });
+      } else if (frame.index < frame.fields.length) {
+        frame.current = frame.fields[frame.index++];
+        enter(frame.current.type);
+      } else stack.pop();
     }
   }
   for (const type of explicit) collect(type);

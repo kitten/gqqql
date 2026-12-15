@@ -6,7 +6,11 @@ import {
   finishBuilderSchema, ownerExtensions, schemaValidationRequired, selectDirectives,
 } from '@gqqql/schema/internal';
 import { parse, type ConstDirectiveNode } from '../../language';
-import { buildSchema, extendSchema, GraphQLDirective, GraphQLEnumType, GraphQLInterfaceType, GraphQLFloat, GraphQLObjectType, GraphQLList, type GraphQLOutputType, GraphQLScalarType, GraphQLSchema, toNativeSchema, wrapSchema } from '../index';
+import {
+  buildSchema, extendSchema, GraphQLDirective, GraphQLEnumType, GraphQLFloat, GraphQLInputObjectType,
+  GraphQLInterfaceType, GraphQLList, GraphQLObjectType, type GraphQLOutputType, GraphQLScalarType,
+  GraphQLSchema, GraphQLUnionType, toNativeSchema, wrapSchema,
+} from '../index';
 
 type Site = { readonly directives?: readonly ConstDirectiveNode[] };
 function groups(owner: { astNode?: Site | null; extensionASTNodes: readonly Site[] }) {
@@ -166,4 +170,42 @@ test('serializes the first matching live enum member', () => {
   type.getValue('A')!.value = 0;
   expect(type.serialize(-0)).toBe('A');
   expect(() => type.serialize(NaN)).toThrow('Invalid output value for enum E.');
+});
+
+test.each(['interface', 'union'])('collects the first %s branch before reading later members', kind => {
+  const duplicate = new GraphQLObjectType({ name: 'Duplicate', fields: {} });
+  const first = new GraphQLObjectType({ name: 'Duplicate', fields: {} });
+  const face = new GraphQLInterfaceType({ name: 'Face', fields: { child: { type: first } } });
+  const owner = kind === 'interface'
+    ? new GraphQLObjectType({ name: 'Query', fields: {}, interfaces: [face, face] })
+    : new GraphQLUnionType({ name: 'Union', types: [first, first] });
+  const members = owner instanceof GraphQLUnionType ? owner.getTypes() : owner.getInterfaces();
+  Object.defineProperty(members, 1, { get() { throw new Error('later member'); } });
+  expect(() => new GraphQLSchema({ types: [duplicate, owner] }).getTypeMap())
+    .toThrow('Schema contains multiple types named "Duplicate".');
+});
+
+test.each(['output', 'input', 'argument'])('collects a child before reading the next %s type', kind => {
+  function fail(): never { throw new Error('first thunk'); }
+  const first = new GraphQLInputObjectType({ name: 'First', fields: fail });
+  const inputs = { first: { type: first }, later: { type: GraphQLFloat } };
+  const owner = kind === 'input'
+    ? new GraphQLInputObjectType({ name: 'Input', fields: inputs })
+    : new GraphQLObjectType({
+      name: 'Query',
+      fields: kind === 'argument'
+        ? { field: { type: GraphQLFloat, args: inputs } }
+        : { first: { type: new GraphQLObjectType({ name: 'First', fields: fail }) }, later: { type: GraphQLFloat } },
+    });
+  const later = owner instanceof GraphQLObjectType && kind === 'argument'
+    ? owner.getFields().field.args[1] : owner.getFields().later;
+  Object.defineProperty(later, 'type', { get() { throw new Error('later field'); } });
+  expect(() => new GraphQLSchema({ types: [owner] }).getTypeMap()).toThrow('first thunk');
+});
+
+test('collects a child before reading its field arguments', () => {
+  const first = new GraphQLObjectType({ name: 'First', fields() { throw new Error('first thunk'); } });
+  const query = new GraphQLObjectType({ name: 'Query', fields: { child: { type: first } } });
+  Object.defineProperty(query.getFields().child, 'args', { get() { throw new Error('later arguments'); } });
+  expect(() => new GraphQLSchema({ query }).getTypeMap()).toThrow('first thunk');
 });
