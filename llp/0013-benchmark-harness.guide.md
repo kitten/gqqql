@@ -68,8 +68,10 @@ pnpm --filter ./bench run parity "$scoreboard_dir/gqqql-scoreboard.json"
 execution with GraphQL.js 17.1 in independent, mirrored processes. Every hot/fresh direct and
 HTTP row requires parity in both orders. It checks authored responses, equal
 hashes and HTTP document-cache activity: 16 direct rows and 14 HTTP rows,
-including nested defer in direct execution. Use default timings for the gate;
-smoke timings do not establish parity.
+including nested defer in direct execution. Use default timings for the gate
+(direct: 250 ms hot / 400 ms cold warmup and three 200 ms laps; HTTP: 1 s warmup
+and 2 s measurement with batched per-engine cache audits); smoke timings do not
+establish parity.
 
 Compatibility preparation accepts an explicit empty destination through
 `--destination`; the gate supplies it directly instead of parsing diagnostic
@@ -77,7 +79,9 @@ output. The shared fixture staging helper owns the probe and HTTP driver assets.
 Keep both installed arms and the active HTTP path under one temporary
 parent. Rename between siblings to preserve relative workspace links.
 Remove the parity directory on exit. For manual inspection, prepare a separate
-fixture with `compat --destination`. Install external consumer dependencies with `graphql` linked to the built workspace shim
+fixture with `compat --destination`. `--prepare-mercurius` installs only the
+Mercurius HTTP scoreboard dependencies rather than the full consumer compatibility
+set. Install external consumer dependencies with `graphql` linked to the built workspace shim
 or the pinned stock package. The native runtime links to its built workspace
 package; neither arm packs or installs gqqql tarballs. Build the workspace
 first. Shared output serialization, equality and hashing helpers run only in
@@ -129,7 +133,11 @@ preflight checks through adjacent helper modules. Run `pnpm run bench` from
 the root for the short matrix or `pnpm run bench validation.merge` for one
 suite. The root Vitest configuration runs timing files serially and keeps
 the differential correctness suites in unit mode (LLP 0001).
-`GQQQL_BENCH_FULL=1` selects longer samples. `direct` exposes the built
+`GQQQL_BENCH_FULL=1` selects longer samples (250 ms time, 100 ms warmup, 20
+minimum iterations, 5 warmup iterations). Execution depth chains sample
+representative depths (1, 4, 8, 12 and 18) and keep `graphql-jit` compilation
+timing on the synchronous path while timing precompiled `graphql-jit` and both
+GraphQL.js baselines in synchronous and asynchronous modes. `direct` exposes the built
 scoreboard driver; for example:
 
 ```sh
@@ -181,7 +189,8 @@ baseline/change/change/baseline process order on the same host and toolchain.
 Use --only with an exact non-loader row name for adjacent mirrored process blocks
 when a whole-matrix run exposes host drift. Keep every block and report both the
 initial matrix and the focused comparison; do not discard slower samples.
-Default windows are nine samples of 150 ms per row; record the configured window,
+Default windows are seven samples of 100 ms per row with adaptive inner batching
+and two preflight equality checks before warmup; record the configured window,
 CPU, OS, Node and exact commits with results. Timing excludes construction and
 serialization except in explicitly fresh-document rows. p99SampleNs describes
 per-window amortized cost, not request-level tail latency. Report CPU per operation
@@ -235,12 +244,14 @@ orders. Retain unvalidated SDL parse/build rows as reported references. Include
 runner startup with schema validation enabled; typed provenance bypasses that
 full pass only for builder schemas. Keep the matched-profile SDL control. Built
 revisions predating typed provenance pay full validation in their runnable
-builder-schema row. Collect nine fresh-process first constructions
-per arm and nine repeated-construction windows of 150 ms by default. Module
-imports are outside every cold clock; initial factory/parse calls and feature
-resolution are inside it. Cold-child correctness checks follow timing so they
-cannot prewarm its first construction. Retain all wall-clock samples; CPU is
-supplementary. Use `--root` for the same driver against another built snapshot.
+builder-schema row. Collect seven fresh-process first constructions
+per arm and seven repeated-construction windows of 100 ms by default. Module
+imports and lazy fixture generation stay outside every cold clock; initial
+factory/parse calls and feature resolution stay inside it. Cold-child
+correctness checks follow timing so they cannot prewarm its first construction:
+the first cold sample runs the full schema, execution and runner check, while
+remaining cold samples verify structural identity and provenance. Retain all
+wall-clock samples; CPU is supplementary. Use `--root` for the same driver against another built snapshot.
 
 Run `pnpm --filter ./bench run builder-startup --verify-only` for canonical SDL,
 schema/document validation, authored execution and decoded/Fetch runner parity,
@@ -255,7 +266,7 @@ the profiler.
 
 Run `pnpm --filter ./bench run builder --output <temporary-json-path>` after
 building the workspace. The [builder driver](../bench/builder.mjs) records Node,
-CPU, OS, nine 150 ms windows, median/p75/window-p99, CPU per operation and retained
+CPU, OS, seven 100 ms windows, median/p75/window-p99, CPU per operation and retained
 heap deltas. Retained deltas are not allocation estimates. Keep transient results
 outside the checkout during comparison and report losing rows alongside gains.
 Its tiny startup fixture is a tracked reference, not an acceptance gate. Keep
@@ -275,7 +286,7 @@ Keep the original shared-options-helper builder fixture and its losing rows.
 Report a separate natural fixture using scalar shorthands and direct field option
 literals. Run both fixtures against every source snapshot with the same driver;
 do not replace the original fixture or mix the natural result into its history.
-Also collect one first construction in each of nine fresh Node processes per arm,
+Also collect one first construction in each of seven fresh Node processes per arm,
 including the initial builder factory call and full runner initialization where
 requested. Exclude module loading equally from those clocks, and label these
 cold-first rows separately from warmed repeated construction.
@@ -299,7 +310,7 @@ and background threads; they can exceed elapsed time and do not replace startup
 latency.
 Use `--only <exact-row-name>` for a focused timing or profiling run. Output
 checks and loader edge preflights still run; an unknown row name fails.
-Run the same fixtures separately with `--allocation --operations 10000` to sample
+Run the same fixtures separately with `--allocation --operations 2000` to sample
 allocation through Node's built-in inspector. Include objects collected by both
 major and minor GC. Warm each fixture, collect before sampling, then record the
 estimated bytes per operation and GC event count/pause total for its fixed-count
