@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  astFromValue, GraphQLInt, GraphQLList, GraphQLObjectType, GraphQLSchema, type GraphQLInputType,
-  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, parse, print, printSchema,
+  astFromValue, GraphQLInt, GraphQLList, GraphQLObjectType, GraphQLScalarType, GraphQLSchema, type GraphQLInputType,
+  buildClientSchema, buildSchema, fromNativeNode, introspectionFromSchema, Kind, parse, parseValue, print, printSchema,
   toNativeNode, typeFromAST, validate, validateSchema, valueFromAST, valueFromASTUntyped, visit, type TypeNode,
 } from '../../index';
 
@@ -89,4 +89,13 @@ test('converts explicit nested list defaults in both directions', () => {
   const schema = new GraphQLSchema({ query });
   expect(validateSchema(schema)).toEqual([]);
   expect(printSchema(schema)).toContain(' = ' + text);
+});
+
+test('substitutes variables in deeply nested list arguments for scalar hooks', () => {
+  const scalar = new GraphQLScalarType({ name: 'Token', coerceInputLiteral: node => print(node) });
+  const variable = parseValue('$x');
+  let nested = variable;
+  for (let i = 0; i < depth; i++) nested = { kind: Kind.LIST, values: [nested] };
+  const literal = { kind: Kind.LIST, values: [variable, nested] } as const;
+  expect(scalar.parseLiteral(literal, { x: 1 })).toBe('[1, ' + '['.repeat(depth) + '1' + ']'.repeat(depth) + ']');
 });

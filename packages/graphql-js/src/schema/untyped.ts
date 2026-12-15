@@ -64,14 +64,10 @@ export function replaceVariables(node: Value, variables?: Record<string, unknown
   function replace(value: Value): ConstValue | undefined {
     switch (value.kind) {
       case Kind.Variable: return untypedLiteral(variable(variables, value.name));
-      case Kind.List: {
-        const items: ConstValue[] = [];
-        for (const item of value.items) {
-          const replaced = replace(item);
-          items.push(replaced ?? nullValue);
-        }
-        return { ...value, items };
-      }
+      case Kind.List:
+        return foldLists<Value, undefined, ConstValue>(value, undefined, item => item.kind === Kind.List
+          ? { items: item.items, context: undefined }
+          : { value: replace(item) ?? nullValue }, (items, source) => ({ ...source, kind: Kind.List, items }));
       case Kind.Object: return { ...value, fields: value.fields.flatMap(field => {
         const replaced = replace(field.value);
         return replaced === undefined ? [] : [{ ...field, value: replaced }];

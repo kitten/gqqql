@@ -16,9 +16,10 @@ do not apply to the shim (LLP 0018). Enforce the structural stack guard
 at the opener as a syntax error and preserve earlier token errors.
 Visit, convert, resolve and stringify wrapped types iteratively, including
 types built by callers outside the parser. Preserve visitor paths, edits and
-early exits while unwinding the traversal. Use explicit stacks to convert
-list literals and defaults in either direction. Resolve variables before
-promoting singleton literals to lists.
+early exits while unwinding the traversal. Use explicit stacks for nested
+lists when converting between native and shim literals, reading and writing
+defaults, and substituting variables for scalar hooks. Resolve variables
+before promoting singleton literals to lists.
 
 - It covers the exports and execution contracts used by the target
   consumers. Use full end-to-end requests against the workspace-built shim as the
