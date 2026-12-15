@@ -125,9 +125,9 @@ test('can cancel an upload and still send a response', async () => {
   expect(await response.text()).toBe('discarded');
 });
 
-test('waits for a blocked write before pulling more response chunks', async () => {
+test.each([16, 128 * 1024])('waits for borrowed writes of %i bytes before pulling more chunks', async size => {
   const blocked = deferredPromise<void>();
-  const chunk = new Uint8Array(128 * 1024);
+  const chunk = new Uint8Array(size);
   let pulls = 0;
   const base = await listen((incoming, outgoing) => {
     const handler = createNodeHandler(() => new Response(new ReadableStream({
@@ -427,6 +427,8 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
   const response = read(base + query(subscription), { headers: { accept: sse, 'GraphQL-Require-Preflight': '1' } });
   try {
     expect(await blocked.promise).toEqual({ pulls: 2, needsDrain: true });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(pulls).toBe(2);
   } finally {
     release.resolve();
   }

@@ -268,7 +268,7 @@ async function writeStream(
       close(error);
       outgoing.destroy();
     }
-    // NOTE(@kitten): Count pending writes because a corked queue can flush without drain.
+    // NOTE(@kitten): A corked queue can flush without drain.
     if (--pending === 0 || error) drain();
   };
   const abort = () => {
