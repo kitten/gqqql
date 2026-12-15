@@ -113,7 +113,8 @@ Bound the retained recipe by both authored size and an absolute limit.
 Allow 512 accounting bytes per definition or selection up to 128 KiB per
 document. One slot per document therefore limits the default 256-entry
 FIFO to 32 MiB of recipe charges, independent of its source byte budget
-(LLP 0016). Account separately for documents held outside the FIFO.
+(LLP 0016). Documents held outside the FIFO retain the same per-document
+limit without a shared budget.
 These charges estimate structural storage, not heap size.
 Charge the fragment index, selection inspection, concrete expansion,
 field descriptors, coordinates and retained lists. Fit optional argument
