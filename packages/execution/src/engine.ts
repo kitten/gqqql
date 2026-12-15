@@ -1070,6 +1070,7 @@ export class Engine<Context> {
       if (scalar || value == null && !required) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         if (scalar && !builtin) {
+          if (deadline !== undefined) record.data[key] = null;
           value = coerceResult(this.coercion.leafPlan(step), value);
           if (deadline !== undefined && deadlinePassed(deadline)) {
             this.missDeadline([position ?? this.fieldPosition(field, record)]);
@@ -1219,13 +1220,13 @@ export class Engine<Context> {
         }
         if (this.rootPosition.dead) { quiet(value); return; }
         if (timed && this.fieldExpired(position, value)) continue;
+        if (timed) write(position, null);
         if (leaf && value != null && typeof value !== 'object' && typeof value !== 'function') {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           const output = this.coercion.leaf(leaf, value);
           if (!timed || !this.fieldExpired(position)) write(position, output);
           continue;
         }
-        if (timed) write(position, null);
         if (!pending(value)) {
           if (position.ownedSignals) this.releaseSignals(position.ownedSignals);
           this.complete(field.definition.type, position, value, field, valueArgs, true, true);

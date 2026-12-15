@@ -896,3 +896,34 @@ test.each(['object', 'null', 'throw', 'coerce', 'coerceThrow'])('times out a war
       errors: [{ message: 'The GraphQL operation deadline was exceeded.', path: ['row', key], extensions: { code: 'OPERATION_TIMEOUT' } }] });
   } finally { clock.mockRestore(); }
 });
+
+for (const cursor of [true, false]) {
+  test.each(['return', 'throw'])('preserves key order on a late scalar %s with cursor=' + cursor, async outcome => {
+    const schema = buildTestSchema('scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int }');
+    const document = parse(cursor ? '{ row { token one } }' : '{ row { token one } spare { one } }');
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    let late = false;
+    const request = {
+      schema, document, root: { row: { one: 1 } }, [operationDeadline]: 10,
+      resolvers: { 'Row.token': () => 'ok' },
+      scalars: new Map([['Token', { coerceResult: () => {
+        if (late) {
+          clock.mockReturnValue(10);
+          if (outcome === 'throw') throw new Error('late');
+        }
+        return 'ok';
+      } }]]),
+    };
+    try {
+      for (let i = 0; i < 3; i++) expect(await execute(request)).not.toHaveProperty('errors');
+      expect(findOperationRecipe(document, schema, null)?.cursor).toBe(cursor);
+      late = true;
+      const result = await execute(request);
+      expect(result).toMatchObject({ data: { row: { token: null, one: null } }, errors: [
+        { path: ['row', 'token'], extensions: { code: 'OPERATION_TIMEOUT' } },
+        { path: ['row', 'one'], extensions: { code: 'OPERATION_TIMEOUT' } },
+      ] });
+      expect(Object.keys(result.data!.row as object)).toEqual(['token', 'one']);
+    } finally { clock.mockRestore(); }
+  });
+}
