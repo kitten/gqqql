@@ -760,8 +760,8 @@ function adapt(args: ExecutionArgs, mode: 'execute' | 'subscribe' | 'incremental
         const name = typeName(value);
         if (name !== undefined) return name;
       }
-      const parent = schema.getType(field.parentType.name) as GraphQLObjectType;
-      return resolveType(value, contextValue, adapter.info(field, parent, parent.getFields()[field.name].type, undefined), type);
+      const route = routes.fields[field.coordinate!]!;
+      return resolveType(value, contextValue, adapter.info(field, route.parent, route.fields[route.name].type, undefined), type);
     };
   }
 

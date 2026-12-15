@@ -827,7 +827,7 @@ test('keeps resolver precedence local to each prepared column', async () => {
   expect(findOperationRecipe(document, schema, null)).toMatchObject({ cursorTarget: undefined });
 });
 
-test('groups abstract array rows without replaying names or moving response slots', async () => {
+test.each([false, true])('groups abstract rows without replay or reordered slots (resolver=%s)', async hooked => {
   const schema = buildTestSchema(`
     type Query { rows: [Row] }
     interface Row { id: Int }
@@ -844,7 +844,10 @@ test('groups abstract array rows without replaying names or moving response slot
   for (let i = 0; i < 3; i++) {
     batch.mockClear();
     read.mockClear();
-    const result = await execute({ schema, document, root: { rows }, batchResolvers: { 'A.id': batch } });
+    const result = await execute({
+      schema, document, root: { rows }, batchResolvers: { 'A.id': batch },
+      abstractResolvers: hooked ? { Row: row => (row as { __typename: string }).__typename } : undefined,
+    });
     expect(result.data).toEqual({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, null] });
     expect(result.errors?.map(error => error.path)).toEqual([['rows', 4]]);
     expect(batch.mock.calls.map(call => call[1])).toEqual([[rows[0], rows[2]]]);

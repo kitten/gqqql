@@ -1315,7 +1315,6 @@ export class Engine<Context> {
           const loaders = this.options.objectLoaders;
           if (named.kind === Kind.ObjectType && !hasObjectLoader(loaders, named) ||
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
-              !lookup(this.options.abstractResolvers, named.name) &&
               !(loaders && hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name)))) {
             this.completeObjectArray(itemType, required, position, value, field, args,
               named.kind === Kind.ObjectType ? named : named.name, iterator === arrayIterator);
@@ -1475,6 +1474,7 @@ export class Engine<Context> {
     const returnedErrors = this.returnedErrors;
     const capacity = standardIterator ? arrayCapacity(entries.length) : 0;
     const result = new Array<unknown>(capacity);
+    const resolve = typeof object === 'string' && lookup(this.options.abstractResolvers, object);
     const groups = typeof object === 'string' ? new Map<string, { type: ObjectType; records: Target[] }>() : undefined;
     const records = !groups && scope ? new Array<Target>(capacity) : undefined;
     let count = 0;
@@ -1490,7 +1490,9 @@ export class Engine<Context> {
       const index = size++;
       const child = createPosition(position, index, required, result);
       try {
-        if (entry == null) {
+        if (timed && resolve && this.fieldExpired(child, entry)) {
+          result[index] = null;
+        } else if (entry == null) {
           result[index] = null;
           if (required) this.failNull(child, field);
         } else if (isFailedEntry(entry)) {
@@ -1509,10 +1511,17 @@ export class Engine<Context> {
           result[index] = null;
           if (typeof entry !== 'object' && typeof entry !== 'function')
             throw new TypeError('Abstract type ' + object + ' must resolve from an object.');
-          const name = '__typename' in entry ? entry.__typename : undefined;
+          const name = resolve
+            ? resolve(entry, this.context, new AbstractResolverView(field, args, this.resolverState(), child))
+            : '__typename' in entry ? entry.__typename : undefined;
           if (typeof name !== 'string') {
             this.settleAbstractName(child, entry, field, object, name);
-          } else {
+          } else if (!resolve || !timed || !this.fieldExpired(child, name)) {
+            if (child.ownedSignals) this.releaseSignals(child.ownedSignals);
+            if (this.errors && !isAlive(child)) {
+              quiet(entries);
+              break;
+            }
             let group = groups!.get(name);
             if (!group) {
               const type = this.abstractObject(child, field, object, name);
