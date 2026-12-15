@@ -458,7 +458,7 @@ LLP 0015 and LLP 0016.
 
 | Check | Native phase and shape | HTTP and WebSocket delivery |
 |---|---|---|
-| Oversized target or body, missing preflight header | Adapter rejection. Fixed message and no GraphQL result. | Plain 414, 413 or 400 respectively. HEAD has no body. |
+| Oversized target or body, missing preflight header | Adapter rejection. Name the required header when missing. No GraphQL result. | Plain 414, 413 or 400 respectively. HEAD has no body. |
 | Source, token, name or syntax nesting ceiling | `parse`. Request error with `errors` and no `data`. Include a location when the parser has one. | 400 for a single HTTP reply. WS operation error. |
 | Document budgets, introspection denial or validation | `validation`. Request error with source locations where available and no `data`. | 422 for a single HTTP reply under the default runner status contract. WS operation error. |
 | Input policy or weighted cost rejection | `input`. Request error with no `data` and no resolver execution. | Default 422 for a single HTTP reply. WS operation error. |

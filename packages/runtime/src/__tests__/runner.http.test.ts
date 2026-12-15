@@ -481,3 +481,17 @@ test('cancels pending work and stops serial mutations when a queued field failur
   expect(child).not.toHaveBeenCalled();
   expect(next).not.toHaveBeenCalled();
 });
+
+test.each([
+  [[], 'object'], [{}, 'query'], [{ query: '{}', operationName: 3 }, 'operationName'],
+  [{ query: '{}', extensions: 'secret' }, 'extensions'], [{ query: '{}', variables: [] }, 'variables'],
+] as const)('names the invalid request parameter %#', async (body, name) => {
+  const response = await createRunner({ schema })(post(body));
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({ errors: [{ message: expect.stringContaining(name) }] });
+});
+
+test('names the required preflight header', async () => {
+  const run = createRunner({ schema, security: { http: { preflightHeader: 'X-Check' } } });
+  expect(await (await run(new Request(endpoint))).text()).toContain('X-Check');
+});

@@ -229,7 +229,7 @@ export function createRunner<Context = unknown>(options: RunnerOptions<Context>)
       return method === 'POST' ? rejectPost(request, reply, security.http.maxBodyBytes, 414, message) : plain(reply, 414, message, signal);
     }
     if (method !== 'POST' && !request.headers.get(security.http.preflightHeader)?.trim()) {
-      return plain(reply, 400, 'The GraphQL preflight header is required.', signal);
+      return plain(reply, 400, 'The ' + security.http.preflightHeader + ' preflight header is required.', signal);
     }
     const accept = parseAccept(request.headers.get('Accept') ?? undefined);
     const choice = selectMediaType(accept, offers);
