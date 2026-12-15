@@ -8,9 +8,11 @@ import { bail, canProjectArrays, project } from './projector';
 import { lookup, type ResolverOptions } from './resolvers';
 
 export function hasObjectLoader<Context>(
-  loaders: ResolverOptions<Context>['objectLoaders'], targets: readonly ObjectType[] | undefined,
+  loaders: ResolverOptions<Context>['objectLoaders'], targets: FieldPlan['namedReturnType'] | readonly ObjectType[],
 ): boolean {
-  if (loaders && targets) for (const type of targets) if (lookup(loaders, type.name)) return true;
+  if (!loaders || !targets) return false;
+  if ('kind' in targets) return targets.kind === Kind.ObjectType && !!lookup(loaders, targets.name);
+  for (const type of targets) if (lookup(loaders, type.name)) return true;
   return false;
 }
 

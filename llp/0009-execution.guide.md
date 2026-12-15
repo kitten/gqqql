@@ -313,10 +313,10 @@ continuation state off ordinary calls and preserves the loader-free allocation
 shape. Never mark application objects; child/list positions start unmarked.
 Preserve full objects, promises/lazy/failure values and null propagation. Do not
 create per-field wrappers. Lists, callable defaults and batch entries use this
-same completion. Choose the scheduler independently of loader registration.
-Require equivalent adaptation at every loadable concrete target, including
-nested targets of a projection. Keep unrelated registrations from disabling
-direct completion.
+same completion. Use prepared columns when the cursor’s concrete root
+target has a loader. Require equivalent adaptation at every loadable
+concrete target, including nested targets of a projection. Unrelated
+registrations must leave cursor and direct completion eligibility intact.
 Abstract values must first become actual objects, including callable objects;
 read their implicit __typename consistently. A bare key cannot select a concrete
 abstract member. Native runtime forwards the registry unchanged.

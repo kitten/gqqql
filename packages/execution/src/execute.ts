@@ -8,6 +8,7 @@ import { standardPass, validate } from '@gqqql/validation/internal';
 import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import { compileFieldInputs, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
+import { hasObjectLoader } from './depth';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
@@ -172,7 +173,12 @@ function executeOperation<Context>(
     const inputs = inputsFor(request);
     const checked = selected || (prior && !request.validate) ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
-    if (prior) return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, prior.fieldInputs, prior.cursor);
+    if (prior) {
+      const loaders = request.objectLoaders;
+      const cursor = prior.cursor && !(loaders && prior.root.fields(prior.rootType)?.some(field =>
+        hasObjectLoader(loaders, field.namedReturnType)));
+      return executeTemplate(request, useOperationRecipe(schema, document, prior), inputs, prior.fieldInputs, cursor);
+    }
     const template = planOperation(schema, document, selected ?? getOperation(document, selector), !!selected, prior === undefined);
     if (prior === undefined) return executeTemplate(request, template, inputs);
     const valid = checked || !validate(schema, document).length;

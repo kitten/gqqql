@@ -1080,7 +1080,7 @@ export class Engine<Context> {
         return;
       }
       const deferred = pending(value);
-      if (step === true && value != null && !deferred && !lookup(this.options.objectLoaders, field.namedReturnType!.name) &&
+      if (step === true && value != null && !deferred && !hasObjectLoader(this.options.objectLoaders, field.namedReturnType) &&
           !isFieldFailure(value) && !isLazy(value) && !(this.returnedErrors && value instanceof Error)) {
         if (position?.ownedSignals) this.releaseSignals(position.ownedSignals);
         if (this.errors !== undefined && !isAlive(record.position)) return;
@@ -1295,7 +1295,7 @@ export class Engine<Context> {
           ? field.namedReturnType : undefined;
         if (named && Array.isArray(value)) {
           const loaders = this.options.objectLoaders;
-          if (named.kind === Kind.ObjectType && !lookup(loaders, named.name) ||
+          if (named.kind === Kind.ObjectType && !hasObjectLoader(loaders, named) ||
               (named.kind === Kind.InterfaceType || named.kind === Kind.UnionType) &&
               !lookup(this.options.abstractResolvers, named.name) &&
               !(loaders && hasObjectLoader(loaders, this.plan.schema.possibleTypes.get(named.name)))) {
