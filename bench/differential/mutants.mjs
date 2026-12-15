@@ -136,12 +136,10 @@ export const surfaceMutants = [
     id: 'sdl-print-without-input-defaults',
     suite: 'sdl.test.ts',
     file: 'packages/printer/src/index.ts',
-    find: `    case Kind.InputValueDefinition:
-      return description(node.description, indent) + node.name + ': ' + render(node.type, indent) +
-        defaultValue(node.defaultValue, indent) + directives(node.directives, indent);`,
-    replace: `    case Kind.InputValueDefinition:
-      return description(node.description, indent) + node.name + ': ' + render(node.type, indent) +
-        directives(node.directives, indent);`,
+    find: `  return description(node.description, indent) + node.name + ': ' + renderType(node.type) +
+    defaultValue(node.defaultValue, indent) + directives(node.directives, indent);`,
+    replace: `  return description(node.description, indent) + node.name + ': ' + renderType(node.type) +
+    directives(node.directives, indent);`,
   },
   {
     id: 'subscription-reuse-setup-root-for-events',

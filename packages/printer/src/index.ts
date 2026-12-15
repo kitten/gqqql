@@ -1,23 +1,27 @@
 import { printString } from './strings';
 import { Kind } from '@gqqql/ast';
-import type { Directive, Document, ExecutableDefinition, Field, Node, Operation, SelectionSet, StringValue, TypeSystemDefinition } from '@gqqql/ast';
+import type {
+  Argument, Directive, Document, EnumValueDefinition, ExecutableDefinition, Field, FieldDefinition,
+  InputValueDefinition, Node, ObjectField, Operation, SelectionSet, StringValue, TypeRef, TypeSystemDefinition,
+} from '@gqqql/ast';
 
 /** Renders a native AST node as GraphQL source text. */
 export function print(node: Node): string {
   return render(node, '');
 }
 
-function join(nodes: readonly Node[], separator: string, indent: string): string {
+type Renderer<T> = (node: T, indent: string) => string;
+
+function join<T>(nodes: readonly T[], separator: string, indent: string, write: Renderer<T>): string {
   if (!nodes.length) return '';
-  let text = render(nodes[0], indent);
-  for (let i = 1; i < nodes.length; i++) text += separator + render(nodes[i], indent);
+  let text = write(nodes[0], indent);
+  for (let i = 1; i < nodes.length; i++) text += separator + write(nodes[i], indent);
   return text;
 }
 
 function renderField(node: Field, indent: string): string {
   let text = node.alias === null ? node.name : node.alias + ': ' + node.name;
-  if (node.arguments.length) text += '(' + join(node.arguments, ', ', indent) + ')';
-  if (node.directives.length) text += ' ' + join(node.directives, ' ', indent);
+  text += parens(node.arguments, indent, renderArgument) + directives(node.directives, indent);
   if (node.selectionSet !== null) text += ' ' + renderSelections(node.selectionSet, indent);
   return text;
 }
@@ -35,22 +39,28 @@ function renderSelections(node: SelectionSet, indent: string): string {
   return text + '\n' + indent + '}';
 }
 
-function parens(nodes: readonly Node[], indent: string): string {
-  return nodes.length ? '(' + join(nodes, ', ', indent) + ')' : '';
+function parens<T>(nodes: readonly T[], indent: string, write: Renderer<T>): string {
+  return nodes.length ? '(' + join(nodes, ', ', indent, write) + ')' : '';
 }
 
-function braces(nodes: readonly Node[], indent: string): string {
-  if (!nodes.length) return '{}';
+function body<T>(nodes: readonly T[], indent: string, write: Renderer<T>): string {
+  if (!nodes.length) return '';
   const inner = indent + '  ';
-  return '{\n' + inner + join(nodes, '\n' + inner, inner) + '\n' + indent + '}';
+  return ' {\n' + inner + join(nodes, '\n' + inner, inner, write) + '\n' + indent + '}';
 }
 
-function body(nodes: readonly Node[], indent: string): string {
-  return nodes.length ? ' ' + braces(nodes, indent) : '';
+function renderArgument(node: Argument | ObjectField, indent: string): string {
+  return node.name + ': ' + render(node.value, indent);
+}
+
+function renderDirective(node: Directive, indent: string): string {
+  return '@' + node.name + parens(node.arguments, indent, renderArgument);
 }
 
 function directives(nodes: readonly Directive[], indent: string): string {
-  return nodes.length ? ' ' + join(nodes, ' ', indent) : '';
+  let text = '';
+  for (let i = 0; i < nodes.length; i++) text += ' ' + renderDirective(nodes[i], indent);
+  return text;
 }
 
 function description(node: StringValue | null, indent: string): string {
@@ -59,6 +69,33 @@ function description(node: StringValue | null, indent: string): string {
 
 function defaultValue(node: Node | null, indent: string): string {
   return node ? ' = ' + render(node, indent) : '';
+}
+
+function renderType(node: TypeRef): string {
+  if (node.kind === Kind.NamedType) return node.name;
+  let lists = 0, suffix = '';
+  do {
+    if (node.kind === Kind.ListType) {
+      lists++;
+      suffix = ']' + suffix;
+    } else suffix = '!' + suffix;
+    node = node.type;
+  } while (node.kind !== Kind.NamedType);
+  return '['.repeat(lists) + node.name + suffix;
+}
+
+function renderFieldDefinition(node: FieldDefinition, indent: string): string {
+  return description(node.description, indent) + node.name + parens(node.arguments, indent, renderInputValue) +
+    ': ' + renderType(node.type) + directives(node.directives, indent);
+}
+
+function renderInputValue(node: InputValueDefinition, indent: string): string {
+  return description(node.description, indent) + node.name + ': ' + renderType(node.type) +
+    defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
+}
+
+function renderEnumValue(node: EnumValueDefinition, indent: string): string {
+  return description(node.description, indent) + node.name + directives(node.directives, indent);
 }
 
 function needsExplicitQuery(node: ExecutableDefinition | TypeSystemDefinition | undefined): boolean {
@@ -91,7 +128,7 @@ function renderOperation(node: Operation, indent: string, explicit = false): str
     return renderSelections(node.selectionSet, indent);
   }
   return description(node.description, indent) + node.operation +
-    (node.name === null ? '' : ' ' + node.name) + parens(node.variables, indent) +
+    (node.name === null ? '' : ' ' + node.name) + parens(node.variables, indent, render) +
     directives(node.directives, indent) + ' ' + renderSelections(node.selectionSet, indent);
 }
 
@@ -100,30 +137,30 @@ function render(node: Node, indent: string): string {
     case Kind.Document:
       return renderDocument(node, indent);
     case Kind.SchemaDocument:
-      return join(node.definitions, '\n\n', indent);
+      return join(node.definitions, '\n\n', indent, render);
     case Kind.Operation:
       return renderOperation(node, indent);
     case Kind.Fragment:
       return description(node.description, indent) + 'fragment ' + node.name +
-        parens(node.variables, indent) + ' on ' + node.typeCondition +
+        parens(node.variables, indent, render) + ' on ' + node.typeCondition +
         directives(node.directives, indent) + ' ' + renderSelections(node.selectionSet, indent);
     case Kind.VariableDefinition:
       return description(node.description, indent) + '$' + node.name + ': ' +
-        render(node.type, indent) + defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
+        renderType(node.type) + defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
     case Kind.SelectionSet:
       return renderSelections(node, indent);
     case Kind.Field:
       return renderField(node, indent);
     case Kind.FragmentSpread:
-      return '...' + node.name + parens(node.arguments, indent) + directives(node.directives, indent);
+      return '...' + node.name + parens(node.arguments, indent, renderArgument) + directives(node.directives, indent);
     case Kind.InlineFragment:
       return '...' + (node.typeCondition === null ? '' : ' on ' + node.typeCondition) +
         directives(node.directives, indent) + ' ' + renderSelections(node.selectionSet, indent);
     case Kind.Argument:
     case Kind.ObjectField:
-      return node.name + ': ' + render(node.value, indent);
+      return renderArgument(node, indent);
     case Kind.Directive:
-      return '@' + node.name + parens(node.arguments, indent);
+      return renderDirective(node, indent);
     case Kind.Variable:
       return '$' + node.name;
     case Kind.Int:
@@ -164,29 +201,12 @@ function render(node: Node, indent: string): string {
         if (!stack.length) return text;
       }
     }
-    case Kind.NamedType:
     case Kind.TypeCoordinate:
       return node.name;
+    case Kind.NamedType:
     case Kind.ListType:
-    case Kind.NonNullType: {
-      const required = node.kind === Kind.NonNullType;
-      const list = required ? node.type : node;
-      if (list.kind === Kind.NamedType) return list.name + '!';
-      if (list.kind === Kind.ListType) {
-        const item = list.type;
-        if (item.kind === Kind.NamedType) return '[' + item.name + (required ? ']!' : ']');
-        if (item.kind === Kind.NonNullType && item.type.kind === Kind.NamedType) {
-          return '[' + item.type.name + (required ? '!]!' : '!]');
-        }
-      }
-      let lists = 0, suffix = '';
-      while (node.kind !== Kind.NamedType) {
-        if (node.kind === Kind.ListType) lists++;
-        suffix = (node.kind === Kind.ListType ? ']' : '!') + suffix;
-        node = node.type;
-      }
-      return '['.repeat(lists) + node.name + suffix;
-    }
+    case Kind.NonNullType:
+      return renderType(node);
     case Kind.MemberCoordinate:
       return node.type + '.' + node.member;
     case Kind.ArgumentCoordinate:
@@ -198,7 +218,7 @@ function render(node: Node, indent: string): string {
     case Kind.Schema:
       return description(node.description, indent) + (node.extension ? 'extend ' : '') + 'schema' +
         directives(node.directives, indent) +
-        (node.extension ? body(node.operations, indent) : ' ' + braces(node.operations, indent));
+        (!node.extension && !node.operations.length ? ' {}' : body(node.operations, indent, render));
     case Kind.RootOperation:
       return node.operation + ': ' + node.type;
     case Kind.ScalarType:
@@ -216,28 +236,26 @@ function render(node: Node, indent: string): string {
         case Kind.InterfaceType:
           return prefix + (node.kind === Kind.ObjectType ? 'type ' : 'interface ') + node.name +
             (node.interfaces.length ? ' implements ' + node.interfaces.join(' & ') : '') +
-            suffix + body(node.fields, indent);
+            suffix + body(node.fields, indent, renderFieldDefinition);
         case Kind.UnionType:
           return prefix + 'union ' + node.name + suffix +
             (node.members.length ? ' = ' + node.members.join(' | ') : '');
         case Kind.EnumType:
-          return prefix + 'enum ' + node.name + suffix + body(node.values, indent);
+          return prefix + 'enum ' + node.name + suffix + body(node.values, indent, renderEnumValue);
         case Kind.InputObjectType:
-          return prefix + 'input ' + node.name + suffix + body(node.fields, indent);
+          return prefix + 'input ' + node.name + suffix + body(node.fields, indent, renderInputValue);
       }
     }
     case Kind.FieldDefinition:
-      return description(node.description, indent) + node.name + parens(node.arguments, indent) +
-        ': ' + render(node.type, indent) + directives(node.directives, indent);
+      return renderFieldDefinition(node, indent);
     case Kind.InputValueDefinition:
-      return description(node.description, indent) + node.name + ': ' + render(node.type, indent) +
-        defaultValue(node.defaultValue, indent) + directives(node.directives, indent);
+      return renderInputValue(node, indent);
     case Kind.EnumValueDefinition:
-      return description(node.description, indent) + node.name + directives(node.directives, indent);
+      return renderEnumValue(node, indent);
     case Kind.DirectiveDefinition: {
       const name = 'directive @' + node.name;
       if (node.extension) return 'extend ' + name + directives(node.directives, indent);
-      return description(node.description, indent) + name + parens(node.arguments, indent) +
+      return description(node.description, indent) + name + parens(node.arguments, indent, renderInputValue) +
         directives(node.directives, indent) + (node.repeatable ? ' repeatable' : '') +
         ' on ' + node.locations.join(' | ');
     }
