@@ -13,16 +13,26 @@ export function isRequired(field: InputValueDefinition): boolean {
 }
 
 export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue): boolean {
-  while (type.kind !== Kind.NamedType) {
-    if (value.kind === Kind.Null) return type.kind !== Kind.NonNullType;
-    if (type.kind === Kind.ListType && value.kind === Kind.List) break;
-    type = type.type;
+  const pending: { type: TypeRef; value: ConstValue }[] = [];
+  for (;;) {
+    while (type.kind !== Kind.NamedType && value.kind !== Kind.Null) {
+      if (type.kind === Kind.ListType && value.kind === Kind.List) break;
+      type = type.type;
+    }
+    if (value.kind === Kind.Null) {
+      if (type.kind === Kind.NonNullType) return false;
+    } else if (type.kind === Kind.ListType && value.kind === Kind.List) {
+      for (let i = value.items.length - 1; i >= 0; i--) pending.push({ type: type.type, value: value.items[i] });
+    } else if (!acceptsNamed(schema, type, value, pending)) return false;
+    const next = pending.pop();
+    if (!next) return true;
+    if (next.value === undefined) return false;
+    type = next.type;
+    value = next.value;
   }
-  if (value.kind === Kind.Null) return true;
-  if (type.kind === Kind.ListType && value.kind === Kind.List) {
-    for (const item of value.items) if (item === undefined || !acceptsConstant(schema, type.type, item)) return false;
-    return true;
-  }
+}
+
+function acceptsNamed(schema: Schema, type: TypeRef, value: ConstValue, pending: { type: TypeRef; value: ConstValue }[]): boolean {
   const named = inputType(schema, type);
   if (!named) return false;
   if (named.kind === Kind.EnumType) {
@@ -36,7 +46,8 @@ export function acceptsConstant(schema: Schema, type: TypeRef, value: ConstValue
     for (const entry of value.fields) {
       if (entry === undefined) return false;
       const field = named.fieldMap.get(entry.name);
-      if (!field || seen?.has(entry.name) || !acceptsConstant(schema, field.type, entry.value)) return false;
+      if (!field || seen?.has(entry.name)) return false;
+      pending.push({ type: field.type, value: entry.value });
       seen?.add(entry.name);
     }
     for (const field of named.fields) {
@@ -100,16 +111,26 @@ export function uninhabitableInputs(schema: Schema, types = schema.types): reado
 }
 
 function* omittedDefaults(schema: Schema, type: InputObject, value: ConstValue): IterableIterator<InputValueDefinition> {
-  if (value.kind === Kind.List) {
-    for (const item of value.items) yield* omittedDefaults(schema, type, item);
-  } else if (value.kind === Kind.Object) {
-    const supplied = new Map(value.fields.map(field => [field.name, field.value]));
-    for (const field of type.fields) {
-      const target = schema.types.get(unwrapType(field.type));
-      if (target?.kind !== Kind.InputObjectType) continue;
-      const explicit = supplied.get(field.name);
-      if (explicit) yield* omittedDefaults(schema, target, explicit);
-      else if (field.defaultValue !== null) yield field;
+  const pending: ({ type: InputObject; value: ConstValue } | InputValueDefinition)[] = [{ type, value }];
+  while (pending.length) {
+    const next = pending.pop()!;
+    if ('kind' in next) {
+      yield next;
+      continue;
+    }
+    const { type, value } = next;
+    if (value.kind === Kind.List) {
+      for (let i = value.items.length - 1; i >= 0; i--) pending.push({ type, value: value.items[i] });
+    } else if (value.kind === Kind.Object) {
+      const supplied = new Map(value.fields.map(field => [field.name, field.value]));
+      for (let i = type.fields.length - 1; i >= 0; i--) {
+        const field = type.fields[i];
+        const target = schema.types.get(unwrapType(field.type));
+        if (target?.kind !== Kind.InputObjectType) continue;
+        const explicit = supplied.get(field.name);
+        if (explicit) pending.push({ type: target, value: explicit });
+        else if (field.defaultValue !== null) pending.push(field);
+      }
     }
   }
 }

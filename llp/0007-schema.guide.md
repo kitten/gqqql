@@ -249,6 +249,8 @@ schema parsing. Guard recursive constant lists and objects at the structural
 ceiling (LLP 0006). Report a syntax error at the first excess opener.
 Read list and non-null type wrappers iteratively. Keep wrapper depth off the
 call stack during interface comparison, printing and introspection export.
+Build, validate and print nested list defaults with explicit stacks, including
+defaults supplied directly through configuration.
 Schema validation happens afterwards.
 
 Neither core parser accepts mixed documents or depends on its sibling. The

@@ -663,3 +663,35 @@ it('keeps the first field binding across an extension of a duplicate declaration
   expect(owner.fieldMap.get('y')).toBe(owner.fields[2]);
   expect(validateSchema(graph).map(error => error.code)).toEqual(['fieldNamesUnique']);
 });
+
+it('builds and validates deeply nested list constants from configuration', () => {
+  let type: NativeTypeRef = int;
+  let value: unknown = 1;
+  const depth = 12000;
+  for (let i = 0; i < depth; i++) {
+    type = createNativeTypeRef({}, Kind.ListType, type);
+    value = [value];
+  }
+  const fixture = nativeSchemaFixture({ roots: { query: 'Query' } }, profile);
+  fixture.beginType(Kind.ObjectType, 'Query');
+  fixture.argument('x', type, value);
+  fixture.field('f', int);
+  const schema = fixture.finish();
+  expect(validateSchema(schema)).toEqual([]);
+  expect(printSchema(schema)).toContain(' = ' + '['.repeat(depth) + '1' + ']'.repeat(depth));
+});
+
+it('follows omitted input defaults through explicit nested lists', () => {
+  let type: NativeTypeRef = createNativeTypeRef({}, Kind.NamedType, 'Node', 'input');
+  let literal: ConstValue = { kind: Kind.Object, fields: [] };
+  for (let i = 0; i < 12000; i++) {
+    type = createNativeTypeRef({}, Kind.ListType, type);
+    literal = { kind: Kind.List, items: [literal] };
+  }
+  const fixture = nativeSchemaFixture({ roots: { query: 'Query' } }, profile);
+  fixture.beginType(Kind.ObjectType, 'Query');
+  fixture.field('f', int);
+  fixture.beginType(Kind.InputObjectType, 'Node');
+  fixture.inputField('next', type, undefined, literal);
+  expect(validateSchema(fixture.finish()).map(issue => issue.code)).toEqual(['inputObjectDefaultValueCycle']);
+});

@@ -136,9 +136,33 @@ function render(node: Node, indent: string): string {
     case Kind.Null:
       return 'null';
     case Kind.List:
-      return '[' + join(node.items, ', ', indent) + ']';
-    case Kind.Object:
-      return '{' + join(node.fields, ', ', indent) + '}';
+    case Kind.Object: {
+      let text = '';
+      const stack: { items: readonly Node[]; index: number; close: string }[] = [];
+      for (;;) {
+        if (node.kind === Kind.ObjectField) {
+          text += node.name + ': ';
+          node = node.value;
+        }
+        if (node.kind === Kind.List || node.kind === Kind.Object) {
+          text += node.kind === Kind.List ? '[' : '{';
+          stack.push(node.kind === Kind.List
+            ? { items: node.items, index: 0, close: ']' }
+            : { items: node.fields, index: 0, close: '}' });
+        } else text += render(node, indent);
+        while (stack.length) {
+          const top = stack[stack.length - 1];
+          if (top.index < top.items.length) {
+            if (top.index) text += ', ';
+            node = top.items[top.index++];
+            break;
+          }
+          text += top.close;
+          stack.pop();
+        }
+        if (!stack.length) return text;
+      }
+    }
     case Kind.NamedType:
     case Kind.TypeCoordinate:
       return node.name;

@@ -45,35 +45,51 @@ function text(value: string, block: boolean): StringValue {
 }
 
 function constant(value: unknown, type: TypeRef, kind: NamedKind): ConstValue {
-  if (type.kind === Kind.NonNullType) {
-    if (value === null) throw new TypeError(unwrapType(type) + ': Non-null default cannot be null');
-    return constant(value, type.type, kind);
-  }
-  if (value === null) return { kind: Kind.Null };
-  if (type.kind === Kind.ListType) {
-    if (!Array.isArray(value)) throw new TypeError('Expected a list constant');
-    const items: ConstValue[] = [];
-    for (let i = 0; i < value.length; i++) {
-      if (!Object.hasOwn(value, i)) throw new TypeError('List defaults cannot contain missing items');
-      items.push(constant(value[i], type.type, kind));
+  const stack: { type: TypeRef; input: readonly unknown[]; items: ConstValue[] }[] = [];
+  for (;;) {
+    if (type.kind === Kind.NonNullType) {
+      if (value === null) throw new TypeError(unwrapType(type) + ': Non-null default cannot be null');
+      type = type.type;
     }
-    return { kind: Kind.List, items };
+    let result: ConstValue | undefined;
+    if (value === null) result = { kind: Kind.Null };
+    else if (type.kind === Kind.ListType) {
+      if (!Array.isArray(value)) throw new TypeError('Expected a list constant');
+      stack.push({ type: type.type, input: value, items: [] });
+    } else result = namedConstant(value, type.name, kind);
+    for (;;) {
+      const parent = stack[stack.length - 1];
+      if (!parent) return result!;
+      if (result) parent.items.push(result);
+      const index = parent.items.length;
+      if (index < parent.input.length) {
+        if (!Object.hasOwn(parent.input, index)) throw new TypeError('List defaults cannot contain missing items');
+        type = parent.type;
+        value = parent.input[index];
+        break;
+      }
+      stack.pop();
+      result = { kind: Kind.List, items: parent.items };
+    }
   }
+}
+
+function namedConstant(value: unknown, name: string, kind: NamedKind): ConstValue {
   if (kind === 'enum') {
     if (typeof value !== 'string') throw new TypeError('Expected enum name');
     return { kind: Kind.Enum, value };
   }
-  if (kind !== 'scalar' || !scalarNames.has(type.name))
+  if (kind !== 'scalar' || !scalarNames.has(name))
     throw new TypeError('Named inputs and custom scalars require defaultLiteral');
-  if (type.name === 'Boolean') {
+  if (name === 'Boolean') {
     if (typeof value !== 'boolean') throw new TypeError('Expected Boolean constant');
     return { kind: Kind.Boolean, value };
   }
-  if (type.name === 'Int' || type.name === 'Float') {
+  if (name === 'Int' || name === 'Float') {
     if (typeof value !== 'number' || !Number.isFinite(value) ||
-        (type.name === 'Int' && (!Number.isInteger(value) || value < -2_147_483_648 || value > 2_147_483_647)))
-      throw new TypeError(type.name + ': Expected numeric constant (' + (type.name === 'Int' ? 'signed 32-bit integer' : 'finite number') + ').');
-    return { kind: type.name === 'Int' ? Kind.Int : Kind.Float, value: String(value) };
+        (name === 'Int' && (!Number.isInteger(value) || value < -2_147_483_648 || value > 2_147_483_647)))
+      throw new TypeError(name + ': Expected numeric constant (' + (name === 'Int' ? 'signed 32-bit integer' : 'finite number') + ').');
+    return { kind: name === 'Int' ? Kind.Int : Kind.Float, value: String(value) };
   }
   if (typeof value !== 'string') throw new TypeError('Expected string constant');
   return { kind: Kind.String, value, block: false };
