@@ -5,7 +5,7 @@ import { markSafeError as socketMarkSafeError } from '@gqqql/runtime/websocket';
 import { expect, test } from 'vitest';
 
 test('the primary runtime exposes the facade without a competing phase API', () => {
-  expect(Object.keys(runtime).sort()).toEqual(['createGraphQL', 'markSafeError']);
+  expect(Object.keys(runtime).sort()).toEqual(['createGraphQL', 'graphqlTransportWs', 'markSafeError', 'responseErrorCause']);
   expect(runtime.markSafeError).toBe(runnerMarkSafeError);
   expect(runtime.markSafeError).toBe(socketMarkSafeError);
 });

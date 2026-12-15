@@ -17,7 +17,7 @@
   Node adapter.
 - No plugin system and no hook orchestration. Configuration is plain options:
   schema, `context` factory, `parseCache`, `onPhase`,
-  `trustedDocuments`, `validationRules`, `validateSchema`, `formatResult`, `security` and
+  `trustedDocuments`, `additionalRules`, `validateSchema`, `formatResult`, `security` and
   execution options, including native objectLoaders. Forward the same loader
   sources/classifiers through Fetch, decoded execution and WebSocket requests;
   introduce no field wrappers or runner-owned loader caches (LLP 0019).
@@ -68,7 +68,8 @@ helpers do not construct runners.
   enforce limits on any raw GET or HEAD body they discard before
   constructing the Request (LLP 0018).
 - For custom transports, import `serialize`, `httpStatus`, `mediaType`,
-  `negotiateMediaType`, `encodeMultipart` and `encodeEventStream` from
+  `negotiateMediaType`, `encodeMultipart`, `encodeIncrementalEventStream` and
+  `encodeSubscriptionEventStream` from
   `@gqqql/runtime/response`. `httpStatus` returns 422 for a request error
   by default (or 400 if selected), 294 when data and errors are present,
   and 200 otherwise.
@@ -79,17 +80,25 @@ helpers do not construct runners.
 - Incremental delivery under the runtime profile (LLP 0017, LLP 0010), using the response
   encoders. The status code comes from the initial result.
 - Instrumentation at phase level only: parse, validate, plan, execute and
-  serialise. Time operation selection for `plan`. Report it after admission
+  serialize. Time operation selection for `plan`. Report it after admission
   and deadline setup, before context creation. Include actual schedule
   construction or recipe binding in `execute`. Never build an extra plan
   for observation (LLP 0005).
 - Subscriptions use graphql-sse's distinct connections mode, one SSE response
-  per operation with `next` and `complete` events. The core yields event streams. Evidence:
+  per operation with `next` and `complete` events. Expose the same framing
+  for async iterables of GraphQL results through `encodeSubscriptionEventStream`.
+  Serialize concurrent pulls, mask unexpected failures and close the source
+  on cancellation. Keep `subscriptionEvents` internal. Evidence:
   [transport references](references.md#graphql-over-http-and-related).
 - WebSocket with the `graphql-transport-ws` sub-protocol is implemented in
   an isolated adapter. See the WebSocket adapter below.
 
 ## Decoded operations
+
+Return a callable `Runner<Context>` with the digest readiness promise
+defined in LLP 0015. Require the Fetch context factory, decoded host context
+and WebSocket attach context in types when `Context` excludes `undefined`.
+A supplied scalar registry must be a Map. Treat it as readonly.
 
 Call `handle.runOperation(parsedBody, { context, signal })` on the handler
 returned by `createRunner`. Pass decoded `{ query, operationName?, variables?,
@@ -98,9 +107,11 @@ value must be an object and is discarded. The host supplies context directly
 and owns batching, media negotiation, status, and encoding. An enabled
 incremental operation completes inline. A subscription returns an
 operation-phase error. A trusted runner requires `documentId` in both
-the decoded and HTTP entries (LLP 0015).
+the decoded and HTTP entries (LLP 0015). Type the decoded envelope with
+a query or document ID and keep the runtime checks. Name the invalid
+parameter without echoing client input.
 
-Supply a readonly `validationRules` list at construction. Rules share the
+Supply a readonly `additionalRules` list at construction. Rules share the
 standard walk and may see invalid documents or unresolved fields. Treat
 each rule as a static document check. A successful pass is permanent for
 that admitted input, even if the function carries state. Put authorization
@@ -119,7 +130,15 @@ unexpectedly.
 Fetch and Node use the same formatter before default masking and serialization.
 Decoded results apply the same mask (LLP 0018). The HTTP
 context factory also runs for early GraphQL errors when formatting is
-enabled. Formatting starts once the runner has a GraphQL result. Method
+enabled. Before formatting a context failure, rethrow internal host callback
+failures, the operation deadline signal and the aborted request's own reason.
+Apply this guard even for early errors, before an operation deadline is armed.
+Never disclose the abort reason through a safe marker (LLP 0018).
+Treat other context throws and rejections as GraphQL request errors.
+Pass the cause to the formatter through `responseErrorCause`, with no context.
+Apply normal masking
+after formatting. An error clone needs its own `markSafeError` marker (LLP 0018).
+Formatting starts once the runner has a GraphQL result. Method
 and negotiation rejections use transport handling. HTTP returns a plain
 500 if formatting fails before a response starts.
 
@@ -171,10 +190,12 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   Evict oldest entries until it fits both caps. Subtract each
   stored charge on eviction. A hit returns the same tree without refreshing
   its position or charging again. Keep registration independent of FIFO
-  residency (LLP 0015). Disable retention when HTTP sets `parseCache: false`.
-  For trusted documents, ignore a supplied host map and keep the runner FIFO.
-  For open HTTP requests with a host map, store the readonly AST after the
-  first successful parse and leave eviction to the host. Prefix the exact
+  residency (LLP 0015). Disable retention with `parseCache: false` on either transport.
+  For trusted documents, ignore a supplied host cache and keep the runner FIFO.
+  For open requests, accept a synchronous `get` and `set` cache dedicated to
+  one runner. Cached documents carry that runner’s security identity.
+  Store the readonly AST after the first successful parse and leave cache
+  bounds and eviction to the host. Prefix the exact
   source with the effective profile bit mask and `:`. Assign bits 1, 2 and 4
   to fragment arguments, OneOf and incremental delivery respectively.
   Require an exact source and runner-policy parser proof before
@@ -209,6 +230,8 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   context factory runs, it receives a real Fetch Request with the URL,
   headers, disconnect signal and POST body state it would receive through
   Fetch. Custom handlers and wrappers receive real Fetch objects.
+  Accept the listener at both HTTP and HTTP/2 server construction.
+  Without socket metadata in a mock, count the incoming bytes directly.
   Use HTTP/2 `:authority` for the URL when present and omit pseudo-headers
   from Fetch headers.
 - Both kinds of handler use the same Node response writer. It streams encoded
@@ -245,6 +268,14 @@ The attach function takes the selected protocol and socket send and
 close functions. The host forwards decoded text to `receive` and calls
 `closed` on disconnect. The host can supply connection context at attach
 time and owns access control, origin checks, and frame and connection quotas.
+The optional `onConnectionInit(payload)` receives the decoded object, null or
+an absent payload. Await its result before acknowledging. Use the returned
+connection context for subsequent operations in place of the attach value.
+On throw or rejection close as Forbidden without sending the cause. Keep
+the attach signature and its context requirement independent of the hook.
+Share `parseCache`, `additionalRules` and `onPhase` with the HTTP options.
+Measure serialization of outgoing result frames. Keep `formatResult` off
+the WebSocket options.
 The adapter owns connection initialisation, ping/pong, operation IDs,
 result framing and cancellation. It supports query, mutation, subscription
 and flagged incremental delivery with the native executor. Give the WS

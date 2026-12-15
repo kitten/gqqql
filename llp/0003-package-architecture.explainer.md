@@ -131,8 +131,9 @@ entries, external data and state that can change across calls.
 The thirteen package manifests define supported imports. The
 [runtime facade](../packages/runtime/src/index.ts) binds a feature profile
 to parsing, schema construction, validation, execution and the runner.
-Its root exports `createGraphQL`, `markSafeError`, `FeatureSettings` and
-`RunnerSecurityPolicy`, without repeating low-level phase functions.
+Its root exports `createGraphQL`, `markSafeError`, `responseErrorCause`,
+`graphqlTransportWs` and the public types for feature settings, runners,
+operations, WebSocket connections and security policy.
 Applications embedding individual phases can use their package exports.
 `@gqqql/runtime/runner` exposes `createRunner` through its own implementation
 entry, without importing the SDL facade; `/node`, `/response` and `/websocket`

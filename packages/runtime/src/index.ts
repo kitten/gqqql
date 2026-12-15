@@ -15,7 +15,16 @@ import { parseSchema, parseSchemaExtension } from '@gqqql/schema-parser';
 import { validate, type ValidationDocument, type ValidationOptions } from '@gqqql/validation';
 
 export type { FeatureSettings } from '@gqqql/ast';
-export { markSafeError, type RunnerSecurityPolicy } from './runner';
+export { responseErrorCause } from '@gqqql/errors';
+export {
+  markSafeError, type RunnerOptions, type Runner, type RunnerPhase, type OperationResult, type OperationContext,
+  type OperationPhase, type RunnerSecurityPolicy, type CoordinateOverrides, type Deadlines, type DepthLimits,
+  type DepthPolicy, type HTTPPolicy, type IntrospectionMode, type IntrospectionPolicy, type Limits,
+} from './runner';
+export { graphqlTransportWs, type WebSocketOptions, type GraphQLWebSocket, type WebSocketConnection } from './websocket';
+
+export type GraphQLRuntime = ReturnType<typeof createGraphQL>;
+export type FieldPolicy = NonNullable<Schema['fieldPolicies']>[string];
 
 export function createGraphQL(options?: { readonly features?: FeatureSettings }) {
   const features = resolveFeatures(options?.features);
@@ -87,7 +96,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return subscribeWithEventSchema(schema === bound.schema ? bound : { ...bound, schema }, bound.schema);
     },
     createRunner<Context>(options: RunnerOptions<Context>): ReturnType<typeof createRunner<Context>> {
-      return createRunner({ ...options, schema: bind(options.schema) });
+      return createRunner<Context>({ ...options, schema: bind(options.schema) });
     },
     createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {
       return createWebSocketRunner({ ...options, schema: bind(options.schema) });
