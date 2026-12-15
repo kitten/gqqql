@@ -3,7 +3,7 @@ import { makeFetchSource } from '@urql/core/internal';
 import { expect, test } from 'vitest';
 import { toAsyncIterable } from 'wonka';
 import type { IncrementalPayload } from '@gqqql/execution';
-import { encodeEventStream, encodeMultipart } from '../response';
+import { encodeIncrementalEventStream, encodeMultipart, encodeSubscriptionEventStream } from '../response';
 
 const initialData = {
   viewer: { friends: [{ name: 'Zoë', profile: { handle: 'zoe' } }] },
@@ -40,7 +40,7 @@ const transports = [
     contentType: 'multipart/mixed; boundary="graphql-part"',
     encode: (source: AsyncIterable<IncrementalPayload>) => encodeMultipart(source, 'graphql-part'),
   },
-  { contentType: 'text/event-stream', encode: encodeEventStream },
+  { contentType: 'text/event-stream', encode: encodeIncrementalEventStream },
 ];
 
 function bodyFrom(chunks: AsyncIterable<Uint8Array<ArrayBuffer>>) {
@@ -158,7 +158,7 @@ test('serialises concurrent SSE reads and preserves frame order', async () => {
   let start!: () => void;
   const started = new Promise<void>(resolve => { start = resolve; });
   const first = new Promise<IteratorResult<IncrementalPayload>>(resolve => { release = resolve; });
-  const output = encodeEventStream({
+  const output = encodeIncrementalEventStream({
     [Symbol.asyncIterator]() {
       return {
         async next() {
@@ -239,7 +239,7 @@ test('invalid multipart boundaries close the source without a pull', async () =>
 
 test('a failed pull rejects only the active read even when cleanup fails', async () => {
   let closed = 0;
-  const frames = encodeEventStream({
+  const frames = encodeIncrementalEventStream({
     [Symbol.asyncIterator]() {
       return {
         async next() { throw new Error('pull'); },
@@ -252,4 +252,72 @@ test('a failed pull rejects only the active read even when cleanup fails', async
   await expect(active).rejects.toThrow('pull');
   expect((await waiting).done).toBe(true);
   expect(closed).toBe(1);
+});
+
+test('subscription SSE serializes pulls, masks source failures and sends complete once', async () => {
+  let pulls = 0;
+  let closes = 0;
+  const output = encodeSubscriptionEventStream({
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          if (++pulls === 1) return { value: { data: { name: 'hello' } }, done: false };
+          throw new Error('private');
+        },
+        async return() { closes++; throw new Error('cleanup'); },
+      };
+    },
+  });
+  const frames = await Promise.all([output.next(), output.next(), output.next(), output.next()]);
+  const decoder = new TextDecoder();
+  expect(frames.map(frame => frame.done ? null : decoder.decode(frame.value))).toEqual([
+    'event: next\ndata: {"data":{"name":"hello"}}\n\n',
+    'event: next\ndata: {"errors":[{"message":"Internal server error.","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}\n\n',
+    'event: complete\ndata:\n\n',
+    null,
+  ]);
+  expect(pulls).toBe(2);
+  expect(closes).toBe(1);
+});
+
+test('subscription SSE cancellation interrupts pending reads and closes the source once', async () => {
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  let closes = 0;
+  const output = encodeSubscriptionEventStream({
+    [Symbol.asyncIterator]() {
+      return {
+        next() { start(); return new Promise(() => {}); },
+        async return() { closes++; return { done: true, value: undefined }; },
+      };
+    },
+  });
+  const pending = Promise.all([output.next(), output.next()]);
+  await started;
+  await output.return!();
+  expect(await pending).toEqual([{ done: true }, { done: true }]);
+  await output.return!();
+  expect(closes).toBe(1);
+});
+
+test('subscription SSE finishes an empty stream and closes a producer on encoding failure', async () => {
+  async function* empty() {}
+  const events = encodeSubscriptionEventStream(empty());
+  expect(new TextDecoder().decode((await events.next()).value)).toBe('event: complete\ndata:\n\n');
+  expect((await events.next()).done).toBe(true);
+
+  let closed = false;
+  async function* invalid() {
+    try {
+      yield { data: { id: BigInt(1) } };
+    } finally {
+      closed = true;
+    }
+  }
+  const failed = encodeSubscriptionEventStream(invalid());
+  const first = failed.next();
+  const second = failed.next();
+  await expect(first).rejects.toBeInstanceOf(TypeError);
+  expect((await second).done).toBe(true);
+  expect(closed).toBe(true);
 });

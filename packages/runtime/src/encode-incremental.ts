@@ -1,6 +1,7 @@
 // @ref LLP 0010#scope
 import type { GraphQLResult, IncrementalPayload } from '@gqqql/execution';
 import { maskDelivery } from './masking';
+import { subscriptionEvents } from './stream';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
@@ -18,16 +19,34 @@ export function encodeMultipart(
   return encodeFrames(payloads, false, boundary);
 }
 
-export function encodeEventStream(
-  payloads: AsyncIterable<GraphQLResult | IncrementalPayload>,
+export function encodeIncrementalEventStream(
+  payloads: AsyncIterable<IncrementalPayload>,
 ): AsyncIterableIterator<Chunk> {
   return encodeFrames(payloads, false);
+}
+
+export function encodeSubscriptionEventStream(
+  results: AsyncIterable<GraphQLResult>,
+): AsyncIterableIterator<Chunk> {
+  return queuedFrames(subscriptionEvents(results[Symbol.asyncIterator](), undefined, 'execution'), chunk => chunk);
 }
 
 export function encodeFrames(
   payloads: AsyncIterable<GraphQLResult | IncrementalPayload>, mask: boolean, boundary?: string,
 ): AsyncIterableIterator<Chunk> {
-  const input = payloads[Symbol.asyncIterator]();
+  return queuedFrames(payloads[Symbol.asyncIterator](), (payload, delimiter, started, last) => {
+    const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
+    // NOTE(@kitten): Emit the next boundary with the current part.
+    return encoder.encode(delimiter === undefined ? `data: ${json}\n\n` :
+      `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
+  }, boundary);
+}
+
+function queuedFrames<Payload extends object>(
+  input: AsyncIterator<Payload>,
+  encode: (payload: Payload, delimiter: string | undefined, started: boolean, last: boolean) => Chunk,
+  boundary?: string,
+): AsyncIterableIterator<Chunk> {
   let delimiter: string | undefined;
   let last = false;
   let stopped = false;
@@ -73,11 +92,7 @@ export function encodeFrames(
       }
       const payload = result.value;
       last = delimiter !== undefined && (!('hasNext' in payload) || !payload.hasNext);
-      const json = JSON.stringify(mask ? maskDelivery(payload) : payload);
-      // NOTE(@kitten): Emit the next boundary with the current part.
-      const value = encoder.encode(delimiter === undefined ? `data: ${json}\n\n` :
-        `${started ? '' : delimiter}${headers}${json}\r\n${delimiter}${last ? '--\r\n' : ''}`);
-      resolve({ value, done: false });
+      resolve({ value: encode(payload, delimiter, started, last), done: false });
     } catch (error) {
       if (!stopped) {
         stopped = true;

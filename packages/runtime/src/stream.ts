@@ -3,7 +3,6 @@ import type { GraphQLResult } from '@gqqql/execution';
 import { formatError } from '@gqqql/errors';
 import type { ResultFormatter } from './format';
 import { maskResult } from './masking';
-import { serialize } from './response';
 
 type Chunk = Uint8Array<ArrayBuffer>;
 const done = { done: true, value: undefined } as const;
@@ -84,6 +83,12 @@ export function subscriptionEvents(
 ): AsyncIterableIterator<Chunk> {
   let closed = false;
   let complete = false;
+
+  function cleanup() {
+    abort?.();
+    return source.return?.();
+  }
+
   return {
     [Symbol.asyncIterator]() { return this; },
     async next() {
@@ -99,6 +104,7 @@ export function subscriptionEvents(
       } catch (cause) {
         if (closed) return done;
         complete = true;
+        try { void cleanup()?.catch(() => undefined); } catch {}
         const failure = { errors: [formatError({ message: 'The subscription source failed.', cause })] };
         return { done: false, value: nextEvent(format ? format(failure) : maskPhase ? maskResult(failure) : failure) };
       }
@@ -115,8 +121,7 @@ export function subscriptionEvents(
       if (!closed) {
         closed = true;
         // NOTE(@kitten): Abort before a generator can queue return behind a blocked pull.
-        abort?.();
-        await source.return?.();
+        if (!complete) await cleanup();
       }
       return done;
     },
@@ -124,5 +129,5 @@ export function subscriptionEvents(
 }
 
 function nextEvent(result: GraphQLResult): Chunk {
-  return encoder.encode('event: next\ndata: ' + serialize(result) + '\n\n');
+  return encoder.encode('event: next\ndata: ' + JSON.stringify(result) + '\n\n');
 }

@@ -55,8 +55,10 @@ payload combines a `GraphQLResult` with `pending` and `hasNext: true`.
 Subsequent payloads carry `hasNext` and optional `pending`, `incremental`,
 `completed`, and `extensions` fields. `encodeMultipart` includes the next
 boundary delimiter in each emitted part so clients can decode it immediately,
-even while the next payload is pending. `encodeEventStream` emits UTF-8
-`data:` events and also accepts streams of ordinary GraphQL results.
+even while the next payload is pending. `encodeIncrementalEventStream` emits UTF-8
+`data:` events for an `AsyncIterable<IncrementalPayload>`. For a subscription's
+`AsyncIterable<GraphQLResult>`, use `encodeSubscriptionEventStream` for the named
+`next` and `complete` events (LLP 0016).
 Hosts set the content type and use the same boundary as the multipart
 encoder (default `-`).
 
