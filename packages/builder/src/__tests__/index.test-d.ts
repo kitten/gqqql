@@ -4,7 +4,7 @@ import { Kind, type ConstValue, type FeatureSettings, type Value } from '@gqqql/
 import { fieldFailure } from '@gqqql/execution';
 import type { LazyValue, LoaderHandle, ResolverField } from '@gqqql/execution';
 import type { ValueMap } from '@gqqql/values';
-import { createBuilder as publicBuilder } from '@gqqql/builder';
+import { createBuilder as publicBuilder, type BuilderOptions, type OneOf } from '@gqqql/builder';
 import { createBuilder, type Builder, type BuilderBundle, type FieldBuilder, type Input, type Output, type ResolveOutput, type ObjectRef, type ScalarRef } from '../index';
 
 type Context = { prefix: string; rows(ids: readonly string[]): readonly User[] };
@@ -1339,6 +1339,79 @@ test('independent fragments cannot assign one ref conflicting execution roles', 
   t.schema({ query: aliasedQuery, types: [aliasedSubscription] });
 });
 
+test('builder options, one-way hooks, literal defaults and exclusive input models', () => {
+  const options: BuilderOptions = { features: { oneOf: true } };
+  const builder = createBuilder(options);
+  type Choice = OneOf<{ id: string; count?: number | null }>;
+  const Choice = builder.inputRef<Choice>()('Choice');
+  builder.input(Choice, { oneOf: true, fields: f => ({ id: f.id(), count: f.int() }) });
+  const valid: Choice = { count: 1 };
+  // @ts-expect-error
+  const both: Choice = { id: 'a', count: 1 };
+  // @ts-expect-error
+  const nullable: Choice = { count: null };
+  void [valid, both, nullable];
+  const Token = t.scalarRef<string, never>()('Token');
+  t.scalar(Token, {
+    coerceInput: raw => typeof raw === 'string' ? raw : undefined,
+    coerceLiteral: literal => literal.kind === Kind.String ? literal.value : undefined,
+  });
+  t.scalar(t.scalarRef<never, Date, string>()('DateOnly'), { coerceResult: value => value?.toISOString() || undefined });
+  t.arg({ type: Token, defaultLiteral: { kind: Kind.String, value: 'a', block: false } });
+  // @ts-expect-error
+  t.arg({ type: Token, default: 'a' });
+  // @ts-expect-error
+  t.arg({ type: Choice, default: valid });
+  // @ts-expect-error
+  t.arg({ type: [Token], default: [] });
+  // @ts-expect-error
+  t.arg({ type: [Choice], default: null });
+  expectTypeOf<Input<typeof t.id>>().toEqualTypeOf<string | null | undefined>();
+  // @ts-expect-error
+  t.arg({ type: t.id, default: 1 });
+  t.object(t.objectRef<{ ids: readonly (string | number)[] }>()('IDs'), {
+    fields: f => ({ ids: f.field({ type: t.nonNull([t.nonNull(t.id)]) }) }),
+  });
+});
+
+test('complete definitions require refs and preserve exact enum names and union discriminants', () => {
+  const Color = t.enumRef<'RED' | 'BLUE'>()('Color');
+  const color = t.enum(Color, { values: [{ name: 'RED', description: 'Red' }, 'BLUE'] });
+  t.enum(Color, { values: [{ name: 'RED', value: undefined }, 'BLUE'] });
+  // @ts-expect-error
+  t.enum(Color, { values: ['RED', { name: 'RED' }, 'BLUE'] });
+  // @ts-expect-error
+  t.enum(Color, { values: ['RED', { name: 'BLUE', value: 1 }] });
+  // @ts-expect-error
+  t.enum(color, { values: ['RED', 'BLUE'] });
+  const scalar = t.scalar(t.scalarRef<string>()('Slug'), { coerceResult: value => value });
+  // @ts-expect-error
+  t.scalar(scalar, {});
+  const filter = t.input(t.inputRef<{ name?: string | null }>()('Filter'), { fields: f => ({ name: f.string() }) });
+  // @ts-expect-error
+  t.input(filter, { fields: f => ({ name: f.string() }) });
+  const Search = t.unionRef<User>()('Search');
+  // @ts-expect-error
+  t.union(Search, { types: [User] });
+  const search = t.union(Search, { types: [User], resolveType: () => 'User' });
+  // @ts-expect-error
+  t.union(search, { types: [User], resolveType: () => 'User' });
+  const Wide = t.objectRef<{ __typename: string }>()('Wide');
+  // @ts-expect-error
+  t.union(t.unionRef<{ __typename: string }>()('WideResult'), { types: [Wide] });
+  const widened: ObjectRef<string, { __typename: string }> = Wide;
+  // @ts-expect-error
+  t.union(t.unionRef<{ __typename: string }>()('WideName'), { types: [widened] });
+  type Tagged = { __typename: 'User' } | { __typename: 'Page' };
+  const Result = t.unionRef<Tagged>()('Result');
+  const TaggedUser = t.objectRef<{ __typename: 'User' }>()('User');
+  const TaggedPage = t.objectRef<{ __typename: 'Page' }>()('Page');
+  t.union(Result, { types: [TaggedUser, TaggedPage] });
+  const Wrong = t.objectRef<{ __typename: 'Other' }>()('Wrong');
+  // @ts-expect-error
+  t.union(t.unionRef<{ __typename: 'Other' }>()('WrongResult'), { types: [Wrong] });
+});
+
 test('positional subscription producers infer the exact event before checking resolve', () => {
   const Subscription = t.objectRef<{}>()('Subscription');
   const events = async function* () { yield { message: 'ok' }; };
@@ -1372,4 +1445,36 @@ test('positional subscription producers infer the exact event before checking re
   t.subscription(Subscription, { fields: f => ({ bad: f.subscription(async function* () { yield { message: 1 }; }, { type: t.string, resolve: event => event.message }) }) });
   // @ts-expect-error
   t.subscription(Subscription, { fields: f => ({ bad: f.subscription({ type: t.string, subscribe: events }) }) });
+});
+
+test('only nullable or defaulted inputs can be deprecated', () => {
+  const deprecationReason = 'Use the replacement';
+  const required = t.nonNull(t.int);
+  const literal = { kind: Kind.Int, value: '1' } as const;
+  // @ts-expect-error
+  t.arg({ type: t.int, nonNull: true, deprecationReason });
+  // @ts-expect-error
+  t.arg({ type: required, deprecationReason });
+  // @ts-expect-error
+  t.arg({ type: required, default: undefined, deprecationReason });
+  // @ts-expect-error
+  t.arg({ type: Math.random() > 0.5 ? required : t.int, deprecationReason });
+  t.arg({ type: [required], deprecationReason });
+  t.arg({ type: required, default: 1, deprecationReason });
+  t.arg({ type: t.int, nonNull: true, defaultLiteral: literal, deprecationReason });
+
+  const Filter = t.inputRef<{ limit: number; offset: number; count?: number | null }>()('Filter');
+  t.input(Filter, { fields: f => {
+    // @ts-expect-error
+    f.int({ nonNull: true, deprecationReason });
+    // @ts-expect-error
+    f.field({ type: required, deprecationReason });
+    // @ts-expect-error
+    f.field({ type: t.int, nonNull: true, defaultLiteral: undefined, deprecationReason });
+    return {
+      limit: f.int({ nonNull: true, default: 1, deprecationReason }),
+      offset: f.field({ type: required, defaultLiteral: literal, deprecationReason }),
+      count: f.int({ deprecationReason }),
+    };
+  } });
 });
