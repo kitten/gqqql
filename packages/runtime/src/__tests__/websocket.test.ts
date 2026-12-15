@@ -382,21 +382,30 @@ test('closes with 1011 when a queued admission error cannot be encoded', async (
   }
 });
 
-test('closes with 1011 when a source failure cannot be encoded', async () => {
+test.each(['before', 'after'])('closes with 1011 for an unencodable source failure %s the first yield', async when => {
   const failure = markSafeError({ message: 'Failed', extensions: { value: 1n } });
   const closed = deferredPromise<[number, string]>();
+  const frames: unknown[] = [];
   const connection = createWebSocketRunner({
     schema,
     subscribeResolvers: {
       'Subscription.number': async function* () {
-        yield { number: 1 };
+        if (when === 'after') yield { number: 1 };
         throw failure;
       },
     },
-  })({ protocol: graphqlTransportWs, send() {}, close(code, reason) { closed.resolve([code, reason]); } });
+  })({
+    protocol: graphqlTransportWs,
+    send(text) { frames.push(JSON.parse(text)); },
+    close(code, reason) { closed.resolve([code, reason]); },
+  });
   await connection.receive('{"type":"connection_init"}');
   await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query: 'subscription { number }' } }));
   expect(await closed.promise).toEqual([1011, 'Unable to send GraphQL response']);
+  expect(frames).toEqual([
+    { type: 'connection_ack' },
+    ...(when === 'after' ? [{ type: 'next', id: '1', payload: { data: { number: 1 } } }] : []),
+  ]);
 });
 
 test('reserves a synchronous operation ID until its result can be published', async () => {
