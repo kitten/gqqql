@@ -608,6 +608,17 @@ it('distinguishes collisions within a clause from collisions with all previous c
   expect(root?.kind === Kind.ObjectType && root.fields.map(field => field.name)).toEqual(['a', 'b', 'b', 'c', 'b', 'a']);
 });
 
+it('checks duplicate extension members even for unknown or incompatible targets', () => {
+  const graph = schemaFromSDL(parseSchemaExtension(`
+    type Query { a: Int }
+    extend enum Query { A B A }
+    extend type Missing { a: Int a: Int }
+  `));
+  expect(validateSchema(graph).map(error => error.code)).toEqual([
+    'extensionItemsUnique', 'extensionTargetKind', 'extensionItemsUnique', 'extensionTargetDefined',
+  ]);
+});
+
 it('validates long default dependencies and implicit singleton list wrappers without recursion', () => {
   const count = 7000;
   const inputs = Array.from({ length: count }, (_, i) => 'input I' + i + ' { next: I' + (i + 1) + ' = {} }');
@@ -668,5 +679,7 @@ it('imports finite wrapper chains and detects cycles within each reference', () 
   }
   const type = lists(required, 12000);
   const text = '['.repeat(12000) + 'Int!' + ']'.repeat(12000);
-  expect(printSchema(imported(type))).toBe('type Query {\n  a: ' + text + '\n  b: ' + text + '\n}');
+  const graph = imported(type);
+  expect(printSchema(graph)).toBe('type Query {\n  a: ' + text + '\n  b: ' + text + '\n}');
+  expect(printSchema(schemaFromIntrospection(materializeIntrospection(graph)))).toContain(printSchema(graph));
 });

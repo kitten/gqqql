@@ -107,10 +107,16 @@ export function declarationSites(schema: Schema): TypeSystemDefinition[] {
 export function matches(expected: unknown, actual: unknown, skipApplications = false): boolean {
   if (expected === actual) return true;
   if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
-  if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length &&
-    expected.every((value, index) => matches(value, actual[index]));
-  return Object.entries(expected).every(([key, value]) =>
-    (skipApplications && key === 'directives') || matches(value, (actual as Record<string, unknown>)[key]));
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || expected.length !== actual.length) return false;
+    for (let i = 0; i < expected.length; i++) if (!matches(expected[i], actual[i])) return false;
+  } else {
+    for (const key in expected) {
+      if (!Object.hasOwn(expected, key) || (skipApplications && key === 'directives')) continue;
+      if (!matches((expected as Record<string, unknown>)[key], (actual as Record<string, unknown>)[key])) return false;
+    }
+  }
+  return true;
 }
 
 export function schemaSurface(schema: WithFacts) {
@@ -118,22 +124,21 @@ export function schemaSurface(schema: WithFacts) {
 }
 
 export function hasDefaultRoots(schema: Schema): boolean {
-  const roots = [['query', 'Query'], ['mutation', 'Mutation'], ['subscription', 'Subscription']] as const;
-  return roots.every(([operation, name]) =>
-    schema.types.has(name) ? schema.roots[operation] === name : schema.roots[operation] === undefined,
-  );
+  const { types, roots } = schema;
+  return roots.query === (types.has('Query') ? 'Query' : undefined) &&
+    roots.mutation === (types.has('Mutation') ? 'Mutation' : undefined) &&
+    roots.subscription === (types.has('Subscription') ? 'Subscription' : undefined);
 }
 
-export function* effectiveDefinitions(schema: Schema): Iterable<TypeSystemDefinition> {
+export function effectiveDefinitions(schema: Schema): readonly TypeSystemDefinition[] {
   const root = definitionFacts(schema)?.merged;
-  if (root) yield root;
-  for (const type of schema.types.values()) if (!isImplicit(schema, type)) yield type;
-  for (const directive of schema.directives.values()) if (!isImplicit(schema, directive)) yield directive;
+  const definitions: TypeSystemDefinition[] = root ? [root] : [];
+  for (const type of schema.types.values()) if (!isImplicit(schema, type)) definitions.push(type);
+  for (const directive of schema.directives.values()) if (!isImplicit(schema, directive)) definitions.push(directive);
+  return definitions;
 }
 
-export function schemaDocumentDefinitions(schema: Schema): readonly TypeSystemDefinition[] {
-  return [...effectiveDefinitions(schema)];
-}
+export { effectiveDefinitions as schemaDocumentDefinitions };
 
 export function schemaDefinition(schema: Schema): SchemaDefinition | undefined {
   const facts = definitionFacts(schema);
@@ -185,9 +190,9 @@ function projectNode(node: TypeSystemDefinition): TypeSystemDefinition {
   return node.kind === Kind.Schema ? node : projectDefinition(node, node.extension);
 }
 
-function projection(key: 'source' | 'document', read: (schema: Schema) => Iterable<TypeSystemDefinition>) {
+function projection(key: 'source' | 'document', read: typeof effectiveDefinitions) {
   return { configurable: true, get(this: Schema): SchemaDocument {
-    const value: SchemaDocument = { kind: Kind.SchemaDocument, definitions: Array.from(read(this), projectNode) };
+    const value: SchemaDocument = { kind: Kind.SchemaDocument, definitions: read(this).map(projectNode) };
     if (Object.getOwnPropertyDescriptor(this, key)?.configurable) Object.defineProperty(this, key, { value });
     return value;
   } };

@@ -155,13 +155,14 @@ export function materializeIntrospection(schema: Schema, options: IntrospectionO
 
   function reference(ref: TypeRef): IntrospectionTypeRef {
     if (ref.kind === Kind.NamedType) return namedRef(ref.name);
-    const wrappers = [];
+    const result: Output<IntrospectionTypeRef> = { kind: wrappingKind(ref), name: null, ofType: null };
+    let tail = result;
+    ref = ref.type;
     while (ref.kind !== Kind.NamedType) {
-      wrappers.push(wrappingKind(ref));
+      tail = tail.ofType = { kind: wrappingKind(ref), name: null, ofType: null };
       ref = ref.type;
     }
-    let result: IntrospectionTypeRef = namedRef(ref.name);
-    while (wrappers.length) result = { kind: wrappers.pop()!, name: null, ofType: result };
+    tail.ofType = namedRef(ref.name);
     return result;
   }
 

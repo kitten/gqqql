@@ -106,11 +106,30 @@ function groupExtension(facts: DefinitionFacts, node: TypeSystemDefinition) {
   else groups.set(key, { extensions: [node] });
 }
 
-function itemNames(type: TypeSystemDefinition): readonly string[] {
+type Item = string | { readonly name: string };
+
+function items(type: TypeSystemDefinition): readonly Item[] {
   if (type.kind === Kind.ObjectType || type.kind === Kind.InterfaceType || type.kind === Kind.InputObjectType)
-    return type.fields.map(field => field.name);
-  if (type.kind === Kind.EnumType) return type.values.map(value => value.name);
+    return type.fields;
+  if (type.kind === Kind.EnumType) return type.values;
   return type.kind === Kind.UnionType ? type.members : EMPTY;
+}
+
+function itemName(item: Item): string {
+  return typeof item === 'string' ? item : item.name;
+}
+
+function overlaps(previous: ReadonlySet<string> | ReadonlyMap<string, Field>, added: readonly Item[]): boolean {
+  for (const item of added) if (previous.has(itemName(item))) return true;
+  return false;
+}
+
+function duplicates(added: readonly Item[]): boolean {
+  if (added.length < 2) return false;
+  if (added.length === 2) return itemName(added[0]) === itemName(added[1]);
+  const names = new Set<string>();
+  for (const item of added) names.add(itemName(item));
+  return names.size !== added.length;
 }
 
 function draft(type: TypeSystemDefinition) {
@@ -131,14 +150,15 @@ function overlay<T extends TypeSystemDefinition>(
   errors: SchemaError[], coordinate?: string, fields?: Map<string, Field>,
 ): T | undefined {
   const result = base && draft(base);
-  const previous = fields ?? new Set(base && itemNames(base));
-  const interfaces = new Set(base?.kind === Kind.ObjectType ? base.interfaces : EMPTY);
+  const previous = fields ?? new Set<string>();
+  if (base && previous instanceof Set) for (const item of items(base)) previous.add(itemName(item));
+  let interfaces: Set<string> | undefined;
   let applications: Set<string> | undefined;
   let uses: TypeSystemDefinition['directives'][number][] | undefined;
   const report = (code: string, message: string) => errors.push({ code, message, ...(coordinate && { coordinate }) });
   for (const node of extensions) {
-    const added = itemNames(node);
-    if (added.length > 1 && new Set(added).size !== added.length) report('extensionItemsUnique', 'Extension members must be unique.');
+    const added = items(node);
+    if (duplicates(added)) report('extensionItemsUnique', 'Extension members must be unique.');
     if (!result) {
       if (node.kind === Kind.DirectiveDefinition) report('directiveExtensionDefined', 'Unknown directive extension target.');
       else report('extensionTargetDefined', 'Unknown type extension target.');
@@ -148,14 +168,17 @@ function overlay<T extends TypeSystemDefinition>(
       report('extensionTargetKind', 'The extension kind does not match the target.');
       continue;
     }
-    if (added.some(name => previous.has(name))) report('extensionItemsNew', 'The extension redeclares a member.');
-    if (previous instanceof Set) for (const name of added) previous.add(name);
+    if (overlaps(previous, added)) report('extensionItemsNew', 'The extension redeclares a member.');
+    if (previous instanceof Set) for (const item of added) previous.add(itemName(item));
     if (node.kind === Kind.ObjectType || node.kind === Kind.InterfaceType) {
-      if (node.kind === Kind.ObjectType && node.interfaces.some(name => interfaces.has(name))) {
-        report('extensionInterfacesNew', 'The extension repeats an implemented interface.');
+      if (node.kind === Kind.ObjectType && result.kind === Kind.ObjectType && node.interfaces.length) {
+        interfaces ??= new Set(result.interfaces);
+        if (overlaps(interfaces, node.interfaces)) {
+          report('extensionInterfacesNew', 'The extension repeats an implemented interface.');
+        }
       }
       if (result.kind === node.kind) {
-        for (const name of node.interfaces) { interfaces.add(name); result.interfaces.push(name); }
+        for (const name of node.interfaces) { interfaces?.add(name); result.interfaces.push(name); }
         for (const field of node.fields) {
           if (!fields) result.fields.push(field);
           else {
