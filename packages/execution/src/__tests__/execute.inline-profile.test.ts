@@ -229,3 +229,31 @@ it('keeps delivery directives in fragments active across repeated inline and sta
     }
   }
 });
+
+it('applies nested delivery directives inline to each subscription event', async () => {
+  const schema = withIncrementalDirectives(buildTestSchema(`
+    type Query { ok: Boolean }
+    type Subscription { viewer: Viewer }
+    type Viewer { id: Int! values: [Int!] }
+  `));
+  const document = parse(`subscription Watch($enabled: Boolean!) {
+    viewer { id ... @defer(if: $enabled) { values @stream(if: $enabled, initialCount: -1) } }
+  }`);
+  async function* events() {
+    for (const id of [1, 2]) yield { viewer: { id, values } };
+  }
+  for (const enabled of [false, true]) {
+    const result = await subscribe({ schema, document, validate: true, variables: { enabled },
+      subscribeResolvers: { 'Subscription.viewer': events } });
+    if (!('next' in result)) throw new Error(JSON.stringify(result));
+    for (const id of [1, 2]) {
+      const value = enabled ? {
+        data: { viewer: { id, values: null } },
+        errors: [{ message: 'The @stream initialCount must be non-negative.', path: ['viewer', 'values'],
+          extensions: { coordinate: 'Viewer.values' } }],
+      } : { data: { viewer: { id, values: [1, 2] } } };
+      expect(await result.next()).toEqual({ done: false, value });
+    }
+    expect((await result.next()).done).toBe(true);
+  }
+});
