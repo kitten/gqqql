@@ -33,6 +33,7 @@ function checkLimit(value: number | undefined, coordinate: string, name: string)
 
 function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Policies): Policies {
   const policies: Record<string, FieldPolicy> = Object.create(null);
+  let hasInterfacePolicies = false;
   for (const [coordinate, value] of Object.entries(input)) {
     const [parent, name, extra] = coordinate.split('.');
     const type = types.get(parent);
@@ -66,9 +67,10 @@ function buildFieldPolicies(types: ReadonlyMap<string, NamedType>, input: Polici
       checkLimit(value.costWeight, coordinate, 'costWeight');
       if (value.costWeight === Infinity) throw new RangeError(coordinate + ' costWeight must be finite.');
     }
+    if (type.kind === Kind.InterfaceType) hasInterfacePolicies = true;
     policies[coordinate] = value;
   }
-  inheritPolicies(types, policies);
+  if (hasInterfacePolicies) inheritPolicies(types, policies);
   Object.defineProperty(policies, declarationsKey, { value: input });
   return policies;
 }
