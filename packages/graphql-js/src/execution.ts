@@ -667,7 +667,13 @@ class ExecutionAdapter {
     return args;
   }
 
-  declare thrown?: { cause: unknown };
+  private declare thrown?: { cause: unknown };
+
+  async throwInto(source: AsyncIterableIterator<GraphQLResult>, cause: unknown): Promise<never> {
+    this.thrown = { cause };
+    await source.return?.().catch(() => undefined);
+    throw cause;
+  }
 
   subscriptionSource(value: unknown): unknown {
     if (!value || typeof value !== 'object' || value instanceof Error ||
@@ -800,12 +806,12 @@ export function executeSync(args: ExecutionArgs): ExecutionResult {
 type EventStep = IteratorResult<ExecutionResult, void>;
 
 class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
-  #tail?: Promise<EventStep>;
+  // NOTE(@kitten): A fresh iterator suppresses cleanup errors. An idle iterator has already pulled.
+  #tail?: Promise<EventStep> | null;
   #pending = 0;
-
   readonly #source: AsyncIterableIterator<GraphQLResult>;
   readonly #adapter: ExecutionAdapter;
-  readonly #signal: AbortSignal | undefined;
+  readonly #signal?: AbortSignal;
 
   constructor(source: AsyncIterableIterator<GraphQLResult>, adapter: ExecutionAdapter, signal?: AbortSignal) {
     this.#source = source;
@@ -815,21 +821,18 @@ class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
 
   [Symbol.asyncIterator](): this { return this; }
 
-  readonly #pull = () => this.#source.next().then(this.#view, this.#failed);
-
-  readonly #failed = (cause: unknown): never => {
-    if (!--this.#pending) this.#tail = undefined;
-    throw cause;
-  };
-
-  readonly #view = (step: IteratorResult<GraphQLResult>): EventStep => {
-    if (!--this.#pending) this.#tail = undefined;
-    this.#signal?.throwIfAborted();
-    if (step.done) return { done: true, value: undefined };
-    this.#adapter.finish();
-    this.#adapter.resetPaths();
-    const value = resultView(step.value);
-    return value === step.value ? step as IteratorYieldResult<ExecutionResult> : { done: false, value };
+  readonly #pull = async (): Promise<EventStep> => {
+    try {
+      const step = await this.#source.next();
+      this.#signal?.throwIfAborted();
+      if (step.done) return { done: true, value: undefined };
+      this.#adapter.finish();
+      this.#adapter.resetPaths();
+      const value = resultView(step.value);
+      return value === step.value ? step as IteratorYieldResult<ExecutionResult> : { done: false, value };
+    } finally {
+      if (!--this.#pending) this.#tail = null;
+    }
   };
 
   next(): Promise<EventStep> {
@@ -838,15 +841,12 @@ class MappedStream implements AsyncGenerator<ExecutionResult, void, void> {
   }
 
   async return(): Promise<EventStep> {
-    await this.#source.return?.().catch(() => undefined);
+    const closed = this.#source.return?.();
+    await (this.#tail === undefined ? closed?.catch(() => undefined) : closed);
     return { done: true, value: undefined };
   }
 
-  async throw(cause: unknown): Promise<never> {
-    this.#adapter.thrown = { cause };
-    await this.return();
-    throw cause;
-  }
+  throw(cause: unknown) { return this.#adapter.throwInto(this.#source, cause); }
 
   async [Symbol.asyncDispose](): Promise<void> { await this.return(); }
 }

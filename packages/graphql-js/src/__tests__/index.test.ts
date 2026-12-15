@@ -1725,8 +1725,8 @@ test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapp
   await Promise.resolve();
   expect(next).toHaveBeenCalledOnce();
   if (mode === 'abort') controller.abort(reason);
-  else if (mode === 'dispose') await (stream as typeof stream & AsyncDisposable)[Symbol.asyncDispose]();
-  else if (mode === 'return') expect((await stream.return()).done).toBe(true);
+  else if (mode === 'dispose') await expect((stream as typeof stream & AsyncDisposable)[Symbol.asyncDispose]()).rejects.toThrow('cleanup');
+  else if (mode === 'return') await expect(stream.return()).rejects.toThrow('cleanup');
   else await expect(stream.throw(reason)).rejects.toBe(reason);
   for (const pull of [...pulls, stream.next()]) {
     if (mode === 'abort') await expect(pull).rejects.toBe(reason);
@@ -1737,6 +1737,22 @@ test.each(['return', 'throw', 'fallback', 'dispose', 'abort'])('cancels overlapp
   expect(close).toHaveBeenCalledTimes(mode === 'throw' ? 0 : 1);
   expect(fail).toHaveBeenCalledTimes(mode === 'throw' ? 1 : 0);
   if (mode === 'throw') expect(fail).toHaveBeenCalledWith(reason);
+});
+
+test.each([false, true])('reports subscription cleanup failures only after pulling (started=%s)', async started => {
+  const schema = buildSchema('type Query { n: Int } type Subscription { n: Int }');
+  const error = new Error('cleanup');
+  schema.getSubscriptionType()!.getFields().n.subscribe = () => ({
+    [Symbol.asyncIterator]() { return this; },
+    async next() { return { done: false, value: { n: 1 } }; },
+    async return() { throw error; },
+  });
+  const stream = await subscribe({ schema, document: parse('subscription { n }') });
+  if (!('next' in stream)) throw new Error('Expected a subscription');
+  if (started) {
+    await stream.next();
+    await expect(stream.return()).rejects.toBe(error);
+  } else expect((await stream.return()).done).toBe(true);
 });
 
 test('settles queued subscription pulls after the source fails', async () => {

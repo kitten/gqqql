@@ -359,7 +359,9 @@ can retain its view after execution or a later subscription event.
 
 Deliver subscription events in source order. Queue overlapping pulls only.
 Cancel pending work promptly on return, throw, disposal or external abort.
-Close the source once. Forward a thrown cause to the source’s throw method
+Follow LLP 0009’s subscription source failure rules for pending reads and
+at-most-once cleanup. Propagate cleanup failures on return or disposal
+once a pull has started. Forward a thrown cause to the source’s throw method
 when available, otherwise use return. Preserve the caller’s cause across
 cleanup failures and reject aborted pulls with the signal’s reason.
 Retain pathless native setup errors for returned errors as for thrown
