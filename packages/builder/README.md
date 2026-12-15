@@ -44,19 +44,37 @@ A loadable field accepts a key or a full object. Key misses batch at the executo
 breadth frontier, duplicate keys share a fetch, and successful raw rows cache for
 the current Engine scope. `users.load(id, user => user.name)` projects the same
 row into a scalar field without splitting batching identity. These calls return
-lazy tokens; return them directly from resolvers. They do not return promises.
+lazy tokens. Return them directly from resolvers. The builder also re-exports
+`orderResults`, `fieldFailure` and `lazy` from execution.
 
 Ordinary object refs use `t.objectRef<Model>()('Name')` and `t.objectType(ref, ...)`.
-Explicit callbacks retain their identity: three-argument callbacks enter
-`plainResolvers`, four-argument callbacks enter `resolvers`. Use `plainResolver`
-to override function arity, including rest/default parameters. Property fields
-emit no resolver wrapper. Interfaces declare fields without callbacks.
+Resolverless ID properties can hold strings or numbers. ID arguments arrive as
+strings. Explicit callbacks retain their identity. Callbacks with fewer than four
+declared parameters enter `plainResolvers`. A default parameter shortens the
+function's reported arity. Set `plainResolver: false` to receive field metadata
+even when using default or rest parameters. Property fields emit no wrapper.
 
-Subscriptions use `t.subscriptionType` and
-`f.subscription({ type, args, subscribe, resolve })`. Put inline `subscribe`
-before `resolve` so TypeScript infers its event payload. Enable asynchronous list
-results with `createBuilder<Context>({ features: { incrementalDelivery: true } })`.
+Interfaces describe the full union of implementing models. A union can omit
+`resolveType` when every model has a literal `__typename` naming a member.
+Use `OneOf<{ id: string; name: string }>` for a choice of input fields.
+Built-in scalar and enum defaults, including lists, use `default`. Custom scalars
+and named inputs use `defaultLiteral` with an AST constant built using `Kind`.
 
+Enum tuples can mix names and metadata, for example
+`values: ['RED', { name: 'BLUE', description: 'Cool', deprecationReason: 'Use RED' }]`.
+Arguments and input fields accept `deprecationReason` when nullable or defaulted. Custom
+scalars accept `specifiedByURL`. Omit unused coercion hooks for a one-way scalar
+and return `undefined` from a hook to signal failure.
+
+Inside `t.subscriptionType`, pass the source callback first in
+`f.subscription(subscribe, { type, args, resolve })`. TypeScript infers the
+event passed to `resolve` from the source, and `args` types both callbacks.
+Omit `resolve` when the event already carries the field by name. For example,
+an event `{ changed: item }` supplies the `changed` field directly.
+
+Enable asynchronous list results with `createBuilder<Context>({ features: { incrementalDelivery: true } })`.
+
+Call `printSDL(bundle)` from `@gqqql/builder` for the SDL string.
 For development, import `saveSDL` from `@gqqql/builder/dev` and supply
 `{ path, write }`; the writer receives canonical SDL. Construction performs no
 filesystem writes and loads no SDL parser. The bundle also spreads directly into
@@ -73,8 +91,8 @@ Shim directive metadata views are lazy; structural AST rewriting is unsupported.
 
 ## Public types
 
-- `Builder` is the API returned by `createBuilder`. Assemble `Definition` values
-  into a `BuilderBundle` to pass to a runner.
+- `Builder` is the API returned by `createBuilder`, which accepts `BuilderOptions`.
+  Assemble `Definition` values into a `BuilderBundle` to pass to a runner.
 - `NamedRef` describes a named type. Use `ObjectRef`, `LoadableObjectRef`,
   `InterfaceRef`, `UnionRef`, `EnumRef`, `InputRef` and `ScalarRef` for specific
   kinds. `TypeUse` includes list tuples and `NonNullRef` wrappers.

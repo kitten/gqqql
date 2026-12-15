@@ -10,7 +10,7 @@
 Maintain `@gqqql/builder` as a refs-first, nullable-by-default schema builder.
 Return native gqqql schema/resolver options directly usable by execution and the
 runner. Support queries, mutations, subscriptions, objects, interfaces, unions,
-name-only enums, inputs, OneOf, custom scalars and profile-gated async lists.
+unmapped enums, inputs, OneOf, custom scalars and profile-gated async lists.
 Keep custom schema directives, mapped enum values, plugins and gql.tada type
 emission outside this API. Save SDL only through the explicit development entry.
 
@@ -111,14 +111,22 @@ Define types with `object`, `interface`, `union`, `enum`, `input`, `scalar` and
 `loadableObject` handles loader-backed object refs.
 
 Object/interface/input/subscription definitions receive `fields: f => ({...})`.
-Objects and interfaces can declare interfaces. Unions receive `types` and a
-resolveType callback. Enums receive a literal tuple covering each declared name
-exactly once; each tuple element must be a single finite literal, not a union or
-open string pattern that only potentially covers several values. No value mapping
-is supported. Inputs receive `oneOf: true` when appropriate. Scalars receive native ScalarHooks-compatible coerceInput,
-coerceLiteral and coerceResult callbacks. coerceLiteral sees native ast.Value and
-values.ValueMap; keep input, accepted result and serialized output domains distinct.
-Descriptions and field deprecation reasons become native schema metadata.
+Objects and interfaces can declare interfaces. Unions receive `types` and an
+optional `resolveType`. Enums receive a literal tuple covering each declared name
+exactly once. Each entry is a single finite literal or a record with that literal
+as `name` and optional `description` and `deprecationReason`. Reject unions and
+open string patterns that only potentially cover several values. No value mapping
+is supported. Inputs receive `oneOf: true` when appropriate.
+
+Scalars accept native ScalarHooks-compatible coerceInput, coerceLiteral and
+coerceResult callbacks. Each hook may return undefined on failure. Omit unused
+hooks for one-way scalars. coerceLiteral sees native ast.Value and values.ValueMap.
+Keep input, accepted result and serialized output domains distinct.
+Emit `specifiedByURL` as the scalar's specifiedBy directive. Preserve descriptions
+and deprecation reasons on fields, enum values, arguments and input fields.
+Reject deprecation of non-null arguments and input fields without defaults
+in both the builder types and native binding. A default permits deprecation
+even when the type is non-null.
 
 Require concrete backing models to satisfy every declared interface model, not
 just one member of an interface tuple. Abstract resolveType results must name
@@ -256,7 +264,8 @@ presence. Require finite declared field keys; an open string index cannot prove
 agreement with the named input model. OneOf fields must all be nullable/defaultless, and its input model must
 be an exclusive union with exactly one required non-null member and other members
 explicitly optional never in every variant; assignability alone does not prove
-exclusivity. Native coercion remains authoritative for external values.
+exclusivity. Export `OneOf<T>` to derive that union from a property map.
+Native coercion remains authoritative for external values.
 
 ## Subscription fields without continuation calls
 
@@ -320,7 +329,8 @@ per-key ordering, liveness and deadline checks under LLP 0009.
 
 ## Builder composition and native bundle
 
-Export createBuilder, Builder, BuilderBundle, Definition, NamedRef, NonNullRef,
+Re-export orderResults, fieldFailure and lazy from execution and Kind from ast.
+Export createBuilder, BuilderOptions, Builder, BuilderBundle, Definition, NamedRef, NonNullRef,
 TypeUse, Output, ResolveOutput, Input, FieldPolicy, FieldBuilder,
 InterfaceFieldBuilder, InputBuilder, SubscriptionFieldBuilder and specialized
 ObjectRef/InterfaceRef/UnionRef/EnumRef/InputRef/ScalarRef/LoadableObjectRef aliases
@@ -366,7 +376,8 @@ profiles. No-SDL runner imports stay independent of builder presence (LLP 0016).
 
 ## Development SDL saving
 
-Export saveSDL only from builder/dev:
+Export `printSDL(bundle)` from the builder root to return canonical native SDL as
+a string. Export saveSDL only from builder/dev and pass that text to its writer:
 
 ```ts
 saveSDL(bundle, { path, write })
