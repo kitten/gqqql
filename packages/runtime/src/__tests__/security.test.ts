@@ -1074,6 +1074,97 @@ test('input-only policy checks distinguish concrete types when abstract paths re
   expect(load).not.toHaveBeenCalled();
 });
 
+// NOTE(@kitten): Each level merges the next level with a marker chain per type condition, so merged scopes record every earlier type.
+function typeConditionedChains(
+  types: readonly string[], levels: number, root: string,
+): { readonly sdl: string; readonly query: string } {
+  const fields = Array.from({ length: levels }, (_, i) => 'g' + i + ': Node').join(' ') + ' leaf: Int list(n: Int): [Node]';
+  const sdl = 'interface Node { ' + fields + ' } ' +
+    types.map(type => 'type ' + type + ' implements Node { ' + fields + ' }').join(' ') +
+    ' type Query { node: Node } type Subscription { node: Node }';
+  const next = (prefix: string, level: number) => level < levels ? '{ ...' + prefix + level + ' }' : '{ leaf }';
+  let query = 'subscription { node { ' + root + ' } }';
+  for (let i = 0; i < levels; i++) {
+    query += ' fragment L' + i + ' on Node { g' + i + ' ' + next('L', i + 1) +
+      types.map(type => ' ... on ' + type + ' { g' + i + ' ' + next('M' + type + i + '_', i + 1) + ' }').join('') + ' }';
+    for (const type of types) {
+      for (let j = i + 1; j < levels; j++) query += ' fragment M' + type + i + '_' + j + ' on Node { g' + j + ' ' + next('M' + type + i + '_', j + 1) + ' }';
+    }
+  }
+  return { sdl, query };
+}
+
+test.each([
+  ['', Infinity, '...L0'],
+  [' below a zero page under a finite ceiling', 100, 'list(n: 0) { ...L0 }'],
+])('bounds the subscription policy walk over type-conditioned merged scopes%s without a deadline', async (_, ceiling, root) => {
+  let reads = 0;
+  const policy = { get bulkIds() { reads++; return undefined; } };
+  const types = ['A', 'B', 'C', 'D'];
+  async function subscribe(levels: number) {
+    const { sdl, query } = typeConditionedChains(types, levels, root);
+    const policies = Object.fromEntries([
+      ...Array.from({ length: levels }, (_, i) => ['Node.g' + i, policy]),
+      ['Node.list', { pagination: { sizeArgument: 'n' } }],
+    ]);
+    const run = createWebSocketRunner({
+      schema: schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies }),
+      security: { limits: { maxOperationCost: ceiling } },
+      subscribeResolvers: { 'Subscription.node': async function* () { yield { node: null }; } },
+    });
+    const frames: unknown[] = [];
+    const finished = deferredPromise<void>();
+    const connection = run({
+      protocol: graphqlTransportWs,
+      close() { finished.reject(new Error('Unexpected protocol close')); },
+      send(text) {
+        const frame = JSON.parse(text);
+        frames.push(frame);
+        if (frame.type === 'complete' || frame.type === 'error') finished.resolve();
+      },
+    });
+    await connection.receive('{"type":"connection_init"}');
+    reads = 0;
+    await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+    await finished.promise;
+    connection.closed();
+    expect(frames.slice(1)).toEqual([{ type: 'next', id: '1', payload: { data: { node: null } } }, { type: 'complete', id: '1' }]);
+    return { reads, size: query.length };
+  }
+  // NOTE(@kitten): Policy reads count opened fields. They stay linear in the document, not in the merged scope paths.
+  for (const levels of [3, 5, 7, 9]) {
+    const { reads, size } = await subscribe(levels);
+    expect(reads).toBeLessThan(size / 8);
+  }
+});
+
+test('rejects a charged subscription policy walk over type-conditioned merged scopes at the ceiling', async () => {
+  let reads = 0;
+  const policy = { get bulkIds() { reads++; return undefined; } };
+  const { sdl, query } = typeConditionedChains(['A', 'B', 'C', 'D'], 9, '...L0');
+  const policies = Object.fromEntries(Array.from({ length: 9 }, (_, i) => ['Node.g' + i, policy]));
+  const run = createWebSocketRunner({
+    schema: schemaFromSDL(parseSchema(sdl), { fieldPolicies: policies }), security: { limits: { maxOperationCost: 1000 } },
+    subscribeResolvers: { 'Subscription.node': async function* () { yield { node: null }; } },
+  });
+  const terminal = deferredPromise<unknown>();
+  const connection = run({
+    protocol: graphqlTransportWs,
+    close() { terminal.reject(new Error('Unexpected protocol close')); },
+    send(text) {
+      const frame = JSON.parse(text);
+      if (frame.type !== 'connection_ack') terminal.resolve(frame);
+    },
+  });
+  await connection.receive('{"type":"connection_init"}');
+  reads = 0;
+  await connection.receive(JSON.stringify({ type: 'subscribe', id: '1', payload: { query } }));
+  expect(await terminal.promise).toMatchObject({ type: 'error', id: '1', payload: [{ extensions: { code: limitCode } }] });
+  connection.closed();
+  // NOTE(@kitten): Each read field adds at least one cost unit, so the ceiling bounds the charged walk.
+  expect(reads).toBeLessThanOrEqual(1000);
+});
+
 test('masks WebSocket validation callback exceptions that resemble syntax diagnostics', async () => {
   const cause = { kind: 'syntax', source: 'secret', offset: 0, message: 'private rule details' };
   const run = createWebSocketRunner({ schema, validationRules: [() => { throw cause; }] });
