@@ -1909,6 +1909,10 @@ it('keeps detached abstract resolver metadata and releases synchronous signals b
       expect(path()).toEqual(['rows', signals.length]);
       expect(signalAt).toBe(field.signalAt);
       expect(signalAt(0)).toBe(field.signal);
+      expect(signalAt(-1)).toBe(signalAt(-1));
+      expect(signalAt(-1)).not.toBe(field.signal);
+      expect(() => path(1)).toThrow(RangeError);
+      expect(() => signalAt(1)).toThrow(RangeError);
       signals.push(field.signal);
       return signals.length === 1 ? 'Row' : new Promise<never>(() => {});
     } },

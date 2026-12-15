@@ -296,9 +296,9 @@ interface ResolverState {
   signals?: SignalScopes;
 }
 
-let viewPosition: (view: PositionResolverView, materialize: boolean) => Position | undefined;
+let viewPosition: (view: LazyPositionResolverView, materialize: boolean) => Position | undefined;
 
-class PositionResolverView {
+class LazyPositionResolverView implements ResolverField {
   readonly #plan: FieldPlan;
   readonly #args: Arguments;
   readonly #state: ResolverState;
@@ -340,14 +340,16 @@ class PositionResolverView {
   get args() { return this.#args; }
   get variables() { return this.#state.variables; }
 
-  protected pathAt(index = 0): ResponsePath {
+  get signal() { return this.signalAt(0); }
+
+  path(index = 0): ResponsePath {
     const current = viewPosition(this, true)!;
     const position = index === 0 ? current : [current][index];
     if (!position) throw new RangeError('Invalid resolver batch index.');
     return fullPath(position, this.#state.basePath);
   }
 
-  protected positionSignal(index: number): AbortSignal {
+  signalAt(index: number): AbortSignal {
     const current = viewPosition(this, true)!;
     if (index === 0) return this.#signal ??= this.#createSignal(current);
     const position = index === -1 ? current : [current][index];
@@ -363,19 +365,57 @@ class PositionResolverView {
   }
 }
 
-class LazyPositionResolverView extends PositionResolverView implements ResolverField {
-  get signal() { return this.signalAt(0); }
-  path(index?: number) { return this.pathAt(index); }
-  signalAt(index: number) { return this.positionSignal(index); }
-}
-
-class AbstractResolverView extends PositionResolverView implements ResolverField {
+class AbstractResolverView implements ResolverField {
+  readonly #plan: FieldPlan;
+  readonly #args: Arguments;
+  readonly #state: ResolverState;
+  readonly #position: Position;
   #path?: ResolverField['path'];
   #signalAt?: ResolverField['signalAt'];
 
-  get signal() { return this.positionSignal(0); }
-  get path() { return this.#path ??= this.pathAt.bind(this); }
-  get signalAt() { return this.#signalAt ??= this.positionSignal.bind(this); }
+  constructor(plan: FieldPlan, args: Arguments, state: ResolverState, position: Position) {
+    this.#plan = plan;
+    this.#args = args;
+    this.#state = state;
+    this.#position = position;
+  }
+
+  get name() { return this.#plan.name; }
+  get responseKey() { return this.#plan.responseKey; }
+  get definition() { return this.#plan.definition; }
+  get parentType() { return this.#plan.parentType; }
+  get namedReturnType() { return this.#plan.namedReturnType; }
+  get coordinate() { return this.#plan.coordinate; }
+  get nullable() { return this.#plan.nullable; }
+  get node() { return this.#plan.node; }
+  get children() { return this.#state.recipe ? this.#state.recipe.children(this.#plan) : resolverScope(this.#plan.children); }
+  get mergedNodes() { return this.#plan.mergedNodes; }
+  get streamSuppressed() { return this.#plan.streamSuppressed; }
+  get args() { return this.#args; }
+  get variables() { return this.#state.variables; }
+
+  get signal() { return this.signalAt(0); }
+
+  get path() {
+    return this.#path ??= (index = 0) => {
+      if (index !== 0) throw new RangeError('Invalid resolver batch index.');
+      return fullPath(this.#position, this.#state.basePath);
+    };
+  }
+
+  get signalAt() {
+    if (this.#signalAt) return this.#signalAt;
+    const position = this.#position;
+    const state = this.#state;
+    let signal: AbortSignal | undefined;
+    let batch: AbortSignal | undefined;
+    return this.#signalAt = (index: number) => {
+      const owned = position.ownedSignals ??= [];
+      if (index === -1) return batch ??= signalFor([position], owned, state);
+      if (index !== 0) throw new RangeError('Invalid resolver batch index.');
+      return signal ??= signalFor([position], owned, state, position);
+    };
+  }
 }
 
 function arrayCapacity(length: number): number {
