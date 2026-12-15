@@ -171,10 +171,12 @@ function render(node: Node, indent: string): string {
       const required = node.kind === Kind.NonNullType;
       const list = required ? node.type : node;
       if (list.kind === Kind.NamedType) return list.name + '!';
-      const item = list.type;
-      if (item.kind === Kind.NamedType) return '[' + item.name + (required ? ']!' : ']');
-      if (item.kind === Kind.NonNullType && item.type.kind === Kind.NamedType) {
-        return '[' + item.type.name + (required ? '!]!' : '!]');
+      if (list.kind === Kind.ListType) {
+        const item = list.type;
+        if (item.kind === Kind.NamedType) return '[' + item.name + (required ? ']!' : ']');
+        if (item.kind === Kind.NonNullType && item.type.kind === Kind.NamedType) {
+          return '[' + item.type.name + (required ? '!]!' : '!]');
+        }
       }
       let lists = 0, suffix = '';
       while (node.kind !== Kind.NamedType) {

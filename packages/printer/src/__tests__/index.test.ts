@@ -19,6 +19,7 @@ function field(value: StringValue): Field {
 }
 
 test.each<[Node, string]>([
+  [textType, 'String'],
   [requiredText, 'String!'],
   [list, '[String]'],
   [requiredItems, '[String!]'],
@@ -27,6 +28,14 @@ test.each<[Node, string]>([
   [{ kind: Kind.ListType, type: { kind: Kind.NonNullType, type: requiredItems } }, '[[String!]!]'],
 ])('prints type %j', (node, expected) => {
   expect(print(node)).toBe(expected);
+});
+
+test.each([
+  [requiredText, 'String!!'],
+  [{ kind: Kind.NonNullType, type: requiredText }, 'String!!!'],
+  [{ kind: Kind.FieldDefinition, type: textType }, 'String!!'],
+] as const)('preserves a caller-built non-null around %j', (type, expected) => {
+  expect(print({ kind: Kind.NonNullType, type: type as never })).toBe(expected);
 });
 
 test.each<[Node, string]>([
