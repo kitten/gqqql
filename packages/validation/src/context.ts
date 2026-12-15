@@ -194,6 +194,7 @@ export function createContext(
 
   const frames: Frame[] = [];
   let depth = 0;
+  // NOTE(@kitten): Only the walk writes the position exposed to rules.
   const context: { -readonly [K in keyof RuleContext]: RuleContext[K] } = {
     schema,
     document,
