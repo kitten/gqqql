@@ -257,23 +257,10 @@ async function writeStream(
     if (reader) void reader.cancel(reason).catch(() => {});
     else void iterator!.return?.().catch(() => {});
   };
-  let pending = 0;
   let resume: (() => void) | undefined;
-  const drain = () => {
-    resume?.();
-    resume = undefined;
-  };
-  const written = (error?: Error | null) => {
-    if (error) {
-      close(error);
-      outgoing.destroy();
-    }
-    // NOTE(@kitten): A corked queue can flush without drain.
-    if (--pending === 0 || error) drain();
-  };
   const abort = () => {
     close(signal.reason);
-    drain();
+    resume?.();
   };
   if (signal.aborted) abort();
   else signal.addEventListener('abort', abort, { once: true });
@@ -287,15 +274,14 @@ async function writeStream(
         outgoing.end();
         return;
       }
-      pending++;
-      const ready = outgoing.write(chunk.value, written);
-      if ((reader || !ready) && pending && !done) {
-        await new Promise<void>(resolve => {
-          resume = resolve;
-          if (!reader) outgoing.once('drain', drain);
-        });
-        if (!reader) outgoing.off('drain', drain);
-      }
+      const error = await new Promise<Error | null | void>(resolve => {
+        resume = resolve;
+        // NOTE(@kitten): A corked write can flush without drain.
+        if (!outgoing.write(chunk.value, resolve) && !reader) outgoing.once('drain', resolve);
+      });
+      outgoing.off('drain', resume!);
+      resume = undefined;
+      if (error) throw error;
     }
   } catch (cause) {
     close(cause);

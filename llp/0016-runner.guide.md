@@ -217,10 +217,11 @@ option. Preserve default-path throughput. Tie-breaker: performance.
   runner never stores response data across requests.
 
 Direct Node handling discards unread uploads without destroying the socket
-carrying the reply. Allow owned frames to queue while Node accepts writes.
-Resume a blocked producer when the queue drains or its write completes,
-including corked writes that flush without `drain`. Wait for completion
-before reusing a borrowed response buffer.
+carrying the reply. Wait for write completion before pulling another frame
+or ending the response. For a backpressured owned frame, either completion
+or `drain` permits the next pull. A corked write can flush without `drain`.
+Always wait for completion before reusing a borrowed response buffer.
+Cancel the producer on write failure or disconnect.
 An optional Fetch context sees an already-consumed body for parsed POST
 parameters. The shared transport symbol recognizes the exact runner
 handler across ESM and CommonJS. Callable wrappers, including proxies,
