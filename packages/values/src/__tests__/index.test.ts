@@ -77,7 +77,7 @@ describe('coercion plans', () => {
     const first = value(plan.arguments.coerce({ value: 3 })).value as object;
     const second = value(plan.arguments.coerce()).value as object;
     expect(Object.getPrototypeOf(first)).toBeNull();
-    expect(Object.isFrozen(first)).toBe(false);
+    expect(Object.isFrozen(first)).toBe(process.env.NODE_ENV === 'development');
     expect(Object.keys(first)).toEqual(['constructor', '__proto__']);
     expect(JSON.stringify(first)).toBe('{"constructor":2,"__proto__":3}');
     expect(Object.keys(second)).toEqual(['constructor']);
@@ -110,7 +110,7 @@ describe('coercion plans', () => {
     const omitted = point({ y: undefined });
     expect([first.y, omitted.y, point({ y: null }).y]).toEqual([0, 2, null]);
     expect(omitted.next).toBe(first.next);
-    expect(Object.isFrozen(first.next)).toBe(false);
+    expect(Object.isFrozen(first.next)).toBe(process.env.NODE_ENV === 'development');
   });
 
   it('preserves list positions for absent variables and checks required elements', () => {
@@ -239,7 +239,7 @@ describe('coercion plans', () => {
     const first = value(plan.coerce());
     expect(value(plan.coerce())).toBe(first);
     expect(first.point).toEqual({ x: 1, y: 2 });
-    expect(Object.isFrozen(first.point)).toBe(false);
+    expect(Object.isFrozen(first.point)).toBe(process.env.NODE_ENV === 'development');
     expect(coerceLiteral).toHaveBeenCalledTimes(1);
   });
 
@@ -458,6 +458,7 @@ describe('coercion plans', () => {
       if (actual.ok) {
         expect(Object.getPrototypeOf(actual.value)).toBeNull();
         expect(Object.isFrozen(actual.value)).toBe(false);
+        expect(Object.isFrozen(value(expected))).toBe(process.env.NODE_ENV === 'development');
       }
     }
     const protoCase = coerceVariables(schema, operation.variables, Object.assign(Object.create(null), { ['__proto__']: 5 }), options);

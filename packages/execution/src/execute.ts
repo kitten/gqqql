@@ -6,7 +6,7 @@ import { schemaForUse, schemaProfile, type Field as SchemaField, type Schema } f
 import type { ValidationDocument, ValidationOptions } from '@gqqql/validation';
 import { standardPass, validate } from '@gqqql/validation/internal';
 import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
-import { compileFieldInputs, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
+import { compileFieldInputs, coerceVariables, finishInput, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
@@ -69,7 +69,7 @@ function prepareOperation<Context>(
   const deadline = (request as DeadlineOptions)[operationDeadline];
   if (template.operation.variables.length && deadlinePassed(deadline)) throw inputDeadlineExceeded;
   if (!coerced.ok) return requestError([coerced.error]);
-  const variables = coerced.value;
+  const variables = finishInput(coerced.value);
   if (variables !== EMPTY_VALUES) (request as ExecutionIntegrationOptions<Context>)[preparedVariables]?.(variables);
   const cost = (request as ExecutionIntegrationOptions<Context>)[operationCost];
   const operation = template.hasFragmentArguments

@@ -54,7 +54,15 @@ export function map(): Record<string, unknown> {
   return { ...emptyRecord, __proto__: null };
 }
 
-export const EMPTY_VALUES: ValueMap = map();
+const development = typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
+
+// @ref LLP 0009#field-plans
+export function finishInput<T extends object>(value: T): T {
+  if (development) Object.freeze(value);
+  return value;
+}
+
+export const EMPTY_VALUES: ValueMap = finishInput(map());
 
 export function own(record: ValueMap, key: string): unknown {
   return Object.hasOwn(record, key) ? record[key] : undefined;

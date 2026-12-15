@@ -1,5 +1,5 @@
 import { Kind as NativeKind, type VariableDefinition as NativeVariable, type TypeRef } from '@gqqql/ast';
-import { coerceVariables, createValueMap } from '@gqqql/values/internal';
+import { coerceVariables, createValueMap, finishInput } from '@gqqql/values/internal';
 import { GraphQLError, fromErrorRecord } from './error';
 import { print, toNativeNode, type ConstValueNode, type DirectiveNode, type FieldNode, type TypeNode, type ValueNode, type VariableDefinitionNode } from './language/index';
 import { foldLists } from './language/lists';
@@ -184,6 +184,7 @@ export function adaptInput(type: GraphQLInputType, value: unknown, depth = 0, st
     }
     result = copy ?? value;
   }
+  if (result !== value) finishInput(result);
   if (depth && result !== value) {
     if (state.projections) projections(state, type).set(value, result);
     else state.result = result;
@@ -237,7 +238,7 @@ function projectIterative(type: GraphQLInputType, value: unknown, state: Project
           break;
         }
       }
-      value = parent.copy ?? parent.input;
+      value = parent.copy ? finishInput(parent.copy) : parent.input;
       if (parent.copy) parent.seen.set(parent.input, parent.copy);
       parent = parent.parent;
     }
@@ -294,7 +295,7 @@ export function variableMetadata(
       if (value != null) coerced[name] = adaptInput(sources[name].signature.type, value);
     }
   }
-  return { sources, coerced };
+  return { sources, coerced: finishInput(coerced) };
 }
 
 type VariableResult =
@@ -306,7 +307,7 @@ export function getVariableValues(
   options?: { maxErrors?: number; hideSuggestions?: boolean },
 ): VariableResult {
   if (!nodes.length) {
-    return { variableValues: { sources: createValueMap() as VariableValues['sources'], coerced: createValueMap() } };
+    return { variableValues: { sources: createValueMap() as VariableValues['sources'], coerced: finishInput(createValueMap()) } };
   }
   if (inputs == null) {
     const errors: GraphQLError[] = [];

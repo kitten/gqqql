@@ -7,7 +7,7 @@ import {
   getField, hasPossibleType, rootType, schemaForUse, schemaProfile, unwrapType, type Field as SchemaField, type NamedType, type Object as ObjectType, type Schema,
 } from '@gqqql/schema/internal';
 import { EMPTY_VALUES, type ValueMap } from '@gqqql/values';
-import type { InputPlan } from '@gqqql/values/internal';
+import { finishInput, type InputPlan } from '@gqqql/values/internal';
 import type { ErrorRecord } from '@gqqql/errors';
 import type { ValidationDocument } from '@gqqql/validation';
 import { fieldRecord, recipeCompiledScope, RecipeScope, recipeKey, type RecipeScopeIndex } from './operation-recipe';
@@ -446,6 +446,7 @@ function fragmentVariables(
     if (Object.hasOwn(result.value, name)) values[name] = result.value[name];
     else delete values[name];
   }
+  finishInput(values);
   if (bindings.prepared) {
     if (!prepared) bindings.prepared.set(spread, prepared = new WeakMap());
     prepared.set(caller, values);

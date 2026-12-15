@@ -8,7 +8,7 @@ import {
 } from '@gqqql/execution';
 import type { GraphQLResult, IncrementalPayload, InitialIncrementalPayload, SubsequentIncrementalPayload } from '@gqqql/execution';
 import type { ValueMap } from '@gqqql/values';
-import { createValueMap, inputPlan, type InputPlan } from '@gqqql/values/internal';
+import { createValueMap, finishInput, inputPlan, type InputPlan } from '@gqqql/values/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromResponseError, type GraphQLFormattedError } from './error';
 import {
@@ -559,7 +559,7 @@ class ExecutionAdapter {
   variableInfo(operation: OperationDefinitionNode, coerced: Readonly<Record<string, unknown>>): VariableValues {
     if (this.variables) return this.variables;
     const definitions = operation.variableDefinitions;
-    if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: Object.create(null) };
+    if (!definitions?.length) return this.variables = { sources: Object.create(null), coerced: finishInput(createValueMap()) };
     let values: VariableValues | undefined;
     const read = () => values ??= variableMetadata(
       this.schema, definitions, this.variableValues, this.plan.operation!.variables, createValueMap(), coerced,

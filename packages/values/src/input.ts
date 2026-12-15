@@ -1,7 +1,7 @@
 import { Kind, type Argument, type Field, type FragmentSpread, type InputValueDefinition, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import { inputType, type InputObject, type InputType, type Schema } from '@gqqql/schema/internal';
 import { builtinInput, isBuiltin, isConstant, scalarInput, type CoercionOptions } from './scalars';
-import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionFailure, type CoercionResult, type ValueMap } from './result';
+import { atInput, EMPTY_VALUES, failure, finishInput, map, own, success, type CoercionFailure, type CoercionResult, type ValueMap } from './result';
 
 type Coerce = (raw: unknown, variables?: ValueMap, slot?: InputSlot) => CoercionResult;
 type Step = (state: Coercion, depth: number, raw: unknown, variables?: ValueMap, slot?: InputSlot) => unknown;
@@ -108,7 +108,7 @@ export function coerceVariableArguments(
     if (value == null && required) return atInput(nullError(), name);
     if (value !== undefined) values[name] = value;
   }
-  return success(values);
+  return success(finishInput(values));
 }
 
 export function coerceVariablesDirect(
@@ -158,7 +158,7 @@ function bindValues(slots: readonly LiteralSlot[]): Bound<ValueMap> {
       if (!result.ok) return atInput(result, name);
       if (result.value !== undefined) values[name] = result.value;
     }
-    return success(values);
+    return success(finishInput(values));
   }
   return slots.some(([, bound]) => typeof bound === 'function') ? evaluate : evaluate(EMPTY_VALUES);
 }
@@ -177,7 +177,7 @@ function deferList(state: Coercion, coerce: Step, items: readonly unknown[] | un
       if (value === Fail) return state.fail(atInput(state.error!, index - 1));
       values[index - 1] = value;
     }
-    if (index === values.length) return values;
+    if (index === values.length) return finishInput(values);
     const entry = items ? items[index] : raw;
     const child = items ? slot?.children?.[index] : slot;
     index++;
@@ -203,7 +203,7 @@ function compileList(compileItem: () => Step): Step {
       if (value === Fail) return state.fail(atInput(state.error!, index));
       values[index] = value;
     }
-    return values;
+    return finishInput(values);
   };
 }
 
@@ -316,7 +316,7 @@ export function compileFieldInputs(schema: Schema, definitions: readonly Definit
       if (value === Fail) return atInput(state.error!, name);
       if (value !== undefined) values[name] = value;
     }
-    return success(values);
+    return success(finishInput(values));
   };
 }
 
@@ -350,7 +350,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
       if (selected !== undefined && (values[selected] == null || count !== 1)) {
         return state.fail(atInput(oneOfError(), selected));
       }
-      return values;
+      return finishInput(values);
     }
     function deferObject(state: Coercion, input: ValueMap, variables: ValueMap | undefined, slot: InputSlot | undefined,
       selected: string | undefined, active: Set<ValueMap> | undefined) {
@@ -578,7 +578,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
             current = group.items[frame.index];
             break;
           }
-          result = success(output);
+          result = success(finishInput(output));
         }
         stack.pop();
       }
@@ -592,7 +592,7 @@ function inputCompiler(schema: Schema, options: CoercionOptions) {
     for (;;) {
       while ('child' in current) {
         if (!current.length) {
-          current = success(current.fields ? map() : []);
+          current = success(finishInput(current.fields ? map() : []));
           break;
         }
         stack.push({ branch: current, group: { fields: current.fields, items: [] } });

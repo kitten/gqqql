@@ -304,8 +304,10 @@ For parser-owned variable lists, read type syntax from native definitions
 and construct fresh public wrappers for each variable signature. Read the
 public default literal only when present. Standalone caller-supplied lists use their current
 public AST, and custom schema type lookups run for each signature.
-Callbacks follow the input-stability contract in LLP 0009. Keep the writable
-outer record required by the shim's signature.
+Callbacks follow the input-stability contract in LLP 0009. In development,
+freeze projected input containers and coerced variable maps after adaptation.
+Leave opaque enum and scalar values untouched. Keep the writable outer
+argument record required by the shim's signature.
 The compatibility validation helper builds an outer execution options
 record with the selected operation and coerced variables.
 When checking eligibility for scalar argument adaptation, inspect the

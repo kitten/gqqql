@@ -58,6 +58,9 @@
             },
             "packages/runtime/src/document.ts": {
               "freezeTree": "@ref LLP 0016#decisions"
+            },
+            "packages/values/src/result.ts": {
+              "finishInput": "@ref LLP 0009#field-plans"
             }
           }
         ],

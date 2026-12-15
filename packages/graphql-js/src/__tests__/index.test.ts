@@ -329,7 +329,7 @@ test('shares coerced variable inputs and separates outer arguments and execution
   expect(next.input).toBe(last.input);
   expect(first.input).not.toBe(next.input);
   expect(first.input.nums).toBe(next.input.nums);
-  expect(Object.isFrozen(first.input.nums)).toBe(false);
+  expect(Object.isFrozen(first.input.nums)).toBe(process.env.NODE_ENV === 'development');
   expect(first.other).not.toBe(next.other);
 });
 
@@ -712,7 +712,11 @@ test('shares variable syntax without sharing adapted wrappers or OneOf list valu
     expect(Object.getPrototypeOf(input[0])).toBeNull();
     expect(info.variableValues.coerced.input).toEqual(input);
     expect(info.variableValues.sources.input.signature.type).not.toBe(validated.variableValues.sources.input.signature.type);
-    input[0].colors.push(43);
+    const original = validated.variableValues.coerced.input as { colors: number[] }[];
+    expect(input[0].colors).not.toBe(original[0].colors);
+    for (const value of [info.variableValues.coerced, input, input[0], input[0].colors]) {
+      expect(Object.isFrozen(value)).toBe(process.env.NODE_ENV === 'development');
+    }
     expect(validated.variableValues.coerced.input).toEqual([{ colors: [42] }]);
     return 1;
   };

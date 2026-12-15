@@ -215,3 +215,43 @@ test('bounds the diagnostic for an oversized rejected literal within the default
     expect(await response.json()).toMatchObject({ errors: [{ message }] });
   }
 });
+
+test.each(['production', 'development'])('guards shared arguments and coerced variables only in development (%s)', async mode => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const { createRunner } = await import('../runner').finally(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  const schema = buildTestSchema(`
+    scalar Token
+    input Filter { owner: String, token: Token }
+    type Query { documents(filter: Filter = {}, items: [Filter!]): Boolean }
+  `);
+  const token = {};
+  const variables = { items: [{ token }] };
+  const filters: unknown[] = [];
+  const runner = createRunner({
+    schema,
+    scalars: new Map([['Token', { coerceInput: (raw: unknown) => raw }]]),
+    resolvers: {
+      'Query.documents': (_, args, _context, field) => {
+        const items = field.variables.items as readonly { readonly token: unknown }[];
+        filters.push(args.filter);
+        if (args.items) expect(args.items).toBe(items);
+        expect(items[0].token).toBe(token);
+        return [args, args.filter, field.variables, items, items[0]].every(
+          value => Object.isFrozen(value) === (mode === 'development'),
+        );
+      },
+    },
+  });
+  const query = 'query($items: [Filter!]) { a: documents(filter: {}) b: documents(items: $items) }';
+  for (let i = 0; i < 2; i++) {
+    const { result } = await runner.runOperation({ query, variables }, { context: undefined });
+    expect(result).toEqual({ data: { a: true, b: true } });
+  }
+  expect(filters[0]).toBe(filters[2]);
+  expect(filters[1]).toBe(filters[3]);
+  for (const raw of [variables, variables.items, variables.items[0], token]) expect(Object.isFrozen(raw)).toBe(false);
+});

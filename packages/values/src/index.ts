@@ -1,7 +1,7 @@
 import { Kind, type Argument, type InputValueDefinition, type ScalarType, type TypeRef, type Value, type VariableDefinition } from '@gqqql/ast';
 import { schemaForUse, type Enum, type Schema } from '@gqqql/schema/internal';
 import { compileArgumentCoercion as compileArguments, createInputCompiler, type ArgumentCoercionPlan } from './input';
-import { atInput, EMPTY_VALUES, failure, map, own, success, type CoercionResult, type ValueMap } from './result';
+import { atInput, EMPTY_VALUES, failure, finishInput, map, own, success, type CoercionResult, type ValueMap } from './result';
 import { scalarResult, type CoercionOptions } from './scalars';
 
 export type { CoercionFailure, CoercionResult, ErrorRecord, ValueMap } from './result';
@@ -51,7 +51,7 @@ export function compileVariableCoercion(
         if (!result.ok) return atInput(result, name);
         if (result.value !== undefined) values[name] = result.value;
       }
-      return success(values);
+      return success(finishInput(values));
     },
   };
 }

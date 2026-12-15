@@ -173,6 +173,12 @@ read-only values. `Arguments<T>` applies the deep readonly `ValueMap<T>`
 type, including nested input objects and lists. Repeated field dispatch can
 share coerced values. Treat opaque scalar results as immutable and pass
 them through unchanged. Never cache a failed coercion as a success.
+
+In development, freeze native argument records, coerced variable maps and
+their input objects and lists as each owned container is completed. Include
+defaults and fragment bindings. Freeze each container shallowly so diagnostics
+never traverse caller inputs or opaque scalar results. Keep sharing and
+identity unchanged in every mode. See LLP 0011 for shim adaptation.
 Link input error segments during propagation. Materialize the path only
 when a consumer reads it.
 
