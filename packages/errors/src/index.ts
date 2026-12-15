@@ -70,21 +70,25 @@ export function isSyntaxError(error: unknown): error is SyntaxErrorRecord {
 }
 
 export function syntaxLocation({ source, offset }: SyntaxErrorRecord): SourceLocation {
-  let line = 1;
-  let column = 1;
-  for (let index = 0; index < offset; index++) {
-    const character = source.charCodeAt(index);
-    if (character === 13 || character === 10) {
-      if (character === 13 && index + 1 < offset && source.charCodeAt(index + 1) === 10) index++;
-      line++;
-      column = 1;
+  const prefix = source.slice(0, offset);
+  let line = 1, start = 0;
+  let cr = prefix.indexOf('\r');
+  let lf = prefix.indexOf('\n');
+  while (cr !== -1 || lf !== -1) {
+    if (cr !== -1 && (lf === -1 || cr < lf)) {
+      start = cr + 1;
+      cr = prefix.indexOf('\r', start);
+      if (start === lf) lf = prefix.indexOf('\n', ++start);
     } else {
-      if (character >= 0xd800 && character <= 0xdbff) {
-        const next = source.charCodeAt(index + 1);
-        if (next >= 0xdc00 && next <= 0xdfff) index++;
-      }
-      column++;
+      start = lf + 1;
+      lf = prefix.indexOf('\n', start);
     }
+    line++;
+  }
+  let column = 1;
+  for (let index = start; index < offset; index++) {
+    if (source.codePointAt(index)! > 0xffff) index++;
+    column++;
   }
   return { line, column };
 }
