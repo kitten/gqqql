@@ -1,8 +1,9 @@
 import { deferredPromise } from '../../../../verification/helpers/deferred';
 import { buildTestSchema } from '../../../../verification/helpers/schema';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, request as send, type RequestListener, type Server } from 'node:http';
-import { connect, constants, createServer as createHttp2Server } from 'node:http2';
+import { connect, constants, createServer as createHttp2Server, createSecureServer } from 'node:http2';
 import { withIncrementalDirectives } from '@gqqql/schema';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createRunner } from '../runner';
@@ -416,12 +417,17 @@ test('waits for Node drain before pulling another native SSE frame', async () =>
   );
 });
 
-async function http2Client(handler: RequestListener) {
-  const server = createHttp2Server().on('request', handler).listen(0, '127.0.0.1');
+async function http2Client(handler: RequestListener, secure = false) {
+  const psk = secure && randomBytes(32);
+  const tls = { ciphers: 'TLS_AES_128_GCM_SHA256', minVersion: 'TLSv1.3' } as const;
+  const server = psk ? createSecureServer({ ...tls, pskCallback: () => psk }) : createHttp2Server();
+  server.on('request', handler).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
-  const client = connect('http://127.0.0.1:' + address.port);
+  const client = psk ? connect('https://127.0.0.1:' + address.port, {
+    ...tls, servername: 'localhost', pskCallback: () => ({ identity: 'test', psk }),
+  }) : connect('http://127.0.0.1:' + address.port);
   client.once('close', () => server.close());
   return client;
 }
@@ -474,7 +480,7 @@ test('preserves request and execution error envelopes on HTTP/1 and HTTP/2', asy
   }
 });
 
-test('aborts an idle subscription on HTTP/2 reset while the session stays open', async () => {
+test.each([false, true])('aborts an idle subscription on HTTP/2 reset with an open session (TLS %s)', async secure => {
   const pulling = deferredPromise<AbortSignal>();
   const closed = vi.fn();
   const client = await http2Client(createNodeHandler(createRunner({
@@ -488,7 +494,7 @@ test('aborts an idle subscription on HTTP/2 reset while the session stays open',
         closed();
       }
     } },
-  })));
+  })), secure);
   try {
     const stream = client.request({ ':path': '/' + query(subscription), accept: sse, 'graphql-require-preflight': '1' });
     await once(stream, 'data');
