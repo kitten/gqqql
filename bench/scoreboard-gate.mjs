@@ -29,19 +29,25 @@ for (const engine of engines) {
   ], { cwd: root, stdio: 'inherit' });
 }
 
-function run(boundary, engine, fixture, temperature, audit = false) {
-  const direct = boundary === 'direct';
-  const input = direct ? ['bench/scoreboard-direct.mjs', fixture, engine, temperature]
-    : ['bench/scoreboard-http.mjs', 'measure', engine, fixture, temperature, ...(audit ? ['--check'] : [])];
+function runInHttpWorkspace(engine, input) {
   const workspace = join(directory, engine);
-  if (!direct) renameSync(workspace, httpWorkspace);
+  renameSync(workspace, httpWorkspace);
   try {
     return JSON.parse(execFileSync(process.execPath, input, {
-      cwd: direct ? root : httpWorkspace, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+      cwd: httpWorkspace, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
     }));
   } finally {
-    if (!direct) renameSync(httpWorkspace, workspace);
+    renameSync(httpWorkspace, workspace);
   }
+}
+
+function run(boundary, engine, fixture, temperature) {
+  if (boundary === 'direct') {
+    return JSON.parse(execFileSync(process.execPath, ['bench/scoreboard-direct.mjs', fixture, engine, temperature], {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+    }));
+  }
+  return runInHttpWorkspace(engine, ['bench/scoreboard-http.mjs', 'measure', engine, fixture, temperature]);
 }
 
 function stats(values) {
@@ -58,12 +64,27 @@ const report = { revision, node: process.version, rows, failures };
 mkdirSync(dirname(output), { recursive: true });
 function save() { writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); }
 for (const boundary of ['direct', 'http']) {
+  let allAudits;
+  if (boundary === 'http') {
+    const specs = commonFixtures
+      .filter(fixture => fixture !== 'nested-defer')
+      .flatMap(fixture => ['hot', 'cold'].map(temperature => `${fixture}:${temperature}`));
+    allAudits = Object.fromEntries(engines.map(engine => {
+      console.error('http / audit / ' + engine);
+      return [engine, runInHttpWorkspace(engine, ['bench/scoreboard-http.mjs', 'check-all', engine, ...specs])];
+    }));
+  }
   for (const fixture of commonFixtures) {
     if (boundary === 'http' && fixture === 'nested-defer') continue;
     for (const temperature of ['hot', 'cold']) {
       console.error([boundary, fixture, temperature].join(' / '));
-      const audits = boundary === 'http' ? Object.fromEntries(engines.map(engine =>
-        [engine, run(boundary, engine, fixture, temperature, true)])) : undefined;
+      const key = `${fixture}/${temperature}`;
+      const audits = boundary === 'http'
+        ? Object.fromEntries(engines.map(engine => [engine, allAudits[engine][key]]))
+        : undefined;
+      if (audits) {
+        for (const engine of engines) assert(audits[engine], `Missing audit for ${engine} ${key}`);
+      }
       const pairs = [];
       for (const order of [engines, [...engines].reverse()]) {
         pairs.push(Object.fromEntries(order.map(engine => [engine, run(boundary, engine, fixture, temperature)])));

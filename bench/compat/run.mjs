@@ -31,7 +31,12 @@ function run(command, args, cwd = fixture, env = process.env) {
   return result.status ?? 1;
 }
 
-const dependencies = {
+const dependencies = prepareMercurius ? {
+  fastify: '5.12.8',
+  mercurius: '16.13.0',
+  graphql: bench.graphql,
+  autocannon: '8.0.0',
+} : {
   '@apollo/server': '5.5.2',
   '@envelop/core': '6.0.1',
   '@envelop/extended-validation': '8.0.2',
@@ -49,14 +54,12 @@ const dependencies = {
   'graphql-yoga': bench['graphql-yoga'],
   vitest: bench.vitest,
 };
-const overrides = {
+const overrides = prepareMercurius ? {
+  'graphql-jit': bench['graphql-jit'],
+} : {
   '@envelop/on-resolve': '8.0.1',
   '@graphql-yoga/plugin-apollo-inline-trace': '4.1.1',
 };
-if (prepareMercurius) {
-  dependencies.autocannon = '8.0.0';
-  overrides['graphql-jit'] = bench['graphql-jit'];
-}
 if (mode === 'shim') {
   const packages = join(root, 'packages');
   function workspace(name) {

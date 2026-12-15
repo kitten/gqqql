@@ -9,10 +9,16 @@ import { checkResponse, responseBytes, responseHash as sha256 } from './scoreboa
 const native = mode => mode === 'native' || mode === 'native-uncached';
 const modes = ['native', 'native-uncached', 'shim', 'stock', 'stock-jit'];
 const directoryRequire = createRequire(import.meta.url);
-const warmupSeconds = Number(process.env.GQQQL_HTTP_WARMUP ?? 2);
-const durationSeconds = Number(process.env.GQQQL_HTTP_DURATION ?? 4);
+const warmupSeconds = Number(process.env.GQQQL_HTTP_WARMUP ?? 1);
+const durationSeconds = Number(process.env.GQQQL_HTTP_DURATION ?? 2);
 const common = new Set(['hello', 'wide', 'variables', 'multi-root', 'mixed-192']);
 const cacheTotals = () => ({ hits: 0, misses: 0 });
+const createStats = mode => ({
+  compiled: 0,
+  ...(native(mode) ? { parse: cacheTotals() } : { documents: cacheTotals() }),
+});
+let jitPatched = false;
+let jitHook;
 
 function requestBody(fixture, sequence) {
   return JSON.stringify({ query: requestText(fixture.query, sequence), variables: fixture.variables });
@@ -39,6 +45,9 @@ function mercuriusCacheProof(require, stats) {
     if (this === queryCache) stats.documents[value === undefined ? 'misses' : 'hits']++;
     return value;
   };
+  return () => {
+    QueryCache.prototype.get = original;
+  };
 }
 
 function mercuriusResolvers(fixture, rootType) {
@@ -63,81 +72,98 @@ function mercuriusResolvers(fixture, rootType) {
 }
 
 async function prepare(mode, fixture, stats, audit) {
-  const { default: fastify } = await import('fastify');
-  const server = fastify({ logger: false });
-  if (native(mode)) {
-    const { createGraphQL } = await import('@gqqql/runtime');
-    const requireRuntime = createRequire(directoryRequire.resolve('@gqqql/runtime'));
-    const { createNodeHandler } = await import(requireRuntime.resolve('@gqqql/runtime/node').replace(/\.cjs$/, '.js'));
-    const runtime = createGraphQL({ features: { incrementalDelivery: fixture.staged === true } });
-    const schema = runtime.schemaFromSDL(fixture.sdl);
-    const listener = createNodeHandler(runtime.createRunner({
-      schema,
-      ...(fixture.id === 'deep-tree'
-        ? { security: { limits: { maxSelfReferences: 64, maxDepth: 64, maxListDepth: 64 } } } : {}),
-      root: fixture.root,
-      [fixture.nativePlain ? 'plainResolvers' : 'resolvers']:
-        Object.keys(fixture.resolvers).length ? fixture.resolvers : undefined,
-      scalars: fixture.scalarOutputs && new Map(Object.entries(fixture.scalarOutputs)
-        .map(([name, coerceResult]) => [name, { coerceResult }])),
-      ...(mode === 'native-uncached' ? { parseCache: false }
-        : audit ? nativeCacheProof(stats) : {}),
-    }));
-    server.removeContentTypeParser('application/json');
-    server.addContentTypeParser('application/json', (_request, payload, done) => done(null, payload));
-    server.post('/graphql', (request, reply) => {
-      reply.hijack();
-      return listener(request.raw, reply.raw);
-    });
-  } else {
-    const require = createRequire(directoryRequire.resolve('mercurius'));
-    const graphql = require('graphql');
-    assert.equal(typeof graphql.wrapSchema === 'function', mode === 'shim');
-    assert.deepEqual([graphql.versionInfo.major, graphql.versionInfo.minor, graphql.versionInfo.patch], [17, 1, 0]);
-    if (audit) {
-      assert.equal(require.resolve('graphql'), directoryRequire.resolve('graphql'));
-      mercuriusCacheProof(require, stats);
-    }
-    if (mode === 'stock-jit') {
-      const resolved = require.resolve('graphql-jit');
-      const jit = require(resolved);
-      require.cache[resolved].exports = {
-        ...jit,
-        compileQuery(...args) {
-          const compiled = jit.compileQuery(...args);
-          assert(jit.isCompiledQuery(compiled),
+  const cleanups = [];
+  const restore = () => {
+    while (cleanups.length) cleanups.pop()();
+  };
+  try {
+    const { default: fastify } = await import('fastify');
+    const server = fastify({ logger: false });
+    if (native(mode)) {
+      const { createGraphQL } = await import('@gqqql/runtime');
+      const requireRuntime = createRequire(directoryRequire.resolve('@gqqql/runtime'));
+      const { createNodeHandler } = await import(requireRuntime.resolve('@gqqql/runtime/node').replace(/\.cjs$/, '.js'));
+      const runtime = createGraphQL({ features: { incrementalDelivery: fixture.staged === true } });
+      const schema = runtime.schemaFromSDL(fixture.sdl);
+      const listener = createNodeHandler(runtime.createRunner({
+        schema,
+        ...(fixture.id === 'deep-tree'
+          ? { security: { limits: { maxSelfReferences: 64, maxDepth: 64, maxListDepth: 64 } } } : {}),
+        root: fixture.root,
+        [fixture.nativePlain ? 'plainResolvers' : 'resolvers']:
+          Object.keys(fixture.resolvers).length ? fixture.resolvers : undefined,
+        scalars: fixture.scalarOutputs && new Map(Object.entries(fixture.scalarOutputs)
+          .map(([name, coerceResult]) => [name, { coerceResult }])),
+        ...(mode === 'native-uncached' ? { parseCache: false }
+          : audit ? nativeCacheProof(stats) : {}),
+      }));
+      server.removeContentTypeParser('application/json');
+      server.addContentTypeParser('application/json', (_request, payload, done) => done(null, payload));
+      server.post('/graphql', (request, reply) => {
+        reply.hijack();
+        return listener(request.raw, reply.raw);
+      });
+    } else {
+      const require = createRequire(directoryRequire.resolve('mercurius'));
+      const graphql = require('graphql');
+      assert.equal(typeof graphql.wrapSchema === 'function', mode === 'shim');
+      assert.deepEqual([graphql.versionInfo.major, graphql.versionInfo.minor, graphql.versionInfo.patch], [17, 1, 0]);
+      if (audit) {
+        assert.equal(require.resolve('graphql'), directoryRequire.resolve('graphql'));
+        cleanups.push(mercuriusCacheProof(require, stats));
+      }
+      if (mode === 'stock-jit') {
+        const resolved = require.resolve('graphql-jit');
+        const jit = require(resolved);
+        if (!jitPatched) {
+          jitPatched = true;
+          require.cache[resolved].exports = {
+            ...jit,
+            compileQuery(...args) {
+              const compiled = jit.compileQuery(...args);
+              jitHook?.(jit, compiled);
+              return compiled;
+            },
+          };
+        }
+        jitHook = (rawJit, compiled) => {
+          assert(rawJit.isCompiledQuery(compiled),
             'graphql-jit could not compile ' + fixture.id + ': ' + JSON.stringify(compiled));
           stats.compiled++;
-          return compiled;
-        },
-      };
+        };
+        cleanups.push(() => { jitHook = undefined; });
+      }
+      const { default: mercurius } = await import('mercurius');
+      await server.register(mercurius, {
+        schema: fixture.sdl, jit: mode === 'stock-jit' ? 1 : -1,
+        ...(fixture.staged && { defer: true }),
+      });
+      server.graphql.defineResolvers(mercuriusResolvers(fixture, server.graphql.schema.getQueryType()));
     }
-    const { default: mercurius } = await import('mercurius');
-    await server.register(mercurius, {
-      schema: fixture.sdl, jit: mode === 'stock-jit' ? 1 : -1,
-      ...(fixture.staged && { defer: true }),
-    });
-    server.graphql.defineResolvers(mercuriusResolvers(fixture, server.graphql.schema.getQueryType()));
+    return { server, restore };
+  } catch (error) {
+    restore();
+    throw error;
   }
-  return server;
 }
 
 async function serve(mode, fixture, audit) {
-  const stats = { compiled: 0, ...(native(mode)
-    ? { parse: cacheTotals() }
-    : { documents: cacheTotals() }) };
-  let server;
+  const stats = createStats(mode);
+  let server, restore;
   try {
-    server = await prepare(mode, fixture, stats, audit);
+    ({ server, restore } = await prepare(mode, fixture, stats, audit));
     const url = await server.listen({ port: 0, host: '127.0.0.1' }) + '/graphql';
     process.on('message', command => {
       assert.equal(command, 'stats');
       process.send({ stats });
     });
-    process.on('disconnect', () => server.close());
+    process.on('disconnect', () => {
+      server.close().finally(restore);
+    });
     process.send({ url });
   } catch (error) {
     if (server) await server.close();
+    restore?.();
     throw error;
   }
 }
@@ -176,27 +202,11 @@ function multipartData(body, contentType) {
   return { data, parts: parts.length, patches };
 }
 
-async function measure(mode, fixture, temperature, checkOnly) {
-  const cold = temperature === 'cold';
-  const flags = checkOnly ? ['--check'] : [];
-  const worker = fork(new URL(import.meta.url), ['serve', mode, fixture.id, temperature, ...flags],
-    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-  const exited = once(worker, 'exit');
-  const receive = () => Promise.race([
-    once(worker, 'message').then(([message]) => message),
-    exited.then(([status]) => { throw Error('HTTP worker exited with status ' + status); }),
-  ]);
-  let index = 0;
-  const nextBody = () => requestBody(fixture, cold ? index++ : 0);
+function createProbe(fixture, nextBody) {
   const headers = {
     'content-type': 'application/json',
     accept: fixture.staged ? 'multipart/mixed; deferSpec=20220824, multipart/mixed' : 'application/json',
   };
-  function stats() {
-    const response = receive();
-    worker.send('stats');
-    return response.then(message => message.stats);
-  }
   const expected = responseBytes(fixture.expected);
   async function check(url) {
     const response = await fetch(url, {
@@ -215,10 +225,85 @@ async function measure(mode, fixture, temperature, checkOnly) {
     return { sha256: checkResponse(bytes, expected,
       `Unexpected response (${bytes.length} B, expected ${expected.length} B): ${bytes.slice(0, 200)}`) };
   }
+  return { headers, check };
+}
+
+function assertAuditCache(mode, cold, preflight) {
+  const expectedCache = { misses: cold ? 4 : 1, hits: cold ? 0 : 3 };
+  if (native(mode)) {
+    if (mode !== 'native-uncached') {
+      assert.deepEqual(preflight.parse, expectedCache);
+    } else {
+      assert.deepEqual(preflight.parse, cacheTotals());
+    }
+  } else {
+    assert.deepEqual(preflight.documents, expectedCache);
+  }
+}
+
+function resolveFixture(mode, id) {
+  const fixture = scoreFixture(id);
+  assert(fixture, 'Unknown fixture ' + id);
+  assert(!fixture.staged || native(mode) || mode === 'stock',
+    'The shim lacks Mercurius legacyExecuteIncrementally support, and graphql-jit does not deliver @defer');
+  return fixture;
+}
+
+async function checkAll(mode, specs) {
+  const audits = {};
+  for (const spec of specs) {
+    const parts = spec.split(':');
+    assert.equal(parts.length, 2, 'Expected <id>:<temperature>, got ' + spec);
+    const [id, temperature] = parts;
+    assert(['hot', 'cold'].includes(temperature), 'Unknown temperature ' + temperature);
+    const fixture = resolveFixture(mode, id);
+    const cold = temperature === 'cold';
+    const stats = createStats(mode);
+    const { server, restore } = await prepare(mode, fixture, stats, true);
+    try {
+      const url = await server.listen({ port: 0, host: '127.0.0.1' }) + '/graphql';
+      let index = 0;
+      const { check } = createProbe(fixture, () => requestBody(fixture, cold ? index++ : 0));
+      const parity = await check(url);
+      for (let probe = 0; probe < 3; probe++) {
+        const result = await check(url);
+        assert.equal(result.sha256, parity.sha256);
+      }
+      const expectedCompiles = mode === 'stock-jit' && !cold ? 1 : 0;
+      assert.equal(stats.compiled, expectedCompiles);
+      assertAuditCache(mode, cold, stats);
+      audits[`${fixture.id}/${temperature}`] = { mode, workload: fixture.id, temperature, ...parity, cache: stats };
+    } finally {
+      await server.close();
+      restore();
+    }
+  }
+  console.log(JSON.stringify(audits));
+}
+
+async function measure(mode, fixture, temperature, checkOnly) {
+  const cold = temperature === 'cold';
+  const flags = checkOnly ? ['--check'] : [];
+  const worker = fork(new URL(import.meta.url), ['serve', mode, fixture.id, temperature, ...flags],
+    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const exited = once(worker, 'exit');
+  const receive = () => Promise.race([
+    once(worker, 'message').then(([message]) => message),
+    exited.then(([status]) => { throw Error('HTTP worker exited with status ' + status); }),
+  ]);
+  let index = 0;
+  const nextBody = () => requestBody(fixture, cold ? index++ : 0);
+  const { headers, check } = createProbe(fixture, nextBody);
+  function stats() {
+    const response = receive();
+    worker.send('stats');
+    return response.then(message => message.stats);
+  }
   try {
     const { url } = await receive();
     const parity = await check(url);
-    for (let probe = 0; probe < 3; probe++) {
+    const extraProbes = checkOnly ? 3 : mode === 'stock-jit' && !cold ? 1 : 0;
+    for (let probe = 0; probe < extraProbes; probe++) {
       const result = await check(url);
       assert.equal(result.sha256, parity.sha256);
     }
@@ -226,16 +311,7 @@ async function measure(mode, fixture, temperature, checkOnly) {
     const preflight = await stats();
     assert.equal(preflight.compiled, expectedCompiles);
     if (checkOnly) {
-      const expectedCache = { misses: cold ? 4 : 1, hits: cold ? 0 : 3 };
-      if (native(mode)) {
-        if (mode !== 'native-uncached') {
-          assert.deepEqual(preflight.parse, expectedCache);
-        } else {
-          assert.deepEqual(preflight.parse, cacheTotals());
-        }
-      } else {
-        assert.deepEqual(preflight.documents, expectedCache);
-      }
+      assertAuditCache(mode, cold, preflight);
       console.log(JSON.stringify({ mode, workload: fixture.id, temperature, ...parity, cache: preflight }));
       return;
     }
@@ -288,17 +364,21 @@ async function measure(mode, fixture, temperature, checkOnly) {
   }
 }
 
-const [command, mode, id, temperature, check] = process.argv.slice(2);
+const [command, mode, ...rest] = process.argv.slice(2);
 assert(modes.includes(mode));
-assert(['hot', 'cold'].includes(temperature));
-assert(check === undefined || check === '--check');
-const fixture = scoreFixture(id);
-assert(fixture, 'Unknown fixture ' + id);
-assert(!fixture.staged || native(mode) || mode === 'stock',
-  'The shim lacks Mercurius legacyExecuteIncrementally support, and graphql-jit does not deliver @defer');
-if (command === 'serve') {
-  await serve(mode, fixture, check === '--check');
+if (command === 'check-all') {
+  assert(rest.length > 0, 'Expected at least one <id>:<temperature> pair');
+  await checkAll(mode, rest);
 } else {
-  assert.equal(command, 'measure');
-  await measure(mode, fixture, temperature, check === '--check');
+  const [id, temperature, check, ...extra] = rest;
+  assert.equal(extra.length, 0);
+  assert(['hot', 'cold'].includes(temperature));
+  assert(check === undefined || check === '--check');
+  const fixture = resolveFixture(mode, id);
+  if (command === 'serve') {
+    await serve(mode, fixture, check === '--check');
+  } else {
+    assert.equal(command, 'measure');
+    await measure(mode, fixture, temperature, check === '--check');
+  }
 }
