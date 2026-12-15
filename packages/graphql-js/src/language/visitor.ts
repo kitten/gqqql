@@ -78,7 +78,8 @@ export function visit(root: ASTNode, visitor: ASTVisitor, visitorKeys: ASTVisito
         if (!isNode(entered)) return entered;
         source = entered;
       }
-      fields = (visitorKeys[source.kind] ?? []) as readonly string[];
+      const keys = visitorKeys[source.kind] as readonly string[] | undefined;
+      fields = keys ?? [];
     } else if (!Array.isArray(source)) throw new TypeError('Invalid AST child at ' + key);
     const frame = stack[depth++];
     if (frame) {
