@@ -1,6 +1,9 @@
 // @ref LLP 0011#variable-and-argument-adaptation
 import { expect, test } from 'vitest';
-import { buildSchema, executeSync, parse, type GraphQLEnumType, type GraphQLScalarType } from '../index';
+import {
+  astFromValue, buildSchema, executeSync, GraphQLInputObjectType, GraphQLInt, GraphQLNonNull,
+  GraphQLScalarType, parse, parseValue, print, valueFromAST, type GraphQLEnumType,
+} from '../index';
 
 test('adapts supplied enum paths without traversing omitted type chains or recursing through variables', () => {
   const count = 7000;
@@ -87,4 +90,19 @@ test.each([0, 20])('projects shared objects by input type at depth %i', depth =>
   const document = parse('query($p: Opaque) { value(pair: $p) }');
   expect(executeSync({ schema, document, variableValues: { p: true } })).toEqual({ data: { value: true } });
   expect(shared.color).toBe('RED');
+});
+
+test('uses the last supplied field before defaults and preserves required null checks', () => {
+  const type = new GraphQLInputObjectType({ name: 'I', fields: {
+    x: { type: GraphQLInt, defaultValue: 3 }, y: { type: GraphQLInt },
+  } });
+  for (const extra of ['', 'a: 1 b: 2 c: 3']) {
+    expect(valueFromAST(parseValue('{x: 1 ' + extra + ' x: 2}'), type)).toEqual({ x: 2 });
+    expect(valueFromAST(parseValue('{x: 1 ' + extra + ' x: $v}'), type)).toEqual({ x: 3 });
+  }
+  expect(print(astFromValue({ x: undefined, y: null }, type)!)).toBe('{y: null}');
+  const required = new GraphQLNonNull(new GraphQLScalarType({ name: 'S', parseLiteral: () => null }));
+  expect(valueFromAST(parseValue('1'), required)).toBeUndefined();
+  expect(valueFromAST(parseValue('$x'), required, { x: null })).toBeUndefined();
+  expect(astFromValue(null, required)).toBeNull();
 });
