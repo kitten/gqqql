@@ -1,5 +1,6 @@
 // @ref LLP 0010#scope
 import { Kind, type SelectionSet, type Directive, type Value } from '@gqqql/ast';
+import { requiresIncrementalDelivery } from '@gqqql/ast/internal';
 import { checkIncrementalLabel } from './admission';
 import { frameOwner, on } from './context';
 
@@ -8,7 +9,8 @@ function argument(directive: Directive, name: string): Value | undefined {
 }
 
 export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context => {
-  const labels = new Set<string>();
+  let labels: Set<string> | undefined;
+  let incrementalSelections: boolean | undefined;
   const labelLimit = context.incrementalLabelLimit ?? Infinity;
 
   let visited: Map<string, number> | undefined;
@@ -21,8 +23,8 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
       for (const selection of set.selections) {
         let guarded = conditional;
         for (const directive of selection.directives) {
-          const condition = argument(directive, 'if');
           if (directive.name === 'skip' || directive.name === 'include') {
+            const condition = argument(directive, 'if');
             guarded ||= condition?.kind !== Kind.Boolean || condition.value === (directive.name === 'skip');
           }
         }
@@ -56,7 +58,8 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
   }
 
   return node => {
-    if (node.kind === Kind.Operation && node.operation !== 'query') {
+    if (node.kind === Kind.Operation && node.operation !== 'query' &&
+        (incrementalSelections ??= requiresIncrementalDelivery(context.document))) {
       checkOperation(node.selectionSet, node.operation === 'subscription');
     }
     if (node.kind === Kind.Directive && (node.name === 'defer' || node.name === 'stream')) {
@@ -65,8 +68,8 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
         context.report('An incremental directive label must be a string literal.', '@' + node.name + '(label:)');
       } else if (label?.kind === Kind.String) {
         checkIncrementalLabel(label.value, labelLimit);
-        if (labels.has(label.value)) context.report('Incremental directive labels must be unique.', '@' + node.name + '(label:)');
-        labels.add(label.value);
+        if (labels?.has(label.value)) context.report('Incremental directive labels must be unique.', '@' + node.name + '(label:)');
+        (labels ??= new Set()).add(label.value);
       }
       const field = context.parent?.field;
       if (node.name === 'stream' && field) {
