@@ -185,7 +185,8 @@ export function executeValidated<Context>(
       request = { ...request, validate: true };
     }
     const inputs = inputsFor(request);
-    const checked = selected || (prior && !request.validate) ? true : checkRequest(request, inputs);
+    const validated = (request as ExecutionIntegrationOptions<Context>)[validatedDocument] === true;
+    const checked = (validated || prior) && !request.validate ? true : checkRequest(request, inputs);
     if (typeof checked !== 'boolean') return checked;
     if (prior) {
       const cursor = !!prior.cursorTarget && !hasObjectLoader(request.objectLoaders, prior.cursorTarget);
@@ -193,7 +194,7 @@ export function executeValidated<Context>(
     }
     const operation = selected ?? getOperation(document, selector);
     const delivery = asyncLists && requiresIncrementalDelivery(document);
-    const template = planOperation(schema, document, operation, !!selected, !delivery && prior === undefined);
+    const template = planOperation(schema, document, operation, validated, !delivery && prior === undefined);
     if (delivery) {
       const prepared = prepareOperation(request, template, inputs);
       if ('errors' in prepared) return prepared;
