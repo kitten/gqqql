@@ -8,13 +8,12 @@ import { standardPass, validate } from '@gqqql/validation/internal';
 import { EMPTY_VALUES, type ScalarHooks, type ValueMap } from '@gqqql/values';
 import { compileFieldInputs, coerceVariables, inputPlan, InputPlan } from '@gqqql/values/internal';
 import { createCoercion, Engine, PreparedColumnEngine, PreparedEngine, type Coercion, type CollectedFields } from './engine';
-import { hasObjectLoader } from './depth';
 import { prepareFieldPolicies } from './field-policies';
 import { IncrementalDelivery } from './incremental';
 import { appliesTo, bindFragmentArguments, collectFields, FragmentArgumentError, getOperation, isRequestProblem, planOperation, requestProblem, rootFieldSchedule, scopedVariables, type FieldPlan, type OperationPlan } from './plan';
 import { bindArgumentRecipes, buildOperationRecipe, findOperationRecipe, rememberOperationRecipe, useOperationRecipe, type ArgumentRecipes } from './operation-recipe';
 import {
-  defaultField, fieldFailure, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
+  defaultField, fieldFailure, hasObjectLoader, lookup, message, pending, type Arguments, type FieldResolver, type PromiseOrValue,
   type ResolverOptions, type ResolverRegistry,
 } from './resolvers';
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';

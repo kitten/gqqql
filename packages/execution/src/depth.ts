@@ -1,20 +1,10 @@
 import { Kind } from '@gqqql/ast';
-import type { Object as ObjectType } from '@gqqql/schema/internal';
 import { depthPlan } from './depth-plan';
 import type { Coercion } from './engine';
 import { returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import type { FieldPlan, OperationPlan } from './plan';
 import { bail, canProjectArrays, project } from './projector';
-import { lookup, type ResolverOptions } from './resolvers';
-
-export function hasObjectLoader<Context>(
-  loaders: ResolverOptions<Context>['objectLoaders'], targets: FieldPlan['namedReturnType'] | readonly ObjectType[],
-): boolean {
-  if (!loaders || !targets) return false;
-  if ('kind' in targets) return targets.kind === Kind.ObjectType && !!lookup(loaders, targets.name);
-  for (const type of targets) if (lookup(loaders, type.name)) return true;
-  return false;
-}
+import { hasObjectLoader, type ResolverOptions } from './resolvers';
 
 export function tryDepthCompletion<Context>(
   plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,

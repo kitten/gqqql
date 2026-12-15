@@ -1,3 +1,5 @@
+import { Kind } from '@gqqql/ast';
+import type { Object as ObjectType } from '@gqqql/schema/internal';
 import type { ValueMap } from '@gqqql/values';
 import type { FieldPlan } from './plan';
 import type { FieldFailure, ObjectLoader, PromiseOrValue } from './resolver-values';
@@ -39,6 +41,15 @@ export { createLoader, fieldFailure, isFieldFailure, isLazy, lazy, orderResults,
 
 export function lookup<T>(registry: ResolverRegistry<T> | undefined, key: string): T | undefined {
   return registry && Object.hasOwn(registry, key) ? registry[key] : undefined;
+}
+
+export function hasObjectLoader<Context>(
+  loaders: ResolverOptions<Context>['objectLoaders'], targets: FieldPlan['namedReturnType'] | readonly ObjectType[],
+): boolean {
+  if (!loaders || !targets) return false;
+  if ('kind' in targets) return targets.kind === Kind.ObjectType && !!lookup(loaders, targets.name);
+  for (const type of targets) if (lookup(loaders, type.name)) return true;
+  return false;
 }
 
 export function readFieldProperty(parent: unknown, name: string): unknown {

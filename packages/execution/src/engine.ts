@@ -10,10 +10,10 @@ import { collectFields, collectIncrementalFields, FragmentArgumentError, rootFie
 import { onAbort, type AbortSource, type StreamCancellation } from './stream';
 import type { IncrementalDelivery } from './incremental';
 import { canProjectArrays } from './projector';
-import { hasObjectLoader, tryDepthCompletion } from './depth';
+import { tryDepthCompletion } from './depth';
 import { failureCause, getLazySelect, lazy, loaderConfiguration, validateLazy } from './resolver-values';
 import {
-  fieldFailure, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
+  fieldFailure, hasObjectLoader, isFieldFailure, isLazy, lookup, message, pending, quiet, quietEntry, readFieldProperty,
   type Arguments, type BatchResolver, type FieldResolver, type LazyValue, type LoaderSource, type PlainFieldResolver, type PromiseOrValue, type ResolverField, type ResolverOptions, type ResponsePath,
 } from './resolvers';
 
