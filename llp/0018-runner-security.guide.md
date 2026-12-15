@@ -338,8 +338,10 @@ suspends or when context preparation or incremental delivery needs it.
 Arm a timer only for pending work. Check the same absolute deadline
 when pending work fulfills or rejects, even if its timer has not fired.
 Take the entry sample before input preparation and the exit sample after
-synchronous execution for a direct scalar root. Other execution checks the
-clock at dispatch and completion boundaries. Use `performance.now()` in the same
+synchronous execution for a direct scalar root without cancellation. For
+a cancellable scalar root, check at dispatch, completion and publication.
+Honor cancellation during resolution or coercion before adopting a result.
+Other execution checks the clock at dispatch and completion boundaries. Use `performance.now()` in the same
 monotonic clock domain as asynchronous expiry. Skip both samples when the
 deadline is `Infinity`. Leave optional phase measurements at their own
 boundaries.

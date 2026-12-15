@@ -19,7 +19,7 @@ import {
 import type { ExecutionResult, GraphQLResult, IncrementalPayload, RequestError } from './response';
 import { isSourceStream, responseStream, type AbortSource, type StreamCancellation } from './stream';
 import { IndexedResolverView } from './indexed-resolver-view';
-import { deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
+import { deadlineError, deadlinePassed, fieldTimeout, inputDeadlineExceeded, operationDeadline, type DeadlineOptions } from './deadline';
 
 export interface ExecutionRequest<Context = unknown> extends ResolverOptions<Context> {
   readonly schema: Schema;
@@ -118,7 +118,8 @@ function bindPlainRoot<Context>(
   request: ExecutionRequest<Context>, operation: OperationPlan, cancellation: AbortSource | undefined, asyncLists: boolean,
   prepared?: { readonly variables: Arguments; readonly coercion: Coercion },
 ): PromiseOrValue<GraphQLResult> | undefined {
-  if (cancellation || !request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments) return;
+  if (!request.plainResolvers || operation.operation.operation !== 'query' || operation.hasFragmentArguments ||
+    cancellation !== request.signal || cancellation?.aborted) return;
   const deadline = (request as DeadlineOptions)[operationDeadline];
   if (asyncLists && deadline !== undefined) return;
   const field = rootFieldSchedule(operation);
@@ -130,25 +131,28 @@ function bindPlainRoot<Context>(
   const { coordinate, responseKey } = field;
   if ((request.batchResolvers || request.resolvers) &&
       (lookup(request.batchResolvers, coordinate) || lookup(request.resolvers, coordinate))) return;
-  const resolver = lookup(request.plainResolvers, coordinate);
-  if (!resolver) return;
+  let resolver = lookup(request.plainResolvers, coordinate);
+  if (!resolver || cancellation && deadlinePassed(deadline)) return;
   const coercion = prepared?.coercion ?? createCoercion(request.scalars, noArguments);
   let value: unknown;
   try {
     value = resolver(request.root, EMPTY_VALUES, request.context!);
-    if (value != null && typeof value !== 'object' && typeof value !== 'function') {
+    if (!cancellation?.aborted && (value == null ? cancellation && field.nullable : typeof value !== 'object' && typeof value !== 'function')) {
       const data: Record<string, unknown> = { ...emptyResponse, __proto__: null };
-      data[responseKey] = coercion.leaf(leaf, value);
-      if (deadlinePassed(deadline)) {
-        data[responseKey] = null;
-        return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
+      data[responseKey] = value == null ? null : coercion.leaf(leaf, value);
+      if (!cancellation?.aborted) {
+        if (deadlinePassed(deadline)) {
+          data[responseKey] = null;
+          return { data: field.nullable ? data : null, errors: [fieldTimeout([responseKey])] };
+        }
+        return cancellation && deadlinePassed(deadline) ? { data, errors: [deadlineError] } : { data };
       }
-      return { data };
     }
   } catch (cause) {
     value = fieldFailure(cause);
+    resolver = undefined;
   }
-  return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion, deadline).runRootValue(field, value);
+  return new Engine(operation, request, prepared?.variables ?? EMPTY_VALUES, coercion, deadline).runRootValue(field, value, resolver);
 }
 
 function executeTemplate<Context>(

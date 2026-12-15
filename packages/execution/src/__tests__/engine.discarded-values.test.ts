@@ -562,3 +562,14 @@ it('observes a synchronous abort before advancing a mutation or adopting a thena
     }
   }
 });
+
+it('honors a caller abort during plain root serialization', async () => {
+  const schema = buildTestSchema('scalar Token type Query { token: Token }');
+  const controller = new AbortController();
+  const result = await execute({
+    schema, document: parse('{ token }'), signal: controller.signal,
+    plainResolvers: { 'Query.token': () => 'ok' },
+    scalars: new Map([['Token', { coerceResult() { controller.abort(); return 'late'; } }]]),
+  });
+  expect(result).toEqual({ data: null, errors: [{ message: 'Execution was aborted.' }] });
+});

@@ -591,21 +591,23 @@ export class Engine<Context> {
     return this.start(root);
   }
 
-  runRootValue(field: FieldPlan, value: unknown): PromiseOrValue<ExecutionResult> {
+  runRootValue(field: FieldPlan, value: unknown, plain?: PlainFieldResolver<Context>): PromiseOrValue<ExecutionResult> {
     const target = { position: this.rootPosition, source: undefined, data: this.result.data! };
-    const position = this.fieldPosition(field, target);
-    try {
-      if (pending(value)) {
-        this.settlePending(value, [position],
-          resolved => this.complete(field.definition.type, position, resolved, field, EMPTY_VALUES),
-          cause => this.fail(position, field, cause));
-      } else {
-        this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
+    if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
+    if (this.rootPosition.dead) quiet(value);
+    else if (this.cancellation && plain) {
+      // NOTE(@kitten): Resume at the ordinary row checks before inspecting a returned thenable.
+      this.resolveRows(field, [target], EMPTY_VALUES, plain, undefined, true, undefined, [0, value]);
+    } else {
+      const position = this.fieldPosition(field, target);
+      try {
+        if (pending(value)) this.settleField(value, position, field, EMPTY_VALUES);
+        else this.complete(field.definition.type, position, value, field, EMPTY_VALUES, true, true);
+      } catch (cause) {
+        this.fail(position, field, cause);
       }
-    } catch (cause) {
-      this.fail(position, field, cause);
     }
-    return this.start();
+    return this.finishStart();
   }
 
   runSubscriptionEvent(source: unknown, fields: CollectedFields): PromiseOrValue<ExecutionResult> {
@@ -626,7 +628,6 @@ export class Engine<Context> {
   }
 
   private start(root?: Target): PromiseOrValue<ExecutionResult> {
-    const signal = this.options.signal;
     if (this.cancellation) onAbort(this.cancellation, this.abortListener = this.abort.bind(this));
     if (root) {
       const field = this.delivery ? undefined : rootFieldSchedule(this.plan);
@@ -643,13 +644,17 @@ export class Engine<Context> {
       }
       if (this.lazyQueue?.pending) this.drainLoaders();
     }
+    return this.finishStart();
+  }
+
+  private finishStart(): PromiseOrValue<ExecutionResult> {
     const result = this.drain();
     if (result) return result;
     return new Promise(resolve => {
       this.completion = resolve;
       let deadline = this.deadline;
       if (typeof deadline === 'number') {
-        this.deadline = deadline = new ExecutionDeadline(signal, deadline);
+        this.deadline = deadline = new ExecutionDeadline(this.options.signal, deadline);
       }
       if (deadline?.signal.aborted) this.abort();
       else if (deadline) {

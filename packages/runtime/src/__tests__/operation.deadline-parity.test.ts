@@ -198,3 +198,34 @@ test.each(['return', 'throw', 'handoff'])('expires a synchronous Fetch context o
   expect(await response.json()).toEqual({ errors: [timeout] });
   expect(one).not.toHaveBeenCalled();
 });
+
+test.each([2, 3, 4])('checks a cancellable plain root at sample %i', async cutoff => {
+  const time = clock();
+  const one = vi.fn(() => 1);
+  const run = createRunner({ schema: plain, security, plainResolvers: { 'Query.one': one } });
+  for (let i = 0; i < 6; i++) await run.runOperation({ query: '{ one }' }, host);
+  one.mockClear();
+  const request = post('{ one }');
+  time.start(cutoff);
+  const response = await run(request);
+  time.stop();
+  expect(one).toHaveBeenCalledTimes(cutoff === 2 ? 0 : 1);
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({
+    data: { one: cutoff === 4 ? 1 : null }, errors: [cutoff === 4 ? timeout : fieldTimeout],
+  });
+});
+
+test('discards a cancellable plain root thenable after its deadline', async () => {
+  const time = clock();
+  const then = vi.fn((resolve: (value: number) => void) => resolve(1));
+  const run = createRunner({ schema: plain, security, plainResolvers: { 'Query.one': () => {
+    time.start(1);
+    return { then };
+  } } });
+  const response = await run(post('{ one }'));
+  time.stop();
+  expect(response.status).toBe(294);
+  expect(await response.json()).toEqual({ data: { one: null }, errors: [fieldTimeout] });
+  expect(then).not.toHaveBeenCalled();
+});
