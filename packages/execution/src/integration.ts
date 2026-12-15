@@ -10,6 +10,7 @@ export const subscriptionEventDeadline = Symbol.for('gqqql.execution.subscriptio
 export const operationCost = Symbol.for('gqqql.execution.operationCost');
 export const defaultMethod = Symbol.for('gqqql.execution.defaultMethod');
 export const returnedErrors = Symbol.for('gqqql.execution.returnedErrors');
+export const validatedDocument = Symbol.for('gqqql.execution.validatedDocument');
 export type MethodAdapter<Context> = (method: Function, source: unknown, args: Arguments, context: Context, field: ResolverField) => unknown;
 export interface ExecutionIntegrationOptions<Context = unknown> extends ExecutionRequest<Context>, DeadlineOptions {
   readonly [inputPlan]?: InputPlan;
@@ -18,4 +19,5 @@ export interface ExecutionIntegrationOptions<Context = unknown> extends Executio
   [operationCost]?: number;
   readonly [defaultMethod]?: MethodAdapter<Context>;
   readonly [returnedErrors]?: boolean;
+  readonly [validatedDocument]?: boolean;
 }

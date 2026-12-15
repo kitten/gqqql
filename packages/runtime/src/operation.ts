@@ -1,7 +1,10 @@
 // @ref LLP 0016#decoded-operations
 import type { Document, Operation } from '@gqqql/ast';
 import { executeIncrementally, type ExecutionRequest } from '@gqqql/execution';
-import { executeValidated, operationCost, operationDeadline, subscriptionEventDeadline, type ExecutionDeadline, type ExecutionIntegrationOptions } from '@gqqql/execution/internal';
+import {
+  executeValidated, operationCost, operationDeadline, subscriptionEventDeadline, validatedDocument, type ExecutionDeadline,
+  type ExecutionIntegrationOptions,
+} from '@gqqql/execution/internal';
 import { ParserLimitError } from '@gqqql/query-parser';
 import { parseBounded } from '@gqqql/query-parser/internal';
 import { schemaForUse, schemaProfile, schemaValidationRequired, validateSchema, withoutIncrementalDirectives, type Schema } from '@gqqql/schema/internal';
@@ -86,6 +89,7 @@ export function prepareRunner<Context>(options: RunnerOptions<Context>,
       [operationDeadline]: deadline,
       [subscriptionEventDeadline]: security.deadlines.subscriptionEventMs,
       [operationCost]: enforceInputPolicies ? security.limits.maxOperationCost : undefined,
+      [validatedDocument]: true,
       validate: false,
     };
   }
