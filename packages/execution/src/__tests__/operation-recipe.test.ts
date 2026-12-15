@@ -958,3 +958,21 @@ for (const scheduler of ['ordinary', 'cursor', 'column']) {
     } finally { clock.mockRestore(); }
   });
 }
+
+test('reports the item deadline at a trailing null leaf', () => {
+  const schema = buildTestSchema('type Query { values: [Int] }');
+  const document = parse('{ values }');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const values = [1, null];
+  Object.defineProperty(values, 1, { get() {
+    clock.mockReturnValueOnce(0).mockReturnValue(10);
+    return null;
+  } });
+  try {
+    const request = { schema, document, root: { values }, [operationDeadline]: 10 };
+    expect(execute(request)).toEqual({
+      data: { values: [1, null] }, errors: [{ message: 'The GraphQL operation deadline was exceeded.',
+        path: ['values', 1], extensions: { code: 'OPERATION_TIMEOUT' } }],
+    });
+  } finally { clock.mockRestore(); }
+});

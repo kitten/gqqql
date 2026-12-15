@@ -1559,7 +1559,9 @@ export class Engine<Context> {
         }
       } else {
         result[index] = null;
-        if (entry != null || required) this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+        if (entry != null || required || timed) {
+          this.complete(type, createPosition(position, index, required, result), entry, field, args, false);
+        }
       }
       if (this.errors !== undefined && !isAlive(position)) {
         quiet(entries);
