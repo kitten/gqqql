@@ -24,21 +24,19 @@ interface AppliedField {
 
 interface BindingIndex {
   readonly next: Map<object, BindingIndex>;
-  scope?: SelectionScope;
+  totals?: Map<ObjectType, number>;
 }
 
-function policyScope(index: BindingIndex, operation: OperationPlan, scope: SelectionScope): SelectionScope {
-  const entries = operation.bindings?.scopes.get(scope);
-  if (!entries) return scope;
+function boundTotals(index: BindingIndex, operation: OperationPlan, scope: SelectionScope): Map<ObjectType, number> {
   // NOTE(@kitten): Bound scopes are fresh views. Match ordered sets and binding identities, which follow spreads, not values.
-  for (const { set, variables } of entries) {
+  for (const { set, variables } of operation.bindings!.scopes.get(scope)!) {
     for (const key of [set, variables]) {
       let next = index.next.get(key);
       if (!next) index.next.set(key, next = { next: new Map() });
       index = next;
     }
   }
-  return index.scope ??= scope;
+  return index.totals ??= new Map();
 }
 
 interface Visit {
@@ -154,9 +152,8 @@ export function prepareFieldPolicies(
         }
         const { children, namedReturnType } = field;
         if (!children || !namedReturnType) continue;
-        const key = bindings ? policyScope(bindings, operation, children) : children;
-        let costs = checked.get(key);
-        if (!costs) checked.set(key, costs = new Map());
+        let costs = bindings ? boundTotals(bindings, operation, children) : checked.get(children);
+        if (!costs) checked.set(children, costs = new Map());
         const types = namedReturnType.kind === Kind.ObjectType ? [namedReturnType] :
           operation.schema.possibleTypes.get(namedReturnType.name) ?? [];
         for (const type of types) {
