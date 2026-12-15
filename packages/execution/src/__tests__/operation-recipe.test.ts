@@ -929,7 +929,8 @@ for (const cursor of [true, false]) {
 }
 
 for (const scheduler of ['ordinary', 'cursor', 'column']) {
-  test.each(['plain', 'getter', 'null', 'object', 'coercion'])('preserves late field order for %s with ' + scheduler, async kind => {
+  const name = `matches b8cc255 ordinary dispatch appending the timed-out %s key at finalization (${scheduler})`;
+  test.each(['plain', 'getter', 'null', 'object', 'coercion'])(name, async kind => {
     const column = scheduler === 'column';
     const schema = buildTestSchema('scalar Token type Query { row: Row spare: Row } type Row { token: Token one: Int next: Row two: Int }');
     const field = kind === 'object' ? 'next { one }' : kind === 'coercion' ? 'token' : 'two';
