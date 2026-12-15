@@ -107,6 +107,9 @@ if (expected === '@gqqql/graphql-js') {
       assert.match(sorted.errors[0].message, /disabled/);
       const on = runtime.createGraphQL({ features: { fragmentArguments: true, incrementalDelivery: true } });
       const enabled = graphql.wrapSchema(on.schemaFromSDL(sdl));
+      const invalid = graphql.parse('{ item(n: 1) @stream }');
+      assert.match(graphql.validate(enabled, invalid)[0].message, /list field/);
+      assert.deepEqual(graphql.validate(enabled, stream), []);
       const fragment = '{ ...F(n: 3) } fragment F($n: Int!) on Query { item(n: $n) }';
       const query = await graphql.graphql({ schema: enabled, source: fragment, rootValue: { item: ({ n }) => n } });
       assert.equal(JSON.stringify(query), '{"data":{"item":3}}');

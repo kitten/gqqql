@@ -3,7 +3,7 @@ import { Kind as NativeKind } from '@gqqql/ast';
 import { isCompositeType as isNativeCompositeType } from '@gqqql/schema';
 import { specifiedRules as nativeRules, validate as validateNative, type ValidationRule as NativeRule } from '@gqqql/validation';
 import { inputPlan, type InputPlan } from '@gqqql/values/internal';
-import { configured, groupBuiltInRules, on, type validate as NativeValidation } from '@gqqql/validation/internal';
+import { configured, groupBuiltInRules, incrementalDeliveryRule, on, type validate as NativeValidation } from '@gqqql/validation/internal';
 import { compatibilitySchema } from './feature-schema';
 import { GraphQLError, fromErrorRecord } from './error';
 import {
@@ -332,6 +332,7 @@ export const VariablesInAllowedPositionRule = rule('VariablesInAllowedPositionRu
 
 const additional = [
   nativeRules.directivesAreInValidLocations, nativeRules.inputObjectFieldNames, nativeRules.inputObjectRequiredFields,
+  incrementalDeliveryRule,
 ];
 
 export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisitor {
@@ -378,7 +379,7 @@ export function MaxIntrospectionDepthRule(context: ValidationContext): ASTVisito
 
 export const specifiedRules: readonly ValidationRule[] = Object.freeze([
   ...adapters.keys(), ...additional.map((implementation, i) => rule([
-    'DirectivesAreInValidLocationsRule', 'InputObjectFieldNamesRule', 'InputObjectRequiredFieldsRule',
+    'DirectivesAreInValidLocationsRule', 'InputObjectFieldNamesRule', 'InputObjectRequiredFieldsRule', 'IncrementalDeliveryRule',
   ][i], implementation)), MaxIntrospectionDepthRule,
 ]);
 

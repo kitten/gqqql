@@ -1396,8 +1396,42 @@ test('keeps specified validation feature behavior for bound profiles', () => {
   const fragment = parse('{ ...F(n: 1) } fragment F($n: Int) on Query { value }', {
     [fragmentArgumentsOption]: true,
   });
-  expect(validate(schema, incremental)).toEqual([]);
+  expect(validate(schema, incremental).map(issue => issue.message)).toEqual(['Directive @stream requires a list field.']);
   expect(validate(schema, fragment).map(issue => issue.message)).toEqual(['Fragment arguments are disabled.']);
+});
+
+test('checks incremental directives only for schemas bound to incremental delivery', () => {
+  const sdl = `
+    type Query { value: Int values: [Int] }
+    type Mutation { values: [Int] }
+    type Subscription { values: [Int] event: Event }
+    type Event { values: [Int] }
+  `;
+  const unbound = buildSchema(`
+    directive @defer(if: Boolean = true, label: String) on INLINE_FRAGMENT | FRAGMENT_SPREAD
+    directive @stream(if: Boolean = true, label: String) on FIELD
+    ${sdl}
+  `);
+  const bound = wrapSchema(withIncrementalDirectives(toNativeSchema(buildSchema(sdl))));
+  for (const source of [
+    '{ value @stream }',
+    'mutation { ... @defer { values } }',
+    'mutation { values @stream(if: false) }',
+    'subscription { ...F @defer } fragment F on Subscription { values }',
+    'subscription { values @stream }',
+    'subscription { event { ... @defer { values } } }',
+    'subscription { event { values @stream } }',
+    'query Q($label: String) { values @stream(label: $label) }',
+    '{ values @stream(label: "same") ... @defer(label: "same") { value } }',
+  ]) {
+    const document = parse(source);
+    expect(validate(unbound, document), source).toEqual([]);
+    expect(validate(bound, document, [FieldsOnCorrectTypeRule]), source).toEqual([]);
+    expect(validate(bound, document), source).toHaveLength(1);
+    expect(validate(bound, document, [...specifiedRules]), source).toHaveLength(1);
+  }
+  expect(validate(bound, parse('{ values @stream ... @defer { value } }'))).toEqual([]);
+  expect(validate(bound, parse('subscription { event { values @stream(if: false) } }'))).toEqual([]);
 });
 
 test('keeps validation error metadata and location writes private to each error', () => {
