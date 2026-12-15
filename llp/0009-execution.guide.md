@@ -358,7 +358,9 @@ execution call or its promise before a queued drain can publish a result.
 Cancel pending work before rejecting execution so late settlements cannot
 dispatch descendants or advance a serial mutation.
 
-A returned `Error` is an ordinary value to native resolvers; use `fieldFailure`.
+Production native execution treats a returned `Error` as data. In development
+reject it at field completion with a fixed, safe diagnostic directing the
+resolver author to `fieldFailure`. Keep the returned error's message private.
 An internal integration option completes returned `Error` values as field
 failures with the value as cause for the graphql-js shim (LLP 0011).
 
@@ -444,8 +446,9 @@ payload types from `@gqqql/execution`. `ExecutionResult` has data and
 optional errors. `RequestError` has errors and omits data. Response data
 maps use a null prototype. On final drain, the engine puts completed data
 into the result and releases its root write target. Error records expose
-paths and coordinates where applicable. See LLP 0003 for error causes and
-the source-location boundary.
+paths and coordinates where applicable. Mark the fixed execution abort message
+safe for masking while keeping the abort reason as a private cause. See LLP 0003
+for error causes and the source-location boundary.
 
 Use null-prototype records for response names and scoped input bindings.
 Store aliases as ordered own data properties, including `__proto__` and names present on `Object.prototype`.

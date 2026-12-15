@@ -1786,19 +1786,26 @@ it('keeps OneOf post-coercion checks when a validated scalar returns null', () =
   expect(read).not.toHaveBeenCalled();
 });
 
-it('keeps returned Errors as ordinary native object, list and scalar values', async () => {
+it('checks returned Errors before native object, list and scalar completion in development', async () => {
+  const development = process.env.NODE_ENV === 'development';
   const schema = buildTestSchema('scalar Domain type Query { item: Thing items: [Thing] raw: Domain } type Thing { message: String }');
   const value = new Error('ordinary');
   const root = { item: value, items: [value, Promise.resolve(value)], raw: value };
   const document = parse('{ item { message } }');
   for (let index = 0; index < 3; index++) {
-    expect(await execute({ schema, root, document })).toEqual({ data: { item: { message: 'ordinary' } } });
+    expect(await execute({ schema, root, document })).toMatchObject(development
+      ? { data: { item: null }, errors: [{ message: expect.stringContaining('fieldFailure') }] }
+      : { data: { item: { message: 'ordinary' } } });
   }
   const coerceResult = vi.fn((actual: unknown) => actual === value ? 'same' : 'other');
   expect(await execute({
     schema, root, document: parse('{ items { message } raw }'), scalars: new Map([['Domain', { coerceResult }]]),
-  })).toEqual({ data: { items: [{ message: 'ordinary' }, { message: 'ordinary' }], raw: 'same' } });
-  expect(coerceResult).toHaveBeenCalledTimes(1);
+  })).toMatchObject(development
+    ? { data: { items: [null, null], raw: null }, errors: expect.arrayContaining([expect.objectContaining({
+      path: ['raw'], message: expect.stringContaining('fieldFailure'),
+    })]) }
+    : { data: { items: [{ message: 'ordinary' }, { message: 'ordinary' }], raw: 'same' } });
+  expect(coerceResult).toHaveBeenCalledTimes(development ? 0 : 1);
 });
 
 it('opens native subscription sources without inspecting their prototype', async () => {
@@ -1810,7 +1817,9 @@ it('opens native subscription sources without inspecting their prototype', async
     schema, document: parse('subscription { item { id } }'), subscribeResolvers: { 'Subscription.item': () => source },
   });
   if (!('next' in result)) throw new Error('Expected a subscription.');
-  expect((await result.next()).value).toEqual({ data: { item: { id: '7' } } });
+  expect((await result.next()).value).toMatchObject(process.env.NODE_ENV === 'development'
+    ? { data: { item: null }, errors: [{ message: expect.stringContaining('fieldFailure') }] }
+    : { data: { item: { id: '7' } } });
   await result.return?.();
   expect(getPrototypeOf).not.toHaveBeenCalled();
 });

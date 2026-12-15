@@ -1,13 +1,13 @@
 import { Kind } from '@gqqql/ast';
 import { depthPlan } from './depth-plan';
 import type { Coercion } from './engine';
-import { returnedErrors, type ExecutionIntegrationOptions } from './integration';
 import type { FieldPlan, OperationPlan } from './plan';
 import { bail, canProjectArrays, project } from './projector';
 import { hasObjectLoader, type ResolverOptions } from './resolvers';
 
 export function tryDepthCompletion<Context>(
-  plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion, asyncLists: boolean,
+  plan: OperationPlan, field: FieldPlan, value: unknown, options: ResolverOptions<Context>, coercion: Coercion,
+  returnedErrors: boolean, asyncLists: boolean,
 ): unknown {
   if (options.fallbackResolver || !canProjectArrays()) return;
   const { resolvers, plainResolvers, batchResolvers, objectLoaders } = options;
@@ -31,8 +31,7 @@ export function tryDepthCompletion<Context>(
             batchResolvers && Object.hasOwn(batchResolvers, coordinate)) return;
       }
     }
-    const result = project(program.output, value, coercion,
-      (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true, asyncLists);
+    const result = project(program.output, value, coercion, returnedErrors, asyncLists);
     return result === bail ? undefined : result;
   } catch {
     return undefined;

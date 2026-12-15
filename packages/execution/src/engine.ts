@@ -1,7 +1,7 @@
 import { defaultMethod, returnedErrors, type ExecutionIntegrationOptions } from './integration';
 // @ref LLP 0009#executor
 import { Kind, type SelectionSet, type TypeRef } from '@gqqql/ast';
-import { formatError, type ErrorRecord } from '@gqqql/errors';
+import { formatError, markSafeError, type ErrorRecord } from '@gqqql/errors';
 import type { ExecutionResult } from './response';
 import { hasPossibleType, introspectSchema, introspectType, type InputType, type IntrospectionObject, type Object as ObjectType } from '@gqqql/schema/internal';
 import { compileLeafResultCoercion, type LeafResultCoercionPlan, type ScalarHooks, EMPTY_VALUES, type CoercionResult } from '@gqqql/values';
@@ -23,6 +23,15 @@ import { dispatchStep, RecipeScope, recipeResolverViews, type RecipeResolverView
 import { deadlineError, deadlineExceeded, deadlinePassed, ExecutionDeadline, fieldTimeout, operationDeadline, type DeadlineOptions } from './deadline';
 
 const { canonicalBooleanResult, canonicalFloatResult, canonicalIDResult, canonicalIntResult, canonicalStringResult } = builtinPropertyResultCoercers;
+
+const development = globalThis.process?.env?.NODE_ENV === 'development';
+const aborted = Symbol('aborted');
+type ExecutionError = ErrorRecord & { readonly [aborted]?: true };
+
+function formatExecutionError(error: ExecutionError) {
+  const formatted = formatError(error);
+  return error[aborted] ? markSafeError(formatted) : formatted;
+}
 
 const pendingColumnThreshold = 64;
 const arrayIterator = Array.prototype[Symbol.iterator];
@@ -542,7 +551,7 @@ export class Engine<Context> {
   private abortListener?: () => void;
   private views?: ResolverState;
   protected lazyQueue: LoaderQueue<Context> | undefined;
-  private errors: ErrorRecord[] | undefined;
+  private errors: ExecutionError[] | undefined;
   private readonly context: Context;
   protected readonly rootPosition: Position;
   private readonly result: { data: Data | null };
@@ -570,7 +579,7 @@ export class Engine<Context> {
       this.resolveRecord = work => this.resolveScopedRecord(work, resolve);
     }
     this.context = options.context as Context;
-    this.returnedErrors = (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
+    this.returnedErrors = development || (options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true;
     const data: Data = { ...emptyResponse, __proto__: null };
     this.result = { data };
     this.rootPosition = createPosition(undefined, 'data', false, this.result);
@@ -686,7 +695,7 @@ export class Engine<Context> {
         this.requestDrain();
         return;
       }
-      (this.errors ??= []).push({ message: 'Execution was aborted.', cause: reason });
+      (this.errors ??= []).push({ message: 'Execution was aborted.', cause: reason, [aborted]: true });
       this.rootPosition.dead = true;
       write(this.rootPosition, null);
       if (!this.delivery) this.views?.deliverySignal?.abort(reason);
@@ -822,7 +831,7 @@ export class Engine<Context> {
     this.views?.signals?.clear();
     const data = this.result.data;
     this.result.data = null;
-    return this.errors ? { data, errors: this.errors.map(formatError) } : { data };
+    return this.errors ? { data, errors: this.errors.map(formatExecutionError) } : { data };
   }
 
   private hasPendingWork(): boolean {
@@ -1386,6 +1395,11 @@ export class Engine<Context> {
     return isIntrospection(source) ? source.read(field.name, args.includeDeprecated === true) : undefined;
   }
 
+  private returnedErrorCause(value: Error): Error {
+    if ((this.options as ExecutionIntegrationOptions<Context>)[returnedErrors] === true) return value;
+    return markSafeError(new TypeError('A resolver returned an Error. Throw it or return fieldFailure(error).'));
+  }
+
   private complete(
     type: TypeRef, position: Position, value: unknown, field: FieldPlan, args: Arguments, fieldValue = true, synchronous = false,
   ): void {
@@ -1408,7 +1422,7 @@ export class Engine<Context> {
         return;
       }
       if (this.returnedErrors && value instanceof Error) {
-        this.fail(position, field, value);
+        this.fail(position, field, this.returnedErrorCause(value));
         return;
       }
       if (value == null) {
@@ -1595,7 +1609,7 @@ export class Engine<Context> {
         field !== rootFieldSchedule(this.plan)) return false;
     // NOTE(@kitten): Timed async-list and meta-field completion needs individual response positions.
     if (this.deadline !== undefined && (this.asyncLists || field.node.selectionSet && selectsTypename(field.node.selectionSet))) return false;
-    const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion, this.asyncLists);
+    const projected = tryDepthCompletion(this.plan, field, value, this.options, this.coercion, this.returnedErrors, this.asyncLists);
     if (projected === undefined) return false;
     if (this.deadline !== undefined && this.fieldExpired(position)) return true;
     write(position, projected);
@@ -1646,7 +1660,7 @@ export class Engine<Context> {
           this.completePending(type, child, entry, field, args, false);
         } else if (returnedErrors && entry instanceof Error) {
           result[index] = null;
-          this.fail(child, field, entry);
+          this.fail(child, field, this.returnedErrorCause(entry));
         } else if (typeof object === 'string') {
           result[index] = null;
           if (resolve) this.useQueue();

@@ -156,7 +156,7 @@ test('propagates a host abort signal and lets formatter failures reject', async 
   const { runOperation: run } = createRunner({ schema, resolvers: { 'Query.failure': resolve } });
   const input = { query: '{ failure }' };
   expect(await run(input, { context: undefined, signal: controller.signal })).toMatchObject({
-    phase: 'execution', result: { data: null, errors: [{ message: 'Internal server error.' }] },
+    phase: 'execution', result: { data: null, errors: [{ message: 'Execution was aborted.' }] },
   });
   expect(resolve).not.toHaveBeenCalled();
   const formatResult = vi.fn(() => { throw new Error('formatter failed'); });

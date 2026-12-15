@@ -392,15 +392,18 @@ Treat application-supplied errors as exposable only when
 explicitly marked by trusted application code. A GraphQLError class or an
 extension code conveys no permission. Mark only the individual error with
 `markSafeError(error)` and authorize its message and deliberately safe
-extensions. Use a private identity marker on the value or a host-owned
-wrapper. Keep raw causes, stack traces and arbitrary extensions out of
-default wire errors.
+extensions. With `markSafeError(error, extensions)`, expose only the supplied
+extensions alongside the message. Preserve the original object's identity.
+Keep the engine's fixed `Execution was aborted.` diagnostic through masking.
+An abort reason stays private even when it carries a safe marker. Keep raw
+causes, stack traces and arbitrary extensions out of default wire errors.
 
 Give host formatters and diagnostics access to the original GraphQLError
 and originalError where those exist, or the native record and its cause.
 Retain that cause through the native error-access mechanism. Apply masking
 after host formatting at the output boundary, including formatter-created
-errors, and before serialization. Borrow the readonly result across
+errors, and before serialization. Cloned errors need their own
+`markSafeError` call for disclosure. Borrow the readonly result across
 formatting. Compare original errors by identity even after reordering or
 duplication. Index a large list only on the first positional mismatch. Pass successful results and patches
 through without a masking copy. Keep the default mask on decoded results
@@ -630,7 +633,7 @@ native AST provenance.
 | Header option | `preflightHeader` · fixed at construction |
 | Default header | `GraphQL-Require-Preflight` |
 | Masking switch | `maskErrors` · true |
-| Safe-error marker | `markSafeError(error)` · returns an exposable error for the host to throw |
+| Safe-error marker | `markSafeError(error, extensions?)` · returns an exposable error for the host to throw |
 | Schema builder declaration | `fieldPolicies` · coordinate-keyed immutable metadata |
 | Page declaration | `pagination` |
 | Page size argument | `sizeArgument` · schema argument name |
