@@ -9,7 +9,7 @@ import {
 
 export function inputLiteral<T>(
   value: unknown, type: GraphQLInputType, nullNode: () => T, invalid: T | undefined,
-  named: (value: unknown, type: GraphQLNamedInputType) => T | undefined, list: (items: T[]) => T,
+  named: (value: NonNullable<unknown>, type: GraphQLNamedInputType) => T | undefined, list: (items: T[]) => T,
 ): T | undefined {
   return foldLists<unknown, GraphQLInputType, T>(value, type, (input, type) => {
     if (input == null) {
@@ -29,9 +29,9 @@ export function literalValue(value: unknown, type: GraphQLInputType): ConstValue
   return inputLiteral<ConstValue>(value, type, () => nullValue, undefined, namedLiteral, items => ({ kind: Kind.List, items }));
 }
 
-function namedLiteral(value: unknown, type: GraphQLNamedInputType): ConstValue | undefined {
+function namedLiteral(value: NonNullable<unknown>, type: GraphQLNamedInputType): ConstValue | undefined {
   if (isInputObjectType(type)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    if (typeof value !== 'object' || Array.isArray(value)) return undefined;
     const fields: { kind: typeof Kind.ObjectField; name: string; value: ConstValue }[] = [];
     for (const field of Object.values(type.getFields())) {
       if (!Object.hasOwn(value, field.name)) continue;
