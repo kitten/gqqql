@@ -11,11 +11,12 @@ function guarded(directive: Directive): boolean {
 export const incrementalDeliveryRule = configured(on([Kind.Operation, Kind.Directive], context => {
   let labels: Set<string> | undefined;
 
+  type Scope = 'root' | 'subscriptionRoot' | 'nested';
+  let seen: Partial<Record<Scope, Set<string>>> = {};
+
   function checkSelections(set: SelectionSet, subscription: boolean) {
     // NOTE(@kitten): Guarded subscription roots still forbid incremental directives, but their fields need no descent.
-    type Scope = 'root' | 'subscriptionRoot' | 'nested';
     const pending: { set: SelectionSet; scope: Scope }[] = [{ set, scope: subscription ? 'subscriptionRoot' : 'root' }];
-    const seen: Partial<Record<Scope, Set<string>>> = {};
     let reported: Set<Directive> | undefined;
     while (pending.length) {
       const { set, scope } = pending.pop()!;
@@ -50,6 +51,7 @@ export const incrementalDeliveryRule = configured(on([Kind.Operation, Kind.Direc
         }
       }
     }
+    if (reported) seen = {};
   }
 
   return node => {

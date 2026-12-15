@@ -100,3 +100,16 @@ test('stops expansion across fragment argument bindings without any field pairs'
     expect(validate(scoped, large, { admission })).toEqual([{ message: 'Validation aborted.' }]);
   }
 });
+
+test('shares clean incremental mutation fragments across operations', () => {
+  const scoped = profileSchemaFromSDL(parseSchema('type Query { value: Int } type Mutation { value: Int }'),
+    resolveFeatures({ incrementalDelivery: true }));
+  const mutations = Array.from({ length: 32 }, (_, i) => 'mutation M' + i + ' { ...F }');
+  const document = parse(mutations.join('\n') + ' fragment F on Mutation { value }');
+  const set = document.definitions.at(-1)!.selectionSet;
+  const selections = set.selections;
+  let reads = 0;
+  Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
+  expect(validate(scoped, document)).toEqual([]);
+  expect(reads).toBeLessThan(mutations.length);
+});

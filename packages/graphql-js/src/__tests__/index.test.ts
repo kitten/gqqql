@@ -1854,3 +1854,30 @@ test('preserves maxErrors across a large set of independent field diagnostics', 
       : 'Field ' + fields.at(-1) + ' is not defined on Query.');
   }
 });
+
+test('shares clean incremental fragment walks and repeats violations per operation', () => {
+  const schema = buildSchema('type Query { values: [Int] } type Mutation { values: [Int] } type Subscription { event: Query }');
+  const rules = [specifiedRules.find(rule => rule.name === 'IncrementalDeliveryRule')!];
+  const mutations = Array.from({ length: 32 }, (_, i) => 'mutation M' + i + ' { ...F }');
+  const document = parse(mutations.join('\n') + ' fragment F on Mutation { values }');
+  const fragment = toNativeDocument(document).definitions.at(-1)!;
+  if (!('selectionSet' in fragment)) throw new Error('Expected fragment');
+  const set = fragment.selectionSet;
+  const selections = set.selections;
+  let reads = 0;
+  Object.defineProperty(set, 'selections', { get: () => (reads++, selections) });
+  expect(validate(schema, document, rules)).toEqual([]);
+  expect(reads).toBeGreaterThan(0);
+  expect(reads).toBeLessThan(mutations.length);
+
+  const subscriptions = parse(`
+    subscription A { ...F @skip(if: true) }
+    subscription B { ...F }
+    subscription C { ...F }
+    fragment F on Subscription { event { values @stream } }
+  `);
+  expect(validate(schema, subscriptions, rules).map(error => error.message)).toEqual([
+    'Directive @stream must be disabled in a subscription.',
+    'Directive @stream must be disabled in a subscription.',
+  ]);
+});

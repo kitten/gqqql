@@ -11,9 +11,10 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
   const labels = new Set<string>();
   const labelLimit = context.incrementalLabelLimit ?? Infinity;
 
+  let visited: Map<string, number> | undefined;
+
   function checkOperation(root: SelectionSet, subscription: boolean): void {
     const queue = [{ set: root, isRoot: true, conditional: false }];
-    const visited = new Map<string, number>();
     const reported = new Set<Directive>();
     while (queue.length) {
       const { set, isRoot, conditional } = queue.pop()!;
@@ -39,8 +40,8 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
           }
         }
         if (selection.kind === Kind.FragmentSpread) {
-          const state = 1 << (Number(isRoot) * 2 + Number(guarded));
-          const seen = visited.get(selection.name) ?? 0;
+          const state = 1 << (Number(subscription) * 4 + Number(isRoot) * 2 + Number(guarded));
+          const seen = (visited ??= new Map()).get(selection.name) ?? 0;
           const fragment = context.fragments.get(selection.name);
           if (fragment && !(seen & state) && (isRoot || subscription)) {
             visited.set(selection.name, seen | state);
@@ -51,6 +52,7 @@ export const incrementalDelivery = on([Kind.Operation, Kind.Directive], context 
         }
       }
     }
+    if (reported.size) visited = undefined;
   }
 
   return node => {
