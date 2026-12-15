@@ -53,6 +53,9 @@
         "gqqql/no-unlisted-freeze": [
           "error",
           {
+            "packages/graphql-js/src/validation.ts": {
+              "specifiedRules": "@ref LLP 0011#dispatch-for-specified-validation-rules"
+            },
             "packages/runtime/src/document.ts": {
               "freezeTree": "@ref LLP 0016#decisions"
             }

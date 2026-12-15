@@ -4,6 +4,19 @@ import {
   TypeInfo, type ValidationRule, visitWithTypeInfo,
 } from '../index';
 
+test('keeps the canonical rule list frozen after a warm validation pass', () => {
+  const schema = buildSchema('type Query { value: Int }');
+  const document = parse('{ value }');
+  const reject: ValidationRule = context => ({
+    Field() { context.reportError(new GraphQLError('rejected')); },
+  });
+  expect(validate(schema, document)).toEqual([]);
+  expect(validate(schema, document)).toEqual([]);
+  expect(Object.isFrozen(specifiedRules)).toBe(true);
+  expect(() => Array.prototype.push.call(specifiedRules, reject)).toThrow(TypeError);
+  expect(validate(schema, document, [...specifiedRules, reject])[0].message).toBe('rejected');
+});
+
 test('reuses completed rules across copied lists and subsets on the same document and schema', () => {
   const schema = buildSchema('type Query { value: Int }');
   const other = buildSchema('type Query { different: Int }');
