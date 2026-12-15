@@ -572,14 +572,18 @@ test('exposes a null Fetch body for HTTP/2 Content-Length zero', async () => {
   }
 });
 
-test('reads and limits HTTP/2 DATA without Content-Length', async () => {
+test.each(['direct', 'context', 'custom'])('reads and limits lengthless HTTP/2 DATA with %s handling', async mode => {
   const body = JSON.stringify({ query: 'mutation { greet }' });
   const greet = vi.fn(() => 'done');
-  const client = await http2Client(createNodeHandler(createRunner({
+  const context = vi.fn((_request: Request) => undefined);
+  const run = createRunner({
     schema, plainResolvers: { 'Mutation.greet': greet }, security: { http: { maxBodyBytes: body.length } },
-  })));
+    context: mode === 'context' ? context : undefined,
+  });
+  const client = await http2Client(createNodeHandler(mode === 'custom' ? request => run(request) : run));
   try {
-    for (const method of ['POST', 'GET', 'HEAD']) {
+    const methods = mode === 'custom' ? ['POST'] : ['POST', 'GET', 'HEAD', 'get', 'head'];
+    for (const method of methods) {
       const stream = client.request({ ':method': method, 'content-type': 'application/json' }, { endStream: false });
       stream.write(body);
       stream.end(' ');
@@ -588,12 +592,14 @@ test('reads and limits HTTP/2 DATA without Content-Length', async () => {
       stream.resume();
     }
     expect(greet).not.toHaveBeenCalled();
+    expect(context).not.toHaveBeenCalled();
     const stream = client.request({ ':method': 'POST', 'content-type': 'application/json' });
     stream.write(body);
     stream.end();
     const [headers] = await once(stream, 'response');
     expect(headers[':status']).toBe(200);
     expect(greet).toHaveBeenCalledOnce();
+    if (mode === 'context') expect(context.mock.calls[0][0].bodyUsed).toBe(true);
   } finally {
     client.destroy();
   }
