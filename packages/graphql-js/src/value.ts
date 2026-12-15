@@ -79,6 +79,7 @@ function namedValue(node: ValueNode, type: GraphQLNamedInputType, variables?: Ob
     const value = createValueMap();
     const fields = type.getFields();
     for (const key in fields) {
+      if (!Object.hasOwn(fields, key)) continue;
       const field = fields[key];
       const entry = supplied[field.name];
       const missing = !entry || (entry.kind === 'Variable' && own(variables, entry.name.value) === undefined);
@@ -390,6 +391,7 @@ function namedAST(value: unknown, type: GraphQLNamedInputType): ValueNode | unde
     const fields = [];
     const definitions = type.getFields();
     for (const key in definitions) {
+      if (!Object.hasOwn(definitions, key)) continue;
       const field = definitions[key];
       const raw = own(value as ObjMap, field.name);
       if (raw === undefined) continue;

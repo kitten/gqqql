@@ -106,3 +106,12 @@ test('uses the last supplied field before defaults and preserves required null c
   expect(valueFromAST(parseValue('$x'), required, { x: null })).toBeUndefined();
   expect(astFromValue(null, required)).toBeNull();
 });
+
+test('uses only own input fields when reading and writing literals', () => {
+  const parent = new GraphQLInputObjectType({ name: 'Parent', fields: { p: { type: GraphQLInt, defaultValue: 4 } } });
+  const child = new GraphQLInputObjectType({ name: 'Child', fields: { x: { type: GraphQLInt } } });
+  const fields = Object.assign(Object.create(parent.getFields()), child.getFields());
+  child.getFields = () => fields;
+  expect(valueFromAST(parseValue('{ x: 2 }'), child)).toEqual({ x: 2 });
+  expect(print(astFromValue({ x: 2, p: 6 }, child)!)).toBe('{x: 2}');
+});
