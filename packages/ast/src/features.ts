@@ -70,5 +70,5 @@ export function requiresFragmentArguments(document: FeatureDocument): boolean {
 
 /** @internal */
 export function requiresIncrementalDelivery(document: FeatureDocument): boolean {
-  return usesFeature(document, 'incrementalDelivery');
+  return ParsedRoot.incrementalDelivery(document) ?? usesFeature(document, 'incrementalDelivery');
 }

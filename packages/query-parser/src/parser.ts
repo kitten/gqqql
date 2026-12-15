@@ -1,4 +1,4 @@
-import { ExecutableRoot, namedValue, ParsedRoot } from '@gqqql/ast/internal';
+import { ExecutableRoot, fragmentArguments, incrementalDelivery, namedValue, ParsedRoot } from '@gqqql/ast/internal';
 import { parserAdmissionBounds } from './admission';
 import {
   EMPTY, Kind,
@@ -36,7 +36,7 @@ function readDescription(): StringValue | null {
 }
 
 let proposalArguments = false;
-let usedFragmentArguments = false;
+let features = 0;
 
 function readValue(constant: true): ConstValue;
 function readValue(constant: boolean): Value;
@@ -105,12 +105,14 @@ function readArgument(constant: boolean): Argument {
 }
 
 function readDirectives(constant: true): readonly Directive<ConstValue>[];
-function readDirectives(constant: boolean): readonly Directive[];
-function readDirectives(constant: boolean): readonly Directive[] {
+function readDirectives(constant: boolean, selection?: boolean): readonly Directive[];
+function readDirectives(constant: boolean, selection?: boolean): readonly Directive[] {
   if (!eat(Punctuator.At)) return EMPTY;
   const directives: Directive[] = [];
   do {
-    directives.push({ kind: Kind.Directive, name: name(), arguments: readArguments(constant) });
+    const directive = name();
+    if (selection && (directive === 'defer' || directive === 'stream')) features |= incrementalDelivery;
+    directives.push({ kind: Kind.Directive, name: directive, arguments: readArguments(constant) });
   } while (eat(Punctuator.At));
   noteDirectiveGroup(directives.length);
   return directives;
@@ -150,7 +152,7 @@ function readFragment(description: StringValue | null): Fragment {
   const fragment = name();
   if (fragment === 'on') fail('a fragment name other than "on"', startName);
   const variables = proposalArguments ? readVariables() : EMPTY;
-  if (variables.length) usedFragmentArguments = true;
+  if (variables.length) features |= fragmentArguments;
   if (!eatKeyword('on')) {
     const condition = position();
     name();
@@ -204,18 +206,18 @@ function readSpread(): Selection {
   } else if (isNameStart(code)) {
     const fragment = name();
     const args = proposalArguments ? readArguments(false) : EMPTY;
-    if (args.length) usedFragmentArguments = true;
+    if (args.length) features |= fragmentArguments;
     return {
       kind: Kind.FragmentSpread,
       name: fragment,
       arguments: args,
-      directives: readDirectives(false),
+      directives: readDirectives(false, true),
     };
   }
   return {
     kind: Kind.InlineFragment,
     typeCondition,
-    directives: readDirectives(false),
+    directives: readDirectives(false, true),
     selectionSet: readSelectionSet(),
   };
 }
@@ -252,7 +254,7 @@ function readSelection(): Selection {
   }
   let directives: readonly Directive[] = EMPTY;
   if (code === Punctuator.At) {
-    directives = readDirectives(false);
+    directives = readDirectives(false, true);
     code = peek();
   }
   let selectionSet = null;
@@ -302,7 +304,8 @@ function parseOne<T>(source: string, read: () => T, ignored = true, limits?: Sca
     if (!atEnd()) fail('the end of input');
     return value;
   } finally {
-    proposalArguments = usedFragmentArguments = false;
+    proposalArguments = false;
+    features = 0;
     finish();
   }
 }
@@ -316,7 +319,7 @@ function readDefinitions(): ExecutableDefinition[] {
 }
 
 function readDocument(): Document {
-  return new ParsedRoot(readDefinitions(), usedFragmentArguments);
+  return new ParsedRoot(readDefinitions(), features);
 }
 
 function readInputValue(): Value {
@@ -329,7 +332,7 @@ function readConstValue(): ConstValue {
 
 
 function readExecutableRoot(): Document {
-  return new ExecutableRoot(readDefinitions(), usedFragmentArguments);
+  return new ExecutableRoot(readDefinitions(), features);
 }
 
 export function parse(source: string): Document {
@@ -344,7 +347,7 @@ export function parseWithFragmentArguments(source: string): Document {
 
 function readDocumentWithBounds(): Document {
   const document: Document & { [parserAdmissionBounds]?: number } = readDocument();
-  if (!usedFragmentArguments) document[parserAdmissionBounds] = admissionBounds();
+  if (!(features & fragmentArguments)) document[parserAdmissionBounds] = admissionBounds();
   return document;
 }
 

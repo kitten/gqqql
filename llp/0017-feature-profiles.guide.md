@@ -40,7 +40,7 @@ and the built-in directive from the disabled introspection schema.
 
 | Boundary | Binding |
 |---|---|
-| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Reuse the parser's fragment-argument fact at validation and planning. Scan when that fact is unavailable. |
+| Query parse and imported AST | Bind the grammar entry when constructing the runtime. Record fragment arguments and selection directives named `@defer` or `@stream` on the exact parsed root. Inspect copied and imported roots structurally. |
 | Schema build and extension | Select built-in directives and introspection types once. Resolve OneOf markings into type metadata through the schema builder. Preserve the profile across extension. |
 | Validation, coercion and planning | Select rules from the bound schema. Compile coercion and dynamic field plans per request or delivery. Reuse fixed field plans only for eligible documents (LLP 0009). Bind the private FIFO to one runner profile. Include the effective profile in host-supplied parse-cache keys and require the exact source and policy proof before reusing a positive validation stamp (LLP 0016, LLP 0018). |
 | Execution and transports | Use the prepared operation and the selected ordinary or incremental entry. Preserve resolver signatures. HTTP negotiation still selects encodings and inline delivery on an enabled endpoint. It cannot override the endpoint profile. |

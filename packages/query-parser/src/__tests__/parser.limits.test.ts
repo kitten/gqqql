@@ -88,6 +88,22 @@ test.each([
   expect(requiresFragmentArguments({ ...document, definitions: ordinary.definitions })).toBe(false);
 });
 
+test.each([
+  ['{ ...F @defer } fragment F on Query { one }', true],
+  ['{ one @skip(if: false) @stream(if: false) }', true],
+  ['query Q @stream { one }', false],
+  ['{ stream: defer }', false],
+] as const)('records selection directives on the exact parsed root for %s', (source, expected) => {
+  const limits = { maxSourceCodeUnits: 100, maxTokens: 100, maxSyntaxNesting: 128 };
+  for (const root of [parse(source), parseBounded(source, limits, false, true), parseCounted(source, true, 100).document]) {
+    expect(ParsedRoot.incrementalDelivery(root)).toBe(expected);
+    expect(ParsedRoot.incrementalDelivery({ ...root })).toBeUndefined();
+    expect(requiresIncrementalDelivery({ ...root })).toBe(expected);
+  }
+  expect(() => parse('{ one @stream(')).toThrow();
+  expect(requiresIncrementalDelivery(parse('{ one }'))).toBe(false);
+});
+
 test('counts comments and tokens once through a late proposal argument', () => {
   const source = '{ one # comment\n ...F(n: 1) }';
   expect(parseCounted(source, true, 10, 1).tokenCount).toBe(10);

@@ -12,16 +12,23 @@ class ExecutableRecord implements Document {
 }
 
 // @ref LLP 0017#profile-boundaries
-export class ParsedRoot extends ExecutableRecord {
-  readonly #fragmentArguments: boolean;
+export const fragmentArguments = 1;
+export const incrementalDelivery = 2;
 
-  constructor(definitions: readonly ExecutableDefinition[], fragmentArguments: boolean) {
+export class ParsedRoot extends ExecutableRecord {
+  readonly #features: number;
+
+  constructor(definitions: readonly ExecutableDefinition[], features: number) {
     super(definitions);
-    this.#fragmentArguments = fragmentArguments;
+    this.#features = features;
   }
 
   static fragmentArguments(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
-    if (#fragmentArguments in document) return document.#fragmentArguments;
+    if (#features in document) return (document.#features & fragmentArguments) !== 0;
+  }
+
+  static incrementalDelivery(document: Document<ExecutableDefinition | TypeSystemDefinition>): boolean | undefined {
+    if (#features in document) return (document.#features & incrementalDelivery) !== 0;
   }
 }
 
