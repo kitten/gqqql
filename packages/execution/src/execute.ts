@@ -216,7 +216,7 @@ export function executeIncrementally<Context>(
 ): PromiseOrValue<IncrementalExecutionResult> {
   request = withGraph(request);
   if (!schemaProfile(request.schema)?.incrementalDelivery) return requestError([requestProblem('Incremental delivery is disabled.')]);
-  if (!request.validate && request.validate !== false) request = { ...request, validate: true };
+  if (request.validate === undefined) request = { ...request, validate: true };
   return deliver(request, options?.inline === true);
 }
 
@@ -224,6 +224,8 @@ function deliver<Context>(request: ExecutionRequest<Context>, inline: true, sele
 function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean): PromiseOrValue<IncrementalExecutionResult>;
 function deliver<Context>(request: ExecutionRequest<Context>, inline: boolean, selected?: Operation): PromiseOrValue<IncrementalExecutionResult> {
   try {
+    const { validate = false } = request;
+    if (typeof validate !== 'boolean' && (!validate || typeof validate !== 'object')) request = { ...request, validate: true };
     const prepared = prepare(request, selected);
     if ('errors' in prepared) return prepared;
     const { operation, variables, coercion } = prepared;

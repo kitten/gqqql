@@ -137,3 +137,19 @@ it('keeps synchronous loader-backed inline lists synchronous under the enabled p
   expect(result).toEqual({ data: { values: [1, 2] } });
   expect(batch).toHaveBeenCalledExactlyOnceWith([1, 2], undefined, expect.any(AbortSignal));
 });
+
+it('keeps the validation defaults of ordinary and explicit incremental execution distinct', async () => {
+  const request = { schema: enabled, document: parse('{ values unknown }'), root: { values: [1] } };
+  const unchecked = { data: { values: [1] } };
+  const checked = await execute({ ...request, validate: true });
+  expect(checked).not.toHaveProperty('data');
+  expect(checked.errors).toHaveLength(1);
+  expect(await execute(request)).toEqual(unchecked);
+  for (const inline of [false, true]) {
+    expect(await executeIncrementally(request, { inline })).toEqual(checked);
+    expect(await executeIncrementally({ ...request, validate: false }, { inline })).toEqual(unchecked);
+  }
+  for (const validate of [null, 0, '', NaN]) {
+    expect(await execute({ ...request, validate: validate as unknown as boolean })).toEqual(checked);
+  }
+});
