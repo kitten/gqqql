@@ -32,7 +32,7 @@ const unlimited = { maxSourceCodeUnits: Infinity, maxTokens: Infinity, maxSyntax
 
 export function prepareRunner<Context>(options: RunnerOptions<Context>,
   http?: Pick<RunnerOptions<Context>, 'onPhase' | 'validationRules'>) {
-  const active = schemaForUse(options.schema, options.validateSchema);
+  const active = schemaForUse(options.schema);
   const onPhase = http?.onPhase;
   const profile = schemaProfile(active);
   const incremental = profile?.incrementalDelivery === true;

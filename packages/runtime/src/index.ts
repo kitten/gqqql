@@ -21,7 +21,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
   const features = resolveFeatures(options?.features);
   const imports = new WeakMap<Schema, Schema>();
 
-  function bind(schema: Schema, check = true): Schema {
+  function bind(schema: Schema): Schema {
     const existing = schemaProfile(schema);
     if (existing) {
       if (existing !== features && (existing.fragmentArguments !== features.fragmentArguments ||
@@ -30,7 +30,7 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       }
       return schema;
     }
-    if (!ownsSchema(schema)) return bindSchemaProfile(schema, features, check);
+    if (!ownsSchema(schema)) return bindSchemaProfile(schema, features);
     let bound = imports.get(schema);
     if (!bound) {
       bound = bindSchemaProfile(schema, features);
@@ -87,10 +87,10 @@ export function createGraphQL(options?: { readonly features?: FeatureSettings })
       return subscribeWithEventSchema(schema === bound.schema ? bound : { ...bound, schema }, bound.schema);
     },
     createRunner<Context>(options: RunnerOptions<Context>): ReturnType<typeof createRunner<Context>> {
-      return createRunner({ ...options, schema: bind(options.schema, options.validateSchema) });
+      return createRunner({ ...options, schema: bind(options.schema) });
     },
     createWebSocketRunner<Context>(options: WebSocketOptions<Context>) {
-      return createWebSocketRunner({ ...options, schema: bind(options.schema, options.validateSchema) });
+      return createWebSocketRunner({ ...options, schema: bind(options.schema) });
     },
   } as const;
 }

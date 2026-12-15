@@ -503,7 +503,7 @@ export function ownsSchema(schema: Schema): boolean {
   return !!definitionFacts(schema);
 }
 
-export function schemaForUse(schema: Schema, _check?: boolean): Schema {
+export function schemaForUse(schema: Schema): Schema {
   if (definitionFacts(schema)) return schema;
   const roots: Partial<Record<OperationKind, string>> = {};
   for (const operation of operations) {
@@ -554,7 +554,7 @@ export function selectDirectives(schema: Schema, names: readonly string[]): Sche
 }
 
 // @ref LLP 0017#control-surface
-export function bindSchemaProfile(input: Schema, profile: FeatureProfile, _check?: boolean): Schema {
+export function bindSchemaProfile(input: Schema, profile: FeatureProfile): Schema {
   if (schemaProfile(input)) throw new TypeError('Expected an unbound schema.');
   return bindProfile(schemaForUse(input), profile);
 }
